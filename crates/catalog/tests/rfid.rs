@@ -11,7 +11,7 @@ use oxiflipper_area_rfid as rfid;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
-use oxiflipper_pretend::{Device as Pretend, Heap, Tasks};
+use oxiflipper_pretend::{Device as Pretend, Small, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, JobFound, ProblemCode, Request, RfidAnalyze, RfidKinds, RfidRecord, RfidSend, RfidUnlock, TagCopy,
     TagCopyPart, TagCopyResultEnd, TagEdit, TagRead, TagReadTechnology, TagReadWay, TagSave, TagUse,
@@ -222,10 +222,10 @@ struct Port {
 
 impl Port {
     fn new() -> Self {
-        Self::with(Heap::default())
+        Self::with(Small::default())
     }
 
-    fn with(memory: Heap) -> Self {
+    fn with(memory: Small) -> Self {
         let device = Device::new(System::new(memory), Turn::Landscape, Language::English);
         Self { device, world: World::new() }
     }
@@ -347,14 +347,10 @@ fn a_saved_card_is_copied_to_a_blank_and_read_back() {
 /// The card that was read is in no file, so it is only in the memory that both parts share.
 #[test]
 fn a_card_that_was_read_is_copied_by_code_that_comes_late() {
-    let memory = Heap::default();
+    let memory = Small::default();
     let mut port = Port::with(memory.clone());
-    let comes = |port: &mut Port, how: Result<(), ProblemCode>| {
-        let part = port.device.shell.loading().expect("something waits").part;
-        if how.is_ok() {
-            memory.comes(part);
-        }
-        port.device.shell.arrived(how);
+    let comes = |port: &mut Port| {
+        port.device.shell.arrived(memory.ends());
         port.wait(500);
     };
     port.world.hold(a_card(), false);
@@ -364,19 +360,20 @@ fn a_card_that_was_read_is_copied_by_code_that_comes_late() {
     assert_eq!(port.screen(), "rfid.more");
     // The blank answers only once a write has gone out to it.
     port.world.hold(a_card(), true);
-    memory.is_slow();
+    memory.waits();
     port.choose("Copy");
     // No key does anything to the menu while the code is on its way, and then the SD card is gone.
     port.press(&[Key::Down]);
     port.world.room.pretend.card.pull_out();
     port.device.shell.sd_card(SdCard::Missing);
-    comes(&mut port, Err(ProblemCode::NoCard));
-    assert!(port.device.shell.loading().is_some_and(|loading| loading.failed == Some(ProblemCode::NoCard)));
+    memory.has_card(false);
+    comes(&mut port);
+    assert_eq!(port.screen(), "opening.no-card");
     port.world.room.pretend.card.put_in();
     port.world.mount();
+    memory.has_card(true);
     port.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
-    port.press(&[Key::Ok]);
-    comes(&mut port, Ok(()));
+    comes(&mut port);
     assert_eq!(port.screen(), "rfid.copy.ready");
     port.press(&[Key::Ok]);
     port.wait(8000);
@@ -386,7 +383,7 @@ fn a_card_that_was_read_is_copied_by_code_that_comes_late() {
     let gaps: Vec<Pulse> = image.write(None, None).expect("it fits").collect();
     assert!(writes.iter().any(|write| write.gaps == gaps), "a T5577 write went out: {writes:?}");
     port.press(&[Key::Back]);
-    comes(&mut port, Ok(()));
+    comes(&mut port);
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("rfid.more", "Copy"));
 }
 

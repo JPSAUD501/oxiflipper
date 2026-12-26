@@ -251,8 +251,14 @@ impl Area for Infrared {
         Self::code(self.part()).touch(self, touch, is_ok, around)
     }
 
-    fn turn_back(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
-        self.back()
+    fn retreat(&mut self, _: &mut Around<'_, '_, Options>) -> bool {
+        let step = match (&self.screen, &self.keys) {
+            // Nothing was listened to, and what was heard before is there.
+            (Screen::Learn { .. }, Keys::Learned(learned)) if learned.count() > 0 => self.go(Goal::Learned),
+            (Screen::Learn { .. }, _) => self.go(self.from),
+            _ => self.back(),
+        };
+        !matches!(step, Step::Leave)
     }
 
     fn is_unsaved(&self) -> bool {

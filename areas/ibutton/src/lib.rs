@@ -932,6 +932,14 @@ impl Area for Ibutton {
         u8::from(is_copying)
     }
 
+    fn retreat(&mut self, _: &mut Around<'_, '_, Options>) -> bool {
+        let has_menu = self.part() == 1 && self.asked.is_none();
+        if has_menu {
+            self.leave_copy();
+        }
+        has_menu
+    }
+
     /// The methods below are of the first part.
     fn code(part: u8) -> &'static dyn Door<Self> {
         if part == 0 { &Whole } else { &Copying }
@@ -1116,10 +1124,6 @@ impl Area for Ibutton {
             }
         }
         Change::Returned.into()
-    }
-
-    fn turn_back(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
-        if self.part() == 0 { self.back(around.settings().language) } else { self.leave_copy() }
     }
 
     fn fold(&self) -> Option<Spot> {

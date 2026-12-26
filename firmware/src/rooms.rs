@@ -11,7 +11,7 @@ use core::{
     ops::{Deref, DerefMut},
 };
 
-use oxiflipper_ui::{Area, Door, Loads, Memory, PartId, Stays};
+use oxiflipper_ui::{Area, Door, Memory, NotHere, PartId, Stays};
 
 use crate::arena::{Arena, Block};
 
@@ -51,16 +51,16 @@ impl Memory for Rooms {
     type Away<T: Stays> = Infallible;
     type Code<A: Area> = &'static dyn Door<A>;
 
-    fn place<T: Stays + Default>(&mut self) -> Option<Room<T>> {
+    fn place<T: Stays + Default>(&mut self) -> Result<Room<T>, NotHere> {
         const { assert!(!needs_drop::<T>(), "nothing would drop it") }
-        let block = self.0.block(Layout::new::<T>())?;
+        let block = self.0.block(Layout::new::<T>()).ok_or(NotHere::NoRoom)?;
         // SAFETY: the block has the size and the alignment of `T`, and nobody else has an address of it.
         fill(unsafe { block.start().cast::<MaybeUninit<T>>().as_mut() });
-        Some(Room { block, _value: PhantomData })
+        Ok(Room { block, _value: PhantomData })
     }
 
-    fn code<A: Area>(&mut self, part: PartId) -> Loads<&'static dyn Door<A>> {
-        Loads::Here(A::code(part.part))
+    fn code<A: Area>(&mut self, part: PartId) -> Result<&'static dyn Door<A>, NotHere> {
+        Ok(A::code(part.part))
     }
 
     fn put_away<T: Stays, U: Stays>(
@@ -71,7 +71,11 @@ impl Memory for Rooms {
         Err((room, held))
     }
 
-    fn bring_back<T: Stays, U: Stays>(&mut self, room: Infallible, _: Infallible) -> Option<(Room<T>, Room<U>)> {
+    fn bring_back<T: Stays, U: Stays>(
+        &mut self,
+        room: Infallible,
+        _: Infallible,
+    ) -> Result<(Room<T>, Room<U>), ((Infallible, Infallible), NotHere)> {
         match room {}
     }
 }

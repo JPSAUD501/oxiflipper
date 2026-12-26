@@ -5,16 +5,16 @@
 use oxiflipper_area_home as home;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text, Turn};
-use oxiflipper_pretend::Heap;
+use oxiflipper_pretend::Small;
 use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, ScreenRow};
 use oxiflipper_ui::{Beside, Condition, Date, Ending, Language, Order, Settings, Shell, Ticket, Told, Yes};
 
-pub type System = oxiflipper_catalog::System<Heap>;
+pub type System = oxiflipper_catalog::System<Small>;
 #[allow(
     dead_code,
     reason = "each file of tests is a program of its own, and not all of them do work that keeps things"
 )]
-pub type Held = oxiflipper_catalog::Held<Heap>;
+pub type Held = oxiflipper_catalog::Held<Small>;
 
 pub struct Device {
     pub shell: Shell<System>,

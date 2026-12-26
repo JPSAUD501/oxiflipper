@@ -15,7 +15,7 @@ use oxiflipper_ports::{
     self as ports, BridgeNews, Broken, Clock as _, Computer, Connected, Desk, DoorCode, Drives, Fault, Files, Holder,
     ModuleEnd, Passed, Pin, Slot, Taken, serve,
 };
-use oxiflipper_pretend::{Device as Pretend, Heap, Tasks};
+use oxiflipper_pretend::{Device as Pretend, Small, Tasks};
 use oxiflipper_protocol::oxi::{
     ChipsRead, ChipsWrite, DoorRead, Effect, PinsPower, PinsPowerRail, PinsSet, PinsWatch, ProblemCode, Request,
     ScreenContent, SerialOpen, SerialOpenPort, SerialRead, SerialWrite,
@@ -131,10 +131,10 @@ struct World<'r> {
 
 impl<'r> Stage<'r> {
     fn new(room: &'r Room) -> Self {
-        Self::with(room, Heap::default())
+        Self::with(room, Small::default())
     }
 
-    fn with(room: &'r Room, memory: Heap) -> Self {
+    fn with(room: &'r Room, memory: Small) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let mut storage = Storage::new(room.device.card.clone());
@@ -855,37 +855,41 @@ fn a_program_that_asks_for_nonsense_gets_nothing() {
 fn the_adapter_begins_when_its_code_comes_late() {
     let room = Room::new();
     let bridge = &room.device.header.bridge;
-    let memory = Heap::default();
+    let memory = Small::default();
     let mut stage = Stage::with(&room, memory.clone());
     stage.device.shell.open("pins", None).expect("it is an area");
     stage.wait(300);
-    let comes = |stage: &mut Stage<'_>, how: Result<(), ProblemCode>| {
-        let part = stage.device.shell.loading().expect("something waits").part;
-        if how.is_ok() {
-            memory.comes(part);
-        }
-        stage.device.shell.arrived(how);
+    let comes = |stage: &mut Stage<'_>| {
+        stage.device.shell.arrived(memory.ends());
         stage.wait(100);
     };
-    memory.is_slow();
+    memory.waits();
     stage.press(&[Key::Ok]);
-    // Nothing is sent, and the list does not move, until the code is there. Then the SD card is gone.
+    // Nothing is sent, and the list does not move, until the code is there.
     stage.press(&[Key::Down]);
-    stage.device.shell.sd_card(SdCard::Missing);
-    comes(&mut stage, Err(ProblemCode::NoCard));
-    assert!(stage.device.shell.loading().is_some_and(|loading| loading.failed == Some(ProblemCode::NoCard)));
     assert!(bridge.how().is_none());
-    stage.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
-    stage.press(&[Key::Ok]);
-    comes(&mut stage, Ok(()));
+    comes(&mut stage);
     stage.shows("pins.serial", &["On 13, 14"]);
     assert!(bridge.how().is_some(), "the key said that it begins");
 
     stage.press(&[Key::Back]);
     assert!(bridge.how().is_none());
     stage.press(&[Key::Back]);
-    comes(&mut stage, Ok(()));
+    comes(&mut stage);
     assert_eq!((stage.device.screen().as_str(), stage.device.selected().as_str()), ("pins", "USB serial"));
+
+    stage.press(&[Key::Ok]);
+    stage.device.shell.sd_card(SdCard::Missing);
+    memory.has_card(false);
+    comes(&mut stage);
+    assert_eq!(stage.device.screen(), "opening.no-card");
+    memory.has_card(true);
+    stage.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+    comes(&mut stage);
+    stage.shows("pins.serial", &["On 13, 14"]);
+    assert!(bridge.how().is_none(), "a card that is put in begins nothing");
+    stage.press(&[Key::Up, Key::Ok]);
+    assert!(bridge.how().is_some());
 }
 
 #[test]

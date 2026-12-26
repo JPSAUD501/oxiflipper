@@ -1100,8 +1100,8 @@ impl Area for Files {
         }
     }
 
-    fn turn_back(&mut self, _: &mut Us<'_, '_>) -> Step {
-        match &self.screen {
+    fn retreat(&mut self, _: &mut Us<'_, '_>) -> bool {
+        let step = match &self.screen {
             Screen::Job(job) => self.go(self.after_no(job.task, ProblemCode::StoppedByPerson)),
             Screen::Typing { naming, .. } => self.stop_typing(*naming),
             Screen::Note(_, after) => self.go(*after),
@@ -1116,7 +1116,8 @@ impl Area for Files {
             | Screen::Details(_)
             | Screen::Options { .. }
             | Screen::Answer { .. } => Step::Leave,
-        }
+        };
+        !matches!(step, Step::Leave)
     }
 
     fn fold(&self) -> Option<Spot> {

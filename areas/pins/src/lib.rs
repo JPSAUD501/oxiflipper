@@ -144,13 +144,7 @@ impl Pins {
     fn went(&mut self, went: Went, around: &Around<'_, '_, Options>) -> Step {
         match went {
             Went::Here(change) => change.into(),
-            Went::Back => {
-                let is_from_header = matches!(&self.tool, Current::Control(control) if control.from_header);
-                let above = self.tool.above().filter(|_| !self.is_direct || is_from_header);
-                let Some(above) = above else { return Step::Leave };
-                (self.tool, self.takes_over) = (above, false);
-                Change::Returned.into()
-            }
+            Went::Back => self.back(),
             Went::Open(place) => {
                 (self.tool, self.takes_over) = (Current::open(place, around.options), false);
                 Change::Opened.into()
@@ -163,6 +157,14 @@ impl Pins {
             Went::Card(trouble) => Step::Card(trouble),
             Went::Save(keep, name) => self.cover(Over::Naming(Naming::new(keep, name.as_str()))),
         }
+    }
+
+    fn back(&mut self) -> Step {
+        let is_from_header = matches!(&self.tool, Current::Control(control) if control.from_header);
+        let above = self.tool.above().filter(|_| !self.is_direct || is_from_header);
+        let Some(above) = above else { return Step::Leave };
+        (self.tool, self.takes_over) = (above, false);
+        Change::Returned.into()
     }
 
     fn cover(&mut self, over: Over) -> Step {
@@ -351,8 +353,8 @@ impl Area for Pins {
         Self::code(self.part()).touch(self, touch, is_ok, around)
     }
 
-    fn turn_back(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
-        self.went(Went::Back, around)
+    fn retreat(&mut self, _: &mut Around<'_, '_, Options>) -> bool {
+        !matches!(self.back(), Step::Leave)
     }
 
     fn is_unsaved(&self) -> bool {

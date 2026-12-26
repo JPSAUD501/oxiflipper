@@ -842,8 +842,8 @@ impl Area for Rfid {
         }
     }
 
-    fn turn_back(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
-        self.back()
+    fn retreat(&mut self, _: &mut Around<'_, '_, Options>) -> bool {
+        !matches!(self.back(), Step::Leave)
     }
 
     fn fold(&self) -> Option<Spot> {

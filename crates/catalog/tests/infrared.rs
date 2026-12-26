@@ -14,7 +14,7 @@ use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{HOLD, Key, Line, Text, Turn};
 use oxiflipper_infrared::{Decoder, Index, Message, Protocol, Raw, SILENCE, Signal};
 use oxiflipper_ports::{self as ports, Desk, Files, Late, Pin, Sender, Slot, Taken, serve};
-use oxiflipper_pretend::{Ear, Heap, Play, Tasks};
+use oxiflipper_pretend::{Ear, Play, Small, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, InfraredEdit, InfraredEditChange, InfraredFacts, InfraredLibraries, InfraredLibrariesResult,
     InfraredListen, InfraredSave, InfraredSaveResult, InfraredSend, InfraredSignals, InfraredTry, InfraredTryResult,
@@ -1234,47 +1234,44 @@ fn a_card_that_goes_while_it_saves_costs_nothing() {
 /// learned is in none of them.
 #[test]
 fn what_was_learned_waits_for_code_that_comes_late() {
-    let memory = Heap::default();
+    let memory = Small::default();
     let mut port = Port::with(System::new(memory.clone()));
-    let comes = |port: &mut Port, how: Result<(), ProblemCode>| {
-        let part = port.device.shell.loading().expect("something waits").part;
-        if how.is_ok() {
-            memory.comes(part);
-        }
-        port.device.shell.arrived(how);
+    let comes = |port: &mut Port| {
+        port.device.shell.arrived(memory.ends());
         port.wait(500);
     };
     port.press(LEARN_TV);
     port.hear("test_kaseikyo decoder_input1");
     port.hear("test_kaseikyo decoder_input2");
-    memory.is_slow();
+    memory.waits();
     port.press(&[Key::Back]);
     // The keys that were in a hurry do nothing, and nobody listens any more.
     port.press(&[Key::Down, Key::Ok]);
     port.hear("test_kaseikyo decoder_input3");
     port.world.pull_out_the_card();
     port.device.shell.sd_card(SdCard::Missing);
-    comes(&mut port, Err(ProblemCode::NoCard));
-    assert!(port.device.shell.loading().is_some_and(|loading| loading.failed == Some(ProblemCode::NoCard)));
+    memory.has_card(false);
+    comes(&mut port);
+    assert_eq!(port.device.screen(), "opening.no-card");
+    memory.has_card(true);
     port.world.put_in_the_card(&mut port.device);
-    port.press(&[Key::Ok]);
-    comes(&mut port, Ok(()));
+    comes(&mut port);
     assert!(port.device.screen() == "infrared.learned" && port.read().contains("TV, 2 buttons"), "{}", port.read());
 
     // The first press on the keys of the remote waits for nothing: they are there already.
     port.choose("Test");
-    comes(&mut port, Ok(()));
+    comes(&mut port);
     assert!(port.world.plays().is_empty(), "to go there sends nothing");
     port.press(&[Key::Up]);
     assert_eq!(port.messages(), [panasonic(0x1C)]);
     port.press(&[Key::Back]);
-    comes(&mut port, Ok(()));
+    comes(&mut port);
 
     port.choose("Save");
     port.choose("TV Office");
     port.wait(2000);
     let saved = port.world.file("infrared/TV Office.ir").expect("it is saved before anything else is loaded");
-    comes(&mut port, Ok(()));
+    comes(&mut port);
     assert!(port.device.screen() == "infrared.remote" && port.read().contains("TV Office"), "{}", port.read());
     let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
     assert_eq!(names, ["Power", "Vol_up"]);

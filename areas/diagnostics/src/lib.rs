@@ -357,8 +357,8 @@ impl Area for Diagnostics {
         Self::code(self.part()).touch(self, touch, is_ok, around)
     }
 
-    fn turn_back(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
-        self.back(around)
+    fn retreat(&mut self, around: &mut Around<'_, '_, Options>) -> bool {
+        !matches!(self.back(around), Step::Leave)
     }
 
     fn is_unsaved(&self) -> bool {
