@@ -152,7 +152,7 @@ async fn begin(parts: Parts) {
     for port in Which::ALL {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
     }
-    tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, &shared.bluetooth)));
+    tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, shared.bluetooth)));
     tasks.spawn(defmt::unwrap!(interface::run(display, identity.panel, &shared.display_and_card, keys)));
 }
 

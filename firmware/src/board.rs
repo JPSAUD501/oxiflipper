@@ -162,7 +162,7 @@ impl Board {
                 secrets: Secrets::new(p.AES1),
                 flash: Flash::new(p.FLASH),
                 random: Random::new(p.RNG),
-                bluetooth: Bluetooth::new(),
+                bluetooth: &BLUETOOTH,
                 bus: Bus::new(bus::Wires { i2c: p.I2C1, clock: p.PA9, data: p.PA10 }, bus_speed(&identity)),
             },
             identity,
@@ -186,6 +186,8 @@ impl Board {
         }
     }
 }
+
+static BLUETOOTH: Bluetooth = Bluetooth::new();
 
 /// Upstream slows down for the boards that came before.
 fn bus_speed(identity: &Identity) -> Hertz {

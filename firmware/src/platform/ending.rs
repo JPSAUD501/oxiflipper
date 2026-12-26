@@ -128,7 +128,7 @@ impl Parts for Owners {
 
 impl Owners {
     async fn rest_bluetooth(&self) {
-        let bluetooth = &self.shared.bluetooth;
+        let bluetooth = self.shared.bluetooth;
         let Some(mut state) = bluetooth.state() else { return bluetooth.order(Order::Rest).await };
         if !matches!(state.try_get(), Some(State::Broken(_))) {
             bluetooth.rest(&mut state).await;

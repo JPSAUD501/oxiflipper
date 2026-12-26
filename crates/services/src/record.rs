@@ -250,35 +250,52 @@ impl Record {
         })
     }
 
-    /// What a developer reads, a line at a time.
+    /// What a developer reads. Each line is only made when its turn comes, because all of them take 1 KB of the stack.
     pub fn lines(&self) -> impl Iterator<Item = Text<{ crate::log::LONGEST }>> {
-        let Self { cause, uptime, stack_left, registers, trail, version, place, message } = *self;
-        let what = Text::from_format(format_args!(
-            "{cause}, after {uptime} s in {version}, with {stack_left} bytes of the stack never used"
-        ));
-        let why = Text::from_format(format_args!("{message}, at {place}"));
+        [About::What, About::Why, About::Place, About::Registers, About::Callers]
+            .into_iter()
+            .filter_map(|about| self.line(about))
+    }
+
+    #[inline(never)]
+    fn line(&self, about: About) -> Option<Text<{ crate::log::LONGEST }>> {
+        let Self { cause, uptime, stack_left, registers, trail, version, place, message } = self;
         let Registers { general, stack, caller, at, status } = registers;
-        let head = Text::from_format(format_args!(
-            "at {at:08x} called from {caller:08x}, stack {stack:08x}, status {status:08x}"
-        ));
-        let line = |name: &'static str, numbers: &[u32]| {
+        let numbers = |name: &'static str, numbers: &[u32]| {
             let mut line = Text::from_format(format_args!("{name}"));
             numbers.iter().for_each(|number| line.push(Text::<9>::from_format(format_args!(" {number:08x}")).as_str()));
             line
         };
         // A panic is an ordinary call, and says where it was.
-        let is_panic = cause == Cause::Panic;
-        let known = trail.iter().position(|caller| *caller == 0).unwrap_or(DEPTH);
-        [
-            Some(what),
-            (!message.as_str().is_empty() || !place.as_str().is_empty()).then_some(why),
-            (!is_panic).then_some(head),
-            (!is_panic).then(|| line("r0 to r12:", &general)),
-            (known != 0).then(|| line("callers:", &trail[..known])),
-        ]
-        .into_iter()
-        .flatten()
+        let is_panic = *cause == Cause::Panic;
+        match about {
+            About::What => Some(Text::from_format(format_args!(
+                "{cause}, after {uptime} s in {version}, with {stack_left} bytes of the stack never used"
+            ))),
+            About::Why => (!message.as_str().is_empty() || !place.as_str().is_empty())
+                .then(|| Text::from_format(format_args!("{message}, at {place}"))),
+            About::Place => (!is_panic).then(|| {
+                Text::from_format(format_args!(
+                    "at {at:08x} called from {caller:08x}, stack {stack:08x}, status {status:08x}"
+                ))
+            }),
+            About::Registers => (!is_panic).then(|| numbers("r0 to r12:", general)),
+            About::Callers => {
+                let known = trail.iter().position(|caller| *caller == 0).unwrap_or(DEPTH);
+                (known != 0).then(|| numbers("callers:", &trail[..known]))
+            }
+        }
     }
+}
+
+/// What one of the [`Record::lines`] is about.
+#[derive(Clone, Copy)]
+enum About {
+    What,
+    Why,
+    Place,
+    Registers,
+    Callers,
 }
 
 fn text<const ROOM: usize>(length: usize, next: &mut impl FnMut() -> u32) -> Text<ROOM> {

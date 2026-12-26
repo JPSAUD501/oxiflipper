@@ -101,7 +101,7 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
-        shell.condition = Some(condition::now());
+        look_at_the_device(shell);
         let power = power::known();
         let has = (power.is_low, power.empty != Notice::None);
         if has.0 && !had.0 || has.1 && !had.1 {
@@ -128,9 +128,15 @@ fn shell() -> &'static mut Shell<System> {
     let is_left_handed = calendar::system().is_left_handed();
     let settings = Settings { sound: Some(true), is_left_handed, ..Settings::default() };
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
-    let shell = Shell::new_in(place, System::default(), settings);
+    let shell = Shell::new_in(place, System::default, settings);
     shell.has.turn_off = true;
     shell
+}
+
+/// Apart, because the text of the time is made in there.
+#[inline(never)]
+fn look_at_the_device(shell: &mut Shell<System>) {
+    shell.condition = Some(condition::now());
 }
 
 /// What does not count is never done.
