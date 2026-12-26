@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::fmt;
+use core::fmt::{self, Write as _};
 use core::str::FromStr;
 
 use crate::Fault;
@@ -17,10 +17,9 @@ impl FromStr for Decimal {
     type Err = Fault;
 
     fn from_str(word: &str) -> Result<Self, Fault> {
-        let (is_negative, digits) = match word.as_bytes().first() {
-            Some(b'-') => (true, &word[1..]),
-            Some(b'+') => (false, &word[1..]),
-            _ => (false, word),
+        let (is_negative, digits) = match word.strip_prefix('-') {
+            Some(digits) => (true, digits),
+            None => (false, word.strip_prefix('+').unwrap_or(word)),
         };
         let (whole, rest) = digits.split_once('.').unwrap_or((digits, ""));
         let mut all = whole.bytes().chain(rest.bytes());
@@ -40,8 +39,39 @@ impl FromStr for Decimal {
 
 impl fmt::Display for Decimal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let sign = if self.0 < 0 { "-" } else { "" };
-        let number = self.0.unsigned_abs();
-        write!(f, "{sign}{}.{:06}", number / ONE as u64, number % ONE as u64)
+        if self.0 < 0 {
+            f.write_str("-")?;
+        }
+        let (mut left, mut has_begun) = (self.0.unsigned_abs(), false);
+        for (at, power) in POWERS.into_iter().enumerate() {
+            let mut digit = b'0';
+            while left >= power {
+                (left, digit) = (left - power, digit + 1);
+            }
+            // The last one before the point is there also when it is 0.
+            has_begun |= digit != b'0' || at + 1 + PLACES == POWERS.len();
+            if at + PLACES == POWERS.len() {
+                f.write_str(".")?;
+            }
+            if has_begun {
+                f.write_char(char::from(digit))?;
+            }
+        }
+        Ok(())
     }
 }
+
+/// How many digits are after the point.
+const PLACES: usize = 6;
+
+/// What each digit counts, from the first that a number can have. With these it takes no division of 64 bits, which is a
+/// kilobyte in the program of an app that has no other use for it.
+const POWERS: [u64; 19] = {
+    let mut powers = [1; 19];
+    let mut at = powers.len() - 1;
+    while at > 0 {
+        powers[at - 1] = 10 * powers[at];
+        at -= 1;
+    }
+    powers
+};

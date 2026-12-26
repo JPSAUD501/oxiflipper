@@ -20,7 +20,7 @@ mod write;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Question, Row, Scroll, Tabs,
-    Touch, Turn, View, is_same_name, step, within,
+    Touch, Turn, View, cut, is_same_name, step, within,
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Card, Change, End, Group, Language, Origin, Right, Rights, Scene, Step, Stroke,
@@ -342,9 +342,9 @@ impl IconEdit {
         let file = if opened.is_folder { file.trim_end_matches(|letter| letter != '/') } else { file };
         let file = file.trim_end_matches('/');
         let name = name_of(file, "");
-        let place = &file[..file.len() - name.len()];
+        let place = cut(file, ..file.len() - name.len());
         let end = name.rfind('.').filter(|end| *end > 0 && !opened.is_folder).unwrap_or(name.len());
-        self.begin(&name[..end], place);
+        self.begin(cut(name, ..end), place);
         self.is_named = true;
         if is_here && opened.is_ours && opened.is_whole {
             let count = self.album.count();
@@ -901,16 +901,18 @@ impl App for IconEdit {
 
     const SCENES: &'static [Scene] = SCENES;
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self::new(with.language);
+    fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
+        Self::new(with.language)
+    }
+
+    fn opened(&mut self, file: Option<&str>, with: &mut With<'_>) {
         if let Some(file) = file {
-            app.load(file, with);
+            self.load(file, with);
         } else if let Some((draft, name)) = Draft::find(with.files)
-            && open(with.files, draft.path().as_str(), &mut app.album, png::is_dark).is_ok()
+            && open(with.files, draft.path().as_str(), &mut self.album, png::is_dark).is_ok()
         {
-            app.restore(draft, name.as_str());
+            self.restore(draft, name.as_str());
         }
-        app
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {

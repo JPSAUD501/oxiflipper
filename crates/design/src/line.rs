@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::fmt;
+use core::{fmt, slice::SliceIndex};
+
+/// This part of a text, or nothing when the text has no such part.
+///
+/// Brackets do the same and panic without one. The words of that panic bring 6 KB with them, for how each letter of all
+/// alphabets is written, into every app that has them once. So what an app can reach takes its parts with this.
+pub fn cut(text: &str, part: impl SliceIndex<str, Output = str>) -> &str {
+    text.get(part).unwrap_or_default()
+}
 
 /// The longest text a person can type, in characters.
 pub const LONGEST: usize = 64;
@@ -45,8 +53,8 @@ pub fn free_name(wanted: &str, is_taken: impl Fn(&str) -> bool) -> Option<Line> 
     (2u32..).find_map(|number| {
         let end = Text::<24>::from_format(format_args!(" {number}{kind}"));
         let ends = stem.char_indices().map(|(at, letter)| at + letter.len_utf8()).take(longest - end.count());
-        let cut = ends.take_while(|cut| *cut <= 4 * LONGEST - end.length).last().unwrap_or(0);
-        let name = Line::from_format(format_args!("{}{}", stem[..cut].trim_end(), end.as_str()));
+        let length = ends.take_while(|length| *length <= 4 * LONGEST - end.length).last().unwrap_or(0);
+        let name = Line::from_format(format_args!("{}{}", cut(stem, ..length).trim_end(), end.as_str()));
         (!is_taken(name.as_str())).then_some(name)
     })
 }

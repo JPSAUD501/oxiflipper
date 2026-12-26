@@ -2,7 +2,7 @@
 
 //! Which files a picture becomes, on the card and on a computer, and how they get there without a loss.
 
-use oxiflipper_design::{Line, is_same_name};
+use oxiflipper_design::{Line, cut, is_same_name};
 use oxiflipper_kit::{Files, Over, Trouble, file_named};
 
 use crate::{
@@ -158,7 +158,7 @@ impl Target<'_> {
             let (start, end) = path.split_at_checked(stem.as_str().len())?;
             let (number, ending) = end.strip_prefix('_')?.rsplit_once('.')?;
             let is_own = start.eq_ignore_ascii_case(stem.as_str())
-                && ending.eq_ignore_ascii_case(&self.format.ending()[1..])
+                && ending.eq_ignore_ascii_case(cut(self.format.ending(), 1..))
                 && number.bytes().all(|byte| byte.is_ascii_digit());
             is_own.then_some(number).filter(|number| !number.is_empty())
         });
@@ -273,7 +273,7 @@ impl Target<'_> {
             Format::Png if self.frames == Frames::All => {
                 let is_going = (0..self.album.count()).all(|at| give(&mut typed(png(self.album.frame(at)))));
                 _ = is_going
-                    && give(&mut SPEED[1..].bytes().chain(*b"\n\n"))
+                    && give(&mut cut(SPEED, 1..).bytes().chain(*b"\n\n"))
                     && give(&mut number(self.album.rate).chain(*b"\n\n"));
             }
             Format::Png => _ = give(&mut typed(png(frame))),

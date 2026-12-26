@@ -9,7 +9,7 @@ use core::fmt::Write as _;
 use crate::{
     canvas::{Area, Canvas},
     frame::{Fit, WIDTH, digest},
-    line::{Line, Text},
+    line::{Line, Text, cut},
 };
 
 /// From the top of an accent to the end of a tail.
@@ -420,7 +420,7 @@ fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<I
         let from = text.len() - rest.len();
         let end = line_end(rest, room, weight, at);
         let sign = if at == Break::Words { "" } else { sign_at(rest, end) };
-        let (line, after) = rest.split_at(end);
+        let (line, after) = (cut(rest, ..end), cut(rest, end..));
         rest = after.trim_start();
         Some(Piece { from, line: line.trim_end(), sign })
     })
@@ -428,7 +428,7 @@ fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<I
 
 /// What says how a name goes on when a line of it ends here.
 fn sign_at(text: &str, end: usize) -> &'static str {
-    let (line, after) = (text[..end].trim_end(), text[end..].trim_start());
+    let (line, after) = (cut(text, ..end).trim_end(), cut(text, end..).trim_start());
     if after.is_empty() {
         return "";
     }
@@ -464,7 +464,7 @@ fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
     }
     if at != Break::Words {
         let sign = sign_at(text, end);
-        if !sign.is_empty() && weight.width(text[..end].trim_end()) + 1 + weight.width(sign) > room {
+        if !sign.is_empty() && weight.width(cut(text, ..end).trim_end()) + 1 + weight.width(sign) > room {
             // Whatever it needs there has the same width.
             end = weight.end_within(text, room - 1 - weight.width(sign));
         }
@@ -500,7 +500,7 @@ fn longest_end(text: &str, room: i32, lines: i32, weight: Weight) -> &str {
         (width <= room * lines).then_some(at)
     });
     let from = longest.last().unwrap_or(text.len());
-    let mut ends = text[from..].char_indices().map(|(at, _)| &text[from + at..]);
+    let mut ends = cut(text, from..).char_indices().map(|(at, _)| cut(text, from + at..));
     ends.find(|end| count_lines(end, room, weight) <= lines).unwrap_or_default()
 }
 
@@ -575,7 +575,7 @@ pub(crate) fn shortened(text: &str, room: i32, weight: Weight) -> Line {
 
 /// As much of the beginning as fits in one line.
 fn start_of(text: &str, room: i32, weight: Weight) -> &str {
-    text[..weight.end_within(text, room)].trim_end()
+    cut(text, ..weight.end_within(text, room)).trim_end()
 }
 
 /// The end of a name that has only this line. It gets more than half, because it may be a number and what kind of file
@@ -583,11 +583,11 @@ fn start_of(text: &str, room: i32, weight: Weight) -> &str {
 fn end_of(text: &str, room: i32, weight: Weight) -> &str {
     let end = longest_end(text, room * 3 / 5, 1, weight);
     let word_in = |part: &'_ str| part.find(BREAKS).map(|at| part.len() - at - 1).filter(|length| *length > 0);
-    let last_word = text.rfind(BREAKS).map(|at| &text[at + 1..]);
-    let is_whole = text[..text.len() - end.len()].ends_with(BREAKS);
+    let last_word = text.rfind(BREAKS).map(|at| cut(text, at + 1..));
+    let is_whole = cut(text, ..text.len() - end.len()).ends_with(BREAKS);
     match word_in(end) {
         _ if is_whole => end,
-        Some(length) => &text[text.len() - length..],
+        Some(length) => cut(text, text.len() - length..),
         None => last_word.filter(|word| !word.is_empty() && weight.width(word) <= room * 3 / 4).unwrap_or(end),
     }
 }
@@ -712,9 +712,10 @@ impl Canvas<'_> {
                 let end = end_of(text, room, weight);
                 let start = start_of(text, room - weight.width(end) - 1, weight);
                 // At the end of a word, when that does not cost much.
-                let word =
-                    start.rfind(BREAKS).filter(|at| 2 * at >= start.len() && !text[start.len()..].starts_with(BREAKS));
-                write(self, [word.map_or(start, |at| &start[..at]), MORE, end]);
+                let word = start
+                    .rfind(BREAKS)
+                    .filter(|at| 2 * at >= start.len() && !cut(text, start.len()..).starts_with(BREAKS));
+                write(self, [word.map_or(start, |at| cut(start, ..at)), MORE, end]);
                 return 1;
             }
             (Rule::Name, _) => (most - most / 2 - 1, most / 2),
@@ -725,9 +726,9 @@ impl Canvas<'_> {
             if at < before {
                 write(self, ["", line, ""]);
             } else {
-                let line = start_of(&text[from..], room, weight);
+                let line = start_of(cut(text, from..), room, weight);
                 write(self, [line, MORE, ""]);
-                rest = &text[from + line.len()..];
+                rest = cut(text, from + line.len()..);
             }
         }
         let end = longest_end(rest, area.width, after, weight);
