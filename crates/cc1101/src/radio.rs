@@ -17,8 +17,6 @@ pub const LONGEST_PACKET: usize = 61;
 
 /// How often the chip is asked whether a packet came or went.
 const POLL: u32 = 1_000;
-/// The slowest rate that the chip has is 0.6 kBaud, and 64 bytes take 0.9 s there.
-const SENDING_POLLS: u32 = 2_000;
 
 /// Why the chip did not do it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -335,28 +333,34 @@ pub struct Received {
 }
 
 impl<B: Board> Receiving<B, Packets> {
-    /// Waits for the next packet and puts it at the start of `buffer`. One whose checksum is wrong is passed over. The
-    /// chip listens again before this returns. Dropping it halfway loses nothing: a packet is read all at once.
+    /// Waits for the next packet, as [`Receiving::look`] takes it. Dropping it halfway loses nothing: a packet is read all
+    /// at once.
     pub async fn next(&mut self, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Received, Trouble> {
-        let held = &mut self.held;
         loop {
-            match held.chip.state()? {
-                // The chip goes idle by itself when a packet ends, and before that nothing may be read: the errata has
-                // the last byte come twice.
-                Some(State::Idle | State::Overflow) => {
-                    let received = take(&mut held.chip, buffer)?;
-                    held.chip.order(Strobe::FlushReceived)?;
-                    held.confirm(State::Idle)?;
-                    held.chip.order(Strobe::Receive)?;
-                    if let Some(received) = received {
-                        return Ok(received);
-                    }
-                }
-                // It calibrated after the last packet, and without a frequency it hears nothing more.
-                Some(State::Receiving) if !held.chip.holds()? => return Err(Trouble::NoLock),
-                _ => {}
+            if let Some(received) = self.look(buffer)? {
+                return Ok(received);
             }
-            held.chip.wait(POLL).await;
+            self.held.chip.wait(POLL).await;
+        }
+    }
+
+    /// Whether a packet came. It goes to the start of `buffer`, and the chip listens again before this returns. One whose
+    /// checksum is wrong is passed over. One look each millisecond is enough.
+    pub fn look(&mut self, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Option<Received>, Trouble> {
+        let held = &mut self.held;
+        match held.chip.state()? {
+            // The chip goes idle by itself when a packet ends, and before that nothing may be read: the errata has the last
+            // byte come twice.
+            Some(State::Idle | State::Overflow) => {
+                let received = take(&mut held.chip, buffer)?;
+                held.chip.order(Strobe::FlushReceived)?;
+                held.confirm(State::Idle)?;
+                held.chip.order(Strobe::Receive)?;
+                Ok(received)
+            }
+            // It calibrated after the last packet, and without a frequency it hears nothing more.
+            Some(State::Receiving) if !held.chip.holds()? => Err(Trouble::NoLock),
+            _ => Ok(None),
         }
     }
 }
@@ -434,6 +438,10 @@ impl<B: Board> Sending<'_, B, Direct> {
 pub struct Payload<'p>(&'p [u8]);
 
 impl<'p> Payload<'p> {
+    /// No packet takes so long, in milliseconds. The slowest rate that the chip has is 0.6 kBaud, and 64 bytes take 0.9 s
+    /// there.
+    pub const SLOWEST_MS: u32 = 2_000;
+
     pub const fn new(bytes: &'p [u8]) -> Option<Self> {
         match bytes.len() {
             1..=LONGEST_PACKET => Some(Self(bytes)),
@@ -468,21 +476,29 @@ impl<B: Board> Tuned<B, Packets> {
 impl<B: Board> Sending<'_, B, Packets> {
     /// Waits until the packet is gone. Then the chip is silent, and [`Sending::stop`] gives it back for the next one.
     pub async fn gone(&mut self) -> Result<(), Trouble> {
-        for _ in 0..SENDING_POLLS {
-            // The chip leaves for the air in less than this, so one that is idle after it has sent, or never will.
+        for _ in 0..Payload::SLOWEST_MS {
             self.held.chip.wait(POLL).await;
-            // Nobody waits to see it send, because a look that comes late finds a short packet gone.
-            match self.held.chip.state()? {
-                // Idle comes first: only then is what is left in the memory not about to go. A module that lost its power
-                // halfway is idle and empty too.
-                Some(State::Idle) if self.held.chip.steady(Status::ToSend)? == 0 => {
-                    self.on_air = None;
-                    return self.held.confirm(State::Idle);
-                }
-                Some(State::Idle | State::Underflow) => break,
-                _ => {}
+            if self.is_gone()? {
+                return Ok(());
             }
         }
         Err(Trouble::Stuck)
+    }
+
+    /// The same for whoever waits in its own way. It may only ask once a millisecond is over since the order to send: the
+    /// chip leaves for the air in less than that, so one that is idle after it has sent, or never will.
+    pub fn is_gone(&mut self) -> Result<bool, Trouble> {
+        // Nobody waits to see it send, because a look that comes late finds a short packet gone.
+        match self.held.chip.state()? {
+            // Idle comes first: only then is what is left in the memory not about to go. A module that lost its power halfway
+            // is idle and empty too.
+            Some(State::Idle) if self.held.chip.steady(Status::ToSend)? == 0 => {
+                self.on_air = None;
+                self.held.confirm(State::Idle)?;
+                Ok(true)
+            }
+            Some(State::Idle | State::Underflow) => Err(Trouble::Stuck),
+            _ => Ok(false),
+        }
     }
 }

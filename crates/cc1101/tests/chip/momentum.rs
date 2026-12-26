@@ -178,7 +178,7 @@ fn a_signal_leaves_the_chip_as_momentum_does() {
     for case in golden.cases() {
         let preset = match (after(case, "preset"), after(case, "custom")) {
             (Some(name), _) => preset(name),
-            (_, Some(hex)) => Some(Preset::read(&bytes(hex)).expect("it can be used")),
+            (_, Some(hex)) => Some(Preset::<Direct>::read(&bytes(hex)).expect("it can be used")),
             _ => None,
         };
         let Some(preset) = preset else { continue };

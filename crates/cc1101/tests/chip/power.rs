@@ -24,7 +24,7 @@ fn sent_with(place: &str, preset: &Preset<Direct>, hertz: u32, dbm: i8) -> Resul
 
 /// OOK from a file, silent for a 0 and with this level for a 1.
 fn ook(level: u8) -> Preset<Direct> {
-    Preset::read(&[0x08, 0x32, 0x22, 0x11, 0, 0, 0, level, 0, 0, 0, 0, 0, 0]).expect("it can be used")
+    Preset::<Direct>::read(&[0x08, 0x32, 0x22, 0x11, 0, 0, 0, level, 0, 0, 0, 0, 0, 0]).expect("it can be used")
 }
 
 const fn only(level: u8) -> [u8; 8] {

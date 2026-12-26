@@ -69,18 +69,7 @@ pub(super) async fn play<S: Source>(
     source: &mut S,
     connect: impl FnMut(),
 ) -> Result<(), Stopped<S::Error>> {
-    let mut player = Player::new(feed, plan, connect);
-    let mut piece = Piece::new();
-    while !piece.is_last {
-        poll_fn(|cx| player.poll_left(cx, Piece::AHEAD)).await.map_err(|Late| Stopped::Late)?;
-        piece.fill(source).await.map_err(Stopped::Source)?;
-        let mut left = piece.pulses();
-        while !left.is_empty() {
-            let taken = poll_fn(|cx| player.poll_play(cx, left)).await.map_err(|Late| Stopped::Late)?;
-            left = left.get(taken..).unwrap_or_default();
-        }
-    }
-    poll_fn(|cx| player.poll_left(cx, 0)).await.map_err(|Late| Stopped::Late)
+    Player::new(feed, plan, connect).play(source).await
 }
 
 /// Plays what it is given, for as long as more comes in time.
@@ -110,6 +99,28 @@ impl<'b, P: Plan, C: Connect> Player<'b, P, C> {
     /// ready when the last pulse is over.
     pub fn poll_left(&mut self, cx: &mut Context<'_>, micros: u32) -> Poll<Result<(), Late>> {
         self.playing.poll_left(cx, &mut self.plan, &mut self.pin, micros)
+    }
+
+    /// Plays a whole signal, and comes back when its last pulse is over. Nothing can come after it.
+    pub async fn play<S: Source>(&mut self, source: &mut S) -> Result<(), Stopped<S::Error>> {
+        let mut piece = Piece::new();
+        while !piece.is_last {
+            poll_fn(|cx| self.poll_left(cx, Piece::AHEAD)).await.map_err(|Late| Stopped::Late)?;
+            piece.fill(source).await.map_err(Stopped::Source)?;
+            let mut left = piece.pulses();
+            while !left.is_empty() {
+                let taken = poll_fn(|cx| self.poll_play(cx, left)).await.map_err(|Late| Stopped::Late)?;
+                left = left.get(taken..).unwrap_or_default();
+            }
+        }
+        poll_fn(|cx| self.poll_left(cx, 0)).await.map_err(|Late| Stopped::Late)
+    }
+
+    /// Leaves the pin at rest, and gives it back.
+    pub fn stop(self) -> C {
+        let Self { playing, plan: _, pin } = self;
+        drop(playing);
+        pin
     }
 }
 

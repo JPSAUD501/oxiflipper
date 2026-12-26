@@ -77,7 +77,6 @@ class Module(Trial):
             case "it waits for the module to go":
                 self.plug("absent")
             case "it waits with the module again":
-                self.rest(0)
                 self.plug("none")
                 self.press("right")
             case "it waits for OK":

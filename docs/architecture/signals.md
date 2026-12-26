@@ -1,6 +1,6 @@
 # Pulses in and out
 
-[`signals`](../../firmware/src/signals/mod.rs) hears and plays pulses with a timer and DMA, and [`ports`](../../firmware/src/ports/mod.rs) gives that to a job as the [`Ear`](../../crates/ports/src/ear.rs) and the [`Emitter`](../../crates/ports/src/emitter.rs) of infrared. What the drivers do for each radio is in [Hardware](hardware.md#pulses-in-and-out). This page has what all of them count on, and how to find out on a device whether it is true.
+[`signals`](../../firmware/src/signals/mod.rs) hears and plays pulses with a timer and DMA, and [`ports`](../../firmware/src/ports/mod.rs) gives that to a job as the [`Ear`](../../crates/ports/src/ear.rs) and the [`Emitter`](../../crates/ports/src/emitter.rs) of infrared, and as the [`Radio`](../../crates/ports/src/radio.rs) of Sub-GHz. What the drivers do for each radio is in [Hardware](hardware.md#pulses-in-and-out). This page has what all of them count on, and how to find out on a device whether it is true.
 
 ## What a job can count on
 
@@ -10,6 +10,17 @@
 - **What is sent is at most 50 ms ahead, and the pulse that the source is at.** The source is asked for 8 ms more when 40 are left. More would send on after a key was let go, and less would not outlast a picture. **What keeps the tasks waiting for more than 40 ms cuts a signal in two:** the light goes off, stays off, and the job hears `Late`.
 - **A signal starts when the job waits for it for the first time.** So it has its 40 ms from the first pulse on, and a file that is slow to open delays the start and cuts nothing.
 - **The ear and the light of one job share the two channels, in one direction at a time.** While the light sends, the ear hears nothing, which is right: it would only hear the light. A light that is started while the ear listens is `Late` at once.
+
+## The radio of Sub-GHz
+
+[`SubGhz`](../../firmware/src/ports/radio.rs) is one port for both chips, the one inside and the one of a module on the header. A job says which it wants, and hears which it got. Each chip is a `Half`: a [`Tuner`](../../crates/cc1101/src/tuner.rs), which takes the chip from whatever it does to whatever comes next, and a `Wire`, which is what hears and drives its data pin. Only the wire differs between the two. That of the chip inside is TIM2 with the bench's two channels. That of a module has the same, and the pin comes in through a comparator and goes out by DMA ([Hardware](hardware.md#the-sub-ghz-chip)). A job that looks for a module and finds none has the one inside alone.
+
+- **The pin has somebody who holds it low before the chip lets go of it, and until the chip is off the air.** To send goes: a weak pull to low, the order to the chip, the pin as an output, the pulses. To stop goes the same way back, so nothing goes out that no job said, also when a job is dropped in the middle of a pulse.
+- **It listens again after a signal without being tuned.** Another frequency costs a millisecond and another preset two, and the core waits for them.
+- **A chip that went away is found out by asking.** The strength comes with a look at whether the chip still listens, so a job that asks for it ten times a second knows. While it sends, the port asks four times a second whether the chip still does, and whether the band has time left. If not, the signal ends and the job hears `Late`. Then `may_send` says for how long.
+- **How far the person lets it send is what the job last asked `may_send` about.** It is asked of the rules again when the signal starts. A job that never asked has the region.
+- **The sound is what the job heard, a pulse at a time.** Whoever runs the job takes the bench and then the speaker, and has `Hears::tend` go on beside the job, or the last pulses come again and again.
+- **A packet has a port of its own,** [`Packets`](../../crates/ports/src/packets.rs), on the same radio. The chip is asked every millisecond whether one came. It could say so on the data pin, but that belongs to a timer here, and a packet waits in the chip until it was read.
 
 ## What the capture rests on
 
@@ -65,5 +76,5 @@ And if they do not:
 Then, in this order:
 
 1. **Hold a key of the remote for a minute** and press Up and Down on the Flipper meanwhile. Pulses goes up all the time, and the display goes on. Nothing is lost.
-2. **Sub-GHz and RFID** use the same way with other channels: 2 and 1 for the chip, and 4 and 3 for the comparator (`OR1.TI4_RMP` = 01, 28.4.22). Each needs a look of its own. A CC1101 on the header comes in through that comparator too, from B2 (`INPSEL` = 01). If RFID is heard and a module is not, that number is wrong.
+2. **Sub-GHz and RFID** use the same way with other channels: 2 and 1 for the chip, and 4 and 3 for the comparator (`OR1.TI4_RMP` = 01, 28.4.22). Each needs a look of its own. For Sub-GHz that is the fourth trial, with a remote at 433.92 MHz, and then [`subghz_test`](../../firmware/examples/subghz_test.rs), which sends only after OK. A CC1101 on the header comes in through that comparator too, from B2 (`INPSEL` = 01). If RFID is heard and a module is not, that number is wrong.
 3. **The light, only when the person says so.** The tenth trial sends at 10, 38 and 56 kHz and at 1 MHz, one signal for each press of OK. An oscilloscope on a photodiode, or a second Flipper that reads raw, has to see the lengths that `made` in [`run.py`](../../scripts/signals-test/run.py) says, each edge within half a wave. After each one, and when Back or Right cuts it, the light is off.

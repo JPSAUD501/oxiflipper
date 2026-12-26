@@ -39,7 +39,7 @@ impl<'b> Ear<'b> {
     /// Hears whatever is on the antenna by then.
     pub async fn listen(self) -> Listener<'b> {
         let Self { timer, dma, comparator, pin } = self;
-        let comparator = On::new(comparator, Place::Antenna).await;
+        let comparator = Comparator::new(comparator, Place::Antenna).await;
         let input = Input { channel: 3, high: Level::High, filter: Filter::None, remap: COMPARATOR_1 };
         Listener { recorder: Recorder::new(timer, dma, Flex::new(pin), input, SILENCE), _comparator: comparator }
     }
@@ -47,7 +47,7 @@ impl<'b> Ear<'b> {
 
 pub struct Listener<'b> {
     recorder: Recorder<'b>,
-    _comparator: On<'b>,
+    _comparator: Comparator<'b>,
 }
 
 impl Listener<'_> {
@@ -59,7 +59,7 @@ impl Listener<'_> {
 
 /// What the first comparator looks at. The pin is analog while nobody makes anything else of it.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Place {
+enum Place {
     /// C5, against 0.6 V: upstream's name for that, `1_2VREFINT`, is one half of the reference of 1.2 V.
     Antenna = 0,
     /// B2, against the whole reference. A wire that has 3.3 V or nothing is far from it either way.
@@ -67,10 +67,15 @@ pub(super) enum Place {
 }
 
 /// The comparator, while it looks.
-pub(super) struct On<'b>(#[expect(dead_code, reason = "it is off again before somebody else has it")] Peri<'b, COMP1>);
+pub struct Comparator<'b>(#[expect(dead_code, reason = "it is off again before somebody else has it")] Peri<'b, COMP1>);
 
-impl<'b> On<'b> {
-    pub async fn new(comparator: Peri<'b, COMP1>, place: Place) -> Self {
+impl<'b> Comparator<'b> {
+    /// It looks at B2, the data of a CC1101 there.
+    pub async fn on_header(comparator: Peri<'b, COMP1>) -> Self {
+        Self::new(comparator, Place::Header).await
+    }
+
+    async fn new(comparator: Peri<'b, COMP1>, place: Place) -> Self {
         pac::COMP1.csr().write(|w| {
             w.set_pwrmode(PowerMode::MediumSpeed);
             w.set_inmsel(match place {
@@ -90,7 +95,7 @@ impl<'b> On<'b> {
     }
 }
 
-impl Drop for On<'_> {
+impl Drop for Comparator<'_> {
     fn drop(&mut self) {
         pac::COMP1.csr().write_value(Default::default());
     }

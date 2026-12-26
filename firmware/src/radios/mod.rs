@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The two radio chips inside, the CC1101 and the ST25R3916.
+//! The two radio chips inside, the CC1101 and the ST25R3916, and a CC1101 on the header.
 
 use oxiflipper_cc1101::{Front, Radio, Wiring};
 use oxiflipper_services::log::Level;
@@ -8,7 +8,7 @@ use oxiflipper_services::log::Level;
 use crate::{bench::Bench, log};
 
 pub mod outside;
-mod spi;
+pub mod spi;
 pub mod subghz;
 
 use spi::{Inside, Pause, Ready, Selected, Wires};

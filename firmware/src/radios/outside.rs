@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A CC1101 on the header. [`open`] gives a [`Radio`] with the same states as the one inside, that takes the same rules of
-//! the country and the same time on the air. What it is powered with goes with it, so nobody has to remember to turn that
+//! the country and the same time on the air. With a [`Half`](crate::ports::radio::half::Half) around it, it is the other side
+//! of [`SubGhz`](crate::ports::radio::SubGhz). What it is powered with goes with it, so nobody has to remember to turn that
 //! off: whatever state it is dropped in, the chip is put to sleep and nothing drives the pins any more.
 //!
-//! A job asks the owner of the header for [`Select::pins`]. It asks without the 5 V, because [`open`] turns them on: a loan with them
-//! is lost when they fail, and a module that lives on the 3.3 V works all the same. While it has the module it also waits for
-//! [`Loan::lost`](crate::header::owner::Loan::lost), and drops everything here when that comes.
+//! A job asks the owner of the header for [`Select::pins`]. It asks without the 5 V, because [`open`] turns them on: a loan
+//! with them is lost when they fail, and a module that lives on the 3.3 V works all the same. While it has the module it
+//! also waits for [`Loan::lost`](crate::header::owner::Loan::lost), and drops everything here when that comes.
 
-#![expect(dead_code, reason = "no port uses it yet")]
+#![expect(dead_code, reason = "no job uses the radio yet")]
 
 use core::{convert::Infallible, future::poll_fn};
 
@@ -16,7 +17,7 @@ use embassy_stm32::{
     Peri,
     gpio::{Level, Output, Speed},
     pac,
-    peripherals::{PA4, PA6, PA7, PB2, PB3, PC3, SPI1},
+    peripherals::{PA4, PA6, PA7, PB2, PB3, PC3},
     spi,
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
@@ -28,7 +29,7 @@ use oxiflipper_cc1101::{Board, Front, Identity, Radio, Trouble, Wiring};
 use oxiflipper_header::{Parts, Pin, State, Why};
 
 use super::{
-    spi::{Bus, Pause},
+    spi::{Bus, HeaderWires, Pause},
     subghz::Data,
 };
 use crate::{
@@ -63,17 +64,27 @@ impl Select {
     }
 }
 
-/// All that a module is on. The two are apart, because the pin of the signal goes to [`Air`](crate::signals::subghz::Air) and
-/// [`Standby`](crate::signals::subghz::Standby) while the [`Radio`] has the wires.
+/// All that a module is on, apart by who has it: the bus is made together with the one inside, the [`Radio`] selects, and
+/// the pin of the signal goes to a [`DataWire`](crate::ports::radio::wire::DataWire).
 pub struct Socket<'h> {
-    pub wires: Wires<'h>,
+    pub bus: BusPins<'h>,
+    pub select: SelectPins<'h>,
     pub data: Lent<'h, PB2>,
 }
 
-pub struct Wires<'h> {
+pub struct BusPins<'h> {
     a7: Lent<'h, PA7>,
     a6: Lent<'h, PA6>,
     b3: Lent<'h, PB3>,
+}
+
+impl BusPins<'_> {
+    pub fn wires(&mut self) -> HeaderWires<'_> {
+        HeaderWires { clock: self.b3.pin(), output: self.a7.pin(), input: self.a6.pin() }
+    }
+}
+
+pub struct SelectPins<'h> {
     a4: Lent<'h, PA4>,
     pin_7: Seventh<'h>,
 }
@@ -87,18 +98,16 @@ enum Seventh<'h> {
 impl<'h> Socket<'h> {
     /// Out of a loan of [`Select::pins`].
     pub fn of(header: &Header<'h>, select: Select) -> Result<Self, Refusal> {
-        let wires = Wires {
-            a7: header.lend()?,
-            a6: header.lend()?,
-            b3: header.lend()?,
-            a4: header.lend()?,
-            pin_7: match select {
-                Select::Pin4 { has_amplifier: false } => Seventh::SomebodyElses,
-                Select::Pin4 { has_amplifier: true } => Seventh::Amplifier(header.lend()?),
-                Select::Pin7 => Seventh::Select(header.lend()?),
-            },
+        let pin_7 = match select {
+            Select::Pin4 { has_amplifier: false } => Seventh::SomebodyElses,
+            Select::Pin4 { has_amplifier: true } => Seventh::Amplifier(header.lend()?),
+            Select::Pin7 => Seventh::Select(header.lend()?),
         };
-        Ok(Self { wires, data: header.lend()? })
+        Ok(Self {
+            bus: BusPins { a7: header.lend()?, a6: header.lend()?, b3: header.lend()? },
+            select: SelectPins { a4: header.lend()?, pin_7 },
+            data: header.lend()?,
+        })
     }
 }
 
@@ -129,26 +138,26 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const STARTS_WITHIN: Duration = Duration::from_millis(50);
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// Turns the 5 V on, looks for the module, and gives its chip at rest. Nothing goes on the air.
+/// Turns the 5 V on, looks for the module, and gives its chip at rest. Nothing goes on the air. The bus is the second one of
+/// [`Wires::for_both`](super::spi::Wires::for_both).
 ///
 /// A module that lives on the 3.3 V is found too, also when the 5 V fail: that only matters when nobody answers. With no
 /// module it takes as long as the 5 V do and [`STARTS_WITHIN`] more. Dropped halfway, it leaves nothing on.
 ///
 /// Nobody may turn the 3.3 V off meanwhile, so it takes the turn with them too.
 pub async fn open<'b>(
-    spi: Peri<'b, SPI1>,
-    wires: &'b mut Wires<'_>,
+    bus: Bus<'b>,
+    pins: &'b mut SelectPins<'_>,
     data: Peri<'_, PB2>,
     supply: &'b mut Supply,
 ) -> Result<(Radio<Outside<'b>>, Identity), Problem> {
     const SPEED: Speed = Speed::Low;
-    let pin_4 = Output::new(wires.a4.pin(), Level::High, SPEED);
-    let (select, amplifier, quiet) = match &mut wires.pin_7 {
+    let pin_4 = Output::new(pins.a4.pin(), Level::High, SPEED);
+    let (select, amplifier, quiet) = match &mut pins.pin_7 {
         Seventh::SomebodyElses => (pin_4, None, None),
         Seventh::Amplifier(pin) => (pin_4, Some(Output::new(pin.pin(), Level::Low, SPEED)), None),
         Seventh::Select(pin) => (Output::new(pin.pin(), Level::High, SPEED), None, Some(pin_4)),
     };
-    let bus = Bus::on_header(spi, wires.b3.pin(), wires.a7.pin(), wires.a6.pin());
     let bus = Line { bus, _quiet: quiet, _power: Power::new(supply) };
     let wiring = Wiring { bus, select, ready: Ready, delay: Pause };
     let mut radio = Radio::new(wiring, Front::Header { amplifier });

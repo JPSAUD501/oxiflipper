@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Runs firmware/examples/subghz_test.rs in the emulator, puts a remote on the air, presses the keys that it waits for,
-and looks at the chip whenever it waits.
+"""Runs firmware/examples/subghz_test.rs in the emulator, puts a remote and a packet on the air, presses the keys that it
+waits for, and looks at the chip meanwhile.
 
     cargo firmware --example subghz_test
     run.py target/thumbv7em-none-eabihf/release/examples/subghz_test EMULATOR
@@ -17,50 +17,106 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/emulator"))
-from trial import CHECK, MARK, PATIENCE, STATE, NoEmulator, Trial  # noqa: E402
+from trial import CHECK, MARK, PATIENCE, STATE, NoEmulator, Trial, tell  # noqa: E402
 
 REMOTE = 433_940_000
-# On for as long as the emulator can have it, because its time runs faster than ours.
-CARRIER = f"@{REMOTE}," + ",".join(["10000000,-1"] * 30_000)
-# What the example sends, in microseconds. The emulator rounds each edge.
-SENT = [100, -200, 300, -400, 500, -600, 700, -800, 900]
+# In microseconds, for as long as the emulator can have it, because its time runs faster than ours.
+CARRIER = ",".join(["10000000,-1"] * 30_000)
+PULSES = ",".join(["500,-1000"] * 30_000)
+HEARD = b"from the other side"
+SENT = b"and back to it"
+# How the example says that it waits for a look at the chip.
+LOOK = "OK once it looked: "
+# A code of the example.
+CODE = [100, -200, 300, -400, 500, -600, 700, -800, 900, -1000]
+
+
+def packet(content: bytes) -> str:
+    return (bytes([len(content)]) + content).hex().upper()
 
 
 class Chip(Trial):
     is_right = True
 
-    def tell(self, what: str, is_right: bool, more: str) -> None:
-        self.is_right &= is_right
-        print(f"  {'ok ' if is_right else 'BAD'} {what}: {more}", flush=True)
+    def check(self, what: str, got: object, wanted: object) -> None:
+        self.is_right &= tell(what, got, wanted)
 
-    def look_at(self, name: str) -> str:
-        return self.ask(f"qom-get /machine/subghz {name}").strip().strip('"')
+    def of(self, name: str) -> str:
+        return self.look_at("subghz", name)
 
-    def look(self, sent: list[int]) -> None:
-        state = self.look_at("radio")
-        self.tell("the chip sleeps", "state=sleep" in state, state)
-        air = self.look_at("tx")
-        frequency, *pulses = air.split(",")
-        is_right = len(pulses) == len(sent) and all(abs(int(one) - other) <= 1 for one, other in zip(pulses, sent))
-        self.tell("what went on the air", is_right and frequency == (f"@{REMOTE}" if sent else ""), air or "nothing")
+    def signals(self) -> int:
+        """How often it was on the air."""
+        return sum(line.endswith(" TX") for line in self.of("states").splitlines())
 
-    def answer(self, what: str) -> None:
-        """Does what the example waits for."""
-        if what == "it waits for Right":
-            self.look([])
-            file = Path(self.scratch.name) / "air"
-            file.write_text(CARRIER)
-            refused = self.ask(f"qom-set /machine/subghz rx file:{file}").strip()
-            assert not refused, refused
-            self.ask("sendkey right 30")
-        elif what == "it waits for OK":
-            self.look([])
-            self.ask("sendkey ret 30")
+    def rests(self) -> None:
+        self.check("the chip sleeps", self.of("states").split()[-1], "SLEEP")
+        self.check("nothing joins the antenna", self.of("antenna"), "isolated")
+
+    def codes(self, count: int | None) -> None:
+        """What went out last is so many codes, or `None` for some and a part of one."""
+        frequency, *pulses = self.of("tx").split(",")
+        self.check("it is where the remote is", frequency, f"@{REMOTE}")
+        # The emulator says each edge in whole microseconds, and has no silence after the last pulse.
+        wanted = CODE * (count or len(pulses) // len(CODE) + 1)
+        close = [abs(int(one) - other) <= 1 for one, other in zip(pulses, wanted)]
+        if count is None:
+            self.check("it is codes", all(close[:-1]) and len(close) > len(CODE), True)
+        else:
+            self.check("so many pulses are right", sum(close), len(wanted) - 1)
+            self.check("and no others are there", len(pulses), len(wanted) - 1)
+
+    def answer(self, what: str, got: int) -> None:
+        """Does what the example waits for, and looks at what it did."""
+        match what:
+            case "it waits for Right":
+                self.give("subghz", "rx", f"@{REMOTE},{CARRIER}")
+                self.press("right")
+            case "it waits for Up":
+                self.rests()
+                self.give("subghz", "rx", f"@{REMOTE},{PULSES}")
+                self.press("up")
+            case "it waits for Down":
+                self.rests()
+                self.give("subghz", "rx", "@300000000,1")
+                self.give("subghz", "signal", "-40 33")
+                self.press("down")
+                # The one with the wrong checksum is for nobody.
+                for one in ("bad,", ""):
+                    self.give("subghz", "packet", f"@{REMOTE},{one}{packet(HEARD)}")
+                    while self.of("packet"):
+                        time.sleep(0.05)
+            case "it waits for OK":
+                self.rests()
+                self.check("times on the air before OK", self.signals(), 0)
+                self.press()
+            case "it waits for Back":
+                time.sleep(0.5)
+                self.check("it sends without an end", self.of("states").split()[-1], "TX")
+                self.press("backspace")
+            case _ if what.startswith(LOOK):
+                self.look(what.removeprefix(LOOK), got)
+                self.press()
+
+    def look(self, what: str, got: int) -> None:
+        match what:
+            case "nothing went out":
+                self.check("times on the air", self.signals(), 0)
+            case "three codes are out":
+                self.codes(3)
+            case "so many codes are out":
+                self.codes(got)
+            case "it is stopped":
+                self.rests()
+                self.codes(None)
+            case "the packets are out":
+                self.rests()
+                first = self.of("sent").splitlines()[0]
+                self.check("the packet", first.partition(",")[2], packet(SENT))
 
     def try_all(self) -> None:
         shown, moved = 0, time.monotonic()
         while time.monotonic() < moved + PATIENCE:
-            time.sleep(0.2)
+            time.sleep(0.05)
             memory = self.after(MARK)
             if memory is None:
                 continue
@@ -68,13 +124,14 @@ class Chip(Trial):
             for at in range(shown, count):
                 what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
                 what = what.rstrip(bytes(1)).decode()
-                self.tell(what, got == wanted, f"{got} for {wanted}")
-                self.answer(what)
+                self.check(what, got, wanted)
+                self.answer(what, got)
                 shown, moved = count, time.monotonic()
             if is_over:
-                self.look(SENT)
+                self.rests()
+                self.check("what the data sheet forbids", self.of("misuse"), "")
                 return
-        self.tell("it gets to its end", False, self.fault() or "it hangs")
+        self.check("it gets to its end", self.fault() or "it hangs", True)
 
 
 def main() -> int:

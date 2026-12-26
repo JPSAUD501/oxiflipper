@@ -15,16 +15,15 @@ use embassy_time::Instant;
 use oxiflipper_cc1101::{Airtime, DataPin, Front, Pull, Radio, Region, Wiring};
 use oxiflipper_parts::identity;
 
-pub use super::spi::{Inside, Wires};
-use super::spi::{Pause, Ready};
+use super::spi::{Bus, Inside, Pause, Ready};
 
 /// The chip for as long as one job has the bench, whatever state it is in. It is at rest as soon as nobody has it.
 pub fn inside<'b>(
-    wires: Wires<'b>,
+    bus: Bus<'b>,
     select: &'b mut Output<'static>,
     antenna: &'b mut Output<'static>,
 ) -> Radio<Inside<'b>> {
-    let wiring = Wiring { bus: wires.for_subghz(), select, ready: Ready, delay: Pause };
+    let wiring = Wiring { bus, select, ready: Ready, delay: Pause };
     Radio::new(wiring, Front::Inside { switch: antenna })
 }
 

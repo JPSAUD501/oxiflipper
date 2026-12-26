@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A CC1101 on the header, through its states and through all that can be wrong with it. scripts/outside-test/run.py runs
-//! it in the emulator, and is who plugs the module in and pulls it out.
+//! The radio of a job with a CC1101 on the header, through its states and through all that can be wrong with it.
+//! scripts/outside-test/run.py runs it in the emulator, and is who plugs the module in and pulls it out.
 //!
 //! Each step waits for a key: Right goes on, or Left at the first one for a module that is selected with pin 7. Nothing is
 //! sent before OK, and what comes after that OK sends again only after another one.
@@ -10,12 +10,12 @@
 #![no_main]
 #![allow(dead_code, unfulfilled_lint_expectations, reason = "it takes the files of the firmware, and not all in them")]
 
-use core::sync::atomic::AtomicU32;
+use core::{convert::Infallible, sync::atomic::AtomicU32};
 
 use cortex_m::asm;
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
-use embassy_futures::select::select;
+use embassy_futures::{join::join, select::select};
 use embassy_stm32::{
     interrupt,
     interrupt::InterruptExt,
@@ -25,12 +25,15 @@ use embassy_stm32::{
     },
 };
 use embassy_time::Timer;
-use oxiflipper_cc1101::{Airtime, Failed, Frequency, Identity, Place, Preset, Radio, Range, Refusal, Rules, Trouble};
+use oxiflipper_cc1101::{Identity, Trouble};
 use oxiflipper_design::Key;
-use oxiflipper_edges::Heard;
 use oxiflipper_header::Why;
 use oxiflipper_parts::{identity, keys::Contacts};
-use oxiflipper_signal::{Level, Pulse};
+use oxiflipper_ports::{
+    Antenna, Barred, Heard, Limits, Listening, Permit, Radio, Sender, Stop, Tuning, Unsent, Untuned, Used,
+};
+use oxiflipper_signal::{Carrier, Level, Pulse};
+use oxiflipper_subghz::{Preset, SILENCE};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
@@ -65,6 +68,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/ports/mod.rs"]
+mod ports;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -100,21 +105,22 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
-use bench::Bench;
 use board::Board;
-use header::owner::{Ask, Loan};
+use header::owner::Ask;
 use keys::Keys;
+use ports::radio::{
+    Law, SubGhz,
+    half::{Half, Side},
+    wire::DataWire,
+};
 use radios::{
-    outside::{Outside, Problem, Select, Socket, open},
-    subghz::{Wires, airtime, inside, region},
+    outside::{Problem, Select, Socket, open},
+    spi::Wires,
+    subghz::{airtime, inside, region},
 };
 use report::Findings;
-use shared::{Shared, Supply};
-use signals::{
-    Dma, Rings,
-    subghz::{Air, Standby},
-};
-use turns::Turn;
+use shared::Shared;
+use signals::{Comparator, Dma, Lane, Rings};
 
 const REMOTE: u32 = 433_940_000;
 /// What run.py puts on the air there, in microseconds.
@@ -124,8 +130,6 @@ const FILE: [u8; 22] = [
     0x0A, 0x02, b'B', b'R', 0x12, 0x10, 0x08, 0x90, 0xA3, 0xBF, 0xCE, 0x01, 0x10, 0xF0, 0xBC, 0xA9, 0xCF, 0x01, 0x18,
     0x0A, 0x20, 0x01,
 ];
-/// In seconds.
-const SHARE: u64 = 36;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -148,122 +152,195 @@ fn main() -> ! {
     }
 }
 
-fn at(hertz: u32) -> Frequency {
-    defmt::unwrap!(Frequency::new(hertz))
+fn at(hertz: u32, from: Antenna) -> Tuning<'static> {
+    static AM650: Preset = Preset::Am650;
+    Tuning { hertz, registers: AM650.registers().bytes(), from, has_sound: false }
 }
 
-type Memory = [[AtomicU32; 64]; 2];
+const MODULE: Antenna = Antenna::Outside;
 
-/// What a job with a module has.
-struct Job<'t> {
-    bench: Turn<'t, Bench>,
-    pins: Socket<'static>,
-    supply: Turn<'t, Supply>,
-    loan: Loan,
+/// What each job here has.
+struct Jobs<'a> {
+    shared: &'static Shared,
+    select: Select,
+    rings: Rings<'static>,
+    law: Law<'a>,
 }
 
-impl<'t> Job<'t> {
-    async fn new(shared: &'t Shared, select: Select) -> Self {
-        let bench = shared.bench.take().await;
-        let wish = defmt::unwrap!(Ask::new("trial", select.pins()).lend().ok());
-        let loan = defmt::unwrap!(wish.await.ok());
-        let pins = defmt::unwrap!(Socket::of(&loan, select).ok());
-        Self { bench, pins, supply: shared.supply.take().await, loan }
+impl Jobs<'_> {
+    /// One job, with both radios and with what became of the module.
+    async fn run<T>(&mut self, job: impl AsyncFnOnce(&mut dyn Radio, Result<Identity, Problem>) -> T) -> T {
+        let Self { shared, select, rings, law } = self;
+        let bench = &mut *shared.bench.take().await;
+        let loan = defmt::unwrap!(Ask::new("trial", select.pins()).lend().ok()).await;
+        let loan = defmt::unwrap!(loan.ok());
+        let mut pins = defmt::unwrap!(Socket::of(&loan, *select).ok());
+        let mut supply = shared.supply.take().await;
+
+        let wires = Wires {
+            spi: bench.spi.reborrow(),
+            clock: bench.spi_clock.reborrow(),
+            input: bench.spi_in.reborrow(),
+            output: bench.spi_out.reborrow(),
+        };
+        let (bus, other_bus) = wires.for_both(pins.bus.wires());
+        let (module, found) = match open(other_bus, &mut pins.select, pins.data.pin(), &mut supply).await {
+            Ok((module, identity)) => (Some(module), Ok(identity)),
+            Err(problem) => (None, Err(problem)),
+        };
+        let comparator = Comparator::on_header(bench.rfid_comparator.reborrow()).await;
+        let lane = Lane::new(Dma {
+            first: bench.dma2_channel_1.reborrow(),
+            second: bench.dma2_channel_2.reborrow(),
+            rings: rings.reborrow(),
+        });
+        let outside = (pins.data.pin(), &comparator);
+        let (wire, other_wire) =
+            DataWire::both(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), outside, &lane, None);
+        let mut inside = Half::new(inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna), wire, *law);
+        let mut outside = module.map(|module| Half::new(module, other_wire, *law));
+        let outside = outside.as_mut().map(|half| half as &mut dyn Side);
+        job(&mut SubGhz::new(&mut inside, outside, *law), found).await
     }
-}
 
-/// By their fields, because B2 and the timer go to somebody else.
-macro_rules! module {
-    ($bench:expr, $pins:expr, $supply:expr) => {
-        open($bench.spi.reborrow(), &mut $pins.wires, $pins.data.pin(), &mut *$supply).await
-    };
+    /// What there is to say about the module, and nothing else.
+    async fn look(&mut self) -> Result<Identity, Problem> {
+        self.run(async |_, found| found).await
+    }
 }
 
 #[embassy_executor::task]
 async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wires: keys::Wires) {
     let mut found = Findings;
-    let memory = cortex_m::singleton!(: Memory = [const { [const { AtomicU32::new(0) }; 64] }; 2]);
-    let rings = &mut Rings::new(defmt::unwrap!(memory));
+    let memory: Option<&'static mut _> = cortex_m::singleton!(
+        : [[AtomicU32; 512]; 2] = [const { [const { AtomicU32::new(0) }; 512] }; 2]
+    );
     let mut keys = Keys::new(wires);
     let airtime = airtime();
     let region = region(factory, Some(&FILE));
-    let rules = Rules { range: Range::Usual, place: Place::of(region.as_ref()) };
 
     found.is("it waits with nothing on the pins", true);
-    let select = match press(&mut keys, &[Key::Right, Key::Left]).await {
+    let way = match press(&mut keys, &[Key::Right, Key::Left]).await {
         Key::Left => Select::Pin7,
         _ => Select::Pin4 { has_amplifier: true },
     };
-    found.is("nobody is there", look(shared, select).await == Err(Problem::Chip(Trouble::Absent)));
+    let law = Law { region: region.as_ref(), airtime: &airtime };
+    let jobs = &mut Jobs { shared, select: way, rings: Rings::new(defmt::unwrap!(memory)), law };
+    jobs.run(async |radio, problem| {
+        found.is("nobody is there", problem == Err(Problem::Chip(Trouble::Absent)) && !radio.has_module());
+        found.is("none is made up", radio.tune(&at(REMOTE, MODULE)) == Err(Untuned::NoModule));
+        found.is("the one inside does it", radio.tune(&at(REMOTE, Antenna::Automatic)) == Ok(Used::Inside));
+    })
+    .await;
     found.is("no pin is left driven", is_at_rest());
 
     found.is("it waits with something else there", true);
     press(&mut keys, &[Key::Right]).await;
-    found.is("it is something else", look(shared, select).await == Err(Problem::Chip(Trouble::Stranger)));
+    found.is("it is something else", jobs.look().await == Err(Problem::Chip(Trouble::Stranger)));
     found.is("no pin is left driven", is_at_rest());
 
     found.is("it waits with the module", true);
     press(&mut keys, &[Key::Right]).await;
-    let version = look(shared, select).await.map_or(0, |chip| chip.version.into());
-    found.check("the module answers, version", version, 20);
+    jobs.run(async |radio, module| {
+        found.check("the module answers, version", module.map_or(0, |chip| chip.version.into()), 20);
+        found.is("also when it is asked again", radio.has_module());
+        found.is("it goes first", radio.tune(&at(REMOTE, Antenna::Automatic)) == Ok(Used::Outside));
+        found.is("both take their turns", radio.tune(&at(REMOTE, Antenna::Inside)) == Ok(Used::Inside));
+        found.is("in either order", radio.tune(&at(REMOTE, MODULE)) == Ok(Used::Outside));
+    })
+    .await;
     found.is("no pin is left driven", is_at_rest());
 
-    let heard = hear(shared, select, rings, &mut found).await;
-    found.is("what it hears is to the microsecond", heard == Ok(HEARD));
+    let heard = jobs.run(async |radio, _| hear(radio, &mut found).await).await;
+    found.is("what it hears is to the microsecond", heard == HEARD);
     found.is("no pin is left driven", is_at_rest());
-    let trouble = lose(shared, select, &mut found).await;
-    found.is("it is gone while it listens", trouble == Problem::Chip(Trouble::Absent));
+    jobs.run(async |radio, _| {
+        let _ = radio.tune(&at(REMOTE, MODULE));
+        let (ear, meter) = radio.listen();
+        let listening = Listening::new(ear, SILENCE);
+        found.is("it listens", meter.strength().is_some());
+        found.is("it waits for the module to go", true);
+        while meter.strength().is_some() {
+            Timer::after_millis(5).await;
+        }
+        drop(listening);
+        found.is("it is gone while it listens", radio.tune(&at(REMOTE, MODULE)) == Err(Untuned::NoModule));
+        found.is("the one inside goes on", radio.tune(&at(REMOTE, Antenna::Automatic)) == Ok(Used::Inside));
+        found.is("it waits with the module again", true);
+        press(&mut keys, &[Key::Right]).await;
+        found.is("the same job finds it again", radio.tune(&at(REMOTE, Antenna::Automatic)) == Ok(Used::Outside));
+    })
+    .await;
     found.is("no pin is left driven", is_at_rest());
 
-    found.is("it waits with the module again", true);
-    press(&mut keys, &[Key::Right]).await;
-    // The job is dropped while the chip listens, and while somebody looks for it.
-    select_listen(shared, select).await;
+    // A job is dropped while somebody looks for the module, and one while it listens.
+    select(jobs.look(), Timer::after_micros(100)).await;
+    let listen = jobs.run(async |radio, _| {
+        let _ = radio.tune(&at(REMOTE, MODULE));
+        let (ear, _) = radio.listen();
+        let _listening = Listening::new(ear, SILENCE);
+        core::future::pending::<()>().await;
+    });
+    select(listen, Timer::after_millis(300)).await;
     found.is("no pin is left driven", is_at_rest());
 
     found.is("it waits for OK", true);
     press(&mut keys, &[Key::Ok]).await;
-    let refused = send(shared, select, rings, 315_000_000, &rules, &airtime, Then::Stop, &mut found).await;
-    found.is(
-        "it does not send outside the bands",
-        refused == Err(Problem::Chip(Trouble::Refused(Refusal::OutsideBands))),
-    );
-    let sent = send(shared, select, rings, REMOTE, &rules, &airtime, Then::Stop, &mut found).await;
-    found.is("it sends inside", sent.is_ok());
+    jobs.run(async |radio, _| {
+        const ELSEWHERE: u32 = 315_000_000;
+        found.is("it says where it may not send", radio.may_send(ELSEWHERE, Limits::Region) == Err(Barred::Region));
+        found.is("and does not", send(radio, ELSEWHERE, &mut ten()).await == Err(Unsent::Late));
+        found.is("it sends inside", send(radio, REMOTE, &mut ten()).await == Ok(()));
+    })
+    .await;
     found.is("no pin is left driven", is_at_rest());
 
     found.is("it waits for OK again", true);
     press(&mut keys, &[Key::Ok]).await;
-    let ended = send(shared, select, rings, REMOTE, &rules, &airtime, Then::Rest(SHARE), &mut found).await;
-    found.is(
-        "the time ends in the middle of a signal",
-        matches!(ended, Err(Problem::Chip(trouble)) if is_time_up(trouble)),
-    );
-    found.is("and the chip inside has none left either", is_time_up(send_inside(shared, &rules, &airtime).await));
+    jobs.run(async |radio, _| {
+        let look = async {
+            Timer::after_millis(100).await;
+            // Of an amplifier, or the select of a module on pin 7 that nobody talks to now.
+            found.is("pin 7 is high while it sends", GPIOC.odr().read().odr(3) == Odr::High);
+            found.is("and pin 4 is high", GPIOA.odr().read().odr(4) == Odr::High);
+        };
+        let (sent, ()) = join(send(radio, REMOTE, &mut endless()), look).await;
+        found.is("the time ends in the middle of a signal", sent == Err(Unsent::Late));
+        let _ = radio.tune(&at(REMOTE, Antenna::Inside));
+        let barred = radio.may_send(REMOTE, Limits::Region);
+        found.is("the chip inside has none left either", matches!(barred, Err(Barred::TimeUp { minutes: 1..=65 })));
+        found.is("and does not send", play(radio, REMOTE, &mut ten()).await == Err(Unsent::Late));
+    })
+    .await;
 
     found.is("it waits for the last OK", true);
     press(&mut keys, &[Key::Ok]).await;
-    // Only so that the time does not end first.
-    let free = Rules { range: Range::Usual, place: Place::Ignored };
-    let lost = send(shared, select, rings, REMOTE, &free, &airtime, Then::Lose, &mut found).await;
-    found.is("it is gone while it sends", lost == Err(Problem::Chip(Trouble::Absent)));
+    jobs.run(async |radio, _| {
+        // Only so that the time does not end first.
+        let _ = radio.may_send(REMOTE, Limits::Beyond);
+        let go = async {
+            Timer::after_millis(100).await;
+            found.is("it waits for the module to go", true);
+        };
+        let (sent, ()) = join(send(radio, REMOTE, &mut endless()), go).await;
+        let there = radio.tune(&at(REMOTE, MODULE));
+        found.is("the signal ends", sent == Err(Unsent::Late));
+        found.is("because it is gone", there == Err(Untuned::NoModule));
+    })
+    .await;
     found.is("no pin is left driven", is_at_rest());
 
     found.is("it waits with 5 V that break down", true);
     press(&mut keys, &[Key::Right]).await;
-    let failed = look(shared, select).await;
+    let failed = jobs.look().await;
     found.is("nobody is there, for want of 5 V", failed == Err(Problem::NoFiveVolts(Why::TooMuchCurrent)));
     found.is("no pin is left driven", is_at_rest());
     found.is("it waits with one that needs no 5 V", true);
     press(&mut keys, &[Key::Right]).await;
-    found.is("it answers without them", look(shared, select).await.is_ok());
+    found.is("it answers without them", jobs.look().await.is_ok());
     found.is("no pin is left driven", is_at_rest());
     found.is("nobody wants 5 V any more", header::five_volts::is_done());
     found.end();
-}
-
-const fn is_time_up(trouble: Trouble) -> bool {
-    matches!(trouble, Trouble::Refused(Refusal::TimeUp { minutes: 60..=65 }))
 }
 
 /// Every pin that a module is on is an input or analog, and has no pull.
@@ -294,150 +371,59 @@ async fn press(keys: &mut Keys, wanted: &[Key]) -> Key {
     }
 }
 
-fn problem(failed: Failed<Outside<'_>>) -> Problem {
-    Problem::of(failed.trouble)
-}
-
-async fn look(shared: &Shared, select: Select) -> Result<Identity, Problem> {
-    let Job { mut bench, mut pins, mut supply, loan: _loan } = Job::new(shared, select).await;
-    let (bench, pins, supply) = (&mut *bench, &mut pins, &mut *supply);
-    let (_radio, identity) = module!(bench, pins, supply)?;
-    Ok(identity)
-}
-
-async fn hear(
-    shared: &Shared,
-    select: Select,
-    rings: &mut Rings<'_>,
-    found: &mut Findings,
-) -> Result<[i32; 7], Problem> {
-    let Job { mut bench, mut pins, mut supply, loan: _loan } = Job::new(shared, select).await;
-    let (bench, pins, supply) = (&mut *bench, &mut pins, &mut *supply);
-    let (radio, _) = module!(bench, pins, supply)?;
-    let tuned = radio.tune(&Preset::AM650, at(REMOTE)).map_err(problem)?;
-    let mut receiving = tuned.receive().map_err(problem)?;
-    let dma = Dma {
-        first: bench.dma2_channel_1.reborrow(),
-        second: bench.dma2_channel_2.reborrow(),
-        rings: rings.reborrow(),
-    };
-    let comparator = bench.rfid_comparator.reborrow();
-    let mut air = Air::on_header(bench.timer_2.reborrow(), dma, comparator, pins.data.pin()).await;
+/// The first pulses after a silence, with the low ones below zero.
+async fn hear(radio: &mut dyn Radio, found: &mut Findings) -> [i32; 7] {
+    let _ = radio.tune(&at(REMOTE, MODULE));
+    let (ear, _) = radio.listen();
+    let mut listening = Listening::new(ear, SILENCE);
     found.is("it waits for a signal", true);
     let mut heard = [0; 7];
     let mut count = 0;
+    let mut pulses = [Pulse::low(0); 8];
     while count < heard.len() {
-        let Heard::Pulse(pulse) = air.hear().await else { continue };
-        let length = pulse.length() as i32;
-        let length = if pulse.level() == Level::High { length } else { -length };
-        if count > 0 || length > 0 {
-            heard[count] = length;
-            count += 1;
-        }
-    }
-    drop(air);
-    receiving.strength().map_err(Problem::of)?;
-    Ok(heard)
-}
-
-/// Listens until the module is gone.
-async fn lose(shared: &Shared, select: Select, found: &mut Findings) -> Problem {
-    let Job { mut bench, mut pins, mut supply, loan: _loan } = Job::new(shared, select).await;
-    let (bench, pins, supply) = (&mut *bench, &mut pins, &mut *supply);
-    let radio = match module!(bench, pins, supply) {
-        Ok((radio, _)) => radio,
-        Err(problem) => return problem,
-    };
-    let receiving = radio.tune(&Preset::AM650, at(REMOTE)).and_then(|tuned| tuned.receive());
-    let mut receiving = match receiving {
-        Ok(receiving) => receiving,
-        Err(failed) => return problem(failed),
-    };
-    found.is("it waits for the module to go", true);
-    loop {
-        if let Err(trouble) = receiving.confirm() {
-            return Problem::of(trouble);
-        }
-        Timer::after_millis(5).await;
-    }
-}
-
-/// Drops a job while it looks for the module, and one that listens.
-async fn select_listen(shared: &Shared, how: Select) {
-    select(look(shared, how), Timer::after_micros(100)).await;
-    let listen = async {
-        let Job { mut bench, mut pins, mut supply, loan: _loan } = Job::new(shared, how).await;
-        let (bench, pins, supply) = (&mut *bench, &mut pins, &mut *supply);
-        if let Ok((radio, _)) = module!(bench, pins, supply) {
-            let _receiving = radio.tune(&Preset::AM650, at(REMOTE)).and_then(|tuned| tuned.receive());
-            core::future::pending::<()>().await;
-        }
-    };
-    select(listen, Timer::after_millis(300)).await;
-}
-
-/// What to do after the pulses, while the chip is still on the air.
-#[derive(Clone, Copy)]
-enum Then {
-    Stop,
-    /// A silence of so many seconds that belongs to the signal.
-    Rest(u64),
-    /// Until the module is gone.
-    Lose,
-}
-
-/// Ten pulses.
-#[expect(clippy::too_many_arguments, reason = "what a job has comes from its caller")]
-async fn send(
-    shared: &Shared,
-    select: Select,
-    rings: &mut Rings<'_>,
-    hertz: u32,
-    rules: &Rules<'_>,
-    airtime: &Airtime,
-    then: Then,
-    found: &mut Findings,
-) -> Result<(), Problem> {
-    let Job { mut bench, mut pins, mut supply, loan: _loan } = Job::new(shared, select).await;
-    let (bench, pins, supply) = (&mut *bench, &mut pins, &mut *supply);
-    let (radio, _) = module!(bench, pins, supply)?;
-    let dma = Dma {
-        first: bench.dma2_channel_1.reborrow(),
-        second: bench.dma2_channel_2.reborrow(),
-        rings: rings.reborrow(),
-    };
-    let standby = Standby::on_header(bench.timer_2.reborrow(), dma, pins.data.pin());
-    let sending = radio.tune(&Preset::AM650, at(hertz)).and_then(|tuned| tuned.send(rules, airtime));
-    let mut sender = standby.start(sending.map_err(problem)?);
-    let mut pulses = (1..=10).map(|step| Pulse::new(if step % 2 == 1 { Level::High } else { Level::Low }, step * 100));
-    sender.send(&mut pulses).await.map_err(|_| Problem::Chip(Trouble::DataPin))?;
-    match then {
-        Then::Stop => {
-            // Of an amplifier, or the select of a module on pin 7 that nobody talks to now.
-            found.is("pin 7 is high while it sends", GPIOC.odr().read().odr(3) == Odr::High);
-            found.is("and pin 4 is high", GPIOA.odr().read().odr(4) == Odr::High);
-        }
-        Then::Rest(seconds) => Timer::after_secs(seconds).await,
-        Then::Lose => {
-            found.is("it waits for the module to go", true);
-            while sender.on_air().confirm().is_ok() {
-                Timer::after_millis(5).await;
+        let Heard::Pulses(there) = listening.hear(&mut pulses).await else { continue };
+        for pulse in &pulses[..there] {
+            let length = pulse.length() as i32;
+            let length = if pulse.level() == Level::High { length } else { -length };
+            if count < heard.len() && (count > 0 || length > 0) {
+                heard[count] = length;
+                count += 1;
             }
         }
     }
-    sender.on_air().confirm().map_err(Problem::of)
+    heard
 }
 
-async fn send_inside(shared: &Shared, rules: &Rules<'_>, airtime: &Airtime) -> Trouble {
-    let mut turn = shared.bench.take().await;
-    let bench = &mut *turn;
-    let wires = Wires {
-        spi: bench.spi.reborrow(),
-        clock: bench.spi_clock.reborrow(),
-        input: bench.spi_in.reborrow(),
-        output: bench.spi_out.reborrow(),
-    };
-    let radio: Radio<_> = inside(wires, &mut bench.subghz_select, &mut bench.subghz_antenna);
-    let sending = radio.tune(&Preset::AM650, at(REMOTE)).and_then(|tuned| tuned.send(rules, airtime));
-    sending.err().map_or(Trouble::Stuck, |failed| failed.trouble)
+/// Somebody pressed OK.
+struct Pressed;
+
+impl Permit for Pressed {}
+
+fn ten() -> impl Iterator<Item = Pulse> {
+    (1..=10).map(|step| Pulse::new(if step % 2 == 1 { Level::High } else { Level::Low }, step * 100))
+}
+
+/// It goes on until somebody or something ends it.
+fn endless() -> impl Iterator<Item = Pulse> {
+    [Pulse::high(100), Pulse::low(1_000_000)].into_iter().cycle()
+}
+
+/// With the module.
+async fn send(
+    radio: &mut dyn Radio,
+    hertz: u32,
+    pulses: &mut impl Iterator<Item = Pulse>,
+) -> Result<(), Unsent<Infallible>> {
+    let _ = radio.tune(&at(hertz, MODULE));
+    play(radio, hertz, pulses).await
+}
+
+/// With the radio that was tuned last.
+async fn play(
+    radio: &mut dyn Radio,
+    hertz: u32,
+    pulses: &mut impl Iterator<Item = Pulse>,
+) -> Result<(), Unsent<Infallible>> {
+    let carrier = Carrier { frequency: hertz, duty: 1_000_000 };
+    Sender::new(radio.emitter(), &Pressed, &Stop::new()).play(carrier, pulses).await
 }

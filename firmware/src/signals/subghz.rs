@@ -7,28 +7,53 @@
 //! it comes in through a comparator that looks at it, and goes out by DMA. Upstream has an interrupt for each edge there,
 //! and half the resolution.
 
-use core::ops::{Deref, DerefMut};
+use core::{
+    future::poll_fn,
+    task::{Context, Poll, ready},
+};
 
 use embassy_stm32::{
     Peri,
     gpio::{AfType, Flex, OutputType, Pull, Speed},
-    peripherals::{COMP1, PA1, PB2, TIM2},
+    peripherals::{PA1, PB2, TIM2},
     timer::UpDma,
 };
-use oxiflipper_cc1101::{Board, Direct, Sending};
-use oxiflipper_edges::{Heard, Tick, Waves, Width};
-use oxiflipper_signal::{Level, Source};
-use oxiflipper_subghz::{Debounce, SILENCE};
+use oxiflipper_edges::{Entry, Levels, Plan, Tick, Waves, Width};
+use oxiflipper_ports::{Heard, Late};
+use oxiflipper_signal::{Level, Pulse, Source};
+use oxiflipper_subghz::Debounce;
 
 use super::{
     Clocked, Dma, Stopped,
-    comparator::{COMPARATOR_1, On, Place},
-    player::{Feed, play},
+    comparator::{COMPARATOR_1, Comparator},
+    player::{Connect, Feed, Player},
     recorder::{Filter, Input, Recorder},
     wave::{self, levels_of_b2, wave},
 };
 
 const TIMER_2: u8 = 1;
+
+/// Which of the two.
+pub enum Pin<'b> {
+    Inside(Peri<'b, PA1>),
+    /// With what looks at it, which is one that [`Comparator::on_header`] made.
+    Header(Peri<'b, PB2>, &'b Comparator<'b>),
+}
+
+impl<'b> Pin<'b> {
+    /// # Safety
+    ///
+    /// As for the one of [`Peri`].
+    pub unsafe fn clone_unchecked(&self) -> Self {
+        // SAFETY: the caller sees to it.
+        unsafe {
+            match self {
+                Self::Inside(pin) => Self::Inside(pin.clone_unchecked()),
+                Self::Header(pin, comparator) => Self::Header(pin.clone_unchecked(), comparator),
+            }
+        }
+    }
+}
 
 /// What the chip hears, without the cuts that noise makes. A receiver and a recording both start from this.
 pub struct Air<'b> {
@@ -36,170 +61,204 @@ pub struct Air<'b> {
     debounce: Debounce,
     /// The last pulse before a silence went out, and the silence comes next.
     is_silent: bool,
-    _comparator: Option<On<'b>>,
 }
 
 impl<'b> Air<'b> {
-    /// Of the chip inside.
-    pub fn new(timer: Peri<'b, TIM2>, dma: Dma<'b>, pin: Peri<'b, PA1>) -> Self {
-        let mut pin = Flex::new(pin);
-        pin.set_as_af_unchecked(TIMER_2, AfType::input(Pull::None));
-        Self::over(timer, dma, pin, 1, None)
-    }
-
-    /// Of a module on the header.
-    pub async fn on_header(
-        timer: Peri<'b, TIM2>,
-        dma: Dma<'b>,
-        comparator: Peri<'b, COMP1>,
-        pin: Peri<'b, PB2>,
-    ) -> Self {
-        let pin = Flex::new(pin);
-        let comparator = On::new(comparator, Place::Header).await;
-        Self::over(timer, dma, pin, 3, Some(comparator))
-    }
-
-    fn over(timer: Peri<'b, TIM2>, dma: Dma<'b>, pin: Flex<'b>, channel: usize, comparator: Option<On<'b>>) -> Self {
-        let remap = if comparator.is_some() { COMPARATOR_1 } else { 0 };
+    /// Nothing for `silence` microseconds is a silence.
+    pub fn new(timer: Peri<'b, TIM2>, dma: Dma<'b>, pin: Pin<'b>, silence: u32) -> Self {
+        let (pin, channel, remap) = match pin {
+            Pin::Inside(pin) => {
+                let mut pin = Flex::new(pin);
+                pin.set_as_af_unchecked(TIMER_2, AfType::input(Pull::None));
+                (pin, 1, 0)
+            }
+            Pin::Header(pin, _) => {
+                let mut pin = Flex::new(pin);
+                pin.set_as_analog();
+                (pin, 3, COMPARATOR_1)
+            }
+        };
         // The noise that is shorter than this would only keep the core busy.
         let input = Input { channel, high: Level::High, filter: Filter::Micros16, remap };
-        let recorder = Recorder::new(timer, dma, pin, input, SILENCE);
-        Self { recorder, debounce: Debounce::default(), is_silent: false, _comparator: comparator }
+        let recorder = Recorder::new(timer, dma, pin, input, silence);
+        Self { recorder, debounce: Debounce::default(), is_silent: false }
     }
 
     /// What comes next. Dropped halfway, it loses nothing.
-    pub async fn hear(&mut self) -> Heard {
+    pub async fn hear(&mut self, into: &mut [Pulse]) -> Heard {
+        poll_fn(|cx| self.poll_hear(cx, into)).await
+    }
+
+    /// As [`Recorder::poll_hear`].
+    pub fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [Pulse]) -> Poll<Heard> {
+        if core::mem::take(&mut self.is_silent) {
+            return Poll::Ready(Heard::Silence);
+        }
         loop {
-            if core::mem::take(&mut self.is_silent) {
-                return Heard::Silence;
-            }
-            let whole = match self.recorder.hear().await {
-                Heard::Pulse(pulse) => self.debounce.feed(pulse),
+            match ready!(self.recorder.poll_hear(cx, into)) {
+                Heard::Pulses(0) => return Poll::Ready(Heard::Pulses(0)),
+                Heard::Pulses(count) => {
+                    // Each pulse gives one at most, so what is whole never gets ahead of what is not looked at yet.
+                    let mut whole = 0;
+                    for place in 0..count {
+                        if let Some(pulse) = self.debounce.feed(into[place]) {
+                            into[whole] = pulse;
+                            whole += 1;
+                        }
+                    }
+                    if whole > 0 {
+                        return Poll::Ready(Heard::Pulses(whole));
+                    }
+                }
                 Heard::Silence => {
+                    let (Some(pulse), Some(place)) = (self.debounce.silence(), into.first_mut()) else {
+                        return Poll::Ready(Heard::Silence);
+                    };
+                    *place = pulse;
                     self.is_silent = true;
-                    self.debounce.silence()
+                    return Poll::Ready(Heard::Pulses(1));
                 }
                 Heard::Lost => {
                     self.debounce = Debounce::default();
-                    return Heard::Lost;
+                    return Poll::Ready(Heard::Lost);
                 }
-            };
-            if let Some(pulse) = whole {
-                return Heard::Pulse(pulse);
             }
         }
     }
 }
 
-/// The chip sends what the data pin says for as long as this is there. Before and after, it drives the pin itself.
-pub trait OnAir {}
+/// Our end of the pin while nobody drives it, with a weak pull that keeps it low. Between a chip that lets go and a timer
+/// that is not there yet nobody has the pin, and with OOK a high one goes out. So this is there before the chip is told to
+/// send, and until it has left the air.
+pub struct Quiet<'b>(Driven<'b>);
 
-impl<B: Board> OnAir for Sending<'_, B, Direct> {}
-
-/// The pin for a signal while the chip is not on the air yet. Nothing here drives it, and a weak pull keeps it low in
-/// the moment in which the chip has let go and nobody has it: with OOK, a high pin goes out.
-pub struct Standby<'b> {
-    timer: Peri<'b, TIM2>,
-    dma: Dma<'b>,
-    pin: Wire<'b>,
-}
-
-impl<'b> Standby<'b> {
-    /// Before the chip inside is told to send.
-    pub fn new(timer: Peri<'b, TIM2>, dma: Dma<'b>, pin: Peri<'b, PA1>) -> Self {
-        Self::over(timer, dma, Wire { pin: Flex::new(pin), is_on_header: false })
-    }
-
-    /// The same for a module on the header.
-    pub fn on_header(timer: Peri<'b, TIM2>, dma: Dma<'b>, pin: Peri<'b, PB2>) -> Self {
-        Self::over(timer, dma, Wire { pin: Flex::new(pin), is_on_header: true })
-    }
-
-    fn over(timer: Peri<'b, TIM2>, dma: Dma<'b>, mut pin: Wire<'b>) -> Self {
+impl<'b> Quiet<'b> {
+    pub fn new(pin: Pin<'b>) -> Self {
+        let (mut pin, way) = match pin {
+            Pin::Inside(pin) => (Flex::new(pin), Way::Timer),
+            Pin::Header(pin, _) => (Flex::new(pin), Way::Port),
+        };
         pin.set_as_input(Pull::Down);
-        Self { timer, dma, pin }
-    }
-
-    pub fn start<A: OnAir>(self, on_air: A) -> Sender<'b, A> {
-        let Self { timer, dma, mut pin } = self;
-        pin.set_low();
-        pin.set_as_output(Speed::Low);
-        Sender { on_air, timer, dma, pin }
+        Self(Driven { pin, way })
     }
 }
 
-/// Holds the pin low, where the chip sends nothing, before a signal and after it. It gives the pin back before the chip
-/// leaves the air.
-pub struct Sender<'b, A> {
-    /// It goes after the pin was given back, and before the weak pull does.
-    on_air: A,
-    timer: Peri<'b, TIM2>,
-    dma: Dma<'b>,
-    pin: Wire<'b>,
+/// Drives the pin while the chip is on the air. It is low, where the chip sends nothing, before a signal and after it.
+pub struct Sender<'b> {
+    /// It goes before the timer.
+    player: Player<'b, Shape, Driven<'b>>,
+    timer: Clocked<'b, TIM2>,
 }
 
-impl<A> Sender<'_, A> {
-    /// To ask the chip whether it still sends.
-    pub const fn on_air(&mut self) -> &mut A {
-        &mut self.on_air
+impl<'b> Sender<'b> {
+    /// Only once the chip is on the air, because until then it drives the pin too.
+    pub fn new(Quiet(mut driven): Quiet<'b>, timer: Peri<'b, TIM2>, dma: Dma<'b>) -> Self {
+        driven.pin.set_low();
+        driven.pin.set_as_output(Speed::Low);
+        let timer = Clocked::new(timer);
+        let request = UpDma::<TIM2>::request(&*dma.first);
+        let (to, plan) = match driven.way {
+            Way::Timer => (
+                wave(wave::Output::Two, Tick::Microsecond),
+                Shape::Waves(Waves::new(Tick::Microsecond, Width::ThirtyTwo, Level::Low)),
+            ),
+            Way::Port => {
+                let (to, levels) = levels_of_b2();
+                (to, Shape::Levels(levels))
+            }
+        };
+        Self { player: Player::new(Feed { dma, request, to }, plan, driven), timer }
     }
 
-    pub async fn send<S: Source>(&mut self, source: &mut S) -> Result<(), Stopped<S::Error>> {
-        let _timer = Clocked::new(self.timer.reborrow());
-        let request = UpDma::<TIM2>::request(&*self.dma.first);
-        if self.pin.is_on_header {
-            let (to, levels) = levels_of_b2();
-            // DMA drives the pin as it is.
-            return play(Feed { dma: self.dma.reborrow(), request, to }, levels, source, || ()).await;
-        }
-        let mut pin = Switched(&mut self.pin);
-        let feed = Feed { dma: self.dma.reborrow(), request, to: wave(wave::Output::Two, Tick::Microsecond) };
-        play(feed, Waves::new(Tick::Microsecond, Width::ThirtyTwo, Level::Low), source, || pin.give_to_timer()).await
+    /// Lets go of the pin, also in the middle of a pulse. The chip leaves the air after this, and before the weak pull goes.
+    pub fn stop(self) -> Quiet<'b> {
+        let Self { player, timer } = self;
+        let mut driven = player.stop();
+        drop(timer);
+        driven.pin.set_as_input(Pull::Down);
+        Quiet(driven)
+    }
+
+    pub fn poll_play(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
+        self.player.poll_play(cx, pulses)
+    }
+
+    pub fn poll_left(&mut self, cx: &mut Context<'_>, micros: u32) -> Poll<Result<(), Late>> {
+        self.player.poll_left(cx, micros)
+    }
+
+    /// Plays a whole signal, and there is one for each sender.
+    pub async fn play<S: Source>(&mut self, source: &mut S) -> Result<(), Stopped<S::Error>> {
+        self.player.play(source).await
     }
 }
 
-impl<A> Drop for Sender<'_, A> {
-    fn drop(&mut self) {
-        self.pin.set_as_input(Pull::Down);
-    }
-}
-
-/// It has no pull any more once this is dropped, because on the header anything may be on it.
-struct Wire<'b> {
+/// The pin is an output, and low until the timer has it, or DMA writes to its port.
+struct Driven<'b> {
     pin: Flex<'b>,
-    is_on_header: bool,
+    way: Way,
 }
 
-impl<'b> Deref for Wire<'b> {
-    type Target = Flex<'b>;
+#[derive(Clone, Copy)]
+enum Way {
+    Timer,
+    Port,
+}
 
-    fn deref(&self) -> &Flex<'b> {
-        &self.pin
+impl Connect for Driven<'_> {
+    fn connect(&mut self) {
+        match self.way {
+            Way::Timer => self.pin.set_as_af_unchecked(TIMER_2, AfType::output(OutputType::PushPull, Speed::Low)),
+            // DMA drives the pin as it is.
+            Way::Port => {}
+        }
     }
 }
 
-impl<'b> DerefMut for Wire<'b> {
-    fn deref_mut(&mut self) -> &mut Flex<'b> {
-        &mut self.pin
+/// What the timer is told, by the way that a signal goes out.
+enum Shape {
+    Waves(Waves),
+    Levels(Levels),
+}
+
+impl Shape {
+    const fn plan(&self) -> &dyn Plan {
+        match self {
+            Self::Waves(waves) => waves,
+            Self::Levels(levels) => levels,
+        }
+    }
+
+    const fn plan_mut(&mut self) -> &mut dyn Plan {
+        match self {
+            Self::Waves(waves) => waves,
+            Self::Levels(levels) => levels,
+        }
     }
 }
 
-impl Drop for Wire<'_> {
-    fn drop(&mut self) {
-        self.pin.set_as_input(Pull::None);
+impl Plan for Shape {
+    fn ahead(&self) -> u32 {
+        self.plan().ahead()
     }
-}
 
-struct Switched<'a, 'b>(&'a mut Flex<'b>);
-
-impl Switched<'_, '_> {
-    fn give_to_timer(&mut self) {
-        self.0.set_as_af_unchecked(TIMER_2, AfType::output(OutputType::PushPull, Speed::Low));
+    fn step(&self) -> u32 {
+        self.plan().step()
     }
-}
 
-impl Drop for Switched<'_, '_> {
-    fn drop(&mut self) {
-        self.0.set_as_output(Speed::Low);
+    fn feed(&mut self, pulse: Pulse) {
+        self.plan_mut().feed(pulse);
+    }
+
+    fn end(&mut self) {
+        self.plan_mut().end();
+    }
+
+    fn next(&mut self) -> Option<Entry> {
+        self.plan_mut().next()
+    }
+
+    fn rest(&self) -> Entry {
+        self.plan().rest()
     }
 }
