@@ -41,10 +41,6 @@ const LANDING: Drawing = drawing!(
     "##...##"
 );
 
-/// OK, as on every other screen. It is a ring while it is too early for it.
-const OK: Drawing = drawing!(".###." "#####" "#####" "#####" ".###.");
-const EARLY_OK: Drawing = drawing!(".###." "#...#" "#...#" "#...#" ".###.");
-
 pub struct Picture<'a> {
     pub game: &'a Game,
     /// The column of the next piece.
@@ -113,7 +109,9 @@ impl Picture<'_> {
     /// What OK does now, where that is not the next piece.
     fn draw_foot(&self, canvas: &mut Canvas<'_>, x: i32, y: i32) {
         if self.game.end().is_some() {
-            canvas.draw(if self.is_ready { &OK } else { &EARLY_OK }, x, y + 1);
+            // The mark of OK is a ring while it is too early for it, as on every other screen.
+            let mark = if self.is_ready { Canvas::disc } else { Canvas::circle };
+            mark(canvas, x + 2, y + 3, 2, Ink::Dark);
             canvas.write(self.words.new_game, x + 8, y, Align::Left, Weight::Regular);
         } else if self.game.landing(self.column).is_none() {
             canvas.write(self.words.full, x, y, Align::Left, Weight::Regular);

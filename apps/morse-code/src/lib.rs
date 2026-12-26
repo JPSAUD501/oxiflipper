@@ -12,7 +12,7 @@ use oxiflipper_design::{
     drawing, step, wrap,
 };
 use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Note, Origin, Pitch, Scene, Step, With};
-use oxiflipper_tones::{DOWN, LEFT, RIGHT, UP, beside};
+use oxiflipper_tones::beside;
 
 use code::{Hand, Said, Signs};
 
@@ -156,17 +156,17 @@ impl MorseCode {
         if canvas.is_portrait() {
             let middle = area.width / 2;
             canvas.write(words.dot, middle, 2, Align::Center, Weight::Regular);
-            beside(canvas, [&LEFT, &RIGHT], dot.as_str(), middle, 12, Weight::Bold);
+            beside(canvas, [Key::Left, Key::Right], dot.as_str(), middle, 12, Weight::Bold);
             canvas.draw(&SPEAKER, 2, 25);
-            beside(canvas, [&DOWN, &UP], volume.as_str(), 37, 25, Weight::Regular);
+            beside(canvas, [Key::Down, Key::Up], volume.as_str(), 37, 25, Weight::Regular);
             let rule = area.take_top(36);
             canvas.rule(rule.height - 1);
         } else {
             canvas.write(words.dot, 2, 2, Align::Left, Weight::Regular);
             let after = 2 + Weight::Regular.width(words.dot);
-            beside(canvas, [&LEFT, &RIGHT], dot.as_str(), after + 29, 2, Weight::Bold);
+            beside(canvas, [Key::Left, Key::Right], dot.as_str(), after + 29, 2, Weight::Bold);
             canvas.draw(&SPEAKER, 84, 2);
-            beside(canvas, [&DOWN, &UP], volume.as_str(), 111, 2, Weight::Regular);
+            beside(canvas, [Key::Down, Key::Up], volume.as_str(), 111, 2, Weight::Regular);
             let rule = area.take_top(13);
             canvas.rule(rule.height - 1);
         }

@@ -12,7 +12,7 @@ use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Card, Change, Glow, Group, Language, License, Note, Origin, Pitch,
 };
 use oxiflipper_kit::{Rgb, Scene, Step, With};
-use oxiflipper_tones::{DOWN, Foot, LEFT, RATE, RIGHT, Sine, UP, beside, loudness, sine};
+use oxiflipper_tones::{Foot, RATE, Sine, beside, loudness, sine};
 
 struct Words {
     title: &'static str,
@@ -158,12 +158,12 @@ impl ToneGen {
         let (pitch, volume) = (self.hertz(), self.percent());
         if canvas.is_portrait() {
             let middle = area.width / 2;
-            beside(canvas, [&LEFT, &RIGHT], pitch.as_str(), middle, 3, Weight::Bold);
-            beside(canvas, [&DOWN, &UP], volume.as_str(), middle, 15, Weight::Regular);
+            beside(canvas, [Key::Left, Key::Right], pitch.as_str(), middle, 3, Weight::Bold);
+            beside(canvas, [Key::Down, Key::Up], volume.as_str(), middle, 15, Weight::Regular);
             area.take_top(26);
         } else {
-            beside(canvas, [&LEFT, &RIGHT], pitch.as_str(), 36, 3, Weight::Bold);
-            beside(canvas, [&DOWN, &UP], volume.as_str(), 100, 3, Weight::Regular);
+            beside(canvas, [Key::Left, Key::Right], pitch.as_str(), 36, 3, Weight::Bold);
+            beside(canvas, [Key::Down, Key::Up], volume.as_str(), 100, 3, Weight::Regular);
             area.take_top(13);
         }
         self.draw_wave(canvas, area.inset(2, 3), self.moves.wrapping_sub(since));
