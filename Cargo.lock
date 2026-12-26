@@ -2028,6 +2028,7 @@ version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "embassy-sync",
+ "oxiflipper-ports",
  "oxiflipper-storage",
  "oxiflipper-turns",
 ]
@@ -2312,6 +2313,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-ports",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
@@ -2928,6 +2930,7 @@ dependencies = [
 name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "oxiflipper-app",
  "oxiflipper-client",
  "oxiflipper-design",
