@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Fact, Glow, LogLevel, Over, Part, Rgb, Space, Trouble};
+use oxiflipper_kit::{Block, Crypt, Deed, Entry, Fact, Glow, LogLevel, NoKey, Over, Part, Rgb, Space, Trouble};
 
 use crate::{
     device::Beats,
@@ -143,7 +143,20 @@ pub enum Request<'a> {
     LogLevel,
     /// The answer has the time in microseconds, as a `u32` that goes round.
     Micros,
+    /// The answer has the key, or [`NoKey`].
+    OwnKey,
+    /// The answer has the blocks after it, or [`NoKey`].
+    UseSlot {
+        slot: u8,
+        crypt: Crypt,
+        start: Block,
+        /// Of whole ones, [`BLOCKS`] at the most.
+        blocks: &'a [u8],
+    },
 }
+
+/// How many blocks one [`Request::UseSlot`] has at the most.
+pub const BLOCKS: usize = 16;
 
 /// How the answer to each of them starts, but for those of the hardware.
 pub type Reply = Result<(), Trouble>;
@@ -190,6 +203,8 @@ crosses_as!(Request<'a> {
     38 => ContactKey(ask),
     39 => OneWire(ask),
     40 => OnAir(ask),
+    41 => OwnKey,
+    42 => UseSlot { slot, crypt, start, blocks },
 });
 
 crosses_whole!(Space { total, free });
@@ -206,6 +221,10 @@ crosses_as!(Trouble {
     6 => Damaged,
     7 => NotAllowed,
 });
+
+crosses_as!(Crypt { 0 => Encrypt, 1 => Decrypt });
+
+crosses_as!(NoKey { 0 => Empty, 1 => Silent });
 
 crosses_whole!(Entry<'a> { name, is_folder, size, changed, place });
 

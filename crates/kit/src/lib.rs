@@ -23,10 +23,12 @@ mod known;
 mod log;
 mod naming;
 mod next;
+mod note_name;
 mod path;
 mod random;
 mod rights;
 mod scene;
+mod secrets;
 mod shipped;
 mod sound;
 mod time;
@@ -36,7 +38,7 @@ mod words;
 pub use about::{About, Group, License, Origin};
 pub use app::{Answer, App, Ask, Bytes, Change, MOST_FACTS, OldFile, With};
 pub use day::is_day;
-pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
+pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom};
 pub use disk::NewDisk;
 pub use files::{Entry, Fault, Files, Over, Space, Trouble, read_lines, save_lines};
 pub use folders::{Copying, Erasing, Walk, free_file, path_in};
@@ -53,8 +55,12 @@ pub use known::{BatteryDetails, Fact, Modules};
 pub use log::{LONGEST_LOG, LogLevel};
 pub use naming::{NamedBy, Naming};
 pub use next::Next;
+pub use note_name::{key_named, name_of_key};
 /// Names, pairings and characteristics, for [`Bluetooth`].
 pub use oxiflipper_bluetooth as bluetooth;
+/// What the firmware has for its own screens: the colors of [`Device::light`], whether two paths are one, and names for
+/// files that nobody typed.
+pub use oxiflipper_design::{Hsv, NameWords, NewName, Rgb, inside, is_same_path};
 /// The keys of a computer, for [`Stroke`], and what is pressed, for [`Usb`] and [`Bluetooth`].
 pub use oxiflipper_hid as hid;
 /// The keys that are held to a reader and all that is on 1-Wire, for [`ContactKeys`] and [`OneWire`].
@@ -72,10 +78,13 @@ pub use oxiflipper_rfid_words as rfid_words;
 pub use oxiflipper_signal as signal;
 /// Codes and presets, for [`SubGhz`].
 pub use oxiflipper_subghz as subghz;
+/// What was typed after the name of a command, for [`News::Command`].
+pub use oxiflipper_terminal::Arguments;
 pub use path::{file_named, name_of};
 pub use random::Random;
 pub use rights::{Right, Rights};
 pub use scene::{Card, Reply, Scene, Step};
+pub use secrets::{Block, Crypt, NoKey, SLOTS};
 pub use shipped::{Shipped, shipped_name};
 pub use sound::{NOTES, Note, Pitch, RATES, SAMPLES, Sound};
 pub use time::{Clock, DateTime, Hours, Order, Weekday};

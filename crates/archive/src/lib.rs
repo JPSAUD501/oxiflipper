@@ -18,6 +18,7 @@
 
 mod gzip;
 mod heatshrink;
+mod inflate;
 mod squeeze;
 mod tar;
 mod unpack;
@@ -25,7 +26,7 @@ mod unpack;
 pub use heatshrink::{Heatshrink, Token, Tokens};
 pub use squeeze::{expand, squeeze};
 pub use tar::{END, Event, Tar, filling, header};
-pub use unpack::{Archive, Memory, Unpacker, WINDOW};
+pub use unpack::{Archive, Unpacker, WINDOW};
 
 /// These are not the bytes that someone packed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

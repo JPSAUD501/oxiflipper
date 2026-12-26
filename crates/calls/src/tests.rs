@@ -10,7 +10,7 @@ use oxiflipper_design::{
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
     About, App, AppIdentity, Ban, Battery, BluetoothProfile, BluetoothRole, BluetoothService, Both, By, Change, Clock,
-    DateTime, Deed, End, Ending, Fact as KitFact, Family, Glow, Group, Hours, Kind, Language, License, LogLevel,
+    Crypt, DateTime, Deed, End, Ending, Fact as KitFact, Family, Glow, Group, Hours, Kind, Language, License, LogLevel,
     Missing, NOTES, NamedBy, Naming, News, Note, OldFile, Order, Origin, Over, Part, Pitch, Refusal, Rgb, Right,
     Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed, Units, With,
     bluetooth::{
@@ -405,6 +405,9 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Log { level: LogLevel::Warning, text: "três" },
         Request::LogLevel,
         Request::Micros,
+        Request::OwnKey,
+        Request::UseSlot { slot: 12, crypt: Crypt::Encrypt, start: [1; 16], blocks: &[2; 16] },
+        Request::UseSlot { slot: 100, crypt: Crypt::Decrypt, start: [1; 16], blocks: &[2; 32] },
     ];
     let bluetooth = [
         OnBluetooth::Be(RoleBytes::new(&role, room).expect("it is small")),
@@ -503,7 +506,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["8096e950", "a4d91dc5", "fa303e98", "73703392", "ba388f5a", "d4df17fd", "8e319559"],
+        ["8096e950", "a4d91dc5", "433165b0", "73703392", "ba388f5a", "d4df17fd", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }

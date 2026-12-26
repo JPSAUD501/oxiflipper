@@ -24,13 +24,13 @@ use oxiflipper_calls::{
 };
 use oxiflipper_design::{Action, Key, Line, Signal, Touch, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, BatteryDetails, Clock, DateTime, Deed, Fact, Glow, Hours, Language, LogLevel, Modules,
-    NamedBy, Naming, NoRandom, Note, Order, Over, Pitch, Refusal, Rgb, Right, Rights, SAMPLES, SerialPort, Sound,
-    Space, Stroke, Trouble, Units, bluetooth::Name,
+    self as kit, Battery, BatteryDetails, Block, Clock, Crypt, DateTime, Deed, Fact, Glow, Hours, Language, LogLevel,
+    Modules, NamedBy, Naming, NoKey, NoRandom, Note, Order, Over, Pitch, Refusal, Rgb, Right, Rights, SAMPLES,
+    SerialPort, Sound, Space, Stroke, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, NoDrivers, Now, Screen};
+use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, NoDrivers, Now, Screen, Slots};
 use oxiflipper_storage::Storage;
 
 #[path = "guest/nfc.rs"]
@@ -232,10 +232,24 @@ impl kit::Device for Mute {
     fn micros(&mut self) -> u32 {
         0
     }
+
+    fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
+        Ok([7; 32])
+    }
+}
+
+/// It has a key in slot 12, which changes each byte by one.
+impl Slots for Mute {
+    async fn work(&mut self, slot: u8, _: Crypt, _: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        blocks.as_flattened_mut().iter_mut().for_each(|byte| *byte += 1);
+        if slot == 12 { Ok(()) } else { Err(NoKey::Empty) }
+    }
 }
 
 /// A device that knows something of itself, and whose app may not know which one it is.
 struct Known;
+
+impl Slots for Known {}
 
 impl kit::Device for Known {
     fn light(&mut self, _: Option<Glow>) {}
@@ -846,6 +860,8 @@ fn the_hardware_answers_and_the_app_goes_on() {
 /// Writes down what gets into the log, up to what matters.
 struct Book<'a>(&'a RefCell<Vec<(LogLevel, String)>>);
 
+impl Slots for Book<'_> {}
+
 impl kit::Device for Book<'_> {
     fn light(&mut self, _: Option<Glow>) {}
 
@@ -911,4 +927,29 @@ fn nothing_opens_by_itself() {
     assert_eq!(whole("/ext/nfc/Casa.nfc"), Ok("/ext/nfc/Casa.nfc".to_owned()));
     assert_eq!(whole("/ext/apps_data/other/secret.txt"), Err(Trouble::NotAllowed));
     assert_eq!(whole("/assets/a.txt"), Err(Trouble::BadName));
+}
+
+#[test]
+fn a_key_of_the_chip_is_used_only_where_it_is_an_apps() {
+    let room = Room::new();
+    let use_slot = |slot| asks(Request::UseSlot { slot, crypt: Crypt::Encrypt, start: [0; 16], blocks: &[1; 32] });
+    let sees = |answer: Vec<u8>, mut then: Step| -> Step {
+        Box::new(move |desk, length| {
+            assert_eq!(desk[..length], answer);
+            then(desk, length)
+        })
+    };
+    let steps = vec![
+        asks(Request::OwnKey),
+        sees([&[0, 0][..], &[7; 32]].concat(), use_slot(12)),
+        sees([&[0, 0][..], &[2; 32]].concat(), use_slot(11)),
+        // Nothing of the blocks comes back.
+        sees(vec![0, 1, 0], use_slot(13)),
+        sees(vec![0, 1, 0], says(Did::Stay, None)),
+    ];
+    assert_eq!(room.play(steps), Ok(()));
+    let half = asks(Request::UseSlot { slot: 12, crypt: Crypt::Encrypt, start: [0; 16], blocks: &[1; 17] });
+    assert_eq!(room.play(vec![half]), Err(End::Nonsense));
+    let many = asks(Request::UseSlot { slot: 12, crypt: Crypt::Encrypt, start: [0; 16], blocks: &[1; 17 * 16] });
+    assert_eq!(room.play(vec![many]), Err(End::Nonsense));
 }

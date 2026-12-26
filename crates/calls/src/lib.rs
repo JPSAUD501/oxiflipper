@@ -47,7 +47,7 @@ pub use inside::{Firmware, Inside, TooMuch};
 pub use news::{Told, put_news};
 pub use nfc::{Families, LONGEST_FACTS, NfcNews, NfcRequest, Wave, read_facts};
 pub use one_wire::{Commands, WireUse};
-pub use request::{NO_MORE, Reply, Request, entries, put_entry, put_reply, read_reply};
+pub use request::{BLOCKS, NO_MORE, Reply, Request, entries, put_entry, put_reply, read_reply};
 pub use said::{Did, Ends, Said, Wish};
 pub use sound::{LONGEST_SAMPLES, Tune, read_samples};
 pub use view::show;

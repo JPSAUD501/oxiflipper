@@ -59,7 +59,9 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 **Sound goes both ways.** Notes, a stream and silence are requests, which whoever has the speaker answers. The samples of a stream are the other way round: the firmware tells the app `Samples`, a little before they are needed, and the answer is no screen. The strokes of an app that types on a computer come the same way, with `Strokes`, and the pulses of a signal that an app makes while it goes out with `Pulses`. Light, vibration, random bytes and what the dolphin hears are requests too. What comes by a radio or a cable is an event, `News`, with at most 512 bytes, which the app's side copies off the desk first, because the app may answer at once. Only a signal of infrared that no protocol knows is longer, so an app with the right to the radio needs 4 KB more of its stack. All of it shares the one desk, so while a call of `Files` gives or takes something piece by piece, nothing else gets anything from in there.
 
-**A password is wiped on both sides of the desk.** The app's side clears the desk and its own copy as soon as the app has heard an `Answer::Secret`, and random bytes leave the desk as they are taken.
+**A password is wiped on both sides of the desk.** The app's side clears the desk and its own copy as soon as the app has heard an `Answer::Secret`, and random bytes and the app's own key leave the desk as they are taken.
+
+**A key inside the chip does not cross.** An app gives up to 16 blocks at a time with the number of the slot, and gets them back locked or opened by whoever is [`Slots`](../../crates/sandbox/src/secrets.rs). The firmware refuses every slot that is not for apps before that. The app's own key is a sum of a secret of the device and the folder in its package, so [whose a folder is](#what-an-app-may-do) decides that too.
 
 **No address crosses.** What crosses is a row of bytes on the desk, a piece of 4 KB of the app's own data whose place the firmware knows from the package. An app only says how many bytes of it count. So there is no pointer to check, and a length is compared with the size of the desk.
 
@@ -93,7 +95,7 @@ A file `.oxi`, of numbers with the lowest byte first:
 | --- | --- |
 | 8 | `OXIAPP`, a 0, and the version of the file format |
 | 2, 2 | The version of the calls, and the length of the card |
-| 4 each | The code, the stack, the data that starts with a value, the data that starts as zeros, the moves, and the list of files |
+| 4 each | The code, the stack, the data that starts with a value, the data that starts as zeros, with the room that the app asked for, the moves, and the list of files |
 | 32 | The SHA-256 of all that is before it and after it, to the end of the list |
 | | The card, the code, the data and the [moves](modules.md#how-it-is-moved-to-where-there-is-room) |
 | | The list of files, when there are any: 4 bytes with how many bytes they have together, their SHA-256, and for each its name, after 2 bytes with the length of that, and 4 bytes with its size |

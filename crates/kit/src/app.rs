@@ -18,6 +18,9 @@ pub trait App: Sized {
     const ICON: Option<Drawing<'static>> = None;
     /// A file of Momentum's app from before it had a folder.
     const OLD_FILE: Option<OldFile> = None;
+    /// How many bytes it has in [`With::room`], for what is too large to be a part of its state, such as an archive that is
+    /// unpacked. They count as its memory, so an app that is too large for what is free does not open.
+    const ROOM: usize = 0;
     /// Every screen it has, and each one again when it is empty, too full or went wrong.
     const SCENES: &'static [Scene];
     /// The files that come with it, which are not in memory while it runs.
@@ -165,6 +168,8 @@ pub struct With<'a> {
     pub sound: &'a mut dyn Sound,
     pub device: &'a mut dyn Device,
     pub hardware: &'a mut dyn Hardware,
+    /// [`App::ROOM`] bytes that are the app's alone. They are zeros when it opens, and keep what it puts there.
+    pub room: &'a mut [u8],
 }
 
 /// One file that an older version of Momentum's app kept somewhere else on the card. When it is there and the app does

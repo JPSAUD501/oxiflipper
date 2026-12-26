@@ -24,9 +24,9 @@ use oxiflipper_calls::{
 };
 use oxiflipper_design::{Action, Content, Drawing, Fact, Key, Line, Message, Picture, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Bytes, Card, Change, Device, Family, Files, Group, Hardware, Language, LogLevel,
-    News, Next, Note, OldFile, Origin, Over, Part, Rights, SAMPLES, Scene, Shipped, Sound, Step, Stroke, Trouble, With,
-    file_named, signal::Pulse,
+    About, Answer, App, Ask, Block, Both, Bytes, Card, Change, Crypt, Device, Family, Files, Group, Hardware, Language,
+    LogLevel, News, Next, NoKey, Note, OldFile, Origin, Over, Part, Rights, SAMPLES, Scene, Shipped, Sound, Step,
+    Stroke, Trouble, With, file_named, signal::Pulse,
 };
 use oxiflipper_stage::{Slot, Stage};
 
@@ -191,6 +191,12 @@ impl Firmware for Outside<'_> {
             Request::Log { level, text } => put_done(to, || self.device.log(level, text)),
             Request::LogLevel => put_found(to, Ok(self.device.log_level())),
             Request::Micros => put_found(to, Ok(self.device.micros())),
+            Request::OwnKey => put_secret(to, self.device.own_key().map(Vec::from)),
+            Request::UseSlot { slot, crypt, start, blocks } => {
+                let mut blocks = blocks.as_chunks().0.to_vec();
+                let done = self.device.use_slot(slot, crypt, &start, &mut blocks);
+                put_secret(to, done.map(|()| blocks.as_flattened().to_vec()));
+            }
         }
         let length = to.length();
         self.desk[..length].copy_from_slice(&answer[..length]);
@@ -200,6 +206,17 @@ impl Firmware for Outside<'_> {
 
 fn notes(tune: Tune<'_>) -> Vec<Note> {
     tune.notes().collect()
+}
+
+fn put_secret(to: &mut Writer<'_>, secret: Result<Vec<u8>, NoKey>) {
+    put_reply(to, Ok(()));
+    match secret {
+        Ok(secret) => {
+            to.put(None::<NoKey>);
+            to.raw(&secret);
+        }
+        Err(none) => to.put(Some(none)),
+    }
 }
 
 fn put_done(to: &mut Writer<'_>, act: impl FnOnce()) {
@@ -247,11 +264,11 @@ impl<A: App> Crossed<A> {
         to.put(called);
         assert!(news.is_none_or(|news| put_news(news, &mut to)), "news that cross");
         let length = to.finish().expect("an event is short");
-        let With { files, sound, device, hardware, .. } = with;
+        let With { files, sound, device, hardware, room, .. } = with;
         let begun = &mut self.begun;
         let mut outside =
             Outside { desk, files: *files, sound: *sound, device: *device, hardware: *hardware, begun, saving: None };
-        self.inside.answer(length, &mut outside).expect("it crosses")
+        self.inside.answer(length, room, &mut outside).expect("it crosses")
     }
 
     fn call(&mut self, event: Event<'_>, with: &mut With<'_>) -> Option<Change> {
@@ -347,6 +364,7 @@ impl<A: App> App for Crossed<A> {
     const RIGHTS: Rights = A::RIGHTS;
     const ICON: Option<Drawing<'static>> = A::ICON;
     const OLD_FILE: Option<OldFile> = A::OLD_FILE;
+    const ROOM: usize = A::ROOM;
     const SCENES: &'static [Scene] = A::SCENES;
     const EXPLAINS: &'static [Family] = A::EXPLAINS;
     const FILES: &'static [Shipped] = A::FILES;
@@ -622,4 +640,63 @@ fn every_screen_of_every_app_crosses_as_it_is() {
     let mut compare = Compare(0);
     oxiflipper_apps::each(&mut compare);
     assert!(compare.0 > 0);
+}
+
+/// OK puts numbers in its room, locks them with a key of the chip and opens them again, and saves all of it. More of them
+/// than cross at once.
+struct Vault;
+
+impl App for Vault {
+    const ABOUT: About = About {
+        id: "vault",
+        name: Both { english: "Vault", portuguese: "Cofre" },
+        purpose: Both { english: "Locks", portuguese: "Tranca" },
+        group: Group::Tools,
+        folder: "vault",
+        old_folder: None,
+        origin: Origin::Behavior { source: "", authors: "" },
+    };
+    const ROOM: usize = 40 * size_of::<Block>();
+    const SCENES: &'static [Scene] = &[];
+
+    fn open(_: Option<&str>, _: &mut With<'_>) -> Self {
+        Self
+    }
+
+    fn show(&self, _: Language, each: &mut dyn FnMut(&View<'_>)) {
+        each(&View { action: Some(Action::press("Go")), ..View::new("Vault", Content::Loading("")) });
+    }
+
+    fn touch(&mut self, _: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+        if is_ok {
+            with.files.add("key", &with.device.own_key().expect("there is one")).expect("a card");
+            with.room.iter_mut().zip(0..).for_each(|(byte, at)| *byte = at as u8);
+            for (slot, crypt) in [(12, Crypt::Encrypt), (12, Crypt::Decrypt), (13, Crypt::Encrypt)] {
+                let done = with.device.use_slot(slot, crypt, &[3; 16], with.room.as_chunks_mut().0);
+                assert_eq!(done, if slot == 12 { Ok(()) } else { Err(NoKey::Empty) });
+                with.files.add("room", with.room).expect("a card");
+            }
+        }
+        Change::Moved
+    }
+
+    fn back(&mut self, _: &mut With<'_>) -> Option<Change> {
+        None
+    }
+}
+
+#[test]
+fn keys_and_the_room_of_an_app_cross_as_they_are() {
+    fn files<A: App>() -> [Vec<u8>; 2] {
+        let mut stage = Stage::<A>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
+        stage.change_body(|body| body.slots.extend([(12, [9; 32])]));
+        stage.press(Key::Ok);
+        ["key", "room"].map(|name| stage.slot().bytes(name).expect("it was saved").to_vec())
+    }
+    let here = files::<Vault>();
+    assert!(here == files::<Crossed<Vault>>());
+    let (locked, rest) = here[1].split_at(Vault::ROOM);
+    let (open, none) = rest.split_at(Vault::ROOM);
+    assert!(open.iter().zip(0..).all(|(byte, at)| *byte == at as u8) && locked != open);
+    assert!(none.iter().all(|byte| *byte == 0));
 }

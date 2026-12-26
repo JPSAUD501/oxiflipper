@@ -24,6 +24,7 @@ oxiflipper-slix = { path = "../../protocols/slix" }
 oxiflipper-st25tb = { path = "../../protocols/st25tb" }
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
+oxiflipper-terminal.workspace = true
 
 [lints]
 workspace = true

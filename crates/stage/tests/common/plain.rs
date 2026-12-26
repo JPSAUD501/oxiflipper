@@ -13,6 +13,7 @@ pub trait Does: Sized {
     const RIGHTS: Rights;
     /// Whether what OK does cannot be taken back.
     const COMMITS: bool = false;
+    const ROOM: usize = 0;
 
     fn open(with: &mut With<'_>) -> Self;
 
@@ -45,6 +46,7 @@ pub struct Plain<D>(pub D);
 impl<D: Does> App for Plain<D> {
     const ABOUT: oxiflipper_kit::About = common::ABOUT;
     const RIGHTS: Rights = D::RIGHTS;
+    const ROOM: usize = D::ROOM;
     const SCENES: &'static [Scene] = &[];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {

@@ -2,7 +2,7 @@
 
 //! What nobody packed. None of it makes a file outside of the folder that it is given, or ends the program.
 
-use oxiflipper_archive::{Archive, Damaged, END, Event, Heatshrink, Memory, Tar, Tokens, expand, header};
+use oxiflipper_archive::{Archive, Damaged, END, Event, Heatshrink, Tar, Tokens, WINDOW, expand, header};
 use proptest::prelude::*;
 
 const SUM: std::ops::Range<usize> = 148..156;
@@ -80,10 +80,10 @@ proptest! {
     ) {
         let (path, start) = kind;
         let file = [start, &noise, &END].concat();
-        let (mut archive, mut memory) = (Archive::new(path), Box::new(Memory::new()));
+        let (mut archive, mut window) = (Archive::new(path), vec![0xAA; WINDOW]);
         'all: for mut bytes in file.chunks(piece) {
             loop {
-                match archive.next(&mut bytes, &mut memory) {
+                match archive.next(&mut bytes, &mut window) {
                     Ok(Some(_)) => {}
                     Ok(None) => break,
                     Err(Damaged) => break 'all,

@@ -64,6 +64,7 @@ pub struct World {
     pub opened: u32,
     /// The files that come with the app, by their names.
     shipped: Slot,
+    room: Vec<u8>,
 }
 
 struct Asking {
@@ -212,6 +213,7 @@ impl World {
             set: now,
             opened: now,
             shipped: Slot::default(),
+            room: Vec::new(),
         }
     }
 
@@ -249,6 +251,7 @@ impl World {
             sound: &mut Mouth { speaker: &mut self.speaker, now, is_on },
             device: &mut Hands { body: &mut self.body, now, is_on, rights: self.rights },
             hardware: &mut Tools { bench: &mut self.bench, given: self.rights, now },
+            room: &mut self.room,
         })
     }
 
@@ -327,6 +330,7 @@ impl<A: App> Host<A> {
         world.bench.named = A::RIGHTS;
         world.slot.give_to(A::ABOUT.folder);
         A::FILES.iter().for_each(|file| world.shipped.put(file.name, file.bytes));
+        world.room = vec![0; A::ROOM];
         if let Some(OldFile { from, to }) = A::OLD_FILE {
             // It refuses a name that is taken. Whatever else goes wrong, the next time is another chance.
             let _ = world.slot.rename(&format!("/ext/{from}"), to);

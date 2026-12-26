@@ -428,6 +428,6 @@ fn a_chip_stays_chosen_until_all_of_it_crossed() {
         event: Event::Open { file: None, random: 1 },
     });
     let length = to.finish().expect("an event is short");
-    assert!(Inside::<Reads>::new().answer(length, &mut memory).is_ok());
+    assert!(Inside::<Reads>::new().answer(length, &mut [], &mut memory).is_ok());
     assert_eq!(memory.chosen, [(4, 3), (700, 0), (700, 1_100_u32 as u8), (0, 0), (512, 1)]);
 }
