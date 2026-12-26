@@ -49,7 +49,7 @@ impl Method {
         } else {
             let key = match self {
                 Self::SipHash => sixteen(input.keys.phrase(Phrase::Sixteen).as_str().as_bytes())?,
-                _ => [0; 16],
+                _ => &[0; 16],
             };
             hash(self, key, input.text.as_bytes(), out);
         }
