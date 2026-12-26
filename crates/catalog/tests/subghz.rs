@@ -472,6 +472,10 @@ fn a_receiver_is_taught_one_step_after_the_other_and_only_a_key_sends_in_them() 
     assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.teach", 4));
     port.press_for(Key::Ok, 2_200);
     press(&mut port, &[Key::Right]);
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.teach.worked", 5));
+    // Yes is over by itself.
+    press(&mut port, &[Key::Ok]);
+    port.wait(2_000);
     assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.gate", 5));
 }
 

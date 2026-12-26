@@ -100,6 +100,10 @@ pub(crate) enum Screen {
     /// The old remote may be lost with this way.
     TeachWarning(Lesson),
     Teach(Stage),
+    /// The last step was done, and only the person knows whether the gate moved.
+    Worked(Stage),
+    Taught,
+    DidNotWork(Stage),
 
     /// A gate, or a recording: its file says which.
     Gate,
@@ -182,6 +186,9 @@ impl Screen {
             | Self::Position(about) => Some(about),
             Self::Gate
             | Self::Teach(_)
+            | Self::Worked(_)
+            | Self::Taught
+            | Self::DidNotWork(_)
             | Self::Buttons
             | Self::Counter
             | Self::Moves

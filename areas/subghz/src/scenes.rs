@@ -391,6 +391,9 @@ fn each_moment(give: &mut dyn FnMut(&'static str, Subghz)) {
     if let Some(attempt) = of(Protocol::KeeLoq, "DoorHan", "remote", "try") {
         give("before-try", at(attempt, Sent::Nothing, 0, false, false, 1_200));
         give("tried", at(attempt, done, 1, false, true, 0));
+        for screen in [Screen::Worked(attempt), Screen::Taught, Screen::DidNotWork(attempt)] {
+            give("", known(blank(screen), About::File, rolling()));
+        }
     }
     if let Some(learn) = of(Protocol::KeeLoq, "BFT", "box", "send-learn") {
         give("holding", at(learn, now, 0, false, true, 2_600));

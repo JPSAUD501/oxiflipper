@@ -375,7 +375,7 @@ impl Subghz {
             Screen::Kinds(brand) => brand.models().len() + usize::from(brand.asks_for_frequency()),
             Screen::Numbers => self.parts().len() + 1,
             Screen::Made(_) => 2,
-            Screen::Teaches(_) | Screen::TeachWarning(_) | Screen::Teach(_) => self.teach_rows(),
+            Screen::Teaches(_) | Screen::TeachWarning(_) | Screen::Teach(_) | Screen::Worked(_) => self.teach_rows(),
             Screen::Counter => 2,
             Screen::Moves => self.ways().len(),
             Screen::Recorded => 3,
@@ -410,7 +410,11 @@ impl Subghz {
             Screen::Makers | Screen::Kinds(_) | Screen::NoKeys | Screen::Numbers | Screen::Made(_) => {
                 self.press_make(around.options)
             }
-            Screen::Teaches(_) | Screen::TeachWarning(_) | Screen::Teach(_) => self.press_teach(around.options),
+            Screen::Teaches(_)
+            | Screen::TeachWarning(_)
+            | Screen::Teach(_)
+            | Screen::Worked(_)
+            | Screen::DidNotWork(_) => self.press_teach(around.options),
             Screen::TypeNumber(_) => self.type_on(touch, true, around),
             Screen::Gate | Screen::Buttons => self.press_gate(),
             Screen::Details(_)
@@ -437,6 +441,7 @@ impl Subghz {
             Screen::Refused | Screen::Broken | Screen::Problem => self.press_trouble(),
             Screen::Saving(_)
             | Screen::Saved
+            | Screen::Taught
             | Screen::Changing(_)
             | Screen::Position(_)
             | Screen::Fault
@@ -764,7 +769,7 @@ impl Area for Subghz {
                 | Screen::Asked(Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat),
             ) => Says::Signal(Signal::Sending),
             (_, Screen::Asked(_)) => Says::Signal(Signal::Working),
-            (_, Screen::Found | Screen::Recorded | Screen::Saved | Screen::Made(_) | Screen::Done(_)) => {
+            (_, Screen::Found | Screen::Recorded | Screen::Saved | Screen::Made(_) | Screen::Taught | Screen::Done(_)) => {
                 Says::Signal(Signal::Done)
             }
             (_, Screen::Broken | Screen::Refused | Screen::Problem) => Says::Signal(Signal::Failed),
@@ -776,7 +781,7 @@ impl Area for Subghz {
                 Some(End::Screen(u32::from(self.closes_after) * 1000))
             }
             (Sent::Done, _) => Some(End::Mark(1000)),
-            (_, Screen::Saved | Screen::Done(_)) => Some(End::Screen(1000)),
+            (_, Screen::Saved | Screen::Taught | Screen::Done(_)) => Some(End::Screen(1000)),
             (_, Screen::Removed | Screen::RemovedFrequency(..)) => Some(End::Screen(4000)),
             (Sent::Nothing, Screen::Listen { is_on: true }) if is_empty && !self.is_quiet => Some(End::Mark(20_000)),
             _ => None,
@@ -809,7 +814,12 @@ impl Area for Subghz {
             | Screen::Numbers
             | Screen::TypeNumber(_)
             | Screen::Made(_) => self.show_make(to, sight),
-            Screen::Teaches(_) | Screen::TeachWarning(_) | Screen::Teach(_) => self.show_teach(to, sight),
+            Screen::Teaches(_)
+            | Screen::TeachWarning(_)
+            | Screen::Teach(_)
+            | Screen::Worked(_)
+            | Screen::Taught
+            | Screen::DidNotWork(_) => self.show_teach(to, sight),
             Screen::Gate | Screen::Buttons => self.show_gate(to, sight),
             Screen::Asked(_) | Screen::Done(_) => self.show_asked(to, sight),
             Screen::Details(_)
@@ -867,6 +877,7 @@ impl Area for Subghz {
                 Screen::Analyzer { is_on: true } => self.end_search(),
                 Screen::Repeater { is_on: true } => self.end_repeater(),
                 Screen::Teach(stage) => self.step_back(stage),
+                Screen::Worked(stage) => self.ask_later(stage),
                 _ => self.leave(),
             },
             Touch::Hold(key) if self.screen() == Screen::Buttons => self.hold_button(key),
@@ -902,6 +913,7 @@ impl Area for Subghz {
             (Sent::Done, _) => place.sent = Sent::Nothing,
             (_, Screen::Listen { is_on: true }) => self.is_quiet = true,
             (_, Screen::Saved) => return self.leave_thing(),
+            (_, Screen::Taught) => return self.end_lesson(),
             (_, Screen::Removed | Screen::RemovedFrequency(..)) => return self.leave(),
             (_, Screen::Done(_)) => return Step::Leave,
             _ => return Change::Stay.into(),

@@ -7,7 +7,7 @@ use core::iter::successors;
 use core::num::NonZeroU32;
 
 use oxiflipper_design::{
-    Action, Battery, Content, Gauge, Icon, Key, Line, List, Message, Name, Picture, Progress, Question, Row, Signal,
+    Action, Battery, Content, Found as Choices, Gauge, Icon, Key, Line, List, Message, Name, Picture, Progress, Question, Row, Signal,
     Status, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -17,7 +17,7 @@ use crate::{
     About, Brand, Chosen, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, STAY,
     Screen, Sending, Sent, Setting, Sheet, Subghz, Wants, What, Which, Work,
     finder::NOTHING_YET,
-    lessons::{Course, Does, Ear, Lesson, Task, Whose},
+    lessons::{Course, Does, Ear, Lesson, TRY, Task, Whose},
     make::{CHOOSE, KEYS_ARE_THERE, NO_KEYS, NOT_ON_CARD},
     name_of, pictures, words,
 };
@@ -39,6 +39,12 @@ const TOO_SHORT: Both = Both("A bit too short", "Faltou um pouco");
 const ONCE_MORE: Both = Both("Once more", "Mais uma vez");
 const NO: Both = Both("No", "Não");
 const COPY: Both = Both("Copy", "Copiar");
+const DID_IT_WORK: Both = Both("Did it work?", "Funcionou?");
+const YES: Both = Both("Yes", "Sim");
+const TAUGHT: Both = Both("It is taught", "Cadastrado");
+const TRY_AGAIN: Both = Both("Try again", "Tente de novo");
+const BE_QUICK: Both = Both("There are only seconds between the steps", "São poucos segundos entre os passos");
+const FROM_THE_START: Both = Both("From the start", "Do começo");
 
 /// Where the person is in a lesson.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -183,6 +189,15 @@ impl Subghz {
             },
             Screen::TeachWarning(_) if row == 0 => self.leave(),
             Screen::TeachWarning(lesson) => self.go_to_stage(Stage::first(lesson)),
+            Screen::Worked(_) if row == 0 => {
+                self.way.replace(Screen::Taught);
+                Change::Opened.into()
+            }
+            Screen::Worked(stage) => {
+                self.way.replace(Screen::DidNotWork(stage));
+                Change::Opened.into()
+            }
+            Screen::DidNotWork(stage) => self.go_to_stage(Stage::first(stage.lesson)),
             Screen::Teach(stage) if stage.waits().is_some() => self.end_wait(stage),
             Screen::Teach(stage) => match stage.does() {
                 Does::Person(_) | Does::Waits => self.go_on(stage),
@@ -206,8 +221,9 @@ impl Subghz {
     pub(crate) fn let_go_of(&mut self, stage: Stage) -> Step {
         self.is_old = true;
         let is_short = self.clock.passed() < 1000 * u32::from(stage.task().seconds());
-        let pressed = stage.pressed + u8::from(!is_short);
-        if !is_short && pressed == stage.times() && pressed > 1 {
+        let is_counted = stage.times() > 1 && !is_short;
+        let pressed = stage.pressed + u8::from(is_counted);
+        if is_counted && pressed == stage.times() {
             return self.go_on(stage);
         }
         let (first, count) = stage.group();
@@ -247,6 +263,16 @@ impl Subghz {
             self.way.top_mut().sent = Sent::Nothing;
             return self.go_names(About::Heard);
         }
+        // Only the person can see whether the gate moved.
+        if *stage.task() == TRY {
+            self.way.replace(Screen::Worked(stage));
+            return Change::Opened.into();
+        }
+        self.end_lesson()
+    }
+
+    /// The remote is what the person came for.
+    pub(crate) fn end_lesson(&mut self) -> Step {
         if !self.way.pop_to(|screen| screen == Screen::Gate) {
             self.way.pop_to(|screen| matches!(screen, Screen::Made(_)));
             self.way.replace(Screen::Gate);
@@ -257,6 +283,11 @@ impl Subghz {
     /// Whatever the step did is over. Before the first one is the screen that the lesson began on.
     pub(crate) fn step_back(&mut self, stage: Stage) -> Step {
         self.back_to(stage.before())
+    }
+
+    /// Once more what the question is about.
+    pub(crate) fn ask_later(&mut self, stage: Stage) -> Step {
+        self.back_to(Some(stage))
     }
 
     /// The same for what was stopped or failed. Nobody asked for another listening, so it goes back over those.
@@ -451,6 +482,29 @@ impl Subghz {
                 to.view("teach.warn", &View::new(sight.say(MAY_STOP), Content::Question(question)));
             }
             Screen::Teach(stage) => self.show_stage(stage, to, sight),
+            screen => self.show_end(screen, to, sight),
+        }
+    }
+
+    fn show_end(&self, screen: Screen, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let title = self.title();
+        let name = Name(title.as_str());
+        let message = |icon, heading: Both, body: Both| {
+            let picture = Picture::Icon(icon);
+            Content::Message(Message { picture, heading: sight.say(heading), body: sight.say(body), progress: None })
+        };
+        match screen {
+            Screen::Worked(_) => {
+                let actions = [YES, NO].map(|words| Action::press(sight.say(words)));
+                let found = Choices { icon: Icon::Gate, thing: name, actions: &actions, selected: self.row() };
+                to.view("teach.worked", &View::new(sight.say(DID_IT_WORK), Content::Found(found)));
+            }
+            Screen::Taught => to.view("teach.taught", &View::new(name, message(Icon::Check, TAUGHT, words::NOTHING))),
+            Screen::DidNotWork(_) => {
+                let action = Some(Action::press(sight.say(FROM_THE_START)));
+                let view = View::new(name, message(Icon::Info, TRY_AGAIN, BE_QUICK));
+                to.view("teach.again", &View { action, ..view });
+            }
             _ => {}
         }
     }
@@ -605,7 +659,7 @@ impl Subghz {
     pub(crate) fn teach_rows(&self) -> usize {
         match self.screen() {
             Screen::Teaches(course) => course.lessons().len(),
-            Screen::TeachWarning(_) => 2,
+            Screen::TeachWarning(_) | Screen::Worked(_) => 2,
             Screen::Teach(stage) if stage.does() == Does::Chooses => self.sheet.copies().map_or(0, Folder::rows),
             _ => 0,
         }

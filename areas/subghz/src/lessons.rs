@@ -187,7 +187,7 @@ const NEAR: Task = person("near", Icon::Gate, STAND_CLOSE, Both("Within 3 m of t
 const NEAR_DOOR: Task =
     person("near-door", Icon::Door, STAND_CLOSE, Both("1 to 2 m from the motor", "A 1 ou 2 m do motor"));
 /// The last one of every way that ends at the gate, so that the person knows whether it worked.
-const TRY: Task = own("try", HOLD_FOR_TWO, Both("To try it", "Para testar")).lasts(2).after(5);
+pub(crate) const TRY: Task = own("try", HOLD_FOR_TWO, Both("To try it", "Para testar")).lasts(2).after(5);
 
 const FIND_BUTTON: Task = person(
     "find-button",
