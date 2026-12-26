@@ -2,6 +2,7 @@
 
 //! What comes in on a serial pin, as text. It sends nothing, unless the person turns on the echo.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Line, List, Name, Page, Picture, Reading, Row, Scroll, Signal, Text, Touch, View,
     leap,
@@ -35,6 +36,7 @@ const LOST_BYTES: Both = Both("[lost bytes]", "[bytes perdidos]");
 const WRONG_PARITY: Both = Both("[wrong parity]", "[paridade errada]");
 const QUIET: Both = Both("[pause]", "[pausa]");
 
+#[derive(Stays)]
 pub(crate) struct Monitor {
     log: Log,
     scroll: Scroll,
@@ -47,6 +49,7 @@ pub(crate) struct Monitor {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
+#[derive(Stays)]
 enum At {
     Text,
     Options { selected: usize },

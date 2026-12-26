@@ -3,6 +3,7 @@
 //! What a paired agent asks for here. What takes a while is a screen that does it, as with every area: see
 //! [`Settings::for_program`]. A setting and an alarm have their answer at once: see [`answer`].
 
+use oxiflipper_ui::Stays;
 use core::fmt::Write as _;
 
 use oxiflipper_design::Text;
@@ -27,6 +28,7 @@ use crate::{
 };
 
 /// What a program wants to know once it is over.
+#[derive(Stays)]
 pub(crate) struct Wanted {
     operation: Operation,
     charge_up_to: u32,
@@ -112,7 +114,7 @@ impl Settings {
                     Some(CardIs::InUse(card)) => CardReadResult {
                         state,
                         name: card.name.as_str(),
-                        format: card.format,
+                        format: card.format.as_str(),
                         kilobytes: short(card.kilobytes),
                         free_kilobytes: short(card.free_kilobytes),
                         maker: card.maker.as_str(),

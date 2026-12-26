@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use oxiflipper_bluetooth::{Address, LONGEST};
 use oxiflipper_files::hex_byte;
 
 use crate::{Network, Tag, TagFault};
 
 /// What somebody heard or typed of a tag, before it is known whose it is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Signal {
     pub address: Address,
     data: [u8; LONGEST],

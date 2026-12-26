@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::Line;
 use oxiflipper_files::Place;
 use oxiflipper_infrared::Message;
@@ -14,6 +15,7 @@ const NAMES: usize = 1000;
 const EXTRA: usize = 16;
 
 /// What the keys of a remote are called, and where each one is in the file. The signals stay on the card.
+#[derive(Stays)]
 pub struct Saved {
     path: Line,
     names: [u8; NAMES],
@@ -74,7 +76,7 @@ impl Saved {
 }
 
 /// What was heard of a key.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Heard {
     Known(Message),
     /// No protocol knows it. [`Held`](crate::Held) has it at this place, with so many lengths.
@@ -85,6 +87,7 @@ pub enum Heard {
 }
 
 /// The keys that were just learned, and are not in a file yet.
+#[derive(Stays)]
 pub struct Learned {
     kind: Kind,
     known: [Option<Heard>; Button::ALL.len()],
@@ -175,6 +178,7 @@ impl Learned {
 
 /// The keys of a remote, wherever they are.
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the names in")]
+#[derive(Stays)]
 pub enum Keys {
     Saved(Saved),
     Learned(Learned),

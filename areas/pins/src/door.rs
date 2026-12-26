@@ -2,6 +2,7 @@
 
 //! A reader of doors, by its wires: the codes that come out of it when somebody shows it a card.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Line, List, Name, Picture, Row, Scroll, Signal, Text, Touch, View,
     leap,
@@ -33,7 +34,7 @@ const MOST: usize = 64;
 const AGAIN: u32 = 1000;
 
 /// What a reader said.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Code {
     /// The last bit of a card is the lowest. The first byte of a Dallas key is the highest.
     pub value: u64,
@@ -41,7 +42,7 @@ pub struct Code {
     pub way: Way,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Way {
     #[default]
     Wiegand,
@@ -129,6 +130,7 @@ fn dallas_sum(bytes: &[u8]) -> u8 {
         .fold(0, |sum, byte| (0..8).fold(sum ^ byte, |sum, _| if sum & 1 == 0 { sum >> 1 } else { sum >> 1 ^ 0x8C }))
 }
 
+#[derive(Stays)]
 pub(crate) struct Door {
     codes: [Code; MOST],
     count: usize,

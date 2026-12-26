@@ -2,6 +2,7 @@
 
 //! The chips on two wires: which addresses answer, what they may be, and what is in one of them.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Bytes, Content, Detail, Details, Fact, Icon, Line, List, Message, Name, Page as Sheet, Picture, Reading,
     Row, Scroll, Signal, Text, Touch, View, leap,
@@ -101,6 +102,7 @@ pub(crate) fn known(address: u8) -> Option<(Both, &'static str)> {
     known.map(|(_, kind, models)| (*kind, *models))
 }
 
+#[derive(Stays)]
 pub(crate) struct Chips {
     /// Every address that answered since this opened.
     seen: u128,
@@ -114,6 +116,7 @@ pub(crate) struct Chips {
     chip: Option<Chip>,
 }
 
+#[derive(Stays)]
 pub(crate) struct Chip {
     part: ChipPart,
     registers: [u8; 256],
@@ -123,7 +126,7 @@ pub(crate) struct Chip {
     scroll: Scroll,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum State {
     Still,
     Reading,

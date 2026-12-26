@@ -10,6 +10,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, step, within};
 use oxiflipper_protocol::oxi::{
     BadusbCheckResult, BadusbLayoutsResult, BadusbTrouble, BadusbTypeBy, BadusbTypeResult, JobFound, Operation,
@@ -42,6 +43,7 @@ use work::{TROUBLES, duration, is_fault};
 /// Where the scripts are, here and in Momentum.
 pub const FOLDER: &str = "/ext/badusb";
 
+#[derive(Stays)]
 pub struct Badusb {
     screen: Screen,
     script: Script,
@@ -52,6 +54,7 @@ pub struct Badusb {
 }
 
 /// The one that is open.
+#[derive(Stays)]
 struct Script {
     what: What,
     keys: Keys,
@@ -64,6 +67,7 @@ struct Script {
     is_asked: bool,
 }
 
+#[derive(Stays)]
 struct Going {
     order: Order,
     state: State,
@@ -76,6 +80,7 @@ struct Going {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the names in")]
+#[derive(Stays)]
 enum Screen {
     Start {
         selected: usize,
@@ -109,7 +114,7 @@ enum Screen {
     Choosing(Choosing),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Lost {
     Computer,
     Card,
@@ -337,7 +342,7 @@ impl Badusb {
 
     fn pick() -> Step {
         let files = Kinds::new(Self::CARD.files).unwrap_or_default();
-        let pick = Pick { title: Title::Ours(WHICH), files, takes_folder: false, folder: Line::of(FOLDER) };
+        let pick = Pick { title: Title::Ours(WHICH.into()), files, takes_folder: false, folder: Line::of(FOLDER) };
         Step::Go(Route::Errand(Errand::Pick(pick)))
     }
 

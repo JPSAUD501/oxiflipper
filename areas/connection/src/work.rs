@@ -2,14 +2,16 @@
 
 //! What the screens want done, and what they hear of it.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{Deed, DeedState, LinkWay, PEER_NAME, Peer, PeerKind, Stack, Which};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_storage::Stamp;
+use oxiflipper_ui::Needs;
 
 use crate::When;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is one at a time, and there is no heap to put the name in")]
 pub enum Work {
     /// Gives the [`Found::Stack`], and each one that was let in as [`Found::Thing`].
@@ -22,10 +24,6 @@ pub enum Work {
         first: u16,
     },
     Forget(Which),
-    /// Stops whoever has what the person wants to use.
-    Free {
-        who: Line,
-    },
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -33,7 +31,12 @@ impl oxiflipper_ui::Work for Work {
         match self {
             Self::Look | Self::Stack | Self::Record { .. } => Effect::Reads,
             Self::Forget(_) => Effect::Replaces,
-            Self::Free { .. } => Effect::Changes,
+        }
+    }
+
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Look | Self::Stack | Self::Record { .. } | Self::Forget(_) => Needs::NOTHING,
         }
     }
 
@@ -43,12 +46,11 @@ impl oxiflipper_ui::Work for Work {
             Self::Stack => "connection.radio",
             Self::Record { .. } => "connection.record",
             Self::Forget(_) => "connection.forget",
-            Self::Free { .. } => "connection.free",
         }
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the names in")]
 pub enum Found {
     Stack(Stack),
@@ -59,7 +61,7 @@ pub enum Found {
 }
 
 /// Somebody who was let in.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Thing {
     pub id: u32,
     pub name: Text<PEER_NAME>,
@@ -77,7 +79,7 @@ impl Thing {
 }
 
 /// Something that a program did.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Did {
     /// The last one is 0.
     pub at: u16,

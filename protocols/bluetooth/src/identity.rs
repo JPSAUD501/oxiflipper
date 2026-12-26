@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use core::fmt;
 
 /// A name of up to `N` bytes.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub struct Name<const N: usize> {
     bytes: [u8; N],
     length: usize,
 }
 
 /// A Bluetooth address in the order in which a person reads it. The radio wants it the other way round.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Address(pub [u8; 6]);
 
 /// The radio says it beside the address, and to the other side the same bytes with another kind are another device.

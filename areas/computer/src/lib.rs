@@ -8,6 +8,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 mod acting;
 mod doing;
 mod meeting;
@@ -22,7 +23,7 @@ use oxiflipper_design::{
     Touch, Typing, View, leap, step,
 };
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
-use oxiflipper_ui::{
+use oxiflipper_ui::{Words, 
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, Entry, Nature, Returned, Route, Says, Shown,
     Sight, Spot, Step, Target, Title, To, Told, words::common,
 };
@@ -68,7 +69,7 @@ const ENTRIES: [Entry; 12] = [
     Entry { name: "options", words: OPTIONS },
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Remote {
     Slides,
     Music,
@@ -138,6 +139,7 @@ impl Setting {
     ];
 }
 
+#[derive(Stays)]
 pub struct Computer {
     screen: Screen,
     known: Option<Known>,
@@ -146,6 +148,7 @@ pub struct Computer {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard in")]
+#[derive(Stays)]
 enum Screen {
     List { selected: usize },
     On(On),
@@ -153,11 +156,11 @@ enum Screen {
     Options { selected: usize },
     Naming { keyboard: Keyboard, is_too_long: bool },
     Favorites { selected: usize },
-    Problem { heading: Both, why: Both, before: Before },
+    Problem { heading: Words, why: Words, before: Before },
 }
 
 /// Where Back leads from a problem.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Before {
     Options(usize),
     Favorites(usize),
@@ -334,7 +337,7 @@ impl Area for Computer {
                 let list = List { count: Remote::ALL.len(), selected: *selected, row: &row, empty: None };
                 to.view("favorites", &View::new(sight.say(FAVORITES), Content::List(list)));
             }
-            Screen::Problem { heading, why, .. } => show_problem(to, sight, *heading, *why),
+            Screen::Problem { heading, why, .. } => show_problem(to, sight, heading, why),
         }
     }
 
@@ -409,13 +412,13 @@ impl Area for Computer {
                 match done {
                     Ok(()) => Change::Moved.into(),
                     Err(ProblemCode::Full) => self.opens(Screen::Problem {
-                        heading: IS_FULL,
-                        why: TAKE_ONE_OUT,
+                        heading: IS_FULL.into(),
+                        why: TAKE_ONE_OUT.into(),
                         before: Before::Favorites(at),
                     }),
                     // Without a card in its way, the one before is still being written, and the switch stays as it is.
                     Err(code) => CardTrouble::of(code)
-                        .map_or(Change::Stay.into(), |trouble| Step::Card(trouble.titled(Title::Ours(FAVORITES)))),
+                        .map_or(Change::Stay.into(), |trouble| Step::Card(trouble.titled(Title::Ours(FAVORITES.into())))),
                 }
             }
             Screen::Problem { before, .. } if is_back => {
@@ -478,16 +481,10 @@ impl Area for Computer {
     }
 
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
-        let did = match with {
-            Returned::Answer(Answer::Yes) => Ok(true),
-            Returned::Left | Returned::Answer(_) => Ok(false),
-            Returned::NotOpened(code) => Err(code),
-        };
-        match (&mut self.screen, did) {
-            (Screen::On(on), did) => on.returned(did).into(),
-            (Screen::Options { selected }, Err(code)) => {
+        match (&self.screen, with) {
+            (Screen::Options { selected }, Returned::NotOpened(code)) => {
                 let before = Before::Options(*selected);
-                self.opens(Screen::Problem { heading: DOES_NOT_OPEN, why: why(code), before })
+                self.opens(Screen::Problem { heading: DOES_NOT_OPEN.into(), why: why(code).into(), before })
             }
             _ => Change::Returned.into(),
         }
@@ -542,7 +539,7 @@ impl Area for Computer {
             ("too-many", DOES_NOT_OPEN, common::TOO_MANY),
             ("full", IS_FULL, TAKE_ONE_OUT),
         ] {
-            give(words, Screen::Problem { heading, why, before: Before::Options(0) });
+            give(words, Screen::Problem { heading: heading.into(), why: why.into(), before: Before::Options(0) });
         }
     }
 }
@@ -555,11 +552,11 @@ fn why(code: ProblemCode) -> Both {
     if code == ProblemCode::Busy { common::TOO_MANY } else { NOTHING }
 }
 
-fn show_problem(to: &mut Shown<'_>, sight: &Sight<'_, Options>, heading: Both, why: Both) {
+fn show_problem(to: &mut Shown<'_>, sight: &Sight<'_, Options>, heading: &Words, why: &Words) {
     let message = Message {
         picture: Picture::Icon(Icon::Warning),
-        heading: sight.say(heading),
-        body: sight.say(why),
+        heading: heading.of(sight.language()),
+        body: why.of(sight.language()),
         progress: None,
     };
     to.view("problem", &View::new(sight.say(PC_OR_PHONE), Content::Message(message)));

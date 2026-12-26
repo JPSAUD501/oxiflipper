@@ -2,12 +2,13 @@
 
 //! Recording what comes, exactly as it comes.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Found as Choices, Graph, Icon, Line, List, Marks, Name, Row, Text, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_subghz::Strength;
-use oxiflipper_ui::{
+use oxiflipper_ui::{Kinds, 
     Around, Both, CardTrouble, Change, Choice, Errand, Language, Route, Shown, Sight, Step, Thing, words::common,
 };
 
@@ -43,6 +44,7 @@ impl More {
 }
 
 /// How loud it was, the newest last, and how much of it is recorded.
+#[derive(Stays)]
 pub(crate) struct Samples {
     levels: [u8; Samples::MOST],
     count: usize,
@@ -178,7 +180,7 @@ impl Subghz {
                 (More::Again, _) => self.go_record(),
                 (More::Delete, _) => {
                     let name = Line::of(words::RECORDING.of(around.settings().language));
-                    let thing = Thing { path: Line::of(DRAFT), name, parts: &[] };
+                    let thing = Thing { path: Line::of(DRAFT), name, parts: Kinds::none() };
                     Step::Go(Route::Errand(Errand::Delete(thing)))
                 }
             },

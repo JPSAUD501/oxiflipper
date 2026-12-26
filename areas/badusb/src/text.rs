@@ -3,11 +3,13 @@
 //! The part of a script that the person is reading. The rest stays on the card.
 
 /// How much of it is in memory.
+use oxiflipper_ui::Stays;
 pub const SIZE: usize = 1024;
 
 /// When less than this is left around the first line in sight, the next part is read. It is more than a page.
 const NEAR: usize = 256;
 
+#[derive(Stays)]
 pub struct Part {
     bytes: [u8; SIZE],
     /// Where the memory starts in the file.

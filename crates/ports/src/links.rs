@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use core::task::{Context, Poll};
 
 use oxiflipper_design::Text;
@@ -54,7 +55,7 @@ pub struct Peer {
     pub seen: Stamp,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum PeerKind {
     /// It said who it is, and the person let it act for good.
     Program,
@@ -64,13 +65,13 @@ pub enum PeerKind {
     Unknown,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum LinkWay {
     Cable,
     Bluetooth,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Which {
     /// The one with this [`Peer::id`].
     One(u32),
@@ -92,7 +93,7 @@ pub struct Deed {
     pub state: DeedState,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum DeedState {
     Done,
     GoesOn,
@@ -102,7 +103,7 @@ pub enum DeedState {
 }
 
 /// The Bluetooth of the second core, which is a program of the maker of the chip.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Stack {
     /// None when there is none.
     pub found: Option<StackVersion>,
@@ -111,13 +112,29 @@ pub struct Stack {
     pub is_fit: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct StackVersion {
     pub major: u8,
     pub minor: u8,
     pub patch: u8,
-    /// As its maker calls it, the same in every language: "light".
-    pub kind: &'static str,
+    pub kind: StackKind,
+}
+
+/// Which of the programs of its maker it is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum StackKind {
+    Light,
+    Full,
+}
+
+impl StackKind {
+    /// As its maker calls it, the same in every language.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Full => "full",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

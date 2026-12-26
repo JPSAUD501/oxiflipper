@@ -2,6 +2,7 @@
 
 //! The name of something that is saved, and whatever else is typed with letters.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Icon, Keyboard, Line, List, Message, Name, Picture, Row, Text, Touch,
     Typing as Typed, View,
@@ -31,7 +32,7 @@ pub(crate) const PROPOSED: [(Both, Icon); 3] = [
     (Both("Lamp", "Lâmpada"), Icon::Light),
 ];
 
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub(crate) struct Naming {
     /// One bit for each of [`PROPOSED`]. None until somebody looked.
     pub taken: Option<u8>,

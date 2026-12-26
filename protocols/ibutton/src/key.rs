@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use crate::{Blank, Rom};
 
 /// The sorts of keys, in the order in which upstream offers them.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Protocol {
     Dallas(Model),
     Cyfral,
@@ -11,7 +12,7 @@ pub enum Protocol {
 }
 
 /// What a key of Dallas is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Model {
     Ds1990,
     Ds1992,
@@ -138,7 +139,7 @@ impl Model {
 }
 
 /// A key of Dallas. The model says what it can do, and in a file it may be another one than that of its family.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Dallas {
     pub model: Model,
     pub rom: Rom,
@@ -163,10 +164,10 @@ impl Dallas {
 
 /// A key of Cyfral. Any two bytes are one, because each of its halves says two bits, and all four of those have a way
 /// to be said.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Cyfral(pub [u8; 2]);
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Metakom(pub [u8; 4]);
 
 impl Metakom {
@@ -181,7 +182,7 @@ pub(crate) const fn is_even(byte: u8) -> bool {
     byte.count_ones().is_multiple_of(2)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Key {
     Dallas(Dallas),
     Cyfral(Cyfral),

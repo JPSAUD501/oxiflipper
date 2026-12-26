@@ -3,6 +3,7 @@
 //! One pin under the keys: high, low, a wave, and what comes in on it. Nothing is driven until a key asks for it, and
 //! Back lets every pin go.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Axis, Content, Detail, Dial, Dialing, Graph, Icon, Key, List, Name, Pad, Picture, Row, Side, Signal, Text,
     Touch, View, step,
@@ -44,6 +45,7 @@ const MEASURES: usize = 24;
 const END: u16 = 325;
 pub(crate) const HERTZ: core::ops::RangeInclusive<u32> = 1..=200_000;
 
+#[derive(Stays)]
 pub(crate) struct Control {
     at: At,
     page: Page,
@@ -61,13 +63,14 @@ pub(crate) struct Control {
 }
 
 /// The pins that the keys act on.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum At {
     One(Pin),
     All,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
+#[derive(Stays)]
 enum Page {
     Pad,
     Shorted(Pin),
@@ -78,6 +81,7 @@ enum Page {
     Frequency(Dial),
 }
 
+#[derive(Stays)]
 struct Voltage {
     pull: Pull,
     now: Option<u16>,

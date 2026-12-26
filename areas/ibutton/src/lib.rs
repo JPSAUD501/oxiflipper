@@ -9,15 +9,15 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 use core::mem;
 
 use oxiflipper_design::{
     Alphabet, Icon, Key as Button, Keyboard, LONGEST, Line, Scroll, Signal, Text, Touch, Turn, Typing, leap,
 };
-use oxiflipper_files::Error;
 use oxiflipper_ibutton::{Dallas, Key, Model, Protocol, Rom};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
-use oxiflipper_ui::{
+use oxiflipper_ui::{Kinds, 
     Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Ending, Entry, Errand, Language, Nature,
     Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told, options,
 };
@@ -36,7 +36,7 @@ pub use doing::{Bench, Shelf};
 pub use subject::Kind;
 use subject::{Subject, bytes_of, make, number_only, path_of};
 use words as w;
-pub use work::{Edit, End, Found, NAMES, New, Piece, Seen, WINDOW, What, Which, Work};
+pub use work::{Edit, End, Flaw, Found, NAMES, New, Piece, Seen, WINDOW, What, Which, Work, Wrong};
 
 options! {
     pub struct Options {
@@ -45,6 +45,7 @@ options! {
     }
 }
 
+#[derive(Stays)]
 pub struct Ibutton {
     screen: Screen,
     began: Began,
@@ -56,7 +57,7 @@ pub struct Ibutton {
     /// It was chosen among all that are on the pins, and the way back leads there.
     is_from_list: bool,
     /// What is wrong with the last file that did not open.
-    fault: Option<Error>,
+    fault: Option<Wrong>,
     copied: Copied,
     /// How often a reader asked for the number, the last time that it was used.
     served: u32,
@@ -67,7 +68,7 @@ pub struct Ibutton {
 }
 
 /// Where the person came in, and goes out.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Began {
     Read,
     Pins,
@@ -76,6 +77,7 @@ enum Began {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is one, and no heap to put the texts in")]
+#[derive(Stays)]
 enum Screen {
     Read {
         which: Which,
@@ -183,7 +185,7 @@ enum Screen {
         is_still_there: bool,
     },
     Fault {
-        error: Error,
+        error: Wrong,
         scroll: Scroll,
     },
 }
@@ -191,20 +193,20 @@ enum Screen {
 /// None is until the person stops it, and 0 is once.
 type Seconds = Option<u32>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Then {
     Ready,
     Details,
 }
 
 /// What of a key goes to another one.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Part {
     Number,
     Memory,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Filling {
     Going,
     Away,
@@ -213,7 +215,7 @@ enum Filling {
 }
 
 /// What is typed on the keyboard for bytes.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Typed {
     New(Kind),
     /// Of the saved one.
@@ -222,14 +224,14 @@ enum Typed {
     Line(usize),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Stays)]
 enum Why {
-    File(Error),
+    File(Wrong),
     Code(ProblemCode),
 }
 
 /// What is being written to the card, or into the memory of a key that is not saved.
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 enum Keep {
     New {
@@ -244,7 +246,7 @@ enum Keep {
 }
 
 /// How a new key got its name, which says what to do when that is taken.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum By {
     List,
     Keyboard,
@@ -252,6 +254,7 @@ enum By {
 }
 
 /// The part of the memory that is at hand.
+#[derive(Stays)]
 struct Window {
     from: usize,
     bytes: [u8; WINDOW],
@@ -490,7 +493,7 @@ impl Ibutton {
             }
             _ => title,
         };
-        let thing = Thing { path: path.clone(), name, parts: &[] };
+        let thing = Thing { path: path.clone(), name, parts: Kinds::none() };
         Step::Go(Route::Errand(match does {
             Does::Delete => Errand::Delete(thing),
             Does::MoveTo => Errand::Place(thing),
@@ -556,7 +559,7 @@ impl Ibutton {
                 let Some(screen) = self.keyboard(Typed::Line(*line)) else { return Change::Stay.into() };
                 screen
             }
-            Screen::Broken { why: Why::File(error), .. } => Screen::Fault { error: *error, scroll: Scroll::default() },
+            Screen::Broken { why: Why::File(error), .. } => Screen::Fault { error: error.clone(), scroll: Scroll::default() },
             _ => return Change::Stay.into(),
         };
         Change::Opened.into()
@@ -722,7 +725,7 @@ impl Ibutton {
             Screen::Bytes { of: Typed::Number, .. } => self.menu_on(Does::Number),
             Screen::Bytes { of: Typed::Line(line), .. } => Self::data(*line),
             Screen::Broken { is_still_there: true, .. } => Screen::Menu { selected: 0 },
-            Screen::Fault { error, .. } => Screen::Broken { why: Why::File(*error), is_still_there: false },
+            Screen::Fault { error, .. } => Screen::Broken { why: Why::File(error.clone()), is_still_there: false },
             Screen::Read { .. }
             | Screen::Unsure { .. }
             | Screen::Search { .. }

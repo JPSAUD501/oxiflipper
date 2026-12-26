@@ -6,6 +6,7 @@
 //! The file is a [`Header`], and then blocks, each with a [`Block`] before what it has. Icons have the name that Momentum
 //! gives them, so a firmware with other icons reads the same file.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_packs::Flaw;
 use oxiflipper_protocol::oxi::LookCheckResultWhy;
 
@@ -13,7 +14,7 @@ use oxiflipper_protocol::oxi::LookCheckResultWhy;
 pub const PREPARED: &str = ".oxi.theme";
 
 /// Why a file of a theme is left out.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Why {
     /// It has more dots, or more bytes, than there is room for.
     TooBig,
@@ -50,7 +51,7 @@ impl From<Why> for LookCheckResultWhy {
 }
 
 /// How much of a theme is of use here.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Summary {
     pub letters: u8,
     pub icons: u8,

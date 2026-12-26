@@ -2,6 +2,7 @@
 
 //! What a program asks for by the name of an operation, what the display says meanwhile, and what the program gets.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Progress, View};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SignalSendResult, SubghzDecodeResult, SubghzFactsResult,
@@ -35,7 +36,7 @@ pub(crate) const OPERATIONS: &[Operation] = &[
 /// The longest recording that a program makes, in seconds.
 const LONGEST: u32 = 600;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Asked {
     Send {
         times: u32,

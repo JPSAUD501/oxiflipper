@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use crate::Needs;
 
 /// How a remote says which one it is.
 ///
 /// The order is the one in which they hear a signal. Some codes can be read as more than one protocol, and then the
 /// first of them counts, so a new protocol goes where upstream has it (`lib/subghz/protocols/protocol_items.c`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 #[repr(u8)]
 pub enum Protocol {
     GateTx,
@@ -78,7 +79,7 @@ pub enum Group {
 }
 
 /// The protocols to listen for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Selection(u64);
 
 impl Protocol {

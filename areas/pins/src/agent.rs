@@ -2,6 +2,7 @@
 
 //! What a program asks of the header by name. Each thing opens the screen where a person does the same.
 
+use oxiflipper_ui::Stays;
 use core::fmt::Write as _;
 
 use oxiflipper_design::Text;
@@ -42,11 +43,13 @@ pub(crate) const OPERATIONS: &[Operation] = &[
 ];
 
 /// What a program asked for last, and what of the answer no screen has in the shape that the program gets.
+#[derive(Stays)]
 pub(crate) struct Asked {
     operation: Operation,
     lends: Lends,
 }
 
+#[derive(Stays)]
 enum Lends {
     Nothing,
     Holes([PinsLookResultHole; 18]),

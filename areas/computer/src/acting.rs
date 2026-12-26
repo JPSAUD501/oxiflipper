@@ -2,6 +2,7 @@
 
 //! What a program does with the keyboard and the mouse, by the same work as the person.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_badusb::{Layout, key, media, modifier};
 use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Signal, View};
 use oxiflipper_hid::Buttons;
@@ -33,7 +34,7 @@ const FARTHEST: u32 = 10_000;
 /// In milliseconds. The computer stays connected for so long after the last thing that was done with it.
 const STAYS: u32 = 60_000;
 
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 pub struct Acting {
     role: Role,
     does: Does,

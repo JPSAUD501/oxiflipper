@@ -2,6 +2,7 @@
 
 //! What a program asks for, and what it gets.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ibutton::{Key, Protocol, Rom};
 use oxiflipper_protocol::oxi::{
@@ -18,6 +19,7 @@ use crate::{
 };
 
 /// The keys that were on the pins at once, in the order in which they were found.
+#[derive(Stays)]
 pub(crate) struct Devices {
     roms: [[u8; 8]; Self::MOST],
     count: usize,
@@ -68,7 +70,7 @@ impl Devices {
 }
 
 /// What became of the key that is written, or was last.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 pub(crate) struct Copied {
     /// The one that was named. Any other stays as it is.
     pub(crate) over: Option<Rom>,

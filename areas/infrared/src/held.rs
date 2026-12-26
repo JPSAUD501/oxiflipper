@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_ui::Stays;
 use oxiflipper_infrared::{Decoder, Raw, SILENCE, Signal};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
 
@@ -11,6 +12,7 @@ const FEWEST: usize = 4;
 /// What is learned, as it was heard. A signal that no protocol knows is only its lengths, and one of them may take all
 /// the room that there is. So they stay here for the work that sends them, or saves them, and the screen has their
 /// place.
+#[derive(Stays)]
 pub struct Held {
     /// One signal after the other. What is free after them is for the one that a [`Hearing`] hears.
     lengths: [u32; Raw::MOST],

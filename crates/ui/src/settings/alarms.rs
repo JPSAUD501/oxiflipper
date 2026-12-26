@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use oxiflipper_design::Text;
 
 use crate::{
@@ -9,7 +10,7 @@ use crate::{
 };
 
 /// One that the person made. It stays when it is off.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Alarm {
     /// Minutes since midnight.
     minute: u16,
@@ -46,7 +47,7 @@ impl Alarm {
 }
 
 /// The days that it rings on, from Monday. With none of them it rings once.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Days(u8);
 
 impl Days {
@@ -67,7 +68,7 @@ impl Days {
 }
 
 /// All of them, in the order they were made.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Alarms([Option<Alarm>; Self::MOST]);
 
 impl Alarms {

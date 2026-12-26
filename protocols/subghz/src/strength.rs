@@ -2,10 +2,11 @@
 
 //! What is decided by how loud the radio hears something. Whoever listens asks the radio ten times each second.
 
+use oxiflipper_stays::Stays;
 use oxiflipper_files::Decimal;
 
 /// How loud a signal is, in tenths of a dBm. All of them are negative, and noise is near -100 dBm.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Stays)]
 pub struct Strength(pub i16);
 
 /// Leaves the silence between two signals out of a recording.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_ui::Stays;
 use oxiflipper_signal::{Decoder as _, Pulse};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
@@ -9,6 +10,7 @@ use oxiflipper_subghz::{
 use crate::{Found, Heard, Modulation, Repeats, WhenFull, heard::Rows};
 
 /// What was heard, whole, for the work that says, saves or sends it. The screen has the place of each.
+#[derive(Stays)]
 pub struct Held {
     items: [Option<Item>; Rows::MOST],
     makers: [Option<Name>; Held::MAKERS],
@@ -20,7 +22,7 @@ pub struct Held {
 }
 
 /// A [`Code`] with short numbers in the place of what many of them have.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct Item {
     /// None for the bits of an unknown one.
     protocol: Option<Protocol>,
@@ -34,7 +36,7 @@ struct Item {
 }
 
 /// An [`Extra`] whose maker is a number.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Slim {
     None,
     Pace(Pace),

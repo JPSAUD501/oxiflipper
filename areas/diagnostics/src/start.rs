@@ -2,16 +2,17 @@
 
 //! The first screen, the lists that only lead on, and the questions before something that costs battery or time.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Content, Detail, Icon, List, Name, Row, Text, Touch, View, step};
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, settings::TrackMemory, words::common};
 
 use crate::{
     Give, Options, Place, Screen, TITLE,
-    body::DEVICE,
+    body::{self, DEVICE},
     inside::{LOG, MEMORY, TASKS, TRACK},
     page::{MOVED, Page, Then, icon, turned},
-    radios::RADIOS,
-    samples::SAMPLES,
+    radios::{self, RADIOS},
+    samples::{self, SAMPLES},
     usb::USB,
 };
 
@@ -32,6 +33,7 @@ const LINKS: [(Both, Place); 7] = [
     (USB, Place::Usb),
 ];
 
+#[derive(Stays)]
 pub(crate) struct Start {
     selected: usize,
 }
@@ -84,9 +86,27 @@ fn link<'a>(sight: &Sight<'a, Options>, words: Both) -> Row<'a> {
 }
 
 /// A list that only leads on.
+#[derive(Stays)]
 pub(crate) struct Links {
-    list: &'static LinkList,
+    list: Lists,
     selected: usize,
+}
+
+#[derive(Clone, Copy, Stays)]
+pub(crate) enum Lists {
+    Device,
+    Radios,
+    Samples,
+}
+
+impl Lists {
+    const fn list(self) -> &'static LinkList {
+        match self {
+            Self::Device => &body::LINKS,
+            Self::Radios => &radios::LINKS,
+            Self::Samples => &samples::LINKS,
+        }
+    }
 }
 
 pub(crate) struct LinkList {
@@ -97,25 +117,25 @@ pub(crate) struct LinkList {
 }
 
 impl Links {
-    pub fn new(list: &'static LinkList, row: usize) -> Self {
-        Self { list, selected: row.min(list.rows.len() - 1) }
+    pub fn new(list: Lists, row: usize) -> Self {
+        Self { list, selected: row.min(list.list().rows.len() - 1) }
     }
 }
 
 impl Page for Links {
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-            self.list.rows.get(at).into_iter().for_each(|(words, _)| show(link(sight, *words)));
+            self.list.list().rows.get(at).into_iter().for_each(|(words, _)| show(link(sight, *words)));
         };
-        let list = List { count: self.list.rows.len(), selected: self.selected, row: &row, empty: None };
-        to.view(self.list.name, &View::new(sight.say(self.list.title), Content::List(list)));
+        let list = List { count: self.list.list().rows.len(), selected: self.selected, row: &row, empty: None };
+        to.view(self.list.list().name, &View::new(sight.say(self.list.list().title), Content::List(list)));
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, Options>) -> Then {
         if is_ok {
-            return Then::To(self.list.rows[self.selected].1);
+            return Then::To(self.list.list().rows[self.selected].1);
         }
-        self.selected = step(self.selected, self.list.rows.len(), touch);
+        self.selected = step(self.selected, self.list.list().rows.len(), touch);
         MOVED
     }
 
@@ -125,10 +145,12 @@ impl Page for Links {
 }
 
 /// What the person has to know before they turn something on.
+#[derive(Stays)]
 pub(crate) struct Warning {
     of: Of,
 }
 
+#[derive(Stays)]
 enum Of {
     Debug,
     Sleep,
@@ -215,7 +237,7 @@ pub(crate) fn scenes(give: &mut Give<'_>) {
     give("", Place::Sleep, Screen::Sleep(Warning::sleep()));
     give("", Place::Needed, Screen::Needed(Warning::needed("Pin 10")));
     give("", Place::Track, Screen::Track(Warning::track()));
-    give("", Place::Device, Screen::Device(Links::new(&crate::body::LINKS, 0)));
-    give("", Place::Radios, Screen::Radios(Links::new(&crate::radios::LINKS, 0)));
-    give("", Place::Samples, Screen::Samples(Links::new(&crate::samples::LINKS, 0)));
+    give("", Place::Device, Screen::Device(Links::new(Lists::Device, 0)));
+    give("", Place::Radios, Screen::Radios(Links::new(Lists::Radios, 0)));
+    give("", Place::Samples, Screen::Samples(Links::new(Lists::Samples, 0)));
 }

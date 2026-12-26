@@ -2,6 +2,7 @@
 
 //! The lists of settings: which rows there are, and what Left, Right and OK change on each.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Key, Text};
 use oxiflipper_ui::{
     Both, Choice, Target,
@@ -16,7 +17,7 @@ use crate::words::{
 };
 
 /// A screen with settings.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub(crate) enum Page {
     First,
     Animations,
@@ -177,7 +178,7 @@ fn near<const LEAST: i32, const MOST: i32, const STEP: i32>(
 }
 
 /// Which of the three lights a color is for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub(crate) enum Which {
     All,
     One(usize),

@@ -5,7 +5,7 @@
 mod support;
 
 use oxiflipper_u2f::{
-    Certificate, CertificateFault, ChipFault, File, LONGEST, News, Opened, PATIENCE, Purpose, Question, Reply, Site,
+    Certificate, CertificateFault, ChipFault, File, Known, LONGEST, News, Opened, PATIENCE, Purpose, Question, Reply, Site,
     Slot, Start, Token, Trouble, about,
 };
 use p256::ecdsa::signature::hazmat::PrehashVerifier;
@@ -13,6 +13,10 @@ use p256::ecdsa::{Signature, VerifyingKey};
 use proptest::prelude::*;
 use sha2::{Digest, Sha256};
 use support::{Files, Gone, Software, run};
+
+fn web(domain: &str) -> Site {
+    Site::Web(Known::new(domain).unwrap())
+}
 
 /// 14 November 2023.
 const DATE: u32 = 1_700_000_000;
@@ -196,7 +200,7 @@ fn a_person_agrees_to_one_request_and_no_other() {
     assert_eq!(device.status(&check), NOBODY_AGREED);
     assert_eq!(device.question(), None, "whoever only checks shows nothing");
     assert_eq!(device.status(&login), NOBODY_AGREED);
-    let question = Question { purpose: Purpose::SignIn, site: Site::Web("github.com") };
+    let question = Question { purpose: Purpose::SignIn, site: web("github.com") };
     assert_eq!(device.question(), Some(question));
     assert_eq!(device.status(&other), NOBODY_AGREED);
     assert_eq!(device.question(), Some(question), "the second program waits for the first");
@@ -245,7 +249,7 @@ fn whoever_is_refused_does_not_ask_again() {
         device.now += 250;
     }
     device.status(&second);
-    assert_eq!(device.question().map(|question| question.site), Some(Site::Web("google.com")));
+    assert_eq!(device.question().map(|question| question.site), Some(web("google.com")));
 }
 
 #[test]

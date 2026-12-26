@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use core::{fmt, str};
 
 use oxiflipper_files::{Data, Items, Line};
@@ -8,7 +9,7 @@ use oxiflipper_signal::bits;
 use crate::Protocol;
 
 /// One code of a remote, with all that its file keeps of it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Code {
     protocol: Protocol,
     bits: u16,
@@ -17,7 +18,7 @@ pub struct Code {
 }
 
 /// What the key alone does not say. Each protocol keeps one of these at most.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub enum Extra {
     #[default]
     None,
@@ -42,7 +43,7 @@ pub enum Extra {
 }
 
 /// How fast a chip sends.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Pace {
     /// The shortest pulse, in microseconds.
     pub pulse: u32,
@@ -51,7 +52,7 @@ pub struct Pace {
 }
 
 /// Who made the remote, and what else is needed to send as one of that maker.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Maker {
     /// The name that the key has on the card. None when nobody looked for it yet.
     pub name: Option<Name>,
@@ -60,7 +61,7 @@ pub struct Maker {
 }
 
 /// A short name, which does not need the text it comes from.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub struct Name {
     bytes: [u8; Name::LONGEST],
     length: u8,

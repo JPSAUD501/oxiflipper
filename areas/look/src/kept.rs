@@ -2,6 +2,7 @@
 
 //! What the screens keep of what was found: the names of the themes, and the files that were left out.
 
+use oxiflipper_ui::Stays;
 use core::fmt::Write as _;
 
 use oxiflipper_design::Text;
@@ -10,6 +11,7 @@ use oxiflipper_protocol::oxi::{LookCheckResult, LookCheckResultLeft, LookThemesR
 use crate::{Found, Summary, ThemeName, Why};
 
 /// The themes on the card, in the order of the alphabet.
+#[derive(Stays)]
 pub struct Themes {
     names: [u8; Self::NAMES],
     used: usize,
@@ -18,7 +20,7 @@ pub struct Themes {
     is_cut: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct Theme {
     start: u16,
     length: u8,
@@ -75,6 +77,7 @@ impl Themes {
 }
 
 /// The part of the [`Themes`] that a program asked for, as it goes out.
+#[derive(Stays)]
 pub struct Page {
     /// Only what comes after this name.
     after: ThemeName,
@@ -125,6 +128,7 @@ impl Page {
 }
 
 /// The files of a theme that were left out, and why: as many as there is room for.
+#[derive(Stays)]
 pub struct Parts {
     /// One on each line.
     files: Text<{ Self::FILES }>,

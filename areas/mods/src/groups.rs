@@ -3,6 +3,7 @@
 //! What the mods are for. A group is a folder of `apps`, so what a person arranges on a computer is what shows here. Two
 //! folders of Momentum that are the same thing for a person are one group.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Text};
 use oxiflipper_ports::mods as port;
 use oxiflipper_ui::Both;
@@ -32,7 +33,7 @@ const KNOWN: [Known; 10] = [
 ];
 
 /// Which mods a list has.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Among {
     #[default]
     All,
@@ -107,7 +108,7 @@ impl Among {
 }
 
 /// The groups that have a mod.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub(crate) struct Groups {
     known: [bool; KNOWN.len()],
     /// Those that the person made, by name.

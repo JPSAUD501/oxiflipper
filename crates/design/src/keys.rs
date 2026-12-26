@@ -4,6 +4,7 @@
 //! not go back.
 
 /// How long OK or Back stays down to count as held.
+use oxiflipper_stays::Stays;
 pub const HOLD: u32 = 500;
 /// How long a direction stays down before it repeats, and how often it does.
 pub const DELAY: u32 = 300;
@@ -12,7 +13,7 @@ pub const REPEAT: u32 = 110;
 pub const TAP: u32 = 150;
 
 /// A key by what it does for the person, whichever way the device is held.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Key {
     Up,
     Down,

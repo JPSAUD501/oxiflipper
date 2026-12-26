@@ -267,7 +267,7 @@ impl<C: Contact> Bench<'_, C> {
             },
         };
         let error = error.ok_or(ProblemCode::Damaged)?;
-        tell(Told::Found(Found::Broken(error)));
+        tell(Told::Found(Found::Broken(error.into())));
         Err(match error.fault {
             Fault::Unknown | Fault::OtherVersion(_) => ProblemCode::Unsupported,
             _ => ProblemCode::Damaged,

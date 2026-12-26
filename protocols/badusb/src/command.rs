@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use core::num::{IntErrorKind, ParseIntError};
 use core::str::FromStr;
 
@@ -8,7 +9,7 @@ use oxiflipper_hid::{Address, Buttons, Key, Media, Modifiers, Name, UsbIdentity,
 use crate::{Layout, names};
 
 /// Why a script stops at a line.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Fault {
     /// No command and no key has this name.
     Unknown,
@@ -46,7 +47,7 @@ pub enum Doubt {
 /// Who the device should say it is, and with that, which way the script wants to take to the computer.
 ///
 /// A name that is empty was not given.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Identity {
     Usb(UsbIdentity),
     /// An address that is None was not given. See `BluetoothIdentity::of` for what stands in its place.
@@ -56,7 +57,7 @@ pub enum Identity {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Command {
     /// A comment, or a line that says nothing. The default delay goes before it too, so that a script takes as long as it
     /// does with Momentum.
@@ -87,13 +88,13 @@ pub(crate) enum Command {
     WaitForButton,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) struct Text {
     pub way: Way,
     pub then_enter: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Way {
     /// By the keys of the layout.
     Keys,
@@ -102,13 +103,13 @@ pub(crate) enum Way {
 }
 
 /// What is pressed together.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) struct Chord {
     pub modifiers: Modifiers,
     pub press: Press,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Press {
     /// Only the modifiers.
     Nothing,
@@ -117,7 +118,7 @@ pub(crate) enum Press {
 }
 
 /// The number of a letter, digit by digit, because a zero in front counts.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) struct Code {
     digits: [u8; Self::MOST_DIGITS],
     length: usize,

@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-stays.workspace = true
 miniz_oxide = { version = "0.9.1", default-features = false }
 oxiflipper-files.workspace = true
 oxiflipper-rescue.workspace = true

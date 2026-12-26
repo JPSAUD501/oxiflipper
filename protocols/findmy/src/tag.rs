@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use oxiflipper_bluetooth::{Address, AddressKind, LONGEST, structures};
 
 use crate::PublicKey;
 
 /// Who looks for the tag.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Network {
     Apple,
     Samsung,
@@ -13,7 +14,7 @@ pub enum Network {
 }
 
 /// What a device sends to be found: an address, and data of the size that its network has.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Tag {
     network: Network,
     address: Address,

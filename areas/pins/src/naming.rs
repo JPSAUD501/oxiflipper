@@ -2,6 +2,7 @@
 
 //! Saves what was read, under the name that the device made for it or under one that the person types.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Alphabet, Content, Icon, Keyboard, LONGEST, Line, List, Name, Picture, Row, Signal, Touch, Typing, View,
     step,
@@ -25,12 +26,14 @@ const SAVED: Both = Both("Saved", "Salvo");
 const IN_FILES: Both = Both("It is in Files, pins", "Está em Arquivos, pins");
 const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 
+#[derive(Stays)]
 pub(crate) struct Naming {
     keep: Keep,
     name: Line,
     state: State,
 }
 
+#[derive(Stays)]
 enum State {
     /// The name may have another file. The person typed it when there is a keyboard.
     Finding(Option<Keyboard>),

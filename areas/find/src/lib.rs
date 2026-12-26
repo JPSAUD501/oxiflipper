@@ -8,6 +8,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 use oxiflipper_bluetooth::Address;
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Icon, Key, Keyboard, Line, List, Message, Name, Page, Picture, Row,
@@ -97,6 +98,7 @@ options! {
     }
 }
 
+#[derive(Stays)]
 pub struct Find {
     screen: Screen,
     /// There is none until the [`Keeper`] said how it is.
@@ -113,12 +115,14 @@ pub struct Find {
     is_typed: bool,
 }
 
+#[derive(Stays)]
 struct Typed {
     address: Keyboard,
     data: Keyboard,
 }
 
 #[allow(clippy::large_enum_variant, reason = "an area is one value, and there is no heap to put the path in")]
+#[derive(Stays)]
 enum Screen {
     Rows {
         selected: Item,
@@ -149,7 +153,7 @@ enum Screen {
     Help(Scroll),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Turns {
     On,
     Off,
@@ -165,7 +169,7 @@ enum Switch<'a> {
     Borrowed(&'a str),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Item {
     Add,
     Active,
@@ -177,7 +181,7 @@ enum Item {
     Help,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Trouble {
     Wrong(Wrong),
     NotRead,
@@ -187,7 +191,7 @@ enum Trouble {
 }
 
 /// Where Back goes from there.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Before {
     Rows,
     Source,
@@ -346,7 +350,7 @@ impl Find {
         let file = self.thing().map(Line::of);
         Step::Card(match file {
             Some(file) => trouble.titled(Title::Theirs(file)),
-            None => trouble.titled(Title::Ours(TAG)),
+            None => trouble.titled(Title::Ours(TAG.into())),
         })
     }
 
@@ -360,7 +364,7 @@ impl Find {
         self.is_typed = false;
         self.screen = Screen::Source { is_typing: false };
         Step::Go(Route::Errand(Errand::Pick(Pick {
-            title: Title::Ours(FROM_FILE),
+            title: Title::Ours(FROM_FILE.into()),
             files,
             takes_folder: false,
             folder,

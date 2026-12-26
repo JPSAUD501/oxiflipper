@@ -8,6 +8,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 mod ask;
 mod body;
 pub mod card;
@@ -52,7 +53,7 @@ options! {
 }
 
 /// Between the voltages of a row that is on and one that is off.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Bias {
     Ninth,
     Seventh,
@@ -82,7 +83,7 @@ const TITLE: Both = Both("Developer", "Técnico");
 /// its row there, and its screen.
 macro_rules! places {
     ($($place:ident = $name:literal $words:expr, from $parent:ident $row:literal, $page:ident = $make:expr;)*) => {
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
         pub(crate) enum Place {
             Start,
             $($place,)*
@@ -124,6 +125,7 @@ macro_rules! places {
         }
 
         #[allow(clippy::large_enum_variant, reason = "there is one, and no heap to put it in")]
+        #[derive(Stays)]
         enum Screen {
             Start(start::Start),
             $($place($page),)*
@@ -154,7 +156,7 @@ use infrared::{Pin, Signals};
 use inside::{Live, Log, Memory, Registers, Tasks};
 use radios::{Bluetooth, Subghz};
 use samples::{Pages, Texts};
-use start::{Links, Warning};
+use start::{Links, Lists, Warning};
 use usb::{SmartCard, Usb};
 
 places! {
@@ -168,10 +170,10 @@ places! {
     Track = "memory.track" inside::TRACK, from Memory 5, Warning = |_, _, _: &_| Warning::track();
     Registers = "registers" inside::REGISTERS, from Start 3, Registers = |_, _, _: &_| Registers::new();
     Tasks = "tasks" inside::TASKS, from Start 4, Tasks = |row, _, _: &_| Tasks::new(row);
-    Samples = "samples" samples::SAMPLES, from Start 5, Links = |row, _, _: &_| Links::new(&samples::LINKS, row);
+    Samples = "samples" samples::SAMPLES, from Start 5, Links = |row, _, _: &_| Links::new(Lists::Samples, row);
     Texts = "samples.box" samples::TEXTS, from Samples 0, Texts = |_, _, _: &_| Texts::new();
     Pages = "samples.page" samples::PAGES, from Samples 1, Pages = |_, _, _: &_| Pages::new();
-    Device = "device" body::DEVICE, from Start 6, Links = |row, _, _: &_| Links::new(&body::LINKS, row);
+    Device = "device" body::DEVICE, from Start 6, Links = |row, _, _: &_| Links::new(Lists::Device, row);
     Keys = "keys" body::KEYS, from Device 0, Keys = |_, _, _: &_| Keys::new();
     Display = "display" display::DISPLAY, from Device 1,
         Display = |_, _, around: &Around<'_, '_, Options>| Display::new(around.options);
@@ -180,7 +182,7 @@ places! {
     Vibration = "vibration" body::VIBRATION, from Device 4, Vibration = |_, _, _: &_| Vibration::new();
     Sound = "sound" body::SOUND, from Device 5, Sound = |row, _, _: &_| Sound::new(row);
     Battery = "battery" body::BATTERY, from Device 6, Battery = |_, _, _: &_| Battery::new();
-    Radios = "radios" radios::RADIOS, from Start 7, Links = |row, _, _: &_| Links::new(&radios::LINKS, row);
+    Radios = "radios" radios::RADIOS, from Start 7, Links = |row, _, _: &_| Links::new(Lists::Radios, row);
     Subghz = "subghz" radios::SUBGHZ, from Radios 0, Subghz = |row, _, _: &_| Subghz::new(row);
     Bluetooth = "bluetooth" radios::BLUETOOTH, from Radios 1, Bluetooth = |_, _, _: &_| Bluetooth::new();
     Pin = "infrared.pin" infrared::ON_PIN, from Radios 2, Pin = |_, _, _: &_| Pin::new();
@@ -192,6 +194,7 @@ places! {
 }
 
 /// Where the person is.
+#[derive(Stays)]
 pub struct Diagnostics {
     place: Place,
     /// Back leads out of the area from here, because it was opened here.

@@ -2,6 +2,7 @@
 
 //! The five tabs: what can be read, the favorites, the remotes, the cards, and the main menu.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Picture, Row, Tabs, Text, Touch, View, step,
     within,
@@ -31,7 +32,7 @@ const READ_CARD: Both = Both("Read a card to keep it", "Leia um cartão para gua
 const EMPTY: Both = Both("Empty", "Vazio");
 const FILL_IT: Both = Both("Fill it in Settings, Home", "Encha em Ajustes, Início");
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Tab {
     Read,
     Favorites,

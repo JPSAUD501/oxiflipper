@@ -3,6 +3,7 @@
 //! A tune as a text, in RTTTL: "Test:d=8,o=5,b=120:c,e,g,2c6". It comes letter by letter, so a file of any length can be
 //! played, and a mistake says where it is.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::Text;
 
 /// What the device plays by itself: up a scale, and a chord.
@@ -15,7 +16,7 @@ pub struct Note {
     pub milliseconds: u32,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Mistake {
     /// Where, in letters from 1 on.
     pub at: u32,

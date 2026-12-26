@@ -3,6 +3,7 @@
 //! An SFP module for a network: who made it, what it can do, and how warm and how bright it is right now. The places of
 //! the fields are those of SFF-8472.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Content, Details, Fact, Icon, Line, Name, Picture, Scroll, Signal, Text, Touch, View};
 use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Told, words::common};
 
@@ -44,7 +45,7 @@ const NO_CONNECTOR: Both = Both("No separable connector", "Sem conector");
 const FACTS: usize = 24;
 
 /// What a module says about itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Module {
     /// The first 96 bytes at 0x50.
     id: [u8; Self::ID],
@@ -52,7 +53,7 @@ pub struct Module {
 }
 
 /// What it measures, as it is measured by the module itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Live {
     /// In 256ths of a degree Celsius.
     temperature: i16,
@@ -290,6 +291,7 @@ fn decibels(light: u16) -> Text<32> {
     format(format_args!("{sign}{}.{} dBm", tenths / 10, tenths % 10))
 }
 
+#[derive(Stays)]
 pub(crate) struct Sfp {
     pub module: Option<Module>,
     /// It is not there any more.

@@ -2,6 +2,7 @@
 
 //! All that is known about one mod: for its own screens, and for a program that asks.
 
+use oxiflipper_ui::Stays;
 use core::fmt::Write as _;
 
 use oxiflipper_design::{Fact, Line, Text};
@@ -18,6 +19,7 @@ const DATA: &str = "/ext/apps_data";
 /// The most that a screen says about one.
 const FACTS: usize = 9;
 
+#[derive(Stays)]
 pub(crate) struct Known {
     pub about: About,
     /// The answers as a program gets them.

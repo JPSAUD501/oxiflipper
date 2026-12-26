@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Buttons, Name};
 use oxiflipper_ports::computer::{Identity, Role, Way};
@@ -68,7 +69,7 @@ impl Options {
 macro_rules! choice {
     ($(#[$note:meta])* $name:ident { $($(#[$about:meta])* $value:ident $key:literal $words:expr,)+ }) => {
         $(#[$note])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
         pub enum $name {
             $($(#[$about])* $value,)+
         }

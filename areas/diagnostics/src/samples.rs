@@ -2,6 +2,7 @@
 
 //! The ways a text can be shown, to look at a font or at a new language on the real display.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, List, Name, Page as Reader, Reading, Row, Scroll, Text, Touch, View,
 };
@@ -28,6 +29,7 @@ const LONGER: Both = Both("jumps over the lazy dog, 12 times", "Um pequeno jabut
 const LONG_NAME: &str = "Portão da garagem do condomínio, entrada de trás, lado norte";
 
 /// The ways of a short text.
+#[derive(Stays)]
 pub(crate) struct Texts {
     at: usize,
 }
@@ -85,6 +87,7 @@ const EDGES: &str = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW\niiiiiiiiiiiiiiiiiiiiiiiiiii
 const EMPTY: Both = Both("One\n\n\nTwo\n\nThree\n\n\n\nThe last", "Um\n\n\nDois\n\nTrês\n\n\n\nO último");
 
 /// The ways of a long one.
+#[derive(Stays)]
 pub(crate) struct Pages {
     at: usize,
     scroll: Scroll,

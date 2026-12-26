@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_ui::Stays;
 use oxiflipper_ui::{Both, Choice};
 
 /// A button that many remotes have, so that we know what to call it.
@@ -132,7 +133,7 @@ impl Button {
 }
 
 /// What a remote is for, which says the buttons that it should have.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Kind {
     Tv,
     Sound,

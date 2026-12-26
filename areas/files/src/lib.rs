@@ -7,6 +7,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 #[cfg(test)]
 extern crate std;
 
@@ -58,6 +59,7 @@ const CARD: &str = "/ext";
 
 type Us<'a, 'b> = Around<'a, 'b, NoOptions>;
 
+#[derive(Stays)]
 pub struct Files {
     why: Why,
     /// The first screen, from which Back leaves.
@@ -87,6 +89,7 @@ pub struct Files {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the paths in")]
+#[derive(Stays)]
 enum Why {
     Browse,
     Pick(Pick),
@@ -98,7 +101,7 @@ enum Why {
     Program,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Begin {
     List,
     Item,
@@ -107,7 +110,7 @@ enum Begin {
     Find,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Under {
     Out,
     /// On this row.
@@ -115,7 +118,7 @@ enum Under {
     Results(usize),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Source {
     List,
     /// It is the folder that is open.
@@ -128,6 +131,7 @@ enum Source {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the names in")]
+#[derive(Stays)]
 enum Screen {
     List(List),
     /// Its row is `chosen`.
@@ -166,7 +170,7 @@ enum Screen {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Naming {
     Rename,
     /// It is made on the way to another folder.
@@ -176,7 +180,7 @@ enum Naming {
     Find,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Ask {
     /// It is the login key. After it comes the question.
     Key {
@@ -193,7 +197,7 @@ enum Ask {
 }
 
 /// All that there is to know about something, as it comes.
-#[derive(Default)]
+#[derive(Default, Stays)]
 struct Known {
     scroll: Scroll,
     info: Option<Info>,
@@ -204,13 +208,14 @@ struct Known {
 }
 
 /// What a message says when something is not there or does not work.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Note {
     /// The folder.
     Gone,
     FolderNotRead,
-    DoesNotOpen(Both),
-    NoMod(&'static str),
+    DoesNotOpen { is_full: bool },
+    /// The one that opens it.
+    NoMod,
     TooLong,
     /// The file.
     Damaged,
@@ -219,7 +224,7 @@ enum Note {
 }
 
 /// Where a screen leads when it is over.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum After {
     Folder(Seek),
     Trash(usize),
@@ -231,7 +236,7 @@ enum After {
     Leave,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Outcome {
     /// It is at `path` now.
     Path,
@@ -373,7 +378,7 @@ impl Files {
     }
 
     fn take(&mut self, path: Line, is_folder: bool, source: Source) {
-        self.parts = if is_folder { &[] } else { names::parts_of(path.as_str()) };
+        self.parts = if is_folder { Kinds::none() } else { names::parts_of(path.as_str()) };
         (self.path, self.is_folder, self.source) = (path, is_folder, source);
     }
 
@@ -517,8 +522,8 @@ impl Files {
     fn card_trouble(&self, code: ProblemCode) -> Option<CardTrouble> {
         let title = match &self.screen {
             Screen::List(List { kind: Kind::Pick, .. }) if let Why::Pick(pick) = &self.why => pick.title.clone(),
-            Screen::List(_) | Screen::Answer { .. } => Title::Ours(FILES),
-            _ if self.path.as_str() == CARD => Title::Ours(FILES),
+            Screen::List(_) | Screen::Answer { .. } => Title::Ours(FILES.into()),
+            _ if self.path.as_str() == CARD => Title::Ours(FILES.into()),
             _ => Title::Theirs(Line::of(self.name())),
         };
         Some(CardTrouble::of(code)?.titled(title).saying(SEE_FILES))
@@ -538,7 +543,7 @@ impl Files {
         let name = split(self.path.as_str()).1;
         match &self.why {
             Why::Errand { .. } => {
-                let part = self.parts.iter().find(|part| ends_with(name, part));
+                let part = self.parts.all().find(|part| ends_with(name, part));
                 part.map_or(ending(name), |part| &name[name.len() - part.len()..])
             }
             _ => "",
@@ -1123,7 +1128,7 @@ impl Files {
                 *self = Self { order, hidden, ..Self::list(CARD, Seek::Start) };
                 Change::Opened.into()
             }
-            Note::NoMod(_) if is_ok => Step::Go(Route::to("update.repair")),
+            Note::NoMod if is_ok => Step::Go(Route::to("update.repair")),
             Note::NotSaved(_, naming) if is_ok => {
                 let name = Line::of(if naming == Naming::Rename { split(self.path.as_str()).1 } else { "" });
                 self.type_name(naming, name.as_str());
@@ -1212,7 +1217,7 @@ impl Area for Files {
             ) => {
                 let Thing { path, name, parts } = thing;
                 let why = Why::Errand { name: name.clone() };
-                let mut area = Self { parts, ..Self::new(why, Begin::Item, path.as_str(), Screen::Weighing) };
+                let mut area = Self { parts: parts.clone(), ..Self::new(why, Begin::Item, path.as_str(), Screen::Weighing) };
                 match errand {
                     Errand::Name(_) => area.type_name(Naming::Rename, split(path.as_str()).1),
                     Errand::Place(_) => {
@@ -1224,7 +1229,7 @@ impl Area for Files {
                 }
                 area
             }
-            To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(Errand::TakeOver(_) | Errand::PickMod) => {
+            To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(Errand::PickMod) => {
                 return None;
             }
         };
@@ -1384,12 +1389,12 @@ impl Area for Files {
             Screen::Typing { naming, keyboard, is_saving: true, .. } => {
                 let path = self.typed(*naming, keyboard.text())?;
                 match naming {
-                    Naming::Rename => Job::new(Task::Rename, path).work(&self.path, self.parts),
+                    Naming::Rename => Job::new(Task::Rename, path).work(&self.path, &self.parts),
                     _ => Some(Work::MakeFolder { path }),
                 }
             }
             Screen::Weighing => Some(Work::Weigh { path: self.path.clone() }),
-            Screen::Job(job) => job.work(&self.path, self.parts),
+            Screen::Job(job) => job.work(&self.path, &self.parts),
             Screen::Reader(reader) => reader.work(&self.path),
             Screen::Details(Known { end: None, .. }) => {
                 let id = if let Source::Trash { id, .. } = self.source { Some(id) } else { None };
@@ -1511,9 +1516,8 @@ impl Area for Files {
             (Returned::NotOpened(code), screen) => {
                 let of_mod = names::kind_of(self.path.as_str()).and_then(|kind| kind.of_mod);
                 let note = match (code, of_mod) {
-                    (ProblemCode::TooManyOpen, _) => Note::DoesNotOpen(common::TOO_MANY),
-                    (ProblemCode::NotFound, Some(name)) if self.chosen == Do::Open => Note::NoMod(name),
-                    _ => Note::DoesNotOpen(Both("", "")),
+                    (ProblemCode::NotFound, Some(_)) if self.chosen == Do::Open => Note::NoMod,
+                    _ => Note::DoesNotOpen { is_full: code == ProblemCode::TooManyOpen },
                 };
                 let after = if let Screen::Note(_, after) = screen { *after } else { After::Menu };
                 self.screen = Screen::Note(note, after);

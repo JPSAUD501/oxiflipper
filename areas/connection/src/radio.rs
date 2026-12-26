@@ -2,8 +2,9 @@
 
 //! Bluetooth does not do what the person wants, and what to do about it.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Content, Icon, Key, Message, Page, Picture, Scroll, Signal, Text, Touch, View};
-use oxiflipper_ports::{Stack, StackVersion};
+use oxiflipper_ports::{Stack, StackKind, StackVersion};
 use oxiflipper_ui::{Both, Change, Language, Nature, Says, Shown};
 
 use crate::{
@@ -26,6 +27,7 @@ const WHAT_TO_DO: Both = Both(
 );
 const NONE: Both = Both("none", "nenhum");
 
+#[derive(Stays)]
 pub(crate) struct Radio {
     /// What is on the second core. Nobody knows while there is none.
     stack: Option<Stack>,
@@ -36,8 +38,8 @@ pub(crate) struct Radio {
 
 /// One that this device cannot use, for the pictures.
 pub(crate) const OTHER: Stack = Stack {
-    found: Some(StackVersion { major: 1, minor: 13, patch: 0, kind: "full" }),
-    needed: StackVersion { major: 1, minor: 20, patch: 0, kind: "light" },
+    found: Some(StackVersion { major: 1, minor: 13, patch: 0, kind: StackKind::Full }),
+    needed: StackVersion { major: 1, minor: 20, patch: 0, kind: StackKind::Light },
     is_fit: false,
 };
 

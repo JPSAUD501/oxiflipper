@@ -52,11 +52,11 @@ impl Update {
                 to.view("ready", &View { action, more, ..View::new(title, content) });
             }
             Screen::Nothing => {
-                let is_newest = self.newest.is_some() && self.newest <= packages::version(self.here);
+                let is_newest = self.newest.is_some() && self.newest <= packages::version(self.here.as_str());
                 let (icon, heading, body) = if is_newest {
-                    (Icon::Check, UP_TO_DATE, words::is_newest(self.here, language))
+                    (Icon::Check, UP_TO_DATE, words::is_newest(self.here.as_str(), language))
                 } else {
-                    (Icon::Update, NOTHING_NEW, words::you_have(self.here, language))
+                    (Icon::Update, NOTHING_NEW, words::you_have(self.here.as_str(), language))
                 };
                 let content = message(Picture::Icon(icon), say(heading), body.as_str());
                 to.view("none", &View { more, ..View::new(title, content) });
@@ -188,7 +188,7 @@ impl Update {
                     let Some(package) = self.packages.get(at) else { return give(Row::fact(say(common::NOT_ALL), "")) };
                     let icon = if package.wrong.is_some() { Icon::Warning } else { Icon::Update };
                     let row = Row::new(Name(package.name.as_str()), Action::press(say(common::OPEN))).icon(icon);
-                    let is_here = package.version().is_some() && package.version() == packages::version(self.here);
+                    let is_here = package.version().is_some() && package.version() == packages::version(self.here.as_str());
                     give(if is_here { row.detail(Detail::Chosen(true)) } else { row });
                 };
                 let picture = Picture::Icon(Icon::Folder);
@@ -291,7 +291,7 @@ impl Update {
                 to.view("repair.stopped", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
             }
             Screen::NotRepaired(code) => {
-                let no_package = words::no_package(self.here, language);
+                let no_package = words::no_package(self.here.as_str(), language);
                 let (heading, body) = match code {
                     ProblemCode::NotFound => (no_package.as_str(), say(COPY_IT)),
                     ProblemCode::Invalid => (say(DAMAGED), say(COPY_AGAIN)),
@@ -316,7 +316,7 @@ impl Update {
 
     /// What there is to know about the package before it is installed.
     fn about_it(&self) -> Both {
-        let here = packages::version(self.here);
+        let here = packages::version(self.here.as_str());
         match self.chosen.as_ref().and_then(Package::version) {
             None => OTHER,
             version if version == here => SAME,

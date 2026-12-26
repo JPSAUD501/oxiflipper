@@ -2,6 +2,7 @@
 
 //! The bits of a signal that no protocol knows. This follows Momentum's `bin_raw.c`, which is by Skorpionm.
 
+use oxiflipper_stays::Stays;
 use oxiflipper_files::{Data, Fault, Line};
 use oxiflipper_signal::{Encoder, Level, Pulse};
 
@@ -11,7 +12,7 @@ use crate::Strength;
 /// those.
 ///
 /// A signal that comes again and again is kept once. One that comes as a few codes in turn is kept as those.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Stays)]
 pub struct BinRaw {
     pub(crate) pulse: u32,
     blocks: [Block; Self::BLOCKS],
@@ -20,7 +21,7 @@ pub struct BinRaw {
 }
 
 /// It ends with the last bit of its last byte, so the first bits of its first byte may mean nothing.
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Clone, Copy, Default, Debug, Stays)]
 struct Block {
     start: u16,
     bits: u16,

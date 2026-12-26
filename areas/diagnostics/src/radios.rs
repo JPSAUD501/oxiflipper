@@ -3,6 +3,7 @@
 //! The tests of the two radios that send in the air, one screen for each. All of it is off when a screen opens, only a key
 //! that says so sends, and that ends by itself after a minute.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Content, Detail, Icon, List, Name, Question, Row, Signal, Text, Touch, View, step};
 use oxiflipper_ports::bench::{self, Holder, Pattern, Refused, Sample, Says, Stack, Wave};
 use oxiflipper_protocol::oxi::{
@@ -48,7 +49,7 @@ const TEST: Both = Both("Test", "Teste");
 const CARRIER: Both = Both("Carrier", "Portadora");
 const COUNT: Both = Both("Packets", "Pacotes");
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Does {
     Nothing,
     Listens,
@@ -56,7 +57,7 @@ enum Does {
 }
 
 /// What a radio said last.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Stays)]
 struct Air {
     sample: Option<Sample>,
     strongest: Option<i8>,
@@ -114,7 +115,7 @@ const FREQUENCIES: [u32; 27] = [
 const FIRST: usize = 13;
 const CODES: [u32; 4] = [0x0074_BADE, 0x0074_BADD, 0x0074_BADB, 0x00E3_4A4E];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Test {
     Carrier,
     Packets,
@@ -144,6 +145,7 @@ fn is_reached(kilohertz: u32) -> bool {
     matches!(kilohertz, 300_000..=348_000 | 387_000..=464_000 | 779_000..=928_000)
 }
 
+#[derive(Stays)]
 pub(crate) struct Subghz {
     selected: usize,
     does: Does,
@@ -485,7 +487,7 @@ fn ended(ending: Ending, was_on: bool, is_told: bool) -> Change {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum BluetoothTest {
     Carrier,
     Hopping,
@@ -508,6 +510,7 @@ const fn megahertz(channel: usize) -> usize {
     2402 + 2 * channel
 }
 
+#[derive(Stays)]
 pub(crate) struct Bluetooth {
     selected: usize,
     does: Does,

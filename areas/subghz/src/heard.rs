@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_ui::Stays;
 use core::num::NonZeroU8;
 
 use oxiflipper_design::Line;
@@ -9,14 +10,14 @@ use oxiflipper_ui::Language;
 use crate::{Heard, words};
 
 /// Which of the two lists: what was heard, or what was found in a recording.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Of {
     Air,
     Recording,
 }
 
 /// One row, which is one remote however often it was pressed.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Stays)]
 pub(crate) struct Row {
     /// Where [`Held`](crate::Held) has the rest.
     pub at: u8,
@@ -33,6 +34,7 @@ pub(crate) struct Row {
 }
 
 /// What a listening and a look into a recording found, in the order in which it came.
+#[derive(Stays)]
 pub(crate) struct Rows {
     rows: [Option<Row>; Rows::MOST],
     /// Each ends with zeros.

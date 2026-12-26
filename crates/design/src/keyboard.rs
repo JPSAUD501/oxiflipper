@@ -3,6 +3,7 @@
 //! Typing with six keys. The letters are in the order of the alphabet, seven to a row, in both ways to hold the device:
 //! it takes fewer steps between letters than a wide keyboard, and there is one place to learn for each.
 
+use oxiflipper_stays::Stays;
 use crate::{
     action::{Action, ROW, draw_wait},
     canvas::{Area, Canvas},
@@ -20,7 +21,7 @@ const HEX: &str = "0123456789ABCDEF";
 /// As many letters as there is room for, each in one byte.
 const MOST: usize = 4 * LONGEST;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Alphabet {
     /// A name starts with a capital.
     Name,
@@ -33,7 +34,7 @@ pub enum Alphabet {
     Hex,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Page {
     Lower,
     /// Capital for one letter.
@@ -52,7 +53,7 @@ enum Command {
     Page,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Place {
     Letter {
         row: usize,
@@ -83,19 +84,19 @@ pub enum Typing {
     Left,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 pub struct Keyboard {
     text: Line,
     longest: usize,
-    /// How many letters it may have, from few to many, when not every number of them will do.
-    lengths: &'static [usize],
+    /// How many letters it may have, a bit for each number of them. None is set when every number will do.
+    lengths: u128,
     /// Where the next letter goes, counted in letters.
     cursor: usize,
     alphabet: Alphabet,
     page: Page,
     place: Place,
-    /// The accents of the letter that OK was held on, and which one is selected.
-    accents: Option<(&'static str, usize)>,
+    /// The letter that OK was held on, and which of its accents is selected.
+    accents: Option<(char, usize)>,
     /// When the last touch put a letter, which a password shows for a moment.
     new_letter: Option<u32>,
     /// The name that was typed has another thing, and this is one that is free.
@@ -147,7 +148,7 @@ impl Keyboard {
         Self {
             text: Line::default(),
             longest: longest.min(MOST),
-            lengths: &[],
+            lengths: 0,
             cursor: 0,
             alphabet,
             page: if alphabet.is_of_names() { Page::Capital } else { Page::Lower },
@@ -160,8 +161,9 @@ impl Keyboard {
 
     /// For what only has some lengths, such as the 8 or 14 digits of a card. It cannot be saved with another, and says
     /// how many the next one has.
-    pub fn with_lengths(self, lengths: &'static [usize]) -> Self {
+    pub fn with_lengths(self, lengths: &[usize]) -> Self {
         let longest = lengths.last().map_or(self.longest, |last| (*last).min(MOST));
+        let lengths = lengths.iter().filter(|length| **length < 128).fold(0, |all, length| all | 1 << length);
         Self { lengths, longest, ..self }
     }
 
@@ -212,8 +214,12 @@ impl Keyboard {
         self.text.count() >= self.longest || self.text.room() == 0
     }
 
+    fn may_have(&self, letters: usize) -> bool {
+        self.lengths == 0 || (letters < 128 && self.lengths >> letters & 1 == 1)
+    }
+
     fn can_save(&self) -> bool {
-        !self.text().trim().is_empty() && (self.lengths.is_empty() || self.lengths.contains(&self.text.count()))
+        !self.text().trim().is_empty() && self.may_have(self.text.count())
     }
 
     /// As it is saved: spaces that nobody sees are not a part of a name.
@@ -247,7 +253,7 @@ impl Keyboard {
         if let Some(number) = self.number().filter(|_| self.is_on(Command::Save)) {
             return Some(number);
         }
-        let next = self.lengths.iter().find(|length| **length >= count).unwrap_or(&self.longest);
+        let next = (count..self.longest).find(|length| self.lengths != 0 && self.may_have(*length)).unwrap_or(self.longest);
         let shows = if is_name { count + 5 >= self.longest } else { count > 0 };
         shows.then(|| Line::from_format(format_args!("{count}/{next}")))
     }
@@ -335,8 +341,8 @@ impl Keyboard {
         if !matches!(touch, Touch::Release(_)) {
             (self.new_letter, self.is_offered) = (None, false);
         }
-        if let Some((accents, selected)) = self.accents {
-            self.choose_accent(accents, selected, touch, now);
+        if let Some((letter, selected)) = self.accents {
+            self.choose_accent(letter, selected, touch, now);
             return Typing::Going;
         }
         match (touch, self.place) {
@@ -361,7 +367,7 @@ impl Keyboard {
             (Touch::Hold(Key::Ok), Place::Letter { .. }) => {
                 let Some(letter) = self.selected() else { return Typing::Going };
                 match self.accents_of(letter) {
-                    Some(accents) => self.accents = Some((accents, 0)),
+                    Some(_) => self.accents = Some((letter, 0)),
                     // One without accents gives its capital, so a slow press is never lost.
                     None => self.put(capital(letter), now),
                 }
@@ -372,14 +378,15 @@ impl Keyboard {
         Typing::Going
     }
 
-    fn choose_accent(&mut self, accents: &'static str, selected: usize, touch: Touch, now: u32) {
-        let count = accents.chars().count();
+    fn choose_accent(&mut self, of: char, selected: usize, touch: Touch, now: u32) {
+        let accents = accents_of(of).unwrap_or_default();
+        let count = accents.chars().count().max(1);
         match touch {
             Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => {
-                self.accents = Some((accents, (selected + count - 1) % count));
+                self.accents = Some((of, (selected + count - 1) % count));
             }
             Touch::Press(Key::Right) | Touch::Repeat(Key::Right) => {
-                self.accents = Some((accents, (selected + 1) % count));
+                self.accents = Some((of, (selected + 1) % count));
             }
             Touch::Press(Key::Ok) | Touch::Hold(Key::Ok) => {
                 self.accents = None;
@@ -696,7 +703,8 @@ impl Keyboard {
 
     /// The letters or, while OK was held on one, only its accents.
     fn grid(&self, canvas: &mut Canvas<'_>) {
-        if let Some((accents, selected)) = self.accents {
+        if let Some((letter, selected)) = self.accents {
+            let accents = accents_of(letter).unwrap_or_default();
             let panel = canvas.area().center(accents.chars().count() as i32 * 11 + 6, ROW + 6);
             canvas.outline(panel);
             for (letter, at) in accents.chars().zip(0..) {

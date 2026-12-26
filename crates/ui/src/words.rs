@@ -6,7 +6,7 @@
 use oxiflipper_design::{Text, Turn};
 use oxiflipper_stays::Stays;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Language {
     English,
     Portuguese,

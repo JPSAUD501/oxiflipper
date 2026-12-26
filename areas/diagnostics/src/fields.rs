@@ -3,6 +3,7 @@
 //! The two coils, with nothing said on them. To turn a field on is to send, so only a key that says so does it, and it is
 //! off again after five minutes, because the coil gets warm (Assumed).
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Fact, Icon, Key, Message, Name, Picture, Progress, Signal, Text, Touch, Value, View,
 };
@@ -25,7 +26,7 @@ const TURN_OFF: Both = Both("Turn off", "Desligar");
 const LONGEST: u32 = 300_000;
 
 /// Whether a field is on, and until when.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct On {
     ends_at: u32,
     /// From the last change on, in milliseconds.
@@ -61,6 +62,7 @@ fn turn(is_on: bool, sight: &Sight<'_, Options>) -> Option<Action<'static>> {
     Some(if is_on { Action::press(sight.say(TURN_OFF)) } else { Action::press(sight.say(TURN_ON)).sends() })
 }
 
+#[derive(Stays)]
 pub(crate) struct Rfid {
     period: u16,
     pulse: u16,
@@ -184,6 +186,7 @@ impl Page for Rfid {
     }
 }
 
+#[derive(Stays)]
 pub(crate) struct Nfc {
     on: Option<On>,
     total: u32,

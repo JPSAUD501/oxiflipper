@@ -2,6 +2,7 @@
 
 //! The screens where the person chooses how all scripts are typed: with which keyboard, by which way, and as whom.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Icon, Key, Keyboard, List, Message, Name, Picture, Question, Row,
     Text, Touch, Typing, View, leap, step, within,
@@ -16,13 +17,14 @@ use crate::{
     words::*,
 };
 
+#[derive(Stays)]
 pub struct Choosing {
     from: From,
     page: Page,
 }
 
 /// Where a list of keyboards was opened, and where it goes back to.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum From {
     Options,
     /// A script does not go with the usual one.
@@ -31,6 +33,7 @@ enum From {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the names in")]
+#[derive(Stays)]
 enum Page {
     Options {
         selected: usize,
@@ -56,11 +59,11 @@ enum Page {
         digit: char,
     },
     NotOpened {
-        why: Both,
+        is_full: bool,
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Now {
     Nothing,
     Shuffles,
@@ -90,7 +93,7 @@ pub enum Setting {
     Reset,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Field {
     Maker,
     Product,
@@ -291,8 +294,7 @@ impl Choosing {
     }
 
     pub fn did_not_open(&mut self, code: ProblemCode) {
-        let why = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { Both("", "") };
-        self.page = Page::NotOpened { why };
+        self.page = Page::NotOpened { is_full: code == ProblemCode::TooManyOpen };
     }
 
     pub const fn on_card(&self) -> Option<&OnCard> {
@@ -512,8 +514,9 @@ impl Choosing {
                 let view = View::new(sight.say(ADDRESS), Content::Message(message));
                 to.view("address.changed", &View { action: close, ..view });
             }
-            Page::NotOpened { why } => {
-                let message = message(sight.say(DOES_NOT_OPEN), sight.say(*why));
+            Page::NotOpened { is_full } => {
+                let why = if *is_full { sight.say(common::TOO_MANY) } else { "" };
+                let message = message(sight.say(DOES_NOT_OPEN), why);
                 let view = View::new(sight.say(PAIRINGS), Content::Message(message));
                 to.view("options.closed", &View { action: close, ..view });
             }
@@ -556,7 +559,7 @@ impl Choosing {
         keyboard.offer("Instituição São João da Boa Vist");
         give("too-long", page(Page::Typing { field: Field::Maker, keyboard }));
         give("", page(Page::Corrected { digit: 'C' }));
-        give("", page(Page::NotOpened { why: common::TOO_MANY }));
+        give("", page(Page::NotOpened { is_full: true }));
     }
 }
 

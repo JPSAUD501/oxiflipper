@@ -40,14 +40,16 @@ fn derive(item: TokenStream) -> Result<TokenStream, &'static str> {
         }
     }
 
+    let of_it: TokenStream = [TokenTree::Ident(name)].into_iter().chain(named).chain(bounds).collect();
     let mut all: TokenStream = parse("impl").chain(declared.clone()).chain(path.clone()).chain(parse("for")).collect();
-    all.extend([TokenTree::Ident(name)]);
-    all.extend(named.into_iter().chain(bounds.clone()).chain(parse("{}")));
+    all.extend(of_it.clone().into_iter().chain(parse("{}")));
     // Each field is asked by itself, so the error of the compiler is at the one that does not stay.
     let checks = fields.into_iter().flat_map(|field| parse("stays::<").chain(field).chain(parse(">();")));
-    let checks = in_braces(parse("fn stays<Field:").chain(path).chain(parse(">() {}")).chain(checks).collect());
-    let check = parse("#[allow(dead_code)] fn fields").chain(declared).chain(parse("()")).chain(bounds).chain([checks]);
-    all.extend(parse("const _: () =").chain([in_braces(check.collect())]).chain(parse(";")));
+    // In an `impl`, because a field may be as long as `Self::LENGTH`.
+    let check = parse("#[allow(dead_code)] fn fields_stay()").chain([in_braces(checks.collect())]);
+    let check = parse("impl").chain(declared).chain(of_it).chain([in_braces(check.collect())]);
+    let asks = parse("fn stays<Field:").chain(path).chain(parse(">() {}"));
+    all.extend(parse("const _: () =").chain([in_braces(asks.chain(check).collect())]).chain(parse(";")));
     Ok(all)
 }
 

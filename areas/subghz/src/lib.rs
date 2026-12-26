@@ -15,6 +15,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Dial, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, leap};
 use oxiflipper_ports::{Antenna, Limits, Region};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
@@ -65,6 +66,7 @@ const ENDING: &str = ".sub";
 /// The recording that has no name yet. It is still there after the device was off.
 const DRAFT: &str = "/ext/subghz/.draft.sub";
 
+#[derive(Stays)]
 pub struct Subghz {
     way: Way,
     /// How the radio is set, from the options of the last touch.
@@ -102,12 +104,13 @@ pub struct Subghz {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard in")]
+#[derive(Stays)]
 enum Typing {
     Letters(Keyboard),
     Digits(Dial),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct Radio {
     listening: Listening,
     recording: Recording,
@@ -153,7 +156,7 @@ impl Subghz {
             is_quiet: false,
             is_outside: false,
             why: None,
-            problem: Problem::NOTHING,
+            problem: Problem::nothing(),
             sent: 0,
             key: [0; 8],
             which: Which::Key(oxiflipper_subghz::Key::Ok),

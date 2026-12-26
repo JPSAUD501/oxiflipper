@@ -16,7 +16,7 @@ use oxiflipper_ui::{By, Ending, Permit, card_code};
 use crate::{
     names::{ends_with, has},
     rows::{From, MOST, Row},
-    work::{ANSWER, About, Found, Held, PIECE, Parts, Show, Size, WORD, Work, told},
+    work::{ANSWER, About, Ends, Found, Held, PIECE, Show, Size, WORD, Work, told},
 };
 
 const CARD: &str = "/ext";
@@ -87,14 +87,14 @@ impl Worker<'_> {
         match work {
             Work::MakeFolder { path } => self.make_folder(files, path.as_str()).await,
             Work::Move { from, to, parts, on_taken, merges } => {
-                self.move_to(files, (from.as_str(), to.as_str()), parts, *on_taken, *merges, permit).await
+                self.move_to(files, (from.as_str(), to.as_str()), &Ends::of(parts), *on_taken, *merges, permit).await
             }
             Work::Copy { from, to, parts, on_taken } => {
-                self.copy(files, (from.as_str(), to.as_str()), parts, *on_taken, permit).await
+                self.copy(files, (from.as_str(), to.as_str()), &Ends::of(parts), *on_taken, permit).await
             }
             Work::Unpack { from, to } => self.unpack(files, from.as_str(), to.as_str()).await,
             Work::ToTrash { path, parts, favorite } => {
-                let id = self.to_trash(files, path.as_str(), parts, *favorite, permit).await?;
+                let id = self.to_trash(files, path.as_str(), &Ends::of(parts), *favorite, permit).await?;
                 self.tell.fact(Found::Trashed(id)).await;
                 Ok(())
             }
@@ -104,7 +104,7 @@ impl Worker<'_> {
                 self.tell.fact(now).await;
                 Ok(())
             }
-            Work::Delete { path, parts } => self.delete(files, path.as_str(), parts).await,
+            Work::Delete { path, parts } => self.delete(files, path.as_str(), &Ends::of(parts)).await,
             Work::Remove { id } => {
                 let before = trash::totals(files).await?.bytes;
                 trash::remove(files, *id, &mut |gone| self.tell.progress(gone, 0)).await?;
@@ -387,7 +387,7 @@ impl Worker<'_> {
     }
 
     /// Nothing is done when the name is taken, and the screen hears one that is free.
-    async fn refuse_taken(&self, files: &mut Files<'_>, path: &str, parts: Parts) -> Done {
+    async fn refuse_taken(&self, files: &mut Files<'_>, path: &str, parts: &[&str]) -> Done {
         if trash::is_taken(files, path, parts).await? {
             let (folder, name) = split(path);
             let free = trash::find_free(files, folder, name, parts).await?;
@@ -402,7 +402,7 @@ impl Worker<'_> {
         &self,
         files: &mut Files<'_>,
         to: &str,
-        parts: Parts,
+        parts: &[&str],
         on_taken: OnTaken,
         permit: &Permit,
     ) -> Result<Line, Cut> {
@@ -436,7 +436,7 @@ impl Worker<'_> {
         &self,
         files: &mut Files<'_>,
         (from, to): (&str, &str),
-        parts: Parts,
+        parts: &[&str],
         on_taken: OnTaken,
         merges: bool,
         permit: &Permit,
@@ -464,7 +464,7 @@ impl Worker<'_> {
         &self,
         files: &mut Files<'_>,
         (from, to): (&str, &str),
-        parts: Parts,
+        parts: &[&str],
         on_taken: OnTaken,
         permit: &Permit,
     ) -> Done {
@@ -496,7 +496,7 @@ impl Worker<'_> {
     }
 
     /// All files of a thing.
-    async fn measure(&self, files: &mut Files<'_>, path: &str, parts: Parts) -> Result<Measured, Cut> {
+    async fn measure(&self, files: &mut Files<'_>, path: &str, parts: &[&str]) -> Result<Measured, Cut> {
         let mut all = Measured::default();
         for (at, part) in trash::family(path, parts).enumerate() {
             let part = part.ok_or(Error::BadName)?;
@@ -525,7 +525,7 @@ impl Worker<'_> {
         &self,
         files: &mut Files<'_>,
         path: &str,
-        parts: Parts,
+        parts: &[&str],
         favorite: Option<u32>,
         permit: &Permit,
     ) -> Result<u32, Cut> {
@@ -551,7 +551,7 @@ impl Worker<'_> {
         Ok(())
     }
 
-    async fn delete(&self, files: &mut Files<'_>, path: &str, parts: Parts) -> Done {
+    async fn delete(&self, files: &mut Files<'_>, path: &str, parts: &[&str]) -> Done {
         let all = self.measure(files, path, parts).await?;
         let mut before = 0;
         for (at, part) in trash::family(path, parts).enumerate() {
@@ -612,7 +612,7 @@ fn was_at(kept: &Kept) -> Line {
 }
 
 /// What belongs together goes together, unless the new name makes it another kind of thing.
-fn parts_for(to: &str, parts: Parts) -> Parts {
+fn parts_for<'a>(to: &str, parts: &'a [&'a str]) -> &'a [&'a str] {
     if parts.iter().any(|end| ends_with(to, end)) { parts } else { &[] }
 }
 

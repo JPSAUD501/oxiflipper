@@ -142,7 +142,7 @@ pub enum Told<F> {
     Over(Ending),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Ending {
     Done,
     /// Nobody wanted it any more.

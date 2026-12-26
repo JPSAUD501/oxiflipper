@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use core::cell::Cell;
 
-use crate::{
+use crate::{Text,
     action::{Aside, ROW},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
@@ -225,10 +226,11 @@ impl Fact<'_> {
 
 /// A number typed digit by digit: a frequency, a time, a temperature. Left and Right go to a place, and Up and Down
 /// change what is there.
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 pub struct Dial {
     text: Line,
-    words: &'static [&'static str],
+    /// What comes after the digits, or nothing.
+    words: [Text<4>; 2],
     word: usize,
     /// The place in the text that changes, or its end for the words.
     at: usize,
@@ -239,14 +241,14 @@ impl Dial {
     /// too, and Up and Down go from one to the other. So a number that is never under zero comes without one.
     pub fn new(text: &str) -> Self {
         let text = Line::of(text);
-        let dial = Self { text, words: &[], word: 0, at: 0 };
+        let dial = Self { text, words: <_>::default(), word: 0, at: 0 };
         let at = dial.places().find(|at| dial.is_digit(*at)).unwrap_or(0);
         Self { at, ..dial }
     }
 
     /// One of these comes after the digits, as the last place: "AM" or "PM".
-    pub fn with_words(self, words: &'static [&'static str], selected: usize) -> Self {
-        Self { words, word: selected.min(words.len().saturating_sub(1)), ..self }
+    pub fn with_words(self, words: &[&str; 2], selected: usize) -> Self {
+        Self { words: words.map(Text::of), word: selected.min(1), ..self }
     }
 
     /// The digits, with their sign.
@@ -259,12 +261,16 @@ impl Dial {
         self.word
     }
 
-    pub fn word(&self) -> &'static str {
-        self.words.get(self.word).copied().unwrap_or("")
+    pub fn word(&self) -> &str {
+        self.words.get(self.word).map_or("", Text::as_str)
     }
 
     fn is_digit(&self, at: usize) -> bool {
         self.text().as_bytes().get(at).is_some_and(u8::is_ascii_digit)
+    }
+
+    fn has_words(&self) -> bool {
+        !self.words[0].as_str().is_empty()
     }
 
     fn has_sign(&self) -> bool {
@@ -276,7 +282,7 @@ impl Dial {
         let end = self.text().len();
         (0..=end).filter(move |at| match *at {
             0 if self.has_sign() => true,
-            at if at == end => !self.words.is_empty(),
+            at if at == end => self.has_words(),
             at => self.is_digit(at),
         })
     }
@@ -291,8 +297,7 @@ impl Dial {
                 self.at = next.unwrap_or(self.at);
             }
             Key::Up | Key::Down if self.at == self.text().len() => {
-                let count = self.words.len().max(1);
-                self.word = (self.word + if key == Key::Up { count - 1 } else { 1 }) % count;
+                self.word = usize::from(self.has_words() && self.word == 0);
             }
             Key::Up | Key::Down => {
                 let next = match self.text().as_bytes().get(self.at) {
@@ -326,10 +331,9 @@ impl Dial {
 
     fn draw(&self, canvas: &mut Canvas<'_>, unit: &str, note: &str) {
         let (text, mut area) = (self.text(), canvas.area());
-        let has_words = !self.words.is_empty();
-        let (unit, weight) = if has_words { (self.word(), Weight::Bold) } else { (unit, Weight::Regular) };
+        let (unit, weight) = if self.has_words() { (self.word(), Weight::Bold) } else { (unit, Weight::Regular) };
         // The words keep their place as they change.
-        let wide = self.words.iter().map(|word| weight.width(word)).max().unwrap_or(weight.width(unit));
+        let wide = self.words.iter().map(|word| weight.width(word.as_str())).max().unwrap_or(weight.width(unit));
         let digits = Digits::for_room(text, area.width - 2);
         let (place, beside) = if canvas.is_portrait() {
             let place = area.take_top(60).center(digits.width(text), digits.height());
@@ -399,7 +403,7 @@ pub struct Dialing<'a> {
 
 impl Dialing<'_> {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
-        if !self.unit.is_empty() && !self.dial.words.is_empty() {
+        if !self.unit.is_empty() && self.dial.has_words() {
             canvas.worsen(Fit::Broken);
         }
         self.dial.draw(canvas, self.unit, self.note);
@@ -415,7 +419,7 @@ pub(crate) type Lines<'a> = dyn Fn(&mut dyn FnMut(Place, i32)) + 'a;
 
 /// How far into a text the person is. It is a place in the text and not a number of lines, because the lines are others
 /// when the device is turned.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, Stays)]
 pub struct Scroll {
     /// Where the first line in sight starts.
     at: Cell<Place>,

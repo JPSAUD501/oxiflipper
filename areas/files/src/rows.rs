@@ -3,6 +3,7 @@
 //! The part of a list that is at hand. A folder can have thousands of files and there is no heap, so only the rows around
 //! the selected one are kept, and the others are read when the person gets near them.
 
+use oxiflipper_ui::Stays;
 use core::cmp::Ordering;
 
 use oxiflipper_design::Line;
@@ -23,7 +24,7 @@ pub struct Row<'a> {
     pub id: u32,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Stays)]
 struct Place {
     start: u16,
     length: u16,
@@ -32,6 +33,7 @@ struct Place {
 }
 
 /// Rows that follow each other in a list.
+#[derive(Stays)]
 pub struct Rows {
     names: [u8; NAMES],
     used: usize,
@@ -94,7 +96,7 @@ impl Rows {
 }
 
 /// Where in a list to look.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the name in")]
 pub enum From {
     Start,
@@ -108,7 +110,7 @@ pub enum From {
 }
 
 /// Finds the rows around a place, while it sees all of the folder once in any order.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub struct Window {
     pub rows: Rows,
     /// Nothing from these on is in the rows, so that they follow each other without a gap.

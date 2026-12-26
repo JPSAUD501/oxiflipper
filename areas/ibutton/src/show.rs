@@ -267,7 +267,7 @@ impl Ibutton {
             Screen::Bytes { keyboard, of, is_meant } => self.show_bytes(to, sight, keyboard, *of, *is_meant),
             Screen::Broken { why: reason, .. } => {
                 let words = match reason {
-                    Why::File(error) => w::why_broken(*error),
+                    Why::File(error) => w::why_broken(error),
                     Why::Code(ProblemCode::Damaged) => w::DAMAGED,
                     Why::Code(code) => why(*code),
                 };
@@ -276,7 +276,7 @@ impl Ibutton {
                 to.view("broken", &View { action, ..View::new(title, content) });
             }
             Screen::Fault { error, scroll } => {
-                let text = w::fault(*error, language);
+                let text = w::fault(error, language);
                 to.view("fault", &View::new(title, Content::Page(Page::new(text.as_str(), scroll))));
             }
         }

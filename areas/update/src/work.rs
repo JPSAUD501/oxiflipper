@@ -2,14 +2,15 @@
 
 //! What the screens want done, and what comes of it.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::Language;
+use oxiflipper_ui::{Needs, Language};
 use oxiflipper_update::{Problem, Repaired};
 
 use crate::packages::{Package, Place};
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Work {
     /// Finds the packages on the card.
     Look,
@@ -55,6 +56,12 @@ impl oxiflipper_ui::Work for Work {
         }
     }
 
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Look | Self::WaitForCable | Self::Describe { .. } | Self::Check { .. } | Self::Install { .. } | Self::News { .. } | Self::Last | Self::Backups | Self::Save { .. } | Self::Restore { .. } | Self::Repair { .. } | Self::Bootloader => Needs::NOTHING,
+        }
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::Look => "update.list",
@@ -73,7 +80,7 @@ impl oxiflipper_ui::Work for Work {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the texts in")]
 pub enum Found {
     Package(Package),
@@ -111,7 +118,7 @@ pub enum Found {
 }
 
 /// How the last update ended.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Last {
     /// None for a word that this version does not know.
     pub result: Option<Outcome>,
@@ -127,7 +134,7 @@ pub struct Last {
 }
 
 /// What is written down as an update is asked for, because nobody knows it after the restart.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Asked {
     pub from: Text<16>,
     /// "2026-12-25 14:30".
@@ -135,7 +142,7 @@ pub struct Asked {
     pub by_program: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Outcome {
     Done,
     /// The firmware is there, and its files for the card are not.

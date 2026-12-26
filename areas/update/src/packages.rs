@@ -2,6 +2,7 @@
 
 //! The packages that are on the card, as the screens need them.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::Text;
 use oxiflipper_update::Reason;
 
@@ -9,7 +10,7 @@ use oxiflipper_update::Reason;
 /// it, without the "/ext/" before it.
 pub type Place = Text<96>;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Package {
     /// Of its description.
     pub place: Place,
@@ -22,7 +23,7 @@ pub struct Package {
     pub wrong: Option<Reason>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Radios {
     pub there: [u8; 6],
     pub brings: [u8; 6],
@@ -64,7 +65,7 @@ pub fn called(info: &str) -> Text<40> {
 }
 
 /// The newest ones that were found, those of ours before others.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Stays)]
 pub struct Packages {
     each: [Option<Package>; Self::MOST],
     /// There were more.

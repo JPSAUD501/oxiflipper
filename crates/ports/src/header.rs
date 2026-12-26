@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use core::future::poll_fn;
 use core::task::{Context, Poll};
 
@@ -11,7 +12,7 @@ use crate::Permit;
 pub type Holder = Text<32>;
 
 /// Something else has the pins, the port or the cable. The name can be empty, when it gave none.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Taken {
     pub by: Holder,
     /// It is a program on the cable, and not something on the pins.
@@ -19,7 +20,7 @@ pub struct Taken {
 }
 
 /// One of the eight pins of the header that nothing in the device uses.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Pin {
     A7,
     A6,
@@ -81,7 +82,7 @@ pub enum Drives {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Pull {
     #[default]
     None,
@@ -90,7 +91,7 @@ pub enum Pull {
 }
 
 /// What one of the 18 holes does right now.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Use {
     /// Nobody looked yet.
     #[default]
@@ -170,7 +171,7 @@ impl Drop for HeldPins<'_> {
 }
 
 /// 5 V on pin 1.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Supply {
     #[default]
     Off,
@@ -178,7 +179,7 @@ pub enum Supply {
     Failed(Fault),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Fault {
     TooMuchCurrent,
     BatteryLow,

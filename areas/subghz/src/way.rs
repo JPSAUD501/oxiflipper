@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_ui::Stays;
 use oxiflipper_subghz::Key;
 
 use crate::{Asked, Counter, List, ListEdit};
 
 /// The screens from the first one that opened to the one that the person sees. Back goes one of them back.
+#[derive(Stays)]
 pub(crate) struct Way {
     places: [Place; Way::MOST],
     /// At least one.
@@ -12,7 +14,7 @@ pub(crate) struct Way {
 }
 
 /// A screen, and how the person left it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Stays)]
 pub(crate) struct Place {
     pub screen: Screen,
     /// Which row is selected, where it has any.
@@ -20,7 +22,7 @@ pub(crate) struct Place {
     pub sent: Sent,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Sent {
     Nothing,
     Now(Key),
@@ -28,7 +30,7 @@ pub(crate) enum Sent {
 }
 
 /// What a screen is about.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum About {
     /// The signal that was chosen in a list.
     Heard,
@@ -39,7 +41,7 @@ pub(crate) enum About {
 }
 
 /// What a frequency is chosen for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum For {
     Listening,
     /// Where a new listening begins.
@@ -47,7 +49,7 @@ pub(crate) enum For {
     List(List),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Screen {
     Signals,
     Listen {

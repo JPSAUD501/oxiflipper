@@ -3,6 +3,7 @@
 //! What comes the first time that the device is on: the language, how it is held, the clock, what is on the card already,
 //! and the one key that nobody would find. OK goes through all of it.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, List, Message, Picture, Row, Touch, Turn, View, step, within,
 };
@@ -30,7 +31,7 @@ const CLOCK_PAGE: &str = "settings.clock.first";
 
 /// Each has the number that is kept, so that a device that was turned off halfway goes on there. The clock is a page of the
 /// settings, and has none: until it was seen, the grip is where to go on.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Stage {
     Language = 0,
     Grip = 1,
@@ -42,7 +43,7 @@ enum Stage {
 const OVER: i32 = 5;
 
 /// What is on the card.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Things {
     Unknown,
     Some,
@@ -51,6 +52,7 @@ enum Things {
     NoCard,
 }
 
+#[derive(Stays)]
 pub struct Start {
     stage: Stage,
     selected: usize,

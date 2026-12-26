@@ -2,13 +2,14 @@
 
 //! What the screens want done, and whoever does it.
 
+use oxiflipper_ui::Stays;
 use core::future::pending;
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_ports::{Backlight, Files};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_ui::{Permit, options::Rgb};
+use oxiflipper_ui::{Needs, Permit, options::Rgb};
 
 use crate::{
     prepare::{Bench, check, list, prepare},
@@ -18,7 +19,7 @@ use crate::{
 /// The name of the folder of a theme, and empty for the original. It is as long as the setting is.
 pub type ThemeName = Text<{ oxiflipper_packs::LONGEST_PACK_NAME }>;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Work {
     /// Goes through the themes on the card, and gives each as [`Found::Theme`], in any order.
     List,
@@ -39,6 +40,12 @@ impl oxiflipper_ui::Work for Work {
         }
     }
 
+    fn needs(&self) -> Needs {
+        match self {
+            Self::List | Self::Check { .. } | Self::Use { .. } | Self::Shine { .. } => Needs::NOTHING,
+        }
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::List => "look.themes",
@@ -49,7 +56,7 @@ impl oxiflipper_ui::Work for Work {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Found {
     /// What is in it is known when it was used before.
     Theme {

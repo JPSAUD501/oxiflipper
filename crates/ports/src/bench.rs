@@ -5,6 +5,7 @@
 //! None of these waits, except for a [`Reader`], which wakes the one who asked. Each `rest` gives back what was there
 //! before the test, and a job calls it however it ends.
 
+use oxiflipper_stays::Stays;
 use core::fmt;
 use core::task::{Context, Poll};
 
@@ -56,7 +57,7 @@ pub trait Inside {
 pub type Holder = Text<32>;
 
 /// In bytes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Memory {
     pub free: u32,
     pub total: u32,
@@ -67,7 +68,7 @@ pub struct Memory {
     pub apps: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Piece {
     pub address: u32,
     pub size: u32,
@@ -88,18 +89,18 @@ pub struct Task {
     pub processor: u16,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct LogLine {
     pub number: u32,
     /// In milliseconds since the start.
     pub at: u32,
     pub level: Level,
-    pub tag: &'static str,
+    pub tag: Text<16>,
     pub text: Text<96>,
 }
 
 /// From what always matters to what only matters now.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Stays)]
 pub enum Level {
     Error,
     Warning,
@@ -108,7 +109,7 @@ pub enum Level {
     Trace,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Power {
     pub percent: u8,
     pub state: Charging,
@@ -123,12 +124,16 @@ pub struct Power {
     pub is_limited: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Charging {
     Charges,
     Full,
     Drains,
 }
+
+// The names in these two are in the program that never goes, because whoever is the port is a part of it.
+impl Stays for Task {}
+impl Stays for Register {}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Register {
@@ -139,7 +144,7 @@ pub struct Register {
 }
 
 /// The closed program that has the Bluetooth radio.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Stack {
     /// Whether it is the one that can test the radio.
     pub is_full: bool,
@@ -169,11 +174,11 @@ pub trait Body {
 }
 
 /// Red, green and blue.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Rgb(pub [u8; 3]);
 
 /// How dark the dots of the display are.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Panel {
     /// Up to 63.
     pub contrast: u8,
@@ -197,13 +202,13 @@ pub trait Air {
     fn rest(&mut self);
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Wave {
     Subghz { kilohertz: u32, radio: Subghz, says: Says },
     Bluetooth { channel: u8, says: Bluetooth },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Subghz {
     /// The one in the device, and which way it goes to the antenna.
     Inside(Path),
@@ -211,7 +216,7 @@ pub enum Subghz {
     Outside,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Path {
     Isolated,
     Mhz315,
@@ -219,7 +224,7 @@ pub enum Path {
     Mhz868,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Says {
     /// A steady carrier.
     Carrier,
@@ -229,7 +234,7 @@ pub enum Says {
     Code { key: u32 },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Bluetooth {
     /// With this power, in decibels.
     Carrier {
@@ -243,7 +248,7 @@ pub enum Bluetooth {
 }
 
 /// What the packets of a test of Bluetooth have in them.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Pattern {
     Prbs9,
     Halves,
@@ -254,7 +259,7 @@ pub enum Pattern {
 }
 
 /// Why a radio does not do it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Refused {
     /// It is not allowed where the person is.
     Region,
@@ -268,7 +273,7 @@ pub enum Refused {
 }
 
 /// How a test of a radio goes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Sample {
     pub dbm: i8,
     /// That came or went.
@@ -285,7 +290,7 @@ pub trait Coil {
     fn rest(&mut self);
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Field {
     /// The values of its timer.
     Rfid {
@@ -306,14 +311,14 @@ pub trait Cable {
     fn rest(&mut self);
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Plug {
     pub role: Role,
     pub is_connected: bool,
     pub starts: u8,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Role {
     /// So many serial ports.
     OnePort,
@@ -325,7 +330,7 @@ pub enum Role {
     LoginKey,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Look {
     /// Nothing when it is none of the tests.
     pub role: Option<Role>,

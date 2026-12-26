@@ -2,6 +2,7 @@
 
 //! The keys that each program for meetings has, on each system.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_hid::{Key, Modifiers};
 use oxiflipper_ui::{Both, Choice};
 
@@ -21,7 +22,7 @@ pub const HELP: Both = Both(
      do programa tem que estar na frente, menos com \"global\".",
 );
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Program {
     /// The person did not say it yet.
     Unknown,
@@ -113,7 +114,7 @@ impl Choice for Program {
 }
 
 /// What a program can be told.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Keys {
     Talk,
     Microphone,

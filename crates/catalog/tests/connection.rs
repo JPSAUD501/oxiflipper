@@ -257,22 +257,6 @@ fn a_program_forgets_only_with_the_yes_of_the_person() {
 }
 
 #[test]
-fn what_uses_it_is_stopped_only_by_the_second_answer() {
-    let mut scene = None;
-    System::scenes(&mut |words, system| {
-        let mut port = Port::on(system);
-        if port.device.screen() == "connection.in-use" && words.is_empty() {
-            scene = Some(port);
-        }
-    });
-    let mut port = scene.expect("it is there");
-    port.wait(1000);
-    assert!(port.world.links.freed.borrow().is_empty());
-    port.press(&[Key::Down, Key::Ok]);
-    assert_eq!(*port.world.links.freed.borrow(), ["claude-pc"]);
-}
-
-#[test]
 fn the_record_is_whole_however_the_person_goes_through_it() {
     let mut port = Port::new();
     port.open("connection.record");

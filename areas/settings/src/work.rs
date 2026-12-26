@@ -2,18 +2,19 @@
 
 //! What the pages want done, and who does it with the ports.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_ports::{
     Clock, Stop,
     machine::{Ask, CardIs, Erase, Facts, Machine, Power, Speeds, Start, Told as Answer, Trouble, Whole},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Ending, Told};
+use oxiflipper_ui::{Needs, Ending, Told};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Work {
-    /// Says what these are now, again and again, for as long as the page is on.
-    Watch(&'static [Topic]),
+    /// Says what this is now, and another one with it, again and again, for as long as the page is on.
+    Watch(Topic, Option<Topic>),
     /// The same, once.
     Read(Topic),
     /// The seconds are at 0 when it does this, and the day stays.
@@ -40,7 +41,7 @@ pub enum Work {
 }
 
 /// What a page shows and does not know by itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Topic {
     Now,
     Power,
@@ -51,7 +52,7 @@ pub enum Topic {
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
-            Self::Watch(_) | Self::Read(_) => Effect::Reads,
+            Self::Watch(..) | Self::Read(_) => Effect::Reads,
             Self::SetTime { .. }
             | Self::SetDate { .. }
             | Self::Release
@@ -62,9 +63,15 @@ impl oxiflipper_ui::Work for Work {
         }
     }
 
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Watch(..) | Self::Read(_) | Self::SetTime { .. } | Self::SetDate { .. } | Self::Release | Self::TakeBack | Self::Measure | Self::Format { .. } | Self::Restart(_) | Self::Reset | Self::Wipe => Needs::NOTHING,
+        }
+    }
+
     fn name(&self) -> &'static str {
         match self {
-            Self::Watch(_) => "settings.watch",
+            Self::Watch(..) => "settings.watch",
             Self::Read(Topic::Now) => "clock.read",
             Self::Read(Topic::Power) => "battery.read",
             Self::Read(Topic::Card) => "card.read",
@@ -81,7 +88,7 @@ impl oxiflipper_ui::Work for Work {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the facts in")]
 pub enum Found {
     Now(Stamp),
@@ -122,7 +129,7 @@ pub async fn run(
 ) -> Ending {
     let whole = Whole::new(machine);
     let ending = match work {
-        Work::Watch(topics) => watch(topics, clock, &whole, stop, tell).await,
+        Work::Watch(first, second) => watch([Some(first), second], clock, &whole, stop, tell).await,
         Work::Read(topic) => read(topic, clock, &whole, stop, tell).await,
         Work::SetTime { hour, minute } => {
             ask(Ask::SetDate(Stamp { hour, minute, second: 0, ..clock.date() }), &whole, stop, tell).await
@@ -221,22 +228,22 @@ async fn read(
 }
 
 async fn watch(
-    topics: &[Topic],
+    topics: [Option<Topic>; 2],
     clock: &dyn Clock,
     whole: &Whole<'_>,
     stop: &Stop,
     tell: &mut dyn FnMut(Told<Found>),
 ) -> Result<Ending, Trouble> {
-    let pause = if topics.contains(&Topic::Now) { EACH_SECOND } else { OFTEN };
+    let pause = if topics.contains(&Some(Topic::Now)) { EACH_SECOND } else { OFTEN };
     let mut is_first = true;
     loop {
-        for topic in topics {
+        for topic in topics.into_iter().flatten() {
             // What the device is does not change.
-            if *topic == Topic::Facts && !is_first {
+            if topic == Topic::Facts && !is_first {
                 continue;
             }
             // One that does not answer now may do so the next time, and the others go on.
-            let _ = read(*topic, clock, whole, stop, tell).await;
+            let _ = read(topic, clock, whole, stop, tell).await;
         }
         is_first = false;
         if stop.race(|| clock.sleep(pause)).await.is_err() {

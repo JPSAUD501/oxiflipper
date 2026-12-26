@@ -2,6 +2,7 @@
 
 //! The mods on the card: which there are, what each may do, and opening, installing and deleting one.
 
+use oxiflipper_stays::Stays;
 use core::future::poll_fn;
 use core::ops::ControlFlow;
 use core::task::{Context, Poll};
@@ -45,7 +46,7 @@ pub enum Answer {
 }
 
 /// What a thing in the list is known by. It is the same when the list changes.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Key {
     /// The id that is in its file.
     Mod(Text<32>),
@@ -75,7 +76,7 @@ pub type Dots = [u8; 18];
 /// The longest name of a mod has 30 letters.
 pub type ModName = Text<40>;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Listed {
     pub key: Key,
     pub name: ModName,
@@ -86,7 +87,7 @@ pub struct Listed {
     pub refused: Option<Refusal>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct About {
     pub key: Key,
     pub name: ModName,
@@ -111,7 +112,7 @@ pub struct About {
     pub refused: Option<Refusal>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Trust {
     /// Somebody we know signed it.
     Checked,
@@ -122,7 +123,7 @@ pub enum Trust {
 
 /// What a mod may do for good, in the order in which a person reads them. Sending is none of them: it is asked for each
 /// time.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Right {
     Keyboard,
     AllFiles,
@@ -139,7 +140,7 @@ impl Right {
 }
 
 /// What the person said to each right. One that was never asked for has no answer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Rights([Option<bool>; Right::ALL.len()]);
 
 impl Rights {
@@ -158,14 +159,14 @@ impl Rights {
 }
 
 /// The pins that a mod uses, as they are set for all mods.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Wiring {
     pub bus: Option<Bus>,
     /// By the numbers beside them on the device. 0 is none.
     pub pins: [u8; 6],
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Bus {
     Serial,
     Spi,
@@ -173,7 +174,7 @@ pub enum Bus {
 }
 
 /// Why a mod does not run, or does not go on.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Refusal {
     Gone,
     Damaged,
@@ -209,7 +210,7 @@ pub enum Trouble {
     Failed,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Installed {
     pub id: Text<32>,
     pub version: Text<16>,
@@ -217,7 +218,7 @@ pub struct Installed {
     pub replaced: Option<Text<16>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Delete {
     pub is_for_good: bool,
     /// Its folder in `apps_data` stays.

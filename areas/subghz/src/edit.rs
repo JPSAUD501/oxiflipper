@@ -11,7 +11,7 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::Protocol;
-use oxiflipper_ui::{Around, Both, Change, Errand, Route, Shown, Sight, Step, Target, Thing, words::common};
+use oxiflipper_ui::{Kinds, Around, Both, Change, Errand, Route, Shown, Sight, Step, Target, Thing, words::common};
 
 use crate::{
     About, Counter, FOLDER, Kind, Modulation, Opened, Options, Problem, Screen, Subghz, Typing,
@@ -166,7 +166,7 @@ impl Subghz {
 
     /// Another area does it, for everything that is on the card.
     fn goes(&self, errand: fn(Thing) -> Errand) -> Step {
-        Step::Go(Route::Errand(errand(Thing { path: self.path.clone(), name: self.title(), parts: &[] })))
+        Step::Go(Route::Errand(errand(Thing { path: self.path.clone(), name: self.title(), parts: Kinds::none() })))
     }
 
     pub(crate) fn press_edit(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {

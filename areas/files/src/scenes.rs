@@ -86,11 +86,11 @@ fn lists(give: &mut dyn FnMut(&'static str, Files)) {
     give("far", browse("/ext/subghz", far));
 
     let remotes = [("assets", true), ("Ar.ir", false), ("TV da sala.ir", false)];
-    let which = || Title::Ours(Both("Which remote", "Qual controle"));
+    let which = || Title::Ours(Both("Which remote", "Qual controle").into());
     give("", pick(which(), &[".ir"], false, list(Kind::Pick, &remotes, 2)));
     give("empty", pick(which(), &[".ir"], false, list(Kind::Pick, &[], 0)));
     give("opening", pick(which(), &[".ir"], false, loading(Kind::Pick, 0)));
-    let to = Title::Ours(Both("Where to", "Para onde"));
+    let to = Title::Ours(Both("Where to", "Para onde").into());
     give("folder", pick(to, &[], true, list(Kind::Pick, &remotes[..1], 0)));
     let theirs = Title::Theirs(Line::of("Wallpaper"));
     give("script", pick(theirs, &[".bmp", ".png"], false, list(Kind::Pick, &[("beach.png", false)], 0)));
@@ -244,9 +244,9 @@ fn problems(give: &mut dyn FnMut(&'static str, Files)) {
     let photos = |note| Files { screen: Screen::Note(note, After::Leave), ..Files::list("/ext/Fotos", Seek::Start) };
     give("", photos(Note::Gone));
     give("", photos(Note::FolderNotRead));
-    give("", note("/ext/som.wav", Note::NoMod("WAV Player")));
-    give("", note(GATE, Note::DoesNotOpen(Both("", ""))));
-    give("too-many", note(GATE, Note::DoesNotOpen(common::TOO_MANY)));
+    give("", note("/ext/som.wav", Note::NoMod));
+    give("", note(GATE, Note::DoesNotOpen { is_full: false }));
+    give("too-many", note(GATE, Note::DoesNotOpen { is_full: true }));
     give("not-read", note(GATE, Note::NotRead(ProblemCode::Failed)));
     give("", note(GATE, Note::TooLong));
     give("damaged", note(GATE, Note::Damaged));

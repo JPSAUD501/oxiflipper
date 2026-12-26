@@ -3,6 +3,7 @@
 //! The keyboards that a computer can have: those of the firmware, by the name that people know them by, and those that
 //! somebody put on the card.
 
+use oxiflipper_ui::Stays;
 use core::cmp::Ordering;
 
 use oxiflipper_badusb::BuiltIn;
@@ -84,7 +85,7 @@ fn plain(letter: char) -> char {
 }
 
 /// Those that are on the card, one to a line, as many as there is room for.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Stays)]
 pub struct OnCard {
     whole: Text<256>,
     damaged: Text<96>,

@@ -9,12 +9,13 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Axis, Content, Detail, Icon, Key, Line, List, Message, Name, Pad, Picture, Row, Side, Signal, Text, Touch,
     View, leap, step, within,
 };
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, SignalSendResult};
-use oxiflipper_ui::{
+use oxiflipper_ui::{Words, 
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, End, Ending, Entry, Errand, Kinds, Language,
     Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options, words::common,
 };
@@ -67,6 +68,7 @@ options! {
     }
 }
 
+#[derive(Stays)]
 pub struct Infrared {
     screen: Screen,
     keys: Keys,
@@ -77,6 +79,7 @@ pub struct Infrared {
 /// Where remotes are saved, here and in Momentum.
 const FOLDER: &str = "/ext/infrared";
 
+#[derive(Stays)]
 enum Screen {
     Kinds {
         selected: usize,
@@ -85,7 +88,7 @@ enum Screen {
         selected: usize,
         sent: Sent,
         /// What was wrong with the last thing that was heard, in the place of the title.
-        wrong: Option<Both>,
+        wrong: Option<Words>,
     },
     Learned {
         selected: usize,
@@ -111,15 +114,15 @@ enum Screen {
         is_stopped: bool,
     },
     Problem {
-        heading: Both,
-        why: Both,
+        heading: Words,
+        why: Words,
         /// There is none where nothing is left to go back to.
         before: Option<Before>,
     },
 }
 
 /// The screen where something failed. Nothing that is on it is lost.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Before {
     Learn { selected: usize },
     Learned,
@@ -127,14 +130,14 @@ enum Before {
     Keys { selected: usize },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Sent {
     Nothing,
     Now,
     Done,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Layer {
     Volume,
     More,
@@ -142,7 +145,7 @@ enum Layer {
 }
 
 /// The key that was just used, and what of the remote it sends.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct Pressed {
     key: Key,
     at: usize,
@@ -306,7 +309,7 @@ impl Infrared {
             | Screen::Sending { .. }
             | Screen::Sent { .. } => None,
         };
-        self.screen = Screen::Problem { heading, why, before };
+        self.screen = Screen::Problem { heading: heading.into(), why: why.into(), before };
         Change::Opened.into()
     }
 
@@ -322,7 +325,7 @@ impl Infrared {
         &self,
         learned: &Learned,
         selected: usize,
-        wrong: Option<Both>,
+        wrong: Option<&Words>,
         to: &mut Shown<'_>,
         sight: &Sight<'_, Options>,
     ) {
@@ -340,7 +343,7 @@ impl Infrared {
             });
         };
         let count = learned.rows();
-        let title = sight.say(wrong.unwrap_or(if learned.has_all() { ALL_READ } else { POINT }));
+        let title = wrong.map_or(sight.say(if learned.has_all() { ALL_READ } else { POINT }), |wrong| wrong.of(sight.language()));
         let list = List { count, selected, row: &row, empty: None };
         to.view("learn", &View { back: Some(sight.say(common::STOP)), ..View::new(title, Content::List(list)) });
     }
@@ -492,7 +495,7 @@ impl Area for Infrared {
                 to.view("", &View::new(sight.say(LEARN), Content::List(list)));
             }
             (Screen::Learn { selected, wrong, .. }, Keys::Learned(learned)) => {
-                self.show_learn(learned, *selected, *wrong, to, sight);
+                self.show_learn(learned, *selected, wrong.as_ref(), to, sight);
             }
             (Screen::Learned { selected }, _) => {
                 let count = self.keys.count();
@@ -545,8 +548,8 @@ impl Area for Infrared {
                 let title = self.title(sight.language());
                 let message = Message {
                     picture: Picture::Icon(Icon::Warning),
-                    heading: sight.say(*heading),
-                    body: sight.say(*why),
+                    heading: heading.of(sight.language()),
+                    body: why.of(sight.language()),
                     progress: None,
                 };
                 to.view("problem", &View::new(Name(title.as_str()), Content::Message(message)));
@@ -566,7 +569,7 @@ impl Area for Infrared {
                 let Some(kind) = Kind::ALL.get(*selected).copied() else {
                     let folder = Line::of(FOLDER);
                     let files = Kinds::new(Self::CARD.files).unwrap_or_default();
-                    let pick = Pick { title: Title::Ours(WHICH), files, takes_folder: false, folder };
+                    let pick = Pick { title: Title::Ours(WHICH.into()), files, takes_folder: false, folder };
                     return Step::Go(Route::Errand(Errand::Pick(pick)));
                 };
                 around.options.kind = kind;
@@ -713,8 +716,8 @@ impl Area for Infrared {
                         self.screen = Self::listen(next);
                         return Change::Heard(Signal::Done).into();
                     }
-                    Found::TooLong => Some(QUICK_TAP),
-                    Found::Full => Some(common::NOT_ALL),
+                    Found::TooLong => Some(QUICK_TAP.into()),
+                    Found::Full => Some(common::NOT_ALL.into()),
                     Found::Key { .. } => return Change::Stay.into(),
                 };
                 Change::Heard(Signal::Failed).into()
@@ -745,7 +748,7 @@ impl Area for Infrared {
             Returned::Left | Returned::Answer(_) => Change::Returned.into(),
             Returned::NotOpened(code) => {
                 let why = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { Both("", "") };
-                self.screen = Screen::Problem { heading: DOES_NOT_OPEN, why, before: None };
+                self.screen = Screen::Problem { heading: DOES_NOT_OPEN.into(), why: why.into(), before: None };
                 Change::Opened.into()
             }
         }
@@ -821,7 +824,7 @@ impl Area for Infrared {
             give(words, Self::new(Self::listen(selected), learned(kind, count)));
         }
         give("recorded", Self::new(Self::listen(1), recorded()));
-        let wrong = |wrong| Screen::Learn { selected: 3, sent: nothing, wrong: Some(wrong) };
+        let wrong = |wrong: Both| Screen::Learn { selected: 3, sent: nothing, wrong: Some(wrong.into()) };
         give("too-long", Self::new(wrong(QUICK_TAP), learned(Kind::Tv, 3)));
         give("full", Self::new(wrong(common::NOT_ALL), recorded()));
         give("", Self::new(Screen::Learned { selected: 0 }, learned(Kind::Tv, 12)));
@@ -843,8 +846,8 @@ impl Area for Infrared {
         give("", Self::new(Screen::Sent { sent: 1, is_stopped: false }, saved(&[])));
         give("stopped", Self::new(Screen::Sent { sent: 3, is_stopped: true }, saved(&[])));
         give("stopped-early", Self::new(Screen::Sent { sent: 0, is_stopped: true }, saved(&[])));
-        give("", Self::new(Screen::Problem { heading: DOES_NOT_OPEN, why: UNKNOWN, before: None }, saved(&[])));
-        give("gone", Self::new(Screen::Problem { heading: NOT_SENT, why: GONE, before: None }, saved(&[])));
+        give("", Self::new(Screen::Problem { heading: DOES_NOT_OPEN.into(), why: UNKNOWN.into(), before: None }, saved(&[])));
+        give("gone", Self::new(Screen::Problem { heading: NOT_SENT.into(), why: GONE.into(), before: None }, saved(&[])));
     }
 }
 

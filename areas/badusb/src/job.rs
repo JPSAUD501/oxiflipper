@@ -2,6 +2,7 @@
 
 //! Does what the screens want, with the ports of the device.
 
+use oxiflipper_ui::Stays;
 use core::future::poll_fn;
 use core::ops::ControlFlow;
 use core::task::Poll;
@@ -45,9 +46,10 @@ pub struct Ports<'a> {
 }
 
 /// A script that is paused, for the work that goes on with it.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub struct Held(Option<Kept>);
 
+#[derive(Stays)]
 struct Kept {
     run: Run,
     me: Me,

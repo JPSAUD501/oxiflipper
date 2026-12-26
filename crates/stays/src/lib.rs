@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 use core::{
+    cell::Cell,
     convert::Infallible,
     num::{NonZeroU8, NonZeroU16, NonZeroU32},
     ops::{Range, RangeInclusive},
@@ -72,6 +73,7 @@ stay!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64, 
 stay!(NonZeroU8, NonZeroU16, NonZeroU32, Infallible);
 
 impl<T: Stays, const LENGTH: usize> Stays for [T; LENGTH] {}
+impl<T: Stays> Stays for Cell<T> {}
 impl<T: Stays> Stays for Option<T> {}
 impl<T: Stays, E: Stays> Stays for Result<T, E> {}
 impl<T: Stays> Stays for Range<T> {}

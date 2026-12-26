@@ -2,6 +2,7 @@
 
 //! What the modules on the header need to know: where they are, and with which colors the one for a TV draws.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Keyboard, List, Row, Text, Touch, Typing, View, step,
 };
@@ -35,6 +36,7 @@ const SPACE: Both = Both("Space", "Espaço");
 const ERASE: Both = Both("Delete", "Apagar");
 const ERASE_ALL: Both = Both("All", "Tudo");
 
+#[derive(Stays)]
 pub(crate) struct Modules {
     page: Page,
     pub is_connected: Option<bool>,
@@ -42,6 +44,7 @@ pub(crate) struct Modules {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
+#[derive(Stays)]
 enum Page {
     List { selected: usize },
     Tv { selected: usize },
@@ -49,7 +52,7 @@ enum Page {
 }
 
 /// What of a drawing the color is for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Part {
     Drawing,
     Background,

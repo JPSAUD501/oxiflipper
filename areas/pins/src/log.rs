@@ -3,8 +3,10 @@
 //! What a serial output said, as text that can be read: without the colors and the other codes of a terminal.
 
 /// How much of it stays, in bytes. An area of the device has room for not much more.
+use oxiflipper_ui::Stays;
 pub(crate) const MOST: usize = 2560;
 
+#[derive(Stays)]
 pub(crate) struct Log {
     text: [u8; MOST],
     count: usize,
@@ -17,7 +19,7 @@ pub(crate) struct Log {
 }
 
 /// Where in a code of a terminal the text is.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Code {
     None,
     /// After an escape.

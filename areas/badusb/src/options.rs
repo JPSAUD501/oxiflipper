@@ -2,6 +2,7 @@
 
 //! What the person chose for all scripts, and who the device says it is with that.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_badusb::{Identity, Settings};
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Address, Name, Pairing, UsbIdentity};
@@ -14,7 +15,7 @@ use oxiflipper_ui::{
 use crate::{keyboards::LayoutName, words::*};
 
 /// The way to the computer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Way {
     #[default]
     Cable,
@@ -55,7 +56,7 @@ impl Choice for Way {
 }
 
 /// What the person does on both sides so that a computer knows the device.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Pair {
     Compare,
     Type,
@@ -93,7 +94,7 @@ impl Choice for Pair {
 }
 
 /// So many digits of a number in base 16, or none at all, which is the usual one.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Digits<const COUNT: usize>(Text<COUNT>);
 
 impl<const COUNT: usize> Digits<COUNT> {
@@ -247,7 +248,7 @@ pub fn made_valid([first, rest @ ..]: [u8; 6]) -> [u8; 6] {
 }
 
 /// Who the person wants the device to be, for whoever does the work.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Mine {
     pub way: Way,
     usb: UsbIdentity,

@@ -2,6 +2,7 @@
 
 //! What programs did, the last thing first.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Label, Line, List, Message, Name, Picture, Row, Scroll, Text, Touch, View,
     leap, within,
@@ -27,6 +28,7 @@ const GOES_ON: Both = Both("Going on", "Em curso");
 /// Those that are at hand.
 pub(crate) type Rows = Window<Did, 24>;
 
+#[derive(Stays)]
 pub(crate) struct Record {
     /// Only of this program, or of all when it is empty.
     of: Text<PEER_NAME>,

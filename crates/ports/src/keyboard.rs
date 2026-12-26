@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use core::future::poll_fn;
 use core::task::{Context, Poll};
 
@@ -35,7 +36,7 @@ pub trait Keyboard {
 }
 
 /// Who the device says it is while it types.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Me {
     Cable(UsbIdentity),
     Bluetooth {

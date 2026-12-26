@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use core::cell::Cell;
 use core::ops::ControlFlow;
 
@@ -197,7 +198,7 @@ impl Walk {
 }
 
 /// How much something is, with all that is in it. A folder does not count itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Measured {
     pub bytes: u64,
     pub files: u32,

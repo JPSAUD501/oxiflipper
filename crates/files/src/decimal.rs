@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use core::fmt;
 use core::str::FromStr;
 
@@ -8,7 +9,7 @@ use crate::Fault;
 /// A number with a point, in millionths. Upstream writes six digits after the point, so none is lost.
 ///
 /// It is not a float: reading one brings tables of 10 KB into the firmware, and 0.33 would not be 0.33.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Debug, Stays)]
 pub struct Decimal(pub i64);
 
 const ONE: i64 = 1_000_000;

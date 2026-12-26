@@ -2,6 +2,7 @@
 
 //! What the device knows of itself: its log, its memory and its tasks.
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Key, List, Name, Page as Reader, Reading, Row, Scroll, Text, Touch,
     View, leap, step, within,
@@ -32,6 +33,7 @@ pub(crate) const REGISTERS: Both = Both("Registers", "Registros");
 pub(crate) const TASKS: Both = Both("Tasks", "Tarefas");
 
 /// The settings of the log.
+#[derive(Stays)]
 pub(crate) struct Log {
     selected: usize,
     /// Who has its pins now.
@@ -126,6 +128,7 @@ impl Page for Log {
 }
 
 /// The log itself, as its lines come.
+#[derive(Stays)]
 pub(crate) struct Live {
     lines: Lines<2560>,
     scroll: Scroll,
@@ -170,7 +173,7 @@ impl Live {
             Level::Trace => 'T',
         };
         let (seconds, rest) = (line.at / 1000, line.at % 1000);
-        let text = format_args!("{seconds}.{rest:03} {level} {}: {}", line.tag, line.text.as_str());
+        let text = format_args!("{seconds}.{rest:03} {level} {}: {}", line.tag.as_str(), line.text.as_str());
         // A line end in it would look like the start of another one.
         let mut whole = Text::<LINE>::default();
         for letter in Text::<LINE>::from_format(text).as_str().chars() {
@@ -240,6 +243,7 @@ impl Page for Live {
 }
 
 /// How much there is, and what is counted. For a program it has the registers and the pieces as well.
+#[derive(Stays)]
 pub(crate) struct Memory {
     now: Option<bench::Memory>,
     selected: usize,
@@ -323,9 +327,17 @@ impl Page for Memory {
     }
 }
 
+/// What a port said of the device, as the answer to a program wants it.
+struct OfDevice<T>(T);
+
+// The names in it are those of the [`Inside`](bench::Inside), which is in the program that never goes.
+impl Stays for OfDevice<[TasksReadResultTask<'static>; Tasks::MOST]> {}
+impl Stays for OfDevice<[RegistersReadResultRegister<'static>; Registers::MOST]> {}
+
 /// All of them, and one of them when the person opened it.
+#[derive(Stays)]
 pub(crate) struct Tasks {
-    tasks: [TasksReadResultTask<'static>; Self::MOST],
+    tasks: OfDevice<[TasksReadResultTask<'static>; Self::MOST]>,
     count: usize,
     /// In tenths of a percent.
     idle: u16,
@@ -339,7 +351,7 @@ impl Tasks {
     const MOST: usize = 48;
 
     pub fn new(row: usize) -> Self {
-        let tasks = [TasksReadResultTask::default(); Self::MOST];
+        let tasks = OfDevice([TasksReadResultTask::default(); Self::MOST]);
         Self { tasks, count: 0, idle: 0, selected: row, open: None, first: 0 }
     }
 
@@ -392,13 +404,13 @@ impl Tasks {
 
 impl Page for Tasks {
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        if let (Some(scroll), Some(task)) = (&self.open, self.tasks[..self.count].get(self.selected)) {
+        if let (Some(scroll), Some(task)) = (&self.open, self.tasks.0[..self.count].get(self.selected)) {
             return self.show_one(task, scroll, to, sight);
         }
         let language = sight.language();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let details = Action::press(sight.say(common::DETAILS));
-            match self.tasks[..self.count].get(at) {
+            match self.tasks.0[..self.count].get(at) {
                 Some(task) => {
                     let part = percent(task.processor as u16, language);
                     show(Row::new(Name(task.name), details).detail(Detail::News(part.as_str().into())));
@@ -456,7 +468,7 @@ impl Page for Tasks {
         match found {
             Found::Task(at, task) => {
                 let bench::Task { name, waits_for, priority, stack_used, stack, memory, processor } = task;
-                if let Some(place) = self.tasks.get_mut(at) {
+                if let Some(place) = self.tasks.0.get_mut(at) {
                     let (memory, processor) = (memory.unwrap_or(0), processor.into());
                     *place = TasksReadResultTask { name, waits_for, priority, stack_used, stack, memory, processor };
                 }
@@ -475,7 +487,7 @@ impl Page for Tasks {
     }
 
     fn told(&self) -> JobFound<'_> {
-        let tasks = self.tasks[..self.count].get(self.first..).unwrap_or_default();
+        let tasks = self.tasks.0[..self.count].get(self.first..).unwrap_or_default();
         JobFound::TasksRead(TasksReadResult { tasks, idle: self.idle.into(), count: self.count as u32 })
     }
 
@@ -486,8 +498,9 @@ impl Page for Tasks {
 
 /// The registers of the chips of the battery, for a program. A person has them as numbers with a meaning in
 /// `settings.battery.details`.
+#[derive(Stays)]
 pub(crate) struct Registers {
-    registers: [RegistersReadResultRegister<'static>; Self::MOST],
+    registers: OfDevice<[RegistersReadResultRegister<'static>; Self::MOST]>,
     count: usize,
     scroll: Scroll,
     /// Where the answer to a program begins.
@@ -498,7 +511,7 @@ impl Registers {
     const MOST: usize = 40;
 
     pub fn new() -> Self {
-        let registers = [RegistersReadResultRegister::default(); Self::MOST];
+        let registers = OfDevice([RegistersReadResultRegister::default(); Self::MOST]);
         Self { registers, count: 0, scroll: Scroll::default(), first: 0 }
     }
 
@@ -510,8 +523,8 @@ impl Registers {
 impl Page for Registers {
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let mut facts = [Fact::new("", ""); Self::MOST];
-        let values = self.registers.map(|register| Text::<8>::from_format(format_args!("{:04X}", register.value)));
-        for ((fact, register), value) in facts.iter_mut().zip(&self.registers).zip(&values) {
+        let values = self.registers.0.map(|register| Text::<8>::from_format(format_args!("{:04X}", register.value)));
+        for ((fact, register), value) in facts.iter_mut().zip(&self.registers.0).zip(&values) {
             *fact = Fact::new(register.name, value.as_str());
         }
         let title = sight.say(REGISTERS);
@@ -534,7 +547,7 @@ impl Page for Registers {
 
     fn found(&mut self, found: Found, _: &mut Around<'_, '_, Options>) -> Change {
         if let Found::Register(at, bench::Register { chip, name, address, value }) = found
-            && let Some(place) = self.registers.get_mut(at)
+            && let Some(place) = self.registers.0.get_mut(at)
         {
             *place = RegistersReadResultRegister { chip, name, address, value };
             self.count = self.count.max(at + 1);
@@ -543,7 +556,7 @@ impl Page for Registers {
     }
 
     fn told(&self) -> JobFound<'_> {
-        let registers = self.registers[..self.count].get(self.first..).unwrap_or_default();
+        let registers = self.registers.0[..self.count].get(self.first..).unwrap_or_default();
         JobFound::RegistersRead(RegistersReadResult { registers, count: self.count as u32 })
     }
 }
@@ -553,7 +566,7 @@ pub(crate) fn scenes(give: &mut Give<'_>) {
     let user = Some(Holder::of("GPS"));
     give("pins-in-use", Place::Log, Screen::Log(Log { selected: 1, user }));
 
-    let line = |number, at, level, tag, text| LogLine { number, at, level, tag, text: Text::of(text) };
+    let line = |number, at, level, tag, text| LogLine { number, at, level, tag: Text::of(tag), text: Text::of(text) };
     let live = |lines: &[LogLine]| {
         let mut live = Live::new();
         lines.iter().for_each(|line| live.hear(line, LOST, oxiflipper_ui::Language::English));
@@ -576,7 +589,7 @@ pub(crate) fn scenes(give: &mut Give<'_>) {
     let tasks = |open: Option<Scroll>| {
         let mut tasks = Tasks::new(0);
         let made = [("display", "a frame", 42), ("keys", "a key", 3), ("radio", "", 81), ("storage", "the card", 0)];
-        for (place, (name, waits_for, processor)) in tasks.tasks.iter_mut().zip(made) {
+        for (place, (name, waits_for, processor)) in tasks.tasks.0.iter_mut().zip(made) {
             let (priority, stack_used, stack, memory) = (3, 1_720, 4_096, 0);
             *place = TasksReadResultTask { name, waits_for, priority, stack_used, stack, memory, processor };
         }
@@ -586,7 +599,7 @@ pub(crate) fn scenes(give: &mut Give<'_>) {
     give("", Place::Tasks, Screen::Tasks(tasks(Some(Scroll::default()))));
     give("reading", Place::Tasks, Screen::Tasks(Tasks::new(0)));
     let mut registers = Registers::new();
-    for (place, name) in registers.registers.iter_mut().zip(["REG00", "REG01", "Control", "Flags"]) {
+    for (place, name) in registers.registers.0.iter_mut().zip(["REG00", "REG01", "Control", "Flags"]) {
         *place = RegistersReadResultRegister { chip: "charger", name, address: 0, value: 0x3F };
     }
     registers.count = 4;

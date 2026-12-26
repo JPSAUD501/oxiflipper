@@ -9,6 +9,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SettingsRestoreResult, SettingsSaveResult, UpdateCheckResult,
@@ -35,6 +36,7 @@ pub use work::{Asked, Found, Last, Outcome, Work};
 /// The one that is in use.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[derive(Stays)]
 pub struct Update {
     screen: Screen,
     /// It began at the first screen, which has all the others under it. If not, Back leaves from where it began.
@@ -56,7 +58,7 @@ pub struct Update {
     /// The newest version there is, when a program that knows it said so.
     newest: Option<Version>,
     /// The version in use.
-    here: &'static str,
+    here: Text<16>,
     /// What a program asked for, for the answer.
     asked: Option<Operation>,
     /// The text of that answer.
@@ -64,6 +66,7 @@ pub struct Update {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the texts in")]
+#[derive(Stays)]
 enum Screen {
     Look {
         for_versions: bool,
@@ -171,7 +174,7 @@ enum Screen {
 }
 
 /// What a work found, as far as nothing else keeps it.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum End {
     Refused(Problem),
     BatteryIsLow,
@@ -181,7 +184,7 @@ enum End {
 }
 
 /// The screen that a [`Screen::Problem`] says more about.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Before {
     Refused,
     Stopped,
@@ -190,7 +193,7 @@ enum Before {
 }
 
 /// The screen that a [`Screen::News`] was opened from.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum BeforeNews {
     More,
     Package,
@@ -198,7 +201,7 @@ enum BeforeNews {
 }
 
 /// What went wrong, with the code that Momentum has for it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Stays)]
 struct Trouble {
     problem: Problem,
     code: Text<8>,
@@ -233,7 +236,7 @@ const NEWS: usize = 1024;
 type Names = [Option<Place>; MOST_CHANGED];
 
 /// The newest copies of the settings.
-#[derive(Default)]
+#[derive(Default, Stays)]
 struct Backups {
     names: [Option<Text<40>>; Self::MOST],
     is_cut: bool,
@@ -295,7 +298,7 @@ impl Update {
             last: None,
             end: None,
             newest: None,
-            here: VERSION,
+            here: Text::of(VERSION),
             asked: None,
             said: Text::default(),
         }
@@ -322,7 +325,7 @@ impl Update {
         if before == BeforeNews::Done {
             return self.last.as_ref()?.news.as_ref();
         }
-        let here = || packages::version(self.here).and_then(|version| self.packages.of(version));
+        let here = || packages::version(self.here.as_str()).and_then(|version| self.packages.of(version));
         let package = self.chosen.as_ref().or_else(|| here().filter(|_| before == BeforeNews::More))?;
         package.has_news.then_some(&package.place)
     }
@@ -431,7 +434,7 @@ impl Update {
     }
 
     fn choose_newest(&mut self) {
-        let here = packages::version(self.here);
+        let here = packages::version(self.here.as_str());
         self.chosen = self.packages.newest().filter(|package| package.version() > here).cloned();
     }
 
@@ -1010,7 +1013,7 @@ impl Area for Update {
         let problem = trouble.map(|trouble| for_program(&trouble.problem, trouble.code.as_str()));
         match (self.asked, &self.end) {
             (Some(Operation::UpdateList), _) => JobFound::UpdateList(UpdateListResult {
-                version: self.here,
+                version: self.here.as_str(),
                 packages: self.said.as_str(),
                 has_more: self.packages.is_cut,
             }),

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use core::ops::ControlFlow;
 
 use crate::{
@@ -54,7 +55,7 @@ enum Count {
 }
 
 /// What there is to know about a file or a folder, besides its name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Stays)]
 pub struct Info {
     pub is_folder: bool,
     pub is_read_only: bool,

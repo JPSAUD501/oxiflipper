@@ -9,6 +9,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Signal, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
@@ -59,6 +60,7 @@ pub use work::{
     Pin, Pull, Reading, Register, SerialLine, Supply, Taken, Until, Use, Wave, Work,
 };
 
+#[derive(Stays)]
 pub struct Pins {
     tool: Current,
     /// It hears of everything while it is there.
@@ -75,6 +77,7 @@ pub struct Pins {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the text of the monitor in")]
+#[derive(Stays)]
 enum Current {
     Home(Home),
     Control(Control),
@@ -205,14 +208,11 @@ impl Pins {
             Some(Over::NoPower(_)) if is_ok => self.again(),
             Some(Over::NoPower(_)) if is_back(touch) => self.uncover(),
             Some(Over::InUse(question)) if is_ok || is_back(touch) => {
-                match (question.is_errand, question.is_yes && is_ok) {
-                    (true, true) => Step::Give(Answer::Yes),
-                    (true, false) => Step::Leave,
-                    (false, true) => {
-                        self.takes_over = true;
-                        self.again()
-                    }
-                    (false, false) => self.uncover(),
+                if question.is_yes && is_ok {
+                    self.takes_over = true;
+                    self.again()
+                } else {
+                    self.uncover()
                 }
             }
             Some(Over::InUse(question)) if is_move(touch) => {
@@ -247,7 +247,7 @@ impl Pins {
                 // It never began, and the screen under the question says so.
                 self.tool.tool_mut().stop();
                 let sends = work.effect() == Effect::Sends;
-                self.cover(Over::InUse(InUse { taken, sends, is_errand: false, is_yes: false }))
+                self.cover(Over::InUse(InUse { taken, sends, is_yes: false }))
             }
             told => {
                 let went = self.tool.tool_mut().heard(&work.does, told, around);
@@ -284,17 +284,7 @@ impl Area for Pins {
 
     fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
         let options = &*around.options;
-        let At { entry, about: "", row } = (match to {
-            To::Screen(at) => at,
-            To::Errand(Errand::TakeOver(by)) => {
-                let taken = Taken { by: Holder::of(by.as_str()), is_cable: false };
-                let question = InUse { taken, sends: false, is_errand: true, is_yes: false };
-                return Some(Self { over: Some(Over::InUse(question)), ..Self::new(Current::Home(Home::new(0))) });
-            }
-            To::File(_) | To::Use(_) | To::Errand(_) => return None,
-        }) else {
-            return None;
-        };
+        let To::Screen(At { entry, about: "", row }) = to else { return None };
         let tool = match entry {
             "" => return Some(Self::new(Current::Home(Home::new(row.unwrap_or(0))))),
             // Only a key that says so makes it begin.
@@ -448,7 +438,7 @@ impl Area for Pins {
         over("charging", Over::NoPower(Fault::Charging));
         let taken = |by, is_cable| {
             let taken = Taken { by: Holder::of(by), is_cable };
-            Over::InUse(InUse { taken, sends: true, is_errand: false, is_yes: false })
+            Over::InUse(InUse { taken, sends: true, is_yes: false })
         };
         over("", taken("", false));
         over("cable", taken("qFlipper", true));
@@ -457,7 +447,7 @@ impl Area for Pins {
 }
 
 /// What was read and is too much to give twice: whoever does the work puts it here, whole, and saves it from here.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Stays)]
 pub struct Held {
     pub(crate) registers: [u8; 256],
     /// Which registers they are. There is none until all of them are there.

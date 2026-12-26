@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use core::ops::Deref;
 
 use crate::{Buttons, Key, Media, Modifiers};
@@ -15,18 +16,18 @@ pub enum Link {
 
 /// What is pressed at the same time, each in a place of its own. A place that gets free stays so until the next press,
 /// so that the others do not move.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Slots<T, const N: usize>([Option<T>; N]);
 
 /// All that is pressed on the keyboard.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Keyboard {
     pub modifiers: Modifiers,
     pub keys: Slots<Key, 6>,
 }
 
 /// The buttons that are pressed, and how far it went since the last report: to the right, down, and the wheel up.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Mouse {
     pub buttons: Buttons,
     pub x: i8,
@@ -35,7 +36,7 @@ pub struct Mouse {
 }
 
 /// What the device sends to the computer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Report {
     Keyboard(Keyboard),
     Mouse(Mouse),
@@ -51,7 +52,7 @@ pub struct Bytes {
 }
 
 /// The lamps of a keyboard. The computer says which are on.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Lamps {
     pub num_lock: bool,
     pub caps_lock: bool,

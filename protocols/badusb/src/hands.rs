@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use oxiflipper_hid::{Buttons, Key, Keyboard, Media, Modifiers, Mouse, Report, Slots};
 
 use crate::command::{Chord, Code, Command, Doubt, Fault, Press};
 
 /// All that is pressed at one time.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub(crate) struct Pose {
     keyboard: Keyboard,
     buttons: Buttons,
@@ -15,6 +16,7 @@ pub(crate) struct Pose {
 /// What still has to be sent for one movement of the hands, such as a key that goes down and up.
 ///
 /// A movement goes out whole. So whoever stops or pauses finds the keys as they were before it or after it.
+#[derive(Stays)]
 pub(crate) struct Hands {
     /// After the last of the reports.
     pose: Pose,

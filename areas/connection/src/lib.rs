@@ -9,6 +9,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Key, Line, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
@@ -27,7 +28,7 @@ mod words;
 mod work;
 mod worker;
 
-use asked::{Forget, InUse};
+use asked::Forget;
 pub use guests::{Acting, Coming};
 use links::{Goal, Links, Origin};
 pub use program::{list, question};
@@ -39,14 +40,15 @@ pub use worker::work;
 
 const NAME: &str = "connection";
 
+#[derive(Stays)]
 pub struct Connection(Screen);
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap, and an area has the room of its largest screen")]
+#[derive(Stays)]
 enum Screen {
     Links(Links),
     Record(Record),
     Radio(Radio),
-    InUse(InUse),
     Forget(Forget),
 }
 
@@ -119,7 +121,6 @@ impl Area for Connection {
             To::Screen(At { entry: "thing", about, .. }) => list(thing(about)?, true),
             To::Screen(At { entry: "record", about, .. }) => Record::new(Text::whole(about)?, None).into(),
             To::Screen(At { entry: "radio", .. }) => Radio::new().into(),
-            To::Errand(Errand::TakeOver(who)) => Screen::InUse(InUse::new(who.clone())),
             To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(_) => return None,
         }))
     }
@@ -129,7 +130,6 @@ impl Area for Connection {
             Screen::Links(links) => links.nature(),
             Screen::Record(_) => Nature::STILL,
             Screen::Radio(radio) => radio.nature(),
-            Screen::InUse(in_use) => in_use.nature(),
             Screen::Forget(forget) => forget.nature(),
         }
     }
@@ -139,7 +139,6 @@ impl Area for Connection {
             Screen::Links(links) => links.show(to, sight.settings),
             Screen::Record(record) => record.show(to, sight.language()),
             Screen::Radio(radio) => radio.show(to, sight.language()),
-            Screen::InUse(in_use) => in_use.show(to, sight.language()),
             Screen::Forget(forget) => forget.show(to, sight.language()),
         }
     }
@@ -154,7 +153,6 @@ impl Area for Connection {
             Screen::Links(links) => links.touch(touch, is_ok, is_back, around.change_device()),
             Screen::Record(record) => record.touch(touch, is_ok, is_back),
             Screen::Radio(radio) => radio.touch(touch, is_back),
-            Screen::InUse(in_use) => in_use.touch(touch, is_ok, is_back),
             Screen::Forget(_) if is_back => Next::Leaves,
             Screen::Forget(_) => Next::Here(Change::Stay),
         };
@@ -171,7 +169,7 @@ impl Area for Connection {
                 let next = links.stop();
                 self.follow(next)
             }
-            Screen::InUse(_) | Screen::Forget(_) | Screen::Radio(_) => Step::Leave,
+            Screen::Forget(_) | Screen::Radio(_) => Step::Leave,
             // Whoever looks for the rows gave up before all of them were there.
             Screen::Record(record) => {
                 let next = record.leave();
@@ -185,7 +183,6 @@ impl Area for Connection {
             Screen::Links(links) => links.work(),
             Screen::Record(record) => record.work(),
             Screen::Radio(radio) => radio.work(),
-            Screen::InUse(in_use) => in_use.work(),
             Screen::Forget(forget) => forget.work(),
         }
     }
@@ -207,7 +204,6 @@ impl Area for Connection {
             (Screen::Links(links), _, Told::Over(ending)) => Next::Here(links.over(ending)),
             (Screen::Record(record), _, Told::Found(found)) => Next::Here(record.heard(found)),
             (Screen::Radio(radio), _, Told::Found(Found::Stack(stack))) => Next::Here(radio.heard(stack)),
-            (Screen::InUse(in_use), _, Told::Over(ending)) => in_use.over(ending),
             (Screen::Forget(forget), _, Told::Over(ending)) => forget.over(ending),
             _ => Next::Here(Change::Stay),
         };
@@ -225,7 +221,7 @@ impl Area for Connection {
                 record.of().map(|name| Spot::new("connection.record").about(Line::of(name.as_str())))
             }
             Screen::Radio(_) => Some(Spot::new("connection.radio")),
-            Screen::InUse(_) | Screen::Forget(_) => None,
+            Screen::Forget(_) => None,
         }
     }
 
@@ -248,7 +244,6 @@ impl Area for Connection {
         Links::scenes(&mut |words, links| give(words, Self(Screen::Links(links))));
         Record::scenes(&mut |words, record| give(words, Self(Screen::Record(record))));
         Radio::scenes(&mut |words, radio| give(words, Self(Screen::Radio(radio))));
-        InUse::scenes(&mut |words, in_use| give(words, Self(Screen::InUse(in_use))));
         Forget::scenes(&mut |words, forget| give(words, Self(Screen::Forget(forget))));
     }
 }

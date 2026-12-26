@@ -17,7 +17,7 @@ const PAGE: usize = 6;
 
 pub(crate) fn version(version: StackVersion) -> Text<24> {
     let StackVersion { major, minor, patch, kind } = version;
-    Text::from_format(format_args!("{major}.{minor}.{patch} {kind}"))
+    Text::from_format(format_args!("{major}.{minor}.{patch} {}", kind.name()))
 }
 
 /// The answer to "connection.list", for as long as `with` takes.

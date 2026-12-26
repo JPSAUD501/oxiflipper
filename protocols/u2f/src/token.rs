@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use oxiflipper_files::{Error, Fault};
 use oxiflipper_hash::sha256;
 
@@ -84,13 +85,13 @@ pub enum Trouble<F> {
 }
 
 /// What a program wants the person to agree to.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Question {
     pub purpose: Purpose,
     pub site: Site,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Purpose {
     /// The site gets a new key.
     Register,

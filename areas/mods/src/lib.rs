@@ -8,6 +8,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 mod groups;
 mod known;
 mod questions;
@@ -21,7 +22,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Refusal, Right};
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
-use oxiflipper_ui::{
+use oxiflipper_ui::{Words, Kinds, 
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Entry, Errand, Favorites, Nature,
     NoOptions, Returned, Route, Says, Shown, Sight, Spot, Step, Thing, To, Told, Window,
     words::{card, common},
@@ -38,6 +39,7 @@ use words::*;
 /// The longest word to look for, in letters: as long as a name.
 const LONGEST_WORD: usize = 30;
 
+#[derive(Stays)]
 pub struct Mods {
     screen: Screen,
     /// It is opened for somebody who wants one, and gives it instead of opening it.
@@ -60,7 +62,7 @@ pub struct Mods {
 type Rows = Window<Listed, 14>;
 
 /// Where a mod was opened from.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Under {
     Groups,
     List,
@@ -70,6 +72,7 @@ enum Under {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard in")]
+#[derive(Stays)]
 enum Screen {
     Groups,
     List,
@@ -99,8 +102,8 @@ enum Screen {
     /// Something that is not about whether the mod runs.
     NotDone {
         under: Under,
-        heading: Both,
-        why: Both,
+        heading: Words,
+        why: Words,
     },
     Item {
         selected: usize,
@@ -240,7 +243,7 @@ impl Mods {
     }
 
     fn not_done(&mut self, under: Under, heading: Both, why: Both) -> Step {
-        self.screen = Screen::NotDone { under, heading, why };
+        self.screen = Screen::NotDone { under, heading: heading.into(), why: why.into() };
         Change::Opened.into()
     }
 
@@ -400,7 +403,7 @@ impl Mods {
             Doing::Delete => {
                 let path = Line::of(known.about.path.as_str());
                 let name = known.whole(around.settings().language);
-                return Step::Go(Route::Errand(Errand::Delete(Thing { path, name, parts: &[] })));
+                return Step::Go(Route::Errand(Errand::Delete(Thing { path, name, parts: Kinds::none() })));
             }
         }
         Change::Opened.into()

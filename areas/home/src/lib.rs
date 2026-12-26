@@ -6,6 +6,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_ui::Stays;
 mod guests;
 mod record;
 mod rows;
@@ -74,6 +75,7 @@ const PASSCODE_PAGE: &str = "settings.lock.passcode";
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const TURN_OFF_PAGE: &str = "settings.battery.off";
 
+#[derive(Stays)]
 pub struct Home {
     screen: Screen,
     tab: Tab,
@@ -93,13 +95,14 @@ impl Default for Home {
 }
 
 /// Where a screen was opened, and where Back goes.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Under {
     Tabs,
     Dolphin,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is one of it, and no heap to put the path in")]
+#[derive(Stays)]
 enum Screen {
     /// The one that the person chose, which is known once the settings are back.
     First,
@@ -144,7 +147,7 @@ enum Screen {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Why {
     TooMany,
     NotHere,

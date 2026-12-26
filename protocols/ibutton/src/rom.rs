@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
 use oxiflipper_signal::Crc;
 
 /// The number that a key of Dallas has from the factory, in the order in which it is sent, shown and kept: its family,
 /// a serial number of six bytes, and a check.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Rom(pub [u8; 8]);
 
 const CRC: Crc = Crc { width: 8, polynomial: 0x31, start: 0, is_reflected: true, flip: 0 };

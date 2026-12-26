@@ -2,11 +2,14 @@
 
 //! What the screens want done with the card, and what comes of it, as values.
 
+use core::ops::Deref;
+
+use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_protocol::oxi::{Effect, OnTaken};
 use oxiflipper_storage::{Info, Stamp};
 use oxiflipper_trash::{Kept, Measured};
-use oxiflipper_ui::{Kinds, settings::Order};
+use oxiflipper_ui::{Needs, Kinds, settings::Order};
 
 use crate::rows::{From, Rows, Window};
 
@@ -19,7 +22,7 @@ pub(crate) const WORD: usize = 64;
 /// How many bytes one answer to a program has for its rows, as the protocol says.
 pub(crate) const ANSWER: usize = 400;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the paths in")]
 pub enum Work {
     /// Gives a [`Found::Window`], and then each [`Found::Row`] of it.
@@ -102,10 +105,32 @@ pub enum Work {
 }
 
 /// See [`Thing::parts`](oxiflipper_ui::Thing::parts).
-pub type Parts = &'static [&'static str];
+pub type Parts = Kinds;
+
+/// The same, as whoever moves the files wants them.
+pub(crate) struct Ends<'a>([&'a str; 32], usize);
+
+impl<'a> Ends<'a> {
+    pub fn of(parts: &'a Parts) -> Self {
+        let mut ends = Self([""; 32], 0);
+        for (place, end) in ends.0.iter_mut().zip(parts.all()) {
+            *place = end;
+            ends.1 += 1;
+        }
+        ends
+    }
+}
+
+impl<'a> Deref for Ends<'a> {
+    type Target = [&'a str];
+
+    fn deref(&self) -> &[&'a str] {
+        &self.0[..self.1]
+    }
+}
 
 /// Which things of a folder are in its list.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Show {
     pub order: Order,
     pub hidden: bool,
@@ -116,7 +141,7 @@ pub struct Show {
 }
 
 /// What a program asked for a list of.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 pub enum About {
     Find { word: Text<WORD>, folder: Line },
@@ -146,6 +171,12 @@ impl oxiflipper_ui::Work for Work {
         }
     }
 
+    fn needs(&self) -> Needs {
+        match self {
+            Self::List { .. } | Self::Trash { .. } | Self::Find { .. } | Self::FoundAgain | Self::Answer { .. } | Self::Read { .. } | Self::Details { .. } | Self::Weigh { .. } | Self::MakeFolder { .. } | Self::Move { .. } | Self::Copy { .. } | Self::Unpack { .. } | Self::ToTrash { .. } | Self::Restore { .. } | Self::Delete { .. } | Self::Remove { .. } | Self::Empty => Needs::NOTHING,
+        }
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::List { .. } => "files.list",
@@ -167,7 +198,7 @@ impl oxiflipper_ui::Work for Work {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the paths in")]
 pub enum Found {
     /// The rows that come are from this one on, of so many. `at` is where the place is that the work looked for.
@@ -236,7 +267,7 @@ pub enum Found {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Size {
     Folder,
     Bytes(u64),
@@ -245,7 +276,7 @@ pub enum Size {
 }
 
 /// What the works of this area keep.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub struct Held {
     /// Of the list that was read last, and its folder.
     pub(crate) window: Window,
