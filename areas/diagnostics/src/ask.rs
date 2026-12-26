@@ -4,7 +4,7 @@
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::bench::{Level, Rgb};
-use oxiflipper_protocol::oxi::{DisplayTestPattern, LogReadLevel, Operation, ProblemCode, RadioUsed, Request};
+use oxiflipper_protocol::oxi::{DisplayTestPattern, LogReadLevel, ProblemCode, RadioUsed, Request};
 use oxiflipper_ui::Around;
 
 use crate::{
@@ -20,25 +20,6 @@ use crate::{
     work::{Lamp, Melody},
 };
 
-pub(crate) const OPERATIONS: &[Operation] = &[
-    Operation::RegistersRead,
-    Operation::MemoryRead,
-    Operation::TasksRead,
-    Operation::LogRead,
-    Operation::LightSet,
-    Operation::VibrationSet,
-    Operation::SoundPlay,
-    Operation::KeysFollow,
-    Operation::DisplayTest,
-    Operation::RadioListen,
-    Operation::RadioSend,
-    Operation::InfraredTest,
-    Operation::FieldSet,
-    Operation::UsbLook,
-    Operation::UsbSet,
-    Operation::CardFollow,
-];
-
 /// For what is read once.
 const ONCE: u32 = 0;
 const MINUTE: u32 = 60_000;
@@ -52,8 +33,8 @@ fn lasts(asked: u32, usual: u32, most: u32) -> Result<u32, ProblemCode> {
     }
 }
 
-/// The screen for it, and after how many milliseconds it ends, when it does not know that itself.
-pub(crate) fn screen(
+/// The screen for what a program asks of the device itself, and after how many milliseconds it ends, when it does not know that itself.
+pub(crate) fn own(
     request: &Request<'_>,
     around: &Around<'_, '_, Options>,
 ) -> Result<(Place, Screen, Option<u32>), ProblemCode> {
@@ -116,6 +97,17 @@ pub(crate) fn screen(
                 (Place::Display, Screen::Display(display), lasts)
             }
         }
+        _ => return Err(ProblemCode::Unsupported),
+    };
+    Ok((place, screen, Some(limit)))
+}
+
+/// The screen for what reaches out of the device, and after how many milliseconds it ends, when it does not know that itself.
+pub(crate) fn reach(
+    request: &Request<'_>,
+    around: &Around<'_, '_, Options>,
+) -> Result<(Place, Screen, Option<u32>), ProblemCode> {
+    let (place, screen, limit) = match request {
         Request::RadioListen(asked) => {
             let lasts = lasts(asked.longest_ms, MINUTE, MINUTE)?;
             if asked.radio == RadioUsed::Bluetooth {

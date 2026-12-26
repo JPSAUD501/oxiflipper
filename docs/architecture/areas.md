@@ -136,9 +136,10 @@ Whoever still has an area of before brings it over with this table, with `needs`
 
 An area that is large is cut in groups of scenes, and each is a part: reading keys and copying them. [`areas/ibutton`](../../areas/ibutton/src/copying.rs) has two.
 
-- **`PARTS`** is how many, `part()` says which one has the screen that is on, and `code()` gives the door of each where all of the code is in the program. The first part is the one of `Whole`. Each other one is a type of its own with the trait `Door`.
+- **`PARTS`** is how many, `part()` says which one has the screen that is on, and `code()` gives the door of each where all of the code is in the program. The first part is the one of `Whole`. Each other one is a type of its own with the trait `Door`. Where the scenes of all parts go by the same rules, one door is written once for a type that a trait tells the scenes, the questions and the works of a part, as in [`areas/pins`](../../areas/pins/src/part.rs) and [`areas/diagnostics`](../../areas/diagnostics/src/part.rs). What the other part has is then nothing to it, and its code stays out.
 - **To go to a scene of another part** is to put that scene in the area, as to any other. The code changes, the room does not, so what was read in one is there in the other.
 - **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes.
+- **The works are cut like the scenes.** Each part has its own function that does them, with only the ports that these use, and whoever runs a work takes the one that its ticket says. How much memory a work takes is measured and written nowhere by hand. `needs` only says which hardware.
 - **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. The errands that the area does and the kind of tag that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
 
 What is never in a part is what answers while no area is open: the guests of the card, the switches of `lasting`, and `does`. `areas/parts` is where parts are repaired.

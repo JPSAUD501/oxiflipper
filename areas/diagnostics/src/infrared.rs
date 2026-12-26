@@ -13,7 +13,7 @@ use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays, w
 
 use crate::{
     Give, Options, Place, Screen, What,
-    job::BURSTS,
+    job::reach::BURSTS,
     page::{MOVED, Page, STAY, Then, at_work, message},
     work::{Found, Heard},
 };
