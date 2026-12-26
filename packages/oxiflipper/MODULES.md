@@ -33,7 +33,7 @@ What a script can use on a Flipper Zero with Oxiflipper beside JavaScript itself
 - [spi](#spi): Chips on the bus SPI: MOSI on pin 2, MISO on pin 3, CS on pin 4, SCK on pin 5.
 - [storage](#storage): Files and folders of the card.
 - [subghz](#subghz): The radio below 1 GHz: remote controls, sensors and the like.
-- [tests](#tests): Checks that end the script when they fail.
+- [tests](#tests): A check that fails throws, which ends a script that does not catch it.
 - [usbdisk](#usbdisk): Shows an image of a drive to a computer, as a USB stick.
 - [vgm](#vgm): How the device is held, by the sensor of the Video Game Module.
 
@@ -1222,7 +1222,7 @@ function rmrf(path: string): Promise<boolean>;
 
 function rename(from: string, to: string): Promise<boolean>;
 
-/** Gives false when something is at `to`. */
+/** Gives false when something else is at `to`, and leaves that as it was. */
 function copy(from: string, to: string): Promise<boolean>;
 
 /** @param filesystem `/ext` for the card */
@@ -1302,7 +1302,7 @@ With `require` the script stands still in `setup`, `transmitFile`.
 
 ## tests
 
-Checks that end the script when they fail. Only in test builds of the firmware, and on a computer.
+A check that fails throws, which ends a script that does not catch it.
 
 ```ts
 function fail(message: string): never;
