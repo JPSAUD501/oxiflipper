@@ -35,19 +35,22 @@ pub struct Fingers {
     pub guards: Guards,
     /// By what the key is on the device.
     contacts: [Option<Contact>; 6],
+    /// When each key went down last, by what it was then.
+    began: [u32; 6],
     /// From the first to the last, and then nothing.
     later: [Option<Later>; 8],
 }
 
 impl Fingers {
     pub const fn new() -> Self {
-        Self { keys: Keys::new(), guards: Guards::new(), contacts: [None; _], later: [None; _] }
+        Self { keys: Keys::new(), guards: Guards::new(), contacts: [None; _], began: [0; _], later: [None; _] }
     }
 
     /// The finger is on a key. Says which one the person means.
     pub fn touch(&mut self, key: Key, turn: Turn, now: u32) -> Key {
         let meant = turn.key(key);
         self.contacts[key as usize] = Some(Contact { meant, since: now });
+        self.began[meant as usize] = now;
         self.guards.touch(meant);
         meant
     }
@@ -65,6 +68,11 @@ impl Fingers {
             self.guards.end(contact.meant, now);
         }
         self.keys.up(key)
+    }
+
+    /// Whether a finger is on what was this key as it went down, and when it last did.
+    pub fn began(&self, meant: Key) -> (bool, u32) {
+        (self.contacts.iter().flatten().any(|contact| contact.meant == meant), self.began[meant as usize])
     }
 
     /// Whatever became of what it said.

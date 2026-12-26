@@ -5,16 +5,16 @@
 use oxiflipper_area_home as home;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text, Turn};
-use oxiflipper_pretend::Heap;
+use oxiflipper_pretend::Small;
 use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, ScreenRow};
-use oxiflipper_ui::{Condition, Date, Ending, Language, Order, Settings, Shell, Ticket, Told, Yes};
+use oxiflipper_ui::{Beside, Condition, Date, Ending, Language, Order, Settings, Shell, Ticket, Told, Yes};
 
-pub type System = oxiflipper_catalog::System<Heap>;
+pub type System = oxiflipper_catalog::System<Small>;
 #[allow(
     dead_code,
     reason = "each file of tests is a program of its own, and not all of them do work that keeps things"
 )]
-pub type Held = oxiflipper_catalog::Held<Heap>;
+pub type Held = oxiflipper_catalog::Held<Small>;
 
 pub struct Device {
     pub shell: Shell<System>,
@@ -74,6 +74,20 @@ impl Device {
     /// The same, also when it is for the first screen.
     pub fn next(&mut self, begin: impl FnOnce(&Ticket) -> Option<u32>) -> Option<Order<Work>> {
         let order = self.shell.order(begin)?;
+        Some(self.whole(order))
+    }
+
+    /// What is to begin beside it.
+    #[allow(dead_code, reason = "see `order`")]
+    pub fn order_beside(&mut self, begin: impl FnMut(Beside, &Ticket) -> Option<u32>) -> Option<Order<Work>> {
+        let order = self.shell.order_beside(begin)?;
+        Some(self.whole(order))
+    }
+
+    /// What a job that goes on is to go on with, once.
+    #[allow(dead_code, reason = "see `order`")]
+    pub fn change(&mut self, number: u32) -> Option<Order<Work>> {
+        let order = self.shell.change(number)?;
         Some(self.whole(order))
     }
 

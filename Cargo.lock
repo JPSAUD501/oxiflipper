@@ -1654,6 +1654,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-animations"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-stays",
+ "oxiflipper-storage",
+]
+
+[[package]]
 name = "oxiflipper-app"
 version = "0.1.0"
 dependencies = [
@@ -1703,10 +1718,12 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-badusb",
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-hid",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 
@@ -1726,8 +1743,10 @@ dependencies = [
 name = "oxiflipper-area-connection"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-storage",
  "oxiflipper-ui",
@@ -1780,8 +1799,10 @@ dependencies = [
 name = "oxiflipper-area-home"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-animations",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-shortcuts",
@@ -2043,6 +2064,7 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "ecdsa",
+ "oxiflipper-animations",
  "oxiflipper-app",
  "oxiflipper-area-agents",
  "oxiflipper-area-badusb",
@@ -2080,6 +2102,7 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-libraries",
  "oxiflipper-nfc",
+ "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -2104,6 +2127,13 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-ccid"
+version = "0.1.0"
+dependencies = [
+ "proptest",
 ]
 
 [[package]]
@@ -2475,13 +2505,21 @@ dependencies = [
  "gethostname",
  "getrandom",
  "md-5",
+ "oxiflipper-app",
+ "oxiflipper-area-connection",
+ "oxiflipper-area-look",
  "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-findmy",
+ "oxiflipper-golden",
  "oxiflipper-link",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
  "p224",
  "png",
@@ -2507,6 +2545,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-oracle",
+ "oxiflipper-stays",
  "proptest",
  "serde",
  "serde_json",
@@ -2839,6 +2878,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-stays",
  "oxiflipper-storage",

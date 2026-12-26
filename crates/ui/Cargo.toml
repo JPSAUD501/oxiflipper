@@ -16,5 +16,8 @@ oxiflipper-protocol.workspace = true
 oxiflipper-stays.workspace = true
 oxiflipper-storage.workspace = true
 
+[dev-dependencies]
+oxiflipper-pretend = { path = "../pretend" }
+
 [lints]
 workspace = true

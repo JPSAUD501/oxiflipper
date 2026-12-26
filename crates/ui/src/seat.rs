@@ -14,7 +14,7 @@ use crate::{
     beside::Beside,
     door::Door,
     favorites::Favorites,
-    memory::{Inline, Loads, Memory, Own, PartId},
+    memory::{Inline, Memory, NotHere, Own, PartId},
     sdcard::SdCard,
     settings::Settings,
     shown::Shown,
@@ -46,20 +46,18 @@ pub struct Room<A: Area> {
     area: A,
     works: Works<<A as Area>::Work>,
     rests: Option<Rests>,
-    /// The part that led to the screen that is on, until the code of that one is there.
-    led: Option<u8>,
 }
 
 impl<A: Area> Default for Room<A> {
     fn default() -> Self {
-        Self { area: A::default(), works: Works::default(), rests: None, led: None }
+        Self { area: A::default(), works: Works::default(), rests: None }
     }
 }
 
 /// What its code said last before it went, for whoever has to know while it is not there.
 #[derive(Stays)]
 struct Rests {
-    /// None as well on the way to another part, which did not say anything yet.
+    /// None as well on the way to another part, which said nothing yet.
     spot: Option<Spot>,
     is_unsaved: bool,
     /// The card went in or out since then.
@@ -67,14 +65,29 @@ struct Rests {
 }
 
 /// Why there is no seat, or no code for one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lack {
     /// Of memory for the room.
     Room,
     /// Of memory for the code.
     Code,
-    /// The code is on its way.
+    /// The code or the room is on its way.
     Waits,
+    /// It does not come from the card.
+    Missing(ProblemCode),
+    /// It is there, and does not open this.
     Not(ProblemCode),
+}
+
+impl Lack {
+    /// `of` is what there is too little of.
+    const fn new(why: NotHere, of: Self) -> Self {
+        match why {
+            NotHere::Waits => Self::Waits,
+            NotHere::NoRoom => of,
+            NotHere::Not(code) => Self::Missing(code),
+        }
+    }
 }
 
 /// Whose work something is about.
@@ -102,6 +115,13 @@ pub struct Away<R: OnLine<LINE>, const LINE: usize, M: Memory> {
     part: u8,
 }
 
+impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Away<R, LINE, M> {
+    /// The one that had its code last.
+    pub const fn part(&self) -> PartId {
+        PartId { area: LINE as u8, part: self.part }
+    }
+}
+
 impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
     /// Nothing is open in it yet: see [`Screens::open`].
     pub fn make(part: u8, memory: &mut M) -> Result<Self, Lack> {
@@ -109,8 +129,9 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
             assert!(!needs_drop::<Room<AreaOf<R, LINE>>>() && !needs_drop::<HeldOf<R, LINE>>());
         }
         let code = Some(load(LINE as u8, part, memory)?);
-        let room = memory.place().ok_or(Lack::Room)?;
-        let held = Some(memory.place().ok_or(Lack::Room)?);
+        let no_room = |why| Lack::new(why, Lack::Room);
+        let room = memory.place().map_err(no_room)?;
+        let held = Some(memory.place().map_err(no_room)?);
         Ok(Self { room, held, code, part })
     }
 
@@ -129,29 +150,16 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
     /// Brings the code of the screen that is on, when it is not there. The code of another part goes first, because there
     /// may be no room for both.
     pub fn wake(&mut self, memory: &mut M) -> Result<(), Lack> {
-        if !self.is_awake() {
-            if let Some(code) = &self.code {
-                let room = &mut *self.room;
-                room.rests = Some(Rests { spot: None, is_unsaved: code.is_unsaved(&room.area), has_card_news: false });
-                room.led = Some(self.part);
-            }
-            self.load(self.room.area.part(), memory)?;
+        if self.is_awake() {
+            return Ok(());
         }
-        self.room.led = None;
-        Ok(())
-    }
-
-    /// Brings the code that led to the screen that is on, in the place of the one that does not come. There may be none,
-    /// because nothing did.
-    pub fn wake_before(&mut self, memory: &mut M) -> Option<Result<(), Lack>> {
-        let led = self.room.led?;
-        Some(self.load(led, memory))
-    }
-
-    fn load(&mut self, part: u8, memory: &mut M) -> Result<(), Lack> {
+        if let Some(code) = &self.code {
+            let is_unsaved = code.is_unsaved(&self.room.area);
+            self.room.rests = Some(Rests { spot: None, is_unsaved, has_card_news: false });
+        }
         self.code = None;
-        self.part = part;
-        self.code = Some(load(LINE as u8, part, memory)?);
+        self.part = self.room.area.part();
+        self.code = Some(load(LINE as u8, self.part, memory)?);
         Ok(())
     }
 
@@ -180,10 +188,17 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
         }
     }
 
-    pub fn bring_back(away: Away<R, LINE, M>, memory: &mut M) -> Option<Self> {
+    pub fn bring_back(away: Away<R, LINE, M>, memory: &mut M) -> Result<Self, (Away<R, LINE, M>, Lack)> {
         let Away { room, held, part } = away;
-        let (room, held) = memory.bring_back(room, held)?;
-        Some(Self { room, held: Some(held), code: None, part })
+        match memory.bring_back(room, held) {
+            Ok((room, held)) => Ok(Self { room, held: Some(held), code: None, part }),
+            Err(((room, held), why)) => Err((Away { room, held, part }, Lack::new(why, Lack::Room))),
+        }
+    }
+
+    /// Whether what its works keep is with whoever does one of them. It cannot go away then.
+    pub const fn is_lent(&self) -> bool {
+        self.held.is_none()
     }
 
     pub const fn held(&mut self) -> &mut Option<M::Place<HeldOf<R, LINE>>> {
@@ -226,12 +241,7 @@ impl<R: OnLine<LINE>, const LINE: usize> Seat<R, LINE, Inline> {
 type AtWork<'a, A> = (&'a dyn Door<A>, &'a mut A, &'a mut Works<<A as Area>::Work>);
 
 fn load<A: Area, M: Memory>(area: u8, part: u8, memory: &mut M) -> Result<M::Code<A>, Lack> {
-    match memory.code(PartId { area, part }) {
-        Loads::Here(code) => Ok(code),
-        Loads::Waits => Err(Lack::Waits),
-        Loads::NoRoom => Err(Lack::Code),
-        Loads::Not(code) => Err(Lack::Not(code)),
-    }
+    memory.code(PartId { area, part }).map_err(|why| Lack::new(why, Lack::Code))
 }
 
 /// The work that this is about, when it is one of this area.
@@ -262,7 +272,8 @@ pub trait Screens<R: Registry> {
     fn returned(&mut self, returned: Returned<'_>, with: &mut With<'_, '_, R>) -> Step;
     fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step;
     fn again(&mut self, with: &mut With<'_, '_, R>) -> Step;
-    fn turn_back(&mut self, with: &mut With<'_, '_, R>) -> Step;
+    /// See [`Area::retreat`].
+    fn retreat(&mut self, with: &mut With<'_, '_, R>) -> bool;
     /// Where to begin it again when it makes room, or nothing when that would lose something.
     fn spot(&self) -> Option<Spot>;
     fn is_unsaved(&self) -> bool;
@@ -340,8 +351,8 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
         self.does(with, |code, area, around| code.again(area, around))
     }
 
-    fn turn_back(&mut self, with: &mut With<'_, '_, R>) -> Step {
-        self.does(with, |code, area, around| code.turn_back(area, around))
+    fn retreat(&mut self, with: &mut With<'_, '_, R>) -> bool {
+        self.room.area.retreat(&mut with.around(<R as OnLine<LINE>>::options_mut))
     }
 
     fn spot(&self) -> Option<Spot> {

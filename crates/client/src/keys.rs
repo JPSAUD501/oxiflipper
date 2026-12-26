@@ -79,7 +79,7 @@ impl Keys {
         write().map_err(|why| Error::Here { path: path.clone(), why })
     }
 
-    /// Forgets it on this computer. The device keeps the pairing until the person takes it back there.
+    /// Forgets it on this computer.
     pub fn remove(&self, device: &str) -> Result<(), Error> {
         let path = self.path(device);
         match fs::remove_file(&path) {

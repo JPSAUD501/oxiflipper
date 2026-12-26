@@ -16,7 +16,7 @@ use oxiflipper_ui::{Ending, Language, Permit, Told, Work as _, card_code};
 
 use crate::{
     Edit, Found, NAMES, New, WINDOW, What, Work, pins,
-    subject::{make, path_of},
+    subject::{DRAFT, make, path_of},
     words::{memory_of, proposed},
     work::Piece,
 };
@@ -27,11 +27,13 @@ pub struct Shelf {
     pub(crate) memory: Memory,
     /// Which time that an area opened it is for, and the key. There is none when it was only passing through.
     pub(crate) of: Option<(u32, Key)>,
+    /// What the draft has, when that is known.
+    drafted: Option<Key>,
 }
 
 impl Shelf {
     pub const fn new() -> Self {
-        Self { memory: [0; LARGEST], of: None }
+        Self { memory: [0; LARGEST], of: None, drafted: None }
     }
 }
 
@@ -116,28 +118,9 @@ fn ended(done: Done) -> Ending {
 }
 
 impl<C: Contact> Bench<'_, C> {
-    /// Does one work of the first part, and says how it ended. `opening` is which time that an area opened the work is
-    /// for. It stops at once.
+    /// Does one work, and says how it ended. `opening` is which time that an area opened the work is for. It stops at once,
+    /// but what writes to a key stops where it leaves nothing by halves.
     pub async fn run(
-        &mut self,
-        work: &Work,
-        opening: u32,
-        permit: Option<&Permit>,
-        stop: &Stop,
-        tell: Tell<'_>,
-    ) -> Ending {
-        let permit = match permit_for(work, permit) {
-            Ok(permit) => permit,
-            Err(ending) => return ending,
-        };
-        ended(match stop.race(|| self.begin(work, opening, permit, tell)).await {
-            Ok(done) => done,
-            Err(Stopped) => Err(Fail::Stopped),
-        })
-    }
-
-    /// The same for the part that copies. What writes to a key stops where it leaves nothing by halves.
-    pub async fn run_copying(
         &mut self,
         work: &Work,
         opening: u32,
@@ -154,11 +137,10 @@ impl<C: Contact> Bench<'_, C> {
             (Work::CopyMemory { what, over }, Some(permit)) => {
                 self.copy_memory(what, *over, opening, permit, stop, tell).await
             }
-            (Work::Look, _) => match stop.race(|| pins::look(self.contact, self.clock, tell)).await {
-                Ok(()) => Ok(()),
+            _ => match stop.race(|| self.begin(work, opening, permit, tell)).await {
+                Ok(done) => done,
                 Err(Stopped) => Err(Fail::Stopped),
             },
-            _ => Err(ProblemCode::Unsupported.into()),
         })
     }
 
@@ -168,6 +150,7 @@ impl<C: Contact> Bench<'_, C> {
                 let key = pins::read(self.contact, self.clock, self.shelf, *which, tell).await;
                 self.shelf.of = key.map(|key| (opening, key));
             }
+            Work::Look => pins::look(self.contact, self.clock, tell).await,
             Work::Search { seconds } => pins::search(self.contact, self.clock, *seconds, tell).await,
             Work::Open { path } => {
                 self.open(path, tell).await?;
@@ -188,8 +171,8 @@ impl<C: Contact> Bench<'_, C> {
                 }
                 tell(Told::Found(Found::Names(numbers)));
             }
-            Work::Save { new, path, is_numbered } => {
-                let key = self.load(&What::New(*new), opening, tell).await?;
+            Work::Save { what, path, is_numbered } => {
+                let key = self.load(what, opening, tell).await?;
                 let free;
                 let path = if self.is_there(path).await? {
                     free = self.free_path(path).await?;
@@ -202,6 +185,11 @@ impl<C: Contact> Bench<'_, C> {
                     path
                 };
                 self.save(path, key, tell).await?;
+                // Now it has a name. A draft that stays does no harm.
+                if self.shelf.drafted == Some(key) && path.as_str() != DRAFT {
+                    self.shelf.drafted = None;
+                    let _ = self.files.delete(place(&Line::of(DRAFT))?).await;
+                }
             }
             Work::Edit { path, revision, edit } => {
                 let (key, now) = self.open(path, tell).await?;
@@ -219,18 +207,25 @@ impl<C: Contact> Bench<'_, C> {
                 };
                 self.save(path, key, tell).await?;
             }
+            Work::Keep(new) => {
+                let key = self.load(&What::New(*new), opening, tell).await?;
+                self.draft(key, tell).await;
+            }
             Work::Put { new, at, piece } => {
                 let key = self.load(&What::New(*new), opening, tell).await?;
                 self.put(&key, *at, piece)?;
                 self.shelf.of = Some((opening, key));
+                if self.shelf.drafted == Some(key) {
+                    self.draft(key, tell).await;
+                }
             }
             Work::Use { what, seconds } => {
                 let permit = permit.ok_or(ProblemCode::Refused)?;
                 let key = self.load(what, opening, tell).await?;
                 pins::be(self.contact, self.clock, self.shelf, key, *seconds, permit, tell).await?;
             }
-            // They are in the other part.
-            Work::Look | Work::Copy { .. } | Work::CopyMemory { .. } => return Err(ProblemCode::Unsupported.into()),
+            // [`Bench::run`] does them: they look at the stop themselves.
+            Work::Copy { .. } | Work::CopyMemory { .. } => return Err(ProblemCode::Unsupported.into()),
             Work::Kinds => {}
         }
         Ok(())
@@ -288,6 +283,9 @@ impl<C: Contact> Bench<'_, C> {
             ControlFlow::Break(Ok(key)) => {
                 let memory = self.shelf.memory.get(..memory_of(key.protocol())).unwrap_or_default();
                 let revision = revision(&key, memory);
+                if path.as_str() == DRAFT {
+                    self.shelf.drafted = Some(key);
+                }
                 tell(Told::Found(Found::Opened { key, revision }));
                 return Ok((key, revision));
             }
@@ -315,15 +313,27 @@ impl<C: Contact> Bench<'_, C> {
         Ok(())
     }
 
+    /// Keeps what was read until it has a name. Without a card it is only on the shelf, as before.
+    async fn draft(&mut self, key: Key, tell: Tell<'_>) {
+        self.shelf.drafted = None;
+        let is_kept = self.write(&Line::of(DRAFT), key).await.is_ok();
+        self.shelf.drafted = is_kept.then_some(key);
+        tell(Told::Found(Found::Kept(is_kept)));
+    }
+
     /// Writes all of the file, with what is on the shelf.
     async fn save(&mut self, path: &Line, key: Key, tell: Tell<'_>) -> Done {
+        let revision = self.write(path, key).await?;
+        tell(Told::Found(Found::Saved { key, revision }));
+        Ok(())
+    }
+
+    async fn write(&mut self, path: &Line, key: Key) -> Done<u32> {
         let image = Image::new(key, &self.shelf.memory).ok_or(ProblemCode::Failed)?;
         let mut saving = self.files.save(place(path)?).await?;
         saving.write_text(image.lines()).await?;
         saving.finish().await?;
-        let revision = revision(&key, image.memory());
-        tell(Told::Found(Found::Saved { key, revision }));
-        Ok(())
+        Ok(revision(&key, image.memory()))
     }
 
     async fn is_there(&mut self, path: &Line) -> Done<bool> {

@@ -3,8 +3,7 @@
 //! Contact keys: what is on the pins is read, a saved one opens, and either can be used at a reader or copied onto
 //! another key. One can also be typed by hand.
 //!
-//! It is begun and not finished, so the device does not show it yet. The driver of the pins is missing, and so are the
-//! screens of other areas that it leads to: to rename, to delete, and to put a key in another folder.
+//! It is begun and not finished, so the device does not show it yet: the driver of the pins is missing.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -17,9 +16,8 @@ use oxiflipper_design::{
 use oxiflipper_ibutton::{Dallas, Key, Model, Protocol, Rom};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagReadTechnology};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Door, Ending, Entry, Errand, Kinds, Language,
-    Lead, Nature, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told, Whole,
-    options,
+    Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Ending, Entry, Errand, Kinds, Language, Lead,
+    Nature, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told, options,
 };
 
 mod asked;
@@ -33,10 +31,9 @@ mod words;
 mod work;
 
 use asked::{Copied, Devices, id_of};
-use copying::Copying;
 pub use doing::{Bench, Shelf};
 pub use subject::Kind;
-use subject::{Subject, bytes_of, make, number_only, path_of};
+use subject::{DRAFT, Subject, bytes_of, make, number_only, path_of};
 use words as w;
 pub use work::{Edit, End, Flaw, Found, NAMES, New, Piece, Seen, WINDOW, What, Which, Work, Wrong};
 
@@ -53,6 +50,8 @@ pub struct Ibutton {
     began: Began,
     /// There is none until one was read, typed or opened.
     subject: Option<Subject>,
+    /// Whether the draft has what is new, so that nothing is lost with this. There is no answer until somebody tried.
+    is_kept: Option<bool>,
     /// Which of the keys that were there it is, and of how many.
     place: (u8, u8),
     devices: Devices,
@@ -76,6 +75,8 @@ enum Began {
     Pins,
     Add,
     File,
+    /// It was read or typed some time before.
+    Draft,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is one, and no heap to put the texts in")]
@@ -136,6 +137,8 @@ enum Screen {
     Opening {
         then: Then,
     },
+    /// A program on the other end of the cable has the keys, and says which one to be.
+    Linked,
     Ready,
     Using {
         /// 0 is until the person stops it.
@@ -198,6 +201,7 @@ type Seconds = Option<u32>;
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Then {
     Ready,
+    Found,
     Details,
 }
 
@@ -315,6 +319,7 @@ impl Ibutton {
             screen,
             began,
             subject: None,
+            is_kept: None,
             place: (1, 1),
             devices: Devices::NONE,
             is_from_list: false,
@@ -355,12 +360,24 @@ impl Ibutton {
         self.begin(Began::File, screen);
     }
 
+    fn begin_opening(&mut self, path: Line) {
+        let (began, then) =
+            if path.as_str() == DRAFT { (Began::Draft, Then::Found) } else { (Began::File, Then::Ready) };
+        self.subject = Some(Subject::saved(path));
+        self.begin(began, Screen::Opening { then });
+    }
+
     fn key(&self) -> Option<Key> {
         self.subject.as_ref()?.key()
     }
 
     fn path(&self) -> Option<&Line> {
         self.subject.as_ref()?.path()
+    }
+
+    /// What a program said itself, it still has. All else is only here.
+    const fn is_ours(&self) -> bool {
+        matches!(self.asked, None | Some(Operation::TagRead))
     }
 
     fn what(&self) -> Option<What> {
@@ -413,6 +430,7 @@ impl Ibutton {
         (self.is_from_list, self.place) = (true, (1, 1));
         let has_memory = rom.is_right() && Dallas::of(rom).model.memory().is_some();
         self.subject = (!has_memory).then(|| Subject::New(New::Bare(number_only(rom))));
+        self.is_kept = None;
         self.screen = match has_memory {
             true => Self::read(Which::This(rom)),
             false if rom.is_right() => Screen::Found { selected: 0 },
@@ -595,7 +613,7 @@ impl Ibutton {
         let (edit, line) = match of {
             Typed::New(kind) => {
                 let Some(key) = make(kind.protocol(), bytes.bytes(), true) else { return Change::Stay.into() };
-                (self.subject, self.place) = (Some(Subject::New(New::Bare(key))), (1, 1));
+                (self.subject, self.place, self.is_kept) = (Some(Subject::New(New::Bare(key))), (1, 1), None);
                 self.screen = Screen::Found { selected: 0 };
                 return Change::Opened.into();
             }
@@ -706,10 +724,10 @@ impl Ibutton {
             | Screen::Found { .. }
             | Screen::Saved { .. }
             | Screen::Opening { .. }
+            | Screen::Linked
             | Screen::Ready
             | Screen::Using { .. }
             | Screen::Broken { .. }
-            // The rest is in the other part.
             | Screen::CopyReady { .. }
             | Screen::Copying
             | Screen::Filling { .. }
@@ -799,16 +817,24 @@ impl Ibutton {
                 Change::Progress
             }
             (Screen::Read { .. }, Found::Key { key, at, of }) => {
-                (self.subject, self.place) = (Some(Subject::New(New::Read(key))), (at, of));
+                (self.subject, self.place, self.is_kept) = (Some(Subject::New(New::Read(key))), (at, of), None);
+                if self.began == Began::Draft {
+                    self.began = Began::Read;
+                }
                 self.id = id_of(&key);
                 Change::Stay
             }
             (Screen::Read { .. }, Found::Wrong(rom)) => {
                 let key = number_only(rom);
-                (self.subject, self.place) = (Some(Subject::New(New::Bare(key))), (1, 1));
+                (self.subject, self.place, self.is_kept) = (Some(Subject::New(New::Bare(key))), (1, 1), None);
                 self.id = id_of(&key);
                 Change::Stay
             }
+            (_, Found::Kept(is_kept)) => {
+                self.is_kept = Some(is_kept);
+                Change::Stay
+            }
+
             (Screen::Search { .. }, Found::Device { rom, is_there }) => {
                 let had = self.devices.count();
                 self.devices.see(rom, is_there);
@@ -860,15 +886,20 @@ impl Ibutton {
         }
     }
 
-    /// Where a key that is saved is. A new one is nowhere else.
+    /// Where the key is, which for a new one is the draft.
     fn spot(&self) -> Option<Spot> {
-        self.path().map(|path| Spot::new("ibutton").about(path.clone()))
+        let file = match &self.subject {
+            Some(Subject::New(_)) if self.is_kept == Some(true) => Some(Line::of(DRAFT)),
+            subject => subject.as_ref().and_then(Subject::file).cloned(),
+        };
+        file.map(|path| Spot::new("ibutton").about(path))
     }
 
-    /// A key that was read or typed is nowhere else. What a program said itself, it still has.
+    /// Without a card a key that was read or typed is nowhere else.
     fn has_new(&self) -> bool {
         match self.subject {
-            Some(Subject::New(New::Bare(_))) => matches!(self.asked, None | Some(Operation::TagRead)),
+            Some(Subject::New(_)) if self.is_kept == Some(true) => false,
+            Some(Subject::New(New::Bare(_))) => self.is_ours(),
             Some(Subject::New(New::Read(_))) => true,
             _ => false,
         }
@@ -900,10 +931,8 @@ impl Area for Ibutton {
         ],
         guests: &[],
     };
-    const PARTS: u8 = 2;
     const LEADS: &'static [(Lead, u8)] = &[
         (Lead::Tag(TagReadTechnology::Ibutton), 0),
-        (Lead::Operation(Operation::TagCopy), 1),
         (Lead::Kind(Protocol::Dallas(Model::Ds1990).name()), 0),
         (Lead::Kind(Protocol::Dallas(Model::Ds1992).name()), 0),
         (Lead::Kind(Protocol::Dallas(Model::Ds1996).name()), 0),
@@ -920,23 +949,6 @@ impl Area for Ibutton {
     /// What a key keeps is too large for one room for each area: see [`Shelf`].
     type Held = ();
 
-    fn part(&self) -> u8 {
-        let is_copying = matches!(
-            self.screen,
-            Screen::CopyReady { .. }
-                | Screen::Copying
-                | Screen::Filling { .. }
-                | Screen::Stopped { .. }
-                | Screen::Ended { .. }
-        );
-        u8::from(is_copying)
-    }
-
-    /// The methods below are of the first part.
-    fn code(part: u8) -> &'static dyn Door<Self> {
-        if part == 0 { &Whole } else { &Copying }
-    }
-
     fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         match to {
             To::Screen(At { entry: "" | "read", about: "", .. }) => {}
@@ -944,9 +956,9 @@ impl Area for Ibutton {
             To::Screen(At { entry: "pins", .. }) => {
                 self.begin(Began::Pins, Screen::Search { selected: 0, going: Some(None) });
             }
-            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => {
-                self.begin_with(Subject::saved(Line::whole(path)?), Screen::Opening { then: Then::Ready });
-            }
+            // Only a program goes there, so it is in no list.
+            To::Screen(At { entry: "linked", .. }) => self.begin(Began::File, Screen::Linked),
+            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => self.begin_opening(Line::whole(path)?),
             To::Use(path) => {
                 let seconds = around.settings().files.closes_after.get().unsigned_abs();
                 self.begin_with(Subject::saved(Line::whole(path)?), Screen::Using { seconds, is_all: true });
@@ -958,13 +970,21 @@ impl Area for Ibutton {
 
     fn nature(&self) -> Nature {
         let says = match &self.screen {
-            Screen::Read { .. } | Screen::Search { going: Some(_), .. } | Screen::Keeping { .. } => {
-                Says::Signal(Signal::Working)
-            }
+            Screen::Read { .. }
+            | Screen::Search { going: Some(_), .. }
+            | Screen::Keeping { .. }
+            | Screen::Copying
+            | Screen::Filling { .. } => Says::Signal(Signal::Working),
             Screen::Using { .. } => Says::Signal(Signal::Sending),
-            Screen::Found { .. } if self.began == Began::Add => Says::Nothing,
+            Screen::Found { .. } if matches!(self.began, Began::Add | Began::Draft) => Says::Nothing,
             Screen::Found { .. } | Screen::Saved { .. } => Says::Signal(Signal::Done),
-            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::Broken { .. } => Says::Signal(Signal::Failed),
+            Screen::Ended { end: End::Copied(_) | End::MemoryCopied, .. } => Says::Signal(Signal::Done),
+            Screen::Ended { end: End::NoChange | End::Same, .. } | Screen::CopyReady { was_other: true, .. } => {
+                Says::Signal(Signal::Attention)
+            }
+            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::Broken { .. } | Screen::Ended { .. } => {
+                Says::Signal(Signal::Failed)
+            }
             _ => Says::Nothing,
         };
         let end = match self.screen {
@@ -972,9 +992,10 @@ impl Area for Ibutton {
             Screen::Ready | Screen::Found { .. } if self.asked == Some(Operation::TagUse) => {
                 Some(oxiflipper_ui::End::Screen(1000))
             }
+            Screen::CopyReady { was_other: true, .. } => Some(oxiflipper_ui::End::Screen(2000)),
             _ => None,
         };
-        let is_awaited = matches!(self.screen, Screen::Keeping { .. });
+        let is_awaited = matches!(self.screen, Screen::Keeping { .. } | Screen::Copying | Screen::Filling { .. });
         Nature { says, end, is_awaited, ..Nature::STILL }
     }
 
@@ -983,6 +1004,9 @@ impl Area for Ibutton {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+        if self.is_copying() {
+            return self.touch_copying(touch, is_ok);
+        }
         let is_back = touch == Touch::Press(Button::Back);
         if !is_back {
             self.asked = None;
@@ -1002,7 +1026,11 @@ impl Area for Ibutton {
     }
 
     fn end(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
-        match self.screen {
+        match &mut self.screen {
+            Screen::CopyReady { was_other, .. } => {
+                *was_other = false;
+                Change::Corrected.into()
+            }
             Screen::Saved { .. } | Screen::Ready | Screen::Found { .. } => self.back(around.settings().language),
             _ => Change::Stay.into(),
         }
@@ -1015,6 +1043,13 @@ impl Area for Ibutton {
                 *going = None;
                 Change::Returned.into()
             }
+            Screen::Filling { done, total, .. } => {
+                self.screen = Screen::Stopped { done: *done, total: *total };
+                Change::Opened.into()
+            }
+            Screen::CopyReady { .. } | Screen::Copying | Screen::Stopped { .. } | Screen::Ended { .. } => {
+                self.leave_copy()
+            }
             _ => self.back(around.settings().language),
         }
     }
@@ -1023,14 +1058,18 @@ impl Area for Ibutton {
         Some(match &self.screen {
             Screen::Read { which, .. } => Work::Read(*which),
             Screen::Search { going, .. } => Work::Search { seconds: (*going)? },
+            Screen::Unsure { .. } | Screen::Found { .. } => match self.subject.as_ref()? {
+                Subject::New(new) if self.is_kept.is_none() && self.is_ours() => Work::Keep(*new),
+                _ => return None,
+            },
             Screen::Types { is_asked: true, .. } => Work::Kinds,
             Screen::Names { numbers: None, language, .. } => {
                 Work::Names { language: *language, kind: self.key()?.protocol() }
             }
             Screen::Keeping { keep, .. } => match (keep, self.subject.as_ref()?) {
-                (Keep::New { path, by }, Subject::New(new)) => {
+                (Keep::New { path, by }, subject) => {
                     let is_numbered = *by == By::Program { is_numbered: true };
-                    Work::Save { new: *new, path: path.clone(), is_numbered }
+                    Work::Save { what: subject.what(), path: path.clone(), is_numbered }
                 }
                 (Keep::Edit { edit, .. }, Subject::Saved { path, revision, .. }) => {
                     Work::Edit { path: path.clone(), revision: *revision, edit: *edit }
@@ -1038,9 +1077,12 @@ impl Area for Ibutton {
                 (Keep::Edit { edit: Edit::Memory { at, piece }, .. }, Subject::New(new)) => {
                     Work::Put { new: *new, at: *at, piece: *piece }
                 }
-                _ => return None,
+                (Keep::Edit { edit: Edit::Number { .. }, .. }, Subject::New(_)) => return None,
             },
-            Screen::Opening { .. } => Work::Open { path: self.path()?.clone() },
+            Screen::Opening { .. } => Work::Open { path: self.subject.as_ref()?.file()?.clone() },
+            Screen::CopyReady { .. } => Work::Look,
+            Screen::Copying => Work::Copy { what: self.what()?, over: self.copied.over },
+            Screen::Filling { .. } => Work::CopyMemory { what: self.what()?, over: self.copied.over },
             Screen::Using { seconds, .. } => Work::Use { what: self.what()?, seconds: *seconds },
             Screen::Data { line, window, from } => {
                 let from = self.wanted(*line, *from);
@@ -1059,11 +1101,15 @@ impl Area for Ibutton {
             (Work::Read(_), Screen::Read { seen, .. }) => *seen = Seen::Nothing,
             (Work::Search { .. }, _) => self.devices.nobody_is_there(),
             (Work::Use { .. }, _) => self.served = 0,
+            (Work::Copy { over, .. } | Work::CopyMemory { over, .. }, _) => self.copied = Copied::over(*over),
             _ => {}
         }
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
+        if self.is_copying() {
+            return self.heard_copying(work, told);
+        }
         let language = around.settings().language;
         let ending = match told {
             Told::Found(found) => return self.hear(found),
@@ -1078,6 +1124,7 @@ impl Area for Ibutton {
             },
             (Work::Open { .. }, Ending::Done) => match self.screen {
                 Screen::Opening { then: Then::Details } => self.details(false),
+                Screen::Opening { then: Then::Found } => Screen::Found { selected: 0 },
                 _ => Screen::Ready,
             },
             // Whoever asked wants to know what came of it, so it is still there for a moment.
@@ -1088,6 +1135,10 @@ impl Area for Ibutton {
             },
             (Work::Open { .. } | Work::Use { .. } | Work::Peek { .. }, Ending::Failed(code)) => {
                 return self.fail(code);
+            }
+            (Work::Keep(_), _) => {
+                self.is_kept.get_or_insert(false);
+                return Change::Stay.into();
             }
             (Work::Kinds, _) => {
                 if let Screen::Types { is_asked, .. } = &mut self.screen {
@@ -1118,20 +1169,21 @@ impl Area for Ibutton {
         Change::Returned.into()
     }
 
-    fn turn_back(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
-        if self.part() == 0 { self.back(around.settings().language) } else { self.leave_copy() }
-    }
-
     fn fold(&self) -> Option<Spot> {
         let is_whole = matches!(
             self.screen,
             Screen::Opening { .. }
+                | Screen::Unsure { .. }
+                | Screen::Found { .. }
+                | Screen::Names { .. }
                 | Screen::Ready
                 | Screen::Details { .. }
                 | Screen::Menu { .. }
                 | Screen::Data { .. }
                 | Screen::Broken { .. }
                 | Screen::Saved { .. }
+                | Screen::CopyReady { .. }
+                | Screen::Ended { .. }
         );
         self.spot().filter(|_| is_whole)
     }

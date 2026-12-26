@@ -34,5 +34,5 @@ pub use manifest::{BUILT_IN, Entry, ManifestReader, Span};
 pub use notice::{Card, Notice, Notices};
 pub use picture::{Moving, Picture, PictureReader, Size, Slides, slide_length};
 pub use pieces::{Letters, icon_names};
-pub use playing::{Pace, Playing, Stay, Turn};
+pub use playing::{Pace, Playing, Stay, Stood, Turn};
 pub use text::Text;

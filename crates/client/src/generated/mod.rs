@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 176] = [
+pub const OPERATIONS: [(&str, &str); 182] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -68,6 +68,8 @@ pub const OPERATIONS: [(&str, &str); 176] = [
     ("badusb.check", include_str!("schemas/badusb.check.json")),
     ("badusb.type", include_str!("schemas/badusb.type.json")),
     ("badusb.layouts", include_str!("schemas/badusb.layouts.json")),
+    ("badusb.assign", include_str!("schemas/badusb.assign.json")),
+    ("badusb.shuffle", include_str!("schemas/badusb.shuffle.json")),
     ("computer.connect", include_str!("schemas/computer.connect.json")),
     ("computer.press", include_str!("schemas/computer.press.json")),
     ("computer.type", include_str!("schemas/computer.type.json")),
@@ -75,6 +77,8 @@ pub const OPERATIONS: [(&str, &str); 176] = [
     ("computer.click", include_str!("schemas/computer.click.json")),
     ("computer.keep_awake", include_str!("schemas/computer.keep_awake.json")),
     ("meeting.press", include_str!("schemas/meeting.press.json")),
+    ("computer.read", include_str!("schemas/computer.read.json")),
+    ("computer.leave", include_str!("schemas/computer.leave.json")),
     ("pins.look", include_str!("schemas/pins.look.json")),
     ("pins.set", include_str!("schemas/pins.set.json")),
     ("pins.power", include_str!("schemas/pins.power.json")),
@@ -86,6 +90,8 @@ pub const OPERATIONS: [(&str, &str); 176] = [
     ("sfp.read", include_str!("schemas/sfp.read.json")),
     ("door.read", include_str!("schemas/door.read.json")),
     ("modules.look", include_str!("schemas/modules.look.json")),
+    ("serial.write", include_str!("schemas/serial.write.json")),
+    ("serial.read", include_str!("schemas/serial.read.json")),
     ("settings.list", include_str!("schemas/settings.list.json")),
     ("settings.get", include_str!("schemas/settings.get.json")),
     ("settings.set", include_str!("schemas/settings.set.json")),

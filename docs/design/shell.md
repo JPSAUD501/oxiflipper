@@ -36,6 +36,18 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 - **When a press changes what the keys do,** as on a remote with more than one layer, the key has to be pressed again. A key that only brings up other keys does it at once. After one that sends, the layer goes back when the key is up and its mark is gone.
 - **A screen never leaves by itself while a key is down.**
 
+## What opens
+
+Most of the code is on the SD card, so a screen may take a moment to come.
+
+- **What was there stays for 150 ms, and then "Opening" says so.** Most screens are there by then, and a picture that only flashes makes a device look slow.
+- **No key does anything meanwhile but Back,** which ends it as it goes down. The screen before is there again as it was.
+- **OK that is still down sends as soon as it can,** however long that took, and stops when it is up. The person is there and waits for it.
+- **OK that is up again sends once,** as a short press does, when the screen is there within a second of the press. After that the person may have put the device down, so the screen opens and waits for a key.
+- **Back, the panel and the lock take that permission away.** What opens is there when they are gone, and has sent nothing.
+- **What does not come says why,** and OK tries again. That key only opens it, because the picture does not say that it sends. Without a card it goes on by itself when there is one.
+- **An agent waits as well,** and the picture says that it acts. Back stops it. A key of the person comes first while the last picture is still there: they press what they see.
+
 ## Work, and stopping it
 
 - **Only the person starts what acts on something else.** No event starts to send, a gate stops when OK is up whatever is on the screen by then, and a gate or a script that a question interrupted does not go on after the answer. Listening and reading do. Apart from a paired agent, nothing else lets a signal out. What lets it is a `Permit`, which the shell makes for one work and gives once. The next key, or an event that changes the screen, takes it back when nobody took it. How the job before it ends does not.

@@ -31,6 +31,7 @@ mod coil;
 mod computer;
 mod header;
 mod keyboard;
+mod links;
 mod machine;
 mod memory;
 mod near;
@@ -44,11 +45,12 @@ pub use card::Card;
 pub use chip::{Chip, Em4305, T5577};
 pub use clock::Clock;
 pub use coil::{Coil, Write};
-pub use computer::{Computer, Told};
+pub use computer::{Computer, Other, Told};
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
+pub use links::Links;
 pub use machine::Machine;
-pub use memory::Heap;
+pub use memory::{Heap, Small};
 pub use near::Near;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
@@ -75,6 +77,7 @@ pub struct Device {
     pub beacons: Beacons,
     pub header: Header,
     pub backlight: Backlight,
+    pub links: Links,
 }
 
 impl Device {
@@ -98,6 +101,7 @@ impl Device {
             beacons: Beacons::new(),
             header: Header::default(),
             backlight: Backlight::new(),
+            links: Links::new(),
             clock,
         }
     }

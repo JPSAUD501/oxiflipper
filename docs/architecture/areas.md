@@ -95,11 +95,14 @@ When the quick panel, the lock or something of an agent comes over a screen, wha
 
 ## A keeper
 
-The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart, and it is older than what goes on [beside the screen](#beside-the-screen). So it does not go through there yet: it has no mark in the status line and no row in the quick panel, and neither have the 5 V of `areas/pins`, which last as long as the work that gives them. What the beacon has is a keeper, a value that the device has one of for as long as it is on, and that knows the ports and no screen. The area only turns it on and off, with works that are over at once, and sees how it is with a work that reads for as long as the screen is there.
+The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart. It is a switch [beside the screen](#beside-the-screen), and the work of that switch has a keeper: a value that the device has one of, and that knows the ports and no screen. It says what goes out, for how long, and what is in the file. The shell says whether it is on and whose it is, and the screen of the area reads how it is with a work of its own, for as long as it is there.
 
-- A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on, which is in a file.
-- What an agent turned on is over with its link, with the lock and with Back. To make it last takes a key of the device.
+- A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on, which is in a file: whoever has the keeper asks `was_on` and tells the shell.
+- What an agent turned on is over with its link, with the lock and with Back. To make it last takes a key of the device: the switch, turned by the person as well.
+- A program turns it on and off without a screen, with `find.start` and `find.stop`. They go through `Shell::turn_for_program`, so the mark, the row and Back are the same as for a key.
 - Whoever has the keeper calls it from time to time. It waits for nothing by itself, so a test moves the clock and asks.
+
+The 5 V of `areas/pins` do not go through there yet: they last as long as the work that gives them, with no mark and no row.
 
 ## What a work keeps
 
@@ -113,7 +116,7 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 
 ## Where an open area is
 
-**The platform gives the memory, and each area says how much.** [`Memory`](../../crates/ui/src/memory.rs) gives a place for one value of a type, as large as that type, and code. There is no limit that is the same for all, so a small area pays nothing for a large one. An open area has two places: its room, with the area and the works that somebody has a ticket of, and what its works hold. On the device both are in the [arena](modules.md#memory), and on a computer they are on the heap. The largest room is 8,600 bytes for the files, and the smallest one of 1,376 is for the settings (measured with the compiler for the chip, December 2026).
+**The platform gives the memory, and each area says how much.** [`Memory`](../../crates/ui/src/memory.rs) gives a place for one value of a type, as large as that type, and code. There is no limit that is the same for all, so a small area pays nothing for a large one. An open area has two places: its room, with the area and the works that somebody has a ticket of, and what its works hold. On the device both are in the [arena](modules.md#memory), and on a computer they are on the heap. The largest room is that of the first screen, 10,900 bytes with the picture of the dolphin in it, and the smallest one of 500 is for the login (measured with the compiler for the chip, December 2026).
 
 **Code and state are apart.** What an area does is a [`Door`](../../crates/ui/src/door.rs), which has no state and works on the area in the room. So the code of a part can go and another can come, and what the person did stays where it is. It is the same whether the code is in flash or came from the card.
 
@@ -122,7 +125,13 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 
 **The device makes room by itself.** Nobody is asked what to close. First the code of what is under others goes, from the lowest on, and its room stays. Then the lowest area folds to a `Spot`. One that has none, or that would lose something, is put on the card byte for byte and comes back as it was. Only when all of that is not enough the new area does not open. What a program asks for never shortens the way back of the person.
 
-**While code is on its way** the shell has a [`Loading`](../../crates/ui/src/loading.rs): where to, what it was asked for, who asked and what the key allowed. The last picture stays, and Back ends it. Whoever loads says `Shell::arrived`. A program hears `BUSY` and asks again after that.
+**While code is on its way** the system has a [`Loading`](../../crates/ui/src/loading.rs): where to, what it was asked for, and since when. `Memory` answers `NotHere::Waits` at once, and whoever loads says with `Shell::arrived` how it went. One part is on its way at a time. No area has a line for this:
+
+- **What came of an errand waits here,** in the one place that there is for an answer, until the code of whoever asked is back. `returned` gets it then, so an area never hears of anything while it has no code.
+- **What a key allowed stays in the shell,** with the time of the key. [What a person sees](../design/shell.md#what-opens) says how long it counts. When it does not count any more, a `Route::Use` becomes a `Route::File`, so an area that uses a kind of file at once also opens it.
+- **What does not come is a screen over whoever asked,** with the reason and "Try again". It is not `Returned::NotOpened`, which is for what can be known without the code: nobody opens this, or there is no room.
+- **A program hears `BUSY`** from `Shell::ask` and `Shell::open`, and nothing of its request is kept but the `Yes`. The link keeps it, looks at `Shell::waited` as often as at `order`, and asks for the same again, with the same number, once that is `There`. It has a second for that. With `Not` it answers with that reason.
+- **An area that a job lent its works from** cannot go to the card, so what needs its room waits for `give_back`. What only an open area wants, such as listening, has no end, and nothing waits for that.
 
 ## What may stay
 
@@ -140,17 +149,24 @@ Whoever still has an area of before brings it over with this table, with `needs`
 
 ## Parts
 
-An area that is large is cut in groups of scenes, and each is a part: reading keys and copying them. [`areas/ibutton`](../../areas/ibutton/src/copying.rs) has two, and [`areas/files`](../../areas/files/src/lib.rs) has four: looking, the errands of the others, the jobs that write much, and unpacking, which is alone because it needs more memory than any other job.
+An area whose code does not fit in a part is cut in groups of scenes, and each is a part. [`areas/badusb`](../../areas/badusb/src/one.rs) has two: the list of scripts with the options and the keyboards, and one script from its text to its last letter. An area that fits is not cut, because each cut is a wait for the card, and what both parts lead to is on it twice.
 
-- **`PARTS`** is how many, `part()` says which one has the screen that is on, and `code()` gives the door of each where all of the code is in the program. The first part is the one of `Whole`. Each other one is a type of its own with the trait `Door`.
+How it is written:
+
+- **`PARTS`** is how many, `part()` says which one has the screen that is on, and `code()` gives the door of each where all of the code is in the program. The first part is the one of `Whole`. Each other one is a type of its own with the trait `Door`. Where the scenes of all parts go by the same rules, one door is written once for a type that a trait tells the scenes, the questions and the works of a part, as in [`areas/pins`](../../areas/pins/src/part.rs) and [`areas/diagnostics`](../../areas/diagnostics/src/part.rs). What the other part has is then nothing to it, and its code stays out.
+- **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. An operation that names a file goes to the part of that file, unless it has a line of its own. The errands that the area does and the kinds of tags that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
+- **`Lead::Kind`** is the name of a kind of card, tag or key. An operation can be about one that is in no file, such as writing a number that a program knows, and then this name says whose it is. The part is still the one of the operation. A kind that nobody names is of the first area that does the operation.
 - **To go to a scene of another part** is to put that scene in the area, as to any other. The code changes, the room does not, so what was read in one is there in the other.
-- **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes.
-- **What every part would bring along again is behind a port.** There is one file system, with whoever has the card. The files inside a disk image go through the same one, by the port [`Images`](../../crates/ports/src/card/image.rs), because a second one in a part takes more than half of its room.
-- **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. The errands that the area does and the kind of tag that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
+- **`retreat`** goes back to the scene before. It is for Back while the code of this scene is on its way or does not come, so it is of the area and not of a door, and runs without the code of either. One that says no is left. An area that `is_unsaved` is not: Back stays there until the code comes.
+- **The works are cut like the scenes.** Each part has its own function that does them, with only the ports that these use, and whoever runs a work takes the one that its ticket says.
 
-- **What saves or erases is in the part where the person asked for it.** Then no loading is between the key and the card. The name of a new remote and the work that saves it are in one part of [`areas/infrared`](../../areas/infrared/src/part.rs).
-- **What a program gets is given by the part that found it.** So the screen that says how it went belongs to whoever did the work, and nothing is loaded to say it.
-- **Cut by what a person sets out to do.** Infrared has six parts: to use a remote, to learn one, to find one that is lost, to change one, to save, and what only a program asks for. Each of them has about 55 KB that the others have too: the picture of a screen, the reader of a file and the protocols. So two parts that become one save a file on the card and no memory.
+Where to cut:
+
+- **By what a person sets out to do, and where they pause.** Infrared has six parts: to use a remote, to learn one, to find one that is lost, to change one, to save, and what only a program asks for. Reading a script and typing it are in one part, so the key that says yes to it waits for nothing. A script that is paused goes on after the list was open, because where it stopped is in the area and in its `Held`.
+- **What saves or erases is in the part where the person asked for it.** Then no loading is between the key and the card.
+- **What a program gets is given by the part that found it.** The screen that says how it went belongs to whoever did the work, and nothing is loaded to say it.
+- **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes. The picture of a screen, the reader of a file and the protocols are in each part of infrared, about 55 KB of it. So two parts that become one save a file on the card and no memory.
+- **What every part would bring along again is behind a port.** There is one file system, with whoever has the card. The files inside a disk image go through the same one, by the port [`Images`](../../crates/ports/src/card/image.rs), because a second one in a part takes more than half of its room.
 
 What is never in a part is what answers while no area is open: the guests of the card, the switches of `lasting`, and `does`. `areas/parts` is where parts are repaired.
 
@@ -160,7 +176,7 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 - **`Route::Spot`** goes to a place in the device: an area or one of its entries, what it is about, such as a folder or a pairing, and the row to begin on. `Route::to("settings")` is the short way to say one with only a name.
 - **`Route::File`** goes to the area that opens this file.
-- **`Route::Use`** goes to the same area, which uses or sends it at once. The key of that row said that it sends, and its permit goes along. The work is of the area that opens, and when it is over that one leaves by itself.
+- **`Route::Use`** goes to the same area, which uses or sends it at once. The key of that row said that it sends, and its permit goes along. The work is of the area that opens, and when it is over that one leaves by itself. When its code came [too late](#where-an-open-area-is) it is a `Route::File`.
 - **`Route::Errand`** asks for what one area does for all of them, and waits for the answer.
 
 | `Errand` | What comes back |
@@ -174,7 +190,7 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 `Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does all of them but `PickMod`, which `areas/mods` does. Each area says in its [`LEADS`](#parts) which ones are its own.
 
-**A mod opens in one place.** The menu, the files, an arrow and a favorite all lead to `areas/mods`: with `Route::File` for a file, and with the spot `mods.open` about its id for one that is on the card. Whether the person trusts it, whether a script has to end first and why it does not run are asked and said there, and nobody else has a screen for that. The work of that screen goes on until the mod closes. The mod has the display meanwhile, and the person comes back to where they opened it.
+**A mod opens in one place.** The menu, the files, an arrow and a favorite all lead to `areas/mods`: with `Route::File` for a file, and with the spot `mods.open` about its id for one that is on the card. Whether the person trusts it, that it transmits and why it does not run are asked and said there, and nobody else has a screen for that. The work of that screen goes on until the mod closes. The mod has the display meanwhile, and the person comes back to where they opened it.
 
 **However deep the person goes, each Back is one step of the same way.** Three areas are open at once over the first screen. When a fourth one opens, the lowest one [makes room](#where-an-open-area-is). When it says where to [`fold`](../../crates/ui/src/area.rs), a `Spot` stays of it, and it opens again from there on the way back. So a list folds to its folder and its row. A screen with something that is nowhere else, such as a remote that was learned and not saved, goes on the card as it is. Two of them are kept at a time. When the person goes deeper than that, the way back gets shorter from the bottom, by a screen that had nothing to lose. When nothing can make room, the new area does not open, and the one that wanted it says `TOO_MANY`. A program never shortens the way back of the person: it hears `TOO_MANY_OPEN`, which says that it has to go back first.
 

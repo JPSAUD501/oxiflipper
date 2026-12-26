@@ -38,6 +38,7 @@ oxiflipper-ui.workspace = true
 [dev-dependencies]
 aes = "0.9"
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
+oxiflipper-animations.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
@@ -55,6 +56,7 @@ oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-libraries = { path = "../../tools/libraries" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-packs = { path = "../packs" }
 oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../pretend" }
 oxiflipper-protocol.workspace = true

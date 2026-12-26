@@ -3,7 +3,7 @@
 //! What is inside, for whoever works on the device: its log, its memory and its tasks, and a test for each part of it.
 //!
 //! The screens are in modules by what they are about, and each is a [`Page`]. What they want done is a [`Work`], and
-//! [`job::run`] does it over the ports.
+//! [`job::run`] and [`job::run_reach`] do it over the ports, each for the screens of one part of the code.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -18,6 +18,7 @@ mod inside;
 pub mod job;
 mod lines;
 mod page;
+mod part;
 mod radios;
 mod samples;
 mod start;
@@ -25,16 +26,15 @@ pub mod tune;
 mod usb;
 mod work;
 
-use oxiflipper_design::{Icon, Key, Signal, Touch, View};
-use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
+use oxiflipper_design::{Icon, Touch};
+use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardTrouble, Change, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot,
-    Stays, Step, To, Told, options,
+    Area, Around, Both, Card, Change, Door, Entry, Lead, Shown, Sight, Stays, Step, To, options,
     options::{Choice, Number},
-    words::common,
 };
 
-use page::{Page, Then, at_work};
+use page::{Page, Then};
+use part::{Own, Reach, Scenes};
 
 pub use infrared::Held;
 pub use work::{Bytes, Exchange, Found, Heard, Lamp, Melody, What, Work};
@@ -77,24 +77,40 @@ impl Choice for Bias {
 }
 
 const TITLE: Both = Both("Developer", "Técnico");
+const GOT_IT: Both = Both("Got it", "Entendi");
 
-/// Makes the places of this area: the name of each, what it is called as a shortcut, the place it was opened from with
-/// its row there, and its screen.
+/// Makes the places of this area, by the part that has the code of each: its name, what it is called as a shortcut, the
+/// place it was opened from with its row there, and its screen. A part also has what a program asks for there.
 macro_rules! places {
-    ($($place:ident = $name:literal $words:expr, from $parent:ident $row:literal, $page:ident = $make:expr;)*) => {
+    ($($part:ident $(with $start:ident)? asks $ask:path [$($operation:ident),*] {
+        $($place:ident = $name:literal $words:expr, from $parent:ident $row:literal, $page:ident = $make:expr;)*
+    })*) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
         pub(crate) enum Place {
             Start,
-            $($place,)*
+            $($($place,)*)*
         }
 
+        const OPERATIONS: &[Operation] = &[$($(Operation::$operation),*),*];
+        const LEADS: &[(Lead, u8)] = &[
+            $($((Lead::Entry($name), $part::PART),)*)*
+            $($((Lead::Operation(Operation::$operation), $part::PART),)*)*
+        ];
+
         impl Place {
-            const ENTRIES: &'static [Entry] = &[$(Entry { name: $name, words: $words }),*];
+            const ENTRIES: &'static [Entry] = &[$($(Entry { name: $name, words: $words }),*),*];
+
+            const fn part(self) -> u8 {
+                match self {
+                    Self::Start => Own::PART,
+                    $($(Self::$place => $part::PART,)*)*
+                }
+            }
 
             fn named(name: &str) -> Option<Self> {
                 match name {
                     "" => Some(Self::Start),
-                    $($name => Some(Self::$place),)*
+                    $($($name => Some(Self::$place),)*)*
                     _ => None,
                 }
             }
@@ -103,7 +119,7 @@ macro_rules! places {
             const fn whole_name(self) -> &'static str {
                 match self {
                     Self::Start => "diagnostics",
-                    $(Self::$place => concat!("diagnostics.", $name),)*
+                    $($(Self::$place => concat!("diagnostics.", $name),)*)*
                 }
             }
 
@@ -111,14 +127,14 @@ macro_rules! places {
             const fn parent(self) -> (Self, usize) {
                 match self {
                     Self::Start => (Self::Start, 0),
-                    $(Self::$place => (Self::$parent, $row),)*
+                    $($(Self::$place => (Self::$parent, $row),)*)*
                 }
             }
 
             fn screen(self, row: usize, about: &str, around: &Around<'_, '_, Options>) -> Screen {
                 match self {
                     Self::Start => Screen::Start(start::Start::new(row)),
-                    $(Self::$place => Screen::$place(($make)(row, about, around)),)*
+                    $($(Self::$place => Screen::$place(($make)(row, about, around)),)*)*
                 }
             }
         }
@@ -127,24 +143,33 @@ macro_rules! places {
         #[derive(Stays)]
         enum Screen {
             Start(start::Start),
-            $($place($page),)*
+            $($($place($page),)*)*
         }
 
-        impl Screen {
-            fn page(&self) -> &dyn Page {
-                match self {
-                    Self::Start(page) => page,
-                    $(Self::$place(page) => page,)*
+        $(impl Scenes for $part {
+            fn page(screen: &Screen) -> Option<&dyn Page> {
+                match screen {
+                    $(Screen::$start(page) => Some(page),)?
+                    $(Screen::$place(page) => Some(page),)*
+                    _ => None,
                 }
             }
 
-            fn page_mut(&mut self) -> &mut dyn Page {
-                match self {
-                    Self::Start(page) => page,
-                    $(Self::$place(page) => page,)*
+            fn page_mut(screen: &mut Screen) -> Option<&mut dyn Page> {
+                match screen {
+                    $(Screen::$start(page) => Some(page),)?
+                    $(Screen::$place(page) => Some(page),)*
+                    _ => None,
                 }
             }
-        }
+
+            fn ask(
+                request: &Request<'_>,
+                around: &Around<'_, '_, Options>,
+            ) -> Result<(Place, Screen, Option<u32>), ProblemCode> {
+                $ask(request, around)
+            }
+        })*
     };
 }
 
@@ -156,40 +181,46 @@ use inside::{Live, Log, Memory, Registers, Tasks};
 use radios::{Bluetooth, Subghz};
 use samples::{Pages, Texts};
 use start::{Links, Lists, Warning};
-use usb::{SmartCard, Usb};
+use usb::{Slot, SmartCard, Usb};
 
 places! {
-    Debug = "debug" Both("Debug mode", "Modo de depuração"), from Start 0, Warning = |_, _, _: &_| Warning::debug();
-    Sleep = "sleep" Both("Light sleep", "Sono leve"), from Start 1, Warning = |_, _, _: &_| Warning::sleep();
-    Needed = "needed" Both("Only in debug mode", "Só no modo de depuração"), from Start 0,
-        Warning = |_, about: &str, _: &_| Warning::needed(about);
-    Log = "log" inside::LOG, from Start 2, Log = |row, _, _: &_| Log::new(row);
-    Live = "log.live" inside::SEE_IT, from Log 5, Live = |_, _, _: &_| Live::new();
-    Memory = "memory" inside::MEMORY, from Start 3, Memory = |row, _, _: &_| Memory::new(row);
-    Track = "memory.track" inside::TRACK, from Memory 5, Warning = |_, _, _: &_| Warning::track();
-    Registers = "registers" inside::REGISTERS, from Start 3, Registers = |_, _, _: &_| Registers::new();
-    Tasks = "tasks" inside::TASKS, from Start 4, Tasks = |row, _, _: &_| Tasks::new(row);
-    Samples = "samples" samples::SAMPLES, from Start 5, Links = |row, _, _: &_| Links::new(Lists::Samples, row);
-    Texts = "samples.box" samples::TEXTS, from Samples 0, Texts = |_, _, _: &_| Texts::new();
-    Pages = "samples.page" samples::PAGES, from Samples 1, Pages = |_, _, _: &_| Pages::new();
-    Device = "device" body::DEVICE, from Start 6, Links = |row, _, _: &_| Links::new(Lists::Device, row);
-    Keys = "keys" body::KEYS, from Device 0, Keys = |_, _, _: &_| Keys::new();
-    Display = "display" display::DISPLAY, from Device 1,
-        Display = |_, _, around: &Around<'_, '_, Options>| Display::new(around.options);
-    Speed = "speed" display::SPEED, from Device 2, Speed = |_, _, _: &_| Speed::new();
-    Light = "light" body::LIGHT, from Device 3, Light = |row, _, _: &_| Light::new(row);
-    Vibration = "vibration" body::VIBRATION, from Device 4, Vibration = |_, _, _: &_| Vibration::new();
-    Sound = "sound" body::SOUND, from Device 5, Sound = |row, _, _: &_| Sound::new(row);
-    Battery = "battery" body::BATTERY, from Device 6, Battery = |_, _, _: &_| Battery::new();
-    Radios = "radios" radios::RADIOS, from Start 7, Links = |row, _, _: &_| Links::new(Lists::Radios, row);
-    Subghz = "subghz" radios::SUBGHZ, from Radios 0, Subghz = |row, _, _: &_| Subghz::new(row);
-    Bluetooth = "bluetooth" radios::BLUETOOTH, from Radios 1, Bluetooth = |_, _, _: &_| Bluetooth::new();
-    Pin = "infrared.pin" infrared::ON_PIN, from Radios 2, Pin = |_, _, _: &_| Pin::new();
-    Rfid = "rfid" fields::RFID, from Radios 3, Rfid = |_, _, _: &_| Rfid::new();
-    Nfc = "nfc" fields::NFC, from Radios 4, Nfc = |_, _, _: &_| Nfc::new();
-    Infrared = "infrared" infrared::SIGNALS, from Radios 5, Signals = |_, _, _: &_| Signals::new();
-    Usb = "usb" usb::USB, from Start 8, Usb = |row, _, _: &_| Usb::new(row);
-    Card = "usb.card" usb::CARD, from Usb 8, SmartCard = |_, _, _: &_| SmartCard::new(false);
+    Own with Start asks ask::own [
+        RegistersRead, MemoryRead, TasksRead, LogRead, LightSet, VibrationSet, SoundPlay, KeysFollow, DisplayTest
+    ] {
+        Debug = "debug" Both("Debug mode", "Modo de depuração"), from Start 0, Warning = |_, _, _: &_| Warning::debug();
+        Sleep = "sleep" Both("Light sleep", "Sono leve"), from Start 1, Warning = |_, _, _: &_| Warning::sleep();
+        Needed = "needed" Both("Only in debug mode", "Só no modo de depuração"), from Start 0,
+            Warning = |_, about: &str, _: &_| Warning::needed(about);
+        Log = "log" inside::LOG, from Start 2, Log = |row, _, _: &_| Log::new(row);
+        Live = "log.live" inside::SEE_IT, from Log 5, Live = |_, _, _: &_| Live::new();
+        Memory = "memory" inside::MEMORY, from Start 3, Memory = |row, _, _: &_| Memory::new(row);
+        Track = "memory.track" inside::TRACK, from Memory 5, Warning = |_, _, _: &_| Warning::track();
+        Registers = "registers" inside::REGISTERS, from Start 3, Registers = |_, _, _: &_| Registers::new();
+        Tasks = "tasks" inside::TASKS, from Start 4, Tasks = |row, _, _: &_| Tasks::new(row);
+        Samples = "samples" samples::SAMPLES, from Start 5, Links = |row, _, _: &_| Links::new(Lists::Samples, row);
+        Texts = "samples.box" samples::TEXTS, from Samples 0, Texts = |_, _, _: &_| Texts::new();
+        Pages = "samples.page" samples::PAGES, from Samples 1, Pages = |_, _, _: &_| Pages::new();
+        Device = "device" body::DEVICE, from Start 6, Links = |row, _, _: &_| Links::new(Lists::Device, row);
+        Keys = "keys" body::KEYS, from Device 0, Keys = |_, _, _: &_| Keys::new();
+        Display = "display" display::DISPLAY, from Device 1,
+            Display = |_, _, around: &Around<'_, '_, Options>| Display::new(around.options);
+        Speed = "speed" display::SPEED, from Device 2, Speed = |_, _, _: &_| Speed::new();
+        Light = "light" body::LIGHT, from Device 3, Light = |row, _, _: &_| Light::new(row);
+        Vibration = "vibration" body::VIBRATION, from Device 4, Vibration = |_, _, _: &_| Vibration::new();
+        Sound = "sound" body::SOUND, from Device 5, Sound = |row, _, _: &_| Sound::new(row);
+        Battery = "battery" body::BATTERY, from Device 6, Battery = |_, _, _: &_| Battery::new();
+    }
+    Reach asks ask::reach [RadioListen, RadioSend, InfraredTest, FieldSet, UsbLook, UsbSet, CardFollow] {
+        Radios = "radios" radios::RADIOS, from Start 7, Links = |row, _, _: &_| Links::new(Lists::Radios, row);
+        Subghz = "subghz" radios::SUBGHZ, from Radios 0, Subghz = |row, _, _: &_| Subghz::new(row);
+        Bluetooth = "bluetooth" radios::BLUETOOTH, from Radios 1, Bluetooth = |_, _, _: &_| Bluetooth::new();
+        Pin = "infrared.pin" infrared::ON_PIN, from Radios 2, Pin = |_, _, _: &_| Pin::new();
+        Rfid = "rfid" fields::RFID, from Radios 3, Rfid = |_, _, _: &_| Rfid::new();
+        Nfc = "nfc" fields::NFC, from Radios 4, Nfc = |_, _, _: &_| Nfc::new();
+        Infrared = "infrared" infrared::SIGNALS, from Radios 5, Signals = |_, _, _: &_| Signals::new();
+        Usb = "usb" usb::USB, from Start 8, Usb = |row, _, _: &_| Usb::new(row);
+        Card = "usb.card" usb::CARD, from Usb 8, SmartCard = |_, _, _: &_| SmartCard::new(Slot::Empty);
+    }
 }
 
 /// Where the person is.
@@ -205,23 +236,6 @@ pub struct Diagnostics {
     is_over: bool,
     /// Why something did not work, over the screen that wanted it.
     problem: Option<ProblemCode>,
-}
-
-const FAILED: Both = Both("It did not work", "Não funcionou");
-const NOT_HERE: Both = Both("Not on this Flipper yet", "Este Flipper ainda não tem isso");
-const IN_USE: Both = Both("Something else uses it", "Outra coisa está usando");
-const CANNOT: Both = Both("This device cannot do it", "Este aparelho não faz isso");
-const NO_ANSWER: Both = Both("It does not answer", "Não responde");
-const GOT_IT: Both = Both("Got it", "Entendi");
-
-fn why(code: ProblemCode) -> Both {
-    match code {
-        ProblemCode::NotFound => NOT_HERE,
-        ProblemCode::Busy => IN_USE,
-        ProblemCode::TooManyOpen => common::TOO_MANY,
-        ProblemCode::Unsupported => CANNOT,
-        _ => NO_ANSWER,
-    }
 }
 
 impl Default for Diagnostics {
@@ -261,7 +275,7 @@ impl Diagnostics {
             Then::Use(place) => {
                 self.go(place, 0, around);
                 if let Screen::Card(card) = &mut self.screen {
-                    *card = SmartCard::new(true);
+                    *card = SmartCard::new(Slot::Card { takes_over: false });
                 }
                 Change::Opened.into()
             }
@@ -270,23 +284,32 @@ impl Diagnostics {
     }
 
     /// What the page wants, when it was not done yet.
-    fn what(&self) -> Option<What> {
-        self.screen.page().what().filter(|_| !self.is_over && self.problem.is_none())
+    fn what<S: Scenes>(&self) -> Option<What> {
+        self.wanted::<S>().filter(|_| !self.is_over && self.problem.is_none())
     }
 
-    /// Lets the page do something, and begins what it wants after that, when that is another thing.
-    fn act<T>(&mut self, act: impl FnOnce(&mut dyn Page) -> T) -> T {
-        let before = self.screen.page().what();
-        let done = act(self.screen.page_mut());
-        self.is_over &= self.screen.page().what() == before;
+    fn wanted<S: Scenes>(&self) -> Option<What> {
+        S::page(&self.screen)?.what()
+    }
+
+    /// Lets the page do something, and begins what it wants after that, when that is another thing. A page of the other part
+    /// does nothing.
+    fn act<S: Scenes, T>(&mut self, nothing: T, act: impl FnOnce(&mut dyn Page) -> T) -> T {
+        let before = self.wanted::<S>();
+        let Some(page) = S::page_mut(&mut self.screen) else { return nothing };
+        let done = act(page);
+        if self.is_over && self.wanted::<S>() != before {
+            // What a program asked for was over, so its limit is not that of what comes after.
+            (self.is_over, self.limit) = (false, None);
+        }
         done
     }
 
     /// Nothing goes on here any more.
-    fn rest(&mut self) -> Change {
-        let before = self.screen.page().what();
-        let change = self.screen.page_mut().stop();
-        self.is_over = before.is_some() && self.screen.page().what() == before;
+    fn rest<S: Scenes>(&mut self) -> Change {
+        let before = self.wanted::<S>();
+        let change = S::page_mut(&mut self.screen).map_or(Change::Stay, |page| page.stop());
+        self.is_over = before.is_some() && self.wanted::<S>() == before;
         if !self.is_over {
             // What the screen wants now, such as to look again, is no part of what was asked for.
             self.limit = None;
@@ -303,130 +326,43 @@ impl Area for Diagnostics {
         is_in_menu: false,
         entries: Place::ENTRIES,
         files: &[],
-        operations: ask::OPERATIONS,
+        operations: OPERATIONS,
         guests: &[],
     };
+    const PARTS: u8 = part::COUNT;
+    const LEADS: &'static [(Lead, u8)] = LEADS;
     type Options = Options;
     type Work = Work;
     type Found = Found;
     type Held = Held;
 
-    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
-        let To::Screen(At { entry, about, row }) = to else { return None };
-        self.place = Place::named(entry)?;
-        self.root = self.place;
-        self.screen = self.place.screen(row.unwrap_or(0), about, around);
-        Some(())
+    fn part(&self) -> u8 {
+        self.place.part()
     }
 
-    fn nature(&self) -> Nature {
-        if self.problem.is_some() {
-            return at_work(Signal::Failed);
-        }
-        let nature = self.screen.page().nature();
-        // A page may say nothing while a person uses it. What a program began always says so, or Back would not stop it.
-        let is_for_program = self.limit.is_some_and(|limit| limit > 0) && self.what().is_some();
-        let is_quiet = nature.says == Says::Nothing;
-        if is_for_program && is_quiet { Nature { says: Says::Signal(Signal::Waiting), ..nature } } else { nature }
+    fn code(part: u8) -> &'static dyn Door<Self> {
+        part::door(part)
+    }
+
+    /// This and the ones below are for whoever has all of the code.
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
+        Self::code(0).open(self, to, around)
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let Some(code) = self.problem else { return self.screen.page().show(to, sight) };
-        let said = page::icon(Icon::Warning, sight.say(FAILED), sight.say(why(code)));
-        let action = Some(oxiflipper_design::Action::press(sight.say(GOT_IT)));
-        let content = oxiflipper_design::Content::Message(said);
-        to.view("problem", &View { action, ..View::new(sight.say(TITLE), content) });
+        Self::code(self.part()).show(self, to, sight);
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
-        let is_back = touch == Touch::Press(Key::Back);
-        if self.problem.is_some() {
-            if !is_ok && !is_back {
-                return Change::Stay.into();
-            }
-            self.problem = None;
-            // There is nothing to see on a screen that only shows what could not be read.
-            return if self.is_over { self.back(around) } else { Change::Returned.into() };
-        }
-        if is_back && !self.screen.page().takes_back() {
-            return self.back(around);
-        }
-        let then = self.act(|page| page.touch(touch, is_ok, around));
-        self.follow(then, around)
+        Self::code(self.part()).touch(self, touch, is_ok, around)
     }
 
-    fn end(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
-        let then = self.act(|page| page.end(around));
-        self.follow(then, around)
-    }
-
-    fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
-        self.rest().into()
-    }
-
-    fn work(&self) -> Option<Work> {
-        let longest = self.limit.or(self.screen.page().longest());
-        self.what().map(|what| Work { what, longest })
-    }
-
-    fn heard(&mut self, _: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
-        if let Told::Over(Ending::Failed(code)) = told
-            && let Some(trouble) = CardTrouble::of(code)
-        {
-            self.rest();
-            // What only looks does it again once the card is back.
-            self.is_over = false;
-            return Step::Card(trouble);
-        }
-        let change = match told {
-            Told::Progress { done, total } => self.act(|page| page.progress(done, total)),
-            Told::Found(found) => self.act(|page| page.found(found, around)),
-            Told::Over(ending) => {
-                let change = self.act(|page| page.over(ending));
-                self.rest();
-                match ending {
-                    Ending::Failed(code) if change == Change::Stay => {
-                        self.problem = Some(code);
-                        Change::Opened
-                    }
-                    _ => change,
-                }
-            }
-        };
-        change.into()
-    }
-
-    fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
-        if let Returned::NotOpened(code) = with {
-            self.problem = Some(code);
-            // The screen under it is as it was.
-            return Change::Opened.into();
-        }
-        self.act(|page| page.returned(with)).into()
-    }
-
-    fn fold(&self) -> Option<Spot> {
-        let is_plain = self.place == self.root && self.what().is_none() && self.problem.is_none();
-        let spot = Spot::new(self.place.whole_name());
-        let spot = match self.screen.page().row() {
-            Some(row) => spot.on_row(row),
-            None => spot,
-        };
-        is_plain.then_some(spot)
+    fn retreat(&mut self, around: &mut Around<'_, '_, Options>) -> bool {
+        !matches!(self.back(around), Step::Leave)
     }
 
     fn is_unsaved(&self) -> bool {
-        false
-    }
-
-    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
-        (self.place, self.screen, self.limit) = ask::screen(request, around)?;
-        self.root = self.place;
-        Ok(())
-    }
-
-    fn found(&self) -> JobFound<'_> {
-        self.screen.page().told()
+        Self::code(self.part()).is_unsaved(self)
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {

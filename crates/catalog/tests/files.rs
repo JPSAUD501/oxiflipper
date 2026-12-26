@@ -14,7 +14,7 @@ use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{Desk, ImageSlot, Slot, serve};
-use oxiflipper_pretend::{Card, Clock, Device as Hardware, Heap, Tasks, run};
+use oxiflipper_pretend::{Card, Clock, Device as Hardware, Small, Tasks, run};
 use oxiflipper_protocol::oxi::{
     Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
@@ -31,7 +31,7 @@ const LOADS_MS: u32 = 150;
 
 struct Port {
     device: Device,
-    memory: Heap,
+    memory: Small,
     world: World,
 }
 
@@ -40,8 +40,6 @@ struct World {
     jobs: u32,
     /// What did not end yet: it waits for a card.
     going: Option<Order<Work>>,
-    /// How many parts came, and since when the next one is on its way.
-    loads: (u32, Option<u32>),
 }
 
 /// The one storage engine of the device, for the card and for a disk image in it.
@@ -108,26 +106,11 @@ impl World {
     }
 
     /// The same, and brings the code that is waited for.
-    fn run_all(&mut self, device: &mut Device, memory: &Heap) {
-        match (device.shell.loading().filter(|loading| loading.failed.is_none()), self.loads.1) {
-            (None, _) => self.loads.1 = None,
-            (Some(_), None) => self.loads.1 = Some(device.now),
-            (Some(_), Some(since)) if device.now - since >= LOADS_MS => {
-                let is_there = run(self.hardware.card.clone().start());
-                self.load(device, memory, is_there.map_err(|_| ProblemCode::NoCard));
-            }
-            _ => {}
+    fn run_all(&mut self, device: &mut Device, memory: &Small) {
+        if let Some(how) = memory.news(device.now) {
+            device.shell.arrived(how);
         }
         self.run(device);
-    }
-
-    fn load(&mut self, device: &mut Device, memory: &Heap, how: Result<(), ProblemCode>) {
-        let part = device.shell.loading().expect("something waits").part;
-        if how.is_ok() {
-            memory.comes(part);
-        }
-        self.loads = (self.loads.0 + 1, None);
-        device.shell.arrived(how);
     }
 
     /// Does it until it ends, or until only something from outside can help.
@@ -171,15 +154,16 @@ impl Port {
     fn new(files: &[(&str, &[u8])]) -> Self {
         let hardware = Hardware::new();
         files.iter().for_each(|(path, bytes)| hardware.card.put(path, bytes));
-        let world = World { hardware, jobs: 0, going: None, loads: (0, None) };
-        let memory = Heap::default();
-        memory.is_slow();
+        let world = World { hardware, jobs: 0, going: None };
+        let memory = Small::default();
+        memory.most_codes(1);
+        memory.takes(LOADS_MS);
         let system = System::new(memory.clone());
         let device = Device::new(system, Turn::Landscape, Language::English);
         let mut port = Self { device, memory, world };
         port.device.shell.favorites.fill(std::iter::empty());
         assert_eq!(port.device.shell.open("files", None), Err(ProblemCode::Busy));
-        port.loads(Ok(()));
+        port.wait(LOADS_MS);
         port.device.shell.open("files", None).expect("it is there");
         port.wait(500);
         port
@@ -187,11 +171,6 @@ impl Port {
 
     fn wait(&mut self, milliseconds: u32) {
         self.device.wait_and(milliseconds, &mut |device| self.world.run_all(device, &self.memory));
-    }
-
-    /// What is waited for comes now, or never.
-    fn loads(&mut self, how: Result<(), ProblemCode>) {
-        self.world.load(&mut self.device, &self.memory, how);
     }
 
     fn press(&mut self, key: Key) {
@@ -210,7 +189,7 @@ impl Port {
         if asked.as_ref().err() != Some(&ProblemCode::Busy) {
             return asked;
         }
-        self.loads(Ok(()));
+        self.wait(LOADS_MS);
         self.device.ask(number, request, None)
     }
 
@@ -308,10 +287,12 @@ fn what_needs_other_code_waits_for_the_card_and_goes_on() {
     let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), ("nfc/Work.nfc", b"other")]);
     let choose_without_card = |port: &mut Port, words| {
         port.world.hardware.card.pull_out();
+        port.memory.has_card(false);
         port.choose(words);
         let failed = port.device.shell.loading().and_then(|loading| loading.failed);
         assert_eq!(failed, Some(ProblemCode::NoCard));
         port.world.hardware.card.put_in();
+        port.memory.has_card(true);
         port.press(Key::Ok);
     };
     port.choose("nfc");

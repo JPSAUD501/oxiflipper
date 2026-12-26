@@ -1,0 +1,519 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The works of the second part: what is wired to the pins, and the files that come of it.
+
+use core::cell::Cell;
+use core::future::{Future, poll_fn};
+use core::pin::pin;
+use core::task::Poll;
+
+use oxiflipper_app::Tell;
+use oxiflipper_design::{Line, Text, free_name};
+use oxiflipper_ports::{
+    AtDoor, BridgeNews, Bridging, Bus, Clock, DoorReader, Files, Folder, HeardByte, NoAnswer, Path, Permit, Power,
+    Saving, SerialBridge, SerialEar, SerialListening, Stop, Wires,
+};
+use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_storage::Error;
+use oxiflipper_ui::{Both, card_code};
+
+use super::{Given, NEXT_LOOK, in_use, until_over};
+use crate::{
+    Held,
+    chips::{self, ADDRESSES},
+    door::{Code, Way},
+    sfp::Module,
+    work::{
+        Bridge, Broken, ChipPart, Does, Few, Found, Keep, NoModule, Register, SerialLine, Supply, Talk, Until, Work,
+    },
+};
+
+/// The numbers of the adapter do not change more often than a person can read them.
+const NEXT_COUNT: u64 = 50;
+/// Between the starts of two rounds over the wires.
+const NEXT_ROUND: u64 = 1000;
+/// A reader that says the same again in less than this still has the same card.
+const SAME_CARD: u64 = 1000;
+
+const FOLDER: Folder = Folder::new("pins");
+
+/// What [`perform_wired`] needs of the device.
+pub struct WiredParts<'p> {
+    pub power: &'p mut dyn Power,
+    pub wires: &'p mut dyn Wires,
+    pub bridge: &'p mut dyn SerialBridge,
+    pub ear: &'p mut dyn SerialEar,
+    pub reader: &'p mut dyn DoorReader,
+    pub files: Files<'p>,
+    pub clock: &'p dyn Clock,
+}
+
+/// Does one work of this part, as [`super::perform`] does one of the first.
+pub async fn perform_wired(
+    work: &Work,
+    parts: WiredParts<'_>,
+    held: &mut Held,
+    permit: Option<&dyn Permit>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let clock = parts.clock;
+    let goes_on = pin!(go_on(work, parts, held, permit, tell));
+    until_over(work, goes_on, clock, stop).await
+}
+
+async fn go_on(
+    work: &Work,
+    WiredParts { power, wires, bridge, ear, reader, files, clock }: WiredParts<'_>,
+    held: &mut Held,
+    permit: Option<&dyn Permit>,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    // The shell gives one with all that needs it.
+    let permit = permit.ok_or(ProblemCode::Refused);
+    let (takes_over, is_once) = (work.takes_over, work.until == Until::Once);
+    let bus = |wires| Bus::take(wires, takes_over);
+    match &work.does {
+        Does::Bridge(how) => adapt(bridge, how, takes_over, permit?, clock, tell).await,
+        Does::Hear { line, echoes } => {
+            let echoes = if *echoes { Some(permit?) } else { None };
+            hear(ear, line, takes_over, echoes, tell).await
+        }
+        Does::Talk(what) => {
+            let permit = if what.says.bytes().is_empty() { None } else { Some(permit?) };
+            talk(ear, what, takes_over, permit, clock, tell).await
+        }
+        Does::FindChips => match bus(wires) {
+            Ok(bus) => find_chips(bus, is_once, clock, tell).await,
+            Err(taken) => in_use(taken, tell).await,
+        },
+        Does::ReadChip(part) => match bus(wires) {
+            Ok(bus) => read_chip(bus, *part, held, tell).await,
+            Err(taken) => in_use(taken, tell).await,
+        },
+        Does::WriteChip { address, at, bytes } => {
+            let permit = permit?;
+            match bus(wires) {
+                Ok(bus) => write_chip(bus, *address, *at, bytes.bytes(), permit).await,
+                Err(taken) => in_use(taken, tell).await,
+            }
+        }
+        Does::FindSfp => match bus(wires) {
+            Ok(bus) => find_sfp(bus, held, is_once, clock, tell).await,
+            Err(taken) => in_use(taken, tell).await,
+        },
+        Does::HearDoor { gives_power } => {
+            let permit = if *gives_power { Some(permit?) } else { None };
+            let most = match work.until {
+                Until::Once => Some(1),
+                Until::Found(count) => Some(count),
+                Until::Stopped | Until::After(_) => None,
+            };
+            match AtDoor::begin(reader, takes_over) {
+                Ok(reader) => hear_door(reader, power, permit, most, clock, tell).await,
+                Err(taken) => in_use(taken, tell).await,
+            }
+        }
+        Does::FreeName { wanted } => {
+            let name = find_name(files, wanted.as_str()).await?;
+            tell.fact(Found::FreeName(name)).await;
+            Ok(())
+        }
+        Does::Save { name, keep } => {
+            permit?;
+            save(files, name.as_str(), keep, held).await
+        }
+        // These are of the other part.
+        Does::Look | Does::LookForModules | Does::Drive(_) => Err(ProblemCode::Unsupported),
+        Does::Power { .. } | Does::FiveVolts | Does::LowRail { .. } => Err(ProblemCode::Unsupported),
+    }
+}
+
+async fn adapt(
+    bridge: &mut dyn SerialBridge,
+    how: &Bridge,
+    takes_over: bool,
+    permit: &dyn Permit,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let mut bridging = match Bridging::begin(bridge, how, takes_over, permit) {
+        Ok(bridging) => bridging,
+        Err(taken) => return in_use(taken, tell).await,
+    };
+    loop {
+        match bridging.news().await {
+            BridgeNews::Computer(computer) => tell.fact(Found::Computer(computer)).await,
+            BridgeNews::Passed(passed) => {
+                tell.fact(Found::Passed(passed)).await;
+                clock.sleep(NEXT_COUNT).await;
+            }
+        }
+    }
+}
+
+async fn hear(
+    ear: &mut dyn SerialEar,
+    line: &SerialLine,
+    takes_over: bool,
+    echoes: Option<&dyn Permit>,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let mut listening = match SerialListening::begin(ear, line, takes_over) {
+        Ok(listening) => listening,
+        Err(taken) => return in_use(taken, tell).await,
+    };
+    let mut room = [0; Few::MOST];
+    loop {
+        match listening.hear(&mut room).await {
+            HeardByte::Bytes(count) => {
+                let (said, count) = Few::new(room.get(..count).unwrap_or(&room));
+                if let Some(permit) = echoes {
+                    listening.send(room.get(..count).unwrap_or_default(), permit).await;
+                }
+                tell.fact(Found::Said(said)).await;
+            }
+            HeardByte::Broken(broken) => tell.fact(Found::Broken(broken)).await,
+        }
+    }
+}
+
+/// What is ready now, and nothing that has to be waited for.
+async fn ready<T>(does: impl Future<Output = T>) -> Option<T> {
+    let mut does = pin!(does);
+    poll_fn(|cx| match does.as_mut().poll(cx) {
+        Poll::Ready(value) => Poll::Ready(Some(value)),
+        Poll::Pending => Poll::Ready(None),
+    })
+    .await
+}
+
+async fn talk(
+    ear: &mut dyn SerialEar,
+    Talk { line, says, waits, quiet }: &Talk,
+    takes_over: bool,
+    permit: Option<&dyn Permit>,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let mut listening = match SerialListening::begin(ear, line, takes_over) {
+        Ok(listening) => listening,
+        Err(taken) => return in_use(taken, tell).await,
+    };
+    let mut room = [0; Few::MOST];
+    let mut left = Talk::MOST;
+    if let Some(permit) = permit {
+        for piece in says.bytes().chunks(Few::MOST) {
+            listening.send(piece, permit).await;
+            // The other side may answer while it hears the rest.
+            while left > 0
+                && let Some(heard) =
+                    ready(listening.hear(room.get_mut(..left.min(Few::MOST)).unwrap_or_default())).await
+            {
+                left -= say_heard(heard, &room, tell).await;
+            }
+        }
+        tell.fact(Found::SaidAll).await;
+    }
+    let end = waits.map(|waits| clock.now().saturating_add(waits.into()));
+    let mut last = (left < Talk::MOST).then(|| clock.now());
+    while left > 0 {
+        let is_quiet = quiet.zip(last).map(|(quiet, last)| last.saturating_add(quiet.into()));
+        let until = end.into_iter().chain(is_quiet).min();
+        let into = room.get_mut(..left.min(Few::MOST)).unwrap_or_default();
+        let heard = match until {
+            None => Some(listening.hear(into).await),
+            Some(until) => clock.within(until.saturating_sub(clock.now()), || listening.hear(into)).await,
+        };
+        let Some(heard) = heard else { break };
+        let count = say_heard(heard, &room, tell).await;
+        if count > 0 {
+            (left, last) = (left - count, Some(clock.now()));
+        }
+    }
+    Ok(())
+}
+
+/// Tells of what came, and says how many bytes that was.
+async fn say_heard(heard: HeardByte, room: &[u8], tell: &Tell<'_, Found>) -> usize {
+    match heard {
+        HeardByte::Bytes(count) => {
+            let (said, count) = Few::new(room.get(..count).unwrap_or(room));
+            tell.fact(Found::Said(said)).await;
+            count
+        }
+        // A line that goes quiet says nothing new to a program.
+        HeardByte::Broken(Broken::Quiet) => 0,
+        HeardByte::Broken(broken) => {
+            tell.fact(Found::Broken(broken)).await;
+            0
+        }
+    }
+}
+
+async fn find_chips(
+    mut bus: Bus<'_>,
+    is_once: bool,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    loop {
+        let next = clock.now() + NEXT_ROUND;
+        let mut answers = Ok(0u128);
+        for address in ADDRESSES {
+            tell.progress(u32::from(address - ADDRESSES.start()), ADDRESSES.len() as u32);
+            match bus.is_there(address).await {
+                Ok(is_there) => answers = answers.map(|answers| answers | u128::from(is_there) << address),
+                Err(no_answer) => {
+                    answers = Err(no_answer);
+                    break;
+                }
+            }
+        }
+        tell.fact(answers.map_or(Found::LinesLow, Found::Chips)).await;
+        if is_once {
+            return Ok(());
+        }
+        clock.until(next).await;
+    }
+}
+
+/// Somebody who read this chip before sees the same when it is not there, and when the wires came off.
+const fn of_chip(_: NoAnswer) -> ProblemCode {
+    ProblemCode::NotFound
+}
+
+async fn read_chip(
+    mut bus: Bus<'_>,
+    part: ChipPart,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    held.part = None;
+    for (piece, room) in held.registers.chunks_mut(16).enumerate() {
+        let at = piece as u16 * 16;
+        let Some(left) = part.count.checked_sub(at).filter(|left| *left > 0) else { break };
+        let mut number = [0; 2];
+        let length = part.from.after(at).write(&mut number);
+        let mut bytes = [0; 16];
+        let room_left = usize::from(left).min(bytes.len());
+        let into = bytes.get_mut(..room_left).unwrap_or_default();
+        bus.read(part.address, number.get(..length).unwrap_or_default(), into).await.map_err(of_chip)?;
+        room.copy_from_slice(&bytes);
+        tell.fact(Found::Registers { at: at as u8, bytes }).await;
+    }
+    held.part = Some(part);
+    Ok(())
+}
+
+async fn write_chip(
+    mut bus: Bus<'_>,
+    address: u8,
+    at: Register,
+    bytes: &[u8],
+    permit: &dyn Permit,
+) -> Result<(), ProblemCode> {
+    let mut all = [0; 2 + 256];
+    let start = at.write(&mut all);
+    let end = start + bytes.len();
+    all.get_mut(start..end).unwrap_or_default().copy_from_slice(bytes);
+    bus.write(address, all.get(..end).unwrap_or_default(), permit).await.map_err(of_chip)
+}
+
+async fn find_sfp(
+    mut bus: Bus<'_>,
+    held: &mut Held,
+    is_once: bool,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let mut told = None;
+    loop {
+        let next = clock.now() + NEXT_ROUND;
+        let found = read_module(&mut bus).await;
+        if let Ok(module) = found {
+            // One that was taken out can still be saved.
+            held.module = Some(module);
+        }
+        if told != Some(found) {
+            tell.fact(Found::Sfp(found)).await;
+            told = Some(found);
+        }
+        if is_once {
+            return found.map(|_| ()).map_err(|_| ProblemCode::NotFound);
+        }
+        clock.until(next).await;
+    }
+}
+
+async fn read_module(bus: &mut Bus<'_>) -> Result<Module, NoModule> {
+    const ABOUT: u8 = 0x50;
+    const MEASURED: u8 = 0x51;
+    let mut id = [0; Module::ID];
+    bus.read(ABOUT, &[0], &mut id).await.map_err(|_| NoModule::Nothing)?;
+    let module = Module::new(id).ok_or(NoModule::Nonsense)?;
+    let mut measured = [0; Module::LIVE];
+    if module.measures() && bus.read(MEASURED, &[0], &mut measured).await.is_ok() {
+        return Ok(module.measure(&measured));
+    }
+    Ok(module)
+}
+
+async fn hear_door(
+    mut reader: AtDoor<'_>,
+    power: &mut dyn Power,
+    permit: Option<&dyn Permit>,
+    most: Option<u8>,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    // It stays on when it was on before.
+    let given = match permit {
+        Some(permit) if power.supply() != Supply::On => {
+            if let Err(fault) = power.turn_on(permit).await {
+                tell.fact(Found::Supply(Supply::Failed(fault))).await;
+                return Err(ProblemCode::Failed);
+            }
+            Ok(Given(power))
+        }
+        _ => Err(power),
+    };
+    let mut told = None;
+    let (mut count, mut last) = (0, None);
+    loop {
+        let supply = match &given {
+            Ok(Given(power)) => power.supply(),
+            Err(power) => power.supply(),
+        };
+        if told != Some(supply) {
+            tell.fact(Found::Supply(supply)).await;
+            told = Some(supply);
+        }
+        if given.is_ok() && supply != Supply::On {
+            return Err(ProblemCode::Failed);
+        }
+        if let Some(code) = clock.within(NEXT_LOOK, || reader.code()).await {
+            let code = Code::from(code);
+            let is_again = last.is_some_and(|(before, at)| before == code && clock.now() < at + SAME_CARD);
+            last = Some((code, clock.now()));
+            if is_again {
+                continue;
+            }
+            tell.fact(Found::Code(code)).await;
+            count += 1;
+            if Some(count) == most {
+                return Ok(());
+            }
+        }
+    }
+}
+
+/// `/ext/pins/<name>.txt`.
+fn file(name: &str) -> Line {
+    Line::from_format(format_args!("{name}.txt"))
+}
+
+async fn is_free(files: &mut Files<'_>, path: Path<'_>) -> Result<bool, ProblemCode> {
+    match files.stat(path).await {
+        Ok(_) => Ok(false),
+        Err(Error::NotFound) => Ok(true),
+        Err(error) => Err(card_code(error)),
+    }
+}
+
+/// The name that is wanted, or the first one with a number that no file has.
+async fn find_name(mut files: Files<'_>, wanted: &str) -> Result<Line, ProblemCode> {
+    for taken in 0u32.. {
+        // The card has to be asked for each, so the names come one by one.
+        let left = Cell::new(taken);
+        let is_taken = |_: &str| left.replace(left.get().saturating_sub(1)) > 0;
+        let name = free_name(wanted, is_taken).ok_or(ProblemCode::Invalid)?;
+        let path = file(name.as_str());
+        if is_free(&mut files, FOLDER.path(path.as_str()).map_err(card_code)?).await? {
+            return Ok(name);
+        }
+    }
+    Err(ProblemCode::Exists)
+}
+
+async fn save(mut files: Files<'_>, name: &str, keep: &Keep, held: &Held) -> Result<(), ProblemCode> {
+    let path = file(name);
+    let path = FOLDER.path(path.as_str()).map_err(card_code)?;
+    if !is_free(&mut files, path).await? {
+        return Err(ProblemCode::Exists);
+    }
+    let mut to = files.save(path).await.map_err(card_code)?;
+    match keep {
+        Keep::Chip { address } => {
+            let part = held.part.filter(|part| part.address == *address).ok_or(ProblemCode::NotFound)?;
+            write_part(&mut to, part, held).await
+        }
+        Keep::Module => write_module(&mut to, held.module.as_ref().ok_or(ProblemCode::NotFound)?).await,
+        Keep::Code(code) => write_code(&mut to, code).await,
+    }
+    .map_err(card_code)?;
+    to.finish().await.map_err(card_code)
+}
+
+/// A file is in English in every language, so that a program finds what it looks for.
+async fn write_fact(to: &mut Saving<'_>, name: &str, value: &str) -> Result<(), Error> {
+    for text in [name, ": ", value, "\n"] {
+        to.write(text.as_bytes()).await?;
+    }
+    Ok(())
+}
+
+async fn write_part(to: &mut Saving<'_>, part: ChipPart, held: &Held) -> Result<(), Error> {
+    write_fact(to, "Address", chips::name(part.address).as_str()).await?;
+    if let Some((_, models)) = chips::known(part.address) {
+        write_fact(to, "Maybe", models).await?;
+    }
+    let bytes = held.registers.get(..part.count.into()).unwrap_or(&held.registers);
+    for (row, bytes) in bytes.chunks(16).enumerate() {
+        let name = match part.from.after(row as u16 * 16) {
+            Register::None => Text::<8>::default(),
+            Register::Byte(at) => Text::from_format(format_args!("{at:02X}")),
+            Register::Word(at) => Text::from_format(format_args!("{at:04X}")),
+        };
+        let mut line = Text::<48>::default();
+        for byte in bytes {
+            let _ = core::fmt::Write::write_fmt(&mut line, format_args!("{byte:02X} "));
+        }
+        write_fact(to, name.as_str(), line.as_str().trim_end()).await?;
+    }
+    Ok(())
+}
+
+async fn write_module(to: &mut Saving<'_>, module: &Module) -> Result<(), Error> {
+    for at in 0.. {
+        let (mut count, mut fact) = (0, None);
+        module.facts(&|Both(words, _)| words, &mut |name, value| {
+            if count == at {
+                fact = Some((name, Text::<32>::of(value)));
+            }
+            count += 1;
+        });
+        let Some((name, value)) = fact else { break };
+        write_fact(to, name, value.as_str()).await?;
+    }
+    Ok(())
+}
+
+async fn write_code(to: &mut Saving<'_>, code: &Code) -> Result<(), Error> {
+    let number = |number: u32| Text::<12>::from_format(format_args!("{number}"));
+    let (way, check) = match code.way {
+        Way::Wiegand => ("Wiegand", "Parity"),
+        Way::Dallas => ("Dallas", "Checksum"),
+    };
+    write_fact(to, "Code", code.hex().as_str()).await?;
+    write_fact(to, "Came by", way).await?;
+    write_fact(to, "Bits", number(code.bits.into()).as_str()).await?;
+    if let Some(card) = code.card() {
+        write_fact(to, "Facility", number(card.facility.into()).as_str()).await?;
+        write_fact(to, "Card number", number(card.number).as_str()).await?;
+    }
+    if let Some(is_right) = code.is_right() {
+        write_fact(to, check, if is_right { "Right" } else { "Wrong" }).await?;
+    }
+    Ok(())
+}

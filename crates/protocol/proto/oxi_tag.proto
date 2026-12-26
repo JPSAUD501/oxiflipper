@@ -98,14 +98,15 @@ message TagFactsResult {
   string missing_lists = 14 [(size) = {bytes: 128}];
 }
 
-// Saves a card or a key that nobody read, as a new file.
+// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device
+// and that nobody saved. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
 message TagSave {
   option (operation) = {effect: CHANGES, is_job: true, longest_ms: 10000, tool: FILES_WRITE, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
   // Such as "DS1990". `ibutton.kinds` has those of contact keys.
-  string kind = 2 [(size) = {bytes: 32, is_required: true}];
+  string kind = 2 [(size) = {bytes: 32}];
   // The bytes of its number, as many as the kind has. The check of a contact key can be left out, and is then worked out.
-  bytes uid = 3 [(size) = {bytes: 16, is_required: true}];
+  bytes uid = 3 [(size) = {bytes: 16}];
   // Also when the check or the parity is wrong.
   bool as_typed = 4;
   // When the name is taken, it gets the next one that is free, with a number, and the result says which. If not, the answer is EXISTS.
