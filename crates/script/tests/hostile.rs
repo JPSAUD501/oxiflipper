@@ -8,7 +8,7 @@ extern crate alloc;
 mod shell;
 
 use oxiflipper_script::{
-    CallId, Classes, Event, Fault, FileDoor, Function, PAGE, Reading, Script, Text, Value, shrink,
+    CallId, Classes, Event, Fault, FileDoor, Function, PAGE, Part, Reading, Script, Text, Value, shrink,
 };
 use proptest::prelude::*;
 use shell::turns::{self, Names, Pace, Source, Steps};
@@ -160,13 +160,20 @@ impl Pace for Turns {
 fn turns(text: &str) -> Turns {
     let mut memory = vec![0; 128 * 1024];
     let classes = Classes::new(shell::CLASSES);
-    let script = Script::new(&mut memory, &classes).expect("there is memory");
+    let mut script = Script::new(&mut memory, &classes).expect("there is memory");
+    for part in Part::ALL {
+        script.offer(part, true);
+    }
     let mut turns = Turns::default();
     let (mut script, _) = turns::load(script, &classes, &source("long.js", text), &mut turns);
-    while let event @ (Event::Paused { .. } | Event::Failed(_)) = turns.run(&mut script) {
-        assert!(!matches!(event, Event::Failed(_)), "{event:?}: {text:.200}");
+    loop {
+        match turns.run(&mut script) {
+            Event::Paused { .. } => {}
+            Event::Needs(part) => script = turns::load_part(script, &classes, part, 16 * 1024, &mut turns),
+            Event::Failed(fault) => panic!("{fault:?}: {text:.200}"),
+            _ => return turns,
+        }
     }
-    turns
 }
 
 /// A step that goes over a long text or many objects takes as long as many steps, and so it has to count as many. Without

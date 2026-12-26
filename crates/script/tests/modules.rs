@@ -3,12 +3,18 @@
 //! A sketch of `event_loop`, `gui` and `serial` on the door of the engine, with a made-up device behind it. It runs
 //! Momentum's own examples as they are. The real modules are not here: this is the proof that they fit.
 
+extern crate alloc;
+
+#[allow(dead_code, reason = "only the turns are of use here")]
+mod shell;
+
 use std::collections::{BTreeMap, VecDeque};
 
 use oxiflipper_script::{
-    Bytes, CallId, Choice, Class, ClassId, Classes, Event, Fault, File, Function, JavaScript, Kept, Kind, List, Member,
-    Object, OneOf, PAGE, Reading, Script, Text, Value, Values,
+    Bytes, CallId, Choice, Class, ClassId, Classes, Event, Fault, Function, Kept, Kind, List, Member, Object, OneOf,
+    PAGE, Part, Script, Text, Value, Values,
 };
+use shell::turns::{self, Names, Source, Steps};
 
 const fn class(name: &'static str, members: &'static [(&'static str, Member)]) -> Class {
     Class { name, members, is_owned: false }
@@ -563,28 +569,6 @@ impl<'m> Bench<'m> {
     }
 }
 
-/// Reads a file, which runs next.
-fn read<'m>(mut script: Script<'m>, classes: &'m Classes, source: &[u8]) -> Script<'m> {
-    while !script.ready_to_read() {
-        script.run(50);
-    }
-    let mut scratch = [0; 4096];
-    let mut file = File::<JavaScript>::open(script.pause(), b"test.js", &mut scratch, None).expect("there is a script");
-    loop {
-        match file.read(50) {
-            Reading::Paused => {}
-            Reading::Page(at) => {
-                let rest = &source[at as usize..];
-                file.give(&rest[..rest.len().min(PAGE)]);
-            }
-            Reading::Done => break,
-        }
-    }
-    let mut script = Script::resume(file.close(), classes).expect("there is a script");
-    script.start();
-    script
-}
-
 fn example(name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/tests/scripts/modules/{name}", env!("CARGO_MANIFEST_DIR"))).expect("the example is there")
 }
@@ -593,9 +577,21 @@ fn example(name: &str) -> Vec<u8> {
 fn on_bench<T>(source: &[u8], acts: &[(u32, Act)], until: u32, look: impl FnOnce(&mut Bench, Event) -> T) -> T {
     let mut memory = vec![0; 48 * 1024];
     let classes = Classes::new(CLASSES);
-    let script = Script::new(&mut memory, &classes).expect("there is memory");
-    let mut bench = Bench::new(read(script, &classes, source), acts);
-    let end = bench.run(until);
+    let mut script = Script::new(&mut memory, &classes).expect("there is memory");
+    for part in Part::ALL {
+        script.offer(part, true);
+    }
+    let source = Source { name: "test.js", bytes: source, names: Names::Global, page: PAGE, scratch: 4096 };
+    let (script, _) = turns::load(script, &classes, &source, &mut Steps(50));
+    let mut bench = Bench::new(script, acts);
+    let end = loop {
+        match bench.run(until) {
+            Event::Needs(part) => {
+                bench.script = turns::load_part(bench.script, &classes, part, 4096, &mut Steps(50));
+            }
+            end => break end,
+        }
+    };
     look(&mut bench, end)
 }
 
@@ -765,8 +761,6 @@ fn a_module_says_what_is_wrong_with_a_call() {
     fails(&serial("setup('usart', 9600, {parity: 1})"), given, "parity");
     fails(&serial("readBytes(1)"), NO_PORT, "");
     fails(&serial("nothing()"), Fault::NotCallable, "nothing");
-    fails("let list = [1, 2];\nlist.map(function(x) { return x.y; });", Fault::NotCallable, "map");
-    fails("let text = 'a,b';\ntext.split(',');", Fault::NotCallable, "split");
     let view = "let make = require('gui/dialog').make;\nmake();";
     fails(view, Fault::WrongThis { wanted: Kind::Object, given: Kind::Undefined }, "");
 }

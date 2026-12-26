@@ -209,9 +209,9 @@ impl Memory<'_> {
         }
         let (block, at) = (self.collection.block, self.collection.at);
         let words = match self.shape(block) {
-            Shape::Object | Shape::Array | Shape::View | Shape::Function | Shape::Scope => self.words(block),
+            Shape::Free | Shape::Number | Shape::Text | Shape::Buffer | Shape::Gone => 0,
             Shape::Unit => 1,
-            _ => 0,
+            _ => self.words(block),
         };
         let end = (at + LOOKED_AT).min(words);
         self.add_work(1 + end - at);

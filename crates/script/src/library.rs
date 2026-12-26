@@ -12,6 +12,7 @@ use crate::machine::Machine;
 use crate::memory::Root;
 use crate::reader::Wrong;
 use crate::value::{Tag, Value};
+use crate::word::Word;
 
 /// A part of the library, which is one file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,16 +21,19 @@ pub enum Part {
     Lists,
     /// What a text can do.
     Texts,
+    /// What `Object` has.
+    Objects,
 }
 
 impl Part {
-    pub const ALL: [Self; 2] = [Self::Lists, Self::Texts];
+    pub const ALL: [Self; 3] = [Self::Lists, Self::Texts, Self::Objects];
 
     /// The name of its file.
     pub fn file(self) -> &'static str {
         match self {
             Self::Lists => "lists.js",
             Self::Texts => "texts.js",
+            Self::Objects => "objects.js",
         }
     }
 
@@ -39,6 +43,7 @@ impl Part {
         match self {
             Self::Lists => Root::Lists,
             Self::Texts => Root::Texts,
+            Self::Objects => Root::Objects,
         }
     }
 }
@@ -64,6 +69,19 @@ impl Machine<'_> {
             }
             _ => Ok(None),
         }
+    }
+
+    /// The next name of a method of a part, from one on. The step gives up when it takes the file to know that.
+    pub fn method_name(&mut self, part: Part, index: usize) -> Result<Option<Value>, Raised> {
+        // It asks for the file if that is not there.
+        self.method(part, Value::known(Word::Undefined))?;
+        let file = self.memory.root(part.root()).as_spot();
+        Ok(file.and_then(|file| self.exported_name(file.unit, index)))
+    }
+
+    /// Whether a file is a part of the library.
+    pub fn is_library(&self, unit: u8) -> bool {
+        Part::ALL.iter().any(|part| self.memory.root(part.root()).as_spot().is_some_and(|file| file.unit == unit))
     }
 
     /// The file was read, and runs now, below the step that needs it. If it could not be read, that is an error there.

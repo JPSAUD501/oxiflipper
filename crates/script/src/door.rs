@@ -415,15 +415,20 @@ impl Values for Machine<'_> {
 
     fn get(&mut self, object: Object, name: &str) -> Result<Value, Fault> {
         self.make(|machine| {
-            let name = machine.key_of(name)?;
-            machine.get(object.0, name)
+            let key = machine.key_of(name)?;
+            let value = machine.get(object.0, key)?;
+            // The host cannot wait for a function of the script.
+            if machine.getter(value).is_some() { Err(machine.unknown(key, Fault::BadField)) } else { Ok(value) }
         })
     }
 
     fn set(&mut self, object: Object, name: &str, value: Value) -> Result<(), Fault> {
         self.attempt(|machine| {
             let name = machine.key_of(name)?;
-            machine.set(object.0, name, value)
+            match machine.set(object.0, name, value)? {
+                Some(_) => Err(machine.unknown(name, Fault::BadField)),
+                None => Ok(()),
+            }
         })
     }
 
@@ -468,7 +473,7 @@ impl Values for Machine<'_> {
     }
 
     fn new_object(&mut self) -> Result<Object, Fault> {
-        self.make(|machine| machine.new_object(Value::NULL)).map(Object)
+        self.make(|machine| machine.new_object(Value::prototype(crate::word::Word::Object))).map(Object)
     }
 
     fn new_list(&mut self) -> Result<List, Fault> {

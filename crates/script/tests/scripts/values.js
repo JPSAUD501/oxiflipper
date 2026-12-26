@@ -109,12 +109,24 @@ f();
 
 //--
 show(Object.create());
+//> = thrown: TypeError: it is not an object
+//> at objects.js:15
+//> at objects.js:17
+//> at objects.js:137
+//> at s.js:1
 
 //--
 show(Object.create(null));
+//> {}
+//> = undefined
 
 //--
 show(Object.create(5));
+//> = thrown: TypeError: it is not an object
+//> at objects.js:15
+//> at objects.js:17
+//> at objects.js:137
+//> at s.js:1
 
 //--
 let p = {f: function() { return this.v; }}; let c = Object.create(p); c.v = 5; print(c.f());
@@ -129,12 +141,17 @@ let a = {}; a.__p = {z: 9}; print(a.z);
 
 //--
 let a = Object.create([1, 2]); show(a.length, a[0]); a.push(3);
+//> 2 1
+//> = this should be a array, object given
+//> at s.js:1
 
 //--
 let v = {length: 5}; show(v.length, {}.length);
 
 //--
 show({}.toString);
+//> foreign_ptr
+//> = undefined
 
 //--
 show([1,2].join);

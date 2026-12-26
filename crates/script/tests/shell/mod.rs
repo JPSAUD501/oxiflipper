@@ -241,8 +241,7 @@ impl Run<'_> {
                 Event::Left(call) => self.loading.retain(|loading| loading.1 != call),
                 Event::Needs(part) => {
                     let Pieces { steps, scratch, .. } = self.pieces;
-                    let source = judged::library(part);
-                    script = turns::load_part(script, classes, part, source.as_bytes(), scratch, &mut Steps(steps));
+                    script = turns::load_part(script, classes, part, scratch, &mut Steps(steps));
                 }
                 Event::Call(call, class, item) => {
                     let result = match turns::name_of(CLASSES, class, item) {

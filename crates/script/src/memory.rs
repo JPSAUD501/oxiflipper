@@ -31,6 +31,7 @@ use crate::state::Words;
 use crate::task::Task;
 use crate::text::Letters;
 use crate::value::Value;
+use crate::word::Word;
 
 /// What a block holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -59,9 +60,16 @@ pub(crate) enum Shape {
     Function,
     /// The scope around it, and the values of its names.
     Scope,
+    /// What stands in the place of the value of a field that is not plain: the value or the getter, and the setter. What
+    /// the field lets be done is the detail of the block. No script ever has one.
+    Slot,
+    /// Its description. The detail says whether it is the key of a `#name`: see [`Symbol`](crate::object::Symbol).
+    Symbol,
+    /// A number, a text, a boolean or a symbol that is an object, and an object for its fields if it has some.
+    Boxed,
 }
 
-const SHAPES: [Shape; 11] = [
+const SHAPES: [Shape; 14] = [
     Shape::Free,
     Shape::Number,
     Shape::Text,
@@ -73,6 +81,9 @@ const SHAPES: [Shape; 11] = [
     Shape::Gone,
     Shape::Function,
     Shape::Scope,
+    Shape::Slot,
+    Shape::Symbol,
+    Shape::Boxed,
 ];
 
 /// What a unit has before its code.
@@ -99,9 +110,11 @@ pub(crate) struct Entry(u32);
 impl Entry {
     pub const MARK: u32 = 1 << 20;
     pub const OWNED: u32 = 1 << 21;
-    /// A text with letters outside of ASCII, and one of bytes: see [`Letters`].
+    /// A text with letters outside of ASCII, and one of bytes: see [`Letters`]. For an object the two are its
+    /// [level](Memory::level).
     const WIDE: u32 = 1 << 22;
     const RAW: u32 = 1 << 23;
+    const LEVEL: u32 = 22;
     pub const FREE: Self = Self(0);
 
     fn new(at: u16, shape: Shape, detail: u8) -> Self {
@@ -206,9 +219,14 @@ pub(crate) enum Root {
     /// The parts of the [library](crate::library).
     Lists,
     Texts,
+    Objects,
+    /// An object with what the script put on the functions and the prototypes of the engine: an object for each of them.
+    Changed,
+    /// An object with the symbols that `Symbol.for` made.
+    Symbols,
 }
 
-pub(crate) const ROOT_COUNT: usize = 13;
+pub(crate) const ROOT_COUNT: usize = 16;
 
 /// Why something did not come to its end.
 pub(crate) enum End {
@@ -293,7 +311,7 @@ impl<'m> Memory<'m> {
         (memory.base, memory.top) = (HEAD + places, HEAD + places);
         (0..places as u16).rev().for_each(|block| memory.release(block));
         memory.begin_whole();
-        let global = memory.new_object(Value::NULL).map_err(|Raised| Fault::Memory)?;
+        let global = memory.new_object(Value::prototype(Word::Object)).map_err(|Raised| Fault::Memory)?;
         memory.set_root(Root::Global, global);
         memory.task.end();
         Ok(memory)
@@ -513,6 +531,18 @@ impl<'m> Memory<'m> {
         self.set_entry(block, entry.with(flag));
     }
 
+    /// How closed an object is: 0 for one that takes new fields, and then `Object.preventExtensions`, `seal` and `freeze`.
+    pub fn level(&self, block: u16) -> u8 {
+        (self.entry(block).0 >> Entry::LEVEL & 3) as u8
+    }
+
+    /// It never gets lower.
+    pub fn raise_level(&mut self, block: u16, level: u8) {
+        let level = self.level(block).max(level & 3) as u32;
+        let entry = self.entry(block);
+        self.set_entry(block, entry.without(3 << Entry::LEVEL).with(level << Entry::LEVEL));
+    }
+
     /// Whoever made this object has to hear when nobody reaches it any more.
     pub fn set_owned(&mut self, block: u16) {
         let entry = self.entry(block);
@@ -570,6 +600,10 @@ impl<'m> Memory<'m> {
     pub fn bytes_mut(&mut self, block: u16) -> &mut [u8] {
         let span = self.span(block);
         self.words.as_flattened_mut().get_mut(span).unwrap_or_default()
+    }
+
+    pub fn byte_at(&self, at: usize) -> u8 {
+        self.words.as_flattened().get(at).copied().unwrap_or(0)
     }
 
     pub fn at(&self, span: Range<usize>) -> &[u8] {
@@ -678,7 +712,7 @@ impl<'m> Memory<'m> {
     }
 
     pub fn code_byte(&self, at: usize) -> u8 {
-        self.words.as_flattened().get(self.code + at).copied().unwrap_or(0)
+        self.byte_at(self.code + at)
     }
 
     pub fn code_half(&self, at: usize) -> u16 {
@@ -779,7 +813,16 @@ impl<'m> Memory<'m> {
                 block
             }
         };
-        let is_values = matches!(shape, Shape::Object | Shape::Array | Shape::Scope | Shape::Function);
+        let is_values = matches!(
+            shape,
+            Shape::Object
+                | Shape::Array
+                | Shape::Scope
+                | Shape::Function
+                | Shape::Slot
+                | Shape::Symbol
+                | Shape::Boxed
+        );
         let filler = if is_values { Value::EMPTY.to_bits() } else { 0 };
         while let Some(piece) = self.task.piece(words, PIECE)? {
             self.fill(self.head(block) + 1 + piece.start, piece.len(), filler);

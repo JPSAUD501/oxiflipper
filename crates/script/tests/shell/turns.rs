@@ -64,10 +64,14 @@ pub fn load_part<'m>(
     script: Script<'m>,
     classes: &'m Classes,
     part: Part,
-    bytes: &[u8],
     scratch: usize,
     pace: &mut dyn Pace,
 ) -> Script<'m> {
+    let bytes: &[u8] = match part {
+        Part::Lists => include_bytes!("../../library/lists.js"),
+        Part::Texts => include_bytes!("../../library/texts.js"),
+        Part::Objects => include_bytes!("../../library/objects.js"),
+    };
     let source = Source { name: part.file(), bytes, names: Names::Global, page: PAGE, scratch };
     let mut script = read_in(script, classes, &source, pace);
     script.start_part(part);

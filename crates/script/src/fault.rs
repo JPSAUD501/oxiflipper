@@ -38,6 +38,8 @@ pub enum Fault {
     NotCallable,
     /// `new` of something that makes no objects.
     NotConstructor,
+    /// The class in the subject was called without `new`.
+    NeedsNew,
     /// The script threw something, which is [there](crate::Script::thrown), and nobody caught it.
     Thrown,
     /// The value has no member with the name in the subject.
@@ -121,7 +123,7 @@ const MISSING: [Missing; 11] = [
 ];
 
 /// The faults that are nothing but their name.
-const PLAIN: [Fault; 23] = [
+const PLAIN: [Fault; 24] = [
     Fault::Syntax,
     Fault::TooLarge,
     Fault::TooManyFiles,
@@ -145,6 +147,7 @@ const PLAIN: [Fault; 23] = [
     Fault::MissingField,
     Fault::BadField,
     Fault::Died,
+    Fault::NeedsNew,
 ];
 /// The code of the first one of them, behind [`Fault::Busy`].
 const FIRST_PLAIN: u32 = 9;
@@ -229,6 +232,7 @@ impl Fault {
             Self::OfTheFirmware => "$ reaches into another firmware",
             Self::NotCallable => "$ is not a function",
             Self::NotConstructor => "$ is not a constructor",
+            Self::NeedsNew => "Class constructor $ cannot be invoked without 'new'",
             Self::Thrown => "thrown",
             Self::NoMember => "Cannot read property '$'",
             Self::NotWritable => "Cannot write here",

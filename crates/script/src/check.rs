@@ -14,7 +14,7 @@ use crate::code::{Count, FILE_NAME, Step, TEXT_HEAD};
 use crate::language::{Grammar, JavaScript, Language, TypeScript};
 use crate::memory::Memory;
 use crate::reader::{File, PAGE, Reader, Reading};
-use crate::{Classes, Event, Fault, Script};
+use crate::{Classes, Event, Fault, Part, Script};
 
 /// What there is before a step: values, and scopes that were entered.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -437,12 +437,8 @@ fn a_turn_of_the_reader_is_short() {
     }
 }
 
-/// Runs a script one step at a time, up to its end or for so many steps. It gives what the longest one did, and the name
-/// of what it ended with.
-fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
-    let mut memory = vec![0; memory];
-    let classes = Classes::new(&[]);
-    let mut script = Script::new(&mut memory, &classes).expect("there is memory");
+/// Reads a file into a script, which is then at rest.
+fn read_in<'m>(mut script: Script<'m>, classes: &'m Classes, source: &str) -> Script<'m> {
     while !script.ready_to_read() {
         script.run(1);
     }
@@ -455,14 +451,33 @@ fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
             Reading::Done => break,
         }
     }
-    let mut script = Script::resume(file.close(), &classes).expect("there is a script");
+    Script::resume(file.close(), classes).expect("there is a script")
+}
+
+/// Runs a script one step at a time, up to its end or for so many steps. It gives what the longest one did, and the name
+/// of what it ended with.
+fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
+    let mut memory = vec![0; memory];
+    let classes = Classes::new(&[]);
+    let mut script = Script::new(&mut memory, &classes).expect("there is memory");
+    for part in Part::ALL {
+        script.offer(part, true);
+    }
+    script = read_in(script, &classes, source);
     script.start();
     let mut longest = 0;
     for _ in 0..steps {
         let event = script.run(1);
         longest = longest.max(script.work());
-        if !matches!(event, Event::Paused { .. }) {
-            return (longest, event);
+        match event {
+            Event::Paused { .. } => {}
+            Event::Needs(part) => {
+                let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("library").join(part.file());
+                let file = fs::read_to_string(path).expect("a part is a text");
+                script = read_in(script, &classes, &file);
+                script.start_part(part);
+            }
+            event => return (longest, event),
         }
     }
     (longest, Event::Paused { at_rest: false })

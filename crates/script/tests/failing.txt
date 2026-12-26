@@ -1,9 +1,6 @@
 modern/errors: whatever is thrown is caught
 modern/errors: the errors of the language
 modern/errors: the kinds of errors
-modern/errors: an error without new, and without a message
-modern/errors: an error of ours
-modern/errors: new, and what a plain function makes
 modern/iteration: an iterator of ours
 modern/iteration: an iterator is closed when it is left early
 modern/iteration: an iterator that ends by itself is not closed
@@ -76,9 +73,7 @@ modern/jobs: microtasks from microtasks come before timers
 modern/library: sort keeps the order of what is equal
 modern/library: the ones that make a new list
 modern/library: making lists
-modern/library: the length of a list
 modern/library: holes
-modern/library: a list and another base of its methods
 modern/library: pieces of a text
 modern/library: looking in a text
 modern/library: a text in another form
@@ -107,53 +102,17 @@ modern/library: structuredClone
 modern/library: names and lengths of the library
 modern/library: a method on what it is not made for
 modern/names: two functions share one name
-modern/names: the length and the name of a function
-modern/noticed: __p is a field like any other
 modern/noticed: letters and not bytes
-modern/objects: the order of fields
-modern/objects: assign, fromEntries, groupBy
 modern/objects: a frozen object
 modern/objects: a sealed object, and one that does not grow
 modern/objects: a frozen list
-modern/objects: defineProperty
-modern/objects: what a field is
 modern/objects: defineProperties and create
-modern/objects: a parent
-modern/objects: a setter of the parent is used
 modern/objects: a getter runs once for each time that it is read
-modern/objects: Object.is and toString
-modern/objects: symbols
-modern/objects: a symbol cannot be made with new
-modern/objects: super in an object
-modern/objects: call, apply and bind
-modern/objects: a bound constructor
-modern/objects: fields of a function
-modern/objects: a class
-modern/objects: a class is no function to call
-modern/objects: a class that goes on from another
-modern/objects: this before super
-modern/objects: the order of fields and constructors
-modern/objects: the order in which a class is made
-modern/objects: private names
-modern/objects: private names of two classes from one text
-modern/objects: a private name is there only once
-modern/objects: get and set of a class
-modern/objects: fields are their own, and arrows in them keep this
-modern/objects: a field without a value
-modern/objects: new.target
-modern/objects: instanceof can be ours
-modern/objects: a list of ours
 modern/objects: an error and a map of ours
-modern/objects: a class in an expression
-modern/objects: extends something that is worked out, or nothing
-modern/objects: a method is taken from its object
-modern/objects: super in static methods, getters and arrows
-modern/objects: getOwnPropertyNames of a class
 modern/objects: globalThis does not have the names of a file
 modern/ours: letters are counted, and not bytes
 modern/ours: an encoder makes bytes of letters, whatever the text is made of
 modern/ours: a buffer without new
-modern/ours: symbols that are not there
 modern/ours: the lines of an error have the name of the file
 modern/ours: names of the script are not fields of globalThis, and are fields of global
 modern/parts: test and exec
@@ -182,11 +141,9 @@ modern/parts: dates from texts
 modern/parts: months that go over their end
 modern/parts: dates before 1970, and no date
 modern/parts: a date as a text
-modern/syntax: for in goes over what is inherited
 modern/syntax: for of
 modern/syntax: a tag gets the pieces
 modern/syntax: a tag gets the same pieces each time
-modern/syntax: get and set
 modern/syntax: spread in calls, lists and objects
 modern/syntax: patterns
 modern/syntax: patterns that assign
@@ -194,47 +151,26 @@ modern/syntax: patterns in parameters
 modern/syntax: patterns in a loop
 modern/syntax: a pattern of nothing
 modern/syntax: an arrow with a bracket around everything
-modern/syntax: in and instanceof
 modern/syntax: a division and a regular expression
 modern/syntax: a class, and all that is in one
 modern/syntax: with
-modern/values: typeof
 modern/values: a digit too many
 modern/values: questions about numbers
 modern/values: the borders of numbers
-modern/values: values as texts
-modern/values: values as objects
-modern/values: Symbol.toPrimitive says what is wanted
 modern/values: a symbol is no number and no text
-modern/values: fields of simple values
 types: a call with types
 types: types without a call after them
 types: a tagged template with types
 types: signs that close more than one type
 types: async and types
 types: not nothing
-types: words of types on a line of their own
-types: fields and methods called like words
-types: functions with more than one form
 types: imports of types
 types: an import whose names are only types
 types: an import of something called type
 types: names that are called type and as
 types: a file that gives types away
-types: a class with types everywhere
-types: a class that goes on from something worked out
-types: a class with parts that are only written down
-types: this as a parameter
-types: an index in a class
 types: a division and an expression after a type
-types: an enum
-types: a namespace
-types: a namespace that belongs to a function and to a class
 types: a namespace that exports a pattern, and changes what it exports
-types: parameters called like the words that make them fields
-types: fields from the parameters of a constructor
-types: fields from parameters after super
-types: a field without a value
 types: export as a whole
 types: catch, loops and patterns with types
 types: functions and methods with types
@@ -266,7 +202,6 @@ programs: 21-dates.js
 programs: 22-template.js
 programs: 23-cache.js
 programs: 24-remote.ts
-programs: 25-machine.ts
 programs: 26-result.ts
 programs: 27-queue.ts
 programs: 28-units.ts

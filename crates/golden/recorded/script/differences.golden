@@ -154,10 +154,10 @@ output: "a \n= undefined\n"
 [A list can be made shorter and longer.]
 output: "[1, 2, 3] 3\n[1, 2, 3]\n= undefined\n"
 
-[`Object.defineProperty` gives the field its value.]
+[`Object.defineProperty` makes a field that is hidden.]
 output: "undefined\n{}\n= undefined\n"
 
-[It gives back the object without a value too.]
+[It makes one with a getter too.]
 output: "undefined undefined\n= undefined\n"
 
 [A field of the parent can be counted up. The object gets its own.]

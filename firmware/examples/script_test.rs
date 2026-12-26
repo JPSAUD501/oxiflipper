@@ -74,6 +74,7 @@ pub const SCRIPTS: &[(&str, &str)] = &[
     ("part.ts", include_str!("script_test/part.ts")),
     ("lists.js", include_str!("../../crates/script/library/lists.js")),
     ("texts.js", include_str!("../../crates/script/library/texts.js")),
+    ("objects.js", include_str!("../../crates/script/library/objects.js")),
 ];
 
 /// The steps of the engine before everything else gets a turn.
