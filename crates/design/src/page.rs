@@ -10,7 +10,7 @@ use crate::{
     letters::{Align, CELL, ExactLine, LINE, Weight, even_lines, exact_lines, wrap},
     line::Text,
     list::scroll_bar,
-    value::{Place, Scroll, start_in},
+    value::{Place, Scroll, Sight, start_in},
 };
 
 /// Before a line that goes on from the one over it.
@@ -118,18 +118,8 @@ impl<'a> Page<'a> {
             }
         };
         let height = canvas.height();
-        let (mut below, mut count) = (0, 0_usize);
-        each(&mut |_, part| {
-            below += part.height();
-            count += 1;
-        });
-        let mut furthest = 0;
-        each(&mut |_, part| {
-            furthest += usize::from(below > height);
-            below -= part.height();
-        });
         let each_line = |show: &mut dyn FnMut(Place, i32)| each(&mut |start, part| show(start, part.height()));
-        let first = self.scroll.first(&each_line, furthest, height, self.after == 0);
+        let Sight { first, furthest, count } = self.scroll.sight(&each_line, height, self.after == 0);
 
         let (mut y, mut index, mut seen) = (0, 0, (usize::MAX, 0));
         let mut marked = None;

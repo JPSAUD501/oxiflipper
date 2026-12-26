@@ -1,6 +1,6 @@
 [package]
 name = "oxiflipper-pack"
-description = "Makes the modules that the firmware loads from the SD card"
+description = "Makes the modules and the packages of apps that are loaded from the SD card"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,8 +9,10 @@ publish.workspace = true
 
 [dependencies]
 object = { version = "0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
+oxiflipper-calls.workspace = true
 oxiflipper-hash.workspace = true
 oxiflipper-modules.workspace = true
+oxiflipper-sandbox.workspace = true
 
 [lints]
 workspace = true

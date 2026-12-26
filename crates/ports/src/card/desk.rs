@@ -2,7 +2,7 @@
 
 use core::cell::{Cell, RefCell};
 use core::future::{Future, poll_fn};
-use core::ops::{ControlFlow, Range};
+use core::ops::{ControlFlow, DerefMut, Range};
 use core::pin::pin;
 use core::str;
 use core::task::{Context, Poll};
@@ -433,39 +433,46 @@ fn unpack<'a>(entries: &mut &'a [u8]) -> Option<Listed<'a>> {
     })
 }
 
-/// Answers the desks, one question after the other, for as long as it is polled. It has the card, and puts the date on
-/// what changes. When nobody asked for a while, the card gets what makes its next start faster.
-pub async fn serve<B: Blocks>(storage: &mut Storage<B>, desks: &[&Desk], clock: &dyn Clock) -> ! {
+/// Answers the desks, one question after the other, for as long as it is polled. It borrows the card for each one, so
+/// that whoever has it can look after it in between, and puts the date on what changes. When nobody asked for a while,
+/// the card gets what makes its next start faster.
+pub async fn serve<B, L>(lend: impl AsyncFn() -> L, desks: &[&Desk], clock: &dyn Clock) -> !
+where
+    B: Blocks,
+    L: DerefMut<Target = Storage<B>>,
+{
     /// In milliseconds. A starting point.
     const IDLE: u64 = 2000;
 
     let mut turn = 0;
     let mut rests_at = None;
+    // Whoever comes after the one that was served last goes first.
+    let next = |turn: usize| {
+        let mut asking = (0..desks.len()).filter(|at| desks[*at].step.get() == Step::Asked);
+        asking.clone().find(|at| *at >= turn).or_else(|| asking.next())
+    };
     loop {
-        let next = poll_fn(|cx| {
+        let is_idle = poll_fn(|cx| {
             desks.iter().for_each(|desk| desk.server.register(cx.waker()));
-            let mut waiting = (0..desks.len()).filter(|at| desks[*at].step.get() == Step::Asked);
-            // Whoever comes after the one that was served last goes first.
-            let next = waiting.clone().find(|at| *at >= turn).or_else(|| waiting.next());
-            match (next, rests_at) {
-                (Some(at), _) => Poll::Ready(Some(at)),
-                (None, Some(moment)) => clock.poll_until(cx, moment).map(|()| None),
+            match (next(turn), rests_at) {
+                (Some(_), _) => Poll::Ready(false),
+                (None, Some(moment)) => clock.poll_until(cx, moment).map(|()| true),
                 (None, None) => Poll::Pending,
             }
         })
         .await;
-        match next {
-            Some(at) => {
-                storage.set_now(clock.date());
-                desks[at].serve(storage).await;
-                turn = at + 1;
-                rests_at = Some(clock.now().saturating_add(IDLE));
-            }
-            None => {
-                // Whatever is wrong with the card, the next one who asks is told.
-                let _ = storage.rest().await;
-                rests_at = None;
-            }
+        let mut storage = lend().await;
+        // That can take seconds, and in them a question can be given up and another one asked. So only what is on the
+        // desks now counts.
+        if let Some(at) = next(turn) {
+            storage.set_now(clock.date());
+            desks[at].serve(&mut *storage).await;
+            turn = at + 1;
+            rests_at = Some(clock.now().saturating_add(IDLE));
+        } else if is_idle {
+            // Whatever is wrong with the card, the next one who asks is told.
+            let _ = storage.rest().await;
+            rests_at = None;
         }
     }
 }

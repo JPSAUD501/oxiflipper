@@ -5,17 +5,23 @@
 
 use embassy_stm32::i2c::Error;
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_parts::gauge::{
-    ADDRESS, Access, BATTERY, CHARGE, CONTROL, DATA, Entry, NUMBER, OPERATION, Operation, SELECT, is_first_battery,
-    order,
+use oxiflipper_parts::{
+    charger::State,
+    gauge::{
+        ADDRESS, Access, BATTERY, CHARGE, CONTROL, CURRENT, DATA, Entry, FITS, FLAGS, Flags, HEALTH, LEFT, NEVER,
+        NUMBER, OPERATION, Operation, SELECT, TEMPERATURE, UNTIL_EMPTY, UNTIL_FULL, VOLTAGE, celsius, is_first_battery,
+        order,
+    },
 };
+use oxiflipper_services::{battery::Reading, log::Level};
 
-use crate::bus::Bus;
+use crate::{bus::Bus, log};
 
 /// How long it takes to have an answer ready. Upstream gives it 1 ms, and `after_millis(1)` can be a little less.
 const ANSWER: Duration = Duration::from_millis(2);
 
-#[derive(defmt::Format)]
+#[derive(Debug)]
+#[expect(dead_code, reason = "the log prints what is inside")]
 pub enum Fault {
     Bus(Error),
     /// Something else answers at its address.
@@ -32,9 +38,28 @@ impl From<Error> for Fault {
     }
 }
 
-/// How full the battery is, from 0 to 100.
-pub async fn level(bus: &Bus) -> Result<u8, Error> {
-    Ok(word(bus, CHARGE).await?.min(100) as u8)
+/// All that it knows about the battery, together with what the charger just said.
+pub async fn read(bus: &Bus, charger: State) -> Result<Reading, Error> {
+    const WHAT: [u8; 10] = [CHARGE, HEALTH, VOLTAGE, CURRENT, TEMPERATURE, LEFT, FITS, UNTIL_EMPTY, UNTIL_FULL, FLAGS];
+    let mut words = [0; WHAT.len()];
+    // In one place, because each place that waits for the bus takes 300 bytes.
+    for (to, register) in words.iter_mut().zip(WHAT) {
+        *to = word(bus, register).await?;
+    }
+    let [level, health, millivolts, current, temperature, left, fits, until_empty, until_full, flags] = words;
+    let milliamperes = current.cast_signed();
+    Ok(Reading {
+        level: level.min(100) as u8,
+        health: health.min(100) as u8,
+        millivolts,
+        milliamperes,
+        temperature: celsius(temperature),
+        left,
+        fits,
+        minutes: Some(if milliamperes > 0 { until_full } else { until_empty }).filter(|minutes| *minutes != NEVER),
+        is_empty: Flags(flags).is_empty(),
+        charger,
+    })
 }
 
 /// Makes sure that it knows the battery. It nearly always does, because it stays on with the device off.
@@ -51,7 +76,7 @@ pub async fn start(bus: &Bus) -> Result<(), Fault> {
         until(bus, "unsealed", 20, |now| now.access() == Some(Access::Unsealed)).await?;
     }
     if !knows_battery(bus).await? {
-        defmt::info!("the gauge learns the battery");
+        log::say!(Level::Info, "power", "the gauge learns the battery");
         teach(bus).await?;
         if !has_battery(bus).await? {
             return Err(Fault::Forgot);

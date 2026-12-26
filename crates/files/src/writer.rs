@@ -32,6 +32,9 @@ pub enum Data<'a> {
     EightBytes([u8; 8]),
     /// Whatever else is a list, such as bytes of which some are not known.
     Items(&'a dyn Items),
+    /// Only this one of a list, for a line that is made of several things. The list has all the lines of its kind, because a
+    /// line cannot keep what it is made of.
+    Item(&'a dyn Items, usize),
 }
 
 /// A list that a format writes in its own way, with a space between two.
@@ -130,7 +133,13 @@ impl Data<'_> {
             Self::FourBytes(bytes) => bytes.len(),
             Self::EightBytes(bytes) => bytes.len(),
             Self::Items(items) => items.count(),
-            Self::Text(_) | Self::Number(_) | Self::Signed(_) | Self::Decimal(_) | Self::Switch(_) | Self::Hex(_) => 1,
+            Self::Text(_)
+            | Self::Number(_)
+            | Self::Signed(_)
+            | Self::Decimal(_)
+            | Self::Switch(_)
+            | Self::Hex(_)
+            | Self::Item(..) => 1,
         }
     }
 
@@ -149,6 +158,7 @@ impl Data<'_> {
             Self::FourBytes(bytes) => write!(out, "{:02X}", bytes[at]),
             Self::EightBytes(bytes) => write!(out, "{:02X}", bytes[at]),
             Self::Items(items) => items.write(at, out),
+            Self::Item(items, at) => items.write(*at, out),
         }
     }
 }

@@ -106,34 +106,51 @@ MOMENTUM_SOURCES += $(patsubst %, $(PLUGINS)/%.c, aic all_in_one clipper emv its
 # Two more files make a plugin of their own for each kind of card.
 VARIANTS := ndef_slix ndef_t4t ndef_ul saflok_ul
 
-OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
-	$(filter-out src/nfc_base.c src/nfc_chip.c src/cc1101.c, $(wildcard src/*.c shim/*.c)))
-THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES)) \
-	$(VARIANTS:%=$(OBJECTS)/variants/%.o)
+# Readers and cards, and the drivers of the radios, each with a radio of our own in the file of its name. A piece has a
+# door, `answer_` and its name, so that another radio can be beside this one.
+RADIOS := nfc_base nfc_chip nfc_felica nfc_ultralight cc1101
+both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
+	$(wildcard $(MOMENTUM)/lib/nfc/protocols/$(1)/*_$(side).c)))
 
-# The readers and cards of ISO14443, with a radio of our own in src/nfc_base.c. They are one piece with one door, so that
-# another radio can be beside this one.
-BLOCKS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
-	$(wildcard $(MOMENTUM)/lib/nfc/protocols/iso14443_*/*_$(side).c))) $(OBJECTS)/ours/src/nfc_base.o
+# This one has a second door, for the families whose readers talk over its radio.
+nfc_base_DOORS := nfc_desfire
+nfc_base_PARTS := $(foreach family, iso14443_* mf_desfire emv st25tb, $(call both_sides,$(family))) \
+	$(OBJECTS)/theirs/lib/nfc/helpers/nxp_native_command.o $(nfc_base_DOORS:%=$(OBJECTS)/ours/src/%.o)
 
-# The driver of the NFC chip, with a chip of our own in src/nfc_chip.c. It is a piece with one door too, because it moves
-# pins and waits for them, and nothing else here has any.
-NFC_CHIP := $(patsubst %.c, $(OBJECTS)/theirs/%.o, lib/drivers/st25r3916.c lib/drivers/st25r3916_reg.c \
+nfc_felica_PARTS := $(foreach family, felica iso15693_3 slix, $(call both_sides,$(family)))
+
+# One parser of NDEF for each place where a message can be.
+ndef_of_ultralight := 1
+ndef_of_classic := 2
+ndef_of_slix := 3
+ndef_of_type_4 := 4
+NDEF := $(patsubst %, $(OBJECTS)/ndef/ndef_of_%.o, ultralight classic slix type_4)
+nfc_ultralight_PARTS := $(NDEF) $(foreach family, iso14443_3a mf_ultralight type_4_tag ntag4xx mf_desfire, \
+	$(call both_sides,$(family))) $(patsubst %, $(OBJECTS)/theirs/%.o, lib/nfc/helpers/nxp_native_command \
+	lib/toolbox/pretty_format applications/main/nfc/helpers/mf_ultralight_auth)
+
+# The driver of the NFC chip, with a chip of our own in src/nfc_chip.c. It is a piece too, because it moves pins and
+# waits for them, and nothing else here has any.
+nfc_chip_PARTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, lib/drivers/st25r3916.c lib/drivers/st25r3916_reg.c \
 	$(addprefix targets/f7/furi_hal/furi_hal_nfc, .c _event.c _felica.c _irq.c _iso14443a.c _iso14443b.c _iso15693.c) \
 	lib/digital_signal/digital_signal.c lib/digital_signal/presets/nfc/iso14443_3a_signal.c \
-	lib/digital_signal/presets/nfc/iso15693_signal.c lib/signal_reader/parsers/iso15693/iso15693_parser.c) \
-	$(OBJECTS)/ours/src/nfc_chip.o
-$(NFC_CHIP): OURS := -Ishim/chip $(OURS)
-$(NFC_CHIP): THEIRS := -Ishim/chip $(THEIRS)
+	lib/digital_signal/presets/nfc/iso15693_signal.c lib/signal_reader/parsers/iso15693/iso15693_parser.c)
+$(OBJECTS)/ours/src/nfc_chip.o: OURS := -Ishim/chip $(OURS)
+$(nfc_chip_PARTS): THEIRS := -Ishim/chip $(THEIRS)
 
 # The Sub-GHz chip, with a pretend one in src/cc1101.c. The drivers of the hardware that the rest of the oracle does without
 # are here, so this is one piece with one door.
-SUBGHZ_CHIP := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal_subghz targets/f7/furi_hal/furi_hal_region \
+cc1101_PARTS := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal_subghz targets/f7/furi_hal/furi_hal_region \
 	lib/drivers/cc1101 lib/subghz/devices/cc1101_configs applications/drivers/subghz/cc1101_ext/cc1101_ext \
-	applications/main/subghz/helpers/subghz_frequency_analyzer_worker) $(OBJECTS)/ours/src/cc1101.o
+	applications/main/subghz/helpers/subghz_frequency_analyzer_worker)
+
+OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
+	$(filter-out $(RADIOS:%=src/%.c) $(nfc_base_DOORS:%=src/%.c), $(wildcard src/*.c shim/*.c)))
+THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES)) \
+	$(VARIANTS:%=$(OBJECTS)/variants/%.o)
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o $(OBJECTS)/nfc_chip.o $(OBJECTS)/cc1101.o
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(RADIOS:%=$(OBJECTS)/%.o) $(OBJECTS)/console.o
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -144,17 +161,16 @@ $(OBJECTS)/momentum.o: $(THEIR_OBJECTS) shim/symbols.txt
 	@ld -r -m elf_i386 $(THEIR_OBJECTS) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt $@
 
-$(OBJECTS)/nfc_base.o: $(BLOCKS) shim/symbols.txt
-	@ld -r --force-group-allocation -m elf_i386 $(BLOCKS) -o $@
-	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_base $@
+.SECONDEXPANSION:
+$(RADIOS:%=$(OBJECTS)/%.o): $(OBJECTS)/%.o: $(OBJECTS)/ours/src/%.o $$($$*_PARTS) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(filter %.o, $^) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt $(patsubst %, --keep-global-symbol=answer_%, $* $($*_DOORS)) $@
 
-$(OBJECTS)/nfc_chip.o: $(NFC_CHIP) shim/symbols.txt
-	@ld -r --force-group-allocation -m elf_i386 $(NFC_CHIP) -o $@
-	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_chip $@
-
-$(OBJECTS)/cc1101.o: $(SUBGHZ_CHIP) shim/symbols.txt
-	@ld -r --force-group-allocation -m elf_i386 $(SUBGHZ_CHIP) -o $@
-	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_cc1101 $@
+# It has the length of a text as a constant, which gcc only works out when it optimizes.
+$(NDEF): $(OBJECTS)/ndef/%.o: $(MOMENTUM)/applications/main/nfc/plugins/supported_cards/ndef.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(THEIRS) $(OPTIMIZE:-O0=-O1) $(SYSROOT) $(addprefix -I$(MOMENTUM)/lib/, flipper_application bit_lib) -DNDEF_PROTO=$($*) \
+		-Dndef_plugin_ep=$* $(foreach part, record message tlv, -Dndef_parse_$(part)=$*_$(part)) -MMD -c $< -o $@
 
 $(OBJECTS)/ours/src/cc1101.o: OURS := -Ishim/cc1101 -I$(MOMENTUM)/lib/drivers $(OURS)
 
@@ -211,11 +227,9 @@ $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...
 # On the Flipper, a header of the radio brings furi.h before it is needed.
 $(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include furi.h
 
-# A Flipper is built without the checks of the strings, and one plugin asks for more letters than a number has.
-$(OBJECTS)/theirs/furi/core/string.o: THEIRS += -DNDEBUG
-
-# It uses a variable that never changes where C wants a constant, which gcc only takes when it optimizes.
-$(OBJECTS)/variants/ndef_%.o: THEIRS += -O1
+# One uses a variable that never changes where C wants a constant, and the other has functions that nobody calls for the card
+# that it is compiled for. gcc takes the first and leaves the second out only when it optimizes.
+$(VARIANTS:%=$(OBJECTS)/variants/%.o): THEIRS += -O1
 
 # Bad KB has a profile of its own with the same name.
 $(OBJECTS)/theirs/applications/system/hid_app/helpers/ble_hid_ext_profile.o: \
@@ -245,4 +259,77 @@ $(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
 $(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
 $(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d) $(NFC_CHIP:.o=.d) $(SUBGHZ_CHIP:.o=.d)
+# The command line and the messages, with Momentum's own storage service, FatFs and command threads. The other areas have
+# stand-ins with the same names, so all but one name of this part stays inside of it.
+CONSOLE_INCLUDES := -Iconsole/include -I$(OBJECTS)/messages \
+	$(addprefix -I$(MOMENTUM)/, lib/nanopb lib/fatfs targets/f7/fatfs targets/f7 targets/f7/inc lib/drivers lib/momentum \
+	lib/flipper_application lib/update_util)
+
+MESSAGES := flipper application desktop gpio gui property storage system
+
+CONSOLE_SOURCES := \
+	furi/core/log.c furi/core/pubsub.c lib/print/printf_tiny.c lib/print/wrappers.c lib/datetime/datetime.c \
+	lib/fatfs/diskio.c lib/fatfs/ff.c lib/fatfs/ff_gen_drv.c lib/fatfs/option/unicode.c \
+	targets/f7/fatfs/fatfs.c targets/f7/fatfs/user_diskio.c targets/f7/furi_hal/furi_hal_info.c \
+	lib/nanopb/pb_common.c lib/nanopb/pb_decode.c lib/nanopb/pb_encode.c \
+	lib/toolbox/args.c lib/toolbox/dir_walk.c lib/toolbox/md5_calc.c lib/toolbox/path.c lib/toolbox/property.c \
+	lib/toolbox/stream/file_stream.c lib/toolbox/stream/stream.c \
+	lib/toolbox/cli/cli_ansi.c lib/toolbox/cli/cli_command.c lib/toolbox/cli/cli_registry.c \
+	lib/toolbox/cli/shell/cli_shell.c lib/toolbox/cli/shell/cli_shell_completions.c \
+	lib/toolbox/cli/shell/cli_shell_line.c \
+	applications/services/cli/cli_main_commands.c applications/services/cli/cli_main_shell.c \
+	applications/services/input/input_cli.c applications/services/power/power_cli.c \
+	applications/services/rpc/rpc.c applications/services/rpc/rpc_cli.c applications/services/rpc/rpc_property.c \
+	applications/services/rpc/rpc_storage.c applications/services/rpc/rpc_system.c \
+	applications/services/storage/filesystem_api.c applications/services/storage/storage_cli.c \
+	applications/services/storage/storage_external_api.c applications/services/storage/storage_glue.c \
+	applications/services/storage/storage_internal_api.c applications/services/storage/storage_processing.c \
+	applications/services/storage/storage_sd_api.c applications/services/storage/storages/storage_ext.c
+
+CONSOLE_OBJECTS := $(patsubst console/%.c, $(OBJECTS)/console/ours/%.o, $(wildcard console/*.c)) \
+	$(patsubst %.c, $(OBJECTS)/console/theirs/%.o, $(CONSOLE_SOURCES)) \
+	$(MESSAGES:%=$(OBJECTS)/console/messages/%.o) $(OBJECTS)/console/power_info.o
+
+$(OBJECTS)/console.o: $(CONSOLE_OBJECTS) shim/symbols.txt console/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(CONSOLE_OBJECTS) -o $(OBJECTS)/console-parts.o
+	@objcopy --redefine-syms=shim/symbols.txt --redefine-syms=console/symbols.txt $(OBJECTS)/console-parts.o
+	@ld -r -m elf_i386 $(OBJECTS)/console-parts.o -o $@
+	@objcopy --keep-global-symbol=answer_console $@
+
+$(OBJECTS)/messages/done: $(wildcard $(MOMENTUM)/assets/protobuf/*)
+	@mkdir -p $(@D)
+	@$(FOLDER)/python/bin/python $(MOMENTUM)/lib/nanopb/generator/nanopb_generator.py -q \
+		-I$(MOMENTUM)/assets/protobuf -D$(@D) $(MESSAGES:%=$(MOMENTUM)/assets/protobuf/%.proto)
+	@touch $@
+
+$(CONSOLE_OBJECTS): $(OBJECTS)/messages/done
+
+# Where memory starts, which the storage service compares its pointers with.
+CONSOLE_THEIRS := $(CONSOLE_INCLUDES) $(THEIRS) -DSRV_CLI -DSRAM_BASE=0 -DPB_ENABLE_MALLOC
+
+$(OBJECTS)/console/ours/%.o: console/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_INCLUDES) $(OURS) $(SYSROOT) -MMD -c $< -o $@
+
+$(OBJECTS)/console/theirs/%.o: $(MOMENTUM)/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -MMD -c $< -o $@
+
+# These find the real headers of Furi beside them before the shim. Read from a pipe they have no folder.
+$(OBJECTS)/console/theirs/furi/core/%.o: $(MOMENTUM)/furi/core/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -iquote shim/furi/core -iquote $(MOMENTUM)/furi/core -x c -c - -o $@ < $<
+
+$(MESSAGES:%=$(OBJECTS)/console/messages/%.o): $(OBJECTS)/console/messages/%.o: $(OBJECTS)/messages/done Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -MMD -c $(OBJECTS)/messages/$*.pb.c -o $@
+
+# Only the two functions at its end, which say what is known of the battery. The rest of the file is the chip.
+$(OBJECTS)/console/power_info.o: $(MOMENTUM)/targets/f7/furi_hal/furi_hal_power.c Makefile
+	@mkdir -p $(@D)
+	@{ echo '#include "power_info.h"'; sed -n '/^void furi_hal_power_info_get/,$$p' $<; } > $(@:.o=.c)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -MMD -c $(@:.o=.c) -o $@
+
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) \
+	$(foreach radio, $(RADIOS), $($(radio)_PARTS:.o=.d) $(OBJECTS)/ours/src/$(radio).d) \
+	$(CONSOLE_OBJECTS:.o=.d)

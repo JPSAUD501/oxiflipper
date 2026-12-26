@@ -123,6 +123,11 @@ impl<'a> Row<'a> {
         Self { is_alone: true, ..Self::of(action) }
     }
 
+    /// Whether it is [`Row::of`] an action.
+    pub const fn is_action(&self) -> bool {
+        self.is_action
+    }
+
     pub const fn icon(self, icon: Icon) -> Self {
         Self { icon: Some(icon), ..self }
     }
@@ -131,6 +136,11 @@ impl<'a> Row<'a> {
     /// the middle of that place, and what goes past its edges is left out, so it never covers a word.
     pub const fn picture(self, picture: &'a Drawing<'a>) -> Self {
         Self { picture: Some(picture), ..self }
+    }
+
+    /// What is in the place of the icon, when it is not one of ours.
+    pub const fn own_picture(&self) -> Option<&'a Drawing<'a>> {
+        self.picture
     }
 
     /// What OK does when it is held, beside what a press of it does: "Open" is a press and "Send" is held. A press only
@@ -330,7 +340,7 @@ impl Detail<'_> {
             Self::Choice(text) if !portrait => text.width(Weight::Regular) + ARROWS,
             Self::Text(text) | Self::News(text) | Self::Choice(text) => text.width(Weight::Regular) + 4,
             Self::Switch(_) => ON.width() + 4,
-            Self::Chosen(true) => CHOSEN.width() + 4,
+            Self::Chosen(true) => CHOSEN.width() + 2,
             Self::More => TO_RIGHT.width() + 3,
             Self::Carried => TO_UP.width() + 4,
             Self::Strength(_) => STRENGTH + 4,

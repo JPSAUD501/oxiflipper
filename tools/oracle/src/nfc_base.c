@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Conversations with a card of ISO14443, one frame at a time. The radio is here: what comes back is in the request, and
 // what goes out is in the answer.
-#include "oracle.h"
+#include "nfc_radio.h"
 
 #include <flipper_format/flipper_format.h>
-#include <nfc/helpers/iso14443_crc.h>
 #include <nfc/nfc_device.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a_listener_i.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a_poller_i.h>
@@ -22,12 +21,6 @@
 
 extern const NfcPollerBase nfc_poller_iso14443_3a, nfc_poller_iso14443_3b, nfc_poller_iso14443_4a, nfc_poller_iso14443_4b;
 extern const NfcListenerBase nfc_listener_iso14443_3a, nfc_listener_iso14443_4a;
-
-struct Nfc {
-    Iso14443CrcType checksum;
-    /** What the card says, one word for each question. */
-    Words* answers;
-};
 
 static void put_line(const char* who, const uint8_t* bytes, size_t bits, const char* after) {
     char line[2 * BYTES_CAPACITY + 64];

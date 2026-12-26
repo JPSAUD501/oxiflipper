@@ -1725,6 +1725,7 @@ fn a_tap_of_ok_after_two_other_keys_does_not_go_on() {
     port.device.now = now;
     [Key::Back, Key::Left, Key::Ok].into_iter().for_each(|key| port.device.shell.down(key, now));
     port.device.shell.up(Key::Ok, now);
+    // Whoever does the work asks for it after every key.
     port.run();
     port.device.shell.tick(now + 10);
     port.run();

@@ -1,0 +1,17 @@
+[package]
+name = "oxiflipper-card"
+description = "The one who has the SD card: it notices the card, gets it ready, and lends its files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embassy-futures.workspace = true
+embassy-sync.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-turns.workspace = true
+
+[lints]
+workspace = true
