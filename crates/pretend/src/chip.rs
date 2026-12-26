@@ -492,9 +492,11 @@ impl Sends {
             _ => return,
         };
         for _ in 0..2 {
+            self.over = 0;
             self.send(true);
             self.steps.push_back((rests, self.cycles));
         }
+        self.over = 0;
     }
 
     fn send(&mut self, bit: bool) {

@@ -18,7 +18,9 @@ use core::{
     cell::Cell,
     convert::Infallible,
     fmt::{self, Write},
+    mem::MaybeUninit,
     ops::Deref,
+    pin::Pin,
     sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering::Relaxed},
 };
 
@@ -77,6 +79,8 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/jobs/mod.rs"]
+mod jobs;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
@@ -89,6 +93,8 @@ mod ports;
 mod random;
 #[path = "../src/restart.rs"]
 mod restart;
+#[path = "trial/rfid.rs"]
+mod rfid;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -155,7 +161,53 @@ const SAID: usize = 8192;
 const SILENCE: i32 = 0;
 const LOST: i32 = i32::MIN;
 
-/// It is as big as the memory that is always there, so it lies in the arena, which no module uses here.
+/// The arena, which no module uses here. The shell and the jobs of an area need more stack than there is beside the shell
+/// itself, so the stack is here too, with nothing below it but the future of a job.
+#[repr(C, align(8))]
+struct Arena {
+    report: Report,
+    rings: MaybeUninit<[[AtomicU32; jobs::rfid::PLACES]; 2]>,
+    work: [MaybeUninit<u64>; 4096],
+    stack: [MaybeUninit<u64>; 6 * 1024],
+}
+
+const _: () = assert!(size_of::<Arena>() <= 136 * 1024, "the arena has 136 KB");
+
+impl Arena {
+    /// It has the room, at an address that suits any number, and nothing else is there.
+    fn get() -> *mut Self {
+        unsafe extern "C" {
+            static mut _arena_start: u32;
+        }
+        (&raw mut _arena_start).cast()
+    }
+}
+
+/// A future that lies there, as the one of a job makes the task too big to be put together on the stack.
+struct Placed<'p, F>(&'p mut MaybeUninit<F>);
+
+impl<'p, F> Placed<'p, F> {
+    fn new(place: &'p mut [MaybeUninit<u64>], future: F) -> Self {
+        assert!(size_of::<F>() <= size_of_val(place) && align_of::<F>() <= align_of::<u64>());
+        // SAFETY: it has the room for one, which may be anything until it is written.
+        let place = unsafe { &mut *place.as_mut_ptr().cast::<MaybeUninit<F>>() };
+        place.write(future);
+        Self(place)
+    }
+
+    fn get(&mut self) -> Pin<&mut F> {
+        // SAFETY: it was written in `new`, and stays where it is until it is dropped.
+        unsafe { Pin::new_unchecked(self.0.assume_init_mut()) }
+    }
+}
+
+impl<F> Drop for Placed<'_, F> {
+    fn drop(&mut self) {
+        // SAFETY: nobody uses it after this.
+        unsafe { self.0.assume_init_drop() }
+    }
+}
+
 struct InTheArena;
 
 static REPORT: InTheArena = InTheArena;
@@ -164,12 +216,8 @@ impl Deref for InTheArena {
     type Target = Report;
 
     fn deref(&self) -> &Report {
-        unsafe extern "C" {
-            static _arena_start: Report;
-        }
-        // SAFETY: the arena has 136 KB at an address that suits any number, nothing else is in it, and whatever it starts
-        // with is a value of these.
-        unsafe { &_arena_start }
+        // SAFETY: nobody writes to it but through this, and whatever it starts with is a value of these.
+        unsafe { &(*Arena::get()).report }
     }
 }
 
@@ -196,7 +244,25 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
+    // SAFETY: nobody else has that memory, and what is on this stack is not looked at again.
+    unsafe {
+        let stack = (&raw const (*Arena::get()).stack).add(1);
+        asm::bootstrap(stack.cast(), start as fn() -> ! as *const u32)
+    }
+}
+
+fn start() -> ! {
     REPORT.start();
+    let shell =
+        rfid::prepare(defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<rfid::Screens> = MaybeUninit::uninit())));
+    start_tasks(shell);
+    loop {
+        asm::wfi();
+    }
+}
+
+#[inline(never)]
+fn start_tasks(shell: &'static mut rfid::Screens) {
     let board = Board::take();
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
@@ -207,10 +273,7 @@ fn main() -> ! {
     tasks.spawn(defmt::unwrap!(press(board.keys)));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    tasks.spawn(defmt::unwrap!(try_all(&shared.bench)));
-    loop {
-        asm::wfi();
-    }
+    tasks.spawn(defmt::unwrap!(try_all(shared, shell)));
 }
 
 /// How many letters are on the page that the display draws over and over. With none, it draws nothing.
@@ -366,13 +429,15 @@ macro_rules! rings {
 }
 
 #[embassy_executor::task]
-async fn try_all(bench: &'static Turns<Bench>) {
-    let mut turn = bench.take().await;
+async fn try_all(shared: &'static Shared, shell: &'static mut rfid::Screens) {
+    let mut turn = shared.bench.take().await;
     let bench = &mut *turn;
     let rings = &mut rings!(512);
     // A card that turns the phase of its field needs them the fastest.
-    let large = &mut rings!(1024);
-    for trial in 1..=u32::MAX {
+    // SAFETY: this task is there once, and nobody else asks for them.
+    let large = unsafe { &mut (*Arena::get()).rings };
+    let large = &mut Rings::new(large.write([const { [const { AtomicU32::new(0) }; _] }; 2]));
+    for trial in 1..=17 {
         REPORT.trial.store(trial, Relaxed);
         let work = async {
             match trial {
@@ -392,14 +457,26 @@ async fn try_all(bench: &'static Turns<Bench>) {
                 14 => be_a_key_that_talks(bench, rings).await,
                 15 => stop_halfway(bench, rings, large).await,
                 16 => learn_and_send(bench, rings).await,
-                17 => copy_a_card(bench, large).await,
-                _ => core::future::pending().await,
+                _ => copy_a_card(bench, large).await,
             }
         };
-        // Whatever it is at, the next key ends it.
-        select(join(work, core::future::pending::<()>()), RIGHT.wait()).await;
-        say_what_is_not_at_rest();
+        until_right(work).await;
     }
+    // A job takes the bench by itself.
+    drop(turn);
+    for (trial, steps) in (18..).zip([rfid::Steps::Copy, rfid::Steps::Lock]) {
+        REPORT.trial.store(trial, Relaxed);
+        // SAFETY: this task is there once, and the trial before is over.
+        let place = unsafe { &mut (*Arena::get()).work };
+        until_right(Placed::new(place, rfid::run(steps, shell, shared, large, say)).get()).await;
+    }
+    REPORT.trial.fetch_add(1, Relaxed);
+}
+
+/// Whatever it is at, the next key ends it.
+async fn until_right(work: impl Future) {
+    select(join(work, core::future::pending::<()>()), RIGHT.wait()).await;
+    say_what_is_not_at_rest();
 }
 
 // What each driver borrows.
@@ -1213,6 +1290,11 @@ fn note(heard: Heard) {
 
 fn judge(is_right: bool) {
     say(format_args!("{is_right}\n"));
+    over();
+}
+
+/// One more part of a trial is over.
+fn over() {
     REPORT.done.fetch_add(1, Relaxed);
 }
 

@@ -31,6 +31,8 @@ mod header;
 mod held;
 mod interface;
 mod interrupts;
+#[expect(dead_code, reason = "no task runs the jobs yet")]
+mod jobs;
 mod keys;
 mod light;
 mod log;
