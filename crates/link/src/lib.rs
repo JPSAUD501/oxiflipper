@@ -15,7 +15,7 @@
 use core::array;
 
 use oxiflipper_protocol::{
-    Broken, Envelope, Frame, Full, Inbox,
+    Broken, Detail, Envelope, Frame, Full, Inbox,
     app::{AppState, AppStateResponse, DataExchangeRequest},
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
@@ -573,6 +573,11 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         self.state.jobs.lacks(job, u32::try_from(bytes.div_ceil(1000)).unwrap_or(u32::MAX));
     }
 
+    /// More about why this job goes wrong than its code says. It is said before its end, which is [`End::Failed`].
+    pub fn explain(&mut self, job: u32, detail: Detail<'_>) {
+        self.state.jobs.explain(job, detail);
+    }
+
     /// A job ended, with what it found until then.
     pub fn end(&mut self, job: u32, end: End, found: JobFound<'_>) {
         if self.state.jobs.end(job, end, found) {
@@ -1014,7 +1019,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
     }
 
     /// What a program hears when it may not do something.
-    fn why_not(&mut self, index: usize, code: ProblemCode) -> Problem {
+    fn why_not(&mut self, index: usize, code: ProblemCode) -> Problem<'static> {
         let place = self.place(index);
         if code == ProblemCode::StoppedByPerson {
             self.stops.refused(place, self.sessions[index].speaks_ours, self.now);
@@ -1701,7 +1706,7 @@ fn name(program: &str) -> Option<Program> {
     is_plain.then(|| Program::end_of(program))
 }
 
-pub(crate) const fn problem(code: ProblemCode) -> Problem {
+pub(crate) const fn problem(code: ProblemCode) -> Problem<'static> {
     let retry = match code {
         ProblemCode::None
         | ProblemCode::Unsupported
@@ -1732,5 +1737,5 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::InTheWay
         | ProblemCode::Damaged => ProblemRetry::AfterChange,
     };
-    Problem { code, retry, job: 0, again_after_ms: 0, missing_kb: 0 }
+    Problem::new(code, retry)
 }

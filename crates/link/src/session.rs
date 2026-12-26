@@ -162,7 +162,7 @@ impl Session {
     }
 
     /// Answers those that ended before their time. The hardware knows them by then.
-    pub fn answer_abandoned(&mut self, explain: impl Fn(ProblemCode) -> Problem) -> Result<(), Full> {
+    pub fn answer_abandoned(&mut self, explain: impl Fn(ProblemCode) -> Problem<'static>) -> Result<(), Full> {
         for index in 0..MOST_TICKETS {
             if let Some(Taken { ticket, answer: Some(code), .. }) = self.taken[index] {
                 self.refuse(ticket.command_id, ticket.voice, explain(code))?;
@@ -209,7 +209,7 @@ impl Session {
     }
 
     /// The old protocol has few words for why not, so a program that knows ours gets those too.
-    pub fn refuse(&mut self, command_id: u32, asked: Voice, problem: Problem) -> Result<(), Full> {
+    pub fn refuse(&mut self, command_id: u32, asked: Voice, problem: Problem<'_>) -> Result<(), Full> {
         let status = match asked {
             Voice::Ours => CommandStatus::Ok,
             Voice::Old(area) if self.speaks_ours => old_status(area, problem.code),

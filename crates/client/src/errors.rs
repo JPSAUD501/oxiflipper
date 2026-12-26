@@ -4,7 +4,10 @@ use std::{fmt, io, path::PathBuf};
 
 use crate::{
     Address, Found, Refused,
-    oxi::{self, problem::Code, problem::Retry},
+    oxi::{
+        self,
+        problem::{About, Code, Retry},
+    },
     pb::CommandStatus,
     words,
 };
@@ -58,16 +61,20 @@ pub struct Problem {
     pub job: u32,
     /// For how much longer the device refuses, or 0.
     pub again_after_ms: u32,
-    /// More than the code says.
+    /// What the device says more than the code.
+    pub about: About,
+    /// The value, the name or the program that `about` is about.
+    pub subject: String,
+    /// More than the code says, of an old message.
     pub detail: Option<&'static str>,
 }
 
 impl Problem {
     pub(crate) const fn new(code: Code, retry: Retry) -> Self {
-        Self { code, retry, job: 0, again_after_ms: 0, detail: None }
+        Self { code, retry, job: 0, again_after_ms: 0, about: About::Nothing, subject: String::new(), detail: None }
     }
 
-    pub(crate) const fn invalid(detail: &'static str) -> Self {
+    pub(crate) fn invalid(detail: &'static str) -> Self {
         Self { detail: Some(detail), ..Self::new(Code::Invalid, Retry::Never) }
     }
 
@@ -106,7 +113,13 @@ impl From<oxi::Problem> for Problem {
         // A newer device can have a reason that this does not know.
         let code = Code::try_from(problem.code).unwrap_or(Code::Failed);
         let retry = Retry::try_from(problem.retry).unwrap_or(Retry::Never);
-        Self { job: problem.job, again_after_ms: problem.again_after_ms, ..Self::new(code, retry) }
+        Self {
+            job: problem.job,
+            again_after_ms: problem.again_after_ms,
+            about: About::try_from(problem.about).unwrap_or(About::Nothing),
+            subject: problem.subject,
+            ..Self::new(code, retry)
+        }
     }
 }
 
@@ -154,6 +167,14 @@ impl Error {
         }
     }
 
+    /// What the device says more than the code, and the value, the name or the program that this is about.
+    pub fn about(&self) -> (About, &str) {
+        match self {
+            Self::Problem(problem) => (problem.about, &problem.subject),
+            _ => (About::Nothing, ""),
+        }
+    }
+
     pub(crate) const fn is_lost(&self) -> bool {
         matches!(self, Self::LinkLost { .. })
     }
@@ -167,7 +188,12 @@ impl fmt::Display for Error {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Problem(problem) => {
-                let said = words::said(problem.code.as_str_name(), problem.again_after_ms);
+                let said = words::said(
+                    problem.code.as_str_name(),
+                    problem.again_after_ms,
+                    problem.about.as_str_name(),
+                    &problem.subject,
+                );
                 to.write_str(problem.detail.or(said.as_deref()).unwrap_or("It did not work."))
             }
             Self::Refused(why) => write!(to, "What was asked makes no sense: {why}."),

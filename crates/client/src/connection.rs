@@ -308,7 +308,7 @@ fn failed(main: &Main) -> Option<Problem> {
     Some(match &main.content {
         Some(Content::Oxi(oxi::Message {
             body: Some(Body::Reply(oxi::Reply { result: Some(reply::Result::Problem(problem)) })),
-        })) => (*problem).into(),
+        })) => problem.clone().into(),
         _ => Problem::of_old(status),
     })
 }

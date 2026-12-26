@@ -557,11 +557,14 @@ fn here(what: &str, why: io::Error) -> Error {
 /// An error, as a program reads it.
 fn problem(error: &Error) -> Value {
     let retry = Retry::as_str_name(&error.retry());
+    let (about, subject) = error.about();
     json!({ "problem": {
         "code": error.code(),
         "retry": retry,
         "job": error.job(),
         "again_after_ms": error.again_after_ms(),
+        "about": about.as_str_name(),
+        "subject": subject,
         "says": error.to_string(),
     } })
 }

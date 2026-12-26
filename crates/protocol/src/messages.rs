@@ -8952,7 +8952,7 @@ pub mod oxi {
         ScreenPress(Screen<'a>),
         ConnectionList(ConnectionListResult<'a>),
         ConnectionLeave,
-        Problem(Problem),
+        Problem(Problem<'a>),
         Job(Job<'a>),
         FindRead(FindState<'a>),
         FindStart(FindState<'a>),
@@ -9067,7 +9067,7 @@ pub mod oxi {
 
     /// Why something was not done, or stopped halfway.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct Problem {
+    pub struct Problem<'a> {
         pub code: ProblemCode,
         pub retry: ProblemRetry,
         /// The job that is in the way.
@@ -9076,15 +9076,20 @@ pub mod oxi {
         pub again_after_ms: u32,
         /// How many kilobytes more it takes, when there is no room and the device knows.
         pub missing_kb: u32,
+        /// More than the code says, when the device knows it. The code is always one that every version has, so a program that does not know these two still knows what happened.
+        pub about: ProblemAbout,
+        pub subject: &'a str,
     }
 
-    impl Write for Problem {
+    impl Write for Problem<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, self.code as u64);
             to.number(2, self.retry as u64);
             to.number(3, u64::from(self.job));
             to.number(4, u64::from(self.again_after_ms));
             to.number(5, u64::from(self.missing_kb));
+            to.number(100, self.about as u64);
+            to.text(101, self.subject, 64);
         }
     }
 
@@ -9206,6 +9211,39 @@ pub mod oxi {
                 0 => Self::Never,
                 1 => Self::Later,
                 2 => Self::AfterChange,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// What `subject` is about.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ProblemAbout {
+        #[default]
+        Nothing = 0,
+        /// The value of the request that makes no sense, by the name of its field: "frequency_hz".
+        WrongValue = 1,
+        /// Something has the name that was asked for, and nothing in the same folder has this one.
+        FreeName = 2,
+        /// Who has what this needs, as the person knows it, such as the program that is on the cable.
+        HeldBy = 3,
+        /// The person turned the sound off in the settings of the device. Nobody refused this program.
+        SoundOff = 4,
+        /// The same for the vibration.
+        VibrationOff = 5,
+    }
+
+    impl TryFrom<Value<'_>> for ProblemAbout {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::WrongValue,
+                2 => Self::FreeName,
+                3 => Self::HeldBy,
+                4 => Self::SoundOff,
+                5 => Self::VibrationOff,
                 _ => return Err(Broken::Value),
             })
         }
@@ -9365,7 +9403,7 @@ pub mod oxi {
         pub done: u32,
         pub total: u32,
         /// Why it stopped or failed.
-        pub problem: Option<Problem>,
+        pub problem: Option<Problem<'a>>,
         /// What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with "job.get".
         pub found: Kept<'a>,
     }
@@ -10799,7 +10837,7 @@ pub mod oxi {
     }
 
     /// The most bytes that a [`Message`] takes.
-    pub const LARGEST_MESSAGE: usize = 1054;
+    pub const LARGEST_MESSAGE: usize = 1124;
 
     /// The most bytes that a [`JobFound`] takes.
     pub const LARGEST_FOUND: usize = 915;

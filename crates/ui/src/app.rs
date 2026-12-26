@@ -3,7 +3,10 @@
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
+use oxiflipper_protocol::{
+    Detail, KeptDetail,
+    oxi::{JobFound, Operation, ProblemCode, Reply, Request},
+};
 
 use crate::{
     area::Spot,
@@ -32,12 +35,17 @@ pub struct Device<'a> {
     pub(crate) lets: &'a mut Option<bool>,
     /// What somebody turns on or off that lasts.
     pub(crate) turns: &'a mut Option<(Beside, bool)>,
+    pub(crate) detail: &'a mut KeptDetail,
     pub(crate) goes: Goes,
 }
 
 impl Device<'_> {
     pub const fn asks(&mut self, wish: Wish) {
         *self.wish = Some(wish);
+    }
+
+    pub(crate) fn explain(&mut self, detail: Detail<'_>) {
+        *self.detail = KeptDetail::new(detail);
     }
 }
 

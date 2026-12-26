@@ -12,7 +12,7 @@ use oxiflipper_design::{
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
-use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_protocol::{Detail as Why, KeptDetail, oxi::Effect};
 
 use crate::{
     app::{App, Change, Device, End, Says, Wish},
@@ -234,6 +234,8 @@ pub struct Shell<A: App> {
     said_to_work: Option<bool>,
     /// What the last touch turns on or off.
     turns: Option<(Beside, bool)>,
+    /// For the program that asked for what went wrong.
+    detail: KeptDetail,
     sides: [Side<A::Work>; Beside::ALL.len()],
     /// What was on as the panel opened.
     has_row: [bool; Beside::ALL.len()],
@@ -338,6 +340,7 @@ impl<A: App> Shell<A> {
             wish: None,
             said_to_work: None,
             turns: None,
+            detail: KeptDetail::default(),
             sides: [const { Side::NONE }; _],
             has_row: [false; _],
             gave: None,
@@ -445,9 +448,15 @@ impl<A: App> Shell<A> {
     /// Does something in the app, with what it may change of the device.
     fn with<T>(&mut self, act: impl FnOnce(&mut A, &mut Device<'_>) -> T) -> T {
         let (goes, card) = (self.goes(), self.card);
-        let Self { app, settings, favorites, home, condition, now, wish, said_to_work, turns, .. } = self;
+        let Self { app, settings, favorites, home, condition, now, wish, said_to_work, turns, detail, .. } = self;
         let (condition, now, lets) = (condition.as_ref(), *now, said_to_work);
-        act(app, &mut Device { settings, favorites, home, condition, card, now, wish, lets, turns, goes })
+        act(app, &mut Device { settings, favorites, home, condition, card, now, wish, lets, turns, detail, goes })
+    }
+
+    /// More about why the last thing that a program asked for did not begin, or its work failed, than the code says. The link
+    /// tells it to the program with the problem, so whoever joins them asks at once, as for [`Shell::found`].
+    pub fn detail(&self) -> Option<Why<'_>> {
+        self.detail.get()
     }
 
     /// Whether there is nothing left to show, so that the power can go.
@@ -877,6 +886,7 @@ impl<A: App> Shell<A> {
     fn give(&mut self, number: u32, pending: Pending<A::Work>) -> Order<A::Work> {
         let Pending { work, by, is_command, .. } = pending;
         debug_assert!(by == By::Person || self.refused.is_none(), "the person stopped the program that this is for");
+        self.detail = KeptDetail::default();
         // What it brings may be on the screen already, from the time before.
         self.app.begins(&work);
         self.is_stale = true;

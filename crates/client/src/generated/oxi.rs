@@ -6311,7 +6311,7 @@ pub mod reply {
     }
 }
 /// Why something was not done, or stopped halfway.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Problem {
     #[prost(enumeration = "problem::Code", tag = "1")]
     pub code: i32,
@@ -6327,6 +6327,12 @@ pub struct Problem {
     /// How many kilobytes more it takes, when there is no room and the device knows.
     #[prost(uint32, tag = "5")]
     pub missing_kb: u32,
+    /// More than the code says, when the device knows it. The code is always one that every version has, so a program that
+    /// does not know these two still knows what happened.
+    #[prost(enumeration = "problem::About", tag = "100")]
+    pub about: i32,
+    #[prost(string, tag = "101")]
+    pub subject: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `Problem`.
 pub mod problem {
@@ -6492,6 +6498,50 @@ pub mod problem {
                 "NEVER" => Some(Self::Never),
                 "LATER" => Some(Self::Later),
                 "AFTER_CHANGE" => Some(Self::AfterChange),
+                _ => None,
+            }
+        }
+    }
+    /// What `subject` is about.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum About {
+        Nothing = 0,
+        /// The value of the request that makes no sense, by the name of its field: "frequency_hz".
+        WrongValue = 1,
+        /// Something has the name that was asked for, and nothing in the same folder has this one.
+        FreeName = 2,
+        /// Who has what this needs, as the person knows it, such as the program that is on the cable.
+        HeldBy = 3,
+        /// The person turned the sound off in the settings of the device. Nobody refused this program.
+        SoundOff = 4,
+        /// The same for the vibration.
+        VibrationOff = 5,
+    }
+    impl About {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nothing => "NOTHING",
+                Self::WrongValue => "WRONG_VALUE",
+                Self::FreeName => "FREE_NAME",
+                Self::HeldBy => "HELD_BY",
+                Self::SoundOff => "SOUND_OFF",
+                Self::VibrationOff => "VIBRATION_OFF",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOTHING" => Some(Self::Nothing),
+                "WRONG_VALUE" => Some(Self::WrongValue),
+                "FREE_NAME" => Some(Self::FreeName),
+                "HELD_BY" => Some(Self::HeldBy),
+                "SOUND_OFF" => Some(Self::SoundOff),
+                "VIBRATION_OFF" => Some(Self::VibrationOff),
                 _ => None,
             }
         }
