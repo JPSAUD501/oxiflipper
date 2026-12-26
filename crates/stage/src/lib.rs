@@ -85,7 +85,8 @@ impl<A: App> Stage<A> {
         // Not at zero, because no app may count on it.
         let now = u32::MAX - 3_000;
         let host = Host::new(World::new(slot, CLOCK, now, language, turn), file);
-        let mut stage = Self { shell: Shell::new(host, settings), now, lit: now, held: Vec::new(), said: Vec::new() };
+        let mut stage =
+            Self { shell: Shell::begun(host, settings, now), now, lit: now, held: Vec::new(), said: Vec::new() };
         stage.shell.tick(now);
         stage.shell.went_on(|_| Change::Opened);
         stage.wait(LOOK);

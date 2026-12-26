@@ -1,0 +1,477 @@
+# Codes, secrets and locks of Authenticator. tools/codes/totp/totp.c says what the secure keys are.
+# Made by tools/codes/totp/record.py, from Momentum-Apps 85b0cdb.
+
+[count sha1 6]
+algorithm: sha1
+digits: 6
+counter: 0
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: 755224
+
+[count sha1 8]
+algorithm: sha1
+digits: 8
+counter: 5
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 6C 6F 6E 67 65 72 20 74 68 61 6E 20 61 20 62 6C 6F 63 6B 2C 20 73 6F 20 74 68 61 74 20 69 74 20 69 73 20 68 61 73 68 65 64 20 66 69 72 73 74 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: 94583875
+
+[count sha1 5]
+algorithm: sha1
+digits: 5
+counter: 1099511627783
+secret: 73 65 76 65 6E 21 21
+code: 25662
+
+[count sha256 6]
+algorithm: sha256
+digits: 6
+counter: 0
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: 875740
+
+[count sha256 8]
+algorithm: sha256
+digits: 8
+counter: 5
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 6C 6F 6E 67 65 72 20 74 68 61 6E 20 61 20 62 6C 6F 63 6B 2C 20 73 6F 20 74 68 61 74 20 69 74 20 69 73 20 68 61 73 68 65 64 20 66 69 72 73 74 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: 46829195
+
+[count sha256 5]
+algorithm: sha256
+digits: 5
+counter: 1099511627783
+secret: 73 65 76 65 6E 21 21
+code: 94822
+
+[count sha512 6]
+algorithm: sha512
+digits: 6
+counter: 0
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: 125165
+
+[count sha512 8]
+algorithm: sha512
+digits: 8
+counter: 5
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 6C 6F 6E 67 65 72 20 74 68 61 6E 20 61 20 62 6C 6F 63 6B 2C 20 73 6F 20 74 68 61 74 20 69 74 20 69 73 20 68 61 73 68 65 64 20 66 69 72 73 74 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: 22360877
+
+[count sha512 5]
+algorithm: sha512
+digits: 5
+counter: 1099511627783
+secret: 73 65 76 65 6E 21 21
+code: 57444
+
+[count steam 6]
+algorithm: steam
+digits: 6
+counter: 0
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: GG5F56
+
+[count steam 8]
+algorithm: steam
+digits: 8
+counter: 5
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 6C 6F 6E 67 65 72 20 74 68 61 6E 20 61 20 62 6C 6F 63 6B 2C 20 73 6F 20 74 68 61 74 20 69 74 20 69 73 20 68 61 73 68 65 64 20 66 69 72 73 74 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: HWBXX662
+
+[count steam 5]
+algorithm: steam
+digits: 5
+counter: 1099511627783
+secret: 73 65 76 65 6E 21 21
+code: 6K7P7
+
+[time 0]
+zone: 0.000000
+seconds: 30
+time: 59
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: 94287082
+
+[time 1]
+zone: 0.000000
+seconds: 30
+time: 1234567890
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: 89005924
+
+[time 2]
+zone: -3.000000
+seconds: 30
+time: 1234567890
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: 69241246
+
+[time 3]
+zone: 5.750000
+seconds: 60
+time: 1798209120
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: 95325021
+
+[time 4]
+zone: -3.500000
+seconds: 15
+time: 4294967295
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+code: 73720546
+
+[base32 JBSWY3DPEHPK3PXP]
+text: "JBSWY3DPEHPK3PXP"
+secret: 48 65 6C 6C 6F 21 DE AD BE EF
+
+[base32 jbsw y3dp-ehpk\t3pxp]
+text: "jbsw y3dp-ehpk\t3pxp"
+secret: 48 65 6C 6C 6F 21 DE AD BE EF
+
+[base32 O0L1B8]
+text: "O0L1B8"
+secret: 73 96 B0
+
+[base32 JBSWY3D]
+text: "JBSWY3D"
+secret: 48 65 6C 6C
+
+[base32 JBSWY3DP=]
+text: "JBSWY3DP="
+secret: 48 65 6C 6C 6F
+
+[base32 9]
+text: "9"
+secret: -
+
+[base32 MFRGG9]
+text: "MFRGG9"
+secret: 61 62 63
+
+[base32 A]
+text: "A"
+secret: -
+
+[lock 1 in 2 with no PIN, 7 bytes]
+scheme: 1
+slot: 2
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: 76 47 70 9B AB 73 33 B2 5D 9C EB 12 20 E9 3C F5
+locked: 99 F9 76 68 08 92 A4 66 0B FE BA 49 1A 64 E2 CE
+
+[lock 1 in 2 with no PIN, 16 bytes]
+scheme: 1
+slot: 2
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: 76 47 70 9B AB 73 33 B2 5D 9C EB 12 20 E9 3C F5
+locked: 42 B7 4B 1B 9D 60 18 62 88 D5 80 CE CC A6 EC 57
+
+[lock 1 in 2 with no PIN, 20 bytes]
+scheme: 1
+slot: 2
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: 76 47 70 9B AB 73 33 B2 5D 9C EB 12 20 E9 3C F5
+locked: C8 B1 CF FE 0A 82 E5 40 CB C9 3E 8F D4 71 55 00 28 44 7E B3 CF B0 8A 5A 9E B3 8B B3 65 58 A9 14
+
+[lock 1 in 2 with a short PIN, 7 bytes]
+scheme: 1
+slot: 2
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: F1 E4 79 29 DA C7 38 2B 1B 5B 4C EE E2 2F 21 76
+locked: 21 31 4E 33 E0 A7 8F 11 72 D6 8C A3 4F B2 DA 75
+
+[lock 1 in 2 with a short PIN, 16 bytes]
+scheme: 1
+slot: 2
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: F1 E4 79 29 DA C7 38 2B 1B 5B 4C EE E2 2F 21 76
+locked: 23 53 A8 32 45 AF 51 4C D8 C1 C1 29 73 01 DC AC
+
+[lock 1 in 2 with a short PIN, 20 bytes]
+scheme: 1
+slot: 2
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: F1 E4 79 29 DA C7 38 2B 1B 5B 4C EE E2 2F 21 76
+locked: 4F DB 47 22 07 05 DC 5C 28 FF AB 3A 16 B9 36 55 D0 F2 C1 92 3B 8B 63 10 91 72 62 4D 3F FE DC 57
+
+[lock 1 in 2 with a long PIN, 7 bytes]
+scheme: 1
+slot: 2
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: C0 9E 5B 04 57 1B 23 AF CA ED 8F 25 B9 DC 03 2F
+locked: D1 AF 7F 12 93 32 46 C9 3D 3D 1D F9 F3 4B 97 5E
+
+[lock 1 in 2 with a long PIN, 16 bytes]
+scheme: 1
+slot: 2
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: C0 9E 5B 04 57 1B 23 AF CA ED 8F 25 B9 DC 03 2F
+locked: 56 CD 3C 17 3E F7 95 78 4F 06 BA 46 AC 7B DD 7A
+
+[lock 1 in 2 with a long PIN, 20 bytes]
+scheme: 1
+slot: 2
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: C0 9E 5B 04 57 1B 23 AF CA ED 8F 25 B9 DC 03 2F
+locked: 05 D0 29 89 C0 80 C2 5A FA 55 27 46 EA B7 C2 DA FC CA 23 38 8B EF 78 7F B1 BC FA 53 F6 8C 04 D8
+
+[lock 2 in 12 with no PIN, 7 bytes]
+scheme: 2
+slot: 12
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: 61 78 21 ED D0 75 8E F2 B7 70 27 E7 EF B9 63 D2
+locked: F9 1A 9C 2B C2 91 52 83 66 96 80 3C C5 81 D6 8A
+
+[lock 2 in 12 with no PIN, 16 bytes]
+scheme: 2
+slot: 12
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: 61 78 21 ED D0 75 8E F2 B7 70 27 E7 EF B9 63 D2
+locked: ED 8D 88 41 8C 06 0E 29 40 69 BB D4 AD 0D 83 71
+
+[lock 2 in 12 with no PIN, 20 bytes]
+scheme: 2
+slot: 12
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: 61 78 21 ED D0 75 8E F2 B7 70 27 E7 EF B9 63 D2
+locked: 47 65 80 3D 7D 71 29 87 FB 71 CE 88 99 0B 29 1B DA C1 EC 23 FF ED EA C0 B4 CE 49 7E 0D A7 1E 51
+
+[lock 2 in 12 with a short PIN, 7 bytes]
+scheme: 2
+slot: 12
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: 20 23 44 4E C0 2E DF 67 B3 5C 04 53 D2 8E CF 83
+locked: 78 C4 E4 F7 22 2A 95 06 96 B2 19 AD FC A1 92 F0
+
+[lock 2 in 12 with a short PIN, 16 bytes]
+scheme: 2
+slot: 12
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: 20 23 44 4E C0 2E DF 67 B3 5C 04 53 D2 8E CF 83
+locked: 6D F6 FB E6 9E 07 BB 56 B1 12 E9 C3 27 41 3A EB
+
+[lock 2 in 12 with a short PIN, 20 bytes]
+scheme: 2
+slot: 12
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: 20 23 44 4E C0 2E DF 67 B3 5C 04 53 D2 8E CF 83
+locked: 48 3D 74 D7 BE 40 02 87 89 A6 A8 B7 61 F4 61 4F 05 D0 B7 40 6A 31 A2 83 EC 4D 5A 4C BC 44 45 63
+
+[lock 2 in 12 with a long PIN, 7 bytes]
+scheme: 2
+slot: 12
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: BF 82 89 F8 92 FD 61 45 15 2F B3 AF 2A CD 80 16
+locked: BD C7 DA 4D DA 94 94 3E AD 88 41 56 A8 82 D3 23
+
+[lock 2 in 12 with a long PIN, 16 bytes]
+scheme: 2
+slot: 12
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: BF 82 89 F8 92 FD 61 45 15 2F B3 AF 2A CD 80 16
+locked: 94 4A 19 CF 48 9E 13 90 96 32 F5 43 89 F4 FC 06
+
+[lock 2 in 12 with a long PIN, 20 bytes]
+scheme: 2
+slot: 12
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: BF 82 89 F8 92 FD 61 45 15 2F B3 AF 2A CD 80 16
+locked: 38 CB 1B 21 6B CF D3 66 5A A6 68 33 14 EF B8 25 D8 BC CC 77 CF 67 31 44 C5 81 A5 5F 3F 5F BC 5A
+
+[lock 3 in 12 with no PIN, 7 bytes]
+scheme: 3
+slot: 12
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: 1B B7 49 AD 15 FF BD B7 87 C6 22 8D EC C0 5D E7
+locked: 1B FC 48 02 08 2D BB 0E 3F B7 AA 90 57 48 28 4B
+
+[lock 3 in 12 with no PIN, 16 bytes]
+scheme: 3
+slot: 12
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: 1B B7 49 AD 15 FF BD B7 87 C6 22 8D EC C0 5D E7
+locked: 71 27 64 08 88 F1 53 5C D2 D2 F3 79 10 15 ED C4
+
+[lock 3 in 12 with no PIN, 20 bytes]
+scheme: 3
+slot: 12
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: 1B B7 49 AD 15 FF BD B7 87 C6 22 8D EC C0 5D E7
+locked: FE 41 6A 30 3E 37 FF 71 F2 21 C9 5A 1B 87 AD 0D C6 0A FB A0 5E 02 A2 A9 4F C8 05 CE 63 73 DC C8
+
+[lock 3 in 12 with a short PIN, 7 bytes]
+scheme: 3
+slot: 12
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: 01 BF A8 3E 64 4F A5 22 10 D9 1F CA DD 95 51 2A
+locked: F7 78 C1 B4 79 0A 43 29 D0 38 9C F8 23 AE D4 8F
+
+[lock 3 in 12 with a short PIN, 16 bytes]
+scheme: 3
+slot: 12
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: 01 BF A8 3E 64 4F A5 22 10 D9 1F CA DD 95 51 2A
+locked: 6C F7 32 CD 54 86 E4 80 2A 1A 76 3F DA E6 02 8A
+
+[lock 3 in 12 with a short PIN, 20 bytes]
+scheme: 3
+slot: 12
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: 01 BF A8 3E 64 4F A5 22 10 D9 1F CA DD 95 51 2A
+locked: D4 FB 55 37 9F 6B 81 2D 61 A5 B2 DF 0B 24 23 2C 5D DA C1 23 7C E5 81 23 74 03 36 73 0C 27 A4 E6
+
+[lock 3 in 12 with a long PIN, 7 bytes]
+scheme: 3
+slot: 12
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: 07 7F F8 98 74 5E B5 35 4F B1 BD BC AB 47 C4 9C
+locked: 4F FE 2C 9C E6 CB C1 7B BE 54 01 EE 58 24 14 9A
+
+[lock 3 in 12 with a long PIN, 16 bytes]
+scheme: 3
+slot: 12
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: 07 7F F8 98 74 5E B5 35 4F B1 BD BC AB 47 C4 9C
+locked: 3B 9E 4A CD 07 3B 7E BF A7 6E 49 2E AB CC BD 6A
+
+[lock 3 in 12 with a long PIN, 20 bytes]
+scheme: 3
+slot: 12
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: 07 7F F8 98 74 5E B5 35 4F B1 BD BC AB 47 C4 9C
+locked: C7 9F 19 E3 C8 C1 84 63 1F 88 16 57 11 24 C4 9D 84 67 F3 F0 5D CB DD 83 29 C6 7A 4A 6E 9F AB FE
+
+[lock 3 in 40 with no PIN, 7 bytes]
+scheme: 3
+slot: 40
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: EC 8A 55 41 68 9D 10 6F 32 34 82 3D BD 82 45 C3
+locked: 88 59 26 41 25 33 53 DE B5 56 BF E2 49 D3 09 E2
+
+[lock 3 in 40 with no PIN, 16 bytes]
+scheme: 3
+slot: 40
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: EC 8A 55 41 68 9D 10 6F 32 34 82 3D BD 82 45 C3
+locked: 07 8D AD C6 78 4A 86 73 74 1F CC 03 37 D2 88 2E
+
+[lock 3 in 40 with no PIN, 20 bytes]
+scheme: 3
+slot: 40
+pin: -
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: EC 8A 55 41 68 9D 10 6F 32 34 82 3D BD 82 45 C3
+locked: D0 92 7B 90 7E 38 61 83 04 49 17 D8 7C FB 87 E6 C6 D2 40 02 D6 62 61 1D 52 D9 41 E0 0E D6 66 74
+
+[lock 3 in 40 with a short PIN, 7 bytes]
+scheme: 3
+slot: 40
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: 05 72 14 52 69 83 DA 8E 37 0E 11 6A B4 7E 98 97
+locked: EC D6 36 A8 8C E4 85 4E 08 A4 4D BB FE 64 7D F3
+
+[lock 3 in 40 with a short PIN, 16 bytes]
+scheme: 3
+slot: 40
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: 05 72 14 52 69 83 DA 8E 37 0E 11 6A B4 7E 98 97
+locked: A0 9A F4 96 EB 28 34 75 10 A2 EC B9 F7 D5 9A EE
+
+[lock 3 in 40 with a short PIN, 20 bytes]
+scheme: 3
+slot: 40
+pin: 02 08 0B 05
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: 05 72 14 52 69 83 DA 8E 37 0E 11 6A B4 7E 98 97
+locked: DA AA 61 C6 17 F1 0F 1E 8D E6 81 D7 84 70 9D F8 72 6A 37 D3 CD 98 7B BC E7 63 9D 05 4D 43 5C 2B
+
+[lock 3 in 40 with a long PIN, 7 bytes]
+scheme: 3
+slot: 40
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 65 76 65 6E 21 21
+mark: 3D 4D 2D F5 41 BF 48 6A B5 E3 28 F8 26 72 5C 5B
+locked: E8 66 80 42 E9 AE 1A 36 89 5F 9C 62 76 2D AD 0E
+
+[lock 3 in 40 with a long PIN, 16 bytes]
+scheme: 3
+slot: 40
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 73 69 78 74 65 65 6E 20 6C 65 74 74 65 72 73 21
+mark: 3D 4D 2D F5 41 BF 48 6A B5 E3 28 F8 26 72 5C 5B
+locked: B7 D4 81 BC 81 74 DF 57 F8 FF AE B0 63 E5 91 44
+
+[lock 3 in 40 with a long PIN, 20 bytes]
+scheme: 3
+slot: 40
+pin: 02 08 02 08 02 08 02 08 02 08 02 08 02 08 02 08
+salt: 5D 3A 91 C4 E7 72 0B 18 F6 4F 88 93 A1 D2 06 7E
+secret: 31 32 33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+mark: 3D 4D 2D F5 41 BF 48 6A B5 E3 28 F8 26 72 5C 5B
+locked: 4E AB DF 3D C9 50 B0 FC 8D D8 A9 DC 8D 12 41 DD DD 62 77 30 B6 1A 2A 46 6F EA 36 44 C5 1A C0 0A

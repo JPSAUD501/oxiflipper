@@ -77,6 +77,7 @@ oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-text-viewer = { path = "../../apps/text-viewer" }
 oxiflipper-text2sam = { path = "../../apps/text2sam" }
 oxiflipper-tone-gen = { path = "../../apps/tone-gen" }
+oxiflipper-totp = { path = "../../apps/totp" }
 oxiflipper-tuning-fork = { path = "../../apps/tuning-fork" }
 oxiflipper-video-player = { path = "../../apps/video-player" }
 oxiflipper-videopoker = { path = "../../apps/videopoker" }

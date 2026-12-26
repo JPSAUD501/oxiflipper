@@ -82,6 +82,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_text2sam::TextToSam>();
     visit.visit::<oxiflipper_text_viewer::TextViewer>();
     visit.visit::<oxiflipper_tone_gen::ToneGen>();
+    visit.visit::<oxiflipper_totp::Authenticator>();
     visit.visit::<oxiflipper_tuning_fork::TuningFork>();
     visit.visit::<oxiflipper_video_player::VideoPlayer>();
     visit.visit::<oxiflipper_videopoker::VideoPoker>();
