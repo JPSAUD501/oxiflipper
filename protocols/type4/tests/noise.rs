@@ -77,6 +77,53 @@ proptest! {
         prop_assert_eq!(copy.message(), &new[..]);
     }
 
+    /// What is called whole is all that the card has, and a file says as much as the reading did.
+    #[test]
+    fn a_loss_is_no_answer(
+        length in 0..460_usize,
+        is_chip: bool,
+        reading in prop::sample::select(vec![0, 0, 0, 0x80]),
+        harms in prop::collection::vec((0..60_usize, prop::sample::select(vec![Harm::Lose, Harm::Break])), 0..6),
+        leaves in prop::option::of(0..60_usize),
+    ) {
+        const ROOM: usize = 400;
+        let message: Vec<u8> = (0..length).map(|at| at as u8).collect();
+        let mut memory = [0; 500];
+        let mut tag = Tag::new(&mut memory);
+        tag.renew([1, 2, 3, 4, 5, 6]);
+        tag.write_message(|room| { room[..length].copy_from_slice(&message); length });
+        tag.container = Some(Container { reading, ..Container::DEFAULT });
+        let card = (tag.identity, tag.ats.clone());
+
+        let mut memory = [0; ROOM];
+        let mut copy = Tag::new(&mut memory);
+        let mut at = 0;
+        let harm = |_: &Frame| {
+            at += 1;
+            if leaves.is_some_and(|leaves| at > leaves) {
+                return Harm::Lose;
+            }
+            harms.iter().find(|(place, _)| *place == at).map_or(Harm::None, |(_, harm)| *harm)
+        };
+        let version = is_chip.then_some(VERSION);
+        let (result, _) = talk(Reading::new(&mut copy), &card, Chip { tag: Emulated::new(&mut tag), version, sent: 0 }, harm);
+        let is_readable = reading == 0 && length <= ROOM;
+        prop_assert!(message.starts_with(copy.message()));
+        prop_assert!(!copy.is_whole() || is_readable && copy.message() == message);
+        prop_assert!(!copy.is_whole() || copy.version == version.map(Version));
+        prop_assert!(result != Ok(()) || copy.is_whole() == is_readable, "{result:?}");
+
+        let mut memory = [0; ROOM];
+        let mut again = Tag::new(&mut memory);
+        let protocol = oxiflipper_nfc::file::Stored::protocol(&copy);
+        load(text(&copy).as_bytes(), protocol, &mut Loading::new(&mut again)).expect("it is ours");
+        if protocol == Protocol::Type4 {
+            prop_assert_eq!(again.is_whole(), copy.is_whole());
+        }
+        prop_assert_eq!((again.message(), again.length()), (copy.message(), copy.length()));
+        prop_assert_eq!((again.container, again.version), (copy.container, copy.version));
+    }
+
     /// Whatever a card answers, the reader and the writer come to an end.
     #[test]
     fn any_card_is_survived(answers in prop::collection::vec(answer(), 1..40), message in prop::collection::vec(any::<u8>(), 0..300)) {
