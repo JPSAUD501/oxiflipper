@@ -27,9 +27,9 @@ const TASKS: &str = "LCD";
 /// What `firmware/src/main.rs` does before any task runs. It gives the parts of the first task to `main`, which starts
 /// the tasks with them, so none can run on top of it.
 const START: &str = "::take_apart";
-/// How many urgencies there are above the tasks in `firmware/src/interrupts.rs` and `watch.rs`: signals, drivers and the
-/// watch. An interrupt is only on top of what is less urgent, so there is one of each at the most.
-const URGENCIES: usize = 3;
+/// How many urgencies there are above the tasks in `firmware/src/interrupts.rs` and `watch.rs`: signals, drivers,
+/// pictures and the watch. An interrupt is only on top of what is less urgent, so there is one of each at the most.
+const URGENCIES: usize = 4;
 /// How many of the deepest tasks are shown with their way.
 const DEEPEST: usize = 10;
 

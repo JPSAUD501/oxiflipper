@@ -87,15 +87,15 @@ static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
 /// Of a peripheral that nobody uses, as the one of the tasks.
 #[interrupt]
-fn TSC() {
+fn SAI1() {
     // SAFETY: only this interrupt calls it, and it is masked until `start`.
     unsafe { EXECUTOR.on_interrupt() }
 }
 
 /// Turns it on, with what [`show`] was given by then. Once only.
 pub fn start(wires: Wires, bus: &'static Turns<DisplayAndCard>, panel: Panel) {
-    interrupt::TSC.set_priority(interrupts::PICTURES);
-    EXECUTOR.start(interrupt::TSC).spawn(defmt::unwrap!(run(wires, bus, panel)));
+    interrupt::SAI1.set_priority(interrupts::PICTURES);
+    EXECUTOR.start(interrupt::SAI1).spawn(defmt::unwrap!(run(wires, bus, panel)));
 }
 
 /// This is the picture from now on. When the one before still goes out it waits for the end of that, and never for the
