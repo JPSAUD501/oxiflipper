@@ -6,13 +6,19 @@ use core::{cmp::Ordering, ops::ControlFlow};
 
 use oxiflipper_animations::{Piece, Play};
 use oxiflipper_design::{Line, Text};
+use oxiflipper_packs::Slides;
 use oxiflipper_ports::{Files, Folder, Listed};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_shortcuts::{KINDS, List, Reading, find};
 use oxiflipper_storage::{Error, Place};
-use oxiflipper_ui::{Target, card_code};
+use oxiflipper_ui::{Language, Target, card_code};
 
-use crate::{crashes, record::Fact, rows::WINDOW};
+use crate::{
+    crashes,
+    fresh::{self, Outcome, PART},
+    record::Fact,
+    rows::WINDOW,
+};
 
 /// What a path on the card begins with.
 pub(crate) const CARD: &str = "/ext/";
@@ -35,6 +41,12 @@ pub enum Work {
     /// The animations of the dolphin, for as long as it is on the screen. It is not for [`run`], but for
     /// [`play`](oxiflipper_animations::play), which waits for the clock and takes each new value.
     Play(Play),
+    /// What the last update brought, while nobody told the person.
+    Fresh(Language),
+    /// One of the pictures that came with it.
+    Slide(u8),
+    /// Takes away what was shown of that.
+    Sweep,
 }
 
 /// A file where an area keeps what was read or heard until the person saves it. It is there for as long as something waits.
@@ -118,6 +130,23 @@ pub enum Found {
     Things(bool),
     Fact(Fact, Text<{ Fact::LONGEST }>),
     Piece(Piece),
+    /// A part of a text or of a picture. What it is comes after all of them.
+    Part {
+        at: usize,
+        bytes: [u8; PART],
+    },
+    Update {
+        outcome: Outcome,
+        /// Of the package: "Oxiflipper 1.3.0".
+        name: Text<40>,
+        /// How many bytes its words have.
+        length: usize,
+    },
+    Slide {
+        at: u8,
+        slides: Slides,
+    },
+    BrokenSlide,
 }
 
 impl From<Piece> for Found {
@@ -127,6 +156,7 @@ impl From<Piece> for Found {
 }
 
 impl oxiflipper_ui::Work for Work {
+    /// What [`Self::Sweep`] takes away is only there for this, and nothing of the person's.
     fn effect(&self) -> Effect {
         Effect::Reads
     }
@@ -139,6 +169,9 @@ impl oxiflipper_ui::Work for Work {
             Self::Things => "home.things",
             Self::Record => "home.record",
             Self::Play(_) => "home.dolphin",
+            Self::Fresh(_) => "home.fresh",
+            Self::Slide(_) => "home.slide",
+            Self::Sweep => "home.sweep",
         }
     }
 
@@ -206,6 +239,9 @@ pub async fn run(
         Work::Things => things(files, tell).await,
         Work::Record => record(files, tell).await,
         Work::Play(_) => return Err(ProblemCode::Unsupported),
+        Work::Fresh(language) => fresh::look(files, *language, tell).await,
+        Work::Slide(at) => fresh::slide(files, *at, tell).await,
+        Work::Sweep => fresh::sweep(files).await,
     }
     .map_err(card_code)
 }

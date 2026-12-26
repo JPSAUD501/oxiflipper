@@ -542,8 +542,8 @@ impl Play {
             if self.shell.app().nature().says == Says::Critical {
                 return;
             }
-            // Nothing is under these two: the way ends on one, and a device that is new begins on the other.
-            if ["home.dolphin", "home.start.language"].iter().any(|end| before.starts_with(end)) {
+            // Nothing is under this one.
+            if before.starts_with("home.dolphin") {
                 return;
             }
             let picture = self.shell.draw();

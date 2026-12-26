@@ -5,7 +5,7 @@
 use oxiflipper_design::{Action, Content, Icon, Line, Message, Name, Page, Picture, View};
 use oxiflipper_ports::Barred;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Step, Title, words::common};
+use oxiflipper_ui::{Area, Both, CardTrouble, Change, Shown, Sight, Step, Title, words::common};
 
 use crate::{About, Fault, Lists, Options, Place, Screen, Subghz, What, Wrong, words};
 
@@ -146,7 +146,16 @@ impl Subghz {
                 self.lists = Some(Lists::NONE);
             }
             _ if self.is_old && self.facts().is_some() => self.is_old = false,
-            _ => return self.leave(),
+            _ => {
+                let work = self.work();
+                // The screen under this one may be about the same thing.
+                loop {
+                    let step = self.leave();
+                    if matches!(step, Step::Leave) || self.work() != work {
+                        return step;
+                    }
+                }
+            }
         }
         Change::Returned.into()
     }

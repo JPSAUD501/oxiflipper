@@ -19,6 +19,8 @@ pub struct Parts {
     pub resources: Option<BTreeMap<String, Vec<u8>>>,
     /// In seconds since 1970, for the list of those files.
     pub time: u64,
+    /// What is new, in English and in Portuguese.
+    pub news: Option<[String; 2]>,
 }
 
 impl Parts {
@@ -42,6 +44,9 @@ impl Parts {
             self.info
         );
         files.insert(oxiflipper_rescue::DESCRIPTION.to_owned(), text.into_bytes());
+        for (name, text) in ["news.en.txt", "news.pt.txt"].into_iter().zip(self.news.iter().flatten()) {
+            files.insert(name.to_owned(), text.clone().into_bytes());
+        }
         files
     }
 }

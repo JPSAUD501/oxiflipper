@@ -289,6 +289,7 @@ pub fn package(image: Option<&[u8]>, files: &[(&str, &str)]) -> Parts {
         updater: updater(&program(5, 900)),
         resources: if files.is_empty() { None } else { resources(files) },
         time: 1_766_620_800,
+        news: None,
     }
 }
 

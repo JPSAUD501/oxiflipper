@@ -18,6 +18,7 @@ oxiflipper-shortcuts.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-trash.workspace = true
 oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
 
 [lints]
 workspace = true

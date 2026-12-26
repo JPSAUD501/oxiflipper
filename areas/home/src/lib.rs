@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The first screens of the device: the five tabs with the things of the person, the dolphin behind them with its eight
-//! arrows, the clock, the passport, and what comes the first time that the device is on.
+//! arrows, the clock, the passport, what comes the first time that the device is on, and what an update brought.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -10,7 +10,9 @@ mod agent;
 mod crashes;
 mod dolphin;
 mod edit;
+mod fresh;
 mod guests;
+mod keypad;
 mod menu;
 mod news;
 mod record;
@@ -34,6 +36,7 @@ use oxiflipper_ui::{
 
 use dolphin::Stage;
 use edit::{Editor, Page, What};
+use fresh::Fresh;
 use guests::GOT_IT;
 use record::Record;
 use rows::Rows;
@@ -81,6 +84,8 @@ const GO_UP: Both = Both("Go up", "Subir");
 
 /// How long the picture of a new level stands, in milliseconds.
 const CELEBRATES: u32 = 3_000;
+/// How long what comes by itself waits for somebody to be there before the device turns off.
+const HOUR: u32 = 3_600_000;
 
 const ALARM_PAGE: &str = "settings.clock";
 const PASSCODE_PAGE: &str = "settings.lock.passcode";
@@ -108,6 +113,8 @@ pub struct Home {
     tabs_from: Option<Under>,
     /// How the device was held when something was last done here.
     turn: Turn,
+    /// What came with an update was shown, and is still on the card.
+    sweeps: bool,
 }
 
 impl Default for Home {
@@ -170,6 +177,7 @@ enum Screen {
         why: Why,
     },
     Start(Start),
+    Fresh(Fresh),
     /// What is known of the problem that made the device start again.
     Record {
         is_read: bool,
@@ -201,6 +209,7 @@ impl Home {
             on_menu: 0,
             tabs_from: None,
             turn: Turn::Landscape,
+            sweeps: false,
         }
     }
 
@@ -262,6 +271,19 @@ impl Home {
         }
         self.turn = around.settings().turn;
         self.stage.follow(around);
+    }
+
+    fn follow_fresh(&mut self, next: fresh::Next, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        match next {
+            fresh::Next::Stays(change) => change.into(),
+            fresh::Next::Goes(screen) => Step::Go(Route::to(screen)),
+            fresh::Next::IsOver { sweeps } => {
+                let was_quiet = matches!(&self.screen, Screen::Fresh(fresh) if fresh.is_quiet());
+                (self.screen, self.sweeps) = (Screen::First, sweeps);
+                self.begin(around);
+                if was_quiet { Change::Moved.into() } else { Change::Returned.into() }
+            }
+        }
     }
 
     fn fail(&mut self, target: Target, why: Why) -> Step {
@@ -536,6 +558,7 @@ impl Area for Home {
             "record" => Screen::Record { is_read: false, scroll: Scroll::default() },
             "start" => Screen::Start(Start::go_on(around)),
             "start.language" => Screen::Start(Start::again(around)),
+            "news" => Screen::Fresh(Fresh::new(around.settings().language, false)),
             name => {
                 edits = What::of(name);
                 if edits.is_none() {
@@ -570,6 +593,8 @@ impl Area for Home {
             }
             Screen::Removed { .. } => Nature { says: Says::Signal(Signal::Done), ..Nature::STILL },
             Screen::Problem { .. } => Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL },
+            Screen::Start(start) => start.nature(),
+            Screen::Fresh(fresh) => fresh.nature(),
             _ => Nature::STILL,
         }
     }
@@ -581,9 +606,15 @@ impl Area for Home {
         };
         let press = |words| Some(Action::press(sight.say(words)));
         let is_first_dolphin = begins_with_dolphin(sight.settings);
+        let is_first = match &self.screen {
+            Screen::First => true,
+            Screen::Fresh(fresh) => fresh.is_quiet(),
+            _ => false,
+        };
         match &self.screen {
-            Screen::First if is_first_dolphin && !sight.settings.home.knows_arrows => show_arrows(to, sight),
-            Screen::First if is_first_dolphin => self.stage.show(to, sight),
+            _ if is_first && is_first_dolphin && !sight.settings.home.knows_arrows => show_arrows(to, sight),
+            _ if is_first && is_first_dolphin => self.stage.show(to, sight),
+            _ if is_first => self.show_tabs(to, sight),
             Screen::First | Screen::Tabs => self.show_tabs(to, sight),
             Screen::Dolphin => self.stage.show(to, sight),
             Screen::Menu { style } => self.show_menu(*style, to, sight),
@@ -613,6 +644,7 @@ impl Area for Home {
             Screen::Problem { target, why, .. } => self.show_problem(target, *why, to, sight),
             Screen::Edit(page) => self.show_editor(page, to, sight),
             Screen::Start(start) => start.show(to, sight),
+            Screen::Fresh(fresh) => fresh.show(to, sight),
             Screen::Record { is_read, scroll } => {
                 let (facts, count) = self.record.facts(sight.language());
                 let content = match (is_read, count) {
@@ -626,6 +658,10 @@ impl Area for Home {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        // The person did not wait, and hears of it the next time.
+        if matches!(&self.screen, Screen::Fresh(fresh) if fresh.is_quiet()) {
+            self.screen = Screen::First;
+        }
         self.begin(around);
         let is_back = touch == Touch::Press(Key::Back);
         match &mut self.screen {
@@ -675,12 +711,20 @@ impl Area for Home {
             Screen::Start(start) => match start.touch(touch, is_ok, around) {
                 start::Next::Stays(change) => change.into(),
                 start::Next::Goes(screen) => Step::Go(Route::to(screen)),
-                start::Next::IsOver => {
+                start::Next::IsOver if start.is_again() => {
                     *self = Self::default();
                     self.begin(around);
                     Change::Opened.into()
                 }
+                start::Next::IsOver => {
+                    *self = Self::on(Screen::Fresh(Fresh::new(around.settings().language, true)));
+                    Change::Opened.into()
+                }
             },
+            Screen::Fresh(fresh) => {
+                let next = fresh.touch(touch, is_ok, around);
+                self.follow_fresh(next, around)
+            }
             Screen::Clock { from }
             | Screen::Passport { from, .. }
             | Screen::NoPasscode { from }
@@ -703,17 +747,20 @@ impl Area for Home {
 
     fn end(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
         self.begin(around);
-        match self.screen {
+        match &mut self.screen {
+            Screen::Fresh(fresh) => fresh.end(),
             Screen::Level { from } => {
+                let from = *from;
                 self.screen = Screen::Passport { from, shows_all: false };
-                Change::Returned.into()
+                return Change::Returned.into();
             }
             Screen::Dolphin => {
                 self.stage.end_news();
-                Change::Keys.into()
+                return Change::Keys.into();
             }
-            _ => Change::Stay.into(),
+            _ => {}
         }
+        Change::Stay.into()
     }
 
     fn sd_card(&mut self, card: SdCard, around: &mut Around<'_, '_, NoOptions>) -> Step {
@@ -737,9 +784,11 @@ impl Area for Home {
 
     /// The work ended and nothing else says why, so it is tried again later.
     fn stop(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.sweeps = false;
         match &mut self.screen {
+            Screen::Fresh(_) => return self.follow_fresh(fresh::Next::IsOver { sweeps: false }, around),
             Screen::Record { is_read, .. } => *is_read = true,
-            Screen::Start(start) => start.knows_nothing(true, around),
+            Screen::Start(start) => start.knows_nothing(true),
             Screen::First | Screen::Tabs if self.tab == Tab::Read => self.waits.is_read = true,
             Screen::Dolphin => self.stage.is_over(),
             _ => self.rows.is_over(Some(ProblemCode::Failed)),
@@ -748,7 +797,11 @@ impl Area for Home {
     }
 
     fn work(&self) -> Option<Work> {
+        if self.sweeps {
+            return Some(Work::Sweep);
+        }
         match &self.screen {
+            Screen::Fresh(fresh) => fresh.work(),
             Screen::First | Screen::Tabs => match self.tab.source() {
                 Some(source) => self.rows.work(source, self.selected()),
                 None => (!self.waits.is_read).then_some(Work::Waits),
@@ -809,6 +862,15 @@ impl Area for Home {
                 self.record.put(fact, value);
                 Change::Stay.into()
             }
+            Told::Over(_) if *work == Work::Sweep => {
+                self.sweeps = false;
+                Change::Stay.into()
+            }
+            Told::Found(found) if let Screen::Fresh(fresh) = &mut self.screen => fresh.finds(&found).into(),
+            Told::Over(ending) if let Screen::Fresh(fresh) = &mut self.screen => {
+                let next = fresh.is_over(work, ending);
+                self.follow_fresh(next, around)
+            }
             Told::Over(ending) if is_of_tabs => {
                 let had = self.rows.problem;
                 self.rows.is_over(match ending {
@@ -828,7 +890,7 @@ impl Area for Home {
                     _ if matches!(work, Work::Play(_)) => self.stage.is_over(),
                     Screen::Record { is_read, .. } => *is_read = true,
                     Screen::Start(start) if ending != Ending::Done => {
-                        start.knows_nothing(ending != Ending::Failed(ProblemCode::NoCard), around);
+                        start.knows_nothing(ending != Ending::Failed(ProblemCode::NoCard));
                     }
                     _ => {}
                 }
@@ -890,6 +952,7 @@ impl Area for Home {
             give(words, Self::on(Screen::Problem { from, target: gone(), why }));
         }
         Start::scenes(&mut |start| give("", Self::on(Screen::Start(start))));
+        Fresh::scenes(&mut |words, fresh| give(words, Self::on(Screen::Fresh(fresh))));
         let read = || Screen::Record { is_read: true, scroll: Scroll::default() };
         give("", Self { record: Record::made_up(), ..Self::on(read()) });
         give("nothing-kept", Self::on(read()));
