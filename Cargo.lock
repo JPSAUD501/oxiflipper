@@ -2553,6 +2553,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-golden",
  "oxiflipper-kit",
+ "oxiflipper-ndef",
  "oxiflipper-qr",
  "oxiflipper-stage",
  "rc4",
