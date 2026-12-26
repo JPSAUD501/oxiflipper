@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_bluetooth::Beacon;
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::{
@@ -252,6 +253,14 @@ impl Bluetooth for NoHardware {
 
     fn send(&mut self, _: u8, _: &[u8]) -> Result<usize, Refusal> {
         Err(Refusal::NotPossible)
+    }
+
+    fn forget(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn beacon(&mut self, _: &Beacon) -> Result<(), Refusal> {
+        REFUSED
     }
 }
 

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_kit::{
-    Ban, Bluetooth, BluetoothRole, By, Missing, Nature, Part, Refusal, Right, Terminal, Usb, UsbRole, hid::Report,
+    Ban, Bluetooth, BluetoothRole, By, Lasts, Missing, Nature, Part, Refusal, Right, Terminal, Usb, UsbRole,
+    bluetooth::Beacon, hid::Report,
 };
 
-use super::{Act, Does, Hears, Tools};
+use super::{Act, Does, Hardware as _, Hears, Tools};
 
 /// Some of the commands that the firmware has itself.
 const COMMANDS: [&str; 4] = ["help", "info", "storage", "log"];
@@ -74,7 +75,10 @@ impl Bluetooth for Tools<'_> {
             BluetoothRole::Serial(_) => Does::Serial,
             BluetoothRole::Profile(_) => Does::Own,
         };
-        self.be_device(Part::Bluetooth, role.right(), does, Act::IsDevice(Part::Bluetooth))
+        if !role.is_possible() {
+            return Err(Refusal::NotPossible);
+        }
+        self.be_device(Part::Bluetooth, role.right(), does, Act::IsKnownAs(role.who()))
     }
 
     fn press(&mut self, report: Report) -> Result<(), Refusal> {
@@ -86,6 +90,29 @@ impl Bluetooth for Tools<'_> {
             self.check_other_end(Part::Bluetooth, Does::Serial)?;
         }
         self.send_to(Part::Bluetooth, channel, bytes)
+    }
+
+    fn forget(&mut self) -> Result<(), Refusal> {
+        let right = if self.bench.named.has(Right::Keyboard) { Right::Keyboard } else { Right::Accessory };
+        self.check(Part::Bluetooth, right, Nature::Listens)?;
+        self.stop(Part::Bluetooth);
+        self.bench.log(self.now, Act::Forgets);
+        Ok(())
+    }
+
+    fn beacon(&mut self, beacon: &Beacon) -> Result<(), Refusal> {
+        if !beacon.pace.is_possible() {
+            return Err(Refusal::NotPossible);
+        }
+        let before = self.bench.beacon.filter(|_| self.bench.does(Part::Beacon, Does::Works));
+        let is_same = before.is_some_and(|before| (before.address, before.kind) == (beacon.address, beacon.kind));
+        match self.check(Part::Beacon, Right::Accessory, Nature::Sends) {
+            Err(Refusal::NotAllowed(Ban::Key)) if is_same => {}
+            checked => checked?,
+        }
+        self.bench.beacon = Some(*beacon);
+        self.begin(Part::Beacon, Does::Works, 0, Lasts::UntilStopped, Act::Beacon(*beacon));
+        Ok(())
     }
 }
 

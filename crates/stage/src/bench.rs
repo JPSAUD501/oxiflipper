@@ -17,9 +17,10 @@ use std::{
 };
 
 use oxiflipper_kit::{
-    Ban, BitShape, Bluetooth, By, CardId, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c, Infrared, Lasts,
-    Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right, Rights,
-    Serial, SerialPort, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
+    AppIdentity, Ban, BitShape, Bluetooth, By, CardId, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c, Infrared,
+    Lasts, Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right,
+    Rights, Serial, SerialPort, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
+    bluetooth::Beacon,
     hid::Report,
     infrared::Message,
     rfid,
@@ -66,6 +67,7 @@ pub struct Bench {
     /// The parts that have a computer or a phone at the other end.
     connected: HashSet<Part>,
     is_sampling: bool,
+    beacon: Option<Beacon>,
     news: VecDeque<News<'static>>,
     /// What will come at these times.
     later: Vec<(u32, News<'static>)>,
@@ -156,6 +158,11 @@ pub enum Act {
     /// It turned the 5 V off for so many milliseconds.
     RestartsPower(u32),
     Prints(String),
+    /// By Bluetooth, and who it says that it is.
+    IsKnownAs(AppIdentity),
+    /// It forgets who paired with it.
+    Forgets,
+    Beacon(Beacon),
 }
 
 /// What an app does with one part.
@@ -240,6 +247,7 @@ impl Default for Bench {
             ports: HashMap::new(),
             connected: HashSet::new(),
             is_sampling: false,
+            beacon: None,
             later: Vec::new(),
             now: 0,
             named: Rights::NONE,
