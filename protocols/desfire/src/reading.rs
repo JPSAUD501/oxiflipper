@@ -112,10 +112,10 @@ impl<'m> Reading<'m> {
         ids.as_chunks().0.get(self.application?).copied()
     }
 
-    /// The first generation has no answer about its free memory, and nobody misses it.
     fn put_gap(&mut self, reason: Reason) {
         let (command, file) = match (self.wanted(), reason) {
-            (Command::FreeMemory, _) => return,
+            // The first generation does not know its free memory, and nobody misses it. An answer that was lost is missed.
+            (Command::FreeMemory, Reason::Refused(_)) => return,
             // The application would not open, so nothing else of it can be asked.
             (_, Reason::Refused(_)) if !self.is_open => (Command::Open, None),
             (wanted, _) => (wanted, self.file_id()),

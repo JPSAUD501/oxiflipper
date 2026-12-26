@@ -1763,8 +1763,12 @@ impl<A: App> Shell<A> {
         self.draw_in(&mut frame, By::Person);
         // A name that something brought goes by from its beginning, however long the screen has been there.
         if self.shown.as_ref().is_none_or(|shown| shown.names() != frame.names()) {
+            let late = self.name_late();
             self.named = self.now;
-            self.draw_in(&mut frame, By::Person);
+            // After a key that is where it was, and the same picture once more would double what others wait for.
+            if self.name_late() != late {
+                self.draw_in(&mut frame, By::Person);
+            }
         }
         // The last line of a long name is only there now, and nobody read it yet.
         let is_named = |key: &Key| {
@@ -1803,6 +1807,11 @@ impl<A: App> Shell<A> {
         self.draw_for(By::Person)
     }
 
+    /// How long after the screen the name came that goes by.
+    fn name_late(&self) -> u32 {
+        self.now.wrapping_sub(self.changed).saturating_sub(self.now.wrapping_sub(self.named))
+    }
+
     /// What a program would see, or the person does. Names go by for the person only, and a program does not touch
     /// anything too early: it says which screen it read.
     fn draw_for(&self, by: By) -> Frame {
@@ -1826,7 +1835,7 @@ impl<A: App> Shell<A> {
             now: self.now,
             age: self.now.wrapping_sub(self.changed),
             ok_down_for: if is_for_held { down_for(Key::Ok) } else { 0 },
-            name_late: self.now.wrapping_sub(self.changed).saturating_sub(self.now.wrapping_sub(self.named)),
+            name_late: self.name_late(),
             names_read: self.names_read,
             reads_all: is_program,
             too_early,

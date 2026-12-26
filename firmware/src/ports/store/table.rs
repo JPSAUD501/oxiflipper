@@ -8,11 +8,13 @@
 
 use oxiflipper_bluetooth::Pairings;
 use oxiflipper_kept::{Key, Store};
+use oxiflipper_second_core::{Book, LeftOn, Roster, Shelf};
 
 use crate::flash::KeptPages;
 
-/// What the values that wait to be written have together, in bytes. The longest one has room beside some small ones.
-pub const HELD: usize = 2560;
+/// What the values that wait to be written have together, in bytes. Somebody who pairs changes a book, the list and the
+/// sums at once, and that has room beside some small ones.
+pub const HELD: usize = 2688;
 /// What a later firmware can add without that this one has no room for its own values anymore.
 const LEFT_FOR_LATER: usize = 512;
 
@@ -24,7 +26,7 @@ pub struct Item {
 }
 
 macro_rules! table {
-    ($($(#[$about:meta])* $item:ident: $name:literal, version $version:literal, up to $limit:expr;)+) => {
+    ($($(#[$about:meta])* $item:ident: $name:expr, version $version:literal, up to $limit:expr;)+) => {
         $($(#[$about])* pub const $item: Item = item($name, $version, $limit);)+
         pub const ALL: [Item; [$($name),+].len()] = [$($item),+];
     };
@@ -40,11 +42,17 @@ table! {
     /// The programs that the person let in: for each of eight its name, its secret and when it was here last.
     PROGRAMS: "programs", version 1, up to 480;
     /// The phones that know the device, as in upstream's `.bt.keys`.
-    PHONES: "phones", version 1, up to Pairings::LONGEST;
-    /// Those that know it as a keyboard, as in upstream's `.bt_hid.keys`.
-    REMOTE: "remote", version 1, up to Pairings::LONGEST;
-    /// The tag that the device goes on being, as in upstream's `findmy_state.txt`.
-    BEACON: "beacon", version 1, up to 544;
+    PHONES: Book::Phones.name(), version 1, up to Pairings::LONGEST;
+    /// Those that know it as a remote, as in upstream's `.bt_hid.keys`.
+    REMOTE: Book::Remote.name(), version 1, up to Pairings::LONGEST;
+    /// And those that scripts typed on.
+    SCRIPTS: Book::Scripts.name(), version 1, up to Pairings::LONGEST;
+    /// Who is in these three books, and when each was here last.
+    KNOWN: Roster::NAME, version 1, up to Roster::LONGEST;
+    /// By what the files of the three books on the card are known again.
+    CARD: Shelf::SUMS, version 1, up to Shelf::LONGEST;
+    /// The beacon that the person left on, as it goes out.
+    BEACON: LeftOn::NAME, version 1, up to LeftOn::LONGEST;
     /// How often the security key signed. A site refuses a number that it saw before.
     LOGINS: "logins", version 1, up to 16;
 }
@@ -55,6 +63,8 @@ const fn item(name: &'static str, version: u8, limit: usize) -> Item {
         None => panic!("a name is too long"),
     }
 }
+
+const _: () = assert!(PHONES.key.limit() + KNOWN.key.limit() + CARD.key.limit() + BEACON.key.limit() <= HELD);
 
 /// The names have to differ, everything has to fit even when each is as long as it can be, and each has to fit in memory.
 const _: () = {

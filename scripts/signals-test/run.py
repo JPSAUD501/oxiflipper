@@ -29,16 +29,26 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/emulator"))
 from trial import PATIENCE, NoEmulator, Trial  # noqa: E402
 
-MARK = b"oxi signal test1"
-WORDS = ("trial", "done", "millis", "pictures", "blocks", "keys", "heard_length", "said_length")
+MARK = b"oxi signal test2"
+WORDS = ("trial", "done", "millis", "pictures", "longest", "blocks", "keys", "heard_length", "said_length")
 HEARD = SAID = 8192
 SILENCE, LOST = 0, -(1 << 31)
 BEATS = 64
 """Of the clock, in a microsecond."""
+AHEAD = 40, 50
+"""How many milliseconds of a signal the light has at least while it asks for more, and how many it wants at most."""
 
-ENDS_IN_SILENCE = {"Pioneer at 105 percent": ["NEC 0x12 0x35"]}
-"""This capture ends 525 us after its last mark, which is one bit too many for NEC. In the air that space goes on, and what
-is left is a NEC code to the bit."""
+NOT_AS_UPSTREAM = {
+    # It ends 525 us after its last mark, which is one bit too many for NEC. In the air that space goes on, and what is left
+    # is a NEC code to the bit.
+    "Pioneer at 105 percent": ["NEC 0x12 0x35"],
+    # Only 6.6 ms are between these codes, and Momentum wants 9 to hear that one ends, so it hears the first.
+    "SIRC20 0x1FFF 0x7F, held": ["SIRC20 0x1FFF 0x7F"] * 3,
+}
+
+HELD = 100
+"""For how many milliseconds a key is down that the trial cannot do without. The example looks at its keys between two
+pictures, and one that takes longer than a touch would hide it."""
 
 Pulses = list[int]
 """Lengths, which are negative while the pin is low or the light is off."""
@@ -193,7 +203,20 @@ class Signals(Trial):
             raise Stuck(f"the program stopped: {fault}")
 
     def touch(self, key: str) -> None:
-        self.ask(f"sendkey {'ret' if key == 'ok' else key} 30")
+        self.ask(f"sendkey {'ret' if key == 'ok' else key} {HELD if key in ('ok', 'right') else 30}")
+
+    def touch_until(self, is_so: Callable[[], bool], what: str, *keys: str) -> None:
+        """Goes on with keys that no trial wants."""
+        end = time.monotonic() + PATIENCE
+        while True:
+            for key in keys:
+                self.touch(key)
+            if is_so():
+                return
+            self.check()
+            if time.monotonic() > end:
+                raise Stuck(f"{what} did not come to an end")
+            time.sleep(0.02)
 
     def pass_time(self, millis: int) -> Report:
         """With some keys that no trial wants."""
@@ -215,15 +238,8 @@ class Signals(Trial):
         before = self.report()
         self.trace_starts = self.trace.stat().st_size
         self.touch("ok")
-        time.sleep(0.05)
-        while True:
-            for key in ("up", "left", "down"):
-                self.touch(key)
-            now = self.report()
-            if now.done > before.done:
-                break
-            self.check()
-            time.sleep(0.05)
+        self.touch_until(lambda: self.report().done > before.done, "what OK began", "up", "left", "down")
+        now = self.report()
         self.tell_load(before, now)
         return now, now.said(before.said_length)
 
@@ -265,8 +281,7 @@ class Signals(Trial):
     def play_in(self, part: str, pulses: Pulses, millis: int) -> tuple[list[int], str]:
         before = self.report()
         self.give(part, "rx", ",".join(map(str, pulses)))
-        while self.look_at(part, "rx"):
-            self.touch("up")
+        self.touch_until(lambda: not self.look_at(part, "rx"), "the signal", "up")
         after = self.pass_time(millis)
         return after.heard(before.heard_length), after.said(before.said_length)
 
@@ -285,7 +300,7 @@ class Signals(Trial):
         for name, fields in golden("infrared/decode"):
             pulses = without_ends(unpack(dict(fields)["pulses"]))
             wanted = [with_highest_bit(value) for key, value in fields if key == "message"]
-            wanted = ENDS_IN_SILENCE.get(name, wanted)
+            wanted = NOT_AS_UPSTREAM.get(name, wanted)
             found = ""
             self.forget()
             # The emulator takes no more than 4096 at once, and one capture has more.
@@ -319,6 +334,13 @@ class Signals(Trial):
         self.tell("what came before is whole", before == without_ends(pulses[: len(heard[:cut])])[: len(before)]
                   and cut > 0, f"{len(before)} pulses")
         self.tell("and so is what comes after", 0 < len(after) and after == pulses[-len(after) :], f"{len(after)} pulses")
+        # This time the signal is over before anyone comes back.
+        self.forget()
+        heard, _ = self.play_in("ir", [abs(pulse) for pulse in without_ends(made(2000, 100, 50))], 3000)
+        self.tell("a signal that was lost to its end is over with a silence", heard[-2:] == [LOST, SILENCE])
+        pulses = without_ends(made(50, 100, 200))
+        heard, _ = self.play_in("ir", [abs(pulse) for pulse in pulses], 400)
+        self.tell("and the next one is heard from its first pulse", heard[: len(pulses)] == pulses, f"{len(heard)} heard")
 
     def hear_subghz(self) -> None:
         start = self.report()
@@ -356,6 +378,8 @@ class Signals(Trial):
     def hear_cards(self, demodulation: str) -> None:
         self.trace_starts = self.trace.stat().st_size
         self.touch("ok")
+        # The keys that were pressed before it go first, so it has no time of its own.
+        self.touch_until(lambda: self.look_at("rfid", "field") != "off", "the start of the field", "up", "left")
         start = self.pass_time(100)
         hertz, duty = (125_000, 0.5) if demodulation == "ASK" else (62_500, 0.25)
         field, wave = self.look_at("rfid", "field"), self.played(1)[-1]
@@ -438,8 +462,8 @@ class Signals(Trial):
                 line += [-one, slot - one + gap]
             start = self.report()
             self.give("ibutton", "line", ",".join(map(str, line)))
-            while (said := self.look_at("ibutton", "line")) == "busy":
-                self.touch("up")
+            self.touch_until(lambda: self.look_at("ibutton", "line") != "busy", "the reader", "up")
+            said = self.look_at("ibutton", "line")
             self.tell_load(start, self.pass_time(50))
             moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
             pulls = [(moves[at][0], moves[at + 1][0]) for at in range(0, len(moves) - 1, 2)]
@@ -509,19 +533,64 @@ class Signals(Trial):
             is_on = turn.is_on
         return turns
 
+    def judge_asking(self, said: str) -> bool:
+        """Whether the light says that all of it went out."""
+        is_out, ahead, _ = said.split()
+        self.tell("nobody was asked for more before that was due", int(ahead) <= AHEAD[1] * 1000,
+                  f"{int(ahead) / 1000:.1f} ms ahead at most")
+        return is_out == "true"
+
     def send_infrared(self) -> None:
         for frequency, period in ((10_000, 6400), (38_000, 1684), (56_000, 1143), (1_000_000, 64)):
             _, said = self.ok()
             turns = self.played(1)
-            self.tell(f"at {frequency} Hz", said.strip() == "true" and all(turn.wave == period for turn in turns),
+            self.tell(f"at {frequency} Hz", self.judge_asking(said) and all(turn.wave == period for turn in turns),
                       f"{period} beats for each wave")
             self.judge_time(turns[:-1], 1000 / BEATS)
             wanted = [pulse * BEATS for pulse in made(1000, 100, 900)]
             self.judge("the light", [turn.carrier(3) for turn in turns], wanted, period // 2, "beats")
         _, said = self.ok()
-        self.judge("a module on A7, which is not there", [turn.carrier(1) for turn in self.played(1)],
+        self.tell("a module on A7", self.judge_asking(said))
+        self.judge("its light", [turn.carrier(1) for turn in self.played(1)],
                    [pulse * BEATS for pulse in made(100, 100, 900)], 842, "beats")
-        self.tell("and that is known", said.strip() == "true")
+        _, said = self.ok()
+        self.tell("a carrier that there is not is not sent", said.startswith("false") and not self.played(1), said.strip())
+        _, said = self.ok()
+        self.tell("no module is there, and that is known", said.strip() == "true")
+
+    def learn_and_send(self) -> None:
+        """One job with the receiver and the light, while the display has the most to do."""
+        for page in ("a long page", "the longest page"):
+            wrong, names, captures = [], set(), []
+            for name, fields in golden("infrared/decode"):
+                pulses = without_ends(unpack(dict(fields)["pulses"]))
+                wanted = [with_highest_bit(value) for key, value in fields if key == "message"]
+                protocol = wanted[0].split()[0] if wanted else ""
+                # One for each protocol, so that none is taken for a key that is held.
+                if wanted and protocol not in names and name not in NOT_AS_UPSTREAM and len(pulses) <= 4096:
+                    names.add(protocol)
+                    captures.append((name, pulses, wanted))
+            before = self.report()
+            for name, pulses, wanted in captures:
+                heard, said = self.play_in("ir", [abs(pulse) for pulse in pulses], 400)
+                if self.compare(heard, pulses) not in (0, 1) or said.splitlines() != wanted:
+                    wrong.append(f"{name} ({said!r}, and not {wanted})")
+            now = self.report()
+            self.tell_load(before, now)
+            waits = now.longest / 1000
+            self.tell(f"{page}, which keeps the others waiting for {waits:.1f} ms: {len(captures)} remotes are learned",
+                      not wrong, ", ".join(wrong))
+            _, said = self.ok()
+            self.tell("while it listens, nothing is sent", "still uses" not in said)
+            said = said.splitlines()[-1]
+            is_out, waits = self.judge_asking(said), int(said.split()[2]) / 1000
+            if waits < AHEAD[0]:
+                self.tell(f"a signal is sent, although others wait for {waits:.1f} ms", is_out)
+                self.judge("the light", [turn.carrier(3) for turn in self.played(1)],
+                           [pulse * BEATS for pulse in made(1000, 100, 900)], 842, "beats")
+            else:
+                self.tell(f"no signal is sent whole, as {waits:.1f} ms are more than the {AHEAD[0]} ms that are ahead,"
+                          " and that is known", not is_out)
 
     def send_subghz(self) -> None:
         for shortest, span in ((100, 900), (30, 20)):
@@ -580,6 +649,7 @@ class Signals(Trial):
         "be-a-card": be_a_card,
         "be-a-key-that-talks": be_a_key_that_talks,
         "stop-halfway": stop_halfway,
+        "learn-and-send": learn_and_send,
     }
 
     def try_all(self, parts: list[str]) -> None:

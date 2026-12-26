@@ -12,6 +12,7 @@
 //! - [`Factory`] and [`Scale`] turn what the converter says into volts and degrees.
 //! - [`Moment`] is a time in microseconds, from a clock that is coarse and one that goes round.
 //! - [`FiveVolts`] is when the battery feeds pin 1, for whom, and why it stopped.
+//! - [`Wiegand`] makes codes of what a reader of doors does to its two wires.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -24,6 +25,7 @@ mod moment;
 mod pin;
 mod pulses;
 mod volts;
+mod wiegand;
 
 pub use clock::{Divider, Source};
 pub use ear::{Ear, Heard, Wrong};
@@ -33,3 +35,4 @@ pub use moment::Moment;
 pub use pin::Pin;
 pub use pulses::{Beat, Pulses};
 pub use volts::{Factory, Scale};
+pub use wiegand::{Bits, Unread, Wiegand};

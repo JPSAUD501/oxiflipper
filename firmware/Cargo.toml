@@ -39,7 +39,9 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-ibutton = { path = "../protocols/ibutton" }
 oxiflipper-kept.workspace = true
+oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
 oxiflipper-parts.workspace = true
@@ -49,6 +51,7 @@ oxiflipper-sandbox.workspace = true
 oxiflipper-second-core.workspace = true
 oxiflipper-services.workspace = true
 oxiflipper-signal.workspace = true
+oxiflipper-speaker.workspace = true
 oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
@@ -59,6 +62,7 @@ oxiflipper-whole.workspace = true
 
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
+embedded-hal = "1.0.0"
 heapless = "0.9.4"
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-counter = { path = "../apps/counter" }
@@ -69,7 +73,6 @@ oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
-oxiflipper-kit.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
 oxiflipper-slix = { path = "../protocols/slix" }
 oxiflipper-st25tb = { path = "../protocols/st25tb" }

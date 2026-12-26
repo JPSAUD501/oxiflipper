@@ -2,7 +2,7 @@
 
 use core::f32::consts::FRAC_1_SQRT_2;
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, Weight, drawing};
+use oxiflipper_design::{Align, Area, Canvas, Font, Ink, LINE, Line, Weight, drawing};
 
 use crate::game::{Arch, BUMPER_GLOW, Game, Phase, flipper_end};
 use crate::point::{Point, root};
@@ -15,18 +15,18 @@ const WIDE: i32 = WIDTH as i32 / 10;
 /// Half of the time a word that blinks is there, and half of it not.
 const BLINK: u32 = 500;
 
-const DIGITS: [Drawing; 10] = [
-    drawing!("###" "#.#" "#.#" "#.#" "###"),
-    drawing!(".#." "##." ".#." ".#." "###"),
-    drawing!("###" "..#" "###" "#.." "###"),
-    drawing!("###" "..#" ".##" "..#" "###"),
-    drawing!("#.#" "#.#" "###" "..#" "..#"),
-    drawing!("###" "#.." "###" "..#" "###"),
-    drawing!("###" "#.." "###" "#.#" "###"),
-    drawing!("###" "..#" ".#." ".#." ".#."),
-    drawing!("###" "#.#" "###" "#.#" "###"),
-    drawing!("###" "#.#" "###" "..#" "###"),
-];
+const DIGITS: Font = Font::new(&[
+    ('0', drawing!("###" "#.#" "#.#" "#.#" "###")),
+    ('1', drawing!(".#." "##." ".#." ".#." "###")),
+    ('2', drawing!("###" "..#" "###" "#.." "###")),
+    ('3', drawing!("###" "..#" ".##" "..#" "###")),
+    ('4', drawing!("#.#" "#.#" "###" "..#" "..#")),
+    ('5', drawing!("###" "#.." "###" "..#" "###")),
+    ('6', drawing!("###" "#.." "###" "#.#" "###")),
+    ('7', drawing!("###" "..#" ".#." ".#." ".#.")),
+    ('8', drawing!("###" "#.#" "###" "#.#" "###")),
+    ('9', drawing!("###" "#.#" "###" "..#" "###")),
+]);
 
 pub fn draw(game: &Game, words: &Words, canvas: &mut Canvas<'_>) {
     if canvas.is_portrait() { draw_tall(game, words, canvas) } else { draw_wide(game, words, canvas) }
@@ -109,36 +109,28 @@ fn draw_sign(text: &str, weight: Weight, y: i32, is_seen: bool, canvas: &mut Can
     }
 }
 
-/// The digits from the last to the first.
-fn digits(score: u32) -> impl Iterator<Item = usize> {
-    core::iter::successors(Some(score), |rest| (*rest > 9).then_some(rest / 10)).map(|rest| (rest % 10) as usize)
-}
-
-fn score_width(score: u32) -> i32 {
-    4 * digits(score).count() as i32 - 1
+fn number(score: u32) -> Line {
+    Line::from_format(format_args!("{score}"))
 }
 
 /// In the middle of so many dots. The digits that do not fit beside the others are over them.
 fn draw_score_in(width: i32, score: u32, canvas: &mut Canvas<'_>) {
     const FIT: u32 = 10_000_000;
-    let middle = |score| width / 2 + score_width(score) / 2 + 1;
+    let middle = |score| width / 2 + DIGITS.width(number(score).as_str()) / 2 + 1;
     if score < FIT {
         return draw_score(score, middle(score), 3, canvas);
     }
     draw_score(score / FIT, middle(score / FIT), 1, canvas);
-    // A one in front keeps the zeros of the rest. It is not in sight.
-    for (at, digit) in digits(score % FIT + FIT).take(7).enumerate() {
-        canvas.draw(&DIGITS[digit], middle(FIT - 1) - 2 - 4 * at as i32, 7);
-    }
+    let rest = Line::from_format(format_args!("{:07}", score % FIT));
+    canvas.write_with(&DIGITS, rest.as_str(), middle(FIT - 1) + 1, 7, Align::Right);
 }
 
 /// This is the place of the top right dot of the digits.
 fn draw_score(score: u32, right: i32, top: i32, canvas: &mut Canvas<'_>) {
-    let width = score_width(score);
+    let score = number(score);
+    let width = DIGITS.width(score.as_str());
     canvas.fill(Area::new(right - width, top - 1, width + 2, 7), Ink::Clear);
-    for (at, digit) in digits(score).enumerate() {
-        canvas.draw(&DIGITS[digit], right - 2 - 4 * at as i32, top);
-    }
+    canvas.write_with(&DIGITS, score.as_str(), right + 1, top, Align::Right);
 }
 
 /// One for each life but the one that is played.

@@ -3,9 +3,10 @@
 //! Every kind of screen there is, with the words that it is given.
 
 use oxiflipper_design::{
-    About, Action, Axis, Battery, Bytes, Canvas, Commands, Content, Detail, Details, Dial, Dialing, Fact, Found, Gauge,
-    Graph, Icon, Journey, Keyboard, Launch, Launcher, List, Mark, Marks, Message, Name, Pad, Page, Picture, Progress,
-    Question, Reading, Row, Scroll, Side, Status, Style, Tabs, Typewriter, TypewriterWords, Value, View,
+    About, Action, Align, Area, Axis, Battery, Bytes, Canvas, Commands, Content, Detail, Details, Dial, Dialing, Fact,
+    Found, Gauge, Graph, Icon, Ink, Journey, Keyboard, Launch, Launcher, List, Mark, Marks, Message, Name, Pad, Page,
+    Picture, Progress, Question, Reading, Row, Scroll, Side, Span, Status, Style, Tabs, Toward, Typewriter,
+    TypewriterWords, Value, View, Weight,
     system::{Lock, Passcode, Prompt, Who, close, draw_acting, draw_start},
 };
 
@@ -156,6 +157,20 @@ pub const KINDS: &[Kind] = &[
         let words = TypewriterWords { space: one, erase: other, enter, command: "Cmd" };
         View::new(Name(title), Content::Typewriter { typewriter: given.typewriter, words }).draw(canvas);
     }),
+    ("shapes", |canvas, _| shapes(canvas)),
+    ("words in shapes", |canvas, given| {
+        let [one, bold, inverted, even] = given.words;
+        let words = [
+            Span::new(one),
+            Span::new(bold).weight(Weight::Bold),
+            Span::new(inverted).inverted(),
+            Span::new(even).weight(Weight::Even),
+        ];
+        canvas.bubble(canvas.area().inset(0, 4), Toward::Up, 20);
+        canvas.write_spans(&words, canvas.area().inset(4, 6), Align::Center);
+        let edge = Area::new(canvas.width() - 10, 0, 10, canvas.height());
+        canvas.turned(edge, Toward::Right).write(one, 0, 1, Align::Left, Weight::Regular);
+    }),
     ("launcher, large rows", |canvas, given| launcher(canvas, given, Style::List)),
     ("launcher, tiles", |canvas, given| launcher(canvas, given, Style::Wii)),
     ("launcher, a panel", |canvas, given| launcher(canvas, given, Style::Mntm)),
@@ -187,6 +202,24 @@ fn page(canvas: &mut Canvas<'_>, given: &Given<'_>, reading: Reading<'_>, is_run
     let page = Page { notes, state, mark: Some(text.len() / 2), ..Page::of(reading, given.scroll) };
     let action = is_run.then_some(HOLD);
     View { action, ..View::new(Name(title), Content::Page(page)) }.draw(canvas);
+}
+
+/// Each kind of shape once, as large as the picture.
+fn shapes(canvas: &mut Canvas<'_>) {
+    let all = canvas.area();
+    let (right, bottom) = (all.width - 1, all.height - 1);
+    let (x, y) = (all.width / 2, all.height / 2);
+    canvas.disc(x, y, 60, Ink::Flip);
+    canvas.circle(x, y, 50, Ink::Flip);
+    canvas.filled_triangle([(x, 0), (0, bottom), (right, bottom)], Ink::Flip);
+    canvas.triangle([(0, y), (right, 0), (right, bottom)], Ink::Flip);
+    canvas.round_box(all, 9, Ink::Flip);
+    canvas.round_frame(all.inset(6, 6), 9, Ink::Flip);
+    canvas.line((0, 0), (right, bottom), Ink::Flip);
+    canvas.bubble(all.inset(20, 20), Toward::Left, 9);
+    canvas.dim(all);
+    canvas.scroll_bar(4, 6, 20);
+    canvas.scroll_bar_across(4, 6, 20);
 }
 
 fn launcher(canvas: &mut Canvas<'_>, given: &Given<'_>, style: Style) {

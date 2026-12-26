@@ -43,6 +43,8 @@ fn main() -> Result<()> {
         let status = Command::new(env::var_os("CARGO").unwrap_or("cargo".into()))
             .current_dir(root)
             .env("OXIFLIPPER_BEHIND_RESIDENT", "1")
+            // What is built on the way is the same as for `cargo firmware`, so it is there already.
+            .env("CARGO_BUILD_BUILD_DIR", root.join("target"))
             .args(["build", "--locked", "--target", TARGET, "--target-dir"])
             .arg(&target)
             .args(arguments)
