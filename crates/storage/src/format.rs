@@ -192,6 +192,9 @@ impl<B: Blocks> Storage<B> {
     pub async fn format(&mut self, label: &str, serial: u32, progress: Progress<'_>) -> Result<System, Error> {
         self.forget_card();
         self.card.start().await?;
+        if self.card.is_locked() {
+            return Err(Error::Locked);
+        }
         let layout = Layout::new(self.card.count()).ok_or(Error::Unknown)?;
         let label = label.trim_end();
         // Before anything is lost.

@@ -86,6 +86,7 @@ struct Started {
     /// It counts in blocks. The old ones, up to 2 GB, count in bytes.
     counts_blocks: bool,
     count: u32,
+    is_locked: bool,
     identity: Identity,
 }
 
@@ -342,7 +343,9 @@ impl<S: Slot> Card<S> {
             receive(line, into).await?;
         }
         let count = capacity(&layout).ok_or(Trouble::Damaged)?;
-        Ok(Started { counts_blocks, count, identity: Identity(identity) })
+        // Bits 13 and 12: for good, or for now (5.3.2, PERM_WRITE_PROTECT and TMP_WRITE_PROTECT).
+        let is_locked = layout[14] & 0x30 != 0;
+        Ok(Started { counts_blocks, count, is_locked, identity: Identity(identity) })
     }
 
     async fn go_idle(&mut self, tries: u32) -> bool {
@@ -515,6 +518,10 @@ impl<S: Slot> Blocks for Card<S> {
 
     fn count(&self) -> u32 {
         self.started.map_or(0, |started| started.count)
+    }
+
+    fn is_locked(&self) -> bool {
+        self.started.is_some_and(|started| started.is_locked)
     }
 
     async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
