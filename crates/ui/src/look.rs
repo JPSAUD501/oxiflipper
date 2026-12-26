@@ -5,8 +5,8 @@
 use core::{array, fmt::Write as _};
 
 use oxiflipper_design::{
-    Action, Axis, Content, Detail, Fact, Key, Label, List, Message, Name, Pad, Picture, Progress, Reading, Row, Side,
-    Takes, Text, View,
+    Action, Axis, Content, Detail, Fact, Key, Label, Launcher, List, Message, Name, Pad, Picture, Progress, Reading,
+    Row, Side, Takes, Text, View,
     system::{Lock, Passcode, Prompt, Who},
     within,
 };
@@ -77,6 +77,19 @@ impl Window {
 fn say(seen: Seen<'_>, window: Window, each: Each<'_>) {
     match seen {
         Seen::View(view) => say_view(view, window, each),
+        Seen::Launcher { title, launcher: Launcher { count, selected, launch, open, .. }, .. } => {
+            each(Said::Title(title.into()));
+            let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                launch(at, &mut |launch| {
+                    show(if launch.opens() {
+                        Row::new(launch.name(), Action::press(open))
+                    } else {
+                        Row::fact(launch.name(), "")
+                    });
+                });
+            };
+            say_rows(&List { count: *count, selected: *selected, row: &row, empty: None }, window, each);
+        }
         Seen::Prompt(Prompt { who, what, no, yes }) => {
             let (words, who, digits) = match *who {
                 Who::Mod(who) | Who::Site(who) => ("", who, ""),
@@ -343,6 +356,7 @@ const fn kind(seen: Seen<'_>) -> oxi::ScreenKind {
             Content::Keyboard { .. } | Content::Typewriter { .. } => Kind::Keyboard,
             Content::Drawing(_) => Kind::Drawing,
         },
+        Seen::Launcher { .. } => Kind::List,
         Seen::Prompt(_) => Kind::Question,
         Seen::Lock(_) | Seen::Passcode(_) => Kind::Message,
     }
@@ -644,6 +658,9 @@ impl Eye for Finder {
             None if is_pad => Key::ALL.get(wanted).copied().map(Way::Press),
             None => None,
             Some(selected) if selected == wanted => Some(Way::Ok),
+            Some(_) if let Seen::Launcher { launcher, turn, .. } = seen => {
+                launcher.way(wanted, turn).map(|(key, left)| Way::Step { key, left })
+            }
             Some(selected) => {
                 let key = if selected < wanted { Key::Down } else { Key::Up };
                 Some(Way::Step { key, left: selected.abs_diff(wanted) })
