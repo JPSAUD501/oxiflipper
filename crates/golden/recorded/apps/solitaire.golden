@@ -1,0 +1,1426 @@
+# Which cards go where in Solitaire, and games of it.
+# Made by tools/codes/cards.py, from Momentum-Apps 85b0cdb. tools/codes/solitaire.c says what is in the lines.
+
+[AS]
+column: none
+home: - KS
+
+[2S]
+column: 3H 3D
+home: AS
+
+[3S]
+column: 4H 4D
+home: 2S
+
+[4S]
+column: 5H 5D
+home: 3S
+
+[5S]
+column: 6H 6D
+home: 4S
+
+[6S]
+column: 7H 7D
+home: 5S
+
+[7S]
+column: 8H 8D
+home: 6S
+
+[8S]
+column: 9H 9D
+home: 7S
+
+[9S]
+column: 10H 10D
+home: 8S
+
+[10S]
+column: JH JD
+home: 9S
+
+[JS]
+column: QH QD
+home: 10S
+
+[QS]
+column: KH KD
+home: JS
+
+[KS]
+column: - AH AD
+home: QS
+
+[AH]
+column: none
+home: - KH
+
+[2H]
+column: 3S 3C
+home: AH
+
+[3H]
+column: 4S 4C
+home: 2H
+
+[4H]
+column: 5S 5C
+home: 3H
+
+[5H]
+column: 6S 6C
+home: 4H
+
+[6H]
+column: 7S 7C
+home: 5H
+
+[7H]
+column: 8S 8C
+home: 6H
+
+[8H]
+column: 9S 9C
+home: 7H
+
+[9H]
+column: 10S 10C
+home: 8H
+
+[10H]
+column: JS JC
+home: 9H
+
+[JH]
+column: QS QC
+home: 10H
+
+[QH]
+column: KS KC
+home: JH
+
+[KH]
+column: - AS AC
+home: QH
+
+[AC]
+column: none
+home: - KC
+
+[2C]
+column: 3H 3D
+home: AC
+
+[3C]
+column: 4H 4D
+home: 2C
+
+[4C]
+column: 5H 5D
+home: 3C
+
+[5C]
+column: 6H 6D
+home: 4C
+
+[6C]
+column: 7H 7D
+home: 5C
+
+[7C]
+column: 8H 8D
+home: 6C
+
+[8C]
+column: 9H 9D
+home: 7C
+
+[9C]
+column: 10H 10D
+home: 8C
+
+[10C]
+column: JH JD
+home: 9C
+
+[JC]
+column: QH QD
+home: 10C
+
+[QC]
+column: KH KD
+home: JC
+
+[KC]
+column: - AH AD
+home: QC
+
+[AD]
+column: none
+home: - KD
+
+[2D]
+column: 3S 3C
+home: AD
+
+[3D]
+column: 4S 4C
+home: 2D
+
+[4D]
+column: 5S 5C
+home: 3D
+
+[5D]
+column: 6S 6C
+home: 4D
+
+[6D]
+column: 7S 7C
+home: 5D
+
+[7D]
+column: 8S 8C
+home: 6D
+
+[8D]
+column: 9S 9C
+home: 7D
+
+[9D]
+column: 10S 10C
+home: 8D
+
+[10D]
+column: JS JC
+home: 9D
+
+[JD]
+column: QS QC
+home: 10D
+
+[QD]
+column: KS KC
+home: JD
+
+[KD]
+column: - AS AC
+home: QD
+
+[game 0]
+pack: 8S 8H 7C JD 3D 7S 2H KC AD 10C AC JC 4D 6C QC 3C 3H AS 6S KD 6H 9D 4S 7D 9C 5C 9H 5D KH JS 8D KS 9S QS 6D QD 3S 5H 8C 2S 7H 2D 5S 10S 10D 4H AH 10H QH 2C JH 4C
+keys: drrrrrkllllkrrrkrkrkllkllllkrrrrrrkluklllllkrrrrrruklllkrrrklllllkUlkkkrkdrrrrrkllllluukrrrrrkllllklkUlkkkkrkdkUlkkkrkdrrrrkUllllkkrkdrkUlkrkdrrkruklkrkrrkUlllllkkrkdkUlkkrkdrrrkrruuuuukllkrukrklkullkdlkurkllkrkdkUlkrkrrklllkkkrkdrkUlkrkdlkrrruuuuuklllkrrrKUlkdrrkruuuuuuuklkrkurrkdllllKruuuuuuuuukrklkurkdrKllllKrrrrKrkullklllkrkrrrrklllllkkrkdrrkUllkkrkdrrrrkUllllkkrkdrrkUllkrkdrrrrkUllllkrKlkkrKdrkurrrkdlkurkdlllllkurrrrkdlKllllKrrrrKllllkurrrkdKUllkrrrrkdllllkrkrrrukllllllkrrrrrrkulllk
+did: ............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: 10H 10S
+waste: JS 9S
+hand: -
+homes: 4S 7H 5D 8C
+column: KD QC JH 10C 9H 8S 7D 6S
+column: 8H 7S 6D 5S
+column: -
+column: KH QS JD
+column: KC QH JC 10D 9C 8D
+column: KS QD
+column: 9D
+hidden: 0 0 0 0 0 0 0
+cursor: 3 0 1
+end: quick
+
+[game 1]
+pack: JD 9S QS 9C 2S 4D 7D 10D 5D 10C KH 4H 10S 2H 9D QC 5H 6D 5C AC 2D 8C JS 5S 8H 6H 3S 6S 8D JC 2C 6C QD 4C 9H 7C 10H JH AH AS KC 4S 8S KS KD QH 3C 3H AD 3D 7S 7H
+keys: dkrkrrkllkrrkrrrkllklllkUlkkkkkkrkdrrrrrkUlllllkkkkkrkrkdrKUlllkrKlkrkdlkUkkrkdkUlkkkrkdlkUkrkdrkrrrklllkrrrkukdllluukrrrklllkurrkdllkrkUlkdrkluuuukrkUlkrKlkrKdrrrrkurklllllkrKlkkrkdrkrrrruukllllkrrrrKluukrkUlllllkkrkdkUlkrkdlkrrruklllkUkrkrrrkdrkulkdlllkurrrkdrKllllKrrrKllKllKrrrrrkulkdklllkUlkrkrrrkllllkkrkdrrrkUlllkrKlkkrkdrrrrklukrklKllKrrrrKluuuklkrrkllllllkUkrkrrkdrrKllllKkurkdlllkurrkdrKUllKlkrkdrrkUlkdrrkrrrklllkrrrkulkdlllllkurrrrkdllllklkUkrkrrkdllkurrkdllllkurrrkdllkurrrrkdllllllkurrrrrkdllllkurrrkdlllllkurrrrkdlllkurrrrkdllkukdlkurkdllkurrkdlkurrrkdllllkurrrrkdlllkurkdkulkdlllkurrkdrkurkdlllllkurrrrkdlkulk
+did: .................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: KH KS KC KD
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 3 0 1
+end: solved
+
+[game 2]
+pack: JH 10H 2D 8H 8D 5D 2C 10D 8S 3C 7H 6C 9S AC 3S 4S 6S AD JC QS QH KS 10C 2H 3D 4D 7S AH KC 9H JD 5C QD 3H QC 6D 6H 4H 8C 2S KH 5S 9C KD JS AS 9D 4C 10S 5H 7D 7C
+keys: drrrrrrKlllllkrrkUllkkkkkkkkrkdrrrrrkUlllllkkkkkkrkdrrrrrkUlllllkrkdkUlkkrkdrrrrkllllukrrrrkUlllkdkUlkrKlkkrkdrkUlkrkdlkUrkdlkUkkkkkkkkkkrkdrkUlkrkdkluukrkUlkkrkdrrrrrklllukrrrklllkllkUlkkrkrrkdKKklkluukrrkllkrklkrrrkruuuuuklllkUllkrkdlkUkkrkdkrrruuuklllkUlkrkdrrrrkUllllkkrkdrkrrruuuuuklllkrrrklllllkrrruuuuuuuukrrkllkurrkllllkkrkdlkUkkkrkdrkUlkkkkkrkdrkrrrrkllllkUlkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+did: ..........................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: 5H 8C QD 9H
+waste: -
+hand: -
+homes: AH 3S 2C -
+column: KH QS JD
+column: KD QC JH 10S 9D 8S 7D 6C 5D 4C 3H
+column: KC QH JS 10H 9C 8H 7C 6H 5C 4D
+column: -
+column: 7H
+column: 4S 6S AD JC 10D 9S 8D 7S 6D 5S 4H 3C 2D
+column: KS 10C 2H 3D
+hidden: 0 0 0 0 0 3 3
+cursor: 0 0 1
+end: none
+
+[game 3]
+pack: KC 2D AS 5S 9D 8S 9S 8H 7S 9H 5C 9C AD 4C JC 4H 7C QH QC 4S QS KH KS 3H 10C 5H QD 10H AH AC 7D 3S JH 8C 6C 7H JD 2C 3C 8D 10D 4D 10S 2S KD 3D 6D 6H 5D 2H JS 6S
+keys: drKrkrkrrrkllkukrrkuukllllllkrrrrkrrkllkukdlllkurrkdkllllkUkrKlkrKlkrkdrrkUllkkrkdrrrrkUllllkrkdrkUlkrkdrrkrrruklllklukrrrrkuuklkrklllkrrrklllllkrrrruuuukrkUlllllkrkdrrrrrkUlllllkkrkrrrrklllllkrKlkrkdlkUkkrkdrkUlkkrkrkllkkrkrrkdllKUlkkkrKlkrkrrrkdllkurrkdllKrKrkllkUllkkrkdrrrrrkUlllllkkrkrkdkukdlkurkdrrrkulllkllkrkdrrrrkUllllkkrkdrrrrklluuuukrrkllKUllkrkdrkrrruuuuuuuklllkrrrkllllkrrrrklllllkrrrrrkukdlllkurrrkdlllkurrrrkdllllllkurrrrrklllllkrKdrkurrkdllllKrrkurkdklllkrrrkukllkrkrrrkdrkulkdlllllkurrrrkdlllkurrrkdlllkurkdrrrkukdllllllkurrrrrkdllllllkurrrrkdrkullkllkrrkdllkurrkdrrkukdllllllkurrrrrkdllllllkurrrkdllkurrrrkdllllllkurrrrrkdllllkurrkdrrkulkdllllkurrrkllllkrkrkdrrrkulllkdllkurkdrrrkulk
+did: .............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: KS KD KH KC
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 5 0 1
+end: solved
+
+[game 4]
+pack: KH 5H 10C 4C 4D 6D 9S 8C 5C AD 2S 4S 10H KC 10S 8H 2C 9H 3C 3D JH 5S 6H JS AC 6C QC QH JD 2D 8D 7S 2H 7D 3S 8S 3H 7C AS QD 9D KD QS KS AH 9C 4H 6S JC 7H 10D 5D
+keys: drrrKllkrrrrkllklkUlkkrKlkkkkrkdrrkUllkkkkkrkrrklllkkrkdrrrklukrkUlllkkrkdlkrrrrruklllllkrrrrrKUllllkkrKlkkrkdrkrrrklllkrrrklllllkUkrkdrrrklllkrrrkUlllkrkdrrrrrkUlllllkkrkdrrrrrklllkrrrkUlllllkkkkrkdrrrrrkUlllllkrkdrrrrrklllluuukrrrrkllllKkrrkUlllkrKlkkrkdlkUkrKlkkkrkdkUlkrkdrkrrrruuuuuuuuukllllkrrrrklllllkUlkkrkdlkrrrrrrkllllllkrrrrrrKlkurkdllllKkurrrkdlKllKllKrrrrkurkllllkrkrkdlkurkllkkrkdkrrruuuuklllkrrrklkrkrrkUlllllkkrKlkrkdrrkrrruklllkrrrKllllllkurrrrkdKUllllkrkdrrkUllkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+did: ...........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: 3S
+hand: -
+homes: 6D AS 8H 7C
+column: KH QS JH 10C 9H 8S
+column: KD QC JD 10S 9D 8C 7D 6S
+column: KS QH JC 10D 9S 8D 7S
+column: KC QD JS 10H 9C
+column: 2S 4S
+column: -
+column: 5S
+hidden: 0 0 0 0 1 0 0
+cursor: 0 0 1
+end: none
+
+[game 5]
+pack: 4D 6H AH 2D 7C AC 5S JH 3S 9D 8D 7S 3C 9S 8S QD 2C 6D JC 4S 4C 8H 10H 8C 6S KD KH 5C 3D 10C QS AD 5D QC 5H 2S 4H 3H 7H 6C KC 9C 7D 9H KS AS QH 10D JD 2H 10S JS
+keys: drkurkdlkurrkdllllkrrrrrrklllllkrkrrklkrrrukllllkrrrrkllllllkrrrrrrklllllkUlkrkdrrrrkUllllkkrkdlkUkrkrrrkllllkrkdrrrrrklukrkUlllllkrkdkUlkkrkdrrrrrkUlllllkkrkdrrrrkUllllkrkdrrkrrruuuuklllkUllkkkkrkdrrrrrkUlllllkkkrKdrrKUllkkkrkdlkUkrKdrrrrKUllllkrkdlkrrruuuuuuklllkrrrkurrrkdlKllkllkrrkurrrkllllkdrrrrklkrklkllkUlkkkrkdkUlkkrKkrkllkrkdrrrrrkUlllllkrkdrrkUllkkrkdkrrrrruuklllllkUkdrrrrrkUlllllkkrkdrrkrruukllkrrklkrKlllKUlkrkdrrrrkruklkllluuukrrrrkllllKllkurrrrkdlllllkurrrkdrrKllllllKKrrrrkurkdlKrrkullkdlllkurrkdlllkurrrkdlkurkdrkulllkdlllkurrkdlllkurrrrrkdllllllkurrrrkdllkurrrkdllllllkurrrrrkdlllkurrkdlllllkurrrrkdrkullkdlllkurrkdrkulkdrrkulllkdllkurkdllkurrkdlkurkdrkullkdllkurkdllkurrkdlkukdkurkdrkurkdllllllkurrrrrkllllkrrrrkdllllllkurrkdrrkukdllllkurrrk
+did: .........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: KH KC KD KS
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 5 0 1
+end: solved
+
+[game 6]
+pack: 6C 3C 9S 6S 5S AS 10H AH QC 8D KC 2H 2S 10D 5D 2D 3S 7H AD 4C JC 7S 6D AC QD 8C 10C 7D 5C 9H 9C 9D QS 8S QH 3H KD 4S 4H JS JD JH KS 2C 6H 8H 7C 3D 10S KH 5H 4D
+keys: drrKllkrrrrrrklllkllkrrrkrrklllllukrrrkuukrklkulkdrklllkUlkkkkkkkrkdrrrkruuuklkrkrklKUllllkrkdrrrrrkUlllllkrkdlkrrrklllkrrrkurrkdllllkurrrkdrkulkllllkkrkrrrkllllkkrkdlkUkkkkkkrkdrrrkUlllkrkdrrrrrkUlllllkrkdlkUkkrKlkrkdrklkrkUkdkUlkkkrkdlkUkrkdrrkUllkkrkdkUlkrkdlkrrrrrklllllkrrrrrKKrKUlllllkrKlkkrkdkUlkrkdrrrrkUllllkkrKdlKrrrrrruuukllllllkrrrrrrklllllkUlkrKlkkkrkdkrrrrrklllllkrrrrrklkrkukdlllluukrrrrkuuukllk
+did: ..........................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: 2C JS
+waste: 5C
+hand: -
+homes: 4S 3D 8H AC
+column: KD QC JD 10S 9H 8S 7D 6C 5D 4C
+column: KH QS JH 10C 9D 8C
+column: 6S
+column: 10H 9C
+column: KC QH JC 10D 9S 8D 7C 6D 5S 4D 3C
+column: KS QD
+column: 7S
+hidden: 0 0 0 0 0 0 0
+cursor: 4 1 1
+end: quick
+
+[game 7]
+pack: 8H 7S 5D 6S 7C 6C JC QH 10D 6H JS 2S 4H AC 9S 4C 8S QS AD 4D 3H 6D 9D 9C JD KC 5C 3S 10H JH 5S 2H 7H 3C 4S QD KS AH 8D 2C 7D 3D AS KH 8C KD QC 9H 10S 2D 5H 10C
+keys: dkrrrrklllkrklkrrrklkrkuuuklkrKrrkllkukrrkllkrklluuuukrkuuuuuklkrrruuklllkuuuuuuuuukrrrkuuuuuuuuuukllllllkUkrkdrrkUllkkkrkdlkUkkkrkdrkrrruklllkUkdrrrrkUllllkkrkdkUkdkrrukllkUlkrkrrkdllllKUkkrKdrrrrKUllllkkkrKdrkurrrkdlllllKrrKllkurrrkdllkurrrkdklllllkrrrrrkurkdklkrklllllkUlkrkdrrkrrukllkrrkrklKUllllkkrkdrrrkUlllkrkdrrrkUlllkkrkdrrkrrruklllkUllkrKlkrKlkkkrkdrrrkUlllkrKlkrkdrrklukrkrrrkllllkUlkrkdkruklkrkurrrkllllkkrkrrrrkdllllllkurrrrrkdllllllkurrkdlllkurrrkdllllkurrrrkdllkurrrkdlllllkurrrrkllllkrrrrkdlllkukdllkurkdllkurrrrkdlllkurkdllllkurrrkdlkurrkdlllllkurrrrkdllkurrrkdllllllkurrrrrkdlllkurrkdlllllkurrrrkdllkurrrkdlllkurrkllllkrkrkdllkurkllkrkrrkdlllkurrkdkukdllllkurrrkdlkurklllkrkrkdllkurkdllkurrrrkdlllllkurrrkdlkulkdlllkurrkdrkurrk
+did: .........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: KC KH KS KD
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 6 0 1
+end: solved
+
+[game 8]
+pack: JC 6H KS 9C 4H AS QS QD KC 8D 3H 8S AD QC AH QH 6D 3C 3S 3D JD 7D 4S AC 5S 7S 6C 5D KD 5H 10D 9H JS 2H 8C 2D 10C 10S 6S 8H 7C 9S 9D 2S 4C 10H 2C 7H JH 5C 4D KH
+keys: drrkurkdrkukdrklkUlllkkkrkdlkUkkkrkrrklllkkkrkdrrrkUlllkkkkrkdrrkUllkrkdlkrrruklllkUkrkdrrrkUlllkrKlkrkdrrrrrklkrklkullkdrrklllkrrrklllllkuuuuukrrrrrkllllklkrrrrruuuuuuklllllkrrrkrrkllkrrkUllllkkrkdrrrrrkUlllllkkrkdrrkUllkrkdlkrrukllkUkkkkkkkrkdrrrrkUllllkrkdrrrkUlllkrkdlkUkrkdrrkUlkdrrkUllkkrkdrkUlkrkdrrrrklllukrrrkUllllkrkdrrrkUllkdrrrkrruuukllkUllkdrrrrrkUllllkdrkruuuklkUlkkrkdrrkruuuuuuuuuuklkrKllllkurrrrkdlkllkrrKUlllkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+did: ......................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: 4D
+hand: -
+homes: 3S 3H 2D -
+column: KS QH JC 10D 9S 8D 7C 6D 5C 4H 3C
+column: 6H
+column: KD QS JH 10S 9H 8S
+column: KH QC JD 10C 9D 8C 7H 6S 5D 4C 3D 2C
+column: -
+column: KC QD JS 10H 9C 8H
+column: 7D 4S AC 5S 7S 6C 5H
+hidden: 0 0 0 0 0 0 5
+cursor: 0 0 1
+end: none
+
+[game 9]
+pack: 5D 10H JH KH 5S 8D 10D 10C 3S 3H 5C AD 6H 2H 4H JD 2S 6S 3C QH 7H KS AC 8C JS 9S 2C 7S 5H 6D 7C QD KC 4C AH 3D 8H 9D 9C 7D 4S 2D JC QS 8S QC 10S 4D KD 9H 6C AS
+keys: drrrrrrkllllkrrrrklllklukrrrrkllkllkUlkkrkdrrrrrkllllukrrrrkUlllllkkkkrkdlkrrruklllkrrrkrrrklllkllkrrrkrrkuuuuuuuklllkuuuuuuuukrrrkUllllkdrrkUlkdrrkrrruuuuuuuuuklllkrrkrkUlllllkrKdrrKUllkkkrkdkrrrrruklllllkrrrrrkullkdllllkurrrkdllllKrrrrrkrklKlllllKkrrrrrkukllllkUlkkkrkdkUlkrkdrrkUllkrkdrrrrrkUlllllkrkdrkluuuuuuukrklkrrrrrkUlllllkkkkkrkdlkUkkkrkrrrkdkukllllkkkkrkdrkUlkkrkdrrrrrkUllllkdrrrrrkUllllkdrrrrrkllkrrkllkurrkdlllkurrrkdllllkurrrrkdlllkurrkdlllkurrrkdllkuklkrkdkurrkdlkukdrrkulllkllkkkrkdlkrrrrrklllllkUkrkdlkUkrkrrrrkdllllkurrrrkdllllkurrrkdlllkurkdkurrrkdlllkurrklllkrrrklllkrrrrkdlllkurrrkdlllkurrkdlllllkurrrrkllllkkrkrrkdrrkullkdllkurrkdllkurrrrkdlllkurrrkdllllllkurrrrrkdlllkurrkdllkurrrkdkulllklkrkdrrrkullkdllkurrkdrrkulllkdlkurkdlkurrrkdrkullkdllllkurrrkdllllkurrrrrkdlllkurkdrrkulllkdlkurkdrrrkulk
+did: ..................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: KH KC KS KD
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 5 0 1
+end: solved
+
+[game 10]
+pack: 2D KC 5D AD 6H 4H 4D JD 8D 3D 2S 9D 10D KS 6S 3H 9H 9S 4C KH KD AC JS AS 2C 10S 7S QC 5H QD 10H 3S 6D 5C JH 7H QS 2H 7D 4S 9C AH 8C 3C 7C 5S QH 6C 8S 10C JC 8H
+keys: drkrrrkrrklkUllllkkrkdkUlkkrkdrkllkrrkrrruklllllkUkrkdrrrrrkUlllllkrkdrrrrrklllluukrrrrkUlllllkrkdlkUkkrkdrrrrkUllllkkkrkdrrrklkrkrruuuuuklllkrrrkllllllkrrrrrrkllkrrkulllkdrrrklllllkrrrrrkullkdkukdrukrkUlllllkkrkrrrkllllkkrKdrrrrkulkdluuuuuukrrkllkrrrkUlllllkkrkdrkrklkUlkkkkrkdrrrrrkUlllllkkkkkrkdkrrrruuuuuuukllllkrrrrklllllkUkkrkrrrkdkukllllkkkrkdlkUkkkkkkkkkrkdlkrrrruuukllllkrrrrklkUllkkrkdrrrkUlllkkrkdrrkUllkkkrkdrrkruklkrkrrkllKUllkdrrrrrkUlllllkrkdrrkUllkkkrkdrrrrrkUlllllkrkdrrkluukrk
+did: ..............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: 6C
+waste: 5H
+hand: -
+homes: 2S 4C 3H -
+column: KD QC JH 10S 9H 8C 7H 6S 5D 4S 3D
+column: KC QD JS 10H 9S 8D 7S 6D 5C 4H 3S 2D
+column: AD
+column: KS QH JC 10D 9C 8H 7C 6H 5S 4D
+column: -
+column: -
+column: KH QS JD 10C 9D 8S 7D
+hidden: 0 0 0 0 0 0 0
+cursor: 3 1 1
+end: quick
+
+[game 11]
+pack: 6H 3D QS 8D 8S 7D 10D 3H KC 4C 8C 5H KS 9H 2D QC KD 8H JS 3C 4D 7H 10H AS 2H 2S 5C 9S AC 4H 5D 9C 7S KH 4S 2C 9D 6S JC AD 10S 5S 7C 6C QH 10C JD JH QD AH 6D 3S
+keys: krkrkllkkkkkkkrKlkkrkdrkUlkkrKdrrrKUlllkkrkdlkrrrrrklllllkrrrrrKllKUllkkkrkdrrkrrkllkrrkrklllllkrrrrkllllKlkurrrkdluukllkUlkkrkdrrrrkUlllkdrrrrklkrkUllllkkrkdrrrkUlllkrkrrrkllllkkkkrkdlkUkrkrrklllkkrkdrrrrrklllllluukrrrrrrkllukllllkrrrrkllkuukrrkllkrrrkUllllkkrkdrrrklkrklkllkrrrruuuuukllkrrruuuuuklllllkrrrrrkulllkdrrrkllkrrkulkdrKllKKlllkurrrkllllkkrkdlkrrrrrrkllllllkrrrrrrklllkUllkkrkdrkUlkrkrkdlkurkllkrkdrrrrkUlllkdrrrrkUlllkdrrrrkluuuukrkUlllkdrrrkruuuuuuuuklkUllkdlkrrkllkUkrkrrklllkrkrrrrkdllkurrkdlllllkurrrrkdllkurkdllllkurrrkdllkurrkdlkurrkdlllllkurrrrkdlllllkurrrkdllkurrrkdlllllkurrrrkdlllkurrkdlkukdllllkurrrkdkulkdlllkurrkdlllkurrrrkdllkukdlllkurrkdrkukdlllkurrkdlkurkdllllkurrrkdkurrkdlllllkurrrrkdlllkurrrkdllllllkurrrrrkdlllkurkdkurkdllllkurrrkdlkulkdllkurkdrkurk
+did: ..............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: KC KD KH KS
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 5 0 1
+end: solved
+
+[game 12]
+pack: QH 4D 7H JH JC 8C 4H AH 2S JS QC 7S 10S 10C 3C 3S 9H 5D 5C 8H 2C 2D 8D JD 10H 4C AC 10D AD 3D 5H 6H 9D KC KH AS 7D 7C KS 9S 6S 8S QS 9C KD QD 5S 6C 4S 6D 3H 2H
+keys: drkrkrklllkrrrrklllkrrrrrkllllllkrrrrrrKlKllllkurkdrrrKUlllllkrKlkkkkrkdrrrkllukrrkrrkllllkrruuukrrkUlllllkkkrKdrrkurrkdllKUllkkrkdrrrrkUllllkkrkdlkrrrrruklllllkrrrrrkullkllkrkdrrrrrklkrklklkrkuklllkdrrrrkllllluuuuukrrrrrkUllllkrkdrrrkUllkdrrrkUllkdlkUkrkdlkrrrrrruuuuuukllllllkUkrkdrkrrrrkllllkrrrrkullkllkdrrrrrkUllllkdrrrrkUllllkkrkdrrrrrklllluuukrrrrklluuukllkrrkrrk
+did: ..................................................................................................................................................................................................................................................................................................................................................................................
+stock: 2H 3H 6D 4S 6C 5S
+waste: 3D 5H KD
+hand: -
+homes: 5C 2D 3S AH
+column: KH QS JD 10C 9D 8C 7H 6S 5D
+column: 4D
+column: JH 10S 9H 8S 7D
+column: 4H
+column: QC
+column: KS QH JS 10D 9S 8H 7C 6H
+column: KC QD JC 10H 9C 8D 7S
+hidden: 0 0 0 0 0 0 0
+cursor: 6 1 1
+end: quick
+
+[game 13]
+pack: JC QC 8S 3D KS 5D 8H 5H 2H 5C QS 7C 10H 4S 3S 7S 10C 2S 9H 2C 9S QH 4C 2D AH 7D 10S KD 8D 6D 10D 9D 4D 3C AC 4H 8C 6C 7H 6H 5S KH JS JH QD 6S JD KC 3H 9C AD AS
+keys: krkdrrrrkUllllkkrkdlkrrrrruklllllkUkkrkdrrkrklkrkllkUlkkrkrkdrrkullklKdkrrrrkllllkrrrrrkuklllllkrrrrukrkUlllllkkkkrkdrrrrrkUllllkdrrrrrkllllukrrrrkUlllllkkkkkrkdkrrrrruuuuuuklllllkUlkrkdrklluuukrrkuuuuukllkrrklkrrrrkllllkUlkrkdrrrrrkUlllllkkrkdrkUlkkrkdrrrkUlllkrKlkrkrrrkdllllKrrkurrkllllkkkrkdrrrrkUllllkkrkdrrrrkruklkrkukdkullkdlllKKrrkurkdlllKrrrrrKlllkukdllKrrKkrrkllkrkrrkllllkUlkkrKlkrkdrrkUllkrkdrkrruukllkrrkulkdrklkUllkrkdrrkrruuuuukllkrrklllllkUrkdlkUkrkrrrrkllllkrrrrkllllkrrkdlkurrrkdllllllkurrrrrkdlllllkurrrrkdllllkurrrrkdlllkurrkdlllllkurrrrkdllllkurrrkdllllkurrrrkdlllkurkdllllkurrrkdllllkurrrrkdllllkurrrkdllkukdlkurkdlkurrrrkdlllllkurrrrkdllllkurrrkdlllkurrrrkdlllkurkdllllkurrrkdlkukdlllkurrkdllkurkdlkurkdkurkdllllkurrrkdlllkurrkdlkurrkdlllllkurrrrkdllkurrrk
+did: ...........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: KC KD KS KH
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 6 0 1
+end: solved
+
+[game 14]
+pack: JH AD 9D 4S 7S QH 10D 7H QS 9S 10H 3S 8C QD 6C 3C JS 4C KC 5S 6H AS 6D AC 5C 9C AH 4D 10C 4H 2S 2H 8D KS 7C 2D 3H KD 10S 7D KH JC QC 6S 5H JD 8H 5D 2C 9H 8S 3D
+keys: krkdlkrklkrKUlkkkkrkdrrkUllkrkdkrklkrkrkrrkllkrrkllkrrrklllkrrrKUllllKlkkrKlkrKlkkkkkrkdkUlkkkrkdrrrkllkrrkrklllkUlkkrkdrrrrrkUlllllkkkkrkdlkUkrKdrrKUllkkrkrrklllkkrkdrrrrrkUlllllkkkrkdlkrrrruukllllkrrrrkllkUlkkkkkrkrkllkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+did: ........................................................................................................................................................................................................................................................................................
+stock: 9H 2C
+waste: 2S KD 10S KH QC 6S JD
+hand: -
+homes: 5D 4H - -
+column: JH 10C 9D 8S 7D 6C 5H 4S
+column: KS QH JC
+column: KC QD
+column: 10D 7H QS 9S 8D 7S 6H 5S
+column: 10H 3S 8C
+column: 3C JS 4C
+column: AS 6D AC 5C 9C 8H 7C
+hidden: 0 0 0 3 2 2 4
+cursor: 0 0 1
+end: none
+
+[game 15]
+pack: 8H 9D 7S 6S 6H 3D KC 5C 8S 2S 3C JH 3S 4D 5H 9H 7C 8C AC 4H 10C KH QH AH KS 2C 6D 10H 9S 5D 7H 5S 7D QS 4S KD AD QD JD 2D AS 9C JC QC JS 3H 2H 10S 4C 8D 10D 6C
+keys: drklkrkrrrrkllklkrkrrkUllllkrkdrrrrrkllllllukrrrrrrkUlllllkkrkdrrrrkUllllkkkkrkdrrrkllukrrkllkrrrrkllllkrrrkllkrrrklluuukrklkrrkllkrrkluuuuuuuuklkUlllkrkdlkUrkdlkrrrruuuuuuuuukllllkrrrrkrkUllllkrKlkrkdrrkUllkkrKlkrKdlKKrrrrrrKllllllKrrrrrrKlukrklkukllllkkrkdrrkrrruuuuuuuklllkUllkkkkrkdrrkUllkkrkdlkUkkkkkrKdrrrrrKKklllllkrrrrrkukdlllkurrrkdlllkurrkdlllllKrrrrrrklllllkUlkrKlkrKlkkkrkdrrrrrkUlllllkrkdkUlkrkrrrrkdlllKlllKKrrrkurrkdllKlllKrrrKlllKrrrkurrrkdlllkurkdrklllllkUrkdrrkUlkdrrrrrkUlllllkrKdKUlkrKlkkrKdrrrrKlllllkurrrrkdlllllkurrklkrkdkurrkdlllllkurrrrkdkurkdlllkurrrkdllllllkurrrrrkdllllllkurrrkdlllkurrrrkdlllllkurrkdlkurrkdrkulllkdkukdlllkurrkdrrrkulkdllkurrkdrkuk
+did: ....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: KD KS KC KH
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 6 0 1
+end: solved
+
+[game 16]
+pack: 3C 2C 6S KH QH 7S 5H 5C AC 10H 9S 4C 9H AD 8H KS QS 8D JS AS KD 7H 10S 6C 8C JC 10C KC 5S QC 2D AH 4D JH 9C 10D 7C 4S 3H JD 4H 8S 7D 2S 5D 9D 2H QD 3S 3D 6H 6D
+keys: drrkrrkllkrrrrkUlllllkkrkdrkUlkrkdlkUkrkrkllkkrkdrkUlkrkdrrkruklkrKllllkurrrklllkkkkkkkrkdrrrkUlllkrkdrrrklllkrrrkUlllkkrkdrrrkUlllkkrKlkkkrKlkrkdrrkUllkkkrkdrrkUllkrkrrkdKUlllkkkkrKlkkrkrkllkkkkkrKlkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+did: ...................................................................................................................................................................................................................................................................
+stock: 3S QD 9D
+waste: 10D 7C 4S JD 2S
+hand: -
+homes: 4H 6D - -
+column: 3C
+column: 2C
+column: KH QC JH
+column: 5H 5C AC 10H 9C 8H 7S 6H 5S
+column: 9S 4C 9H 8S 7D 6S
+column: KS QS 8D JS AS KD
+column: 7H 10S 6C 8C JC 10C KC QH
+hidden: 0 0 0 3 2 5 6
+cursor: 0 0 1
+end: none
+
+[game 17]
+pack: 9C 9S KS 7H AC 5H 4D 3S 3D 8D QD JH 9D 7D KD 10H 4S QH 10S AS 10D JS 5D 10C 4C 6C AD 6D KH JC JD QS 8C 3H 2D 5C 7S 5S 2H 6S QC 8H 4H 8S KC 6H AH 9H 3C 2S 7C 2C
+keys: dkrrrrrkllllklkrrrkllkUlkkkkrkdrrrkUllkdrrrkUlllkkkkrkdrrrrrkUlllllkrkdkrrrrruklllllkrrrrrKUllllKdrrkukdlkrrrrkllllKrrrrukllllkrrrrkllllkrrrrkllkUllkdrkUlkkrkdrrkUllkkkrkdrrrrkUllllkrkdkrrukllkrrKrrrKlluuuklkrruukrklkukllllkkkkrkrrrrkdlllllkurrrrkdllllKUlkrkdrrkUllkkrkrrrkdllllKkurrrrklllllkrkdrrrrrkUlllllkrKKdrKlkurrkdlllKrkurrrrkllllKdrKkurrrrkdllKrrkullkdrrkukdlllKrklkrrklkrklllllkrrrrrKkurkduukllllllkUrkdrkUkdrrkUllkkrkdrrrrkUllllkkrkrrkdllllKruuklkUkrKlkrkrrrkdlllllKKrrrkurrkdlllllKrrrKlllkurrkdKUlkrrkdlkukdrkurkdlllllkurrrrkdllkurrkdlKllllkurrrrrkdllllllkurrrrkdlkulkdkukdrrkurklllllkrkrrkdllkurrk
+did: .................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: KD KC KS KH
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 4 0 1
+end: solved
+
+[game 18]
+pack: 3S 7S JC 8S QC 9H KC AD 3H KD 8C JS AH 10H 7D 9S 6C 5D QS 4S QD 2D 9D 3D KS 2C 2H 10S AS AC 5S 5H 2S 6S KH JD 4H 8D 7H 6D 8H 4C 7C 6H 4D JH 3C 10D 10C 5C 9C QH
+keys: drkrrrrklllkrrrrkllllkrklkrrrrkllluklkrrkrrkllkrklKUlllkrkrrklllkrkrrrkllllkkkrkrrkdllllKUkrkdrrrrrkUllllkdrrrrrkUlllllkrkdlkUkrkdrkrrrruuuuukllllkrrrrkulllkdkukdKrrrkulkduukllkrrKUlllKdrrrrklllllkUkrKdrkurkdlKlKrrrrrklllllkUlkkkkkrkdrrrrkrklkUllllkkrkrkllkkrkdlkUkrKlkrkdrrrkUlllkrkdlkrrrrrrkllllllkrrrrrrkukdlKUlllkrrrrkdlKkurkdlklllkrrrkllkUllkrkrrrkdlllKUKkdrrkUlKKdrkurrrrkllllKdlKrrkurrkdlkukdlKrKlkurrkdlKrKllkurrrrkdllK
+did: ...........................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: QH 9C
+waste: -
+hand: -
+homes: 10H JS 7C JD
+column: KH QS JH 10C
+column: KS
+column: KD QC
+column: KC QD JC
+column: 8C
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 4 1 1
+end: quick
+
+[game 19]
+pack: 6S 2S JH 5C 8S QS 10H 6D 3D JS 9C 8C 5H QD 7D 4D QC 3C 8H 9S 10S 4H KD 7C 4S JC 6H 4C 5D JD AS 6C 10C 9H 10D 2H 9D KS KH 5S 3S QH AH 7H 2C AC AD 8D KC 7S 3H 2D
+keys: dkrrrrklllkrkrrrklllkUlkrkdrrrkrrkllkUlllkkrKdkurkllkkkrkdrkUlkrkdrrkrrkllkrrkllkUllkrkdrrrrkUllllkkrkdlkUkrkdkruuuklkrklkrkrrrrklluuuklllkrruuukrklkllkrrruuuukllllkUkrkdrrkUllkrKlkkrkrrkdrKUllllkkrkdkUlkrKdKrrrrkukllllkrKlkkrkdrkUlkrkdlkrrruklllkUkrKlkrKdkurrrrkdlllllkurrrkdrKUlllllkkrkdrrrrkUllllkrkrrrkllllkrkdrrrrkUllllkrkdrrrrkUllllkrkdrkUlkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+did: ......................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: 8D 7H
+waste: -
+hand: -
+homes: 3S 3H 6C 3D
+column: KS QD JS 10D 9S 8H 7S 6D 5S
+column: KH QS JH 10S 9H 8S 7D 6S 5D
+column: KC QH
+column: 10H
+column: 9C 8C 5H
+column: 4D QC JD 10C 9D
+column: 4H KD 7C 4S JC 6H
+hidden: 0 0 0 0 2 1 5
+cursor: 0 0 1
+end: none
+
+[game 20]
+pack: 10H QD JD 6H KD 5D KC 10D 10C QH 2H 6S 7S QC AD 2D 2S JH JC 3H 10S 6C 3C 9D 8C 9H 8S 4C 4H 4D 8D AH KS 5C AS 7C JS 6D 7D 9C 3S 5S 9S 2C QS 7H AC KH 5H 3D 8H 4S
+keys: drrrrkulkdllkrrrkrklkrkrkllllllkrrrrrkukllllkrrrrrukllllkUlkkkkrkrrklllkrkdlkruuklkUkkrkrrrkllllkkrkdrrkUllkkrkdrrrrrkUlllllkrkdlkUkkkkrkdrkUlkkkrkrrrrkdllllkurrrrklllllkrkdkrrruuklllkUlkkkrkdlkrrrrkllllkrruukrrkuuukrrkllKrrKllllkrrkllkllkUrkdrrrrrkUlllllkkkrKlkkkrkdlkUkkkkkkrkdrrrkrklkrkukdkullkdrrrkulllkllkkrkrrklllkkkrkrkllkkkkrKlkkkkrKlkkkkkrkrrrkllllkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+did: .................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: 7H 9S
+waste: 8D 7C 6D
+hand: -
+homes: 4D 5H 5S 2C
+column: KS QD JC 10H 9C 8H 7S 6H 5C
+column: KH QC JD 10S
+column: -
+column: KC 10D 10C QH JS
+column: KD QS JH
+column: -
+column: 6C 3C 9D 8C 9H 8S 7D 6S 5D 4C
+hidden: 0 0 0 3 0 0 5
+cursor: 0 0 1
+end: none
+
+[game 21]
+pack: 8H 3D 2S 2H 8C 4H 5H AD 2C JD QD 6H 7S 4S 4D 10D 7H KH 6D AC QS AH 5D JS 3H 3C 5C 9D KS 7C 6C 2D 8D 3S 10S 6S JC KD 5S 8S QC 7D QH 9H 4C KC 10H 9S AS 9C 10C JH
+keys: drrrkrrkUllllkkrkdlkUkkkkrkdrkUlkrkdrrrrkrklklllukrrrrkllllkrrrklllkrrrrkUlllllkkkrkdrkrrruuuuklllkrrrKllkukdKrrklllllkrrrrrruuukllllllkrrrrrrKlllllkrrrrrkUlllllkkkrkdrrrrkUllllkrkdrkUlkkkrKlkkkkrKdrrrrrkulkllllkkkrkdrrrrkUlllkdrrrrkUllllkkkrkdrkrklkrrruuukllkUllkrkrrkdlllKrrrKkllkrrrrkllllkUkdkUlkkrkdrrrrkUllllkkkkrkdkrrrrrklllllkrrrrrkullkdrrkukdllllllKKrrkurrrrkdllllllKkurrkdlllKrrKkurrrrkdllllKllkurrkdlkurrkdllKrrkllllkrrrrKUllkdrkUkrrrkdKlllllkurrrrkdlllKrrrkurkdllllllkurrrrrkdlkllllkUkdrrrkUllkrrkdllkurrkdlllkurrklllkrkrrrrklllllkrkdlkrrrrukllllkUkrkrrrrklllllkrkrrrkdlllkurrrkdllllkurrrkdlllkurrkdllkurrrkllllkrkrkdkukdlllkurrkdlllkurrrkdllkurrkdlkurrrkdlllllkurrrrkdlllllkurrrkdllkukdlllkurrkdkurrrk
+did: .........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: KC KD KS KH
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 6 0 1
+end: solved
+
+[game 22]
+pack: 3S 4S QC 10C 4C 5D JS 5S 10H 7D 5H 4D 5C 8D AS 4H 8C 2D 9C 2H 9S KS QH 7H 6H 3H 9H QS KC 3D 7C AH 6S 8S QD JH 8H 10D 6C 3C 9D JD 6D AC KH 10S 7S 2S AD 2C KD JC
+keys: drrrrkulkdrkrkUllllkkkrkdrrrrkUllllkrkrrklllkrkdrrklkrklkrkUlkdrrkUllkkkrkdkrklkUlkkkkkrkdkUlkrkdrrrrrkUlllllkrkdrrrrklkrklllllkrrrrkukrkUllllkrKlkrkdlkruuuklkrkrrrkUlllkrkdrrrrrkUlllllkkrKdrrrrKlkulkllkrkrrrrklllllkrKlkrkdkrrrrruuklllllkrrrrrklllllkUlkkkrkdrkUlkrkdlkrrruuuuklllkrrrrruuuuukllkrrkulkdrrkullklllkrkdrkUlkrkdrrrrkUllllkkkrKlkrkdrrrrkrklkUlllkdrrrrrkllkrrkUlllllkrkdrkruuuuuuklkrkuklkdrrkrruuukllkrrKlllllkurrrrrkdllllllKrrKllKKrrKkurrrrkdllllllkurrrrrkdlkllllkrrrrKrkullkdlkurkdlKlllkurrkdrrrKllllkurrrkdllllkurrrkdlllKllKrrKrrrrKlllKllKkurkdlkurrkdlKlllKkurrrkdllKllKrrrkurrrkdlllllkurrrrkdllllkurrrrkdllllkurrrkdllkukdllkurkdllKrrrrrK
+did: ...........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: QS QH KC KD
+column: KH
+column: -
+column: -
+column: -
+column: -
+column: -
+column: KS
+hidden: 0 0 0 0 0 0 0
+cursor: 6 1 1
+end: quick
+
+[game 23]
+pack: 3S QS 9C 6C KD 4H JD 7C 6S 7S 8H KS QD JH 9H 4D 7D AC 5D 10D 10C 10H 8D 4S 10S AD 6D JC 4C AS 9D 3H QH 2H 3C 2D 3D 9S KC KH AH 5S 2S 5C 6H 5H QC JS 8S 8C 7H 2C
+keys: dkrrkrrkrkuklklllkrrrrkluuklllkrrrrukrkuukllkrrklllkrrrkulllkllkrkdrrrrkUllllkrKlkrkdrrrrrkUlllllkrkdrrrrkUllllkkrkdrkUlkkrKlkrKlkkrkdlkrrrruuukllllkUkkrKdrkurrrkdKUllllkrkdrrklukrklluuukrkuuuuklkrrrruklllkrrrkurkdlllluukrrrklkllkruuuukrkuuuuukllllkUrkdrrrkUlllkrKdlkurrrkdllllkurrrrkllllkkkrkrrrklllKlkrkdrrrkUlllkkrkdkrrrruuukllllkrrrrKUllllkrkdrrrrrkUlllllkrKlkrkrrrrklllllkkrkdrkUlkrkrrrrkdlllllKKUlkkrKdkurrrrkdlllkllkrrkurrrkdkukdlllkrkrrukllkrrKllllllKkurrkdllKlKKkurrrrrkdlllllKkurrkllkrrkdlllkurrrkdllllKrrrrrkulllkdrkulkdlllkurrkdlllkurrrrrkdllkukdkulkdlllkurrkdrkurrkdllllllkurrrrrkdkulkdllllkurrrkdlllkurrrkdlkurkllllkrkrrkdlllkurrkdlllkurkdlkurrk
+did: ...................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+stock: -
+waste: -
+hand: -
+homes: KD KS KH KC
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+column: -
+hidden: 0 0 0 0 0 0 0
+cursor: 4 0 1
+end: solved
+
+[game 24]
+pack: 8S JS 2H 9C 6D JC 2C 5S KH 4D AD 7D 4C 4S KS AH 10D 5H 10H 9D 9H 3H KC KD 3D QH 2S 6H AS 3S 8H 8D 5C 4H 3C 9S 2D QC 10C AC 7S JH QD 6S 5D JD 10S 7C 7H 6C 8C QS
+keys: lkkkklkDkKlklddULDdkkkkrRllkldkllUDuLrklduRlrLlrkkkKLRkDdudkukkdkkrklUkkKKkulrkkkkkuulkdrruDklLkkldrkukrlkrdludrUrKldkLuldkKRkLlkluklkklkkkrkudllrllludkdllRDkLdkkkkdKkdkklRlldrlUdkdkuddrllkkLllrruklKuuklkuklDdrlkrlKkURkulkrlUkrdukrkuUurlkKudkDlkKkuudkkkuddrkuuDkuurkkdklluRrkkkuuklddkkkkrkkrkdkrrklduDlllkUkDukrdDuddkKddKrlkkukRrkDddlrkrdlKklrdkrukDllddkdkkkllKkkllDDulrulkrluldukkrKlddkrrKRddkrrdRdRkrLkklrkllDLrukdkkkukrdDklkkkkkLdKklkuULuDKkudklkDlkurkrrkkkkrdrDkkklkKuRdKdkKddlDdrdr
+did: .........-.................x..x.......x.........xxxx..x....x.xx.xx.x..xxxxx...xxxxx...x.....x.......x.x..x........x..x.....x.x.........................x.....x..xxxx.xx.xx.........x.x......xx........-...............-...x..x...x...x.x.....xx......-...................xx.......xxx..x...xxxx...................x..x......xx..x..xx.x..x.....x...xx...x..x.....x.xxx..-.....................x...x..x...x......x..xx..x............x...x.xxxxx..xx.x.....xx..x.x..x..x..xxxx....xxx.xx...x.xx........
+stock: QS 8C 6C 7H 7C 10S
+waste: AS 3S 8H 8D 5C 4H 3C 9S 2D QC 10C AC 7S JH QD 6S 5D JD
+hand: 2H
+homes: - - - -
+column: -
+column: JS
+column: 9C 6D JC
+column: 2C 5S KH 4D
+column: AD 7D 4C 4S KS
+column: AH 10D 5H 10H 9D 9H 8S
+column: 3H KC KD 3D QH 2S 6H
+hidden: 0 1 2 3 4 5 6
+cursor: 6 1 1
+end: none
+
+[game 25]
+pack: 10C 7S AS 5D 6C JC 6S KS 5S 8H QC 2H KC 2D QD KH 5C 8D 10S 9D 3H 4H 9C AH 3D 3C JS 3S 9S 6D 7D 6H 10D 4C 7H JH JD AC 4S 8C KD 10H 8S QH 7C 2C QS 4D 2S 5H AD 9H
+keys: rllkkklkrlkrkkkkdrluukdkkrKkrklkLkrkluRkUlrrlrdklrkldduklrDlkkdkukkkkKrkklllkudLkdkrrRUkukKDudrrrrrUDrlukllkluKrDdllkkRkkuurRuklkldlurDdKldllklRKkRkuukdLrkukkuRklkkkkkrrulullklurrdKlrUuLUlulrKukLRdklKkdkkrullKlRdkdkKkkrrdkkkUlKkkdKdkkdkKdrkDKkddlkkluLrdkkldkrdlKDkkdkrurrkkrkkllkkkkklllrKllululldkkkkdllkkrkLllkklkkudlrkdllurukukkUkldurdrlkrklkkKlkrDkdKlKludrkkukkudkukrkkKlkdkRlurkllkrkllkrrlkdkkkduRldlluuKdrDlkrdklklklDukLlDDulkkUkkkdkUurRkkrkLlLlDkkkukkkllkkkrkdkkKRkrdd
+did: .......................xx.-..x.....x...x.......x..x....x....xx.x.xxxxx.xx...x..........x.xx.............x..x..x.....xx.xx.....x.x.......x....x..xx.x..x...x.xx..x.xxxxx.......x.....x..........x.x...x.xx.xx....x...x.xxxx...xxx..xxx.x.xx.xx..x.xx...xx.....xx......x.........xx.xx..xxxxx....x........xxxx...xx.x...xx.xx....x...................x.x.xxx.x..x.x.x....xx.....x...xx-...x....x..x.x..x...x.xxx.........x....x..x.x.x......................xx.x....................xxx.x...
+stock: 9H AD 5H 2S 4D QS 2C 7C
+waste: 9S 6D 7D 6H 4C 7H JH JD AC 4S 8C KD 10H 8S
+hand: QH
+homes: - - - -
+column: 10C
+column: 7S AS
+column: 5D 6C JC 10D
+column: 6S KS 5S 8H
+column: QC 2H KC 2D QD
+column: KH 5C 8D 10S 9D 3H
+column: 4H 9C AH 3D 3C JS 3S
+hidden: 0 1 2 3 4 5 6
+cursor: 6 1 1
+end: none
+
+[game 26]
+pack: 8C KD JH 10D 4D 2D KC 4S 2S QD 4H AD 5S 3C 10H 7C KH 5C 6S JS 6H 7H 10C 8S 5D QC 4C 3D QH AC 8H QS JD 6C AH 7S 9C 9H 8D KS 3S 9S 2C 6D JC 3H AS 9D 7D 10S 2H 5H
+keys: ulRKkrldLduDrlululkrrkKKrkUurkkrkkkdrrLlkkkUdkkurDrkkdkukkklRkrdkldkUlkrrlllurdkkdduukduKdklKDkrdllkkrllurdlkkKkrkdrdrkdKukkkdkuUllRuuukrkKkkkrdukRrlkddrurklruurlukkkrludklkklRrkLkkLkrrldkrUrruUurrrDkkkRlkkrkKklkkdldrdUUrukkdlKKukklllkRrRkkkkkkkrkRlklklrKUrkklrkDrdkuukUkRkdlDKrkrrkkKdklrkkkklKrldKukrKukurudkKlkKRklklkkkkrkLkulrklRrDdUkRkrkUdlrklKRKkKludlKkkkkDdUkUrkkllLrruKkrrukuDklkrkklrukrrUKrklkurKkdUkkkkukkrLdrrUkKlrKlludrLdlrkkukdRlrkDDkddKrkUlKDkrrkrudRrKrrkdrrkldrklkrlrrllrkkkldkkUkrk
+did: ...-x................x--.x...xx.xxx................xx.x.xxx..x..x..x..x........xx....x..x.x.x.x....xx.......xxxx.x....x.x.xxx.x........x.xxxxx...x...x.....x.......xxx....x.xx...x.....................xxx..xx.xxx.xx.........xx..xx.xx...x...xxxxxxx.x..x.x..x..xx..x...x..x.x.x...x.x..xxx.x..xxxx.x...x.x.x.x....xx.xx.x.x.xxxx.x.x...x......x.x.x....x.x.xxx....xxxxx...x..xx......xx...x..x.x.xx...x...x.x.x..xx..xxxx.xx......xx..x............x....x..x..x.x..x.x..x.....x..x...x...x.x.......xxx..xx.x.x
+stock: 5H 2H 10S 7D 9D AS 3H JC 6D 2C 9S 3S KS 8D 9H 9C 7S AH 6C JD QS 8H AC
+waste: QH
+hand: JH
+homes: - - - -
+column: 8C
+column: KD
+column: 10D 4D 2D
+column: KC 4S 2S QD
+column: 4H AD 5S 3C 10H
+column: 7C KH 5C 6S JS 6H
+column: 7H 10C 8S 5D QC 4C 3D
+hidden: 0 1 2 3 4 5 6
+cursor: 5 0 1
+end: none
+
+[game 27]
+pack: JH 7D 10C 4S 2C JD QD 3C 8H 6H 2D QS JS 10D KC 2H 10S 3S 8C 9H 7C AS 4D 8D 5H JC 7H 4H QC 9S 9D AH KS AC 6C 5S QH 3D 6D 3H 6S 4C KD KH 7S 2S 8S 9C 5C AD 10H 5D
+keys: ulklukKklrkkkUrkkrulkkkKDrkrkrklKkkuUrlUUdkdDkkrUlUkkUKkdkLklkkLrUrRulKlkkKRkrUdldrkkkurlkrrrkkukduKkUukrrUrkKulkkudrkkrkkkkkkdKLludulllrkklrlrrurrklUrRkukkrkkkUDulDrkullrkkKuKklkklUkkLrRrKkldKlkrluruDlldkdruLDRkukdDKklKrrkuuklKukrlKkrkrrlrkluRkkkUklukkDrkDdRldulllrdkDdkluRlDdlKuulUrkdKUrrlddkdrrKkllkkkkurkkldkRlkkuRrklkkkuudkdlDrlkkLlRukddkUklkkKrkKklDdUldUkldrrrkkrrkrudukkdUuKLkkukrkllrlRkukDldruldrkklkrkrkkrkdkkrkkDkkkdkllkdKRrkdkldrdkrdDkrlrkDkkKddkklLrkkRklkdRulDdrkkklrrkrkllkKkk
+did: ......-.........x...xxx-....x.x.xxx.......x..xx....xx.xx.x.x.xx.......x.xxx.x......xxx...x...xx.x..xx..x....xx..xx...xx.xxxxxx.x.........xx........x....x.xx.xxx......x....xxx.xx.xx..xx....xx..x..................x.x..xx.-.....x.x.x..xx.x....x...xxx.x..xx.........................x.....x.-..........xx..xxxx..xx..x.......x.xxx...............x....x.xxx.xxx.......x..............xx...-............x.x........xx.x.x.xx.x.xx.xx.xxx.x..x.x..x.x....x...x...x.xxx..xx...xx.x.x.......xxx...x.x..xxxx
+stock: 5D 10H AD 5C 9C 8S 2S 7S KH KD 4C 6S 3H 6D 3D QH 5S
+waste: QC 9S 9D KS AC
+hand: 6C
+homes: AH - - -
+column: JH
+column: 7D 10C
+column: 4S 2C JD
+column: QD 3C 8H
+column: 2D QS JS 10D KC
+column: 2H 10S 3S 8C 9H 7C 6H
+column: AS 4D 8D 5H JC 7H 4H
+hidden: 0 1 2 2 4 5 6
+cursor: 4 1 1
+end: none
+
+[game 28]
+pack: 3D KC 8H 5D AD 7H KS JS AS 9H KH 7S 10D AH JD 8D 5H 9C 7D 7C 9S QD 4S 2H 4H 10H AC 5C JC JH 4C QS 6S 6C 8S 8C 3S 5S 10S QH KD 10C 4D 3H 2D QC 2S 3C 2C 6H 6D 9D
+keys: rlklurldlluldkrrrkkllrlkdlrldkuRdkdkkldKRkKuuKkkdukkkldlkkklkDrrKRkrKRdlrUDlrkdUDkklukUlRlrkklukkkLkdudrrkkkDkrkkkkkKdrurkkKdlkrkrdkUkkkuUkkkkudlurrudrurkllRuukrlkrRkkllllkrkkkdkdrlkLkrkrdkuDLddkkkDkdkldludrdUkUrLlllrklldrlLlDrRukkLurrukrlklkllludLldkurLlldUrRrklukKlKlllrkRludrdrlKRkklkdldrkruukkRkrduukKkUkklldlKkKkkrkrkkuKdkkurKlkKklrrdrkklkdkllkkKldrKldkdDkKlrkdLrrdldrkuukuRUdkkkrKkkkrkkrdlkrkklkdrKdURkkrkkkkdkRrUkluuldlkdrrrrkukrlukkkrrkklrullkrkrLdkkRrlkUkuudkkkllKklkkkdl
+did: .................xx....x...............x..x..xxx..xxx...xxx.x...x...x................x.....xx..xxx..................-....xx-....x..x.xxx..xxxx...........x.....x..x..xx....x.xxx.x...x.x.x..x.....xxx.x.x........x.......x...........xx.....x..x.x........x..........x..xx.x....x........x.xx.x....x...xx.x....xxx.xx....xxxxx......-.....-.x-x...............x...-......x..............x....xxx.xxxx.xx...x.xx.x..x...xx.xxxx.x...x......x.....x.x...xxx..xx.....x.x...xx...x.x...xxx..xx......
+stock: 9D 6D 6H 2C 3C 2S QC 2D 3H 4D 10C KD QH 10S 5S 3S 8C 8S 6C 6S QS 4C
+waste: JC JH
+hand: -
+homes: - - - -
+column: 3D
+column: KC 8H
+column: 5D AD 7H
+column: KS JS AS 9H
+column: KH 7S 10D AH JD
+column: 8D 5H 9C 7D 7C 9S
+column: QD 4S 2H 4H 10H AC 5C
+hidden: 0 1 2 3 4 5 6
+cursor: 1 1 1
+end: none
+
+[game 29]
+pack: 9H JS 6D 10D AH 6S 4D KH 2S KS AD JD 2C 7D 7H AS KC 10C 5D KD 6H 9S 2D 2H 4C 5H 8S 3C QD 7S QS 10S QH AC 3H 8H 3D 6C QC 4H JC 9D 5S 8D 5C 4S 8C 7C 9C 3S JH 10H
+keys: luuRkkldrrkdukdrrkkrulKdluklkrlklurKkkkdLdkrkkLkkrkdUuklrkKrrklklkldDkrklkrdkkdKlkrKdKRldkdkrkklkkkkrKukrkullrUkkukkkrdkkLdKUrKlllLdrdkUlrldulrluRrkdkkKlrkrllrkkudkdDlurKkrkkkklkllkkrrlllkkukrkkLrdklUrkrRldkkurkkKkrdruKkukklrrlduKkRUkKdududrrkkkrUkRLUrkrdKRdlKkukKRkKDkurlrluDkrrkrrRrdllrrkkLrUKrkRudlkkkKDrRurruUdrlkkkkddkkLlKulurlrrddLkrudkrllkkuUurkrdkukukklRdulKUklddkkuklrKkrlrkukkduRkrkrklruDkkkddurUkulkkDKkkkkkKkDrrKkrurkkkddrudkldldkkdDkDKkKuklLdRRkKrrkrlkkRkkulkDkrklkllrkduldrUk
+did: ....xx.......x........x...x.x..x...xxxx...x.xx.xx.x...x..xx..x.x.x...x.x.x..xx.x.x.x.x...x.x....xxxx.-.x.x.....xx.xxx......x..x.......x............x.xxx..x....xx..x.....xx.xxxx.x..xx.....xx.x.xx...x...x....xx..xxxx....xx.xx......xx..xx.......xxx..x....x..x...xx.xx.xx.x.......x..x.........xx...x.x....xxxx...........xxxx..xx..-..............x.........x..x.x.xx.....x.x...xx.x..xx...x.xx...x.x.x....xxx.....x..xx.xxxxxxxx...xx...xxx.....x....xx..x.xxx.x.....xx..x..xx.xx..x.x.x.x...x......x
+stock: 10H JH 3S 9C 7C 8C 4S 5C 8D 5S 9D JC 4H QC 6C 3D 8H 3H AC QH 10S QS 7S QD
+waste: -
+hand: 9H
+homes: - - - -
+column: -
+column: JS 6D
+column: 10D AH 6S
+column: 4D KH 2S KS
+column: AD JD 2C 7D 7H
+column: AS KC 10C 5D KD 6H
+column: 9S 2D 2H 4C 5H 8S 3C
+hidden: 0 1 2 3 4 5 6
+cursor: 4 0 1
+end: none
+
+[game 30]
+pack: JD QC 5H 3S 7C JC 8C 3C 5D 4C 10S 7S QH 6D 9C 4H 4S AH 3D KH QD 8S 2D KS 10H 9S 8D 5C 2S JS AC JH 3H 10C 7D 6S AS 8H QS 10D 2C 6H 6C 5S 9H 2H KD KC 4D 9D 7H AD
+keys: LRlkKdrlllkkrkldlKkkllLlUlrlUdruUdlkklrKDkdlklkudlrulrkkkUukrlkkrkkDrkrdkrdkkkdlkdllkkkuKRklklkkdDdrlkkdkrrDkkKlklrkluuuRkklKRdkdUulkkkkkldkkrlkkkukKRdkDllLuluurukLulLllrlrklRdlkluLdlkudurkkUkdklkdKKldUdlkkkrkkkuluurkdudrkKkkkrUlluulrkrrkkrulkulkddkUrkkkRrdkkulKRkRLlrduddrlklrRkUrrulrkkukkuurlurKkRlllRRlkklkRDDkkkkDKluddulkdlruklrdkkrrukkkUdrkrUlkkddklklruurkkkrrrlkukrkuRkrKkRUlLuRdlrdUkurdukrrkrrlRlkdlllRkrlUkkkkddurrukukkDdrlkllklrrlrlkklkrudlrlddRrRkkrkDlkkrUkuUkrruKkuLdD
+did: ...x-............xxx...............xx..x.x..x.x.......xxx..x..xx.xx........xxx..........x.x.x.xx.....xx.x...xxx.x..x.....xx.x..x....xxxxx..xx..xxx.xx..x..........x.........x....x.....x....xx.x.....-x.................x....xxxxx........x..xx...x..x.....xxx.......-.x..............x......xx.xx......xx.......xx.x...xxxx.x......x....x...xx...xxx...x...xx..x.x.....xxx....x.x.x..x.xx...........x....x..x.....x.....x...xxxx......x.xx....x..x......xx.x...........xx.x..xx..x..x...xx....
+stock: AD 7H 9D 4D KC KD 2H 9H 5S 6C 6H 2C 10D QS 8H AS 6S 7D 10C 3H JH AC JS 2S
+waste: -
+hand: 5H
+homes: - - - -
+column: JD
+column: QC
+column: 3S 7C JC
+column: 8C 3C 5D 4C
+column: 10S 7S QH 6D 9C
+column: 4H 4S AH 3D KH QD
+column: 8S 2D KS 10H 9S 8D 5C
+hidden: 0 1 2 2 4 5 6
+cursor: 0 1 1
+end: none
+
+[game 31]
+pack: JH 2S 3D 3C 5C 2D 10S 2H KS KC 3S AD 8S 7D 10D QS 5H 8D 10C QD 4D QC 4C JC AS KD 9D 8H 7S JD 6D AH 9H 5D JS 9S QH 7C 4H AC 5S 6C KH 6S 9C 4S 3H 2C 8C 10H 6H 7H
+keys: klDdklkrrulllLrkkuLlkdrrklukkulUlldkkurKrlludkKkdlkudkkuurulrkkuKlrlrUllrkdkklkkkkkkdkdkdddlKulddlKkkuuLrkkdlRrkrlrUUKKulrdllLkRdkkuurulkrkKRlllDrKkdukkkrlrlkkkuKkkkulDdlrkkkrkdkKlkdldkkrkrKLllkudddDrlkKkkKkkkDkurLrluddkKrdKlkurdkkkukrdkllrkklkkdKdrUldllKDlulrkrrudlrkKrlrdrklLlLkrrdulllLrrlkdrdddkkrdkkKdklrlkdDrklklkdrDukdkdkkkrkkkdKRkklllKKdklrdkKkkurdkLudrkkkkkkkkkkrkkUukUkrlLulrkkklrkkkudruKrdrkkrkrklklkkklkkrkUlkDKrlLurkkDRkkdkkkkrukrdkurukrDrRKldddkKrurudkdKrdrukkkRkdlkdlklkrUkk
+did: ...........................xx......xx..x.....xxx..x..xx......xx.x........x.xx.xxxxxx.x.x....x.....xxx....xx....x.....xx.......x..xx.....x.xx......xx..xxx....xxx.xxxx......xxx.x.xx.x......x.x...x.......xxxxxxxx.x........xx..x.x...xxx.x..x......xx.x.......x.....x......xx.....x....x...........x.........xxx.x.........x.x....x.x.xxx.xxx.x.xx...-x......-..........xxxxxxxxxx.xx..x.x......xxx..xxx....x......x.x.x...........x.x.....xx..xx.xxxx..x..x...x....x....xx.....x.x....xxx.x..x.......xx
+stock: 7H 6H 10H 8C 2C 3H 4S 9C 6S KH 6C 5S AC 4H 7C QH 9S JS 5D 9H AH 6D
+waste: 7S JD
+hand: KC
+homes: - - - -
+column: JH
+column: 2S 3D
+column: 3C 5C 2D
+column: 10S 2H KS
+column: 3S AD 8S 7D 10D
+column: QS 5H 8D 10C QD 4D
+column: QC 4C JC AS KD 9D 8H
+hidden: 0 1 2 3 4 5 6
+cursor: 4 0 1
+end: none
+
+[game 32]
+pack: 6H 4D 4C 10H JS 5S 10C 5H 9D 6D 2D 8S QS 8C 7S QC 10S 9S 9H KH JH 2S AD AC 4H 3S JD 7D KD 3C 3H 6S 6C 3D 7C 5C 2H 5D 4S KC 8H 8D 10D 7H 2C JC QD 9C AS KS QH AH
+keys: lRdllkrlkkkdkulkdRlkkruRkrrlluLrkluuuLllRdrllrkdldukkurLdlkllrlkkurkdkKkkrkLdrrlluuulldrukkrDUkklldlKkkrkukkkurlkkkrkulkrrDlKukUKulkdkkkkdrkrdrdkkrkklUKldlrLddkuullrdurkdUluRrudlklkklDlkRLkdkkrurkkdklkrkklkdrrkukklkludkDkkrllkudlrkkkkdkLuddkrluuLldkkrdlklluKkkRkrlkkdrlrdRkkudurkrkllrldklklRlkrkukkurururudkdlkkdlkkdUdkKKkuklklrlkrkrkkkkkkkllldKdKkkRkrkLkkrlrlkrkUlluLrulldlkkkkrlKdkkkkkrrdukkkUllrkkkududlkurKdrlukkudukkrLdklLlluDKrkkldldkkUrrkkudkukurluUUlkkllluUDkulDdl
+did: ...............x...xx...x.......x.............x....xx.....x....xx..x.xxxx.x..............xx...xx....xxx.x.xxx...xxx.x..x....x.x.x..x.xxxx..x.......xx..x.......x........x.........x......x..x.xx...xx.x.x.xx.x.....xx.x..........x...............................-...x..xx............x.x.......x...x.x.xx........x..xx........x-..x.x...x.x.xxxxxxx....x.xxx.x.x.xx....x.x...........xxxx..x.xxxxx....xxx....xxx.....x..x....xx...xx...x......x.xx....xx...xx..x.x.......xx......x.....
+stock: AH QH KS AS 9C QD JC 2C 7H 10D 8D 8H KC 4S 5D 2H 5C 7C 3D 6C 6S
+waste: KD 3C 3H
+hand: 7S
+homes: - - - -
+column: 6H
+column: 4D 4C
+column: 10H JS 5S
+column: 10C 5H 9D 6D
+column: 2D 8S QS 8C
+column: QC 10S 9S 9H KH JH
+column: 2S AD AC 4H 3S JD 7D
+hidden: 0 1 2 3 4 5 6
+cursor: 0 1 1
+end: none
+
+[game 33]
+pack: AH 4S 8H 6S 10D 2D JD AD KC 10S 5H 4H KH 6D 3S 6C JC JS 5D QD 9C 10C JH AC 7S 3H 7D 4D 8C 7C 4C 9D 10H KS QS 3C 7H 2C KD 2S 8S QC QH 5S 2H 5C 6H 9S 8D 3D 9H AS
+keys: kDuudkdrlrkRkdurlkKkkkUUukrkdrrruKdRuulkurlrkukkdkkUrrkuUrkkdLKkrKkkkULrRrrrrdDkdrkrkUkKKkLRkKUkuKdddkduDrukdkrkkLklKlrkdKkldrdLruuDrrdrkldudkuldRrkkkkdKrrkDKkrDrlukkkkdukrkukkklkdukkDkUruludKrDkkrrkludkkkurrdkrluuUkrKruuKdkkUkdkdukrkkrukuklKrllrlkKLDlrrUlrurlukkkrDdkurrdrurLdRKRdkkuDKkKlukruDkrduulllKKukkdkRrkrLrdllkkrdkrlurkkdkulukkrkdklkurkklUlrdrkrLdkrkkkrlkKdudkklullRrkkddrkdrrkklKrdlldlkkdrkrrukkkkklluuddKklddurudklrllruKkrkllkkkkDkuldrRukuLrlludrUrllrkkRklkdRluKrlkrurkluudRkkrr
+did: ..........x.x.....-xxx...x.x.....-.....x....x.xx......x...xx..-x.x....................xxxx..xx.x.x.........x......x.x..x.xx.............x....x..........-....-......xxxx..x.x.xxx.x..xx.x......x.................x.....x.x...x.xx.x.x..x.xx..x.x.x.....xx............xxx...x..........x..xx..xxx..x...x.......xx.xx.x..x......xx..x....xx.x...xx.x.x.x..xx......x...x.xxx..xx...xx......xx...x...xx.-..............xxxxx......-...............-x.x..............x.............xx.x.x....x..x...x.....xx..
+stock: AS 9H 3D 8D 9S 6H 5C 2H 5S QH QC 8S 2S KD 2C 7H 3C QS KS 10H 9D 4C 7C
+waste: 8C
+hand: 8H
+homes: - - AH -
+column: -
+column: 4S
+column: 6S 10D 2D
+column: JD AD KC 10S
+column: 5H 4H KH 6D 3S
+column: 6C JC JS 5D QD 9C
+column: 10C JH AC 7S 3H 7D 4D
+hidden: 0 1 2 3 4 5 6
+cursor: 6 1 1
+end: none
+
+[game 34]
+pack: 7S 9D 4D JS 9H AD AH QC JC QS JH 5S 10D 4C 4H 3C 6S QD 3D 6C 8S KH 9S KS 8D AS 4S 5D JD 8C QH 3H 8H 2H 2D 9C KC 2C 10S KD 5C 7C 6H 3S 10C 6D 5H AC 2S 7H 10H 7D
+keys: kklrukuRLdDrlurrlkkDkkrUkKukrrukllkllLrurlddkrkdllRldkukrkrdlkKkkKrlkukkkkkulkkdUlRlkrkdLdllkKKrdkRRRLuLrulrDukdklkkklduUuRrkklkLllUuuulruLuduDUrlDLkkkkkkulLdkkrRrkldkdKdlukkkdkrkrrukkkkklDkkdrklklkkdkuLuUDdkuRDkurrllukkkkdkkrLdrDrlkurklkludruluDkuurrlullrllullruukkKukkddkkrkkrkrkllkRkukrlullDldkkRrKRkuRdkkrulrddRrldkurDkdrkklKkkdlrkllLkLlururlUkuluullruLduRkrkrkldkludklkrrkkrLRukkrkrKldkKkukUlkKklrkkkkUrrdllkkkdkrUrkkkldkklkkkDDklkdlkkddukllrrlldkkkdklkkkdrrkurrrr
+did: ....................xx...x.....x............x.x......x.x.x...xxxxx..x.xxxxx..xx.....x.x.....xxx..x................xxx.......xx.x....................xxxxxx....xx...x..x.x...xxx.x.x...xxxxx..xx..x.x.xx.x......x...x......xxxx.xx..........x..........x...................-.............x..x.x.x........xx..x.x...xx..........x...x..xx.xxx...x...x........x............x.x.x..x...x..........xx.x.-...-..x..xxx..xxxx......xxx.x...xxx.....xxx..x.x..xx...x.......xxx.x.xxx...x.....
+stock: 7D 10H 7H 2S AC 5H 6D 10C 3S 6H 7C 5C KD 10S 2C KC 9C 2D 2H 8H 3H QH
+waste: JD 8C
+hand: 8S
+homes: - - - -
+column: 7S
+column: 9D 4D
+column: JS 9H AD
+column: AH QC JC QS
+column: JH 5S 10D 4C 4H
+column: 3C 6S QD 3D 6C
+column: KH 9S KS 8D AS 4S 5D
+hidden: 0 1 2 3 4 5 6
+cursor: 6 0 1
+end: none
+
+[game 35]
+pack: 6C QH AH 4C 9H 5C 7C 8D 5H 10H KS KD 6D AD 7D 4D QD 7H 6H 7S 10S QC KC 3H 9S 2S 2H 8C JH 4H 6S 3S 2C 4S 10C JC JD 8H 8S 3D 5S JS 2D 9D QS 10D 9C AC 5D AS 3C KH
+keys: krrkkLkllkkkrukrLdlKklullldullrkrdurldudlkrlukkdldLkkllllkkdkkddduuRkkrdkklldkkllurkkuklRrkklURkrkdllklrlRdrklrrdrrkullUlKldrDKrDrLlkdkrkkdrkUkkldkUrlllldKrkrrkkDkurudukkluKlkklrkuluurllrlLrKlrDlkkrkrukkldkkkkRrklrkkrUkurlkdkludlkdklrudulrluuluuldrLkKklkrkkdkudkrkdllkKlLKulULDuRkdkdUDKkrKrkruDdkKDlkkkRkKlrkRkdukDkrLrkudlLkrkkdkrkkKrlukdKdkkkkrlkKrkkllKKkkDLurkkkLuKldkddkkkUkrkllUduurkkdkkllrlkrlrlkkKrrDdlKllklkrlklRdlURrrkKLLuUrrlurkkulrukRkrLlllRddkkklkudKkkLrrrkkkkkd
+did: ...xx..............xx........................xx....xx....xx.xx......xx..xx...xx....xx.x...xx...x.x...x......x......x.....x....-...............xx..x.......x.x..xx.x.....xx..x.xx..x...........x....xx.x..xx..xxxx..x..xx..x...x.x....x.x.................xxx.x.xx.x..x......-..x.......x.x...xx.x.x....xx..xxx.xx..x.x..x.x...x...........xxx.....x.xxxx..xx.xx..xxxx.........-......................xx....x....xxx.....x..x.x..x........xx.........xx....x.x........xxx.x..xxx....xxxxx.
+stock: KH 3C AS 5D AC 9C 10D QS 9D 2D JS 5S 3D 8S 8H JD JC
+waste: JH 4H 6S 3S 2C 4S
+hand: 10C
+homes: AH - - -
+column: 6C
+column: QH
+column: 4C 9H 5C
+column: 7C 8D 5H 10H
+column: KS KD 6D AD 7D
+column: 4D QD 7H 6H 7S 10S
+column: QC KC 3H 9S 2S 2H 8C
+hidden: 0 0 2 3 4 5 6
+cursor: 3 1 1
+end: none
+
+[game 36]
+pack: 5H 2S AH 4S AC JH JD 4H AS 7S JC 9C 8S KS QD KC 6H 10D 10C 7D 3S 3H 2H KD 5C AD 6C QS 10H 8H 9S 5D 7H 3C 6D 2D QH 9H 2C 10S 6S 9D 4D JS KH 4C 5S QC 8D 7C 8C 3D
+keys: krulkkrldKkkKLdkkluUdulKkurkrkkKkukUrkdkudrrLkulrrdrlkkldkkdkdkrddkRklkllkkRLrRuKrkrkklRkkukUdrkkkrrkukkukkdrLRukkDkrllkdkkkludurduddkkkRlRddkrdkkkkkkrldkkkrkdrkrkkkLudkrkurlrkrkdKlkklkkrkkkrklklKrkklrururrlUlkrkkuLDkkUdkUdkrdkkkukRRkkkuLkrkkklrklkdkKRddkkkDkdlkklkKUlddkLkdlLkurrulkllDdKkLrlrrdkllduurDkrdkkkkrUurkkluUDklKdkuudkldkrdUkklurLrkdkKrukkklrudkklRlRkDlklLkkdUrkllDrkkurkdkrkudrkurulkkkUkkukdkkUrkkkKKkdDrrlrlKurkrUudkrRkkkklKKkLkkKkkkllRurkuDlkulKrkRRkRldldrrkkKduRdKkKduk
+did: .........x..-..........-.....xxxx.x..x.x.....x.......xx..xx.x.x...x.x.x..xx.....x.x.xx..xx.x...xxx..x.xx.xx.....xx.x...x.xxx.........xxx.....x..xxxxxx...xxx.x..x.xxx...x.x....x.x.x.xx.xx.xxx.x.x.x.xx..........x.xx...xx..x..x..xxx....xxx..............-..............-......x...x.....x....xx......x.......x..xxxx....xx......x........x...xx.....x............xx....x..x..xx............x...x...x....xxx.xx.x.xx..xxxxxx.......x..x....x..xxxx.xxx.xxxxxx.....x...x..x.x..x.......xxx....xxx..x
+stock: 3D 8C 7C 8D QC 5S 4C KH JS 4D 9D 6S 10S 2C 9H QH 2D
+waste: 10H 8H 9S 5D 7H 3C 6D
+hand: 7S
+homes: AH - - -
+column: 5H
+column: 2S
+column: 4S AC JH
+column: JD 4H AS
+column: JC 9C 8S KS QD
+column: KC 6H 10D 10C 7D 3S
+column: 3H 2H KD 5C AD 6C QS
+hidden: 0 0 2 3 4 5 6
+cursor: 6 0 1
+end: none
+
+[game 37]
+pack: 8H QS JD 4H 6S AC JH 2S 4D 4C 9C 3H QH 6H 2H 7S JS 10S AS 10D KS KH 5D QC 10H 3S JC 5H QD 9S AH 2D 7H 5S 7D 3D AD KD 8S 4S 9D KC 9H 8C 8D 5C 2C 3C 6C 7C 6D 10C
+keys: lRlKdkrdukldklLrlrklkrudKrdkkUlklkkUrlRkluKKKkllukrldkKkukulrrklrdkkukdKduDrkkuurlkkrkkkldlkkkkKkldrkkkldrkkUkdludrludkkrLuuUlludllkdulRklrkrkuukldkUDlkKdkkkkkKkrudkkkkrlKkklkllddluklurkukkdkuklrKKkllrkUDdkduRkrdrddlKDkukkdrrkkkdrLddkudkRKRkkkkruKkukdlLlllkkKkklUrulurkkdKKklrrkdlKurdkkllkkklklDrrkrkdudukdkkDklRkkrDklKKkkRdkLkLruRkKkuLdkkKkdULllurkukrkkDukluRlkurklukduKkKurkrKrkrdkrrkkrLrLdurrkrLkkkldRkkukkuludurKllkurLlduukUrdkdkkdklDrrrLlkluRlLudkukkldkLurlRkkUlUkrrrklkkdkk
+did: ...-.....x..........x...-..............x..---x...x....-..x....x...xx.x.x....xx....xx.xxx...xxxxxx...xxx...xx.x.....................x....x..x.x..x..x...xx.xxxxxxx...xxxx..xxx.x......x...x.xx.x.x..xxx...x...x...x......x.x.xx................x.......xx.x......xxxxx.......xx.xxx...x..x...xx..xxx.x....x.x....x.xx.x........x-......x....xxx...xxxx.......x.x.xx..x....x..x..x..xxx..x.x.x...............x...................-..x............................................xx...x...x.xx.xx
+stock: 10C 6D 7C 6C 3C 2C 5C 8D 8C 9H KC 9D 4S 8S KD
+waste: QD 9S AH 2D 7H 5S 7D 3D AD
+hand: 8H
+homes: - - - -
+column: -
+column: QS JD
+column: 4H 6S AC
+column: JH 2S 4D
+column: 9C 3H QH 6H 2H
+column: 7S JS 10S AS 10D KS
+column: KH 5D QC 10H 3S JC 5H 4C
+hidden: 0 1 2 2 4 5 6
+cursor: 5 1 1
+end: none
+
+[game 38]
+pack: 8H 10D 7C 9S QH JC 10C 6H AD 8D 9C QD 7H 2D 9D 5C 3H KD KH 6S JS 2S 5D 6C 10H AH QS 3D 8S 8C 5S 6D 4H 9H AS 7S KC JH 4D QC KS 7D 3C AC 4C 10S JD 2H 3S 5H 4S 2C
+keys: ruuuLkdrurklullkKkrkkKkkrrklruuUkkkKukukkuklDkrudkllkurkrlkukkLlludkkRkkrRKKlrkKkddklkUkkuKllkkukkklkukruklDllrkuuukUkkrkllDrklKkuKkrKlrdlUrkludkkdkkKlrDkkukudkruKdkldklrkddrkrlkKdUkRdlDklDuKDklrRlrlrkkkLuudkluRrduukrklURrkrkdrrkKrLUuLdklkurkdUdludKdlullURDrlrulkDlUluRdRlukkkdkkldulkrllrkkrkkkkdudruddkklrRkurklkukUklKkUkLldkrdrlkllkkkkklruKkrLrdkUudLLlrKuDlDKdklrlkkudkuUkulLklurUurkudlrkklRdrlKkkkkdlrkkrkkkKkdkuulkkrkkdrUKukrKurKkdkkluLrkkkkrdkdRKrkdlkllkkkLLUrddrkldkkdddDll
+did: ..........x.....-....x....x.....xxxx.x.xx.x..x...x..x..x..x.xx.....xx.xx..xx..xxx..x.x.xx.x..xx.xxx......x..............x......x..-..x...............x...xx.x..x..x.x.........x..xx..x....x...x.x.......xxx....x.......x.x....x.x...xx......x.x..x......x.............x..........xxx.xx....x....xx.xxxx.......xx...x..x.x.x.x.xx.x...x...............xx....x.......x....-.......................x...........x..........xxxxx.x...xx.xx...x.x.x..xx.xx....xxxx..x..x.x...............x..xx......
+stock: 2C 4S 5H 3S 2H JD 10S 4C AC 3C 7D KS QC 4D JH KC
+waste: 8S 8C 4H 9H AS 7S
+hand: 8D
+homes: - - - -
+column: 8H
+column: 10D 7C 6D 5S
+column: 9S QH JC
+column: 10C 6H AD
+column: 9C QD 7H 2D 9D
+column: 5C 3H KD KH 6S JS
+column: 2S 5D 6C 10H AH QS 3D
+hidden: 0 1 2 3 4 5 6
+cursor: 0 1 1
+end: none
+
+[game 39]
+pack: 8D 10H 7D AC 10C KD KC 4H 9H 2H 9S 6S AH 3C JD 5C 3H 6H 3D KH 9D 2D 6D 8C 5S 9C 7H 5H 4S QC 6C 4D 10S QH JH JC 2C 8S 5D KS QD AD 2S 8H QS AS JS 7S 4C 10D 3S 7C
+keys: dkrrklkkkRkkklrukkukkUullkllurrddRDkKkrrrdLkdkkudlklllkllkDkkrlrklrrddrukkkddrrkkkudlldDrkkkkllllllkKlrRkRrrlldRkRukukrdklukkklkukkdKrdkkkdkkkdUkulUUlduluLldldrKldrkrklrkkDkKlrkudklkrlUlUkKrkkluuLlkrkklRrulrKklrlkdduRlUklkDLuKKKDrRKklKKklRrkklrkrDlrLrklKkkkkruklrklrkuKlrrlllrkkUkkkkrkkrlrkrkkldkrkkrKrrkrklKlRlukrdkklUdrRrkrkkDkdddrkkLlkKkUuLurulrlllrrlLllrrkkulkkkKrlkrdlkdkRkkllklKLuuddkKkuUrUkkkrklkkldruKkrurllrrkkDRKruKkkrkkuLdklrrDklukkldlkKrlkklkurkkukrrukkkkkkkkkrklDkludkd
+did: ....x.xxx.xxx...xx.xx....x.........xxx..........................x.......xxx....xxx.......xxxx.......x...x.......x..x.x..x..xxx.x.xx.x..xxx.xxx..x...............x...x.x..xx.xx..x..x........-..................-x...x......x.x...---...x..x-....xx..x......x.xxxxx..x..x..x.x.......xx.xxxx.xx...x.xx..x....x..x.x.-....x.........................-....................xx..xxxx..x...x.x.xx..x.x......x.........x.......-........xx..x..xxx.xx...x....x.......xx..xx.x.........xxxxxxxxx.x......x.
+stock: 7C 3S 10D 4C 7S JS AS QS 8H 2S AD QD KS 5D 8S 2C JC JH
+waste: 4S QC 6C 4D 10S QH
+hand: JD
+homes: - - - -
+column: 8D
+column: 10H 7D
+column: AC 10C KD
+column: KC 4H 9H 2H
+column: 9S 6S AH 3C
+column: 5C 3H 6H 3D KH 9D
+column: 2D 6D 8C 5S 9C 7H 5H
+hidden: 0 1 2 3 4 5 6
+cursor: 3 1 1
+end: none
+
+[game 40]
+pack: 2D KS 9H 10H 10S JH 5S 5H 6D QD 10C 7H QS 10D QH 2S AD 3S 4C 9S AH 8S JS AC AS JC 4S 5D 7D 6H 9C 6S 8H 5C 2C 7C 6C 4D 3D QC 2H KC 3C 8C JD 3H KH 9D 4H 7S 8D KD
+keys: uludkkRkdUkrruukrkuduuulkRlllkklUrKrlrkKkrUkkuukKduruLlrRuukrrdkdlrKlduukdkdrdkkrulrrukkUkddkukdddrlrkkkkuklkdkkKkkUkkdkkrkDkRuuDuuDkrkdrrRdlrukulkkkdkldlKDkduuRKrrrurkkkkUkrkuLrduukrkrlKKkkkUkrkKlRrkrldrrlllkdlKDrrklkdukkuKlRlkkkkdlRrkurrdkkkkkulklkrkklrurdkkukrrkkrrkkrrrrulrukkluuRrkukKkkkkuruKKkdLLrkkdrKkkDlkkRkukklkkDRUrrrkuklklluuudkUkldurKuukkkklrKlkkkklluurkrrlukKLrkrrkkrkkkkdkrKukkrllllkkldklrklurrkluRkuDkLdukkDkddkkrrUKllrddkkUulldkKkkldLruklrullrkKulldkKkkrLldllrUUrrKlkukkk
+did: ..........x....x.x......x....xx...x...xxx..xx..xx..........x.......x....x.x...........xx.x....x...........x.x.......xx.........................x..xxx.....x.x....x.....xxxx.x.x......x.x..xxxxx.x.xx...x........x..x...x.x..xx.x...xxxx....x....xxxxx..x.x.xx.....xx.x..xx..xx........xx.....x.xxxxxx...xxx....xx..xxx..xx.x.xx.xx......x.x.x......x.x....x..xxxx..x.xxxx.....x....xx..x..xx.xxxx...x.xx.....xx..x..x....x...x.................x.....xx......x.......x......xx.....x.............x.x.xxx
+stock: KD 8D 7S 4H 9D KH 3H JD 8C 3C KC 2H QC 3D 4D 6C 7C 2C 5C 8H 6S 9C
+waste: 7D 6H
+hand: 2D
+homes: AH - - -
+column: -
+column: KS 9H
+column: 10H 10S JH
+column: 5S 5H 6D QD
+column: 10C 7H QS 10D QH
+column: 2S AD 3S 4C 9S
+column: 8S JS AC AS JC 4S 5D
+hidden: 0 1 2 3 4 4 6
+cursor: 3 0 1
+end: none
+
+[game 41]
+pack: 4D 3S JC 2S KD 5D 7S 2H 8D 9S 4C KC 5H JH 6C 6D 4S AS 9C 6H QH KH 9D 6S 5C 7C AC 8S 5S 2C 7D 10C 10D 4H 8C 9H 7H 3D 10H 8H 10S QS 3C AH JS 2D QD AD QC KS JD 3H
+keys: kukkrlkdlkudkkrdkkRkrkrkkrrlUkdlukurrrdkdkRKllLkdrklulrkrrrkkrkrkdlKkkkkrkkklkklrRkkDKurKkrllULdrkrLRkrrukkkuKdlkklkkrKkrklkKukRddurdlkrkrrkKkkrurklrklkkkkurkurudkkLkkkkuRkDklkKkKlkkrrkudkrdkdkkkrKkrklklLudrklrldludddkkkrlkluDlrkklkkuudrkkdllkDllkDKuRRkdUrllklkrkrrlddkkdkukLUrKUrlkudkkdkrUkrrkrRdRkkrkrlkkKlrkKlKDUkkkkKuuuuukkrrkKlldrUdDrkukkllDuukKLrkkkkrKldkuullllruukKkrUkdkLUuDLLdrlkdrkKulrrkkklkkkkuukkkkurkkKrduuLuudlkrkkKrklrruldKlllrRrkkUdKkLlkkkrdRuKkklrKkkllkkuuDdklldrD
+did: ................xx.x.x.xx....x...x.....x.x.x...........x...xx.x.x..-.........xx......-..-x...........x...xxx.x..xx.xx.xx.x.xx.x.......x.x..xxxx...x..x.xxxx..x....xx.......x.x.xxxx.xx..x..x..x.xxx.xx.x.x.....x....................xx.......xx.........-.........x.x.x.....xx.x.x...x...x..xx.x..x..x............x...x.x..xxxxx.....xx..xx........x.xx.....xx..xxxx.x..x.........xxx..x.x.........x..xx....xxx.xxxx..xxxx..xxx.........x.xxx.x......x......xx..xx..xxx....xxx..xxx..xx....x.....
+stock: 3H JD KS QC AD QD 2D JS AH 3C QS 10S 8H 10H 3D 7H 9H 8C 4H 10D
+waste: 5S 2C 7D 10C
+hand: JC
+homes: - - - -
+column: 4D 3S
+column: -
+column: 2S KD 5D
+column: 7S 2H 8D 9S
+column: 4C KC 5H JH 6C
+column: 6D 4S AS 9C 6H QH
+column: KH 9D 6S 5C 7C AC 8S
+hidden: 0 0 2 3 4 5 6
+cursor: 3 1 1
+end: none
+
+[game 42]
+pack: 9H 10C 5D 4S KH JD 10H AC 4H 2D JS 7S JH 5H 8H 5C 3H QH 6H 10D QC 7C 2H AS 10S 3D KC JC QS KS 7H AD 9S 2C QD 5S 7D 4C 4D 3S 6S KD 9C 2S 8S 9D 6C 8C 8D 3C 6D AH
+keys: luuUklldlkuudkklurlrRrudkudkkLkkdKKkukddKurrLdKuKdrkKkDRluukudkKkDDlUkrkukkkukukkukKldukDKkLddLrdKuuUkuRdrukkllrkkrkuLRdurkrKRkuuURkrkklkkkKlkduurkKUkdLrlkRrdkrrkkkkkkLkkurdkrDlkLdkkUrkLkLkklrrlRkkkRkdddkldrLLklkullrldulllrKklluddkdklkrlrkrkurkkklukdrlrdkKduKukkddukrdlkklRlkkLkdlkKkkudlDdurdddurkduklukkkRukkrkkkuklkLlludkrllrdkkKuuRkllduudkkkLudulRrrddlldkRkkrkLDUKrKldkrkKkddkudlrrUurrkklKkKdkklKrdklukkdkrrklkkdRuRuLllUlDkDrklrrdKDlkkKkrrkururrruduulrukkrUkkk
+did: ........................x..xx....-x.....x.....-.-...-......x..xxx....x.x.xxx.x.xx.xx...x.xx......-.........xx...xx.x......x.x.x....x.xx.xxxx.x....xx.x....x...x..xxxxxx.xx...x...x..xx.............xxx.x.........x.x...........xx.....x.x.x...x.x..xxx..x.....xx..x.xx...x...xx...xx.x..xxxx............x..x..xxx..xx.xxx.x.x.....x.....xxx...x......xxx.............x........-.x..x.xxx..x.........xx.xxx.xx.x..x.....x..x.xx...........x..x....x..xxxx..x.............xx..xxx
+stock: AH 6D 3C 8D 8C 6C 9D 8S 2S 9C KD 6S 3S 4D 4C 7D 5S
+waste: QS KS 7H AD 9S 2C
+hand: QD
+homes: - - - -
+column: 9H
+column: 10C 5D
+column: 4S KH JD
+column: 10H AC 4H 2D
+column: JS 7S JH 5H 8H
+column: 5C 3H QH 6H 10D QC
+column: 7C 2H AS 10S 3D KC JC
+hidden: 0 1 2 3 4 5 6
+cursor: 6 0 1
+end: none
+
+[game 43]
+pack: AH AS 5S KH 7D 3C 3D 6H 9D QC 8D KD 7S JH 5C KS 9H 9S QD 10S 10D AD 2D 2H 6S 6C 3H QH 8C 5H 8H 4D JS 4H 5D 2S 7C KC 7H 6D 2C 3S 4S 10C JD 4C 10H 9C JC AC QS 8S
+keys: rudkkkkudurkKlLRRRkDrdkuUdkrkkrkkDkkrldlrrrkrkulrdruKldLkKurrddrlUdkkrRLrrrkurkKrkRkkDRrldUKUrruklkukkrkUklkuLluDkkkkkrdUkrlrkrrlkkkudklkkRudkukLrdkkdRrrrLkDLdKRrdrKUkkukkukrrllldrrkUkrkklrrrlkkruukKrlrklkrukkdklllkuKrlkkLKkrrkkulkkrlulkKlkdkDlrlluRKkklKrkkkdkklkrkuudkkdldkkkduUkuklkukKrkdlrkdRRkrrKLkrkukudkKrrrrkkrkllukRUlrudukduukkUuKdrRulkkkkuukurkrkkluulkkuukkrkrkdllRkllKrDlKkkdDuDkKuklkklkDlrlkrUDKkLkkuurkrlrkkDkkRkKkrkllkkkdkKkuDkrdrdkkkkKkkrkrurkuudUkkkkkkkdrdkLkKuuuuluUrDl
+did: ...........x-.....x.................................-....-....................xx.x.xx......x....x.x.xx.x.x.x.....xxxxx...x...x...xxx..x......x.x...xx......x...x....x.xx.xx.x........x.x.xx.....xx...xx...x.x..xx.x.....-..xx.-...xx.........-...........-xx.-.xxx......x...xx.........x.x.x.x-.x.......x..x.x.x.x..xx.......x...x.......x...xx..x.....xxxx..x..x.xx....xx..xx.x.x....x..x...xxx....xx.x.xx.x....x...xx.xx...x...xx.xx.xxx.x..xxx.xxx..x....xxxxxxx.x...x....xxxxxxx...x.xx..........
+stock: 8S QS AC JC 9C 10H 4C JD 10C 4S 3S 2C 6D 7H KC 7C 2S 5D 4H
+waste: 8C 5H 8H 4D JS
+hand: 10D
+homes: - - - AH
+column: -
+column: AS 5S
+column: KH 7D 3C
+column: 3D 6H 9D QC
+column: 8D KD 7S JH 5C
+column: KS 9H 9S QD 10S
+column: AD 2D 2H 6S 6C 3H QH
+hidden: 0 1 2 3 4 5 6
+cursor: 0 1 1
+end: none
+
+[game 44]
+pack: 9C 10D 7D AS QH 8H 2S 4H 8C 6S 8S 3C 5H 10C KC 10H 7C 2H QD KH 5C 4C 2D 4S 6D JS 8D 4D 6H AD 3S 7S 3H 7H AH JH QS KS 6C QC 9S KD 5S 9D 2C AC 9H 10S 5D JD JC 3D
+keys: kkkkkKlkruLkkruldulllkuklkkkklUrklrrukurrrlluUrkkkkukrKKlDdkDdlUdllRldkLLdkrurkkRlkkkDukkKdlkkklurDdkklkKrrkKkKkrdukKUdkKDukkkllkkdrlrkdurrkrklkrkkulduulllkrdrUrrkkdlkdrdkkklkrdkDrlKrdkrldkldrklrkkkkrUukkRkrLdkldrruukkldkkrKlrDldlrdukUKDdkklrddlkuUudkkklkruRkldkdkrldkLKklkkKrKkkLkddkklrkkdrdkkurdlrUrudkllurrklklRrkkluRkrkurllrlkuKurkrrulrlrKldruRlrkukukLuududllKdkrrukrrrkdklklkuLlrKkkrkrLrkkrlkkrKDkRdkkllkudlrkdLDullurkrlldulRkkkkDkkkUUrrkkklldDrdrrldrdkkkkldkrlkdrkdlllkdlllkRkDdukkkDrd
+did: .....-...............................x.........xxxx.x.xx...x..........x...x...xx..xxx..xxx..xxx.....xx.xx..xxxxx...xx..xx..xxx..xx....x....x.x.x.xx...............xx......xxx........-......x...x..xxxx...xx.x.................x.........x.x.........x....xxx.x...x..x.x...x.xx.xxx.-..........xx...xx.........x.....x.x...xx...x.x......x.x..x.......x.......x.x.x........-.....x...x.x.x.x....xxx.x...xx..xx.x.x..xx..x....x........x.......xxxx.xxx....xxx............xxxx..x..x..x....x..........xxx...
+stock: 3D JC JD 5D 10S 9H AC 2C 9D
+waste: 6H AD 3S 7S 3H 7H AH JH QS KS 6C QC 9S KD 5S
+hand: JS
+homes: - - - -
+column: 9C 8D
+column: 10D 7D
+column: AS QH 8H
+column: 2S 4H 8C 6S
+column: 8S 3C 5H 10C KC
+column: 10H 7C 2H QD KH 5C 4D
+column: 4C 2D 4S 6D
+hidden: 0 1 2 3 4 5 4
+cursor: 6 1 1
+end: none
+
+[game 45]
+pack: 4C AS 5S JH 4D 9D 3C 2C 2S KS 2H AH 3D 7S 7H 9H 6D KC 4S JC JS JD 10D QC 6S 10H 3S 5H 5D 2D 8D 6C 9S QD KH 8C QS 8H AD 9C 10C AC 10S 4H 6H 3H QH KD 7C 5C 7D 8S
+keys: rRlkklRLkkdkkDkkklrkKukklrdLkRrlrukdukkulkukkkkkrkkdlkrkklkllklkllRdukkUdkrllkUuKuUuukkudrlkrkkkuKdukkkkkkulkdkdlRlklrkurlkkdkkkdrklkkkLdrkruddudkkUrlkklllUrrllrRkRrkKudkrdkrlUkkrllkulUkkurKluKdLkrkrdklUkkKrkkklrUukdrrukuudkrkkurLlllDdrrukkKkuldkRkklkdKddkkkklklkrklrdudlkkrurlkdkkkRkrkklkkrrkrkdkdRkdKkklkrdrklkkKkrkkKlullklkrRllRlkkRLlrdrudlkklrulrkuudRkrkrkkKukkUdkkrrUkUrkdrkkulRdkkrkkkKkulKklKrkKllkklrKkkrklrDkkkkKkdlkllkrkDkrklUrdklkllulldkkldulrrldklkkdkUulDkruuDlkrRruuurrkKkKdkd
+did: ...xx..............xx.xx..........x..xx..x.xxxxx.xx....xx......x.....xx..x...x..x....xx....x.xxx.x..xxxxxx..x.x....x..x...xx.xxx..x.xxx...x......xx...xx..........x..xx..x..x...xx...x...xx..x..x..x.x..x..xxx.xxx....x....x...x.xx...........xxxx...x.xx.x.x..xxxx.x..........xx....x..........xx...........-.......x...-..xxx....x.x......xx.........xx.....x....x.x.xxx.xx..xx...x..x..xx....xx.xxxxx..xx.x.xx..xx..xxx.x...xxxxxx..x..x.x.x.x....x.x......xx........x.xx.x....x.....x........xxxx.x.
+stock: 8S 7D 5C 7C KD QH 3H 6H 4H 10S AC 10C 9C AD 8H QS 8C KH QD 9S 6C 8D
+waste: 5D 2D
+hand: JS
+homes: - - - -
+column: 4C
+column: AS 5S
+column: JH 4D 9D
+column: 3C 2C 2S KS
+column: 2H AH 3D 7S 7H
+column: 9H 6D KC 4S JC
+column: JD 10D QC 6S 10H 3S 5H
+hidden: 0 1 2 3 4 5 6
+cursor: 6 1 1
+end: none
+
+[game 46]
+pack: QS QC 7S JS JH 9S 2C 6S 3H QH 7C 7H KC AS 4H 2H 3S 8C 9H KS KD AH 9D 5D 4C AD KH 5S 8D 4D 10H 4S 9C 8H 10C 5H 5C QD 3C AC 8S 6C JD 2S 10S JC 6H 6D 7D 2D 3D 10D
+keys: kldkrklKklkkrkkKklkRuKlkdkDkLlkkulkkkulkkukkrKkkdrkkdDlUuukkkkdlKkrRLkuuRKdrkkuDukUlkkkKudlkDdkdkkkkrKRlllDkdklDldkklrkdrdlRUrLrlDddkudklklrukKkurkrLkdukkrrkuklrrkkkrkuklkrklkkKkkkkukddllkDLuulUdkluRkllUkuukkurlKrllrkkddUdllrrdkuUkrdldlkkkrkkrrdrkKkkkukkulLLRruuldkrkkLkdkkrkrkkkllKkkDkdUklDlkulrLlurkdrurDKukllluludklkLrrlrlukkdlrkkKkklkUkkrrKrrLkuukkrkurkururrdDkkLkkkkrdkkkkuddrDldllkkddkuDDudlkkkdululllDkruKdurlKllrDdDuUkukkrdDUkdkkkkkdrdLrlkkkDkkkRlrukrkkkklURDRLudkuludkl
+did: .....x.-.....xxxx....-.x.....................x....xx............xx...x...x..xx...x..xxxx...x..x.xxxx.x.....x.x....xx..x.............x..x.x....x...x.........x.x...xxx.x.x.x.x.xx-xxxx.x............x...x...x..xx...x....xx.........x..x.....xxx.xx....xxxxx.xx..........x.xx.x.xx.x......x..................x.....x.x.................xx...xxxxx.......-............x.......xx.xxxx..xxxx.........xx..x......xxx........x..-....x................x............xxx.xxx....x.xxxx........x....x.
+stock: 10D 3D 2D 7D 6D 6H JC
+waste: 8D 4D 10H 4S 9C 8H 10C 5H 5C QD 3C AC 8S 6C JD 2S 10S
+hand: QH
+homes: - - - -
+column: QS
+column: QC 7S
+column: JS JH 9S
+column: 2C 6S 3H
+column: 7C 7H KC AS 4H
+column: 2H 3S 8C 9H KS KD
+column: AH 9D 5D 4C AD KH 5S
+hidden: 0 1 2 3 4 5 6
+cursor: 0 1 1
+end: none
+
+[game 47]
+pack: 8C 7H 10S 4S 7S 8D 5C 9S AS 2C AD QD KD KS 6D 5D 3H QC 5H 10D 5S 2D 9D 2H JH 6H 3S QH 3C KH 6C AC 9H 8S QS KC JD 10H 7D 3D JS 8H 4D 2S 4H 6S AH 9C 7C 10C JC 4C
+keys: kukkdrlurukklrLrklulDkudDklrkurklkkklkKkkkuUulkkrrrrrkrkuklkkukkdkulllRudklkkrdkrulDKKdrrkuklkrrkkkdlkLkrukrrukrdkkkkkdKlrKrlkkkurkukrkkrkrkdrddkurlRuurkUkklrkUkllKrlkrkRlklKllkRkklldKlurkuklkkkDkrkkkKkrlkrrklkkkuuKrrkkuulkudKRlkulkkLrkddKkrklklLddkkkudlkkrkkklLkrdlkRklkkkduukrrkkkkdlrKluklUkrlkllldluddkkdkkkudlLklDrkrruDkLlUrklrkRukrkurkkLrrLDrrurKkdkrulkukrlkdkukrkkdklKkrkrulrrdkkukKkDddkKklkurukKuklkRKldrrklkdkkkkrlldDkkkkukkDrrDkluKkkdlDdrurKKrkLluldldkuLdlkkrRkuklklrlkrkrukld
+did: .....................x...x..x..x......-..............x.x.x.xx.xx.........x.....x....-x...x.x.x..xxx.......x...x..xxxxx.x..x..xxx..x.x.xx.x.x....x.......x.xx..x.x..x..x.x..x.x..x.xx...x...x.x.xxx.x.xxxxx..x..x.xxx..x..xx...x..x..x..xx..x..xx.x.x..................x...x.x.xxx...x..xxxx...x..x..x..x........xx.xxx....x.............x..x..x.x..xx.........xx.....x.x..x...x.xx.x.-..x......xx.xxx...xxx.x...xx.x.x.x....x.x.xxxx.....xxxx.xx....x..xxx.......xx.x.......x....xx..x.x.x...x.x..x..
+stock: 4C JC 10C 7C 9C AH 6S 4H 2S 4D 8H JS 3D 7D
+waste: 3C KH 6C AC 9H 8S QS KC JD 10H
+hand: 2C
+homes: - - - -
+column: 8C
+column: 7H 10S
+column: 4S 7S 8D
+column: 5C 9S AS
+column: AD QD KD KS 6D
+column: 5D 3H QC 5H 10D 5S
+column: 2D 9D 2H JH 6H 3S QH
+hidden: 0 1 2 3 4 5 6
+cursor: 5 1 1
+end: none
+
+[game 48]
+pack: KH 4C 10S JD AC AS 5D 6D 5S 9D AD 7H 7S 3H 2D QD QS 8C 9S KS 9H AH QH 7D 10C 6C 3D 6H 10D 3C 9C JC KD 4H 2H 4S 2C KC 8S 2S JH 8D JS 6S 5C 5H 4D 10H 3S QC 8H 7C
+keys: kdkkkudlkddrkukdKkllkkKrDudkrklkklrurlkdrkurudllukrrllkdkdrduUdrkkkLddklkDrRKkUlkDLkrdkukudkDlrdulrLllrkkUklKlUlrkkkkkdlkkKrrlDkukkrkkukkkrklLrkrururdkkdulrkklKlkuulDkkkkrurkkukrrrkrrklkkklrklkkkdklduLlLrkDKuRkDlkdllllrdkKkklrkKRuDukullLrukrrulkKduklrkkkukkkullluUlRrUdkukkllukrrkKRkdLKLkUrKrrkdkUdkkulddurklDDrrlkldrLuLRlrdkkkuurUurrlrkldkKdrulukklkkLulRkdldlkkudrdkrKrkkkkkkrkrLkrrlddUKkkklldrrkkldkRrdrrkkKllkKuklklRdKkkddrdkukLlrrkdllKlruKkLrkkrkUdulkrkkrRkrlklkKdllkkddRkRkrKdDudkL
+did: ..............x.-...xxx........xx.....x.........................xxx...x.x...xx..x..x.......x................-...........xxx....x....xx.xxx.x................xx.-.x...........xx.x...x..x.xxx..x.xxx.........x.x..x..x.......xxxx..xx....x......x....xx..x..xxx.xxx...........x.xx...x..xx.x..x.x..x..x............x.................xxx.........x..xx.....xx.xx....x..........x.x.xxxxxx.x..x......xxxx.....xx..x.....xxx...x.x.x...xxx....x.x....x...x...xx..xx.x....x.xx..x..x.xx...xx...x.x.x....x.
+stock: 7C 8H QC 3S 10H 4D 5H 5C 6S JS 8D JH 2S 8S KC 2C 4S 2H 4H KD JC 9C
+waste: 10D 3C
+hand: 2D
+homes: - - - -
+column: KH
+column: 4C 10S
+column: JD AC AS
+column: 5D 6D 5S 9D
+column: AD 7H 7S 3H
+column: QD QS 8C 9S KS 9H
+column: AH QH 7D 10C 6C 3D 6H
+hidden: 0 1 2 3 4 5 6
+cursor: 0 1 1
+end: none
+
+[game 49]
+pack: 4S 4D 4C 2S 8H 6D JH 6C 2C 3C KS 3H JD 4H 7S JC 9H JS 9S 3D 10D KH AH 9C 5C 5D 8C 10C 5H 7D 3S 6H 10H QH AD KD 6S QS 8D 7H QC 9D KC AC AS 10S QD 5S 7C 2D 8S 2H
+keys: kkkllKrkkLkllKldkRlldkddlkrKkrkluurlrrulkDrKlrrlkuduklkKdkkrrlkkkdklrKKklklkkrKkkrRkkukkKkkrkrkkruukurkdlkDkRrdkkudrdrruurulrukkkddkRkurkkkklkUkDruDdkdkkrulkklkldkkrkldDrkldkkUDkkdurkrrUkLrkkkLrrkrrkdkllRrkkkrrdkDlrkkkdRrukLlllDKKrurKURkurllkkkkrdulkdkrllKkkkulkrkdurkkrlkkkuurulduRlkrlkuulrrlkklkklkUllUdkkdurrlkKkurdlLUrulldlLldkkldurdKrklukkklldkKuDkrukludkuRkkuUDllLRkldlKklllrkdkkrkuDkrkUKuLrkdrkdkkkkkkkrkLkdDkdLrldkrklkkrlklkkrkkKkuurkddlruUkdkLLRrklDlkKKRllkklkruLdkluLllur
+did: .....-.......-.......x...x.xx.x.........x..x....x...x.xx.xx...xxx.x..xxx.x.xx.xxx..xx.xxxxx.x.xx...x..x..x.x...xx.............xxx..x.x..xxxx.x.x.....x.xx...xx.x..xx.x....x..xx..xx...x...x..xxx...x..x.x....xxx...x...xxx....x.....-x...x..x....xxxx....x.x...xxxx..x.x...xx..xxx.........x..x......xx.xx.x............xxx......................x.x..xxx....x.........x..xx.......x...xx....x.xx.x..x.x.x..................x..x.....x.x.xx..x.xx.xxxx...x......x..........xxx...xx.x....x.......
+stock: 2H 8S 2D 7C 5S QD 10S AS AC KC 9D QC 7H 8D QS 6S KD AD
+waste: 5H 7D 3S 6H 10H QH
+hand: 10C
+homes: - - - -
+column: 4S
+column: 4D 4C
+column: 2S 8H 6D
+column: JH 6C 2C 3C
+column: KS 3H JD 4H 7S
+column: JC 9H JS 9S 3D 10D
+column: KH AH 9C 5C 5D 8C
+hidden: 0 1 2 3 4 5 6
+cursor: 1 0 1
+end: none
+
+[game 50]
+pack: 8D 9H 10C 3H 4D KS 5H KD KH 9C 7H 10H 9S 4H KC 6S 9D QD 8S QS 7C JS QH 10D 4S 3C 2S 6D 7S 2C 2D AD 8H 10S JC 4C JH AS AC 8C 7D 5D 5C 3D 5S 6C AH 6H 2H JD QC 3S
+keys: krkkurkrlkdkkdkdkdkRddluduruudRkkllklkkKrrruRkkkkrkkkUkdkdkrDlkkdkrkdrdrlldrDrkldkrkkdkDkkukrdllrlKkKukrlukdkDKlkkklkurlkrrDKdkKLdkkldrULdklrKkukdKkkkdkkkuulluulurDkdkdkDlldkkkLlklkKlkUlrkkkklulruudduLrudkrdkKukkdklkrdkldudlkrukruddklkkuurrullKdlkkLkDkrlkrkruluudKurddkrlkUlulrllurrlkdrLkdklklklkrlkDurKklrklRrrRlkkurukukldkkKKlkkklrkululkulrkllruurkkldllKRkrlklukukRkdkrRkkkkLkkKudkDKkkkrrkKkdklrUlrklDRlklukkkKdkKduklrlrRruKdkdKdlkdkukrkkkUukdlkKrklklrklklkUKukdkkkllkdlrUldkkK
+did: ......x..x.....................xx..x...-.....xxxx.xxx.x............x..........x............x......xxx.x...x.x.x.xxx.x...x...x.xx..xx......x..xx.x.xxxx.xxx..........x.x.x....xxx..x.xx.x...xxxx.............x..xx.xx.x.x..x.....x..x....x.xx.......x..xx.x.x..x.x......x....x..x...........x...x.x.x.x.x..x...xx..x......xx...x.x....-x.xxx..x....x...x......xx....x.x.....x.x.x.........xxx..x.xxxx..xxx.x.....x....x..xxxx.xx..x.......x...x..x.x.x.xxx..x..xx..........x.x.x.xxx..x......xxx
+stock: 3S QC JD 2H 6H AH 6C 5S 3D 5C 5D 7D 8C AC AS JH 4C JC 10S 8H AD 2D 2C
+waste: 7S
+hand: KC
+homes: - - - -
+column: 8D
+column: 9H 10C
+column: 3H 4D KS
+column: 5H KD KH 9C
+column: 7H 10H 9S 4H
+column: 6S 9D QD 8S QS 7C 6D
+column: JS QH 10D 4S 3C 2S
+hidden: 0 1 2 3 4 5 5
+cursor: 0 1 1
+end: none
+
+[game 51]
+pack: QC 2D AC 8C 2C 10D AS 6D 4C 7C 4H 10H 5H 2H AH 7H 9D KS 4S 5D KC 3H 10S 2S 7D JD 3D 4D 8H 3C 6S 9C AD QS QD 5C KD 9H JH JS 8D 10C 7S 6H 9S 6C 8S 3S QH 5S JC KH
+keys: UkkkuLdrlrddlldklkkDkrdkklLUrKRDdklkuUlukdrrllllluuulDUrddurlkrdkrRrkkkURklkukDkkluldkkkdUkulDkdrlkdkkkdKkkkkkdrkkkkuRlUkDkkurkllkkKrdkkkkdkkrukulrrlRkkkrudkuUdkdkDluukkrRrLdlkrrlkdkklllLKrUuklllllDUrkkllllrKkklluRudkDkduukkulukkdKrlludrrlkkkDKlKkLdulUrkkllurKKrkrKKrurdKrrLkRklrklrLrLLdRrurkrudlkLkrrkrrKldkuDdRkuldkkuLdUllrdkkklurkurrlkuUrludklkKlddKkrukrDlkkkKLdkkrkrkdlrDddrdrkldldukdrlrluuuuklurukklllludUrdrrKllkrlrddkurukkkUrudrukLRKurudkkrkurlDulrdkddrkkLkkrUukruu
+did: .............................x...x.x....x...........................xxx..x.x.x.xx.........x.............-.......xxxx..........x..xx-...........x......xxx..............xx......x...x.xx....x...x........xx.....xxx............xx...xx.x........xxx.x.xx......xx....xx.x.xx....-.....x..x...........x....x.......x..x....x...xx........xxx...x....x......x..x...xx..x......x..xx.x.................x.........x....xx...........x........x...xxx......x..x....xx.x........x...xx.xx...x...
+stock: KH JC 5S QH 3S 8S 6C 9S 6H 7S 10C 8D JS JH 9H KD 5C QD QS AD 9C
+waste: 8H 3C 6S
+hand: 2D
+homes: AH - AC -
+column: QC
+column: -
+column: 8C 2C 10D
+column: AS 6D 4C 7C
+column: 4H 10H 5H 2H
+column: 7H 9D KS 4S 5D KC
+column: 3H 10S 2S 7D JD 3D 4D
+hidden: 0 0 2 3 3 5 6
+cursor: 3 0 1
+end: none
+
+[game 52]
+pack: 5S 4C 8S 6D 6H 4S 10H 3C JH 2S KD 7H 10D 7S AH 7C 10C 3S 2H 8H 9D JS 2D JC 9S 6S AS 3H JD 8C 5D 3D QH AD KS QS QC 5H 9H AC 5C 7D 4H 6C 9C QD 8D KH 10S KC 4D 2C
+keys: ruldrrrkklkdkLkkdrluldrKrlRlukrdlkrrkkrlrklkdurkduKkDLkUllllLuULrrukkKkrdkurKlrRRdlDurkdkuuluklrukdldlrrkKlkldllkdKuDuuulrdrkkKkrrklUkkkukLUulrkrrkruRulrrkrukkllkdrkdkdldlklkruklddkKRkllkrkukudkdRKudllkRklKkklklkrdlKuLldlkkkrKkrkkdkrrdkUddklRulkdlLkRllrkUruklldkrkkrKkkKkkklkukkkrddldkkKkkkrllllRrddkkukldukdklldkkldkukrrurrukRdrurruLLRuukkRuurkkkRrkkdKuDulkdrlDkrkkkRkukkkdrKkkklkkkdrrRDrrlkkkKrkrluRkDKlkkudrkkuddKrkuKuurkulLudrdlkKluldrdkLkklDlklkdRlUurludKkKrrKdkkklkddkl
+did: .......................x.....x.............x...x..xx..x............xxxx..x..x.........x......x...x.......-......x.x...........x......xxx.x.....x..x.......x..xx..x..x.x....x.x..x...xx.x......x.....x....x...x...x.x...x.....xxx.xx.xx.x...x...x....x...x........x.....xx.xxxxxxx.x.xxx.....xxxxxx.........xx.x...x.x...xx..x.x......x............xx....xxx..xx.x....x....x.xxx.x.xxx..xxxx.xxx........xxxx.x....x.x.xx...xx...x.x.x...x........xx......x.xx...x.x.........xxx..x.xxx.x..x.
+stock: 2C 4D KC 10S KH 8D QD 9C 6C 4H 7D 5C AC 9H 5H QC QS KS AD QH 3D 5D 8C JD
+waste: -
+hand: 7S
+homes: AH - - -
+column: 5S
+column: 4C
+column: 6D 6H 4S
+column: 10H 3C JH 2S
+column: KD 7H 10D
+column: 7C 10C 3S 2H 8H 9D 8S
+column: JS 2D JC 9S 6S AS 3H
+hidden: 0 0 2 3 3 5 6
+cursor: 4 1 1
+end: none
+
+[game 53]
+pack: 10S 7C 6C 2H 4D 2D KD 4S 3C 5D 3H 6D 7H 9S AS AH JC KH 4C 8S AC KC 2S 10D QC JS 10H JH 5S QH 8H 5H 8D KS 9C 6H 10C 9H 5C 3D 7D 8C 2C JD 7S QS 6S QD 9D 3S 4H AD
+keys: lKkrRlrkkdkkkkklkrRdldLrlklkdkuDlrrkkkkurdlkdudkukkRrukullllkkrkrkldkLklurrulddkkKkLkurukkkkrrllkdkrlkkurRdlKkrDlUkDudlrkulrkkdkkklukUkKkrrkkklrDdkrlukKKkrrkdRrDkudkllkklkKukrrdrruddukrrlrkldlrUlRlkkldkkUkrkuukRkrrkKkrklldluduLukklUkukLulrkurrdlkkkkkurukrulkkldrRlrrlDrklrllLkkudklldrkkrrkKrukrDukkrklkkkdukrrkkrrdddkkrkkkkkkkrrkkdkddruulrkkkdkkkluKkkkkklkdrLkUuuldklKurkrdurkdkuklKDdrrukrkkklrrkRkulkkkkrrduLlDDkkklldrkUkkkdlUlulrkdLddkukkrkkrrlkKkkkdlkkkklUKdkkDlkrkKdkrllkurk
+did: .-.....xx.......x........x.x.x.....xxxx....x...x.xx...x.....xx.x.x..x.x........xxxx.x...xxxx....x.x..xx.....xx....x.....x...xx.xxx..x.xxx..xxx........x--x..x..............-.x.........x....x........xx.....x.x..x.x..x-x.x..........................xxxxx...x...xx..........x.....xx..x....xx..xx..x...xx.x.xxx..x..xx.....xx.xxxxxxx..xx.x.......xxx.xxx..xxxxxx.x...x.....x.x.......x.....-.....x.xxx...x.x..xxxx...............x.xxx.......x..............x-xxx........x.xx..x.xx.x...x...
+stock: AD 4H 3S 9D QD 6S QS 7S JD 2C 8C 7D 3D 5C 9H 10C
+waste: 5S QH 8H 5H 8D KS 9C 6H
+hand: -
+homes: - AS - -
+column: 10S
+column: 7C 6C
+column: 2H 4D 2D
+column: KD 4S 3C 5D
+column: 3H 6D 7H 9S
+column: AH JC KH 4C 8S AC
+column: KC 2S 10D QC JS 10H JH
+hidden: 0 1 2 3 3 5 6
+cursor: 1 0 1
+end: none
+
+[game 54]
+pack: JC 2S 10C 4H 2D 7S KC 7H KS 10H JS 2H 10D QC 8H 9S KH KD QD 3S QS 9C AC 6C JH 4D 6D 7D 8C 5D 3D QH 10S 3C 7C 5H 4C AH 3H 4S 6S AD 5C 5S 8S JD 8D AS 6H 9D 9H 2C
+keys: kkurRlKlkkkklkulklrrukurlRKrkkrrKKukukkllkuRrRldkdrRruDkrudkdklkkkkukluuluukkulrkdrkukklrdlklkukdklruKRkkkrrrlllkklkuluuRDlUdrulkdkkkdlurkkLurdllklkkKrrkKulLlrkrkKrldukLurkkdkkRUkdDddrklrdKRDRkKrklkrdkurrklKkrrlllkDkkkkruDkrkkkDrukRkDLrukurkkkldKkukKRdlKukkuulRukkDkrkrrkrrrlrkuuldrdkrKdurDkKKrurkkukdDLlkdldkdurkrdkUKkLRUkkrkkKkdKrkldulDLkrkkDkuuddrldlkulrklrkuukLrrrkklukukKrkKdkkuUklkUrurkkrRlkkrulklllkkkldurkrKldukrrlKuRkulkrkKklkkkrkkDdrkKlukukkukkrkLlrkLDkrklklkluDkKkrkkrkklul
+did: ......-.xxxx.x.......x....x.xx..xx.x.xx..x......x......x...x.x.xxxx.x......xx...x..x.xx....x.x.......x.xxx......xx.x............x.xxx....xx......x.xxx..xx.....x.xx....x...xx.....x.....x...x...xx.x.x..x...x.xx.....x.xxxx...x.xxx...x.x....x..xxx..-..xx...x.xx.....xx.x.x..x.....x......x.x....xxx...xx.x....x...x...x..x.xx...xx.xxxx.x.x......x.................x..x..x....xx..x.xx.xx.xx..x.x....xx...xx...x...xxx....x.x...x...x..x..x.xxx.xxx.xx...xx..x.xx.xx.x...x......x.x...xxx....xx...
+stock: 2C 9H 9D 6H AS 8D JD 8S 5S 5C AD 6S 4S 3H AH 4C 5H 7C 3C 10S QH 3D
+waste: 8C 5D
+hand: 10C
+homes: - - - -
+column: JC
+column: 2S
+column: 4H 2D 7S
+column: KC 7H KS 10H
+column: JS 2H 10D QC 8H
+column: 9S KH KD QD 3S QS
+column: 9C AC 6C JH 4D 6D 7D
+hidden: 0 1 2 3 4 5 6
+cursor: 0 0 1
+end: none
+
+[game 55]
+pack: 7S 3D 3S JD 6C KD 10D 5C 4D 5H 5S 10S 2S 10H 7C 6S 8H 6D 7H 7D QH AC QS 2D 5D 4S KS JS 8C 2C AD JC QC 3H 10C AS 8D 4C KH 9S 2H AH 9H 6H KC 9D 4H QD 3C JH 9C 8S
+keys: kkLkUrLllkkkkrkdukrKkkrklkkLrRlrDukuUkldrrrRlKDrrKrkkkkkRlklluKkurldklkulRrukkkDrKkuKudlkklklukkdkkulkkuKkruKkkdDrdkkrukkkkRkludklkkurLlluuudrlrulrllrldkulrlRdukDlkkklkklkrkukkruKruKlkkrukkRkkkrrkrklluuuKlrlrdLdkuuUuudkKrrkkUkKkdkDkkukuklldlkUllddkkLrudlkkuuuUlUurRkulkDululRDkrkKlldDkkrkkkkukurlUdkdkDldKukrkrrkruldklKrlddLkklklruDldKLkudlkkrlrkklrLkkDkkllkkuldkkruudkdlkdlrkkkuUrkUrdrdklkkukkrkkkkkkdkkkukdrdkkKkdUrrkldrllklkldkkkdkkkrklkkLulLrkkuludrklrlkruklrrLdkUrlrkukKk
+did: ...................-xx.x.xx.......x..x.......x...x.xxxxx......-x......x.....xxx..xx.x...xx.x..xx.....xx.xx..xxx....xx..xxxx.x...x.xx....................x.......x..xxx.xx.....xx..x..x.xx..xx.xxx..x.x.....x.......x......xx..xx.xxx.x.xx.x.x....x.....xx.....xx.........x..x.......x.xx.......xxxx.x.....x.x...-.x.x..x......x.....xx.x......x.x...xx...xx...xx.xx..xx...xx....x..x...xxx...x..........xx.xxxxxx.....x...xxxx....x.....x.x..xxx.xxx.x.xx.....xx.....x...x..x.....x....x.xxx
+stock: 8S 9C JH 3C QD 4H 9D KC 6H 9H AH 2H 9S KH 4C 8D AS
+waste: 8C 2C AD JC QC 3H 10C
+hand: QH
+homes: - - - -
+column: 7S
+column: 3D 3S
+column: JD 6C KD
+column: 10D 5C 4D 5H
+column: 5S 10S 2S 10H 7C
+column: 6S 8H 6D 7H 7D
+column: AC QS 2D 5D 4S KS JS
+hidden: 0 1 2 3 4 5 6
+cursor: 1 0 1
+end: none
+
+[game 56]
+pack: 3S 3H 10H 4S 8C 5S 6D 5C KS 6S 9S JH KC 9H 8H 10S JD 4C 10C AS KD 9C QC 3C 2D AH 10D JC 7C 5D AD 7S QH 7D 8D 7H 8S 5H QD AC 3D 9D QS 2C 6H 2H 4H KH 6C JS 2S 4D
+keys: kdrkkkllkdlkkkllRklLurlurdLkurdkkuukluduRkkLrkldkkkkkddRdrrkdDkDukrkKulkklrrRlkklrlKkRdkrldrukudrrllkukkkdkkdkkrrukrKlrKUKkkRkRldkkuklDllkruUkdukDdkUrukkrkKLDklrUkkLrkdkRkrkdkkKLdrKkrKklkLlkrrrklrlKdUkddklkkrrkrurUkKdudlDkldkkUkrRrkdKrllrrkkkkLllrkKlklkkkrrrludlkkkkullldLKdlkkKduuDudlrlkkudkkUldrukKkrdkurlkdklkkkKdkrkddkkulkkkulurdlllUrulrkklrrurlkkkdlkrlulUullldkKrrDkkudKklkkKluuDkklkkkddlrUukkkrkkDkukkrkklklkkkRkkkukkdrlklkukurrrkrrrkkLrkrurukrkdUdkdkkklDUdkklrudkUrkdkku
+did: ........x..xxx.................xx..x.....xx..x......................x..xx.....xx...xx...............x.xxx.xx.xx...x.x..x.xxx.x...xx.x....x...x..x..x...xx.xx..x...xx..x.x.......-...x..x.....x...x...x..x.............xx.....x.....x...x.x.....xxxx....xx.x.xxx.......xxxx......x..xxx.........xx..xx.....xxx..x...x.x....x..........xxx.............xx......xxx..x..........xx...xx..xx.xxx....xx.xxx......xxx.xx...xx.xx.x.....xxx.xx...x........x...xx..x....x.x...x.xxx.............x....
+stock: 4D 2S JS 6C KH 4H 2H 6H 2C QS 9D 3D AC QD 5H 8S 7H 8D 7D QH 7S AD 5D
+waste: -
+hand: -
+homes: - - - -
+column: 3S
+column: 3H
+column: 4S 8C 5S
+column: 6D 5C KS 6S
+column: 9S JH KC 9H 8H 7C
+column: 10S JD 4C 10C AS KD
+column: 9C QC 3C 2D AH 10D JC 10H
+hidden: 0 0 2 3 4 5 6
+cursor: 5 0 1
+end: none
+
+[game 57]
+pack: KD 4D 7S 4C 9C 5S QC KC 6C 3D JC KH 9D 2H 8C 4S 2S 5D 3S 6H AD 7C 5H 6S 10C 5C JD 2D 8S QH 7H QD 7D JH QS 3C AH 9S JS 9H 2C 8H 3H 6D 10D 8D 10H 10S AC KS 4H AS
+keys: ldrkdRkkukrkkLururlrrkdklLuuRdkrrkkkkkruKkLRdLkllKrUukkkrkkrrRldudkLDklRkDukkkdlkdKukrrlklrkkkklLlllLurlllrKKullRRkKrkkklrkrkkrkkukKkkrrRurlkklluKkdkkkkuLlrLrdkdklkrkkrkkrKkDklkkruklkDrdkkduDuKdkUrKUkkkRkkRldrkdkdrklkkkudUuRkluuuRdKrdlkkdklkkrkkdrlkkdkkldkrdkdlKdklkklkurrkldkkrkdUkkkrkukrrdkdklrLlrLlkrlkklklkkdlrDkrUKrlkklrkkKrrKklrdlkrukkKdrkRdkdkRRrklkkkkKudkRrkllkrRkkullkkLrkululdKLKklkdrRkkrRRkUkkulklllldllrkduklrkkurldkrdkudKlkkulrrlkkrKkuKdDlkdddkkrKUklkkulldrrukkrLldul
+did: ......xx.x.xx........x.x......x..xxxxx..xx....x..x...xxx.xx.......x..x..x..xxx..x.x.x...x..xxxx............xx.....xx.xxx..x.xx.xx.xxxx......xx...xx.xxxx...........x....xx.xx.x.xx..x.x...xx....x....-.xxx.xx...........xxx.....x......-........xx.............x.....x..........x..xx.x..xxx.x.x...x.x.......x..xx.x.xx....x..x..xx..xxx..xx....x..xxx..x..x.x...x.xxxxx..x..x..x..xx...xx..x.....x.xx.x...xx...x.xx..x........x..x..xx....x.....x.xx.....xx.xx.x...x...xx.x.x.xx.......xx......
+stock: AS 4H KS AC 10S 10H 8D 10D 6D 3H 8H 2C 9H JS 9S AH 3C QS JH 7D QD 7H QH 8S
+waste: -
+hand: 7S
+homes: - - - -
+column: KD
+column: 4D
+column: 4C 9C 5S
+column: QC KC 6C 3D
+column: JC KH 9D 2H 8C
+column: 4S 2S 5D 3S 6H AD
+column: 7C 5H 6S 10C 5C JD 2D
+hidden: 0 1 2 3 4 5 6
+cursor: 0 0 1
+end: none
+
+[game 58]
+pack: 9H KS AD 8H AS 4S 2D JC QD 4C QC 9D 6D 6C KH 4H 10C 7S 3C JD JS 8D 6H 5C 8S KD 4D 2C 3H 9C 2H 7H JH 3S 3D QS 2S KC 10D 8C 7C 6S 10H AH 9S 5S QH 10S AC 5D 5H 7D
+keys: ldurrkKrkkRDuKdkkkDururrklukukkkkrrkrkRukuulUkuklKkrdrdRulkKukdLDRKlDkkkkrkklrkrkDuUkkkkkkkRRuukLkrrkkklkkkdkkklkkldkkluddDrrRlurKklrrrlrkKuklkkkdkrdLklrlklkkKdluuUlllrUUkDdukKLrrdldklkullUlrlLldulrudklrKrluKlrUUldKlulrlurlulLldrlklrRUklkkklllrurdluRkrkkdKlrlrRkddkkuldkuurkkuklkkkkkkkklklrklkUklkUkUKKkklUlluduRkrlkulrruDuDrkrururDklrrkuLrkkrlLrukkllrdkKklkLkkRrrkkddlUrlLdkDlkrlkrkddkLkKDkKdrrddkkdlKrrddrrkkudUlkkkdlKlkurkDrUrkkrlKkrkurldrkrDKkUrrduKdrdrkkkrlkudRrdKKKk
+did: .....x-.xx...-..........x..x.xxxx..x.x..x....x.x.xx.......xx.x....-.................xxxxxxx....x....xxx.....xxx.xx..xx...........xx......xx.x.xxx.x...x...x.xxx................-........x...............x..x...x......x...............x....x.xxx..........x.xx.x.....x..xx...x...xx.x.xxxxxxxx.x..x.x.x.x.x.xxxx........x..x.........x......x...x...xx.....xx....xxx.x.xx...xx........x..x..x.x..x.xx.xx.........x......xx....xxx..x....x....xx..-x.x........-......x...............xxxx
+stock: 7D 5H 5D AC 10S QH 5S 9S AH 10H 6S 7C 8C 10D KC 2S QS 3D 3S JH 7H 2H 9C
+waste: 3H
+hand: JS
+homes: - - - -
+column: 9H
+column: KS AD
+column: 8H AS 4S
+column: 2D JC QD 4C
+column: QC 9D 6D 6C KH
+column: 4H 10C 7S 3C JD
+column: 8D 6H 5C 8S KD 4D 2C
+hidden: 0 1 2 3 4 5 6
+cursor: 6 1 1
+end: none
+
+[game 59]
+pack: 10C AH 5C 7C 8S QH 6C 8H 5D 5H KH 5S KD 4S AC 9S QC 2C 4D 2H AD JH 9C 2S 6S 10H KS JS 7S 3D JC 6D 8D AS 4C 9H 3H 7H 10D 10S JD 7D 3S 4H 6H 2D 9D KC QS 3C 8C QD
+keys: kLdrkdDldldkkulrkkkKkUrkuuukdrkrukkllukkkuklLrLrlluuulurkulLldkrlrkkkukLuudrlkkdRrukkurkkklrrkkrkkrdUrdluukrklklkllkurkdkkuklkkuKuklLukllrrddkdlRkkDkkklkklrlrkrlKklklrllkuklrkrkkkklkkkuldRkkkrldkdkdkkKulKDldUukkKldkukukudkurkLluldlkruukkdllKdkulDklurrkrlrlkkkkrDldkrkkkkkKduDlRlkkkkkuuDlrkdrklukkurKDUlkklkkrlrkrrDrdkkDkrulldkkrukkrldrdDKukdLkkLruKkUDkudkLulrkUllrllllRlkrlldldkkdlurulkuurklkruUkkkkkkkudurlklulLduuulrddkkkkuddkkkrrkdkkKkkklLkdkdkKllklkulURkkrklKuukdLrdDrkkkkl
+did: ...........xx...xxxxx..x...x..x..xx...xxx.x.............x.....x..............xx....xx..xxx...xx.xx........x.x.x.x.....x....x....x................xx.xxx.xx....x..xx.x....x.x..x.xxxx.xxx....xxx...x.x.xxx..x.....xxx..x.x.x..x..x......x...xx...x.x...x....x....xxxx...........-......................xx..x...xx.xx...x..................xx......x.x..xx...xx..x..x....x..........x......xx......x...x.x...xxxxxxx.....x............xxxx...xxx..x.xxxxxx..x.x.xx..x.x....xx.x.x..x...........
+stock: QD 8C 3C QS KC 9D 2D 6H 4H 3S 7D JD 10S 10D 7H 3H 9H 4C AS 8D 6D JC
+waste: 7S 3D
+hand: JS
+homes: - - - -
+column: 10C
+column: AH 5C
+column: 7C 8S QH
+column: 6C 8H 5D 5H
+column: KH 5S KD 4S AC
+column: 9S QC 2C 4D 2H AD
+column: JH 9C 2S 6S 10H KS
+hidden: 0 1 2 3 4 5 5
+cursor: 1 1 1
+end: none
+
+[game 60]
+pack: 8C 3C 4H 4C 4S 10D AS 8S 2H KH 2D AD JS JC 9H 9S 10S 3S 7C 5C 6S 9D 2S KC 10H QH 3H 6D 10C 6H 5D JD JH QC QS KD 5S AC 7S 8H 8D QD 4D 7D 2C 5H AH 6C 9C 3D KS 7H
+keys: krrldRldkrdLLkdduulrkuLlUluUulrrkrlDlrkkdrddlkkkdrkudRkukkkUdkkllkkkdkkkklurlkklkkuKllDUdRuddkdUkkkduUkkkkkkkkrkurkkkurrddkkdkdkkudrlrdkkrDkkulkklkkkkLrkukurllrdkkkkUudrulrRRkkkkkLlrlRudkUdkkkkrrlkkkklrrUkURkddDkkdkdrKrdkkkuUukllrdkkulkudldudukkdlkrlUllurkldldkKllrdkrdrdurlklukkludkkkklLdlrrklukRkkrllUudlkrukkkkuukkkdkklKllkludrrUudlkKlkdkkkkkurrlkudRdkkklldkllkKkkllrkkkdDrklrkrkkklkRkkkrDkkkklKkrukkrdrkklklkdlrlUrkkkkddrklrrkUDlUulrudrlkkkkrrkkkrdkLkRklKkkKkkulkluukUulukukrkr
+did: .............x......x...........x.....xx.....xxx..x...x.xxx..xx..xxx.xxxx....xx.xx.x.........x..xxx...xxxxxxxx.x..xxx.....xx.x.xx......xx..xx..xx.xxxx..x.x......xxxx.........xxxxx.......x..xxxx...........x..x...xx.x..x..xxx...x........x.......xx..x.......x....xx....x.......x..xx...xxxx......x..x.xx.......x..xxxx..xxx.xx.x..x.........xx.x.xxxxx....x....xxx...x..xxxx...xxx...x..x.xxx.x.xxx..xxxx.-...xx...xx..........xxxx...x...x...........xxxx..xxx..x.x.x.xxxxxx..x...x....x.x.x.
+stock: 7H KS 3D 9C 6C AH 5H 2C 7D 4D QD 8D 8H 7S AC 5S KD QS QC JH JD 5D 6H
+waste: 10C
+hand: 9H
+homes: - - - -
+column: 8C
+column: 3C 4H
+column: 4C 4S 10D
+column: AS 8S 2H KH
+column: 2D AD JS JC
+column: 9S 10S 3S 7C 5C 6S
+column: 9D 2S KC 10H QH 3H 6D
+hidden: 0 1 2 3 4 5 6
+cursor: 4 0 1
+end: none
+
+[game 61]
+pack: 3S 2D 9H AD 4D QD 10H QS 4S 5H 2C 9D 10C 3H AC 10S 8C 5C 6S 7D 2H JS 3D QH 4C 8D 7C 10D 6C KS AS 6H 8S 8H 9S 2S JC KC 4H 9C 5S QC KH 5D KD 7H 3C 6D JD JH 7S AH
+keys: ldrDkkDkkDrudrkkLkdRluKkkrkkDKuDlrkuuKukklldldlukrrkkKUkrklkrRlkuRrdddkuuudKUddlldkrrdukrlldrllkkkkdrklruUkkrkkrdlDuuRDlrlDkrLlLkKKlddrUudlldkddkDrldrrkrkrdkkKkkUklukrklLLdkkrllkkdddrkkuurDdkrurrkrukkkkkrkkDukkkkrdLkkkddllrrDUDRukLdkkrkkkdkkrkrlkkklrdlkkrlKkkruRlrkDKurkkdkrukrkulkkRkkrukllkkkkdlukkldkrklkdrkrkurukkUkUrklkklDukukrKLuLurldkkklkkLrkrkkkudrldukldLuDKkuRRdklkrkrrldlkkkdlkrkrrkkrdrrrkklDrkdUukukudrKkUukurluulRkLlurklrrllllUudkurkklrrRKUkkrlklulkkdlurkkllluduulrRukrkklulrLudKK
+did: ......................xxx.xx.x....x..x.xx.......x..xxx.x.x.x...x......x....x......x....x.......xxxx..x....xx.xx............x.....x-......................x..xxxxx.x..x.x....xx...xx....xx.....x....x..xxxxx.xx..xxxx...xxx...........x..xx.xxx.xx...........xx..xxx.....x.x..xx.x..x.x..xx.xx..x..xxxx...xx..x......x.x...xx.x..x.xx...x.x.x.......xxx.xx.............x.....xx....x.x.x.....xxx..x.x..xx.....xx...x...x.x...xx..x.......x....x..........x..xx....x.xx..x...xx....xx...........x.xx.......xx
+stock: AH 7S JH JD 6D 3C 7H KD 5D KH QC 5S 9C 4H KC JC 2S 9S 8H 8S 6H AS KS 6C
+waste: -
+hand: QD
+homes: - - - -
+column: 3S
+column: 2D 9H
+column: AD 4D
+column: 10H QS 4S 5H
+column: 2C 9D 10C 3H AC
+column: 10S 8C 5C 6S 7D 2H
+column: JS 3D QH 4C 8D 7C 10D
+hidden: 0 1 2 3 4 5 6
+cursor: 0 1 1
+end: none
+
+[game 62]
+pack: 9C 10H KH 7S 10S 5H 4S 10D 7C 6C AC 2H 6H AH QS QH 6S 6D 9H 3D KS 2S 4D 10C 5C 9S AD KC 3C JD JC 4H 9D 4C QD 7D 3H 5D JS KD QC 8C 8S 2C 8D 2D 3S JH 5S AS 7H 8H
+keys: urUdkrukDKkllrrlkDrkuRldkuKkUkkklkkkrlkdrrrdlkkDdDkkkrkKrkRkrkdkldkDudrKllkrkklkkkkulkkrkrkkrlkkllkdrdkKdKrrkklUklrrRkkdkkdKkkuLLllrrklrDrrkkkklkdUDrduKuukllkkkkLurkrkrlluKkUlludklKkddudrulrkdUkkldkkkruUlLdUdkKkdkrrdrUkukkrdllkluRkrlkudkKkkkudkkURrddkkkklrLlkdklrkrlklkkkklDrkkrllKkRDllrLrDkkukkrrukulUdkkRkkrldlrDduukkkDulkDkkurulkkulkrkrdruulrkukuKkdKudukkudldklllrUkkdkRlkkrldlkdkrlKlUrkklKkkudkdkruduRRKklrlkllkklkllulluRkkkkrkrkullrlldrklklUrkkkkkDRRuRLdKdrkKrkdkklkllrkklkklu
+did: .......x.-..............x.xx.xxx.xxx..x......xx...xxx.xx.x.x.x.x..x....x..x.xx.xxxx..xx.x.xx..xx..x...xx.x..xx..x....xx.xx.xxx.......x.....xxxx.x......x..x..xxxx...x.x....xx.....x.xx........x..xx..xxx........xxx.x.....x.xx........x..x...-............xxxx....x.x..x..x.xxxx...xx...xx........xx.xx...x....xx.xx.........xxx...x.xx....xx..x.x.......x.x.xx.x...xx..........xx....xx....x.x..x...xx.xxx...........xx...x..xx.x.......xxxx.x.x........x.....xxxxx.......x..xx.x.xx.x...xx.....
+stock: 8H 7H AS 5S JH 3S 2D 8D 2C 8S 8C QC KD JS 5D 3H 7D QD 4C 9D 4H JC JD 3C
+waste: -
+hand: 9C
+homes: - - - -
+column: -
+column: 10H KH
+column: 7S 10S 5H
+column: 4S 10D 7C 6C
+column: AC 2H 6H AH QS
+column: QH 6S 6D 9H 3D KS
+column: 2S 4D 10C 5C 9S AD KC
+hidden: 0 1 2 3 4 5 6
+cursor: 0 0 1
+end: none
+
+[game 63]
+pack: QD 2S 9D 3C QS AC 7C JD KH 5C JC JS 5H 8D 10D 2C QC AS 4H 6C 6D 6S 7H JH AH 3D 3S KC AD 7D 6H 2H 10S 9S 5D 9C 5S 8C 10C 7S KS 4C 4D KD 4S 10H 2D 3H 8S 8H 9H QH
+keys: KkklRkludKudDDlklkLkdllkurldudkkulrlurdlKkRKkRkrkrkrklurkkdrkldkkuKrllkkkldkulrkkklldkuuRlRUdrkkkrkkukllRlkrllrukkKkrKrulKkKkrkrlurKkkKlrKRdklkddklRlkdlrrdLkklkklukkrlkLkkkkdkldrDrRulkdDdkulrkrDduddrdkKurruklKkdukkdkkDkkkkuklduukURDudkklrklkrklddulRdkrkDlkKlkurkrdKukkKUdrrklrKkrkrurlrdlkLrKllrrlkkulludrkdkdkldKkdlkDkklrrkrkRrlkkldkKUrlkKLllkurkkrlLudrdulrkdrukurudkkdkdDlkLrLdRKKlklkkkdruluKUlluddllkuLluudkdduuddkUrukkLulDKdrlrrkklkkKdkrukkrkrkRrKrrkkkDkkdkluklrurdukkkklklkrkkklkrKukdk
+did: -....x...x.....x.x.x...x......xx........xx.xx.x.x.x.x...xx..x.....x...xxx..x...xxx...x........xxx.xx.x....x.....xxxx.x...xxxx.x....xxxx..x..x..........................................x...x...x.........x....x.xx..xx.xx.xxxx.x....x.............x.......x.x...x.x..x..x.xxx....x..xx.x..........x....................-x..x.xx.....x...xx..xx...x-..................................x.....xx...........x........x......x......x...xx....x.....xx.xxx.x..xx.x.x..x..xxx.xx.x..x......xxxx.x.x.xxx.x.x.x.x
+stock: QH 9H 8H 8S 3H 2D 10H 4S KD 4D 4C KS 7S
+waste: AD 7D 6H 2H 10S 9S 5D 9C 5S 8C 10C
+hand: 10D
+homes: AC - - -
+column: -
+column: 2S 9D
+column: 3C QS
+column: 7C JD KH
+column: JC JS 5H 8D
+column: 2C QC AS 4H 6C 6D 5C
+column: 6S 7H JH AH 3D 3S KC QD
+hidden: 0 1 1 2 4 5 6
+cursor: 5 1 1
+end: none

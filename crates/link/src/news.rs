@@ -5,9 +5,15 @@
 //! Only the last change of each thing is kept, as an older one says nothing that is still true. So nothing fills up, and
 //! a program that is slow gets fewer events, and not old ones.
 
-use oxiflipper_protocol::oxi::{Event, EventCardChanged, EventLockChanged, EventScreenChanged, EventWhat};
+use oxiflipper_protocol::oxi::{
+    Event, EventCardChanged, EventLockChanged, EventScreenChanged, EventStopped, EventWhat,
+};
 
-use crate::{history::ago, jobs::Jobs};
+use crate::{
+    history::ago,
+    jobs::Jobs,
+    stops::{Place, Stops},
+};
 
 #[derive(Clone, Copy)]
 struct Changed<T> {
@@ -68,11 +74,13 @@ impl News {
         self.lost = self.lost.max(number);
     }
 
-    /// The first event after a number.
-    pub fn after<'j>(&self, number: u32, jobs: &'j Jobs, now: u64) -> Option<Event<'j>> {
+    /// The first event after a number, for the program at a place. That Back stopped it is for no other one.
+    pub fn after<'j>(&self, number: u32, jobs: &'j Jobs, stops: &Stops, place: Place, now: u64) -> Option<Event<'j>> {
         let Self { screen, lock, card, .. } = self;
         let of_jobs = jobs.iter().map(|job| job.event);
+        let stop = stops.event(place, now);
         let events = [screen.number, lock.number, card.number].into_iter().chain(of_jobs);
+        let events = events.chain(stop.map(|(number, _)| number));
         let next = events.filter(|event| *event > number).min()?;
         let (at, what) = if next == screen.number {
             (screen.at, EventWhat::Screen(EventScreenChanged { revision: screen.to }))
@@ -80,9 +88,11 @@ impl News {
             (lock.at, EventWhat::Lock(EventLockChanged { is_locked: lock.to }))
         } else if next == card.number {
             (card.at, EventWhat::Card(EventCardChanged { has_card: card.to }))
+        } else if let Some((_, at)) = stop.filter(|(number, _)| next == *number) {
+            (at, EventWhat::Stopped(EventStopped { again_after_ms: stops.left(place, now) }))
         } else {
             let job = jobs.iter().find(|job| job.event == next)?;
-            (job.changed_at, EventWhat::Job(job.as_event()))
+            (job.changed_at, EventWhat::Job(job.as_event(place, stops, now)))
         };
         Some(Event { number: next, ago_ms: ago(at, now), is_after_loss: self.lost > number, what })
     }

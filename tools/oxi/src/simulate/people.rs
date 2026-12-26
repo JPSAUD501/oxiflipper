@@ -23,11 +23,12 @@ use super::device::SESSIONS;
 /// When all of them were here last, as this device has no calendar.
 const TODAY: Stamp = Stamp { year: 2027, month: 1, day: 1, hour: 12, minute: 0, second: 0 };
 
-pub struct People<'a>(RefCell<&'a mut Link<SESSIONS>>);
+pub struct People<'a>(RefCell<&'a mut Link<SESSIONS>>, u64);
 
 impl<'a> People<'a> {
-    pub const fn new(link: &'a mut Link<SESSIONS>) -> Self {
-        Self(RefCell::new(link))
+    /// `now` is the time of the device, in milliseconds.
+    pub const fn new(link: &'a mut Link<SESSIONS>, now: u64) -> Self {
+        Self(RefCell::new(link), now)
     }
 
     /// Answers "connection.list".
@@ -47,7 +48,7 @@ impl<'a> People<'a> {
 
 impl Clock for People<'_> {
     fn now(&self) -> u64 {
-        0
+        self.1
     }
 
     fn date(&self) -> Stamp {
@@ -100,7 +101,7 @@ impl Links for People<'_> {
     }
 
     fn poll_free(&self, _: &mut Context<'_>, _: &str, _: &dyn Permit) -> Poll<Result<(), LinkTrouble>> {
-        self.0.borrow_mut().stop();
+        self.0.borrow_mut().stop(self.1);
         Poll::Ready(Ok(()))
     }
 }

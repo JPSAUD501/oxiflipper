@@ -3,7 +3,7 @@
 //! What the card has of the links, as another Flipper, an older version and a power cut leave it. The blocks of the card
 //! are pretend ones, and the files on it are real.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use oxiflipper_area_connection::{
     Book,
@@ -43,8 +43,8 @@ impl Card {
         {
             let mut tasks = Tasks::new();
             tasks.add(async {
-                let mut storage = Storage::new(self.device.card.clone());
-                serve(&mut storage, &[&self.desks[0], &self.desks[1]], &self.device.clock).await
+                let storage = RefCell::new(Storage::new(self.device.card.clone()));
+                serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.device.clock).await
             });
             tasks.add(async {
                 Slot::new(&self.desks[1]).mount().await.expect("a card");
