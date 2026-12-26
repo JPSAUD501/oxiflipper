@@ -3,8 +3,8 @@
 use oxiflipper_design::{Drawing, LONGEST, Line, Signal, Touch, Turn, View};
 
 use crate::{
-    About, Battery, Clock, Device, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke, Through,
-    Typed, Units,
+    About, Battery, Clock, Device, Files, Hardware, Language, News, Part, Random, Rights, Scene, Sound, Stroke,
+    Through, Typed, Units, signal::Pulse,
 };
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
@@ -87,6 +87,18 @@ pub trait App: Sized {
     /// covers the screen, and not behind the lock.
     fn news(&mut self, _news: News<'_>, _with: &mut With<'_>) -> Change {
         Change::Stay
+    }
+
+    /// Gives the next marks and pauses of the signal that [`SubGhz::send_made`](crate::SubGhz::send_made) or
+    /// [`Infrared::send_made`](crate::Infrared::send_made) began on this part, and says how many: up to as many as `into`
+    /// has room for, which is at most [`MADE`](crate::MADE). None is the end, and once they are all out it is
+    /// [`News::Ended`]. A mark is high, and two of the same level in a row are one that is longer.
+    ///
+    /// It is asked again and again while the ones before go out, less than 50 ms ahead of them, so what the person does is
+    /// in the signal at once. It takes 40 ms at most: a signal cannot wait, so an app that is late ends it, with
+    /// [`Refusal::NotPossible`](crate::Refusal::NotPossible). As in [`App::samples`], nothing changes on the screen.
+    fn pulses(&mut self, _part: Part, _into: &mut [Pulse], _with: &mut With<'_>) -> usize {
+        0
     }
 
     /// Somebody set the clock, or the person writes the time in another way now: [`With::clock`] is not what it was.

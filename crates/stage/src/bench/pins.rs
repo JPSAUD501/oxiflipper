@@ -10,14 +10,14 @@ use super::{Act, Does, Hears, PinDoes, PinUse, Tools, length};
 
 impl Tools<'_> {
     /// Whether this part can have the pin.
-    fn check_pin(&self, pin: Pin, part: Part) -> Result<(), Refusal> {
+    pub(super) fn check_pin(&self, pin: Pin, part: Part) -> Result<(), Refusal> {
         match self.bench.pins.get(&pin) {
             Some(with) if with.by != part => Err(Refusal::InUse(By::App(with.by))),
             _ => Ok(()),
         }
     }
 
-    fn give(&mut self, pin: Pin, by: Part, does: PinDoes) {
+    pub(super) fn give(&mut self, pin: Pin, by: Part, does: PinDoes) {
         self.bench.pins.insert(pin, PinUse { by, does });
     }
 
@@ -98,7 +98,7 @@ impl Pins for Tools<'_> {
             Some(PinDoes::Watches(pull) | PinDoes::Hears(pull)) => {
                 Ok(outside.unwrap_or(if pull == Pull::Up { Level::High } else { Level::Low }))
             }
-            Some(PinDoes::Bus { .. }) | None => Err(Refusal::NotPossible),
+            Some(PinDoes::Bus { .. } | PinDoes::Mirrors) | None => Err(Refusal::NotPossible),
         }
     }
 

@@ -49,5 +49,5 @@ pub use raw::{Player, RawReader, Recorder, Recording, Text};
 pub use receiver::{Receiver, SILENCE};
 pub use remote::{Key, New, Press, Refused, Remote, Sending, Step};
 pub use sender::Sender;
-pub use settings::{Settings, SettingsReader, is_frequency};
-pub use strength::{Gate, Hopper, Strength};
+pub use settings::{Settings, SettingsReader, is_frequency, real_frequency};
+pub use strength::{Gate, Hopper, Quality, Strength};

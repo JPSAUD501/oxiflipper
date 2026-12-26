@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_signal::{Level, Pulse};
+use oxiflipper_signal::{Carrier, Level, Pulse};
 
 use crate::{
-    BitShape, Bluetooth, BluetoothRole, ContactKeys, Drive, Family, Frequency, Hardware, I2c, Infrared, KeyRole, Lasts,
-    Layer, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal, Rfid, Role, Sent, Serial, SerialPort,
-    SerialSettings, Shift, Spi, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbRole,
+    Band, BitShape, Bluetooth, BluetoothRole, Buttons, ContactKeys, Drive, Family, Frequency, Hardware, I2c, Infrared,
+    KeyRole, Lasts, Layer, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal, Region, Rfid, Role, Sent,
+    Serial, SerialPort, SerialSettings, Shift, Spi, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbRole,
     hid::Report,
     infrared::Signal,
     rfid::{Card, t5577},
-    subghz::{Name, Preset, Strength},
+    subghz::{Key, Name, Preset, Step, Strength},
 };
 
 /// For where no driver answers: nothing is there, and all that begins something is [`Refusal::NotPossible`].
@@ -93,6 +93,10 @@ impl Infrared for NoHardware {
     fn listen_raw(&mut self, _: u32) -> Result<(), Refusal> {
         REFUSED
     }
+
+    fn send_made(&mut self, _: Carrier, _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
 }
 
 impl SubGhz for NoHardware {
@@ -120,8 +124,8 @@ impl SubGhz for NoHardware {
         Err(Refusal::NotPossible)
     }
 
-    fn may_send(&mut self, _: u32) -> Result<(), Refusal> {
-        REFUSED
+    fn may_send(&mut self, _: u32) -> Result<Band, Refusal> {
+        Err(Refusal::NotPossible)
     }
 
     fn frequency(&mut self, _: usize) -> Option<Frequency> {
@@ -134,6 +138,26 @@ impl SubGhz for NoHardware {
 
     fn has(&mut self, _: Radio) -> bool {
         false
+    }
+
+    fn region(&mut self) -> Option<Region> {
+        None
+    }
+
+    fn send_made(&mut self, _: &Tuning, _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn buttons(&mut self, _: &str) -> Result<Buttons, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn press_file(&mut self, _: &str, _: Key, _: Step, _: Radio, _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn mirror(&mut self, _: Option<Pin>) -> Result<(), Refusal> {
+        REFUSED
     }
 }
 

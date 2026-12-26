@@ -19,6 +19,7 @@ mod speaker;
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
     App, Card, Clock, DateTime, Deed, Hours, Language, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
+    signal::Pulse,
 };
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
@@ -130,6 +131,13 @@ impl<A: App> Stage<A> {
                 self.shell.went_on(|host| {
                     host.world.now = now;
                     host.feed();
+                    Change::Stay
+                });
+            }
+            if self.shell.app().world.bench.is_making() {
+                self.shell.went_on(|host| {
+                    host.world.now = now;
+                    host.make();
                     Change::Stay
                 });
             }
@@ -390,6 +398,11 @@ impl<A: App> Stage<A> {
     /// All samples that the app gave.
     pub fn samples(&self) -> &[i16] {
         self.shell.app().world.speaker.samples()
+    }
+
+    /// All pulses of the signals that the app made while they went out.
+    pub fn made(&self) -> &[Pulse] {
+        self.shell.app().world.bench.pulses()
     }
 
     /// Whether a note or a stream goes on.
