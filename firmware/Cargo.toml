@@ -29,6 +29,9 @@ embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
+oxiflipper-animations.workspace = true
+oxiflipper-app.workspace = true
+oxiflipper-area-look = { path = "../areas/look" }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
@@ -63,6 +66,7 @@ oxiflipper-usb.workspace = true
 [dev-dependencies]
 embedded-hal = "1.0.0"
 heapless = "0.9.4"
+oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }

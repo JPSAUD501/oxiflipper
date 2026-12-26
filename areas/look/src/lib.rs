@@ -764,8 +764,9 @@ impl Area for Look {
     /// The themes are those of this card.
     fn sd_card(&mut self, card: SdCard, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match (&self.screen, card) {
-            (Screen::Themes(Listing::Ready { selected, .. }), SdCard::Ready { .. }) => {
-                self.screen = Self::themes(Wanted::Row(*selected));
+            (Screen::Themes(Listing::Ready { selected, problem }), SdCard::Ready { .. }) => {
+                // What could not be read had no row to stay on.
+                self.screen = Self::themes(if problem.is_some() { Wanted::InUse } else { Wanted::Row(*selected) });
                 Change::Opened.into()
             }
             _ => Change::Stay.into(),

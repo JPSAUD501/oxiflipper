@@ -31,6 +31,8 @@ mod header;
 mod held;
 mod interface;
 mod interrupts;
+#[expect(dead_code, reason = "nobody gives them their work yet")]
+mod jobs;
 mod keys;
 mod light;
 mod log;

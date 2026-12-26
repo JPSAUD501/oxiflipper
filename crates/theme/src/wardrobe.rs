@@ -179,8 +179,10 @@ impl<S: Shelf> Wardrobe<S> {
         let mut place = None;
         let prepared = Prepared::open(files, theme, &mut place).await?;
         if self.digest(theme) != Some(prepared.digest()) {
+            // Before the one that is there is let go, because nobody may give the flash, and then that one stays.
+            let mut writer = workshop.writer().await?;
             self.take_off().await;
-            prepared.write(files, &mut workshop.writer().await?).await?;
+            prepared.write(files, &mut writer).await?;
             *self.there.borrow_mut() = Worn::find(&self.shelf);
         }
         self.tell();
