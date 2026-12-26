@@ -313,6 +313,10 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
 
     give("", nothing(Screen::At(Place::Unlocks(0))));
     give("", of(&part, Screen::At(Place::Open(0))));
+    let filter = Kind::Ultralight { model: Model::Ntag213, is_large: false };
+    give("filter", of(&InHand { kind: filter, ..part.clone() }, Screen::At(Place::Open(0))));
+    let other = Kind::Ultralight { model: Model::Ultralight11, is_large: false };
+    give("other", of(&InHand { kind: other, ..part.clone() }, Screen::At(Place::Open(0))));
     give("ntag", Nfc { wants: Wants::Ntag, ..nothing(Screen::At(Place::Open(0))) });
     give("slix", Nfc { wants: Wants::SlixL, ..nothing(Screen::At(Place::Open(0))) });
     give("", of(&part, Screen::Password { keyboard: hex(8, "3C5A"), purpose: Purpose::Open }));

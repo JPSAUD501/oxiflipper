@@ -327,6 +327,17 @@ impl Nfc {
         }
     }
 
+    /// Whether the person can try the same way once more. What a program tried is over, and it says it again itself.
+    pub(crate) fn opens_again(&self) -> bool {
+        self.asked.is_none()
+    }
+
+    /// What was read of the tag that has no password, over the first screen of it.
+    fn see_details(&mut self) -> Step {
+        let step = self.see_opened();
+        if matches!(self.screen, Screen::Details { .. }) { step } else { self.go(Place::Details) }
+    }
+
     /// The tag that was opened, which is the card in hand from now on.
     fn see_opened(&mut self) -> Step {
         self.wants = Wants::Hand;
@@ -393,9 +404,13 @@ impl Nfc {
         })
     }
 
-    /// The ways that make sense for the tag in hand, or for the one that is wanted.
+    /// The ways that make sense for the tag in hand, or for the one that is wanted, with the likely one first.
     fn openers(&self) -> &'static [Opener] {
+        use oxiflipper_ultralight::Model;
         const NTAG: &[Opener] = &[Opener::ItsReader, Opener::Amiibo, Opener::Xiaomi, Opener::TypeIt];
+        // Assumed: figures are NTAG215, and the filters of an air purifier are NTAG213.
+        const OF_FIGURES: &[Opener] = &[Opener::Amiibo, Opener::ItsReader, Opener::Xiaomi, Opener::TypeIt];
+        const OF_FILTERS: &[Opener] = &[Opener::Xiaomi, Opener::ItsReader, Opener::Amiibo, Opener::TypeIt];
         // Nothing is known of the tag yet, so the device cannot stand in for it.
         const ANY_NTAG: &[Opener] = &[Opener::Amiibo, Opener::Xiaomi, Opener::TypeIt];
         const SLIX: &[Opener] = &[Opener::Toniebox, Opener::TypeIt];
@@ -403,6 +418,8 @@ impl Nfc {
             (Wants::Ntag, _) => ANY_NTAG,
             (Wants::SlixL, _) | (Wants::Hand, Some(Kind::Slix(_))) => SLIX,
             (Wants::Hand, Some(kind)) if has_key(kind) => &[Opener::TypeKey],
+            (Wants::Hand, Some(Kind::Ultralight { model: Model::Ntag215, .. })) => OF_FIGURES,
+            (Wants::Hand, Some(Kind::Ultralight { model: Model::Ntag213, .. })) => OF_FILTERS,
             (Wants::Hand, _) => NTAG,
         }
     }
@@ -679,6 +696,7 @@ impl Nfc {
 
     /// OK on a screen that is more than its place.
     fn touch_screen(&mut self) -> Step {
+        let again = self.opens_again();
         match &mut self.screen {
             Screen::Saved { name, problem: Some(_) } => {
                 let saving = Some(name.clone());
@@ -723,6 +741,8 @@ impl Nfc {
                 self.turn_screen(Screen::Unlocking { with: Opening::Ready(secret, risk), is_here: false })
             }
             Screen::Unlocked(Unlocked::Wrong) => self.type_password(Purpose::Open),
+            Screen::Unlocked(Unlocked::Another) if again => self.turn(Place::OpenReady),
+            Screen::Unlocked(Unlocked::NoPassword) if again && self.hand.card().is_some() => self.see_details(),
             Screen::Unlocked(Unlocked::NoPassword | Unlocked::Another | Unlocked::Nobody | Unlocked::Risky) => {
                 Change::Stay.into()
             }

@@ -118,26 +118,27 @@ const SAME: Both = Both("It is the same", "Já é igual");
 const NOTHING_CHANGED: Both = Both("Nothing was changed", "Nada mudou");
 const NOTHING_COPIED: Both = Both("Nothing was copied", "Nada foi copiado");
 const ANOTHER_COPY: Both = Both("Copy again", "Outra cópia");
-const ANOTHER: Both = Both("Another", "Outro");
+const ANOTHER_TAG: Both = Both("Another tag", "Outra tag");
 
 const OTHER_NTAG: Both = Both("Other NTAG", "Outro NTAG");
 const OTHER_SLIX: Both = Both("Other SLIX-L", "Outro SLIX-L");
-const ITS_READER: Both = Both("Its reader", "Leitor dele");
+const HEAR_READER: Both = Both("Hear reader", "Ouvir leitor");
 const AMIIBO: Both = Both("Amiibo", "Amiibo");
 const XIAOMI: Both = Both("Xiaomi filter", "Filtro Xiaomi");
 const TONIEBOX: Both = Both("Toniebox", "Toniebox");
 const TYPE_KEY: Both = Both("Type a key", "Digitar chave");
+const TYPE_PASSWORD: Both = Both("Type it", "Digitar senha");
 const TYPE_IT: Both = Both("Type it", "Digitar");
 const TO_ITS_READER: Both = Both("Hold it to its reader", "Encoste no leitor dele");
 const READER_SAYS_IT: Both = Both("The reader says it", "O leitor diz a senha");
 const DID_NOT_SAY: Both = Both("It did not say it", "Ele não disse");
 const TAKE_IT_OFF: Both = Both("Take it off, then again", "Tire e encoste de novo");
-const FROM: Both = Both("From", "De onde");
-const IF_WRONG: Both = Both("If it is wrong", "Se errar");
-const ITS_NUMBER: Both = Both("Its number", "Do número");
-const YOU: Both = Both("You", "Você");
-const NO_LIMIT: Both = Both("No limit", "Sem limite");
-const UNKNOWN: Both = Both("Unknown", "Desconhecido");
+const FROM: Both = Both("From", "Vem");
+const IF_WRONG: Both = Both("If wrong", "Se errar");
+const FROM_UID: Both = Both("its UID", "do UID");
+const FROM_TONIEBOX: Both = Both("Toniebox", "da Toniebox");
+const FROM_READER: Both = Both("its reader", "do leitor");
+const NOT_KNOWN: Both = Both("not known", "não se sabe");
 const TO_BACK: Both = Both("Hold it to the back", "Encoste atrás");
 const THEN_STILL: Both = Both("Then hold it still", "E não tire");
 const UNLOCKING: Both = Both("Unlocking", "Destravando");
@@ -152,6 +153,7 @@ const NOT_THIS_KIND: Both = Both("This kind cannot have one", "Esse tipo não us
 const SEE_IT: Both = Both("See it", "Ver");
 const NOT_RIGHT: Both = Both("Starts with E0", "Começa com E0");
 const COULD_LOCK: Both = Both("It could lock itself", "Ele poderia travar");
+const NOT_TRIED: Both = Both("Not tried", "Não tentei");
 
 const SPEAKS: Both = Both("It answers as", "Responde como");
 const ANSWERED: Both = Both("It answered", "Ele respondeu");
@@ -387,7 +389,7 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             };
             stoppable("opening.tag", of_tag(name, Content::Message(message), sight), to, sight);
         }
-        Screen::Unlocked(unlocked) => show_unlocked(*unlocked, name, to, sight),
+        Screen::Unlocked(unlocked) => show_unlocked(area, *unlocked, name, to, sight),
         Screen::Speaks { lines, scroll } => {
             show_facts("speaks", View::new(sight.say(SPEAKS), Content::Loading("")), lines, scroll, to, sight);
         }
@@ -599,12 +601,12 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                 let Some(opener) = openers.get(at) else { return };
                 let words = match opener {
-                    Opener::ItsReader => ITS_READER,
+                    Opener::ItsReader => HEAR_READER,
                     Opener::Amiibo => AMIIBO,
                     Opener::Xiaomi => XIAOMI,
                     Opener::Toniebox => TONIEBOX,
                     Opener::TypeKey => TYPE_KEY,
-                    Opener::TypeIt => TYPE_IT,
+                    Opener::TypeIt => TYPE_PASSWORD,
                 };
                 show(Row::new(sight.say(words), choose));
             };
@@ -978,12 +980,14 @@ fn show_open_ready(
     to: &mut Shown<'_>,
     sight: &Sight<'_, NoOptions>,
 ) {
+    let other = if area.wants == Wants::SlixL { OTHER_SLIX } else { OTHER_NTAG };
     let (words, from) = match area.method {
-        Method::Amiibo => (AMIIBO, ITS_NUMBER),
-        Method::Xiaomi => (XIAOMI, ITS_NUMBER),
-        Method::Toniebox => (TONIEBOX, TONIEBOX),
-        Method::Reader(_) => (OTHER_NTAG, ITS_READER),
-        Method::Typed(_) => (OTHER_NTAG, YOU),
+        Method::Amiibo => (AMIIBO, Some(FROM_UID)),
+        Method::Xiaomi => (XIAOMI, Some(FROM_UID)),
+        Method::Toniebox => (TONIEBOX, Some(FROM_TONIEBOX)),
+        Method::Reader(_) => (other, Some(FROM_READER)),
+        // Whoever typed it knows.
+        Method::Typed(_) => (other, None),
     };
     let title = if name.is_empty() {
         View::new(sight.say(words), Content::Loading(""))
@@ -997,36 +1001,35 @@ fn show_open_ready(
         return to.view("open.ready", &View { content, ..title });
     };
     let mut lines = Lines::default();
-    let if_wrong = match (risk, sight.language()) {
-        (Risk::Unknown, _) => Text::<24>::of(sight.say(UNKNOWN)),
-        (Risk::NoLimit, _) => Text::of(sight.say(NO_LIMIT)),
-        (Risk::LocksAfter(times), Language::English) => Text::from_format(format_args!("locks after {times}")),
-        (Risk::LocksAfter(times), Language::Portuguese) => Text::from_format(format_args!("trava após {times}")),
-    };
-    // Only then could the tag be lost, so it is the first thing that a person reads.
-    if risk == Risk::Unknown {
-        lines.push(IF_WRONG, format_args!("{}", if_wrong.as_str()));
+    // A tag that could be lost says so before anything else. The others have no news.
+    match (risk, sight.language()) {
+        (Risk::NoLimit, _) => {}
+        (Risk::Unknown, _) => lines.push(IF_WRONG, format_args!("{}", sight.say(NOT_KNOWN))),
+        (Risk::LocksAfter(times), Language::English) => lines.push(IF_WRONG, format_args!("locks after {times}")),
+        (Risk::LocksAfter(times), Language::Portuguese) => lines.push(IF_WRONG, format_args!("trava após {times}")),
     }
     match secret {
         Secret::Password(password) => lines.push(PASSWORD, format_args!("{}", crate::card::Hex(&password))),
         Secret::Key(key) => lines.push(KEY, format_args!("{}", crate::card::Hex(&key))),
     }
-    lines.push(FROM, format_args!("{}", sight.say(from)));
-    if risk != Risk::Unknown {
-        lines.push(IF_WRONG, format_args!("{}", if_wrong.as_str()));
+    if let Some(from) = from {
+        lines.push(FROM, format_args!("{}", sight.say(from)));
     }
     let mut facts = [const { Fact::new("", "") }; 3];
+    let mut count = 0;
     for (place, (name, value)) in facts.iter_mut().zip(lines.iter()) {
         *place = Fact::new(sight.say(name), value);
+        count += 1;
     }
     let scroll = Scroll::default();
-    let content = Content::Details(Details { facts: &facts, scroll: &scroll });
+    let content = Content::Details(Details { facts: &facts[..count], scroll: &scroll });
     let action = Some(Action::press(sight.say(UNLOCK)).commits());
     to.view("open.ready", &View { content, action, ..title });
 }
 
-fn show_unlocked(unlocked: Unlocked, name: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+fn show_unlocked(area: &Nfc, unlocked: Unlocked, name: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let count: Text<48>;
+    let again = area.opens_again();
     let (icon, heading, body) = match unlocked {
         Unlocked::All { read, total } | Unlocked::Some { read, total } => {
             count = parts(read.into(), total.into(), sight.language());
@@ -1039,18 +1042,21 @@ fn show_unlocked(unlocked: Unlocked, name: &str, to: &mut Shown<'_>, sight: &Sig
         Unlocked::Already => (Icon::Check, WAS_OPEN, sight.say(NOTHING_CHANGED)),
         Unlocked::Wrong => (Icon::Lock, WRONG_PASSWORD, sight.say(NOTHING_OPENED)),
         Unlocked::NoPassword => (Icon::Card, NO_PASSWORD, sight.say(NOT_THIS_KIND)),
-        Unlocked::Another => (Icon::Card, ANOTHER_CARD, sight.say(NOTHING_OPENED)),
-        Unlocked::Nobody => (Icon::Eye, NO_CARD_THERE, sight.say(HOLD_AGAIN)),
-        Unlocked::Risky => (Icon::Warning, COULD_LOCK, sight.say(NOTHING_OPENED)),
+        Unlocked::Another => (Icon::Card, ANOTHER_CARD, sight.say(if again { FIRST_ONE } else { NOTHING_OPENED })),
+        // Only a program stops waiting.
+        Unlocked::Nobody => (Icon::Eye, NO_CARD_THERE, sight.say(NOTHING_OPENED)),
+        Unlocked::Risky => (Icon::Warning, COULD_LOCK, sight.say(NOT_TRIED)),
     };
     let is_open = matches!(unlocked, Unlocked::All { .. } | Unlocked::Some { .. } | Unlocked::Shown(_));
     let action = match unlocked {
         Unlocked::Wrong => Some(TYPE_IT),
-        Unlocked::NoPassword | Unlocked::Another | Unlocked::Nobody | Unlocked::Risky => None,
+        Unlocked::Another => again.then_some(common::TRY_AGAIN),
+        Unlocked::NoPassword => (again && area.hand.card().is_some()).then_some(common::DETAILS),
+        Unlocked::Nobody | Unlocked::Risky => None,
         _ => Some(SEE_IT),
     };
     let action = action.map(|words| Action::press(sight.say(words)));
-    let more = is_open.then(|| sight.say(ANOTHER));
+    let more = is_open.then(|| sight.say(ANOTHER_TAG));
     let content = Content::Message(message(Picture::Icon(icon), sight.say(heading), body));
     to.view("open.over", &View { action, more, ..of_tag(name, content, sight) });
 }
