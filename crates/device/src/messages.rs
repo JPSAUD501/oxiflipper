@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{array, ops::ControlFlow};
+use core::ops::ControlFlow;
 
 use oxiflipper_link::{Link, NotSaid, Ticket};
 use oxiflipper_protocol::{
@@ -55,12 +55,11 @@ struct Slot {
 #[allow(clippy::large_enum_variant, reason = "each program has room for the largest one, and there is no heap")]
 enum Job {
     Say(Answer),
-    /// It was not heard to its end.
+    /// It is not heard to its end. Whoever finds this after the call knows that it was dropped.
     Broken,
-    /// All that came of a file is on the card. The link is told once, and then the next part has to come first.
     Write {
         part: Part,
-        is_told: bool,
+        now: Writing,
     },
     Facts {
         about: About,
@@ -84,6 +83,17 @@ enum Job {
     },
     Delete(Remove),
     Sum(Sum),
+}
+
+/// How far the last part is that came of a file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Writing {
+    /// It goes to the card. As with [`Job::Broken`], nobody finds this unless the call was dropped.
+    Adds,
+    /// It is on the card, and the link does not know it yet.
+    Added,
+    /// The next part has to come first.
+    Waits,
 }
 
 struct Sum {
@@ -130,9 +140,9 @@ impl<const SESSIONS: usize> Default for Messages<SESSIONS> {
 
 impl<const SESSIONS: usize> Messages<SESSIONS> {
     /// Build it where it stays, as with `StaticCell::init_with`.
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
-            slots: array::from_fn(|_| Slot { path: Path::EMPTY, job: None, has_hidden: false }),
+            slots: [const { Slot { path: Path::EMPTY, job: None, has_hidden: false } }; SESSIONS],
             other: Path::EMPTY,
             room: [0; NAMES],
         }
@@ -152,28 +162,35 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
         let index =
             self.slots.iter().position(is_this).or_else(|| self.slots.iter().position(|slot| slot.job.is_none()));
         // It stays broken when the future is dropped, also before anything polled it.
-        let before = index.map(|index| (index, self.slots[index].job.replace((ticket, Job::Broken))));
+        if let Some(index) = index {
+            match &mut self.slots[index].job {
+                Some((own, Job::Write { now, .. })) if *own == ticket => *now = Writing::Adds,
+                job => *job = Some((ticket, Job::Broken)),
+            }
+        }
         async move {
-            let Some((index, before)) = before else { return false };
-            let before = before.map(|(_, job)| job);
-            let Slot { path, job, has_hidden } = &mut self.slots[index];
-            let result = if let HeardMainContent::StorageWriteRequest(asked) = asked {
-                write(card, path, before, (hidden(index), has_hidden), asked, has_more).await
-            } else {
-                let result = match hear_about_files(card, path, &mut self.other, asked).await {
-                    Some(result) => Some(result),
-                    None => hear_about_device(device, asked).await.map(Ok),
-                };
-                let Some(result) = result else {
-                    *job = None;
-                    return false;
-                };
-                result
+            let Some(index) = index else { return false };
+            let Slot { path, job: place, has_hidden } = &mut self.slots[index];
+            let Some((_, job)) = place else { return false };
+            let failed = |failure: Failure| Job::Say(Answer::Status(failure.status()));
+            if let HeardMainContent::StorageWriteRequest(asked) = asked {
+                let hidden = (hidden(index), has_hidden);
+                if let Err(failure) = write(card, path, job, hidden, asked, has_more).await {
+                    *job = failed(failure);
+                }
+                return true;
+            }
+            let result = match hear_about_files(card, path, &mut self.other, asked).await {
+                Some(result) => Some(result),
+                None => hear_about_device(device, asked).await.map(Ok),
             };
+            let is_this = result.is_some();
             // Nothing is left of it when the device is about to start again.
-            let new = result.unwrap_or_else(|failure| Some(Job::Say(Answer::Status(failure.status()))));
-            *job = new.map(|job| (ticket, job));
-            true
+            match result.and_then(|result| result.unwrap_or_else(|failure| Some(failed(failure)))) {
+                Some(new) => *job = new,
+                None => *place = None,
+            }
+            is_this
         }
     }
 
@@ -251,31 +268,21 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
     use CommandStatus::Ok as Fine;
     match job {
         Job::Say(answer) => return Ok(say_answer(way, *answer)),
-        Job::Broken => {
+        Job::Broken | Job::Write { now: Writing::Adds, .. } => {
             card.changed();
             *job = Job::Say(Answer::Status(CommandStatus::Error));
         }
-        Job::Write { is_told, .. } => {
-            if !core::mem::replace(is_told, true) {
+        Job::Write { now, .. } => {
+            if core::mem::replace(now, Writing::Waits) == Writing::Added {
                 way.link.go_on(way.ticket);
             }
         }
         Job::Facts { about, at, asked } => {
-            let mut paper = Paper::new();
-            while let Some(from) = *at {
-                let form = if let Asked::Property { .. } = asked { Form::Dots } else { Form::Old };
-                let fact = match about {
-                    About::Device => paper.write(facts::DEVICE, from, &device.facts(), form),
-                    About::Power(power) => paper.write(facts::POWER, from, power, form),
-                    About::PowerDebug(power) => paper.write(facts::POWER_DEBUG, from, power, form),
-                };
-                let Some(fact) = fact else { break };
-                if !say_fact(way, &fact, asked) {
+            while at.is_some() {
+                if !say_next_fact(way, about, at, asked, device) {
                     return Ok(false);
                 }
-                *at = fact.next;
             }
-            *at = None;
             return Ok(!matches!(asked, Asked::Property { .. }) || way.say(Fine, SaidMainContent::Empty, false));
         }
         Job::List { from, largest } => {
@@ -375,6 +382,9 @@ impl Sum {
     }
 }
 
+// What is `inline(never)` here puts something together on the stack, and is off it again when a file waits for the card.
+
+#[inline(never)]
 fn say_answer<const LINKED: usize>(way: &mut Way<'_, LINKED>, answer: Answer) -> bool {
     const PLACES: [messages::File<'_>; 3] = [place("any"), place("int"), place("ext")];
     let mut status = CommandStatus::Ok;
@@ -410,6 +420,32 @@ fn say_answer<const LINKED: usize>(way: &mut Way<'_, LINKED>, answer: Answer) ->
 
 const fn place(name: &'static str) -> messages::File<'static> {
     messages::File { r#type: messages::FileType::Dir, name, size: 0, data: &[], md5sum: "" }
+}
+
+/// Says the first fact from `at` on, and where the next one is. False when there was no room to say it.
+#[inline(never)]
+fn say_next_fact<const LINKED: usize, D: Device>(
+    way: &mut Way<'_, LINKED>,
+    about: &About,
+    at: &mut Option<usize>,
+    asked: &Asked,
+    device: &D,
+) -> bool {
+    let Some(from) = *at else { return true };
+    let mut paper = Paper::new();
+    let form = if let Asked::Property { .. } = asked { Form::Dots } else { Form::Old };
+    let fact = match about {
+        About::Device => paper.write(facts::DEVICE, from, &device.facts(), form),
+        About::Power(power) => paper.write(facts::POWER, from, power, form),
+        About::PowerDebug(power) => paper.write(facts::POWER_DEBUG, from, power, form),
+    };
+    let next = match fact {
+        Some(fact) if !say_fact(way, &fact, asked) => return false,
+        Some(fact) => fact.next,
+        None => None,
+    };
+    *at = next;
+    true
 }
 
 fn say_fact<const LINKED: usize>(way: &mut Way<'_, LINKED>, fact: &Fact<'_>, asked: &Asked) -> bool {
@@ -455,7 +491,7 @@ async fn list<const LINKED: usize, B: Blocks>(
     room: &mut [u8; NAMES],
     way: &mut Way<'_, LINKED>,
 ) -> Result<Option<Option<Place>>, Failure> {
-    let mut found: [Option<(Info, usize)>; FILES] = [None; FILES];
+    let mut found = [None; FILES];
     let (mut count, mut used) = (0, 0);
     let next = path
         .list(storage, from.unwrap_or(Place::START), &mut |entry| {
@@ -470,46 +506,55 @@ async fn list<const LINKED: usize, B: Blocks>(
             ControlFlow::Continue(())
         })
         .await?;
-    let mut names = &room[..used];
-    let files = found.map(|found| {
-        let (info, length) = found?;
-        let (name, rest) = names.split_at(length);
-        names = rest;
-        Some(file_of(&info, str::from_utf8(name).unwrap_or_default()))
-    });
-    let files = files.map(Option::unwrap_or_default);
-    let content = SaidMainContent::StorageListResponse(messages::ListResponse { file: &files[..count] });
-    Ok(way.say(CommandStatus::Ok, content, next.is_some()).then_some(next))
+    Ok(say_files(way, &found[..count], &room[..used], next.is_some()).then_some(next))
 }
 
-/// Puts a part of a file on the card, in the hidden file with this number until the last one is there.
+/// What is known of a file, and how long its name is.
+type Seen = Option<(Info, usize)>;
+
+/// The names are one after the other.
+#[inline(never)]
+fn say_files<const LINKED: usize>(way: &mut Way<'_, LINKED>, found: &[Seen], names: &[u8], has_more: bool) -> bool {
+    let mut files = [messages::File::default(); FILES];
+    let mut names = names;
+    for (file, (info, length)) in files.iter_mut().zip(found.iter().flatten()) {
+        let (name, rest) = names.split_at(*length);
+        names = rest;
+        *file = file_of(info, str::from_utf8(name).unwrap_or_default());
+    }
+    let file = &files[..found.len()];
+    way.say(CommandStatus::Ok, SaidMainContent::StorageListResponse(messages::ListResponse { file }), has_more)
+}
+
+/// Puts a part of a file on the card, in the hidden file with this number until the last one is there. The file stays in
+/// the job meanwhile, or it would be in the future too, and that is the largest one that a session has.
 async fn write<C: Card>(
     card: &mut C,
     path: &mut Path,
-    before: Option<Job>,
+    job: &mut Job,
     (number, has_hidden): (u8, &mut bool),
     asked: &messages::WriteRequest<'_>,
     has_more: bool,
-) -> Result<Option<Job>, Failure> {
+) -> Result<(), Failure> {
     let mut guard = card.storage().await;
     let storage = &mut *guard;
-    let mut part = match before {
-        Some(Job::Write { part, .. }) => part,
-        _ => {
-            path.set(asked.path)?;
-            *has_hidden = true;
-            Part::create(storage, number, path).await?
-        }
-    };
+    if !matches!(job, Job::Write { .. }) {
+        path.set(asked.path)?;
+        *has_hidden = true;
+        *job = Job::Write { part: Part::create(storage, number, path).await?, now: Writing::Adds };
+    }
+    let Job::Write { part, now } = job else { return Err(Failure::Internal) };
     part.add(storage, asked.file.map_or(&[], |file| file.data)).await?;
     if has_more {
-        return Ok(Some(Job::Write { part, is_told: false }));
+        *now = Writing::Added;
+        return Ok(());
     }
     part.finish(storage, path, true).await?;
     *has_hidden = false;
     drop(guard);
     card.changed();
-    Ok(Some(Job::Say(Answer::Status(CommandStatus::Ok))))
+    *job = Job::Say(Answer::Status(CommandStatus::Ok));
+    Ok(())
 }
 
 type Heard = Result<Option<Job>, Failure>;

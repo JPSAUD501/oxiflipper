@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Runs firmware/examples/settings_test.rs in the emulator with a card that comes from Momentum, and says whether the
+device has its settings.
+
+    cargo firmware --example settings_test
+    run.py target/thumbv7em-none-eabihf/release/examples/settings_test
+
+The card gets the files that Momentum's own code read and wrote, from crates/golden. Then
+
+    first     what was chosen there counts here, and the damaged file is put aside
+    both      the name of the remote goes from one firmware to the other: a file that Momentum changed is read when the
+              card comes back
+    again     after a restart the settings are there, and the old files, which say something else by now, are not read
+    pulled    a new device, whose card goes at any moment while it is read, has them all in the end, N times (6)
+
+It needs mtools and dosfstools, and OXIFLIPPER_EMULATOR says which emulator. It ends with 0 when all of that held, 1 when
+it did not, and with the other codes of scripts/emulator/boot.py, which it uses.
+"""
+
+import argparse
+import json
+import random
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import NamedTuple
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/emulator"))
+import boot  # noqa: E402
+
+RECORDED = ROOT / "crates/golden/recorded/old-settings"
+MARK = b"oxi settings 1\0\0"
+PATIENCE = 60  # seconds
+REMOTE = "apps_data/hid_ble/.bt_hid.cfg"
+DAMAGED = ".int/.desktop.settings"
+FILES = {
+    ".int/.momentum_settings.txt": "momentum",
+    ".int/.notification.settings": "notification",
+}
+CHOSEN = {
+    "display.dark: on",
+    "display.light: 35",
+    "speaker.volume: 70",
+    "files.order: by_name",
+    "files.path: whole",
+    # Only the person may say yes to these.
+    "asks: lock.usb on",
+    "asks: lock.erase_after_ten on",
+}
+
+
+class Bad(Exception):
+    pass
+
+
+class Report(NamedTuple):
+    """The one of the firmware, in its order."""
+
+    millis: int
+    regions: int
+    region: int
+    unkept: int
+    lines: frozenset[str]
+
+
+def recorded(name: str, case: str, key: str) -> bytes:
+    """What Momentum's own code read or wrote there."""
+    lines = (RECORDED / f"{name}.golden").read_text().split(f"[{case}]\n")[1].split("\n\n")[0].splitlines()
+    value = next(line.removeprefix(f"{key}: ") for line in lines if line.startswith(f"{key}: "))
+    return json.loads(value).encode() if value.startswith('"') else bytes.fromhex(value)
+
+
+def tool(*call: object) -> bytes:
+    done = subprocess.run([str(part) for part in call], capture_output=True)
+    if done.returncode:
+        raise Bad(f"{call[0]}: {done.stderr.decode(errors='replace')}")
+    return done.stdout
+
+
+class Card:
+    def __init__(self, path: Path, files: dict[str, bytes]):
+        self.path = path
+        self.path.unlink(missing_ok=True)
+        tool("truncate", "-s", "64M", path)
+        tool("mkfs.vfat", "-F", "32", "-s", "1", path)
+        folders = {str(parent) for file in files for parent in Path(file).parents} - {"."}
+        for folder in sorted(folders):
+            tool("mmd", "-i", path, f"::{folder}")
+        for file, data in files.items():
+            self.put(file, data)
+
+    def put(self, file: str, data: bytes) -> None:
+        subprocess.run(["mcopy", "-o", "-i", self.path, "-", f"::{file}"], input=data, check=True)
+
+    def get(self, file: str) -> bytes:
+        return tool("mcopy", "-i", self.path, f"::{file}", "-")
+
+
+class Device(boot.Flipper):
+    def report(self) -> Report | None:
+        """None while it only starts."""
+        ram = self.ram()
+        at = ram.find(MARK)
+        if at < 0:
+            return None
+        *numbers, length = struct.unpack_from("<5I", ram, at + len(MARK))
+        text = ram[at + len(MARK) + 20 :][:length].decode()
+        return Report(*numbers, frozenset(text.splitlines()))
+
+    def until(self, what: str, is_right: Callable[[Report], bool]) -> Report:
+        end = time.monotonic() + PATIENCE
+        while not ((report := self.report()) and is_right(report)):
+            if time.monotonic() > end:
+                raise Bad(f"It never {what}: {report}")
+            self.check()
+            time.sleep(0.05)
+        if report.unkept:
+            raise Bad(f"The store did not take everything: {report}")
+        return report
+
+    def card(self, is_in: bool) -> None:
+        self.set("", "sd-card", "on" if is_in else "off")
+
+
+def has(*lines: str) -> Callable[[Report], bool]:
+    return lambda report: report.lines >= set(lines)
+
+
+def is_done(report: Report) -> bool:
+    """All was read, because the mark that it was is there."""
+    return any(line.startswith("old_settings: ") for line in report.lines)
+
+
+def from_momentum() -> dict[str, bytes]:
+    files = {path: recorded(name, "all is changed", "file") for path, name in FILES.items()}
+    files[DAMAGED] = recorded("desktop", "all is changed", "file")[:-3]
+    files[REMOTE] = recorded("remote", "a name", "file")
+    files[".int/.region_data"] = b"\x0a\x02BR"
+    return files
+
+
+def walk(firmware: Path, folder: Path) -> None:
+    card = Card(folder / "card", from_momentum())
+    device = Device(firmware, card.path, [], PATIENCE)
+    try:
+        device.connect()
+        remote = "computer.name: Sofa remote"
+        report = device.until("took the settings over", lambda report: is_done(report) and has(*CHOSEN, remote)(report))
+        if report.region != 5:
+            raise Bad(f"The region is another one: {report}")
+        time.sleep(1)
+        device.card(False)
+        if card.get(f"{DAMAGED}.old1") != from_momentum()[DAMAGED]:
+            raise Bad("The damaged file is not beside its place.")
+        print(f"  first: {len(report.lines)} lines after {report.millis} ms", flush=True)
+
+        # The card was in a Flipper with Momentum meanwhile.
+        card.put(REMOTE, recorded("remote", "the longest", "saved"))
+        card.put(".int/.momentum_settings.txt", b"dark_mode: false\n")
+        device.card(True)
+        report = device.until("read the other name", has(*CHOSEN, "computer.name: A remote of 19 byte"))
+        print(f"  both: {len(report.lines)} lines", flush=True)
+
+        # The store waits for nobody at the keys, and nobody is.
+        time.sleep(3)
+        before = report.lines
+        device.command("system_reset")
+        report = device.until("started again", lambda report: 0 < report.millis and report.regions > 0)
+        time.sleep(2)
+        report = device.until("came back", lambda report: report.lines == before)
+        print(f"  again: {len(report.lines)} lines, and none is another one", flush=True)
+    finally:
+        device.close()
+
+
+def pulled(firmware: Path, folder: Path, count: int) -> None:
+    halfway = 0
+    for _ in range(count):
+        card = Card(folder / "card", from_momentum())
+        device = Device(firmware, card.path, [], PATIENCE)
+        try:
+            device.connect()
+            device.until("read the card", lambda report: report.regions > 0)
+            time.sleep(random.uniform(0, 0.15))
+            device.card(False)
+            time.sleep(0.5)
+            report = device.report()
+            halfway += report is not None and not is_done(report)
+            device.card(True)
+            device.until("took them over", lambda report: is_done(report) and has(*CHOSEN)(report))
+        finally:
+            device.close()
+    print(f"  pulled: {count} times, {halfway} of them halfway", flush=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("firmware", type=Path)
+    parser.add_argument("--pulls", type=int, default=6)
+    parser.add_argument("--seed", type=int, default=1, help="for the moments of the pulls (1)")
+    given = parser.parse_args()
+    random.seed(given.seed)
+    try:
+        with tempfile.TemporaryDirectory(prefix="settings-") as folder:
+            walk(given.firmware, Path(folder))
+            pulled(given.firmware, Path(folder), given.pulls)
+    except Bad as bad:
+        print(f"BAD {bad}", file=sys.stderr)
+        return 1
+    except boot.Failure as failure:
+        print(failure, file=sys.stderr)
+        return failure.code
+    print("  ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

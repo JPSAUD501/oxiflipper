@@ -57,10 +57,15 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
-#[path = "../src/platform/mod.rs"]
-mod platform;
-#[path = "../src/ports/mod.rs"]
-mod ports;
+#[path = "../src/platform"]
+mod platform {
+    pub mod comfort;
+}
+#[path = "../src/ports"]
+mod ports {
+    pub mod backlight;
+    pub mod person;
+}
 #[path = "../src/random.rs"]
 mod random;
 #[path = "trial/report.rs"]

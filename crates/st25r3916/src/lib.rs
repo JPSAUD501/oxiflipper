@@ -87,15 +87,20 @@ pub struct Radio<S: SpiDevice, L: Line> {
     frame: Frame,
     /// For what goes to the FIFO and comes from it.
     room: [u8; LONGEST_STREAM],
+    is_set_up: bool,
 }
 
 impl<S: SpiDevice, L: Line> Radio<S, L> {
-    /// Checks that the chip is there, and gets it ready for what the supply gives now. It takes a few milliseconds, so
-    /// each app that needs the chip can do it again, as the battery gets low.
-    pub async fn start(spi: S, line: L) -> Result<Self, Fault> {
-        let mut radio = Self { bus: Bus::new(spi), line, frame: Frame::new(), room: [0; LONGEST_STREAM] };
-        Job(&mut radio).set_up().await?;
-        Ok(radio)
+    /// Says nothing to the chip yet.
+    pub const fn new(spi: S, line: L) -> Self {
+        Self { bus: Bus::new(spi), line, frame: Frame::new(), room: [0; LONGEST_STREAM], is_set_up: false }
+    }
+
+    /// Checks that the chip is there, and gets it ready for what the supply gives now. The first job does it when nobody
+    /// did before. It takes a few milliseconds, so each app that needs the chip can have a radio of its own, as the
+    /// battery gets low.
+    pub async fn start(&mut self) -> Result<(), Fault> {
+        Job(self).prepare().await
     }
 
     /// Waits for one of the interrupts that pull the line. Nothing is when the other moment came first.
@@ -159,6 +164,16 @@ pub fn rest(spi: impl SpiDevice) -> Result<(), Fault> {
 struct Job<'a, S: SpiDevice, L: Line>(&'a mut Radio<S, L>);
 
 impl<S: SpiDevice, L: Line> Job<'_, S, L> {
+    /// What every job begins with. One that was dropped in here leaves it to the next.
+    async fn prepare(&mut self) -> Result<(), Fault> {
+        if !self.0.is_set_up {
+            self.set_up().await?;
+            self.0.bus.rest()?;
+            self.0.is_set_up = true;
+        }
+        Ok(())
+    }
+
     async fn set_up(&mut self) -> Result<(), Fault> {
         let radio = &mut *self.0;
         radio.bus.command(Command::SetDefault)?;

@@ -4,12 +4,13 @@ resolver = "3"
 # A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules", "firmware/rescue",
-    "tools/bundle", "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
+    "tools/budget", "tools/bundle", "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder",
+    "tools/oxi",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/bundle", "tools/modules", "tools/oracle/compare",
-    "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/modules",
+    "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
 ]
 
 [workspace.package]
@@ -27,6 +28,7 @@ oxiflipper-calls = { path = "crates/calls" }
 oxiflipper-card = { path = "crates/card" }
 oxiflipper-cards = { path = "crates/cards" }
 oxiflipper-catalog = { path = "crates/catalog" }
+oxiflipper-choices = { path = "crates/choices" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-console = { path = "crates/console" }
 oxiflipper-design = { path = "crates/design" }
@@ -38,9 +40,11 @@ oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-header = { path = "crates/header" }
 oxiflipper-keypad = { path = "crates/keypad" }
+oxiflipper-kept = { path = "crates/kept" }
 oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
+oxiflipper-old-settings = { path = "crates/old-settings" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-ports = { path = "crates/ports" }
@@ -112,6 +116,10 @@ opt-level = "z"
 
 # It has milliseconds for each decision.
 [profile.release.package.oxiflipper-second-core]
+opt-level = "z"
+
+# It is asked once at the start, and then a few times in an hour.
+[profile.release.package.oxiflipper-kept]
 opt-level = "z"
 
 # Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.

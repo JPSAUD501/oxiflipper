@@ -62,8 +62,10 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
-#[path = "../src/ports/mod.rs"]
-mod ports;
+#[path = "../src/ports"]
+mod ports {
+    pub mod radio;
+}
 #[path = "../src/radios/mod.rs"]
 mod radios;
 #[path = "../src/random.rs"]

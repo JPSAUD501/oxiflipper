@@ -151,6 +151,10 @@ impl Checked {
             }
             if number + 1 == resident {
                 self.is_ours = Program::Resident.is(&work.window[..Program::RESIDENT]);
+                // Another firmware takes all of the flash. Ours keeps the theme and the store there.
+                if self.is_ours && image.end() > Page::THEME.start {
+                    return Err(Reason::Outside);
+                }
             }
             if page.number() == Page::FIRMWARE && self.is_ours && !starts_well(&work.page, page, image.end()) {
                 return Err(Reason::Damaged);
@@ -159,6 +163,10 @@ impl Checked {
         // Less than the resident part alone, or that part and nothing to start.
         if image.end() <= Page::FIRMWARE {
             return Err(Reason::NotWhole);
+        }
+        // What is behind a firmware of ours stays as it is.
+        if self.is_ours && image.end() > Page::THEME.start {
+            return Err(Reason::Outside);
         }
         self.image = Some(image);
         Ok(())

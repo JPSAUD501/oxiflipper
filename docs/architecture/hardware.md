@@ -6,8 +6,8 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 
 ## Memory
 
-- **Flash: 860 KB for us, out of 1 MB, and 828 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has 828 KB, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
-- **RAM: 192 KB for us.** It is in two parts: 52 KB for what is always there, and 140 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
+- **Flash: 860 KB for us, out of 1 MB, and 784 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The last 44 are for a theme, 20 KB at `0x080CC000`, and for what has to outlive an update, 24 KB at `0x080D1000`. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has all of these places, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
+- **RAM: 192 KB for us.** It is in two parts: 56 KB for what is always there, and 136 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
 - **One-time memory: 32 bytes at `0x1FFF7000`** say which board, display, case, region and name a device has. The factory changed the layout twice, and [`identity.rs`](../../crates/parts/src/identity.rs) reads all three. The second half of the newest one is written later, so it can be missing. We only read it.
 
 ## Clocks
@@ -61,20 +61,26 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 
 ## The second core
 
-[`crates/second-core`](../../crates/second-core/src/lib.rs) decides what to say to it, [`second_core.rs`](../../firmware/src/second_core.rs) carries that, and [`bluetooth.rs`](../../firmware/src/bluetooth.rs) is what the rest of the firmware sees.
+[`crates/second-core`](../../crates/second-core/src/lib.rs) decides what to say to it, [`second_core.rs`](../../firmware/src/second_core.rs) carries that, and [`bluetooth.rs`](../../firmware/src/bluetooth.rs) has what a session needs. Who wants the radio asks its one owner, [`platform/roles.rs`](../../firmware/src/platform/roles.rs).
 
 - **We take its program as it is.** Nothing here installs, updates or removes one. It has to be the light or the full stack, 1.12.0 or later, as upstream asks. With another, or with none, everything but Bluetooth works, the keys too. With the extended one nobody can ask for a key either, because it leaves too little memory for the question. Below 1.20.0 the second core does not change the clocks for us, which the deep sleep has to know.
 - **It starts over between two roles.** A role is what others see: a device for phones, a keyboard, or nobody. ST has no command that takes a service away, so upstream starts the core over too. The answers that somebody waits for on its other channel, such as a key, come first.
-- **Nothing is in the air until somebody gives it a role,** and a beacon waits for one.
+- **One owner gives the roles, one after the other,** and by its types nobody else can. It ends the role, keeps who paired, opens the pairings of the next, and only then begins it, because the second core reads them just once. The last wish counts, however many came meanwhile.
+- **Whoever takes the radio comes before the phones,** and the phones come back by themselves after it. What the person opens takes it from another without a question. What a program starts does not, and hears who has it. An update closes all of it.
+- **Nothing is in the air until somebody wants it.** A beacon goes out beside any role. When there is none, it goes out alone, and nobody can find the device or connect to it.
+- **The beacon for finding the device comes back after a restart,** when the person left it on. [`platform/beacon.rs`](../../firmware/src/platform/beacon.rs) keeps it in the store of the device as it goes out, so it needs no card, and goes out before one is read. That of an app goes first, because the second core sends one, and ends with the app. What a program turned on ends with a restart.
 - **It can stop by a mistake of its own,** and then answers nothing any more. It leaves a mark at the start of the shared memory (**Read** in AN5289), and we look for it every five seconds. There is no Bluetooth then until the device starts again. Upstream crashes on purpose.
-- **We keep all of the memory that its pairings are in,** 2,028 bytes, in `.bt.keys`. Upstream keeps the bytes up to the end of the last change, but only the second core knows which of them count, and upstream reads the longer file too.
+- **The phones, the remote and the scripts each have their own pairings,** as in Momentum, because each is another device to a computer. They are plain bytes in the memory of the device, so Bluetooth is the same without a card. The card has them too, where Momentum has them: `.int/.bt.keys`, and `.bt_hid.keys` in `apps_data/hid_ble` and `apps_data/bad_kb`.
+- **A file on the card counts when we did not write it.** We keep the sum of what we wrote last, so a file with another sum is of another firmware. It is taken then, and until it is, it is never written over. One that cannot be read stays beside, with `.bad` at the end of its name. Nothing of this happens while the device is locked, so nobody gets in with a card of their own.
+- **To forget one device, the radio stops for a moment.** Only the second core can take it out, and only from the pairings that it runs with. So the owner opens them with nobody able to connect, and then goes on with what was there.
+- **We keep all of the memory that its pairings are in,** 2,028 bytes. Upstream keeps the bytes up to the end of the last change, but only the second core knows which of them count, and upstream reads the longer file too.
 - **ST's installer can run in its place,** after an update that did not end, or when it was asked for its state twice (**Read** in AN5185, 2.3). We say so and stay there. Upstream leaves it by itself, which restarts the whole chip.
 - **The installer writes 52 bytes about itself** where the radio stack writes 32 (**Read** in ST's `mbox_def.h`, and seen in the emulator).
 - **When its room for paired devices is full, it forgets all of them** and keeps only the new one (**Read** in AN5270, 2.5.20). It does so by itself.
 - **Some of what we ask is not in ST's list** (**Read** in AN5270 rev 36, written for 1.25.0). The light stack has no way to send twice as fast, and we go on without it when it says no. The strength of the air in a test is listed for no stack at all, and upstream asks for it too.
 - **What nobody has seen on a chip,** in the order to look at it: that it starts and says 1.20.0. That a phone pairs, and pairs again after the role changed. That the root keys of an upstream `.bt.keys` and its devices are taken, because the bytes of the devices are ST's own and no document has them. That a page of the flash is written while a phone sends. Then the power and the pace that it really sends with, against a receiver.
 
-**[`run.py`](../../scripts/bluetooth-test/run.py) tests it,** with a phone and a computer that the script plays in the [emulator](emulator.md). [`momentum.py`](../../scripts/bluetooth-test/momentum.py) gives the `.bt.keys` of that test to Momentum, and gets one back for ours. Run both when anything here changes.
+**[`run.py`](../../scripts/bluetooth-test/run.py) tests it,** with a phone and a computer that the script plays in the [emulator](emulator.md). [`momentum.py`](../../scripts/bluetooth-test/momentum.py) gives the `.bt.keys` of that test to Momentum, and gets one back for ours. [Another one](../../scripts/beacon-test/run.py) tests whose beacon goes out, and which one comes back. Run all three when anything here changes.
 
 ## Who is on each bus
 
@@ -116,7 +122,7 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 
 **A new driver is one file.** It has the driver, its interrupts and its task. Then `main.rs` starts the task in one line, and `board.rs` stops saying that the part has no driver. What others want from it goes through functions of that file, such as `light::wish`, so no other driver changes.
 
-**The loop at the end of `main` is where the chip sleeps.** The core gets there when no task has anything to do, and calls `sleep::rest` again and again.
+**The loop at the end of `main` is where the chip sleeps.** The core gets there when no task has anything to do. It runs the app that wants to run, or calls `sleep::rest`, again and again.
 
 ## Who takes turns
 
@@ -169,7 +175,7 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **In: TIM2 runs on without a stop, and DMA takes down when the pin rose and when it fell,** each in a ring of its own. A length is the difference of two times, so it is right whatever the core did meanwhile. Upstream has an interrupt for every edge, and the shortest pulse that it can hear depends on what else runs.
 - **Out: each time that the timer goes around, DMA gives it the next time and the next level,** in two rings. Behind the last entry there is always one with the pin at rest. So a source that is late leaves a silence and hears that it was late, and nothing old is sent again.
 - **Whoever listens too late hears `Lost`,** once, and then what follows. No pulse is ever made up of two.
-- **All of them share two rings of 512 entries, 4 KB,** because only one of them has the bench. A card that turns the phase needs an entry every 16 µs. Half a ring is then 4 ms, and the display keeps the others waiting for up to 3 ms with a picture.
+- **The two rings are as large as the job says,** and it brings the memory for them: 512 entries for infrared, which are 4 KB, and 1,024 for a card that turns the phase, which needs an entry every 16 µs. What a job can count on, and what the capture with DMA rests on, is in [Pulses in and out](signals.md).
 - **A carrier is switched in whole waves,** so an edge can be off by half of one, 13 µs at 38 kHz. That does not add up over a signal. Upstream rounds in the same way.
 - **The antenna is compared with 0.6 V.** Upstream's name for it in ST's library is `1_2VREFINT`, which is one half of the reference and not 1.2 V (**Read** in RM0434, on `INMSEL`).
 - **What comes from the Sub-GHz chip goes through a filter of 16 µs in the timer,** as upstream has it, and then pulses under 30 µs are joined to the one before. Both ends of a pulse are late by the same, so its length is right.
@@ -206,6 +212,7 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 - **Pulses are as fast as the timers go:** 32 MHz, one tick high and one low. The fewer ticks a period has, the fewer steps its duty has, and at 32 MHz only half is left.
 - **A clock on TX** stops in the deep sleep, and so do the pulses and the serial ports with the clocks that they have here (**Read** in RM0434). So the chip may not sleep that deep while a job has one.
 - **A debug probe for another device** needs two pins of ours that it can read and write within a microsecond, and nothing else. `Loose` gives that, on any two pins.
+- **A reader of doors has no pull from us** on D0 and D1, as in upstream. Many readers hold their wires at 5 V, and a pin with its pull on may not see more than its supply (**Read** in DS11929). That A4 and A7 bear 5 V without one is **Assumed**. A reader that only pulls its wires low needs a resistor on each. [`door.rs`](../../firmware/src/header/door.rs) goes by the time of each fall, which the interrupt takes. So bits that were lost, or two readers at once, are told from a code by their times. Two readers half a beat apart are not, unless no code has as many bits.
 
 ### Who has a serial port
 
@@ -230,6 +237,7 @@ The port tells a byte with a wrong parity, stop bit or noise as `Wrong`, in the 
 - **A key that we pretend to be,** with a real reader. The answer to a bit has to start within a few microseconds, and at overdrive speed within one or two. The emulator does not measure that.
 - **5 V with too much on them,** and a cable that goes in and out meanwhile. The emulator's charger knows no fault.
 - **The converter,** against a meter. Its noise with the converter of the core voltage running is unknown, as is whether the trim of the reference is read from the right place.
+- **A reader of doors,** of each kind: whether its bits keep their time as closely as we expect (a gap that is 1.75 times the shortest one is a lost bit, when the others are all within a quarter of it), and whether 3.3 V or 5 V are on its wires.
 
 ## On the internal I2C
 
@@ -294,7 +302,7 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
 
-- **It has a stack of its own,** because the other one may be what broke.
+- **It has a stack of its own,** because the other one may be what broke: [the end of the arena](modules.md#memory), after it turned off the memory protection and DMA.
 - **1 KB below the stack may not be touched, nor the first megabyte,** where a null pointer goes. A call that takes more than 1 KB at once can jump over it.
 - **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and then there is no record.
 - **An app that never waits is not a hang.** It runs below the tasks, and they go on.

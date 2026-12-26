@@ -33,15 +33,21 @@ oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
 oxiflipper-cc1101 = { path = "../crates/cc1101" }
+oxiflipper-choices.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-ibutton = { path = "../protocols/ibutton" }
+oxiflipper-kept.workspace = true
 oxiflipper-kit.workspace = true
+oxiflipper-modules.workspace = true
+oxiflipper-nfc = { path = "../protocols/nfc" }
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-rescue.workspace = true
+oxiflipper-sandbox.workspace = true
 oxiflipper-second-core.workspace = true
 oxiflipper-services.workspace = true
 oxiflipper-signal.workspace = true
@@ -59,14 +65,22 @@ heapless = "0.9.4"
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
+oxiflipper-desfire = { path = "../protocols/desfire" }
+oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
-oxiflipper-modules.workspace = true
+oxiflipper-iso15693 = { path = "../protocols/iso15693" }
 oxiflipper-qrcode = { path = "../apps/qrcode" }
-oxiflipper-sandbox.workspace = true
+oxiflipper-slix = { path = "../protocols/slix" }
+oxiflipper-st25tb = { path = "../protocols/st25tb" }
 oxiflipper-tetris = { path = "../apps/tetris" }
+oxiflipper-type4 = { path = "../protocols/type4" }
+oxiflipper-ultralight = { path = "../protocols/ultralight" }
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
+
+[build-dependencies]
+oxiflipper-rescue.workspace = true
 
 [lints]
 workspace = true
