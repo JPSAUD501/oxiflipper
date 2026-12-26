@@ -28,7 +28,9 @@ mod header;
 mod links;
 pub mod log;
 mod near;
+mod packets;
 mod person;
+mod radio;
 mod random;
 mod reader;
 mod serial;
@@ -52,7 +54,9 @@ pub use header::{
 pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};
+pub use packets::{Exchange, Gone, LONGEST_PACKET, Packet, Packets, Unheard};
 pub use person::{Battery, Charge, Person};
+pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use random::{NoneLeft, Pool, Random};
 pub use reader::{AtDoor, DoorCode, DoorReader};
 pub use serial::{

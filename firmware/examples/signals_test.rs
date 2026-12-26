@@ -50,7 +50,7 @@ use oxiflipper_infrared::{Decoder, Found};
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::{self as port, Answering, Contact as _, Listening, Permit, Sender, Stop, Unsent, contact::Pull};
 use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse, Repeat, Source};
-use oxiflipper_subghz::{Receiver, Selection};
+use oxiflipper_subghz::{Receiver, SILENCE as BETWEEN_CODES, Selection};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
@@ -594,17 +594,21 @@ fn order_the_chip(bench: &mut Bench, commands: &[&[u8]]) {
 async fn hear_subghz(bench: &mut Bench, rings: &mut Rings<'static>) {
     // The chip gives its data to the pin as it comes, on 433.92 MHz, and listens. None of it sends.
     order_the_chip(bench, &[&[0x02, 0x0d], &[0x4d, 0x10, 0xb0, 0x71], &[0x34]]);
-    let mut air = subghz::Air::new(bench.timer_2.reborrow(), dma!(bench, rings), bench.subghz_data.reborrow());
+    let pin = bench.subghz_data.reborrow();
+    let mut air = subghz::Air::new(bench.timer_2.reborrow(), dma!(bench, rings), pin, BETWEEN_CODES);
     let mut receiver = Receiver::new(Selection::ALL);
+    let mut pulses = [Pulse::low(0); 1];
     loop {
-        let Some(heard) = unless_ok(air.hear()).await else {
+        let Either::First(heard) = select(air.hear(&mut pulses), OK.wait()).await else {
             receiver = Receiver::new(Selection::ALL);
+            REPORT.done.fetch_add(1, Relaxed);
             continue;
         };
+        note_all(heard, &pulses);
         let found = match heard {
-            Heard::Pulse(pulse) => receiver.feed(pulse),
-            Heard::Silence => receiver.silence(),
-            Heard::Lost => None,
+            port::Heard::Pulses(_) => receiver.feed(pulses[0]),
+            port::Heard::Silence => receiver.silence(),
+            port::Heard::Lost => None,
         };
         if let Some(code) = found {
             let mut writer = Writer::new(code.lines());
@@ -862,32 +866,20 @@ async fn learn_and_send(bench: &mut Bench, rings: &mut Rings<'static>) {
     core::future::pending().await
 }
 
-/// Stands where the chip on the air would be. This trial is about the pin, and the chip stays silent, with its own end
-/// of the pin let go.
-struct Silent;
-
-impl subghz::OnAir for Silent {}
-
-impl Silent {
-    fn new(bench: &mut Bench) -> Self {
-        order_the_chip(bench, &[&[0x36], &[0x02, 0x2e]]);
-        Self
-    }
-}
-
+/// The chip stays silent, with its own end of the pin let go: this trial is about ours.
 macro_rules! sender {
     ($bench:expr, $rings:expr) => {{
-        let silent = Silent::new($bench);
-        subghz::Standby::new($bench.timer_2.reborrow(), dma!($bench, $rings), $bench.subghz_data.reborrow())
-            .start(silent)
+        order_the_chip($bench, &[&[0x36], &[0x02, 0x2e]]);
+        let quiet = subghz::Quiet::new($bench.subghz_data.reborrow());
+        subghz::Sender::new(quiet, $bench.timer_2.reborrow(), dma!($bench, $rings))
     }};
 }
 
 async fn send_subghz(bench: &mut Bench, rings: &mut Rings<'static>) {
-    let mut sender = sender!(bench, rings);
     for (shortest, span) in [(100, 900), (30, 20)] {
         OK.wait().await;
-        judge(sender.send(&mut Pulses::new(2000, shortest, span)).await.is_ok());
+        let mut sender = sender!(bench, rings);
+        judge(sender.play(&mut Pulses::new(2000, shortest, span)).await.is_ok());
     }
 }
 
@@ -952,7 +944,7 @@ async fn stop_halfway(bench: &mut Bench, rings: &mut Rings<'static>, memory: &mu
             }
             1 => {
                 let mut sender = sender!(bench, rings);
-                is_dropped(sender.send(&mut { MANY }), stop).await
+                is_dropped(sender.play(&mut { MANY }), stop).await
             }
             2 => {
                 let mut field = field!(bench, rfid::Frequency::Whole);
@@ -976,7 +968,7 @@ async fn stop_halfway(bench: &mut Bench, rings: &mut Rings<'static>, memory: &mu
             _ => {
                 let mut sender = sender!(bench, rings);
                 matches!(
-                    sender.send(&mut Slow { pulses: Pulses::new(2000, 100, 900), was_away: false }).await,
+                    sender.play(&mut Slow { pulses: Pulses::new(2000, 100, 900), was_away: false }).await,
                     Err(signals::Stopped::Late)
                 )
             }

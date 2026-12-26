@@ -138,7 +138,7 @@ impl Drop for Taken<'_> {
 }
 
 /// The task is woken then, or before if something else wakes it.
-fn wake_after(cx: &Context<'_>, time: Duration) {
+pub(crate) fn wake_after(cx: &Context<'_>, time: Duration) {
     embassy_time_driver::schedule_wake((Instant::now() + time).as_ticks(), cx.waker());
 }
 

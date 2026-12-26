@@ -20,6 +20,7 @@ pub mod near;
 pub mod person;
 pub mod pins;
 pub mod power;
+pub mod radio;
 pub mod random;
 pub mod reader;
 pub mod serial_ear;

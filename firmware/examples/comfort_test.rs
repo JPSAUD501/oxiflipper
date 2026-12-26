@@ -80,6 +80,8 @@ mod secrets;
 mod semaphore;
 #[path = "../src/shared.rs"]
 mod shared;
+#[path = "../src/signals/mod.rs"]
+mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
 #[path = "../src/speaker.rs"]
@@ -325,8 +327,7 @@ async fn hear_radio(speaker: &Turns<Speaker>) {
     let mut turn = speaker.take().await;
     let parts = &mut *turn;
     let mut pin = parts.pin.lend();
-    let mut hears =
-        Hears::new(Parts { timer: parts.timer.reborrow(), pin: pin.pin(), dma: parts.dma.reborrow() }, &memory);
+    let hears = Hears::new(Parts { timer: parts.timer.reborrow(), pin: pin.pin(), dma: parts.dma.reborrow() }, &memory);
     let start = Instant::now();
     let mut over = 0;
     for pulse in [Pulse::high(500), Pulse::low(1000)].into_iter().cycle().take(200) {
