@@ -7,6 +7,8 @@
 //! tasks, which counts in steps of 31 microseconds.
 
 use core::{
+    cell::Cell,
+    convert::Infallible,
     future::poll_fn,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
     task::Poll,
@@ -19,14 +21,14 @@ use embassy_stm32::{
     gpio::{Input, Level, Output, Pull},
     interrupt::typelevel as vector,
     mode::Blocking,
-    pac::{EXTI, GPIOA, SYSCFG, exti::regs::Lines},
-    peripherals::{EXTI2, PA2, PA5, PB4, PB5, SPI1},
-    spi::{self, Config, MODE_1, Spi, mode::Master},
+    pac::{EXTI, GPIOA, SPI1, SYSCFG, exti::regs::Lines},
+    peripherals::{self, EXTI2, PA2, PA5, PB4, PB5},
+    spi::{Config, MODE_1, Spi, mode::Master},
     time::Hertz,
 };
 use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::{Duration, TICK_HZ, Timer};
-use embedded_hal::spi::{ErrorType, Operation, SpiBus, SpiDevice};
+use embedded_hal::spi::{ErrorType, Operation, SpiDevice};
 use oxiflipper_header::Moment as Time;
 use oxiflipper_nfc::Cycles;
 use oxiflipper_st25r3916::{Line, Moment, Radio};
@@ -39,7 +41,7 @@ use crate::{
 
 /// What the chip takes of the bench.
 pub struct Parts<'b> {
-    pub spi: Peri<'b, SPI1>,
+    pub spi: Peri<'b, peripherals::SPI1>,
     pub spi_clock: Peri<'b, PA5>,
     pub spi_in: Peri<'b, PB4>,
     pub spi_out: Peri<'b, PB5>,
@@ -52,7 +54,7 @@ pub struct Parts<'b> {
 /// The chip. Its first job sets it up, and it rests after each one.
 pub type Nfc<'b> = Radio<Bus<'b>, Rises<'b>>;
 
-pub fn nfc(parts: Parts<'_>) -> Nfc<'_> {
+pub fn nfc(parts: Parts<'_>, clock: Clock) -> Nfc<'_> {
     let Parts { spi: mut port, spi_clock, spi_in, spi_out, select, interrupt, line, line_interrupt } = parts;
     // Whoever had it before may have left it on.
     reset(&mut port);
@@ -61,45 +63,117 @@ pub fn nfc(parts: Parts<'_>) -> Nfc<'_> {
     // The chip takes 10 MHz, and this is the next lower one that comes out of 64 MHz.
     config.frequency = Hertz::mhz(8);
     let spi = Spi::new_blocking(port, spi_clock, spi_out, spi_in, config);
-    Radio::new(Bus { spi, select }, Rises::new(interrupt, line, line_interrupt))
+    // Embassy only does it with the first transfer.
+    SPI1.cr1().modify(|w| w.set_spe(true));
+    Radio::new(Bus { _spi: spi, select }, Rises::new(clock, interrupt, line, line_interrupt))
 }
 
-/// The SPI, while the chip has it for itself.
+/// The SPI, while the chip has it for itself. An answer of a card takes a dozen short transfers, and Embassy spends more on
+/// starting one than it takes on the wire, so the bytes go through the registers here.
 pub struct Bus<'b> {
-    spi: Spi<'b, Blocking, Master>,
+    /// It keeps the clock of the part and the pins.
+    _spi: Spi<'b, Blocking, Master>,
     select: &'b mut Output<'static>,
 }
 
+impl Bus<'_> {
+    /// Sends one byte for each that it takes in, without a gap in between, and is over with the last bit.
+    fn pass(&mut self, length: usize, next: impl Fn(usize) -> u8, mut take: impl FnMut(usize, u8)) {
+        /// What the part keeps until it is read.
+        const ROOM: usize = 4;
+        let (mut sent, mut taken) = (0, 0);
+        while taken < length {
+            let state = SPI1.sr().read();
+            if state.txe() && sent < length && sent - taken < ROOM {
+                SPI1.dr8().write_value(next(sent));
+                sent += 1;
+            }
+            if state.rxne() {
+                take(taken, SPI1.dr8().read());
+                taken += 1;
+            }
+        }
+    }
+}
+
 impl ErrorType for Bus<'_> {
-    type Error = spi::Error;
+    type Error = Infallible;
 }
 
 impl SpiDevice for Bus<'_> {
-    fn transaction(&mut self, operations: &mut [Operation<'_, u8>]) -> Result<(), spi::Error> {
+    fn transaction(&mut self, operations: &mut [Operation<'_, u8>]) -> Result<(), Infallible> {
         self.select.set_low();
-        // Each of these ends when its last bit is over.
-        let done = operations.iter_mut().try_for_each(|operation| match operation {
-            Operation::Read(bytes) => self.spi.read(bytes),
-            Operation::Write(bytes) => self.spi.write(bytes),
-            Operation::Transfer(read, write) => self.spi.transfer(read, write),
-            Operation::TransferInPlace(bytes) => self.spi.transfer_in_place(bytes),
-            Operation::DelayNs(nanoseconds) => {
-                cortex_m::asm::delay(nanoseconds.div_ceil(15));
-                Ok(())
+        for operation in operations {
+            match operation {
+                Operation::Read(bytes) => self.pass(bytes.len(), |_| 0, |at, byte| bytes[at] = byte),
+                Operation::Write(bytes) => self.pass(bytes.len(), |at| bytes[at], |_, _| {}),
+                Operation::Transfer(read, write) => self.pass(
+                    read.len().max(write.len()),
+                    |at| write.get(at).copied().unwrap_or(0),
+                    |at, byte| {
+                        if let Some(room) = read.get_mut(at) {
+                            *room = byte;
+                        }
+                    },
+                ),
+                Operation::TransferInPlace(bytes) => {
+                    let bytes = Cell::from_mut(&mut **bytes).as_slice_of_cells();
+                    self.pass(bytes.len(), |at| bytes[at].get(), |at, byte| bytes[at].set(byte));
+                }
+                Operation::DelayNs(nanoseconds) => cortex_m::asm::delay(nanoseconds.div_ceil(15)),
             }
-        });
+        }
+        // The last bit is in, and this is the rest of its beat.
+        while SPI1.sr().read().bsy() {}
         self.select.set_high();
-        done
+        Ok(())
     }
 }
 
 const LINE: usize = 2;
 
 /// How many cycles of the field pass in how many beats of the core.
-const CYCLES: u64 = 339;
-const BEATS: u64 = 1600;
+pub(super) const CYCLES: u64 = 339;
+pub(super) const BEATS: u64 = 1600;
 const SECOND: u64 = Cycles::millis(1000).0 as u64;
 const _: () = assert!(64_000_000 * CYCLES == SECOND * BEATS);
+
+/// Counts the cycles of a field, whoever makes it.
+#[derive(Clone, Copy)]
+pub struct Clock {
+    /// The moments count from here.
+    start: Time,
+}
+
+impl Clock {
+    pub fn new() -> Self {
+        Self { start: edges::now() }
+    }
+
+    pub(super) fn now(self) -> Moment {
+        let now = edges::now();
+        self.at(now.beats, now)
+    }
+
+    /// The moment of these beats, which were not long ago.
+    pub(super) fn moment(self, beats: u32) -> Moment {
+        self.at(beats, edges::now())
+    }
+
+    /// The beats of a moment that is not far from now.
+    pub(super) fn beats(self, moment: Moment) -> u32 {
+        let now = edges::now();
+        let ahead = moment.since(self.at(now.beats, now)).0 as i32;
+        now.beats.wrapping_add((i64::from(ahead) * BEATS as i64 / CYCLES as i64) as u32)
+    }
+
+    fn at(self, beats: u32, now: Time) -> Moment {
+        let ago = now.beats.wrapping_sub(beats);
+        let beats = now.beats_since(self.start).saturating_sub(ago.into());
+        // What does not fit is a round of the moments.
+        Moment((beats * CYCLES / BEATS) as u32)
+    }
+}
 
 /// When the line last rose, in beats of the core.
 static ROSE: AtomicU32 = AtomicU32::new(0);
@@ -114,8 +188,7 @@ fn note() {
 
 /// The interrupt line of the chip, with the moments when it rose.
 pub struct Rises<'b> {
-    /// The moments count from here.
-    start: Time,
+    clock: Clock,
     // Before the pin, which rises when it is given back.
     _running: Running<'b, vector::EXTI2>,
     _line: Peri<'b, EXTI2>,
@@ -123,12 +196,11 @@ pub struct Rises<'b> {
 }
 
 impl<'b> Rises<'b> {
-    fn new(pin: Peri<'b, PA2>, line: Peri<'b, EXTI2>, interrupt: &'b mut Direct<vector::EXTI2>) -> Self {
+    fn new(clock: Clock, pin: Peri<'b, PA2>, line: Peri<'b, EXTI2>, interrupt: &'b mut Direct<vector::EXTI2>) -> Self {
         const PORT_A: u8 = 0;
         let pin = Pin::new(pin);
-        let start = edges::now();
         // For a line that is high already, and does not rise.
-        ROSE.store(start.beats, Relaxed);
+        ROSE.store(DWT::cycle_count(), Relaxed);
         cortex_m::interrupt::free(|_| {
             // The keys are in the same registers.
             SYSCFG.exticr(LINE / 4).modify(|w| w.set_exti(LINE % 4, PORT_A));
@@ -137,22 +209,13 @@ impl<'b> Rises<'b> {
             EXTI.pr(0).write_value(Lines(1 << LINE));
             EXTI.cpu(0).imr(0).modify(|w| w.set_line(LINE, true));
         });
-        Self { start, _running: interrupt.run(note), _line: line, _pin: pin }
-    }
-
-    /// The moment of these beats, which were not long before `now`.
-    fn moment(&self, beats: u32, now: Time) -> Moment {
-        let ago = now.beats.wrapping_sub(beats);
-        let beats = now.beats_since(self.start).saturating_sub(ago.into());
-        // What does not fit is a round of the moments.
-        Moment((beats * CYCLES / BEATS) as u32)
+        Self { clock, _running: interrupt.run(note), _line: line, _pin: pin }
     }
 }
 
 impl Line for Rises<'_> {
     fn now(&self) -> Moment {
-        let now = edges::now();
-        self.moment(now.beats, now)
+        self.clock.now()
     }
 
     async fn rise(&mut self, until: Option<Moment>) -> Option<Moment> {
@@ -167,7 +230,7 @@ impl Line for Rises<'_> {
                 Either::Second(()) => return None,
             },
         };
-        Some(self.moment(beats, edges::now()))
+        Some(self.clock.moment(beats))
     }
 
     async fn wait(&mut self, until: Moment) {
@@ -175,7 +238,7 @@ impl Line for Rises<'_> {
     }
 }
 
-async fn sleep(now: Moment, until: Moment) {
+pub(super) async fn sleep(now: Moment, until: Moment) {
     if now.has_reached(until) {
         return;
     }

@@ -53,12 +53,9 @@ impl Needs {
     pub const INFRARED: Self = Self::of(&[Radio, Tim1, Tim2, Dma2Channel1, Dma2Channel2]);
     pub const RFID: Self = Self::of(&[Radio, Tim1, Tim2, Dma2Channel1, Dma2Channel2, IbuttonPin, NfcPin]);
     pub const IBUTTON: Self = Self::of(&[Radio, Tim1, IbuttonPin]);
-    pub const NFC: Self = Self::of(&[Radio, Tim1, Tim17, Spi1, Dma2Channel6, Dma2Channel7, NfcPin]);
-    /// To be a card of ISO 14443-3 A.
-    pub const NFC_CARD_A: Self = Self(Self::NFC.0 | Self::of(&[Tim2, Dma2Channel1, Dma2Channel4]).0);
-    /// To be a card of ISO 15693. It takes the timer of the speaker.
-    pub const NFC_CARD_V: Self =
-        Self(Self::NFC_CARD_A.0 | Self::of(&[Tim16, Dma2Channel2, Dma2Channel3, Dma2Channel5]).0);
+    pub const NFC: Self = Self::of(&[Radio, Spi1, NfcPin]);
+    /// To be a card, of whatever family.
+    pub const NFC_CARD: Self = Self(Self::NFC.0 | Self::of(&[Tim2, Dma2Channel1, Dma2Channel2]).0);
     pub const SUBGHZ: Self = Self::of(&[Radio, Tim2, Spi1, Dma2Channel1, Dma2Channel2, Dma2Channel6, Dma2Channel7]);
     /// With a CC1101 on the header. Its select is A4 or C3, and the other one can turn on an amplifier.
     pub const SUBGHZ_OUTSIDE: Self = Self::of(&[

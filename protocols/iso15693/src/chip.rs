@@ -90,6 +90,9 @@ pub trait Maker {
     /// The reader selected it, or told it to start over.
     fn ready(&mut self) {}
 
+    /// New random numbers, for a maker whose tags make some up.
+    fn stir(&mut self, _random: u64) {}
+
     fn field_lost(&mut self) {}
 }
 
@@ -221,6 +224,10 @@ impl<'a, M: Maker> Chip<'a, M> {
 impl<M: Maker> oxiflipper_nfc::Card for Chip<'_, M> {
     fn heard(&mut self, frame: &Frame) -> Reply<'_> {
         self.course.heard(frame, &mut self.maker)
+    }
+
+    fn stir(&mut self, random: u64) {
+        self.maker.stir(random);
     }
 
     fn field_lost(&mut self) {

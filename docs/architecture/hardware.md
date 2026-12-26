@@ -110,8 +110,9 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 | The cycle counter | Everybody. The board starts it, and reading it changes nothing |
 | `PA13` and `PA14`, which are SIO and SWC on the header | `shared.rs`, as the probe. A debug probe has them while no job does |
 | LCD | Nobody. The Flipper has none, so its interrupt runs our tasks |
+| TSC | Nobody. The Flipper has nothing to touch, so its interrupt runs [the device as a card](jobs.md#the-shape-of-a-port) |
 | AES2 | The second core |
-| DMA1 2, COMP2, CRC, CRS, QUADSPI, SAI1, TSC, SysTick | Nobody |
+| DMA1 2, COMP2, CRC, CRS, QUADSPI, SAI1, SysTick | Nobody |
 
 **A new driver is one file.** It has the driver, its interrupts and its task. Then `main.rs` starts the task in one line, and `board.rs` stops saying that the part has no driver. What others want from it goes through functions of that file, such as `light::wish`, so no other driver changes.
 
@@ -126,9 +127,8 @@ There are fewer timers than radios, so the bench has what more than one of them 
 | Infrared | TIM1, TIM2 | DMA2 1, 2 | A7 of the header, instead of its own LEDs |
 | RFID | TIM1, TIM2 | DMA2 1, 2 | The iButton pin, which is on its antenna, and the pin of the NFC interrupt |
 | iButton | TIM1, TIM2 | DMA2 1, 2 | Line 14. The pin and the comparator of RFID, for the keys that talk by themselves |
-| NFC | TIM1, TIM17 | | SPI1 |
-| NFC as an ISO 14443-3A card | TIM1, TIM17, TIM2 | DMA2 1, 4 | SPI1, with its data pin as a plain output |
-| NFC as an ISO 15693 card | TIM1, TIM17, TIM2, TIM16 | DMA2 1 to 5 | The same |
+| NFC | | | SPI1, line 2 |
+| NFC as a card | TIM2 | DMA2 1, 2 | The same, and for ISO 15693 the data pin of SPI1 as a plain output |
 | Sub-GHz | TIM2 | DMA2 1, 2 | SPI1 |
 | Sub-GHz with a CC1101 on the header | TIM17 | DMA2 3, 4, 5 | SPI1, with the pins of the header |
 | Pulses on the header | TIM1 on A7, LPTIM2 on A4 | | |
@@ -140,7 +140,7 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **Each serial port has a channel for each direction,** because modules and a bridge to USB receive while they send. Upstream has one for what comes in, and the core writes what goes out.
 - **Upstream also has a reader of pulses** on TIM2 with DMA1 4 and 5, which none of its own code uses. Ours would be on the bench, with the channels of Sub-GHz.
 - **The header is in four.** Sub-GHz notes the position that a GPS tells, so each serial port has turns apart from the bench. SWC and SIO have theirs because a debug probe loses the chip meanwhile.
-- **The speaker is not on the bench,** because tones play whatever a radio does. An ISO 15693 card needs its timer to hear the reader, and Sub-GHz lets the person hear a signal. Whoever has it makes the sound, and the tones of the interface are left out meanwhile.
+- **The speaker is not on the bench,** because tones play whatever a radio does, and Sub-GHz lets the person hear a signal. No radio of ours needs its timer. Upstream hears the reader of an ISO 15693 card with it. Whoever has it makes the sound, and the tones of the interface are left out meanwhile.
 
 **How a turn works.** [`turns`](../../crates/turns/src/lib.rs) gives a part to one at a time, in the order in which they asked. `take` waits, and `try_take` says at once that somebody has it, so that a screen can say so.
 
@@ -178,6 +178,7 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 | Urgency | Who |
 | --- | --- |
 | 4 | TIM1, TIM2, TIM17, line 2 (the NFC chip, or B2) and lines 10 to 15 (the iButton, and four keys) |
+| 6 | [The device as a card](jobs.md#the-shape-of-a-port), in the interrupt of TSC |
 | 8 | Everything else |
 | 14 | What notices that a task hangs, so that it can stop one |
 | 15 | The tasks |
@@ -250,7 +251,20 @@ The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](.
 - **It can be a card of ISO14443 type A and of FeliCa.** It is one of ISO15693 only as an antenna on two wires, with the coding on us. It cannot be one of type B.
 - **As a card, it keeps the parity to itself.** It only says that one was not the odd one. A MIFARE Classic reader encrypts the parity, so the card cannot check it, and Momentum does not either.
 - **It keeps the 86 µs of type A by itself,** when the answer is in its FIFO by then. A stop command in between makes it forget the moment. An answer with a parity of its own goes over the wires, and there the moment is on us, counted from the interrupt at the end of the question. How long after the true end that interrupt comes is written nowhere, and has to be measured on a device.
+- **The first bytes of an answer are enough for the command to send.** The chip takes a byte when its turn on the air comes, 85 µs each, and the SPI brings one in 1 µs. So a long answer is as much in time as a short one. ST's library fills the FIFO while the chip sends too (**Read** there).
+- **The lines are plain wires for an ISO 15693 card.** TIM2 takes the time of each pause of the reader, on the interrupt line, and an interrupt at priority 4 collects them: two pauses are at least 19 µs apart. For an answer the same timer goes around once for each edge, and DMA gives it the next length and turns the data line. The timer starts after a reset in both cases, or the first edge comes at once.
+- **Embassy's transfers are too slow for a card.** They spend more on starting one than its bytes take on the wire, and an answer has a dozen. So [`nfc.rs`](../../firmware/src/radios/nfc.rs) moves the bytes through the registers.
 - **After power, and after each command that puts its registers back,** it wants the bytes `FC 04 10`, or it turns itself off for being hot before it is.
+
+How long the firmware takes was measured in the [emulator](emulator.md) with [`run.py`](../../scripts/nfc-test/run.py), which counts 16 ns for each instruction and 1 µs for each byte of the SPI. A chip needs more than one beat for some instructions and waits for its flash, so on a device it is slower (**Assumed**). An answer of type A that misses its moment goes out 9.4 µs later, at the next one, which readers take when they wait as long as the standard lets them.
+
+| Card | From the end of the question to the command to send | The longest that everything less urgent waits |
+| --- | --- | --- |
+| NTAG215 | 78 µs at most, of 86 | 112 µs |
+| ISO 14443-4, a Type 4 Tag | 82 µs at most, of 86 | 123 µs |
+| Ultralight C, while the reader proves its key | 1.6 ms | 1.7 ms |
+| FeliCa Lite-S | It waits for its moment, 302 µs or more after the question | 150 µs |
+| SLIX2 | The first edge is where it belongs, 318 µs after the question | 369 µs |
 
 ## The Sub-GHz chip
 

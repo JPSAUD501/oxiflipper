@@ -35,10 +35,10 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | Deep sleep, the watchdog, a crystal that stops | No. It waits instead of stopping its clocks, and its watchdog never restarts anything. |
 | Crashes that are told after the restart, ST's bootloader | Yes: [`run.py`](../../scripts/services-test/run.py) makes every kind of crash, one after the other, and then rests with alarms. The bootloader is a loop in its place. |
 | USB | Yes: what a computer reads, data both ways, and a cable that is pulled. [`scripts/usb-test/run.py`](../../scripts/usb-test/run.py) plays the computer for each role. Not waking a computer up, which the model does not know, nor how a real one takes its time. |
-| How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
+| How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. Only the bytes that the core itself moves over SPI1 take theirs. |
 | The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
 | Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10. It counts 16 ns for each instruction there, and access to a device takes no more. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
-| Reading NFC cards | What is said, with cards of each family that [`run.py`](../../scripts/nfc-test/run.py) holds to it one at a time: their files are the same afterwards. The air is perfect and the chip answers at once, so no two cards collide, no frame is damaged, no FIFO runs full, and no time is measured. |
+| NFC, as a reader and as a card | What is said, with cards of each family that [`run.py`](../../scripts/nfc-test/run.py) holds to it one at a time: their files are the same afterwards. Then the firmware is the card, and a reader of the emulator's gets the same of it. As a card, also how long the firmware takes for an answer, in counted instructions, with patches 15 to 17. The air is perfect and the chip answers at once, so no two cards collide, no frame is damaged, no FIFO runs full or empty, and the chip does not keep the moment of an answer by itself. It says that a question is over at the true end of it, and nobody knows how late a real one does. |
 | Other limits in microseconds, noise, a radio in the air, contrast of the display | No. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.
@@ -57,6 +57,12 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 8. **The timers can say what they do.** With `OXIFLIPPER_TIMER_TRACE` they write each round to a file, with the registers as DMA left them. The pin follows from that and from the manual, which `run.py` puts together, so our reading of the manual is in it. **If that reading is wrong, a signal that we call exact is not,** and an oscilloscope on the pin says so.
 9. **A reader of iButton can go by the clock.** The one of the model waits until the firmware looks at the pin, which one that answers in an interrupt never does. This one pulls the wire when it is told to and notes when the firmware did. It says nothing about the chip.
 10. **Where instructions are counted, the time of this computer does not count.** The emulator leaves out of the cycle counter what the host kept it waiting, and its iButton key measured a reader by the same. With `-icount`, as our trials run, that made both wrong on a busy computer, and right numbers of keys came out as wrong ones. The key now also lets go after 30 µs, looked at or not, which is stricter. It says nothing about the chip.
+
+The next ones have their number in their name, because others are on their way.
+
+- **15: a reader of NFC goes by the clock,** and the record of the chip says how long the firmware took. It also knows a firmware that hears ISO 15693 with TIM2, as ours does, and one that fills the FIFO after the command to send. **If a real chip wants all of an answer before that command, ours sends broken ones of type A that are longer than four bytes.** To know, hold a phone to an NTAG of ours.
+- **16: a byte of SPI1 takes its time** when the core moves it. It was in as soon as it was written, so counted instructions were silent about a third of what an answer takes.
+- **17: a timer is in time where instructions are counted.** The model waited for a firmware that fills a ring, and played some rounds in batches of a millisecond, for a computer that is slower than the chip. It says nothing about the chip.
 
 ## The header
 

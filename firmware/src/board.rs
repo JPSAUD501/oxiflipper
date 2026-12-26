@@ -27,6 +27,7 @@ use crate::{
     shared::{DisplayAndCard, LowPowerSerial, Motor, Probe, Serial, Shared, Speaker, Supply},
     time,
     turns::Turns,
+    urgent::Urgent,
     usb::{self, Cable},
     watch,
 };
@@ -112,6 +113,7 @@ impl Board {
                     ibutton: p.PB14,
                     line_14: p.EXTI14,
                     line_14_interrupt: Direct::new(),
+                    urgent: Urgent::new(),
                     header: Header {
                         a7: p.PA7,
                         a6: p.PA6,

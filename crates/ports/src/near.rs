@@ -14,7 +14,17 @@ pub trait Near {
     fn talk(&mut self, reader: &mut dyn Reader) -> impl Future<Output = Result<(), NearFault>>;
 
     /// The device is this card, until somebody drops the wait or the chip fails.
-    fn act(&mut self, permit: &impl Permit, guise: &Guise, card: &mut dyn Card) -> impl Future<Output = NearFault>;
+    ///
+    /// A card has microseconds for an answer, so it runs in an interrupt, while the job waits in its task. It is there
+    /// before and after, so it can hold what it likes, as long as that is [`Send`]: what it shares with the job meanwhile
+    /// has a lock. Nothing in it can wait, and what it does keeps every task waiting. It gets its random numbers through
+    /// [`Card::stir`].
+    fn act(
+        &mut self,
+        permit: &impl Permit,
+        guise: &Guise,
+        card: &mut (dyn Card + Send),
+    ) -> impl Future<Output = NearFault>;
 }
 
 /// What a reader sees before the card says anything. The chip answers that part by itself.

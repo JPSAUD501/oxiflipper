@@ -40,7 +40,7 @@ pub use recorder::Recorder;
 const LENGTH: usize = 512;
 
 /// One for each channel below. Whoever has the channels has these.
-static RINGS: [[AtomicU32; LENGTH]; 2] = [const { [const { AtomicU32::new(0) }; LENGTH] }; 2];
+pub(crate) static RINGS: [[AtomicU32; LENGTH]; 2] = [const { [const { AtomicU32::new(0) }; LENGTH] }; 2];
 
 /// The two channels that every signal of the bench goes through, in one direction at a time.
 pub struct Dma<'b> {
