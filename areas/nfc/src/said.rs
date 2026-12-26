@@ -21,7 +21,7 @@ use oxiflipper_ultralight::{Counters, Limit, Model};
 
 use crate::{
     card::{Felica, Has, Hex, InHand, Kind, NO, Plus, Secrets, Uid, YES},
-    facts::{Style, Value},
+    facts::{Style, Value, Word},
     held::{Dump, Held, Stayed},
     known::{About, each},
     work::{Data, Entry, Level, Lines, Note, Opens, Part, Window},
@@ -40,6 +40,8 @@ const CHIP_NUMBER: Both = Both("Chip number", "N. do chip");
 const BATCH: Both = Both("Batch", "Lote");
 const MADE: Both = Both("Made", "Fabricado");
 const SIGNATURE: Both = Both("Signature", "Assinatura");
+const SIGNATURE_SAYS: Both = Both("It says", "Ela diz");
+const SIGNATURE_IS_SILENT: Both = Both("It does not say", "Ela não diz");
 const OTP: Both = Both("OTP", "OTP");
 const COUNTERS: [Both; 3] =
     [Both("Counter 0", "Contador 0"), Both("Counter 1", "Contador 1"), Both("Counter 2", "Contador 2")];
@@ -310,7 +312,29 @@ fn identity(lines: &mut Lines, standard: &str, card: &a::Identity) {
     lines.push(SAK, format_args!("{:02X}", card.sak));
 }
 
-fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
+/// A signature with what it proves. It is of the number alone, and whoever copies the number can copy it too.
+fn signature(lines: &mut Lines, signed: Option<bool>, language: Language) {
+    let (word, says, is_silent) = match signed {
+        None => return lines.push(SIGNATURE, format_args!("{}", NO.of(language))),
+        Some(true) => (
+            Word::OfNxp,
+            Both("NXP made a tag with this number", "A NXP fez uma tag com este número"),
+            Some(Both("If this is that tag, or who wrote in it", "Se é esta tag, nem quem gravou nela")),
+        ),
+        Some(false) => (
+            Word::DoesNotMatch,
+            Both("The number was changed, or its key is new", "O número foi trocado, ou a chave é nova"),
+            None,
+        ),
+    };
+    lines.push(SIGNATURE, format_args!("{}", word.words().of(language)));
+    lines.push(SIGNATURE_SAYS, format_args!("{}", says.of(language)));
+    if let Some(is_silent) = is_silent {
+        lines.push(SIGNATURE_IS_SILENT, format_args!("{}", is_silent.of(language)));
+    }
+}
+
+fn technical(dump: &mut Dump, lines: &mut Lines, signed: Option<bool>, language: Language) {
     match dump {
         Dump::Nothing => {}
         Dump::A(card) => identity(lines, "ISO 14443-3A", card),
@@ -339,7 +363,7 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
                 lines.push(VERSION, format_args!("{}", Hex(&card.version)));
             }
             if card.model().has_signature() {
-                lines.push(SIGNATURE, format_args!("{}", yes(card.signature != [0; 32], language)));
+                signature(lines, signed, language);
             }
             if let Some(otp) = card.page(3) {
                 lines.push(OTP, format_args!("{}", Hex(&otp)));
@@ -495,7 +519,7 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
             if let Some(slix) = slix {
                 lines.push(EAS_LOCKED, format_args!("{}", yes(slix.is_eas_locked, language)));
                 lines.push(HIDDEN, format_args!("{}", yes(slix.is_private, language)));
-                lines.push(SIGNATURE, format_args!("{}", yes(slix.signature.is_some(), language)));
+                signature(lines, signed, language);
                 if oxiflipper_slix::Model::of(card.uid) == Some(oxiflipper_slix::Model::Slix2) {
                     let [lower, upper] = [false, true].map(|is_upper| slix.condition.of(is_upper));
                     let word = |needs: bool| if needs { LOCKED } else { OPEN }.of(language);
@@ -673,10 +697,11 @@ fn stayed(lines: &mut Lines, stayed: &Stayed, language: Language) {
 }
 
 /// All that is told of one part.
-pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
+/// `signed` is whether the signature of the tag is right, for the page that says so.
+pub(crate) fn tell(held: &mut Held, part: Part, signed: Option<bool>, language: Language) -> Lines {
     let mut lines = Lines::default();
     match (part, &mut held.dump) {
-        (Part::Technical, dump) => technical(dump, &mut lines, language),
+        (Part::Technical, dump) => technical(dump, &mut lines, signed, language),
         (Part::Secrets, dump) => secrets(dump, &mut lines),
         (Part::Stayed, _) => stayed(&mut lines, &held.stayed, language),
         (Part::About, Dump::Desfire { used, memory, .. }) => {

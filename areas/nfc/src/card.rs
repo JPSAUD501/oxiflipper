@@ -478,28 +478,40 @@ impl InHand {
         facts
     }
 
-    /// Who made the chip, by its number.
-    pub(crate) fn maker(&self) -> Option<&'static str> {
-        let code = match (self.kind, self.uid.bytes()) {
-            (Kind::V | Kind::Slix(_), [_, maker, ..]) => *maker,
-            (Kind::St25tb(_), _) => 0x02,
-            (Kind::Felica(_), _) => return Some("Sony"),
-            // A number of four bytes says nothing.
-            (Kind::B { .. } | Kind::Bank, _) => return None,
-            (_, [maker, _, _, _, _, ..]) => *maker,
-            _ => return None,
-        };
-        Some(match code {
-            0x02 => "ST",
-            0x04 => "NXP",
-            0x05 => "Infineon",
-            0x07 => "TI",
-            0x08 => "Fujitsu",
-            0x16 => "EM",
-            0x1D => "Shanghai Fudan",
-            _ => return None,
-        })
+    /// The number of who made the chip, when the card says it.
+    pub(crate) fn maker_code(&self) -> Option<u8> {
+        match (self.kind, self.uid.bytes()) {
+            (Kind::V | Kind::Slix(_), [_, maker, ..]) => Some(*maker),
+            (Kind::St25tb(_), _) => Some(0x02),
+            // A number of four bytes says nothing, and that of FeliCa is not one of these.
+            (Kind::Felica(_) | Kind::B { .. } | Kind::Bank, _) => None,
+            (_, [maker, _, _, _, _, ..]) => Some(*maker),
+            _ => None,
+        }
     }
+
+    /// Who made the chip. The others have their name in a list on the SD card, and so in what is [`Known`].
+    pub(crate) fn maker(&self) -> Option<&str> {
+        match (self.kind, self.maker_code()) {
+            (Kind::Felica(_), _) => Some("Sony"),
+            (_, Some(code)) => common_maker(code).or(self.known.maker.as_ref().map(Text::as_str)),
+            _ => None,
+        }
+    }
+}
+
+/// Those that made nearly all cards that people have, each with its short name.
+pub(crate) const fn common_maker(code: u8) -> Option<&'static str> {
+    Some(match code {
+        0x02 => "ST",
+        0x04 => "NXP",
+        0x05 => "Infineon",
+        0x07 => "TI",
+        0x08 => "Fujitsu",
+        0x16 => "EM",
+        0x1D => "Shanghai Fudan",
+        _ => return None,
+    })
 }
 
 impl Tag for InHand {

@@ -1865,6 +1865,7 @@ dependencies = [
  "oxiflipper-iso15693",
  "oxiflipper-ndef",
  "oxiflipper-nfc",
+ "oxiflipper-nxp",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
@@ -2401,6 +2402,10 @@ dependencies = [
  "oxiflipper-signal",
  "proptest",
 ]
+
+[[package]]
+name = "oxiflipper-nxp"
+version = "0.1.0"
 
 [[package]]
 name = "oxiflipper-oracle"

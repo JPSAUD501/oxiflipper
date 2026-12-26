@@ -55,6 +55,8 @@ pub struct Known {
     /// None for a card that is only its kind and its number.
     pub name: Option<Both>,
     facts: [Option<Fact>; Self::MOST],
+    /// Who made the chip, when that is somebody whom only the list knows.
+    pub maker: Option<Text<48>>,
     /// The lists that the SD card should have and has not.
     pub missing: Missing,
     /// Whether it says more than its first facts.

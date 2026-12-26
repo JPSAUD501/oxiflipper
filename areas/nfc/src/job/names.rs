@@ -10,7 +10,7 @@ use oxiflipper_design::Text;
 use oxiflipper_ports::{Clock, Files};
 use oxiflipper_storage::Error;
 
-use super::file::place;
+use super::{file::place, signature};
 use crate::{
     facts::{Fact, Style, Value, What},
     held::Dump,
@@ -63,7 +63,7 @@ impl<'a, 'f> Names<'a, 'f> {
         if self.missing.has(list) {
             return None;
         }
-        if self.read(&mut lookup).await.is_err() {
+        if self.read(&mut lookup).await.is_err() || !lookup.is_right() {
             self.missing.add(list);
             return None;
         }
@@ -89,8 +89,9 @@ impl<'a, 'f> Names<'a, 'f> {
     }
 }
 
-/// The name of the card, its first facts and what else there is of it.
-pub(super) async fn known(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock) -> Known {
+/// The name of the card, its first facts and what else there is of it. `maker` is the number of one whose name only the
+/// list has.
+pub(super) async fn known(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, maker: Option<u8>) -> Known {
     let mut known = Known::of(name(dump));
     each(dump, now(clock), &mut |said| match said.about {
         About::Card => known.has_more |= !said.is_first,
@@ -104,6 +105,9 @@ pub(super) async fn known(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Cl
             Some(said) => known.push(said.fact),
             None => break,
         }
+    }
+    if let Some(code) = maker {
+        known.maker = names.find(Lookup::maker(code)).await;
     }
     known.missing = names.missing;
     known
@@ -137,8 +141,13 @@ pub(super) async fn told(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clo
     let mut told = Told { name: name(dump).map(|name| Text::of(name.0)).unwrap_or_default(), ..Told::default() };
     let mut names = Names::new(files, dump, clock);
     for at in from.. {
-        let Some(Said { about, fact: Fact { what, value }, .. }) = names.get(at as usize, |_| true).await else {
-            break;
+        let (Said { about, fact: Fact { what, value }, .. }, is_last) = match names.get(at as usize, |_| true).await {
+            Some(said) => (said, false),
+            // It takes the longest, so it comes when all others were told.
+            None => match signature::check(names.dump).await {
+                Some(is_right) => (signature::said(is_right), true),
+                None => break,
+            },
         };
         let mut line = Text::<128>::default();
         // It has room for the longest key and the longest value.
@@ -149,6 +158,9 @@ pub(super) async fn told(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clo
         };
         if !told.push(line.as_str()) {
             told.next = at;
+            break;
+        }
+        if is_last {
             break;
         }
     }
