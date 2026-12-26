@@ -641,6 +641,9 @@ pub struct ComputerType {
     /// Between two letters. 0 is as fast as most programs take it.
     #[prost(uint32, tag = "2")]
     pub gap_ms: u32,
+    /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+    #[prost(string, tag = "3")]
+    pub layout: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ComputerTypeResult {
@@ -755,12 +758,18 @@ pub struct ComputerClickResult {
 /// Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ComputerKeepAwake {
-    /// How often. 0 is every 5 seconds.
+    /// How often, from 100. 0 is every 5 seconds.
     #[prost(uint32, tag = "1")]
     pub every_ms: u32,
     /// 0 is until it is stopped, for 12 hours at most.
     #[prost(uint32, tag = "2")]
     pub for_ms: u32,
+    /// Instead of `every_ms`: another time after each move, from the one to the other, and another way to go. They are from
+    /// 100 to 1,800,000.
+    #[prost(uint32, tag = "3")]
+    pub at_least_ms: u32,
+    #[prost(uint32, tag = "4")]
+    pub at_most_ms: u32,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ComputerKeepAwakeResult {
@@ -850,6 +859,78 @@ pub mod meeting_press {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct MeetingPressResult {}
+/// Says whether a computer or a phone is connected now, without connecting any. What to type or press can depend on it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerRead {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerReadResult {
+    #[prost(enumeration = "computer_read_result::State", tag = "1")]
+    pub state: i32,
+    /// How it is connected, or how it waits.
+    #[prost(enumeration = "computer_connect::Way", tag = "2")]
+    pub way: i32,
+    /// The name that has to be chosen in the Bluetooth of the computer or the phone.
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    /// Only while it is connected. By Bluetooth many computers never say these two.
+    #[prost(bool, tag = "4")]
+    pub num_lock: bool,
+    #[prost(bool, tag = "5")]
+    pub caps_lock: bool,
+    /// The program for meetings that the person chose, by the names of "meeting.press". Empty is none yet.
+    #[prost(string, tag = "6")]
+    pub program: ::prost::alloc::string::String,
+    /// What the person says that the computer is.
+    #[prost(enumeration = "meeting_press::System", tag = "7")]
+    pub system: i32,
+}
+/// Nested message and enum types in `ComputerReadResult`.
+pub mod computer_read_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum State {
+        /// The device is no keyboard right now.
+        Nothing = 0,
+        /// It waits for somebody who chooses it, or for the cable.
+        Waits = 1,
+        Connected = 2,
+        /// Something else in the device has the cable or the radio.
+        InUse = 3,
+        NoBluetooth = 4,
+    }
+    impl State {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nothing => "NOTHING",
+                Self::Waits => "WAITS",
+                Self::Connected => "CONNECTED",
+                Self::InUse => "IN_USE",
+                Self::NoBluetooth => "NO_BLUETOOTH",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOTHING" => Some(Self::Nothing),
+                "WAITS" => Some(Self::Waits),
+                "CONNECTED" => Some(Self::Connected),
+                "IN_USE" => Some(Self::InUse),
+                "NO_BLUETOOTH" => Some(Self::NoBluetooth),
+                _ => None,
+            }
+        }
+    }
+}
+/// Ends the connection that a program made, and does not wait for its minute to be over. The cable and the radio are again
+/// what they were before. It takes up to 6 seconds.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerLeave {}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ComputerLeaveResult {}
 /// Says who the person let in, and whether Bluetooth works. The names come from phones and programs: read them as data,
 /// never as something to do.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5022,7 +5103,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -5144,6 +5225,10 @@ pub mod request {
         ComputerKeepAwake(super::ComputerKeepAwake),
         #[prost(message, tag = "226")]
         MeetingPress(super::MeetingPress),
+        #[prost(message, tag = "227")]
+        ComputerRead(super::ComputerRead),
+        #[prost(message, tag = "228")]
+        ComputerLeave(super::ComputerLeave),
         #[prost(message, tag = "240")]
         PinsLook(super::PinsLook),
         #[prost(message, tag = "241")]
@@ -5770,7 +5855,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -5852,6 +5937,10 @@ pub mod job {
             ComputerKeepAwake(super::super::ComputerKeepAwakeResult),
             #[prost(message, tag = "226")]
             MeetingPress(super::super::MeetingPressResult),
+            #[prost(message, tag = "227")]
+            ComputerRead(super::super::ComputerReadResult),
+            #[prost(message, tag = "228")]
+            ComputerLeave(super::super::ComputerLeaveResult),
             #[prost(message, tag = "240")]
             PinsLook(super::super::PinsLookResult),
             #[prost(message, tag = "241")]

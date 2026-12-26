@@ -112,6 +112,8 @@ message Request {
     ComputerClick computer_click = 224;
     ComputerKeepAwake computer_keep_awake = 225;
     MeetingPress meeting_press = 226;
+    ComputerRead computer_read = 227;
+    ComputerLeave computer_leave = 228;
     PinsLook pins_look = 240;
     PinsSet pins_set = 241;
     PinsPower pins_power = 242;
@@ -460,6 +462,8 @@ message Job {
       ComputerClickResult computer_click = 224;
       ComputerKeepAwakeResult computer_keep_awake = 225;
       MeetingPressResult meeting_press = 226;
+      ComputerReadResult computer_read = 227;
+      ComputerLeaveResult computer_leave = 228;
       PinsLookResult pins_look = 240;
       PinsSetResult pins_set = 241;
       PinsPowerResult pins_power = 242;

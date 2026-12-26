@@ -3,15 +3,13 @@
 //! A remote while it is on, and what comes over it: nobody is there yet, the link was lost, which program for meetings.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Fact, Icon, Key, Line, List, Message, Name, Page, Picture, Row, Scroll, Signal, Text,
-    Touch, Value, View, step,
+    Action, Content, Detail, Fact, Icon, Key, List, Message, Name, Page, Picture, Row, Scroll, Signal, Text, Touch,
+    Value, View, step,
 };
 use oxiflipper_hid::Modifiers;
 use oxiflipper_ports::computer::{Link, Role, State, Way};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{
-    Around, Both, Change, Choice, End, Ending, Errand, Nature, Route, Says, Shown, Sight, Step, Told, words::common,
-};
+use oxiflipper_ui::{Around, Both, Change, Choice, End, Ending, Nature, Says, Shown, Sight, Step, Told, words::common};
 
 use crate::{
     Remote,
@@ -44,6 +42,8 @@ pub struct On {
     way: Way,
     /// It is there, or was a moment ago.
     is_here: bool,
+    /// The dolphin was told that this remote was used.
+    is_counted: bool,
     chosen: Chosen,
 }
 
@@ -77,10 +77,9 @@ enum Over {
         scroll: Scroll,
         is_lost: bool,
     },
+    /// Something has to come to its end first. The remote then goes on by itself.
     InUse,
     NoRadio,
-    /// Nothing can take over what is in use.
-    Stuck(ProblemCode),
     Programs {
         selected: usize,
     },
@@ -139,7 +138,7 @@ impl On {
         };
         let (role, chosen) = (options.role(None), Chosen::of(options));
         let way = role.way.unwrap_or(Way::Bluetooth);
-        Self { remote, doing, over: Over::Connecting, role, way, is_here: false, chosen }
+        Self { remote, doing, over: Over::Connecting, role, way, is_here: false, is_counted: false, chosen }
     }
 
     fn is_open(&self) -> bool {
@@ -185,15 +184,15 @@ impl On {
                 to.view("waiting.help", &View::new(sight.say(HELP), Content::Page(page)));
             }
             Over::InUse => {
+                let is_cable = self.way == Way::Cable;
                 let message = Message {
-                    picture: Picture::Icon(if self.way == Way::Cable { Icon::Usb } else { Icon::Bluetooth }),
+                    picture: Picture::Icon(if is_cable { Icon::Usb } else { Icon::Bluetooth }),
                     heading: sight.say(Both("In use", "Em uso")),
-                    body: sight.say(Both("Something else is connected", "Outra coisa está conectada")),
+                    body: sight.say(Both("It goes on when that is done", "Continua quando terminar")),
                     progress: None,
                 };
-                let action = Some(Action::press(sight.say(Both("Use here", "Usar aqui"))));
-                let back = Some(sight.say(common::KEEP));
-                to.view("in-use", &View { action, back, ..View::new(title, Content::Message(message)) });
+                let right = Some(Action::press(sight.say(if is_cable { BLUETOOTH } else { CABLE })));
+                to.view("in-use", &View { right, ..View::new(title, Content::Message(message)) });
             }
             Over::NoRadio => {
                 let message = Message {
@@ -205,7 +204,6 @@ impl On {
                 let action = Some(Action::press(sight.say(CABLE)));
                 to.view("no-radio", &View { action, ..View::new(title, Content::Message(message)) });
             }
-            Over::Stuck(code) => crate::show_problem(to, sight, crate::DOES_NOT_OPEN, crate::why(*code)),
             Over::Programs { selected } => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let program = at.checked_sub(1).and_then(|at| Program::on(sight.options.system).nth(at));
@@ -274,13 +272,13 @@ impl On {
                     Every::Milliseconds(_) => {
                         Text::<40>::from_format(format_args!("{moves} {}", sight.say(options.awake.words())))
                     }
-                    Every::Minutes(least, most) if least == most => {
-                        Text::from_format(format_args!("{moves} {least} min"))
-                    }
-                    Every::Minutes(least, most) => {
-                        let to = sight.say(Both("to", "a"));
-                        Text::from_format(format_args!("{moves} {least} {to} {most} min"))
-                    }
+                    Every::Between(least, most) => match (least / 60_000, most / 60_000) {
+                        (least, most) if least == most => Text::from_format(format_args!("{moves} {least} min")),
+                        (least, most) => {
+                            let to = sight.say(Both("to", "a"));
+                            Text::from_format(format_args!("{moves} {least} {to} {most} min"))
+                        }
+                    },
                 };
                 let message = Message {
                     picture: Picture::Emitting(Icon::Mouse),
@@ -321,8 +319,8 @@ impl On {
         let step = match &mut self.over {
             Over::Nothing => return self.touch_open(touch, is_ok, around),
             _ if is_back => return self.back(),
-            Over::Connecting | Over::Stuck(_) => Change::Stay,
-            Over::Waiting { .. } if touch == Touch::Press(Key::Right) => {
+            Over::Connecting => Change::Stay,
+            Over::Waiting { .. } | Over::InUse if touch == Touch::Press(Key::Right) => {
                 self.takes(if self.way == Way::Cable { Way::Bluetooth } else { Way::Cable });
                 self.over = Over::Waiting { is_lost: false };
                 Change::Keys
@@ -335,10 +333,6 @@ impl On {
             Over::Help { scroll, .. } | Over::MeetingHelp(scroll) => {
                 scroll.touch(touch);
                 Change::Stay
-            }
-            Over::InUse if is_ok => {
-                let name = Line::of(self.remote.words().of(around.settings().language));
-                return Some(Step::Go(Route::Errand(Errand::TakeOver(name))));
             }
             Over::NoRadio if is_ok => {
                 self.takes(Way::Cable);
@@ -494,7 +488,7 @@ impl On {
     pub fn work(&self) -> Option<Work> {
         let does = match (&self.over, &self.doing) {
             // It cannot be there while the person says what to do.
-            (Over::NoRadio | Over::Stuck(_), _) => return None,
+            (Over::NoRadio, _) => return None,
             (Over::Nothing, Doing::Pad(pad)) => pad.does(self.chosen.meeting(), self.chosen.speed),
             (Over::Nothing, Doing::Typing(typing)) => typing.does(),
             (Over::Nothing, Doing::Stirs) => Does::Stirs { every: self.chosen.every, most_ms: 0 },
@@ -531,6 +525,11 @@ impl On {
                 self.over = Over::Waiting { is_lost: true };
                 Change::Opened
             }
+            Told::Over(Ending::Failed(ProblemCode::Busy)) => {
+                self.leave_all();
+                self.over = Over::InUse;
+                Change::Opened
+            }
             Told::Over(_) => {
                 match &mut self.doing {
                     Doing::Pad(pad) => pad.is_over(&work.does),
@@ -539,7 +538,7 @@ impl On {
                 }
                 Change::Stay
             }
-            Told::Progress { .. } => Change::Stay,
+            Told::Found(Found::Now(_)) | Told::Progress { .. } => Change::Stay,
         }
     }
 
@@ -571,8 +570,10 @@ impl On {
                     _ => Over::Waiting { is_lost: was_here },
                 }
             }
-            Link::InUse => Over::InUse,
-            Link::NoRadio => Over::NoRadio,
+            Link::InUse | Link::NoRadio => {
+                self.leave_all();
+                if link == Link::InUse { Over::InUse } else { Over::NoRadio }
+            }
         };
         self.over = over;
         Change::Opened
@@ -597,14 +598,9 @@ impl On {
         }
     }
 
-    /// What came of taking over what was in use.
-    pub fn returned(&mut self, did: Result<bool, ProblemCode>) -> Change {
-        self.over = match did {
-            Ok(true) => Over::Connecting,
-            Ok(false) => return Change::Returned,
-            Err(code) => Over::Stuck(code),
-        };
-        Change::Opened
+    /// Whether somebody is there for the first time since this remote is open.
+    pub fn is_first_time(&mut self) -> bool {
+        self.is_here && !core::mem::replace(&mut self.is_counted, true)
     }
 
     /// For the scenes: with somebody there.
@@ -636,7 +632,7 @@ pub fn waiting(
             name,
             Picture::Receiving(Icon::Bluetooth),
             Both("Choose this name", "Escolha este nome"),
-            Both("In the Bluetooth of the PC or phone", "No Bluetooth do PC ou celular"),
+            Both("In Bluetooth on the PC or phone", "No Bluetooth do PC ou celular"),
         ),
         Way::Cable => (
             sight.say(what),
