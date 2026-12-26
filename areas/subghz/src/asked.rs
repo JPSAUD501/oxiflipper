@@ -128,20 +128,19 @@ impl Subghz {
                 self.listen_for_one(request.frequency, request.modulation, false)?;
                 (Asked::Listen, "")
             }
-            Request::SubghzKeep(request) if const { has::<C>(Group::ToHear) } => {
-                let which = u8::try_from(request.which).unwrap_or(u8::MAX);
-                let asks_to_listen = request.frequency != 0 || !request.modulation.is_empty() || request.takes_unknown;
-                if request.from.is_empty() {
-                    if which != 0 {
-                        return Err(ProblemCode::Invalid);
-                    }
-                    self.listen_for_one(request.frequency, request.modulation, request.takes_unknown)?;
-                } else if asks_to_listen {
+            Request::SubghzKeep(request) if const { has::<C>(Group::ToHear) } && request.from.is_empty() => {
+                if request.which != 0 {
                     return Err(ProblemCode::Invalid);
-                } else {
-                    self.sheet = Sheet::Tape(Line::whole(request.from).ok_or(ProblemCode::TooLong)?);
                 }
-                (Asked::Keep { which }, request.path)
+                self.listen_for_one(request.frequency, request.modulation, request.takes_unknown)?;
+                (Asked::Keep { which: 0 }, request.path)
+            }
+            Request::SubghzKeep(request) if const { has::<C>(Group::ToDecode) } && !request.from.is_empty() => {
+                if request.frequency != 0 || !request.modulation.is_empty() || request.takes_unknown {
+                    return Err(ProblemCode::Invalid);
+                }
+                self.sheet = Sheet::Tape(Line::whole(request.from).ok_or(ProblemCode::TooLong)?);
+                (Asked::Keep { which: u8::try_from(request.which).unwrap_or(u8::MAX) }, request.path)
             }
             Request::SubghzSend(request) if const { has::<C>(Group::ToSend) } => {
                 if request.times > MOST_SENT {

@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 182] = [
+pub const OPERATIONS: [(&str, &str); 184] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -32,6 +32,7 @@ pub const OPERATIONS: [(&str, &str); 182] = [
     ("tag.read", include_str!("schemas/tag.read.json")),
     ("signal.send", include_str!("schemas/signal.send.json")),
     ("card.format", include_str!("schemas/card.format.json")),
+    ("screen.type", include_str!("schemas/screen.type.json")),
     ("file.find", include_str!("schemas/file.find.json")),
     ("file.tree", include_str!("schemas/file.tree.json")),
     ("file.copy", include_str!("schemas/file.copy.json")),
@@ -92,6 +93,7 @@ pub const OPERATIONS: [(&str, &str); 182] = [
     ("modules.look", include_str!("schemas/modules.look.json")),
     ("serial.write", include_str!("schemas/serial.write.json")),
     ("serial.read", include_str!("schemas/serial.read.json")),
+    ("serial.pass", include_str!("schemas/serial.pass.json")),
     ("settings.list", include_str!("schemas/settings.list.json")),
     ("settings.get", include_str!("schemas/settings.get.json")),
     ("settings.set", include_str!("schemas/settings.set.json")),
@@ -299,7 +301,7 @@ pub const PROBLEMS: [(&str, &str); 25] = [
         "Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which.",
     ),
     ("INVALID", "What was asked makes no sense."),
-    ("NOT_FOUND", "There is no such file, job or row."),
+    ("NOT_FOUND", "There is no such file, job or row, or no keyboard on the screen."),
     ("CHANGED", "The screen is not the one that was read. Look again."),
     ("NO_CARD", "There is no SD card."),
     ("FULL", "There is no room for it."),

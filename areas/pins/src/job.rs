@@ -129,7 +129,9 @@ async fn go_on(
             }
         }
         // These are of the other part.
-        Does::Bridge(_) | Does::Hear { .. } | Does::Talk(_) | Does::HearDoor { .. } => Err(ProblemCode::Unsupported),
+        Does::Bridge { .. } | Does::Hear { .. } | Does::Talk(_) | Does::HearDoor { .. } => {
+            Err(ProblemCode::Unsupported)
+        }
         Does::FindChips | Does::ReadChip(_) | Does::WriteChip { .. } | Does::FindSfp => Err(ProblemCode::Unsupported),
         Does::FreeName { .. } | Does::Save { .. } => Err(ProblemCode::Unsupported),
     }

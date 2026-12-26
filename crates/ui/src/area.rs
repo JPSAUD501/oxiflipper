@@ -613,6 +613,12 @@ pub trait Area: Default + Stays + Sized {
         JobFound::Unknown
     }
 
+    /// Takes what a program brings for the work that it asked for and that goes on, such as bytes for the port that is
+    /// open. [`Area::work`] has it from then on. There is no answer when this work has no use for the request.
+    fn takes(&mut self, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        None
+    }
+
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
     /// because the screen may be gone after that.
     fn found(&self) -> JobFound<'_> {

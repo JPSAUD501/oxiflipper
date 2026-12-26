@@ -97,7 +97,9 @@ impl<A: App> Shell<A> {
             || self.is_beside_acting()
             || self.opens_for_program()
             || self.pending.as_ref().is_some_and(|pending| pending.by == By::Agent)
-            || !self.is_covered() && self.asker() == Some(By::Agent) && self.goes_on_by_itself()
+            || (!self.is_covered() || self.works_locked())
+                && self.asker() == Some(By::Agent)
+                && self.goes_on_by_itself()
             || self
                 .given
                 .as_ref()
@@ -111,7 +113,8 @@ impl<A: App> Shell<A> {
     /// All of that is over when this returns. So no later Back finds anything of the program that would spend it again.
     pub(super) fn stop_program(&mut self) -> bool {
         // What breaks when it stops halfway goes on, but not what still waits for the job before it.
-        if !self.is_covered() && self.app.nature().says == Says::Critical && self.pending.is_none() {
+        let works = !self.is_covered() || self.works_locked();
+        if works && self.app.nature().says == Says::Critical && self.pending.is_none() {
             return false;
         }
         let (was_acting, before) = (self.is_acting(), self.before());
@@ -124,7 +127,7 @@ impl<A: App> Shell<A> {
         // What a touch began ends here, and so does what the person does on the screen that the program used: whoever hits
         // Back wants that. What came from under what is over now goes on.
         let is_same = self.app.place() == before.place && self.app.work() == before.work;
-        if was_acting && is_same && before.work.is_some() && !self.is_covered() {
+        if was_acting && is_same && before.work.is_some() && works {
             self.stop_here();
         }
         // On a question it is a no as well.

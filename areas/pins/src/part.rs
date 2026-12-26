@@ -38,6 +38,11 @@ pub(crate) trait Tools {
     /// The screen for what a program wants, and when its work is over. Only debug mode has what can break the device.
     fn ask(request: &Request<'_>, options: &Options, is_debug: bool) -> Result<(Current, Until), ProblemCode>;
 
+    /// What a program brings for the work that goes on.
+    fn takes(_: &Request<'_>, _: &mut Current) -> Option<Result<(), ProblemCode>> {
+        None
+    }
+
     /// Puts what the tool has in the shape that the program gets, while the work goes on.
     fn see(operation: Operation, tool: &mut Current, options: &Options, is_debug: bool) -> Lends;
 
@@ -201,6 +206,10 @@ impl<T: Tools> Door<Pins> for Part<T> {
             pins.until = Until::Stopped;
         }
         step
+    }
+
+    fn takes(&self, pins: &mut Pins, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        T::takes(request, &mut pins.tool)
     }
 
     fn fold(&self, pins: &Pins) -> Option<Spot> {

@@ -62,8 +62,8 @@ use tool::{Place, Went, is_back, is_move};
 use wired::Wired;
 pub use work::{
     Bridge, Broken, ChipPart, Computer, Connected, Does, Drive, Expansion, Fault, Few, Found, Holder, Input, Keep,
-    Lengths, Look, Many, ModuleEnd, NoModule, Passed, Pin, PinSet, Pull, Reading, Register, SerialLine, Supply, Taken,
-    Talk, Until, Use, Wave, Work,
+    Lengths, Look, Many, ModuleEnd, NoModule, Outgoing, Passed, Pin, PinSet, Pull, Reading, Register, SerialLine,
+    Supply, Taken, Talk, Until, Use, Wave, Work,
 };
 
 #[derive(Stays)]
@@ -303,6 +303,7 @@ impl Area for Pins {
             Operation::ModulesLook,
             Operation::SerialWrite,
             Operation::SerialRead,
+            Operation::SerialPass,
         ],
         guests: &[],
     };
@@ -316,6 +317,7 @@ impl Area for Pins {
         (Lead::Operation(Operation::SerialOpen), Wired::PART),
         (Lead::Operation(Operation::SerialWrite), Wired::PART),
         (Lead::Operation(Operation::SerialRead), Wired::PART),
+        (Lead::Operation(Operation::SerialPass), Wired::PART),
         (Lead::Operation(Operation::ChipsFind), Wired::PART),
         (Lead::Operation(Operation::ChipsRead), Wired::PART),
         (Lead::Operation(Operation::ChipsWrite), Wired::PART),

@@ -348,7 +348,7 @@ impl Home {
             }
             Touch::Press(key) => (key, false),
             Touch::Hold(key) => (key, true),
-            Touch::Repeat(_) | Touch::Release(_) => return Change::Stay.into(),
+            Touch::Repeat(_) | Touch::Release(_) | Touch::Letter(_) => return Change::Stay.into(),
         };
         self.stage.press();
         // The dolphin says so on the screen.

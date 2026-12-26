@@ -239,18 +239,13 @@ impl Guards {
 
     /// What was there for this touch as its key went down.
     pub fn began_as(&self, touch: Touch) -> Option<Meaning> {
-        let first = self.began_as[key_of(touch) as usize];
+        let first = self.began_as[touch.key()? as usize];
         if touch == Touch::Hold(Key::Ok) { self.began_held.or(first) } else { first }
     }
 
     pub const fn began_held(&self) -> Option<Meaning> {
         self.began_held
     }
-}
-
-pub const fn key_of(touch: Touch) -> Key {
-    let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
-    key
 }
 
 #[cfg(test)]

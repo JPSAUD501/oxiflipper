@@ -308,6 +308,7 @@ pub(crate) const LEADS: &[(Lead, u8)] = &[
     (Lead::Operation(Operation::SubghzEdit), SendsForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzListen), HearsForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzKeep), HearsForProgram::NUMBER),
+    (Lead::FromFile(Operation::SubghzKeep), DecodesForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzRecord), HearsForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzDecode), DecodesForProgram::NUMBER),
     (Lead::Operation(Operation::SubghzSave), DecodesForProgram::NUMBER),
@@ -517,6 +518,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             _ if const { any::<C>(&[Group::Names, Group::Counter, Group::New]) } && is_typing => {
                 area.type_on::<C>(touch, is_ok, around)
             }
+            Touch::Letter(_) => return Change::Stay.into(),
             Touch::Release(key) => {
                 let is_it = matches!(area.way.top().sent, Sent::Now(sent) if gate::key_of(sent) == key);
                 if !is_it {

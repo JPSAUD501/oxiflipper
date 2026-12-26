@@ -3,7 +3,7 @@
 //! What goes on beside a screen, what changes while it goes on, and a card that is not as the work needs it.
 
 use oxiflipper_design::Key;
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSendResult, TagRead};
+use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSend, SignalSendResult, TagRead};
 use oxiflipper_ui::{Beside, By, Ending, Order, SdCard, Ticket, Told};
 
 use super::stand_in::{
@@ -254,4 +254,27 @@ fn an_operation_without_a_screen_leaves_what_is_open() {
     desk.device.press(Key::Back);
     assert!(!desk.device.shell.wants(3), "Back stops a program");
     assert_eq!((desk.screen().as_str(), desk.device.row()), ("front.left", Some(1)));
+}
+
+/// Two go on together only where they share no part of the device, whoever was first.
+#[test]
+fn a_program_takes_no_radio_from_what_goes_on() {
+    let ask =
+        |desk: &mut Desk, number, request| desk.device.shell.ask(number, &request, None).map(|order| order.beside);
+    let mut desk = Desk::radio("Sweep");
+    assert!(!desk.begins().is_empty());
+    assert_eq!(ask(&mut desk, 1, LOOK), Err(ProblemCode::Busy));
+    let mut desk = Desk::radio("Save");
+    assert!(!desk.begins().is_empty());
+    assert_eq!(ask(&mut desk, 1, LOOK), Ok(Some(Beside::Asked)), "a file needs no radio");
+
+    let mut desk = Desk::new();
+    desk.device.wait(3000);
+    let send = Request::SignalSend(SignalSend { path: "/ext/subghz/Gate.sub", button: "", times: 0 });
+    assert!(ask(&mut desk, 1, LOOK).is_ok());
+    let before = desk.screen();
+    assert_eq!(ask(&mut desk, 2, send), Err(ProblemCode::Busy));
+    assert_eq!(desk.screen(), before);
+    desk.tell(1, Told::Over(Ending::Done));
+    assert_eq!(ask(&mut desk, 3, send), Ok(None));
 }
