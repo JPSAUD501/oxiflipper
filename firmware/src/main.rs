@@ -31,6 +31,7 @@ mod keys;
 mod light;
 mod log;
 mod power;
+mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
 mod restart;
@@ -79,6 +80,7 @@ fn main() -> ! {
 #[inline(never)]
 fn start() -> SCB {
     let mut board = Board::take();
+    radios::rest(&mut *defmt::unwrap!(board.shared.bench.try_take()));
     crash::protect(&mut board.memory_protection);
     crash::look_back();
     calendar::start(board.services.clock, board.services.saved);

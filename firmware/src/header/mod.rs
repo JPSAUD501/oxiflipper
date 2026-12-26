@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The pins on top of the device, for whoever is told which one only while it runs: a script, an agent, the GPIO app. A
-//! driver that knows its pins borrows them from the bench by their fields, and the compiler sees who shares what. Here a
+//! driver that knows its pins borrows them from their turn by their fields, and the compiler sees who shares what. Here a
 //! [`Header`] gives them out one by one, and says no to a second one that asks.
 //!
 //! All that it gives lets go of its pins when it is dropped, whatever it was in the middle of. A pin that nobody has is
@@ -26,7 +26,7 @@ use oxiflipper_header::Pin;
 
 use crate::{
     bench::Bench,
-    shared::{LowPowerSerial, Probe, Serial},
+    shared::{HeaderPins, LowPowerSerial, Probe, Serial},
 };
 
 pub mod clock_out;
@@ -110,30 +110,35 @@ impl Drop for Claim<'_> {
 }
 
 impl<'b> Header<'b> {
-    /// From the turns that the job has. The pins of the others are in use for it.
+    /// From the turns that the job has. What the others have is in use for it, so with the pins and without the bench it can
+    /// drive B2, and not wait for its edges.
     pub fn new(
         bench: Option<&'b mut Bench>,
+        pins: Option<&'b mut HeaderPins>,
         serial: Option<&'b mut Serial>,
         low_power: Option<&'b mut LowPowerSerial>,
         probe: Option<&'b mut Probe>,
     ) -> Self {
         let bench = bench.map_or(Parts(0), |_| {
-            Parts::pins([Pin::A7, Pin::A6, Pin::A4, Pin::B3, Pin::B2, Pin::C3, Pin::OneWire])
-                .and(Parts::CONVERTER)
+            Parts::pin(Pin::OneWire)
                 .and(Parts::TIMER_1)
-                .and(Parts::LOW_POWER_TIMER_2)
                 .and(Parts::SPI)
-                .and(Parts::CHANGES)
                 .and(edges::line(2))
-                .and(edges::line(4))
                 .and(edges::line(14))
+        });
+        let pins = pins.map_or(Parts(0), |_| {
+            Parts::pins([Pin::A7, Pin::A6, Pin::A4, Pin::B3, Pin::B2, Pin::C3])
+                .and(Parts::CONVERTER)
+                .and(Parts::LOW_POWER_TIMER_2)
+                .and(Parts::CHANGES)
+                .and(edges::line(4))
         });
         let serial = serial.map_or(Parts(0), |_| Parts::pins([Pin::Tx, Pin::Rx]).and(Parts::USART).and(edges::line(7)));
         let low_power = low_power.map_or(Parts(0), |_| {
             Parts::pins([Pin::C1, Pin::C0]).and(Parts::LPUART).and(Parts::I2C).and(edges::line(0)).and(edges::line(1))
         });
         let probe = probe.map_or(Parts(0), |_| Parts::pins([Pin::Swc, Pin::Sio]));
-        let free = bench.and(serial).and(low_power).and(probe);
+        let free = bench.and(pins).and(serial).and(low_power).and(probe);
         Self { free: Cell::new(free.0), _parts: PhantomData }
     }
 
