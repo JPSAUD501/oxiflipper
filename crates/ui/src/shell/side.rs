@@ -131,9 +131,15 @@ impl<A: App> Shell<A> {
 
     pub(super) fn tell_beside(&mut self, number: u32, told: Told<A::Found>) -> Option<bool> {
         let (beside, is_wanted) = (self.side_of(number)?, self.wants_beside(number)?);
+        let is_over = matches!(told, Told::Over(_));
+        let mut news = None;
+        if beside.lasts() {
+            let work = self.sides[beside as usize].runs.as_ref()?.work.clone();
+            news = self.with(|app, device| app.lasted(&work, &told, device));
+            self.is_stale = true;
+        }
         let side = &mut self.sides[beside as usize];
         let runs = side.runs.as_mut()?;
-        let is_over = matches!(told, Told::Over(_));
         if beside == Beside::Asked {
             if let Told::Found(found) = told {
                 self.gave = Some((number, found));
@@ -156,8 +162,17 @@ impl<A: App> Shell<A> {
                 side.on = None;
             }
         }
-        if is_wanted {
-            self.go_on_with(|app, device| app.heard_beside(&work, place, told, device));
+        let mut change = Change::Stay;
+        // The screen of one that lasts stays until it is over, also after somebody turned it off.
+        if is_wanted || beside.lasts() {
+            self.go_on_with(|app, device| {
+                change = app.heard_beside(&work, place, told, device);
+                change
+            });
+        }
+        if let Some(news) = news.filter(|_| change == Change::Stay) {
+            // With no room for one more, those that wait matter as much.
+            let _ = self.come(news);
         }
         Some(is_wanted)
     }
@@ -193,7 +208,9 @@ impl<A: App> Shell<A> {
     }
 
     pub(super) fn goes(&self) -> Goes {
-        Goes::of(|beside| self.goes_on(beside))
+        let is_at_work =
+            |beside: Beside| self.sides[beside as usize].runs.as_ref().is_some_and(|runs| runs.number.is_some());
+        Goes::of(|beside| self.goes_on(beside), is_at_work)
     }
 
     /// Turns on again what was on before the restart. Whoever has the files keeps it, from [`Shell::goes_on`]. One that does

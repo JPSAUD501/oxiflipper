@@ -11,7 +11,7 @@ use crate::{
     beside::{Beside, Goes},
     condition::Condition,
     favorites::Favorites,
-    guests::Guest,
+    guests::{Arrival, Guest},
     options::{Groups, NoOptions},
     sdcard::SdCard,
     settings::Settings,
@@ -114,6 +114,11 @@ pub trait App {
 
     /// What this does while it is on, with the settings as they are now. There is none when no area has it.
     fn lasting(&self, _: Beside) -> Option<Self::Work> {
+        None
+    }
+
+    /// What one that lasts says, before [`App::heard_beside`]. See [`Area::lasted`](crate::Area::lasted).
+    fn lasted(&mut self, _: &Self::Work, _: &Told<Self::Found>, _: &mut Device<'_>) -> Option<Arrival> {
         None
     }
 

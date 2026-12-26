@@ -92,6 +92,8 @@ pub enum Trouble {
     NotAllowed,
     /// The card, or what it says of its files, is damaged.
     Damaged,
+    /// Somebody else has the file, such as the computer that a disk image is lent to.
+    InUse,
 }
 
 /// Why a file could not be read.
@@ -152,6 +154,10 @@ impl Trouble {
             Self::Damaged => Both {
                 english: message(Icon::SdCard, "SD card error", "It did not do what was asked"),
                 portuguese: message(Icon::SdCard, "Erro no cartão SD", "Ele não fez o que foi pedido"),
+            },
+            Self::InUse => Both {
+                english: message(Icon::Warning, "This file is in use", "A computer may have it"),
+                portuguese: message(Icon::Warning, "Este arquivo está em uso", "Pode estar no computador"),
             },
         };
         *words.of(language)

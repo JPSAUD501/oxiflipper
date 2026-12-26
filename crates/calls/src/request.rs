@@ -128,6 +128,7 @@ crosses_as!(Trouble {
     5 => BadName,
     6 => Damaged,
     7 => NotAllowed,
+    8 => InUse,
 });
 
 crosses_whole!(Entry<'a> { name, is_folder, size });

@@ -41,6 +41,8 @@ pub enum Mark {
     Reading,
     /// There are 5 V on the header.
     FiveVolts,
+    /// A computer has a file of the card as a disk, and the cable is not to be pulled out.
+    Disk,
     /// It says where it is to whoever looks for it.
     Beacon,
     /// A radio listens beside what the screen is about.
@@ -50,7 +52,7 @@ pub enum Mark {
 }
 
 impl Mark {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Waiting,
         Self::OpenWhileLocked,
         Self::Locked,
@@ -59,6 +61,7 @@ impl Mark {
         Self::Connected,
         Self::Reading,
         Self::FiveVolts,
+        Self::Disk,
         Self::Beacon,
         Self::Listening,
         Self::Gps,
@@ -74,6 +77,7 @@ impl Mark {
             Self::Connected => &CONNECTED,
             Self::Reading => &READING,
             Self::FiveVolts => &FIVE_VOLTS,
+            Self::Disk => &DISK,
             Self::Beacon => &BEACON,
             Self::Listening => &LISTENING,
             Self::Gps => &GPS,
@@ -125,6 +129,7 @@ const READING: Drawing<'static> =
     drawing!("####...." "#..##..." "#...#.#." "#...#.##" "#...#.#." "#...#..." "#####...");
 const FIVE_VOLTS: Drawing<'static> =
     drawing!("###.#...#" "#...#...#" "##..#...#" "..#.#...#" "..#..#.#." "#.#..#.#." ".#....#..");
+const DISK: Drawing<'static> = drawing!("#######" "#.....#" "#.....#" "#.....#" "#######" "...#..." ".#####.");
 const BEACON: Drawing<'static> = drawing!(".#...#." "#..#..#" "#.###.#" "#..#..#" ".#.#.#." "...#..." "..###..");
 const LISTENING: Drawing<'static> = drawing!(".###." "#...#" "#.#.#" "..#.#" ".#..#" "...#." "..#..");
 const GPS: Drawing<'static> = drawing!(".###." "#####" "##.##" "#####" ".###." ".###." "..#..");

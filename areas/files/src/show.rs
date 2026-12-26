@@ -27,7 +27,7 @@ const NOTHING: Both = Both("", "");
 /// A folder with more than this takes long enough to say so.
 const MANY: u32 = 300;
 
-type Seen<'a, 'b> = &'a Sight<'b, NoOptions>;
+type Seen<'a, 'b> = &'a Sight<'b, Options>;
 
 fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Content<'a> {
     Content::Message(Message { picture, heading, body, progress: None })
@@ -92,6 +92,15 @@ impl Files {
             Screen::Reader(reader) => show_reader(title, reader, to, sight),
             Screen::Details(known) => self.show_details(known, to, sight),
             Screen::Options { selected } => show_options(*selected, to, sight),
+            Screen::Sizes { selected } => disks::show_sizes(*selected, to, sight),
+            Screen::Lent => {
+                if let Some(lent) = &sight.options.lent {
+                    let is_on = sight.is_on(Beside::Disk);
+                    let is_ending = !is_on && sight.is_at_work(Beside::Disk);
+                    lent.show(if is_ending { How::Ending } else { How::Beside }, to, sight.language());
+                }
+            }
+            Screen::Lend { lent, how } => lent.show(*how, to, sight.language()),
             Screen::Note(note, _) => self.show_note(*note, to, sight),
             Screen::Answer { is_over, .. } => {
                 let title = sight.say(FILES);
@@ -188,9 +197,21 @@ impl Files {
                 let row = Row::new(Name(thing.name), does).icon(icon_of(path.as_str(), thing.is_folder));
                 // An image is one there.
                 let is_way = thing.is_folder || matches!(kind, Kind::Place(_));
-                return show(if is_way { row.detail(Detail::More) } else { row });
+                let is_lent = || self.is_lent(path.as_str(), sight);
+                return show(if is_way {
+                    row.detail(Detail::More)
+                } else if is_image(thing.name) && is_lent() {
+                    row.detail(Detail::Text(sight.say(Both("On the PC", "No PC")).into()))
+                } else {
+                    row
+                });
             }
         });
+    }
+
+    fn is_lent(&self, path: &str, sight: Seen<'_, '_>) -> bool {
+        let is_out = sight.is_on(Beside::Disk) || sight.is_at_work(Beside::Disk);
+        is_out && sight.options.lent.as_ref().is_some_and(|lent| lent.path.as_str() == path)
     }
 
     /// What a list says that has nothing in it, and what OK does then.
@@ -247,6 +268,8 @@ impl Files {
                 }
                 // It comes back, and there is no question before it.
                 Do::Restore => Row::of(Action::press(words).commits()),
+                // It goes at once, whatever used the cable until now.
+                Do::ToComputer => Row::of(Action::press(words).commits()),
                 Do::Delete => Row::of(Action::press(words)).icon(Icon::Trash),
                 _ => Row::of(Action::press(words)),
             });
@@ -297,7 +320,11 @@ impl Files {
 
     fn show_job(&self, job: &Job, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
         let task = job.task;
-        let title = if task == Task::Empty { sight.say(TRASH).into() } else { self.title(sight) };
+        let title = match task {
+            Task::Empty => sight.say(TRASH).into(),
+            Task::MakeDisk { .. } => Name(split(job.to.as_str()).1).into(),
+            _ => self.title(sight),
+        };
         let press = |words: Both| Some(Action::press(sight.say(words)));
         let view = match job.state {
             State::Going { done, total } => {
@@ -307,7 +334,7 @@ impl Files {
                 } else {
                     let percent = u64::from(done.min(total)) * 100 / u64::from(total);
                     let progress = Some(Progress::Known(percent as u8));
-                    let is_new = matches!(task, Task::Copy | Task::Move { .. } | Task::Unpack | Task::Pack);
+                    let is_new = !matches!(task, Task::Delete | Task::Remove(_) | Task::Empty);
                     let picture = Picture::Icon(if is_new { Icon::SdCard } else { Icon::Trash });
                     Content::Message(Message { picture, heading, body: sight.say(KEEP_IN), progress })
                 };
@@ -519,6 +546,7 @@ fn show_keyboard(naming: Naming, keyboard: &Keyboard, to: &mut Shown<'_>, sight:
         Naming::Rename => ("name", Do::Rename.words()),
         Naming::New(_) => ("name", Both("New name", "Novo nome")),
         Naming::NewFolder(_) => ("new-folder", Do::NewFolder.words()),
+        Naming::NewDisk { .. } => ("new-disk.name", Do::NewDisk.words()),
         Naming::Find => ("find", FIND),
     };
     let words = Commands {

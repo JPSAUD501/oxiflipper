@@ -16,7 +16,7 @@ use crate::{
     condition::Condition,
     dolphin::Deed,
     favorites::{Favorites, Target},
-    guests::Guest,
+    guests::{Arrival, Guest},
     options::{NoOptions, Options},
     sdcard::{CardTrouble, SdCard},
     settings::Settings,
@@ -296,6 +296,12 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.goes.is_on(beside)
     }
 
+    /// Whether something does it at this moment. One that is on can still wait for what it needs, and one that was turned
+    /// off takes a moment to end.
+    pub const fn is_at_work(&self, beside: Beside) -> bool {
+        self.device.goes.is_at_work(beside)
+    }
+
     /// The areas that the menu shows, in its order.
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
@@ -325,6 +331,11 @@ impl<'a, O> Sight<'a, O> {
     /// Whether this goes on now, whoever began it.
     pub const fn is_on(&self, beside: Beside) -> bool {
         self.known.goes.is_on(beside)
+    }
+
+    /// See [`Around::is_at_work`].
+    pub const fn is_at_work(&self, beside: Beside) -> bool {
+        self.known.goes.is_at_work(beside)
     }
 
     /// There is none while nobody knows how the device is.
@@ -522,6 +533,13 @@ pub trait Area: Sized {
     /// What a [`Beside`] that [lasts](Beside::lasts) does while it is on, whether the area is open or not. Another setting
     /// gives another value. One area has each of them.
     fn lasting(_: Beside, _: &Self::Options) -> Option<Self::Work> {
+        None
+    }
+
+    /// What one that lasts says, whether this area is open or not, and also after somebody turned it off. Its options keep
+    /// what is to be known of it. An area that is open hears the same with [`Area::heard`] after this. Where no screen of it
+    /// changed with that, what this gives comes to the person by itself.
+    fn lasted(_: &Self::Work, _: Told<&Self::Found>, _: &mut Self::Options, _now: u32) -> Option<Arrival> {
         None
     }
 

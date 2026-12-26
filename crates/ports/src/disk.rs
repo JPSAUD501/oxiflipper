@@ -123,7 +123,7 @@ pub async fn lend(
     takes_over: bool,
     stop: &Stop,
     clock: &dyn Clock,
-    tell: &mut dyn FnMut(State),
+    tell: &mut impl AsyncFnMut(State),
 ) -> Result<End, User> {
     /// In milliseconds. A starting point.
     const EVERY: u64 = 250;
@@ -133,7 +133,7 @@ pub async fn lend(
         let mut known = None;
         loop {
             let state = lending.state(known).await;
-            tell(state);
+            tell(state).await;
             if let State::Over(end) = state {
                 return end;
             }

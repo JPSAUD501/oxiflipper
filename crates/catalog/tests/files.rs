@@ -69,6 +69,7 @@ impl World {
         let held = self.rooms.of(order.place).files();
         let (desk, runner) = (Desk::new(), Runner::<(), Fact, 4>::new());
         let (told, ending) = (RefCell::new(Vec::new()), Cell::new(None));
+        let disk = RefCell::new(self.hardware.disk.clone());
         let job = Job { number: order.number, effect: Effect::Reads, needs: Needs::NOTHING, work: () };
         runner.start(job).expect("nothing else goes on");
         {
@@ -82,7 +83,7 @@ impl World {
                 let _ = Slot::new(&desk).mount().await;
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
-                let worker = Worker { card: &desk, clock, stop: running.stop(), tell: &tell };
+                let worker = Worker { card: &desk, clock, stop: running.stop(), tell: &tell, disk: &disk };
                 let mut space = Box::new(Workspace::new());
                 ending.set(running.run(clock, || worker.run(work, held, order.permit.as_ref(), &mut space)).await);
             });
@@ -492,6 +493,7 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
     let Hardware { card, clock, .. } = &hardware;
     let (desk, runner) = (Desk::new(), Runner::<(), Fact, 4>::new());
     let (told, ending) = (RefCell::new(Vec::new()), Cell::new(None));
+    let disk = RefCell::new(hardware.disk.clone());
     let job = Job { number: 100, effect: Effect::Reads, needs: Needs::NOTHING, work: () };
     runner.start(job).expect("nothing else goes on");
     let mut tasks = Tasks::new();
@@ -505,7 +507,7 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
         card.fail_after(120, Fault::Gone);
         let (running, ()) = runner.next().await;
         let tell = running.tell();
-        let worker = Worker { card: &desk, clock, stop: running.stop(), tell: &tell };
+        let worker = Worker { card: &desk, clock, stop: running.stop(), tell: &tell, disk: &disk };
         let (mut space, mut held) = (Box::new(Workspace::new()), area::Held::default());
         ending.set(running.run(clock, || worker.run(work, &mut held, order.permit.as_ref(), &mut space)).await);
     });

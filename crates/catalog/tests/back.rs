@@ -93,6 +93,9 @@ impl App for Stage {
     }
 
     fn lasting(&self, beside: Beside) -> Option<Work> {
+        if beside == Beside::Disk {
+            return Some(Work::Files(files::Work::Lend { path: Line::of("/ext/a.img"), is_read_only: false }));
+        }
         let path = Line::of(if beside == Beside::Beacon { "/ext/beacon" } else { "/ext/power" });
         let what = infrared::What::Named { path, name: Default::default() };
         beside.lasts().then_some(Work::Infrared(infrared::Work::Send { what, how: infrared::How::Held }))
@@ -277,7 +280,7 @@ impl Play {
     /// The key that comes now turns something on or off, when the picture says that it sends.
     fn turns(&mut self, by: By) {
         let sends = self.shell.look(0).lend(|screen| screen.ok.is_some_and(|ok| ok.sends));
-        let turn = (self.random.one(&[Beside::FiveVolts, Beside::Beacon]), self.random.below(3) != 0);
+        let turn = (self.random.one(&[Beside::FiveVolts, Beside::Disk, Beside::Beacon]), self.random.below(3) != 0);
         self.turns.set(sends.then_some(turn));
         self.is_turned |= sends && by == By::Person;
     }

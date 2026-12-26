@@ -153,9 +153,12 @@ impl Words {
             Trouble::NoCard => self.no_card,
             Trouble::Full => self.full,
             Trouble::Protected => self.protected,
-            Trouble::Taken | Trouble::Gone | Trouble::BadName | Trouble::NotAllowed | Trouble::Damaged => {
-                self.card_error
-            }
+            Trouble::Taken
+            | Trouble::Gone
+            | Trouble::BadName
+            | Trouble::NotAllowed
+            | Trouble::Damaged
+            | Trouble::InUse => self.card_error,
         }
     }
 }

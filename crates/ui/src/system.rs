@@ -11,7 +11,7 @@ use crate::{
     area::{Answer, Around, At, Card, Returned, Route, Spot, Step, To, has},
     beside::Beside,
     favorites::Favorites,
-    guests::Guest,
+    guests::{Arrival, Guest},
     options::Groups,
     sdcard::{CardProblem, CardTrouble, Next, SdCard, Stand},
     settings::Settings,
@@ -44,6 +44,7 @@ pub trait Registry: Sized + 'static {
 
     fn first() -> Self::First;
     fn lasting(beside: Beside, options: &Self::Options) -> Option<Self::Work>;
+    fn lasted(work: &Self::Work, told: &Told<Self::Found>, options: &mut Self::Options, now: u32) -> Option<Arrival>;
     fn does(
         name: &str,
         request: &Request<'_>,
@@ -618,6 +619,10 @@ impl<R: Registry> App for System<R> {
         R::lasting(beside, &self.options)
     }
 
+    fn lasted(&mut self, work: &R::Work, told: &Told<R::Found>, device: &mut Device<'_>) -> Option<Arrival> {
+        R::lasted(work, told, &mut self.options, device.now)
+    }
+
     fn begins_beside(&mut self, work: &R::Work, place: Place) {
         if let Some((here, _)) = self.at_mut(place) {
             here.begins(work);
@@ -807,6 +812,30 @@ macro_rules! areas {
             fn lasting(beside: $crate::Beside, options: &Options) -> Option<Work> {
                 let first = <$First as $crate::Area>::lasting(beside, &options.$first).map(Work::$First);
                 first$(.or_else(|| <$Name as $crate::Area>::lasting(beside, &options.$field).map(Work::$Name)))*
+            }
+
+            fn lasted(
+                work: &Work,
+                told: &$crate::Told<Found>,
+                options: &mut Options,
+                now: u32,
+            ) -> Option<$crate::Arrival> {
+                match work {
+                    Work::$First(work) => {
+                        let told = told.as_ref().of(|found| match found {
+                            Found::$First(found) => Some(found),
+                            _ => None,
+                        })?;
+                        <$First as $crate::Area>::lasted(work, told, &mut options.$first, now)
+                    }
+                    $(Work::$Name(work) => {
+                        let told = told.as_ref().of(|found| match found {
+                            Found::$Name(found) => Some(found),
+                            _ => None,
+                        })?;
+                        <$Name as $crate::Area>::lasted(work, told, &mut options.$field, now)
+                    })*
+                }
             }
 
             fn does(

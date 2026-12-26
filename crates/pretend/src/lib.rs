@@ -40,7 +40,7 @@ pub use cable::Cable;
 pub use card::Card;
 pub use clock::Clock;
 pub use computer::{Computer, Told};
-pub use disk::Disk;
+pub use disk::{Disk, Files};
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
 pub use machine::Machine;
