@@ -36,7 +36,12 @@ fn what_sends_ends_with_ctrl_c_with_the_cable_and_with_back() {
         ("the cable", Bench::pull_the_cable),
         ("Back", |bench| bench.press(Key::Back)),
     ];
-    let lines = [(long(), Needs::INFRARED), ("rfid emulate EM4100 123456789A".into(), Needs::RFID)];
+    let lines = [
+        (long(), Needs::INFRARED),
+        ("rfid emulate EM4100 123456789A".into(), Needs::RFID),
+        ("ikey emulate Dallas 0111223344556693".into(), Needs::IBUTTON),
+        ("ikey emulate Cyfral 1234".into(), Needs::IBUTTON),
+    ];
     for (line, needs) in &lines {
         for (name, end) in ends {
             let mut bench = sends(line);

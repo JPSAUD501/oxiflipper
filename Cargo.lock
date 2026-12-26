@@ -3037,6 +3037,7 @@ name = "oxiflipper-operations"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-app",
+ "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
  "oxiflipper-area-rfid",
  "oxiflipper-catalog",
@@ -3044,6 +3045,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-device",
  "oxiflipper-golden",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-ports",
  "oxiflipper-pretend",
@@ -3189,6 +3191,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-link",
  "oxiflipper-ports",

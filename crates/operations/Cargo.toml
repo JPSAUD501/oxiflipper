@@ -9,11 +9,13 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-app.workspace = true
+oxiflipper-area-ibutton = { path = "../../areas/ibutton" }
 oxiflipper-area-infrared = { path = "../../areas/infrared" }
 oxiflipper-area-rfid = { path = "../../areas/rfid" }
 oxiflipper-console.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-device.workspace = true
+oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true

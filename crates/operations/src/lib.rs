@@ -22,11 +22,13 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod contacts;
 mod infrared;
 mod rfid;
 mod station;
 mod taking;
 
+pub use contacts::ContactsDoor;
 pub use infrared::InfraredDoor;
 pub use rfid::RfidDoor;
 pub use station::{Doing, Due, Host, Station};
@@ -34,6 +36,7 @@ pub use taking::{Takes, Taking};
 
 use core::fmt;
 
+use oxiflipper_area_ibutton as area_ibutton;
 use oxiflipper_area_infrared as area_infrared;
 use oxiflipper_area_rfid as area_rfid;
 use oxiflipper_console::Effect;
@@ -59,6 +62,7 @@ impl Default for Settings {
 pub(crate) enum Work {
     Infrared(area_infrared::Work),
     Rfid(area_rfid::Work),
+    Ibutton(area_ibutton::Work),
 }
 
 impl Work {
@@ -66,6 +70,7 @@ impl Work {
         match self {
             Self::Infrared(work) => work.effect(),
             Self::Rfid(work) => work.effect(),
+            Self::Ibutton(work) => work.effect(),
         }
     }
 }
@@ -75,27 +80,32 @@ impl Work {
 pub(crate) enum Found {
     Infrared(area_infrared::Found),
     Rfid(area_rfid::Found),
+    Ibutton(contacts::Touched),
     /// The last one of each job that nobody stopped.
     Over(Ending),
 }
 
 macro_rules! areas {
-    ($($name:ident: $area:ident),*) => {$(
-        impl From<$area::Work> for Work {
-            fn from(work: $area::Work) -> Self {
+    ($($name:ident: $work:ty, $found:ty;)*) => {$(
+        impl From<$work> for Work {
+            fn from(work: $work) -> Self {
                 Self::$name(work)
             }
         }
 
-        impl From<$area::Found> for Found {
-            fn from(found: $area::Found) -> Self {
+        impl From<$found> for Found {
+            fn from(found: $found) -> Self {
                 Self::$name(found)
             }
         }
     )*};
 }
 
-areas!(Infrared: area_infrared, Rfid: area_rfid);
+areas! {
+    Infrared: area_infrared::Work, area_infrared::Found;
+    Rfid: area_rfid::Work, area_rfid::Found;
+    Ibutton: area_ibutton::Work, contacts::Touched;
+}
 
 /// Text that a command prints. What there is no room for is left out.
 pub(crate) struct Paper<'i> {

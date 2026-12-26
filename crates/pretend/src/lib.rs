@@ -29,6 +29,7 @@ mod chip;
 mod clock;
 mod coil;
 mod computer;
+mod contacts;
 mod gps;
 mod header;
 mod keyboard;
@@ -45,6 +46,7 @@ pub use chip::{Chip, Em4305, T5577};
 pub use clock::Clock;
 pub use coil::{Coil, Write};
 pub use computer::{Computer, Told};
+pub use contacts::{AtPins, Contacts, HeldKey};
 pub use gps::Gps;
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
@@ -62,6 +64,7 @@ pub struct Device {
     pub ear: Ear,
     pub emitter: Emitter,
     pub coil: Coil,
+    pub contacts: Contacts,
     pub computer: Computer,
     pub keyboard: Keyboard,
     pub radio: Radio,
@@ -81,9 +84,11 @@ pub struct Device {
 impl Device {
     pub fn new() -> Self {
         let clock = Clock::new();
+        let ear = Ear::new();
         Self {
             card: Card::new(),
-            ear: Ear::new(),
+            contacts: Contacts::new(ear.clone()),
+            ear,
             emitter: Emitter::new(clock.clone()),
             coil: Coil::new(clock.clone()),
             computer: Computer::new(clock.clone()),

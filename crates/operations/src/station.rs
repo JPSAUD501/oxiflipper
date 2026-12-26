@@ -170,6 +170,12 @@ impl Station {
     pub(crate) fn start(&self, work: impl Into<Work>) {
         let work = work.into();
         let effect = work.effect();
+        self.start_as(work, effect);
+    }
+
+    /// The same, for a work that does more here than its area says.
+    pub(crate) fn start_as(&self, work: impl Into<Work>, effect: Effect) {
+        let work = work.into();
         let permit = if effect > Effect::Listens { self.permit.take() } else { None };
         let job = Job {
             number: self.number.get().wrapping_add(1),
@@ -268,6 +274,7 @@ impl Station {
         match work {
             Work::Infrared(work) => Due::Infrared(Doing { work, duty }),
             Work::Rfid(work) => Due::Rfid(Doing { work, duty }),
+            Work::Ibutton(work) => Due::Ibutton(Doing { work, duty }),
         }
     }
 }
@@ -277,6 +284,7 @@ impl Station {
 pub enum Due<'s> {
     Infrared(Doing<'s, oxiflipper_area_infrared::Work>),
     Rfid(Doing<'s, oxiflipper_area_rfid::Work>),
+    Ibutton(Doing<'s, oxiflipper_area_ibutton::Work>),
 }
 
 /// A work that began. When it is dropped it is over, and until then it needs the drivers.

@@ -12,20 +12,24 @@ use std::{
 };
 
 use oxiflipper_app::Runners;
+use oxiflipper_area_ibutton::{Bench as Contacts, Shelf};
 use oxiflipper_area_infrared as infrared;
 use oxiflipper_area_rfid as rfid;
 use oxiflipper_catalog::System;
 use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_device::{infrared::InfraredCommands, rfid::RfidCommands};
-use oxiflipper_operations::{Due, Host, InfraredDoor, RfidDoor, Station, Taking};
+use oxiflipper_device::{contacts::ContactCommands, infrared::InfraredCommands, rfid::RfidCommands};
+use oxiflipper_operations::{ContactsDoor, Due, Host, InfraredDoor, RfidDoor, Station, Taking};
 use oxiflipper_ports::{Clock as _, Desk, Files, Sender, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Language, Settings, Shell};
 
 type Of<C> = Taking<'static, C>;
-type All = (Of<InfraredCommands<InfraredDoor<'static>>>, Of<RfidCommands<RfidDoor<'static>>>);
+type All = (
+    Of<InfraredCommands<InfraredDoor<'static>>>,
+    (Of<RfidCommands<RfidDoor<'static>>>, Of<ContactCommands<ContactsDoor<'static>>>),
+);
 
 pub struct Room {
     pub device: Device,
@@ -145,7 +149,7 @@ impl Bench {
 
     pub fn is_sending(&self) -> bool {
         let device = &self.room.device;
-        device.emitter.is_sending() || device.coil.is_loading()
+        device.emitter.is_sending() || device.coil.is_loading() || device.contacts.is_key()
     }
 
     /// How many signals went out.
@@ -157,6 +161,7 @@ impl Bench {
 /// The task that has the drivers.
 async fn work(room: &Room) {
     let mut held = infrared::Held::default();
+    let mut shelf = Box::<Shelf>::default();
     let clock = &room.device.clock;
     loop {
         match room.station.next().await {
@@ -173,6 +178,12 @@ async fn work(room: &Room) {
                 let ports =
                     infrared::Ports { files: Files::new(&room.desks[0]), ear: &mut ear, out, pins: &mut pins, clock };
                 doing.run(ports, &mut held, clock).await;
+            }
+            Due::Ibutton(doing) => {
+                let mut contact = room.device.contacts.clone();
+                let files = Files::new(&room.desks[0]);
+                let bench = Contacts { contact: &mut contact, files, clock, shelf: &mut shelf };
+                doing.run(bench, &mut room.device.header.power.clone(), clock).await;
             }
             Due::Rfid(doing) => {
                 let mut coil = room.device.coil.clone();
@@ -205,7 +216,10 @@ async fn cable(room: &'static Room) {
     let station = &room.station;
     let mut commands: All = (
         Taking::new(station, InfraredCommands::new(InfraredDoor::new(station))),
-        Taking::new(station, RfidCommands::new(RfidDoor::new(station))),
+        (
+            Taking::new(station, RfidCommands::new(RfidDoor::new(station))),
+            Taking::new(station, ContactCommands::new(ContactsDoor::new(station))),
+        ),
     );
     let mut shell = console::Shell::new();
     shell.open(Greeting { drawing: "", firmware: "" }, Trust::Yes, room.device.clock.time());

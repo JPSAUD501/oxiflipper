@@ -6,6 +6,7 @@ use oxiflipper_golden::{Case, quote, unquote};
 
 use crate::{
     bench::Bench,
+    contacts,
     infrared::{hears_a_remote, what_went_out},
     rfid,
 };
@@ -20,6 +21,20 @@ const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
         "rfid write Viking 12345678\r",
         "This protocol cannot be written.",
         "Written!",
+    ),
+    // The bus gives them in the order of their bits, and the recording has made it up.
+    (
+        "the 1-Wire bus",
+        "onewire search\r",
+        "Found: 0111223344556693\r\nFound: 28FF641E8216030A\r\n",
+        "Found: 28FF641E8216030A\r\nFound: 0111223344556693\r\n",
+    ),
+    // The key of the recording has a wrong check, which is a bad contact here until it is held better.
+    (
+        "keys for the contacts",
+        "ikey read\r",
+        "Dallas 0111223344556693",
+        "Dallas 0111223344556675",
     ),
     // What cannot be saved says why. It is no file of the wrong kind.
     (
@@ -70,14 +85,21 @@ const ONLY_ASKED: &[&str] = &[
     "read pulses Ask /ext/bad.raw",
     "read pulses Ask /ext/slow.raw",
     "send pulses /ext/keep.txt",
-    "write AWID",
+    "read pulses Ask /ext/a b.raw",
+    "FiveVolts true",
+    "FiveVolts false",
     "tag 1234567890abcdef12",
+    // This one is not written, for this one there is no blank, and this one no reader takes.
+    "key 01bb223344556693",
+    "key 01aa223344556693",
+    "key 12345678",
 ];
 
 /// The cases of the areas that have a job here.
 const CASES: &[&str] =
     &[
         "light is seen and sent", "remotes for many devices", "the signals of a remote", "signals get a protocol",
+        "other names for the same", "the 1-Wire bus", "keys for the contacts",
         "tags are read", "tags are written", "pulses of a tag", "pulses of a tag are looked at",
     ];
 
@@ -102,11 +124,13 @@ fn play(case: &Case, differ: &mut Vec<String>) {
             continue;
         }
         rfid::is_near(&mut bench, &line);
+        contacts::is_near(&bench, &line);
         bench.send(&sent);
         hears_a_remote(&mut bench, &line);
         rfid::goes_on(&mut bench, &line);
         bench.wait(1_000);
         here.extend(rfid::what_happened(&bench, &line));
+        here.extend(contacts::what_happened(&bench, &line));
         for (_, _, old, new) in WE_CHOSE.iter().filter(|choice| (choice.0, choice.1) == (case.name(), &line)) {
             there = there.replace(old, new);
         }
@@ -117,7 +141,16 @@ fn play(case: &Case, differ: &mut Vec<String>) {
             differ.push(format!("{}: {line}\n  there {there}\n  here  {seen}", case.name()));
         }
     }
-    let there: Vec<_> = case.all("did").filter(|did| !ONLY_ASKED.contains(did)).map(str::to_owned).collect();
+    let mut there: Vec<&str> = Vec::new();
+    for did in case.all("did") {
+        let is_seen = !ONLY_ASKED.contains(&did);
+        if is_seen {
+            there.push(did);
+        } else if did.starts_with("tag ") || did.starts_with("key ") {
+            // What was to be done with it stands before it.
+            there.pop();
+        }
+    }
     here.extend(what_went_out(&bench));
     if here != there {
         differ.push(format!("{}\n  there {there:?}\n  here  {here:?}", case.name()));
