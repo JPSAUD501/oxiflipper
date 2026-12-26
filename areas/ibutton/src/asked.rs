@@ -174,6 +174,7 @@ impl Ibutton {
                 let screen = Screen::Using { seconds: request.seconds, is_all: true };
                 self.begin_with(subject(request.path, request.kind, request.uid)?, screen);
             }
+            Request::TagCopy(request) => self.begin_copy(request)?,
             Request::IbuttonKinds => self.begin(Began::Add, Screen::Types { selected: 0, is_asked: true }),
             Request::IbuttonSearch(request) => {
                 self.begin(Began::Pins, Screen::Search { selected: 0, going: Some(Some(request.seconds)) });
@@ -211,6 +212,7 @@ impl Ibutton {
                     total: self.memory() as u32,
                 })
             }
+            Some(Operation::TagCopy) => self.gives_copied(),
             Some(Operation::TagUse) => JobFound::TagUse(TagUseResult { asked: self.served }),
             Some(Operation::IbuttonKinds) => JobFound::IbuttonKinds(IbuttonKindsResult { kinds: &KINDS }),
             Some(Operation::IbuttonSearch) => {

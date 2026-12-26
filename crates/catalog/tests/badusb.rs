@@ -65,15 +65,20 @@ async fn works(room: &Room) {
         let (stop, tell, permit) = (running.stop(), running.tell(), permit);
         let pretend::Device { clock, random, keyboard, .. } = &room.device;
         let mut keyboard = keyboard.clone();
-        let ports = Ports { files: Files::new(&room.desks[0]), keyboard: &mut keyboard, clock, random };
+        let files = Files::new(&room.desks[0]);
 
         let changes = running.changes();
         let mut changes = || match changes.take()?.work {
             Work::Badusb(work) => Some(work),
             _ => None,
         };
-        let work = badusb::work(&work, permit.as_ref(), ports, &mut held, stop, &mut changes, &tell);
-        let ended = running.run(clock, || work).await;
+        let ended = if let badusb::Work::Open { .. } | badusb::Work::Read { .. } | badusb::Work::Type(_) = work {
+            let ports = Ports { files, keyboard: &mut keyboard, clock };
+            let script = badusb::work_script(&work, permit.as_ref(), ports, &mut held, stop, &mut changes, &tell);
+            running.run(clock, || script).await
+        } else {
+            running.run(clock, || badusb::work(&work, files, random, stop, &tell)).await
+        };
         room.result.set(ended);
         room.held.set(Some((place, Held::Badusb(held))));
     }
