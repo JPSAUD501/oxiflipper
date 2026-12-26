@@ -9,7 +9,8 @@
 mod words;
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Row, Scroll, Text, Touch, View, leap, step,
+    Action, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Row, Scroll, Text, Touch, View, leap,
+    step,
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With,
