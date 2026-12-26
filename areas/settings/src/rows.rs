@@ -3,7 +3,7 @@
 //! The pages that are lists: which rows each one has, when a row is there, and what it says. What a row changes is a
 //! setting of the device, so its words, its values and who may change it come from there.
 
-use oxiflipper_design::{Action, Detail, Name, Row, Text};
+use oxiflipper_design::{Action, Detail, Icon, Name, Row, Text};
 use oxiflipper_ports::machine::CardIs;
 use oxiflipper_ui::{
     Both, By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Target,
@@ -68,6 +68,8 @@ pub(crate) enum Page {
     Line,
     Dolphin,
     Sound,
+    /// What other areas have to set about what they send, and about the pins.
+    Signals,
     Advanced,
     Name,
     Language,
@@ -139,9 +141,13 @@ const LOCK_SECONDS: &str = "lock_shows.seconds";
 const DATE_ORDER: &str = "clock.date";
 const VIBRATION: &str = "vibration.on";
 
+const REMOTES: Item = Item::Area("infrared.options", Both("Remotes", "Controles"));
+const RADIO: Item = Item::Area("subghz.radio", Both("Sub-GHz", "Sub-GHz"));
+const PINS: Item = Item::Area("pins.modules", Both("Pins", "Pinos"));
+
 impl Page {
     /// Those that open by name.
-    const ENTRIES: [Self; 17] = [
+    const ENTRIES: [Self; 18] = [
         Self::Lock,
         Self::LockShows,
         Self::Home,
@@ -155,6 +161,7 @@ impl Page {
         Self::Line,
         Self::Dolphin,
         Self::Sound,
+        Self::Signals,
         Self::Advanced,
         Self::Name,
         Self::Language,
@@ -186,6 +193,7 @@ impl Page {
             Self::Line => "line",
             Self::Dolphin => "dolphin",
             Self::Sound => "sound",
+            Self::Signals => "signals",
             Self::Advanced => "advanced",
             Self::Name => "name",
             Self::Language => "language",
@@ -209,6 +217,7 @@ impl Page {
             Self::Line => "settings.line",
             Self::Dolphin => "settings.dolphin",
             Self::Sound => "settings.sound",
+            Self::Signals => "settings.signals",
             Self::Advanced => "settings.advanced",
             Self::Name => "settings.name",
             Self::Language => "settings.language",
@@ -232,9 +241,10 @@ impl Page {
             Self::Days => REPEATS,
             Self::Display => Both("Display", "Tela"),
             Self::Battery | Self::Off => BATTERY,
-            Self::Line => Both("Status line", "Linha de estado"),
+            Self::Line => Both("Top bar", "Barra do topo"),
             Self::Dolphin => Both("Dolphin", "Golfinho"),
             Self::Sound => Both("Sound", "Som"),
+            Self::Signals => Both("Signals and pins", "Sinais e pinos"),
             Self::Advanced => Both("Advanced", "Avançado"),
             Self::Name => NAME,
             Self::Language => LANGUAGE,
@@ -244,28 +254,25 @@ impl Page {
     /// All rows that it can have.
     pub const fn items(self, order: DateOrder) -> &'static [Item] {
         match self {
+            // What a person comes for most often is first.
             Self::Index => &[
-                Item::Area("connection", Both("Connection", "Conexão")),
-                Item::Area("find", Both("Find Flipper", "Achar")),
-                Item::Open(Self::Lock),
-                Item::Open(Self::Home),
-                Item::Open(Self::Card),
-                Item::Open(Self::Clock),
                 Item::Open(Self::Display),
-                Item::Open(Self::Battery),
-                Item::Open(Self::Line),
-                Item::Open(Self::Dolphin),
-                Item::Area("look", Both("Look", "Visual")),
-                Item::Area("infrared.options", Both("Remotes", "Controles")),
-                Item::Area("subghz.radio", Both("Sub-GHz", "Sub-GHz")),
-                Item::Area("pins.modules", Both("Pins", "Pinos")),
                 Item::Open(Self::Sound),
-                Item::Open(Self::Advanced),
+                Item::Open(Self::Lock),
+                Item::Open(Self::Battery),
+                Item::Open(Self::Clock),
+                Item::Area("connection", Both("Connection", "Conexão")),
+                Item::Open(Self::Card),
+                Item::Open(Self::Home),
+                Item::Area("look", Both("Look", "Visual")),
                 Item::Open(Self::Language),
                 Item::Area("update", Both("Update", "Atualização")),
-                Item::Area("diagnostics", Both("Developer", "Técnico")),
+                Item::Area("find", Both("Find Flipper", "Achar Flipper")),
+                Item::Open(Self::Signals),
+                Item::Open(Self::Advanced),
                 Item::About,
             ],
+            Self::Signals => &[REMOTES, RADIO, PINS],
             Self::Lock => &[
                 Item::Passcode,
                 Item::Set("lock.after"),
@@ -388,6 +395,7 @@ impl Page {
                 Item::Set("advanced.long_names"),
                 Item::Set("advanced.case_color"),
                 Item::Recovery,
+                Item::Area("diagnostics", Both("Developer", "Técnico")),
                 Item::Reset,
                 Item::Wipe,
                 Item::Favorite,
@@ -441,6 +449,7 @@ impl Seen<'_> {
         let card = self.known.card.as_ref();
         match item {
             Item::Area(screen, _) => (self.has)(screen),
+            Item::Open(Page::Signals) => self.rows(Page::Signals).next().is_some(),
             Item::Set("device.sound") => settings.sound.is_some(),
             Item::Set("vibration.when") => settings.vibration.keys.get() > 0,
             Item::Set("clock.midnight") => settings.clock.hours == Hours::H12,
@@ -529,11 +538,38 @@ pub(crate) fn change_new_names(settings: &mut Device, steps: i32) {
     (settings.names.by, settings.names.word_first, _) = NEW_NAMES[next];
 }
 
+/// What tells the pages apart in the list of them. All else here has none, because its value needs the room.
+const fn icon(item: Item) -> Option<Icon> {
+    Some(match item {
+        Item::Open(Page::Display) => Icon::Light,
+        Item::Open(Page::Sound) => Icon::Sound,
+        Item::Open(Page::Lock) => Icon::Lock,
+        Item::Open(Page::Battery) => Icon::Battery,
+        Item::Open(Page::Clock) => Icon::Clock,
+        Item::Open(Page::Card) => Icon::SdCard,
+        Item::Open(Page::Home) => Icon::House,
+        Item::Open(Page::Language) => Icon::Globe,
+        Item::Open(Page::Signals) => Icon::Radio,
+        Item::Open(Page::Advanced) => Icon::Tools,
+        Item::About => Icon::Info,
+        Item::Area(screen, _) => match screen.as_bytes() {
+            b"connection" => Icon::Devices,
+            b"look" => Icon::Eye,
+            b"update" => Icon::Update,
+            b"find" => Icon::Fob,
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
 /// What a row is called while the device is held upright and it is not the selected one, which has room for all of its
 /// name. Each of these is whole and has the word that tells it from the rows beside it.
 fn short_name(item: Item) -> Option<Both> {
     Some(match item {
         Item::Area("files.options", _) => Both("File list", "Arquivos"),
+        Item::Area("find", _) => Both("Find", "Achar"),
+        Item::Open(Page::Signals) => Both("Signals", "Sinais"),
         Item::Favorite => common::FAVORITE,
         Item::Set("display.stays_lit") => Both("Lit", "Acesa"),
         Item::Set("display.light") => Both("Light", "Luz"),
@@ -556,7 +592,7 @@ fn short_name(item: Item) -> Option<Both> {
         Item::Person(ERASE_AFTER_TEN) => Both("10 wrong", "10 erros"),
         Item::LockKeys => Both("Keys only", "Só as teclas"),
         Item::LockAndTurnOff => Both("And turn off", "E desligar"),
-        Item::Set("lock_shows.line") => Both("Status", "Status"),
+        Item::Set("lock_shows.line") => Both("Top bar", "Barra"),
         Item::Set("lock_shows.hint") => Both("Hint", "Dica"),
         Item::Set("lock_shows.dolphin") => Both("Dolphin", "Golfinho"),
         Item::Set("line.dark_band") => Both("Band", "Faixa"),
@@ -626,6 +662,8 @@ impl Rows<'_> {
         // One row is made for all, and shown in one place, because a copy of both for each item takes 5 KB.
         let text;
         let row = match item {
+            // Held upright, beside its icon, the name of the language has no room.
+            Item::Open(Page::Language) if self.is_short => open(LANGUAGE),
             Item::Open(Page::Language) => open(LANGUAGE).detail(Detail::Text(language.name().into())),
             Item::Open(Page::Name) => open(NAME).detail(Detail::Text(Name(self.name()).into())),
             Item::Open(Page::Alarms) => {
@@ -635,8 +673,6 @@ impl Rows<'_> {
                     .map_or(Short::of(say(NONE)), |(hour, minute)| say::time(hour, minute, &settings.clock));
                 open(Page::Alarms.title()).detail(Detail::Text(text.as_str().into()))
             }
-            // Held upright its whole name has no room.
-            Item::Open(Page::Line) => open(Both("Status line", "Status")).detail(Detail::More),
             Item::Open(page) => open(page.title()).detail(Detail::More),
             Item::About => open(ABOUT).detail(Detail::More),
             Item::Area(_, words) => open(words).detail(Detail::More),
@@ -797,6 +833,11 @@ impl Rows<'_> {
     fn finish(&self, item: Item, mut row: Row<'_>, show: &mut dyn FnMut(Row<'_>)) {
         if let Some(short) = short_name(item).filter(|_| self.is_short) {
             row.name = self.sight.say(short).into();
+        }
+        // Each row of such a list opens another one, so nothing has to say so.
+        if let Some(icon) = icon(item) {
+            row = row.icon(icon);
+            row.detail = if let Detail::More = row.detail { Detail::None } else { row.detail };
         }
         match self.note {
             Some(note) => show(row.detail(Detail::Text(self.sight.say(note).into()))),

@@ -106,7 +106,7 @@ For whoever changes `crates/design`: what of Momentum has a place there, and wha
 | `Fonts/Secondary` | the regular letters |
 | `Fonts/BigNumbers` | the numerals |
 | `Fonts/Keyboard`, `Fonts/BatteryPercent` | the regular letters in these two places. We have none of their own |
-| 17 icons of up to 10 by 10 dots | 14 of our 56 icons |
+| 17 icons of up to 10 by 10 dots | 14 of our 57 icons |
 | the other 255 icons, and the 15 that move | nothing |
 | `Anims` | the animations of the home screen |
 

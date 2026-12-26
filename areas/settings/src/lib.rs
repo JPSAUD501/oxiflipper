@@ -156,7 +156,7 @@ enum Lack {
 }
 
 /// Back from these goes to where the person came from. From any other page it goes up in Settings.
-const LEAVES: [&str; 10] = [
+const LEAVES: [&str; 12] = [
     "about",
     "battery.details",
     "battery.off",
@@ -165,6 +165,8 @@ const LEAVES: [&str; 10] = [
     "card.format",
     "card.speed",
     "clock.first",
+    "dolphin",
+    "line",
     "reset",
     "wipe",
 ];
@@ -247,7 +249,8 @@ impl Settings {
         let lock = (Page::Lock, Item::Passcode);
         Some(match &self.screen {
             Screen::List(page, _) => match page {
-                Page::Index => return None,
+                // These two are a part of how the device looks, and are opened from there.
+                Page::Index | Page::Line | Page::Dolphin => return None,
                 Page::Date => (clock, Item::Date),
                 Page::Alarms => (Page::Clock, Item::Open(Page::Alarms)),
                 Page::Alarm => (Page::Alarms, Item::Alarm(self.alarm)),
@@ -873,6 +876,7 @@ impl Area for Settings {
             Entry { name: "line", words: Page::Line.title() },
             Entry { name: "dolphin", words: Page::Dolphin.title() },
             Entry { name: "sound", words: Page::Sound.title() },
+            Entry { name: "signals", words: Page::Signals.title() },
             Entry { name: "advanced", words: Page::Advanced.title() },
             Entry { name: "name", words: NAME },
             Entry { name: "reset", words: RESET },
@@ -1174,6 +1178,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
         give(words, Settings::new(Screen::Trouble(Does::Format, trouble)));
     }
 
+    give("", list(Page::Signals));
     give("", known(list(Page::Advanced)));
     give("mods", known(on(Page::Advanced, Item::Person("mods.send"))));
     give("recovery", known(on(Page::Advanced, Item::Recovery)));

@@ -80,7 +80,7 @@ options! {
         /// While the time is there.
         pub seconds: bool = false => Both("Seconds", "Segundos"),
         pub date: bool = true => Both("Date", "Data"),
-        pub line: bool = true => Both("Status line", "Linha de estado"),
+        pub line: bool = true => Both("Top bar", "Barra do topo"),
         /// The words. The keys are the same without them.
         pub hint: bool = true => Both("How to open it", "Como abrir"),
         /// It goes on behind the time.
@@ -91,7 +91,7 @@ options! {
 }
 
 options! {
-    /// The line that says how the device is.
+    /// The bar over a screen, which says how the device is.
     pub struct StatusLine on "settings.line" {
         pub battery: Gauge = Gauge::Bar => Both("Battery", "Bateria"),
         pub clock: bool = true => Both("Clock", "Relógio"),

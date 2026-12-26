@@ -25,7 +25,7 @@ const MOST_ROWS: usize = WIDTH / ROW as usize;
 const PICTURE: usize = WIDTH * HEIGHT / 8;
 
 /// The place of an icon here is its number, so a new one goes to the end.
-pub(crate) const ICONS: [Icon; 56] = [
+pub(crate) const ICONS: [Icon; 57] = [
     Icon::Star,
     Icon::Read,
     Icon::All,
@@ -82,10 +82,11 @@ pub(crate) const ICONS: [Icon; 56] = [
     Icon::Program,
     Icon::File,
     Icon::Disk,
+    Icon::Battery,
 ];
 /// How many of them each version has, from the first on. An older firmware does not know an icon that came later, so it has
 /// to know that the app is too new for it.
-pub(crate) const ICONS_OF: [usize; VERSION as usize] = [56];
+pub(crate) const ICONS_OF: [usize; VERSION as usize] = [57];
 const _: () = {
     assert!(ICONS.len() == Icon::ALL.len(), "a new icon goes to the end of `ICONS` too");
     assert!(ICONS.len() == ICONS_OF[ICONS_OF.len() - 1], "a new icon is a new version of the calls");

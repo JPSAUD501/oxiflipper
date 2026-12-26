@@ -17,8 +17,8 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultLeft, LookUseResult, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions, Says,
-    SdCard, Shown, Sight, Spot, Step, Title, To, Told,
+    Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions, Returned,
+    Route, Says, SdCard, Shown, Sight, Spot, Step, Title, To, Told,
     options::{Number, Rgb, Value as _},
     settings,
     settings::{Menu, Rainbow},
@@ -56,6 +56,8 @@ pub struct Look {
     shines: Option<[Rgb; 3]>,
     /// Scenes come without settings of their own, so this is what theirs would have. The first touch makes it so.
     made_up: Option<fn(&mut settings::Look)>,
+    /// Why the page of the selected row did not open.
+    note: Option<Both>,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put what is typed in")]
@@ -151,12 +153,15 @@ struct Report {
 const ADD_ROW: usize = 0;
 const ORIGINAL_ROW: usize = 1;
 const BEFORE_THEMES: usize = 2;
+/// Two pages of the settings, which say how the device looks and are kept there.
+const DOLPHIN_PAGE: &str = "settings.dolphin";
+const TOP_BAR_PAGE: &str = "settings.line";
 /// Light 1, 2 and 3 have six digits: two for each part of the color.
 const DIGITS: &[usize] = &[6];
 
 impl Look {
     const fn new(screen: Screen) -> Self {
-        Self { screen, kept: Kept::Nothing, is_entry: false, shines: None, made_up: None }
+        Self { screen, kept: Kept::Nothing, is_entry: false, shines: None, made_up: None, note: None }
     }
 
     const fn page(page: Page, selected: usize) -> Screen {
@@ -222,6 +227,7 @@ impl Look {
     /// One step back.
     fn back(&mut self, look: &settings::Look) -> Step {
         let light = |item| Self::page(Page::Light, Page::Light.row(item, look));
+        let first = |item| Self::page(Page::First, Page::First.row(item, look));
         self.screen = match &self.screen {
             Screen::Rows { page: Page::First, .. } => return Step::Leave,
             Screen::Rows { .. } | Screen::Themes(_) | Screen::Menus { .. } | Screen::Parts { is_used: false, .. }
@@ -229,10 +235,10 @@ impl Look {
             {
                 return Step::Leave;
             }
-            Screen::Rows { page: Page::Animations, .. } => Self::page(Page::First, 2),
-            Screen::Rows { page: Page::Light, .. } => Self::page(Page::First, 3),
-            Screen::Themes(_) | Screen::Parts { is_used: false, .. } => Self::page(Page::First, 0),
-            Screen::Menus { .. } => Self::page(Page::First, 1),
+            Screen::Rows { page: Page::Animations, .. } => first(Item::Animations),
+            Screen::Rows { page: Page::Light, .. } => first(Item::Light),
+            Screen::Themes(_) | Screen::Parts { is_used: false, .. } => first(Item::Theme),
+            Screen::Menus { .. } => first(Item::Menu),
             Screen::Add => Screen::Themes(Listing::Ready { selected: ADD_ROW, problem: None }),
             Screen::Working { job, .. } | Screen::Failed { job, .. } => Self::themes(Wanted::Theme(job.theme.clone())),
             Screen::NotAll => Self::themes(Wanted::InUse),
@@ -254,6 +260,8 @@ impl Look {
             Item::Menu => Self::menus(look),
             Item::Animations => Self::page(Page::Animations, 0),
             Item::Light => Self::page(Page::Light, 0),
+            Item::Dolphin => return Step::Go(Route::to(DOLPHIN_PAGE)),
+            Item::TopBar => return Step::Go(Route::to(TOP_BAR_PAGE)),
             Item::ShowAll => {
                 look.show_all = !look.show_all;
                 return Change::Moved.into();
@@ -353,13 +361,18 @@ impl Look {
             let name = sight.say(if is_short { item.short() } else { item.words() });
             let choice = |value| Row::new(name, change).detail(Detail::Choice(Label::from(value)));
             let text: Text<24>;
+            if let Some(note) = self.note.filter(|_| at == selected) {
+                return show(Row::new(name, open).detail(Detail::Text(sight.say(note).into())));
+            }
             show(match item {
                 Item::Theme => Row::new(name, open).detail(Detail::Text(match look.theme.as_str() {
                     "" => sight.say(ORIGINAL).into(),
                     theme => Name(theme).into(),
                 })),
                 Item::Menu => Row::new(name, open).detail(Detail::Text(sight.say(look.menu.words()).into())),
-                Item::Animations | Item::Light => Row::new(name, open).detail(Detail::More),
+                Item::Animations | Item::Dolphin | Item::TopBar | Item::Light => {
+                    Row::new(name, open).detail(Detail::More)
+                }
                 Item::Speed => {
                     text = Text::from_format(format_args!("{}%", look.speed.get()));
                     choice(text.as_str())
@@ -673,6 +686,7 @@ impl Area for Look {
             make_up(look);
             look.theme = theme;
         }
+        self.note = None;
         let step = self.follow(touch, is_ok, around);
         if !matches!(step, Step::Here(Change::Stay)) {
             self.shines = self.glow(&around.settings().look);
@@ -775,6 +789,15 @@ impl Area for Look {
             }
             _ => Change::Stay.into(),
         }
+    }
+
+    fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.note = match with {
+            Returned::NotOpened(ProblemCode::TooManyOpen) => Some(common::TOO_MANY),
+            Returned::NotOpened(_) => Some(common::FAILED),
+            Returned::Left | Returned::Answer(_) => None,
+        };
+        Change::Returned.into()
     }
 
     fn is_unsaved(&self) -> bool {
