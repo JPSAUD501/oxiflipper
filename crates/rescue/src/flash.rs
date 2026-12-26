@@ -28,9 +28,8 @@ impl Page {
     pub const RESIDENT: u8 = 6;
     /// The first of the firmware. The journal is between the two.
     pub const FIRMWARE: u8 = 8;
-    /// Where the firmware keeps its settings, with `crates/kept`, and a theme behind them. They
-    /// are the last ones that are ours, so no firmware of ours reaches them however much it grows, and an update leaves
-    /// them alone. Another firmware takes them as its own.
+    /// Where the firmware keeps its settings, with `crates/kept`, and a theme behind them. They are the last ones that
+    /// are ours, so they stay where they are when it grows. Another firmware takes them as its own.
     pub const STORE: Range<u8> = Self::COUNT - 9..Self::COUNT - 5;
     pub const THEME: Range<u8> = Self::STORE.end..Self::COUNT;
 
