@@ -27,6 +27,8 @@ embassy-sync = { workspace = true, features = ["defmt"] }
 embassy-time = { workspace = true, features = ["defmt", "tick-hz-32_768"] }
 embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
+embedded-hal = "1.0.0"
+embedded-hal-async = "1.0.0"
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
@@ -36,11 +38,15 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-modules.workspace = true
 oxiflipper-parts.workspace = true
+oxiflipper-ports.workspace = true
 oxiflipper-rescue.workspace = true
+oxiflipper-sandbox.workspace = true
 oxiflipper-second-core.workspace = true
 oxiflipper-services.workspace = true
 oxiflipper-signal.workspace = true
+oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-turns.workspace = true
@@ -55,11 +61,10 @@ oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
+oxiflipper-ibutton = { path = "../protocols/ibutton" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-kit.workspace = true
-oxiflipper-modules.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
-oxiflipper-sandbox.workspace = true
 oxiflipper-tetris = { path = "../apps/tetris" }
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 

@@ -8,7 +8,9 @@ How a firmware takes the place of another one, and what the device does when tha
 | --- | --- | --- |
 | 0 to 5, 24 KB | The **resident part**. It runs first, every time, and starts the firmware, the updater of the card or the recovery | Only an installation that comes from another firmware |
 | 6 and 7 | The **journal**: what was being done to the firmware | The resident part and the updater |
-| 8 to 214, 828 KB | The firmware | The updater |
+| 8 to 205, 792 KB | The firmware | The updater |
+| 206 to 210, 20 KB | The letters and icons that the person chose | Nobody yet |
+| 211 to 214, 16 KB | What has to outlive a restart and an update, such as settings and pairings | Nobody yet |
 | 215 and up | ST's radio stack, and what ST keeps there | Nobody here |
 
 **The resident part is why an update cannot leave the device without a way on.** Momentum's firmware fills all of its 860 KB and writes over itself from RAM, so a loss of power on the way leaves nothing that starts, and a computer has to help. Ours costs 32 KB, and as long as it is there the device goes on by itself. An update of ours never erases it, so what is wrong in it stays wrong until somebody installs all of the flash. That is the reason to keep it small and to put nothing in it that can wait.
@@ -37,6 +39,8 @@ It is loaded to the start of the RAM and started there, in the way that Momentum
 ## What is never written
 
 **The only name for a place in the flash is a [`Page`](../../crates/rescue/src/flash.rs),** and there is none after the last one that is ours. The driver looks once more where the radio stack of this device starts, in the option bytes (`SFSA`). So no package, however it is made, reaches the radio stack, the keys that ST keeps there, the one-time memory or the option bytes. They are compared with what the package expects, and that is told. A package with a piece for any of them is refused before the first write, where Momentum skips the piece without a word.
+
+**An update of ours leaves the theme and the store alone.** `Page` has their borders from [`memory.x`](../../firmware/memory.x), where the linker keeps the firmware out of them, and a package of ours that reaches them is refused. Another firmware takes those pages as its own. So when ours comes after it, they can have anything in them.
 
 ST's radio stack in a package is checked with the rest of it, and left where it is. Whoever knows which one the second core has gets told whether the package has another. The updater does not start that core, so only the firmware can ask it.
 

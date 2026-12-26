@@ -19,10 +19,14 @@ pub enum Pin {
     C0,
     /// The contact of the iButton.
     OneWire,
+    /// It has no place on the header. Those who drive any pin can drive the speaker too, as in upstream.
+    Speaker,
+    /// The same with the light of the infrared.
+    Light,
 }
 
 impl Pin {
-    /// From one end of the header to the other.
+    /// The ones on the header, from one end to the other.
     pub const ALL: [Self; 13] = [
         Self::A7,
         Self::A6,
@@ -39,7 +43,7 @@ impl Pin {
         Self::OneWire,
     ];
 
-    /// The one on the header.
+    /// The one on the header, or 19 and 20 for what has no place there.
     pub const fn number(self) -> u8 {
         self.names().0
     }
@@ -69,6 +73,8 @@ impl Pin {
             Self::C1 => (15, "C1", "PC1"),
             Self::C0 => (16, "C0", "PC0"),
             Self::OneWire => (17, "1W", "PB14"),
+            Self::Speaker => (19, "speaker", "PB8"),
+            Self::Light => (20, "infrared", "PB9"),
         }
     }
 

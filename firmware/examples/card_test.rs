@@ -65,7 +65,12 @@ mod light;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
+#[path = "../src/platform"]
+mod platform {
+    pub mod condition;
+}
 #[path = "../src/power.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod power;
 #[path = "../src/random.rs"]
 #[allow(dead_code, reason = "it has no job here")]

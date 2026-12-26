@@ -5,6 +5,7 @@
 //!
 //! - [`Edges`] makes pulses of the times at which a pin rose and fell.
 //! - [`Waves`] and [`Bursts`] make of pulses what a timer has to be told, and [`Queue`] says how far it got.
+//! - [`Left`] says how long that lasts, for whoever brings the next pulses.
 //! - [`Beat`] is a carrier in the steps that the timer has, and [`field`] judges the one of somebody else.
 //! - [`Slot`] and [`Responder`] are the two sides of a 1-Wire bus.
 
@@ -15,6 +16,7 @@ mod beat;
 mod bursts;
 mod capture;
 pub mod field;
+mod left;
 mod plan;
 mod queue;
 mod waves;
@@ -23,10 +25,11 @@ mod wire;
 pub use beat::Beat;
 pub use bursts::Bursts;
 pub use capture::{Edges, Heard, Inbox};
+pub use left::Left;
 pub use plan::{Entry, Plan};
 pub use queue::{Progress, Queue};
 pub use waves::{Tick, Waves, Width};
-pub use wire::{Action, Contact, Hold, Key, Responder, Slot, Step};
+pub use wire::{Action, Contact, Course, Hold, Key, Responder, Slot};
 
 /// How fast the core and both timers count.
 pub const CLOCK: u32 = 64_000_000;

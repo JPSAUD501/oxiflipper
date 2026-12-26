@@ -6,8 +6,8 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 
 ## Memory
 
-- **Flash: 860 KB for us, out of 1 MB, and 828 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has 828 KB, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
-- **RAM: 192 KB for us.** It is in two parts: 80 KB for what is always there, and 112 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
+- **Flash: 860 KB for us, out of 1 MB, and 792 KB of them for the firmware.** The first 32 KB start it, and [bring the device back](update.md#what-is-in-the-flash) when it does not start. The last 36 are for a theme, 20 KB at `0x080CE000`, and for what has to outlive an update, 16 KB at `0x080D3000`. The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) has all of these places, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so the updater reads it from the option bytes (`SFSA`).
+- **RAM: 192 KB for us.** It is in two parts: 56 KB for what is always there, and 136 KB for [what comes and goes](modules.md#memory). The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
 - **One-time memory: 32 bytes at `0x1FFF7000`** say which board, display, case, region and name a device has. The factory changed the layout twice, and [`identity.rs`](../../crates/parts/src/identity.rs) reads all three. The second half of the newest one is written later, so it can be missing. We only read it.
 
 ## Clocks
@@ -90,10 +90,9 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 
 | Part | Home |
 | --- | --- |
-| TIM1, TIM2, TIM17, LPTIM2, SPI1, COMP1, ADC1, VREFBUF, all of DMA2, the request generators of DMAMUX, the pins of the radios and most of the header | The [bench](../../firmware/src/bench.rs) |
-| USART1, DMA1 5 (out) and 6 (in), TX and RX | [`shared.rs`](../../firmware/src/shared.rs), as the serial port |
-| LPUART1, I2C3, DMA1 1 (out) and 7 (in), C1 and C0 | `shared.rs`, as the low-power serial port |
-| TIM16 | `shared.rs`, as the speaker |
+| TIM1, TIM2, TIM17, SPI1, COMP1, all of DMA2, the request generators of DMAMUX, lines 2 and 14, the pins of the radios, and pin 17 of the header, which is the one of the iButton | The [bench](../../firmware/src/bench.rs) |
+| The other pins of the header, with lines 0, 1, 4 and 7, LPTIM2, ADC1, VREFBUF, I2C3, USART1 with DMA1 5 (out) and 6 (in), and LPUART1 with DMA1 1 (out) and 7 (in) | [The owner of the header](../../firmware/src/header/owner.rs) |
+| TIM16, DMA1 2 | [`shared.rs`](../../firmware/src/shared.rs), as the speaker |
 | `PA3`, the 3.3 V of the header and of the SD card | `shared.rs`, as the supply |
 | SPI2 with its three wires, DMA1 3 (in) and 4 (out) | `shared.rs`, as the display and the card |
 | The select of the card and its contact, C12 and C10 | [`card.rs`](../../firmware/src/card.rs) |
@@ -108,14 +107,14 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 | The deep sleep of the core, and so the loop at the end of `main` | [`sleep.rs`](../../firmware/src/sleep.rs) |
 | The memory protection of the core | Regions 6 and 7 are of [`crash.rs`](../../firmware/src/crash.rs), and the others of whoever runs an app |
 | The cycle counter | Everybody. The board starts it, and reading it changes nothing |
-| `PA13` and `PA14`, which are SIO and SWC on the header | `shared.rs`, as the probe. A debug probe has them while no job does |
+| `PA13` and `PA14`, which are SIO and SWC on the header | The owner of the header. A debug probe has them while no job does |
 | LCD | Nobody. The Flipper has none, so its interrupt runs our tasks |
 | AES2 | The second core |
-| DMA1 2, COMP2, CRC, CRS, QUADSPI, SAI1, TSC, SysTick | Nobody |
+| COMP2, CRC, CRS, QUADSPI, SAI1, TSC, SysTick | Nobody |
 
 **A new driver is one file.** It has the driver, its interrupts and its task. Then `main.rs` starts the task in one line, and `board.rs` stops saying that the part has no driver. What others want from it goes through functions of that file, such as `light::wish`, so no other driver changes.
 
-**The loop at the end of `main` is where the chip sleeps.** The core gets there when no task has anything to do, and calls `sleep::rest` again and again.
+**The loop at the end of `main` is where the chip sleeps.** The core gets there when no task has anything to do. It runs the app that wants to run, or calls `sleep::rest`, again and again.
 
 ## Who takes turns
 
@@ -123,15 +122,18 @@ There are fewer timers than radios, so the bench has what more than one of them 
 
 | | Timers | DMA | Also |
 | --- | --- | --- | --- |
-| Infrared | TIM1, TIM2 | DMA2 1, 2 | A7 of the header, instead of its own LEDs |
+| Infrared | TIM1, TIM2 | DMA2 1, 2 | With a module on the header, A7 instead of its own LEDs |
 | RFID | TIM1, TIM2 | DMA2 1, 2 | The iButton pin, which is on its antenna, and the pin of the NFC interrupt |
 | iButton | TIM1, TIM2 | DMA2 1, 2 | Line 14. The pin and the comparator of RFID, for the keys that talk by themselves |
-| NFC | TIM1, TIM17 | | SPI1 |
+| NFC | TIM1, TIM17 | | SPI1, line 2 |
 | NFC as an ISO 14443-3A card | TIM1, TIM17, TIM2 | DMA2 1, 4 | SPI1, with its data pin as a plain output |
-| NFC as an ISO 15693 card | TIM1, TIM17, TIM2, TIM16 | DMA2 1 to 5 | The same |
-| Sub-GHz | TIM2 | DMA2 1, 2 | SPI1 |
-| Sub-GHz with a CC1101 on the header | TIM17 | DMA2 3, 4, 5 | SPI1, with the pins of the header |
+| NFC as an ISO 15693 card | TIM1, TIM17, TIM2, and TIM16 of the speaker | DMA2 1 to 5 | The same |
+| Sub-GHz | TIM2 | DMA2 1, 2 | SPI1. The speaker, while the person hears the signal |
+| Sub-GHz with a CC1101 on the header | TIM17 | DMA2 3, 4, 5 | SPI1, line 2, the pins of the header |
 | Pulses on the header | TIM1 on A7, LPTIM2 on A4 | | |
+| SPI on the header | | | SPI1, with A7, A6, B3 and a select |
+| Edges on the header | | | Line 2 for B2, 14 for pin 17 and SWC, 7 for A7 and RX, 4 for A4, 0 and 1 for C1 and C0 |
+| Voltages on the header | | | ADC1 and its reference |
 | A clock on the header | | | TX, so the serial port there can only hear meanwhile |
 | Serial ports of the header | | DMA1 5, 6 and 1, 7 | USART1 on TX and RX, LPUART1 on C1 and C0 |
 | Transfers over SPI1 | | DMA2 6, 7 | |
@@ -139,20 +141,23 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **DMA2 is the bench's, and DMA1 is for what works beside a radio.** Any channel can serve any part, so the numbers are our choice. Upstream makes the signal of an NFC card with DMA1 1 and 2, and moves the data of SPI2 over DMA2 6 and 7, so there the two buses take turns.
 - **Each serial port has a channel for each direction,** because modules and a bridge to USB receive while they send. Upstream has one for what comes in, and the core writes what goes out.
 - **Upstream also has a reader of pulses** on TIM2 with DMA1 4 and 5, which none of its own code uses. Ours would be on the bench, with the channels of Sub-GHz.
-- **The header is in four.** Sub-GHz notes the position that a GPS tells, so each serial port has turns apart from the bench. SWC and SIO have theirs because a debug probe loses the chip meanwhile.
-- **The speaker is not on the bench,** because tones play whatever a radio does. An ISO 15693 card needs its timer to hear the reader, and Sub-GHz lets the person hear a signal. Whoever has it makes the sound, and the tones of the interface are left out meanwhile.
+- **The pins of the header are lent one by one,** and not in a turn: see [who has a pin](#who-has-a-pin). So Sub-GHz notes the position that a GPS tells, and a pin that a person set to 3.3 V stays there while a radio works. Pin 17 is on the antenna of RFID, so it is on the bench.
+- **Some of what the header can do takes the bench too,** and so waits for the radios: pulses on A7, SPI, edges on B2 and on SWC, and all of pin 17. A job that has the bench brings it to its pins, which it can do later than it asked for them. Edges on A7 and on RX have the same line, so there is one of the two at a time. The rest works beside any radio inside.
+- **A job says beforehand what it needs,** in [`needs.rs`](../../crates/app/src/needs.rs). Each turn is a part there: whoever takes any of the bench has `Radio`, so NFC and edges on B2 refuse each other before either starts. The other pins of the header have none, because these are lent one by one.
+- **The speaker is not on the bench,** because tones play whatever a radio does. An ISO 15693 card needs its timer to hear the reader, and Sub-GHz lets the person hear a signal. Whoever has it makes the sound, and the tones of the interface are left out meanwhile. Its DMA brings it samples, or what Sub-GHz hears.
 
 **How a turn works.** [`turns`](../../crates/turns/src/lib.rs) gives a part to one at a time, in the order in which they asked. `take` waits, and `try_take` says at once that somebody has it, so that a screen can say so.
 
 - **A part always comes back at rest,** when a job ends and also when it is dropped halfway, because dropping the turn is what does it. The bench stops its DMA and puts its timers and SPI1 as after a reset. It also closes its interrupt lines, holds each select high, and low each pin that sends. So no driver finds what the one before it left.
 - **What is behind the part is up to the driver.** A radio chip goes to sleep in the `Drop` of its driver, over a blocking transfer. Code after an `await` does not run when a job is dropped.
+- **The start stops both radio chips before it does anything else with the board,** with [`radios::rest`](../../firmware/src/radios/mod.rs). A crash drops nothing. No wire leads from the reset of the processor to either chip, as far as upstream names them, so one that was sending could go on (**Assumed**). Upstream resets both at each start too, but only after most of its other drivers (**Read**). The stop goes over blocking SPI1, waits for nobody, and tells the log about a chip that does not answer. In the emulator it takes 52 µs.
 - **Whoever needs two parts takes them in the order of `Shared`,** from the top. Otherwise two could wait for each other forever.
 - **A turn on SPI2 or I2C1 is short,** a frame, a transfer or up to 32 blocks of the card, because the display and the light cannot wait. A card that reads can take up to 100 ms to find them, and has to stay selected meanwhile (**Assumed**, from what we know of the specification). The others last as long as the job.
 - **The one long turn on SPI2 is a card that has to start again.** For 250 ms its 3.3 V are off, and the three wires, its select and its contact are low, or it would get power through them. The display stands still meanwhile, as upstream's does, but the keys and the time go on: the interface waits for the bus and for them together, and draws the newest picture when it has it. The driver of the card takes the supply and then SPI2, and makes plain outputs of the wires, so if it is dropped halfway both come back at rest.
 - **A card that takes a read and then sends nothing holds SPI2 for up to 300 ms,** because it has to stay selected until we give up. A card that works sends its first block long before that.
 - **Whoever needs the 3.3 V of the header keeps the supply for as long.** The card starts again without losing its power then, which is enough for most, and nothing that hangs on the header is turned off by it.
 - **A dropped transfer can leave I2C1 stuck.** The part itself starts again, but a chip that was in the middle of a byte still holds the data line low until the clock moves. Nothing drops one today. The first driver that does has to give the bus those clock pulses, in the `rest` of `bus.rs`.
-- **Nobody is told that somebody waits.** So what works in the background all the time has to be asked for its part. The serial ports have such a thing: see [who has a serial port](#who-has-a-serial-port).
+- **Nobody is told that somebody waits.** So nothing that works in the background all the time may have a turn. What does, such as a port that waits for a module, has pins of the header, and hears it there.
 - **Eight can wait for the same part.** A ninth asks again and again until it has a place, and what is less urgent than the tasks stands still meanwhile.
 
 ## Pulses in and out
@@ -166,10 +171,11 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **A carrier is switched in whole waves,** so an edge can be off by half of one, 13 µs at 38 kHz. That does not add up over a signal. Upstream rounds in the same way.
 - **The antenna is compared with 0.6 V.** Upstream's name for it in ST's library is `1_2VREFINT`, which is one half of the reference and not 1.2 V (**Read** in RM0434, on `INMSEL`).
 - **What comes from the Sub-GHz chip goes through a filter of 16 µs in the timer,** as upstream has it, and then pulses under 30 µs are joined to the one before. Both ends of a pulse are late by the same, so its length is right.
-- **A key of 1-Wire answers in its interrupt.** The reader looks 15 µs after it pulls the wire. In the emulator ours pulls after 2 µs, and also understands a reader that pulls for only 1 µs and waits only 1 µs between two bits. The emulator reads the flash without waiting, so a chip is slower (**Assumed**: a few microseconds).
+- **A timer asks a key of 1-Wire, one slot at a time.** The core only pulls the wire. TIM1 then has DMA let go of it at one of its numbers, and take down the whole port at another. So a bit is read when it should be, whatever the core is at, and a slot begins late when a picture takes long, which no key minds: all of them are read and written in the emulator beside one of 60 ms. Upstream keeps every interrupt out for each slot instead.
+- **A key of 1-Wire answers in its interrupt.** The reader looks 15 µs after it pulls the wire. In the emulator ours pulls within 4 µs, and also understands a reader that pulls for only 1 µs and waits only 1 µs between two bits. The emulator reads the flash without waiting, so a chip is slower (**Assumed**: a few microseconds).
 - **At overdrive speed the key stays in that interrupt** until the reader is quiet for 15 ms, because the reader looks after 2 µs and an interrupt for each edge comes too late. Upstream does it at every speed. The keys, the tasks and all other drivers wait meanwhile, for 0.9 s at most, because our clock is wrong when nobody looks at it for 1 s. A DS1996 is read whole in 0.7 s. In the emulator the key pulls after 1.6 µs, so whether a chip is in time has to be seen on one (**Assumed**).
 - **The cycle counter goes on while the core sleeps** only because [`clock.rs`](../../firmware/src/clock.rs) leaves the debugger's clocks on in sleep. A key of 1-Wire and the search for a reader of RFID measure with it. Whoever turns that off to save power has to give them another clock.
-- **The 5 V of the header are not turned on here.** Infrared modules and some keys need them, and the services own that switch.
+- **The contact has the 5 V of the header while it asks keys,** as upstream has them for reading and writing, because there are blanks that need them. [Its port](../../firmware/src/ports/contact.rs) asks for them, waits half a second at most, and goes on without them if they do not come. They go off when it is dropped or becomes a key itself, and stay on for a person who turned them on. Nobody else here turns them on.
 
 ## Interrupts
 
@@ -189,11 +195,26 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 
 ## The header
 
-[`firmware/src/header`](../../firmware/src/header/mod.rs) is for whoever is told a pin only while it runs: a script, an agent, the GPIO app. A driver that always has the same pins borrows them from the bench by name, and the compiler sees who shares what. A script can ask for the same pin twice, and hears no the second time. In both cases the turn comes first, so two jobs never have the same pin.
+[`firmware/src/header`](../../firmware/src/header/mod.rs) drives any pin that it is told while it runs, for a script, an agent or the GPIO app, and lends one by its type to a driver that is written for that one, such as infrared.
+
+### Who has a pin
+
+[`owner.rs`](../../firmware/src/header/owner.rs) has a table of it. The rules are in [`Lending`](../../crates/header/src/lending.rs), which a computer tests.
+
+- **A job asks for all that it needs at once,** with its name, and hears at once that it gets it, or who has it. It never waits for somebody who does not let go. It asks for a pin, and also for a line, a timer or the converter, so two jobs never have the same.
+- **When the person says so, it takes over.** The one before it hears that, and drops what it has. The next one has the pins when the last of them is back, also when a driver outlives the loan that it came from.
+- **What only waits goes last.** A serial port that listens for a module lets go of its pins for anybody, and takes them again after. Once a module is there, that is somebody too, and has to be taken over.
+- **A job that needs the 5 V says so.** Its loan begins when they are there. When too much is drawn, or the battery is low, it is over with that reason, and a pin of somebody who needs none stays as it is.
+- **The table has no task,** because the ports that a screen uses may not wait. [`ports/pins.rs`](../../firmware/src/ports/pins.rs) does what it was told once the pins are there. Beside the job runs `keep`, which lets go when somebody takes over, whatever the job is doing.
+- **A pin keeps its level in the deep sleep,** so a loan that only holds one does not keep the chip awake. Pulses, the converter, a clock and the times of edges do.
+- **A wire that never rests cannot hold up the device.** After 8,000 edges its line closes until somebody looks again. A screen looks ten times a second, so it counts a wave of up to 40 kHz.
+- **A pin stays an input while its voltage is measured,** because a level and a voltage are read side by side. Upstream makes it analog first. The converter connects itself to the pin that it measures, so the values should be the same (**Assumed**).
+
+### What it does
 
 - **What is let go of is analog and has no pull,** as upstream leaves it, also when a job is dropped in the middle of a pulse or a byte. Embassy leaves the pull.
 - **A chip on I2C that was cut off in the middle of a byte** holds the data line low. The next one who takes the bus gives it up to nine clocks first, and says which wire is low when that does not help.
-- **The 5 V on pin 1** come from the cable when there is one, and else out of the battery, for as long as somebody wants them. The person switches them on and off. A module or a job has a share, which ends when it is dropped, so a script that crashes cannot leave them on. The charger turns them off by itself when too much is drawn. We see that within half a second, say why, and wait until somebody asks again: the shares from before count for nothing. As in upstream, a load may take 2.15 A for the first 30 ms, and 1.4 A after that.
+- **The 5 V on pin 1** come from the cable when there is one, and else out of the battery, for as long as somebody wants them. The person switches them on and off, and they stay on when the screen of that is left and when the device is locked, with a mark. An app, a module or a job has a share, which ends with it, so a script that crashes cannot leave them on. The charger turns them off by itself when too much is drawn. We see that within half a second, say why, end every loan that needs them, and wait until somebody asks again: the shares from before count for nothing. As in upstream, a load may take 2.15 A for the first 30 ms, and 1.4 A after that.
 - **The 3.3 V on pin 9 have no such guard.** They are the same as those of the SD card, and nothing on the board says that too much is drawn. The card is the first to fail then. Upstream does not know it either.
 - **SWC and SIO are only for a person who asked for them,** in upstream's debug mode or something like it, and it is up to the screen or the command to see to that. Whoever has them gives them back as a reset leaves them, so a probe should be able to connect again (**Assumed**).
 - **Pulses are as fast as the timers go:** 32 MHz, one tick high and one low. The fewer ticks a period has, the fewer steps its duty has, and at 32 MHz only half is left.
@@ -202,9 +223,9 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 
 ### Who has a serial port
 
-A module, the log, a GPS and a tool may all want the same one. [`modules.rs`](../../firmware/src/header/modules.rs) decides:
+A module, the log, a GPS and a tool may all want the same one. [Who has a pin](#who-has-a-pin) says it, and [`modules.rs`](../../firmware/src/header/modules.rs) does the rest:
 
-1. **A job that asks for it gets it,** through `serial` or `low_power_serial` there, and not through `take`. What works in the background stops at once. A module that was connected hears nobody any more, and calls again when the job is over. `has_module` lets a screen ask the person first.
+1. **A job that asks for it gets it** from a port that waits, and from the log, which both stop at once. While a module is connected, the job hears that, and takes over if the person agrees. The module then hears nobody any more, and calls again when the job is over.
 2. **Else a module may have it,** on the port that the person chose. Until one calls, the port is off and only a falling edge of its input wakes the chip.
 3. **The log goes out on the same port meanwhile,** if the person wants it there, and is quiet while a module is connected. Upstream writes both at once, and they disturb each other. Its log is on from the start, and ours is off until somebody turns it on.
 
@@ -222,6 +243,7 @@ The port tells a byte with a wrong parity, stop bit or noise as `Wrong`, in the 
 - **What a damaged byte does.** Send three with a wrong parity in the second: the first, a `Wrong` and the third have to come. If the chip hands the damaged one over after all, it is heard right before its `Wrong`, and nothing else changes.
 - **A key that we pretend to be,** with a real reader. The answer to a bit has to start within a few microseconds, and at overdrive speed within one or two. The emulator does not measure that.
 - **5 V with too much on them,** and a cable that goes in and out meanwhile. The emulator's charger knows no fault.
+- **A pin that is measured while it is an input,** against the same pin when it is analog.
 - **The converter,** against a meter. Its noise with the converter of the core voltage running is unknown, as is whether the trim of the reference is read from the right place.
 
 ## On the internal I2C
@@ -287,7 +309,7 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
 
-- **It has a stack of its own,** because the other one may be what broke.
+- **It has a stack of its own,** because the other one may be what broke: [the end of the arena](modules.md#memory), after it turned off the memory protection and DMA.
 - **1 KB below the stack may not be touched, nor the first megabyte,** where a null pointer goes. A call that takes more than 1 KB at once can jump over it.
 - **A hang is noticed twice.** The clock of the tasks looks whether they took a turn in the last four seconds, and the record says where it hangs. If that interrupt does not come either, the chip's own watchdog restarts it after eight, and then there is no record.
 - **An app that never waits is not a hang.** It runs below the tasks, and they go on.
@@ -331,7 +353,8 @@ What the emulator cannot say about the services, with what goes wrong if we are 
 3. **Turning off, and back on with Back, with a cable and with the alarm.** Then look whether the date went on.
 4. **The date from Momentum to here and back.**
 5. **The 5 V,** with nothing on the header, with a load, and with a cable that comes and goes.
-6. **The pulses for LEDs of any color,** with an oscilloscope on `PA8`: 0.3 µs high for a 0 and 0.6 µs for a 1.
+6. **Whether a radio chip goes on through a reset of the processor,** and whether the start then stops it: plant a crash while the NFC field is on, and while the CC1101 listens, and look at what each chip says it does before the stop and after.
+7. **The pulses for LEDs of any color,** with an oscilloscope on `PA8`: 0.3 µs high for a 0 and 0.6 µs for a 1.
 
 ## The way back
 

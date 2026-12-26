@@ -29,16 +29,24 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/emulator"))
 from trial import PATIENCE, NoEmulator, Trial  # noqa: E402
 
-MARK = b"oxi signal test1"
-WORDS = ("trial", "done", "millis", "pictures", "blocks", "keys", "heard_length", "said_length")
+MARK = b"oxi signal test2"
+WORDS = ("trial", "done", "millis", "pictures", "longest", "blocks", "keys", "heard_length", "said_length")
 HEARD = SAID = 8192
 SILENCE, LOST = 0, -(1 << 31)
 BEATS = 64
 """Of the clock, in a microsecond."""
+LONG = 150
+"""How many milliseconds a key is held to count beside the longest page. Who looks at the keys waits 60 for that one."""
+AHEAD = 40, 50
+"""How many milliseconds of a signal the light has at least while it asks for more, and how many it wants at most."""
 
-ENDS_IN_SILENCE = {"Pioneer at 105 percent": ["NEC 0x12 0x35"]}
-"""This capture ends 525 us after its last mark, which is one bit too many for NEC. In the air that space goes on, and what
-is left is a NEC code to the bit."""
+NOT_AS_UPSTREAM = {
+    # It ends 525 us after its last mark, which is one bit too many for NEC. In the air that space goes on, and what is left
+    # is a NEC code to the bit.
+    "Pioneer at 105 percent": ["NEC 0x12 0x35"],
+    # Only 6.6 ms are between these codes, and Momentum wants 9 to hear that one ends, so it hears the first.
+    "SIRC20 0x1FFF 0x7F, held": ["SIRC20 0x1FFF 0x7F"] * 3,
+}
 
 Pulses = list[int]
 """Lengths, which are negative while the pin is low or the light is off."""
@@ -171,7 +179,8 @@ class Turn:
 
 class Signals(Trial):
     def __init__(self, firmware: Path, emulator: Path):
-        super().__init__(firmware, emulator)
+        # A cable has 5 V of its own, so nobody would see them go off.
+        super().__init__(firmware, emulator, "--unplugged")
         self.right = True
         self.trace = Path(os.environ["OXIFLIPPER_TIMER_TRACE"])
 
@@ -192,8 +201,8 @@ class Signals(Trial):
         if fault := self.fault():
             raise Stuck(f"the program stopped: {fault}")
 
-    def touch(self, key: str) -> None:
-        self.ask(f"sendkey {'ret' if key == 'ok' else key} 30")
+    def touch(self, key: str, millis: int = 30) -> None:
+        self.ask(f"sendkey {'ret' if key == 'ok' else key} {millis}")
 
     def pass_time(self, millis: int) -> Report:
         """With some keys that no trial wants."""
@@ -204,7 +213,7 @@ class Signals(Trial):
 
     def leave(self) -> None:
         before = self.report()
-        self.touch("right")
+        self.touch("right", LONG)
         after = self.until(lambda report: report.trial == before.trial + 1, "the next trial")
         said = [line for line in after.said(before.said_length).splitlines() if "at rest" in line]
         self.tell("all is at rest after it", not said, "; ".join(said))
@@ -214,7 +223,7 @@ class Signals(Trial):
         """Has the example send, or whatever else it does with OK, and gives what it said."""
         before = self.report()
         self.trace_starts = self.trace.stat().st_size
-        self.touch("ok")
+        self.touch("ok", LONG)
         time.sleep(0.05)
         while True:
             for key in ("up", "left", "down"):
@@ -259,7 +268,7 @@ class Signals(Trial):
     def forget(self) -> None:
         """Has the example start with a decoder that knows nothing. One that goes on knows a key that is held."""
         before = self.report()
-        self.touch("ok")
+        self.touch("ok", LONG)
         self.until(lambda report: report.done > before.done, "a new decoder")
 
     def play_in(self, part: str, pulses: Pulses, millis: int) -> tuple[list[int], str]:
@@ -285,7 +294,7 @@ class Signals(Trial):
         for name, fields in golden("infrared/decode"):
             pulses = without_ends(unpack(dict(fields)["pulses"]))
             wanted = [with_highest_bit(value) for key, value in fields if key == "message"]
-            wanted = ENDS_IN_SILENCE.get(name, wanted)
+            wanted = NOT_AS_UPSTREAM.get(name, wanted)
             found = ""
             self.forget()
             # The emulator takes no more than 4096 at once, and one capture has more.
@@ -319,6 +328,13 @@ class Signals(Trial):
         self.tell("what came before is whole", before == without_ends(pulses[: len(heard[:cut])])[: len(before)]
                   and cut > 0, f"{len(before)} pulses")
         self.tell("and so is what comes after", 0 < len(after) and after == pulses[-len(after) :], f"{len(after)} pulses")
+        # This time the signal is over before anyone comes back.
+        self.forget()
+        heard, _ = self.play_in("ir", [abs(pulse) for pulse in without_ends(made(2000, 100, 50))], 3000)
+        self.tell("a signal that was lost to its end is over with a silence", heard[-2:] == [LOST, SILENCE])
+        pulses = without_ends(made(50, 100, 200))
+        heard, _ = self.play_in("ir", [abs(pulse) for pulse in pulses], 400)
+        self.tell("and the next one is heard from its first pulse", heard[: len(pulses)] == pulses, f"{len(heard)} heard")
 
     def hear_subghz(self) -> None:
         start = self.report()
@@ -355,7 +371,7 @@ class Signals(Trial):
 
     def hear_cards(self, demodulation: str) -> None:
         self.trace_starts = self.trace.stat().st_size
-        self.touch("ok")
+        self.touch("ok", LONG)
         start = self.pass_time(100)
         hertz, duty = (125_000, 0.5) if demodulation == "ASK" else (62_500, 0.25)
         field, wave = self.look_at("rfid", "field"), self.played(1)[-1]
@@ -388,13 +404,16 @@ class Signals(Trial):
         self.ask("qom-set /machine/rfid tag none")
 
     def hear_talking_keys(self) -> None:
-        for kind, *data in (("cyfral", "A1", "B2"), ("metakom", "C3", "55", "33", "0F")):
-            text = self.key(kind, *data)
-            round_ = [int(word) for word in re.search(r"^wave (.*)$", text, re.M)[1].split(",")]
-            now = self.pass_time(200)
+        for name, wanted, sent in talking_keys():
+            before = self.report()
+            round_ = joined(sent)
+            self.give("ibutton", "key", "type wave\nwave " + ",".join(f"{pulse:+d}" for pulse in round_) + "\n")
+            now = self.pass_time(400)
             heard = [pulse for pulse in now.heard(max(0, now.heard_length - HEARD)) if pulse][-2 * len(round_) - 1 : -1]
             off = off_round(heard, round_)
-            self.tell(f"a key of {kind}, twice around", off is not None and off <= 1, f"off by {off} us")
+            self.tell(f"{name}, twice around", off is not None and off <= 1, f"off by {off} us")
+            said = re.sub(r"[][, ]+", " ", now.said(before.said_length)).strip()
+            self.tell("the decoder knows it", said == wanted, said)
         self.ask("qom-set /machine/ibutton key none")
 
     def key(self, kind: str, *data: str) -> str:
@@ -406,41 +425,74 @@ class Signals(Trial):
     # ------------------------------------------------------------------ 1-Wire
 
     def ask_a_key(self) -> None:
-        for number in ("01 23 45 67 89 AB CD", "01 00 00 00 00 00 00", "01 FF FF FF FF FF FF"):
-            rom = re.search(r"^rom (.*)$", self.key("ds1990", *number.split()), re.M)[1].upper()
+        for name, fields in golden("ibutton/files"):
+            fields = dict(fields)
+            if fields.get("saved") != "the same" or fields.get("manufacturer") != "Dallas" or name.startswith("the "):
+                continue
+            text = fields["file"].strip('"').encode().decode("unicode_escape")
+            file = Path(self.scratch.name) / "key.ibtn"
+            file.write_text(text)
+            self.key(str(file))
+            rom = re.search(r"^Rom Data: (.*)$", text, re.M)[1]
+            memory = bytes.fromhex(found[1]) if (found := re.search(r"^(?:Sram|Eeprom) Data: (.*)$", text, re.M)) else b""
+            self.reads(name, rom, memory, 2)
+        memory = bytes(at * at >> 3 & 0xFF for at in range(8192))
+        text = self.key("ds1996", *"0C 12 34 56 78 9A BC".split())
+        lines = [line for line in text.splitlines() if not line.startswith("mem ")]
+        lines += [f"mem {memory[at : at + 32].hex(' ')}" for at in range(0, len(memory), 32)]
+        self.give("ibutton", "key", "\n".join(lines) + "\n")
+        self.reads("a DS1996", "0C 12 34 56 78 9A BC 05", memory, 1)
+        for blank, wanted in (("rw1990.1", "Rw1990_1"), ("rw1990.2", "Rw1990_2"), ("tm2004", "Tm2004"), ("tm01x", "Tm01x")):
+            self.key(blank)
             _, said = self.ok()
-            self.tell(f"the number of a DS1990A, {rom}", said.strip() == f"true {rom}", said.strip())
+            _, _, written, after, _ = said.splitlines()
+            self.tell(f"a {blank} takes a number, beside the longest page", written == f"Some(As({wanted}))", written)
+            self.tell("and has it", after.startswith("[01, 12, 34, 56, 78, 9A, BC, 3D]"), after)
         self.ask("qom-set /machine/ibutton key none")
         _, said = self.ok()
-        self.tell("nobody there", said.startswith("false"), said.strip())
+        self.tell("nobody there", said.startswith("Nothing"), said.splitlines()[0])
+
+    def reads(self, name: str, rom: str, memory: bytes, times: int) -> None:
+        """The other side reads it so many times, the second one beside the longest page."""
+        wanted = f"[{rom.replace(' ', ', ')}] {sum(at * byte for at, byte in enumerate(memory, 1)) & 0xFFFF_FFFF} "
+        _, said = self.ok()
+        first, fed, *second, unfed = said.splitlines()
+        self.tell(f"{name} and its {len(memory)} bytes", first.startswith(wanted), first)
+        self.tell("it had 5 V, and has none after", fed == "5 V: FromBattery" and unfed.startswith("5 V: Off"), unfed)
+        self.tell("the same beside the longest page", len(second) == times - 1 and all(
+            line.startswith(wanted) for line in second), *second)
 
     def be_a_key(self) -> None:
-        number = 0x8967_4523_0123_4501
-        wanted = [number >> bit & 1 for bit in range(64)]
+        number = bytes.fromhex("0C 12 34 56 78 9A BC 05") + bytes(at * 7 & 0xFF for at in range(32))
+        wanted = [byte >> bit & 1 for byte in number for bit in range(8)]
 
-        def write(byte: int, one: int, zero: int, slot: int, gap: int) -> Pulses:
-            row: Pulses = []
-            for bit in range(8):
-                row += [-one, slot - one + gap] if byte >> bit & 1 else [-zero, max(slot - zero, 0) + gap]
-            return row
+        def write(byte: int, one: Pulses, zero: Pulses) -> Pulses:
+            return [part for bit in range(8) for part in (one if byte >> bit & 1 else zero)]
 
+        self.ok()
         # The shortest and the longest that a reader may take: a reset, a one, a zero, and the start of a bit it reads. Then
         # one at overdrive speed, with the times of upstream's own, which looks at a bit 2 us after it pulled the wire.
-        fast = [100, -480, 480, *write(0x3C, 6, 60, 60, 10)]
-        for words, before, reset, rest, one, zero, slot, gap, look, presence in (
-            ("a fast reader", [100], 480, 480, 1, 60, 60, 1, 15, 68),
-            ("a slow one", [100], 960, 480, 15, 120, 60, 10, 15, 68),
-            ("one at overdrive speed", fast, 70, 49, 1, 8, 9, 1, 2, 9),
+        fast = [100, -480, 480, *write(0x3C, [-6, 64], [-60, 10])]
+        for words, before, reset, rest, one, zero, look, presence in (
+            ("a fast reader", [100], 480, 480, [-1, 60], [-60, 1], 15, 68),
+            ("a slow one", [100], 960, 480, [-15, 55], [-120, 10], 15, 68),
+            ("one at overdrive speed", fast, 70, 49, [-1, 8], [-8, 3], 2, 9),
         ):
-            line = [*before, -reset, rest, *write(0x33, one, zero, slot, gap)]
-            first = len(line)
-            for _ in wanted:
-                line += [-one, slot - one + gap]
+            line = [*before, -reset, rest]
+            bits = []
+            # Its number, and then its memory from the start on.
+            for command, count in (([0x33], 64), ([0xF0, 0, 0], len(wanted) - 64)):
+                for byte in command:
+                    line += write(byte, one, zero)
+                for _ in range(count):
+                    bits.append(len(line))
+                    line += one
             start = self.report()
             self.give("ibutton", "line", ",".join(map(str, line)))
+            self.touch("up", LONG)
             while (said := self.look_at("ibutton", "line")) == "busy":
-                self.touch("up")
-            self.tell_load(start, self.pass_time(50))
+                self.touch("up", LONG)
+            self.tell_load(start, self.pass_time(400))
             moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
             pulls = [(moves[at][0], moves[at + 1][0]) for at in range(0, len(moves) - 1, 2)]
             at_reset = sum(map(abs, before)) + reset
@@ -448,14 +500,14 @@ class Signals(Trial):
             self.tell(f"{words} is told that it is there",
                       len(here) == 1 and here[0][0] <= at_reset + presence < here[0][1],
                       ", ".join(f"after {low - at_reset:.1f} us, for {high - low:.1f} us" for low, high in here))
-            at, read, latest, shortest = sum(map(abs, line[:first])), [], 0.0, 1e9
-            for low, high in zip(line[first::2], line[first + 1 :: 2], strict=True):
+            read, latest, shortest = [], 0.0, 1e9
+            for first in bits:
+                at, low, high = sum(map(abs, line[:first])), line[first], line[first + 1]
                 mine = [pull for pull in pulls if at <= pull[0] < at + abs(low) + high]
                 read.append(0 if any(pull[0] <= at + look < pull[1] for pull in mine) else 1)
                 for pull in mine:
                     latest, shortest = max(latest, pull[0] - at), min(shortest, pull[1] - at)
-                at += abs(low) + high
-            self.tell(f"{words} reads its number", read == wanted,
+            self.tell(f"{words} reads its number and 32 bytes", read == wanted,
                       f"it pulls {latest:.1f} us after the reader at the latest, and until {shortest:.1f} us at least")
 
     # ----------------------------------------------------------------- sending
@@ -476,8 +528,10 @@ class Signals(Trial):
             # One tick of rest in front of a signal is the price of a pin that nothing moves by accident.
             played = without_ends(played)
             wanted = without_ends(wanted)
-        elif played[-1] > 0:
-            played, wanted = played[: len(wanted)], wanted
+        else:
+            # Nobody can tell the rest from a pulse that is high, so that tick is one, and so is what comes at the end.
+            wanted = wanted[: len(wanted) - (wanted[-1] > 0)]
+            played = played[played[0] > 0 > wanted[0] :][: len(wanted)]
         if len(played) != len(wanted):
             self.tell(name, False, f"{len(played)} pulses, and not {len(wanted)}")
             return
@@ -509,19 +563,64 @@ class Signals(Trial):
             is_on = turn.is_on
         return turns
 
+    def judge_asking(self, said: str) -> bool:
+        """Whether the light says that all of it went out."""
+        is_out, ahead, _ = said.split()
+        self.tell("nobody was asked for more before that was due", int(ahead) <= AHEAD[1] * 1000,
+                  f"{int(ahead) / 1000:.1f} ms ahead at most")
+        return is_out == "true"
+
     def send_infrared(self) -> None:
         for frequency, period in ((10_000, 6400), (38_000, 1684), (56_000, 1143), (1_000_000, 64)):
             _, said = self.ok()
             turns = self.played(1)
-            self.tell(f"at {frequency} Hz", said.strip() == "true" and all(turn.wave == period for turn in turns),
+            self.tell(f"at {frequency} Hz", self.judge_asking(said) and all(turn.wave == period for turn in turns),
                       f"{period} beats for each wave")
             self.judge_time(turns[:-1], 1000 / BEATS)
             wanted = [pulse * BEATS for pulse in made(1000, 100, 900)]
             self.judge("the light", [turn.carrier(3) for turn in turns], wanted, period // 2, "beats")
         _, said = self.ok()
-        self.judge("a module on A7, which is not there", [turn.carrier(1) for turn in self.played(1)],
+        self.tell("a module on A7", self.judge_asking(said))
+        self.judge("its light", [turn.carrier(1) for turn in self.played(1)],
                    [pulse * BEATS for pulse in made(100, 100, 900)], 842, "beats")
-        self.tell("and that is known", said.strip() == "true")
+        _, said = self.ok()
+        self.tell("a carrier that there is not is not sent", said.startswith("false") and not self.played(1), said.strip())
+        _, said = self.ok()
+        self.tell("no module is there, and that is known", said.strip() == "true")
+
+    def learn_and_send(self) -> None:
+        """One job with the receiver and the light, while the display has the most to do."""
+        for page in ("a long page", "the longest page"):
+            wrong, names, captures = [], set(), []
+            for name, fields in golden("infrared/decode"):
+                pulses = without_ends(unpack(dict(fields)["pulses"]))
+                wanted = [with_highest_bit(value) for key, value in fields if key == "message"]
+                protocol = wanted[0].split()[0] if wanted else ""
+                # One for each protocol, so that none is taken for a key that is held.
+                if wanted and protocol not in names and name not in NOT_AS_UPSTREAM and len(pulses) <= 4096:
+                    names.add(protocol)
+                    captures.append((name, pulses, wanted))
+            before = self.report()
+            for name, pulses, wanted in captures:
+                heard, said = self.play_in("ir", [abs(pulse) for pulse in pulses], 400)
+                if self.compare(heard, pulses) not in (0, 1) or said.splitlines() != wanted:
+                    wrong.append(f"{name} ({said!r}, and not {wanted})")
+            now = self.report()
+            self.tell_load(before, now)
+            waits = now.longest / 1000
+            self.tell(f"{page}, which keeps the others waiting for {waits:.1f} ms: {len(captures)} remotes are learned",
+                      not wrong, ", ".join(wrong))
+            _, said = self.ok()
+            self.tell("while it listens, nothing is sent", "still uses" not in said)
+            said = said.splitlines()[-1]
+            is_out, waits = self.judge_asking(said), int(said.split()[2]) / 1000
+            if waits < AHEAD[0]:
+                self.tell(f"a signal is sent, although others wait for {waits:.1f} ms", is_out)
+                self.judge("the light", [turn.carrier(3) for turn in self.played(1)],
+                           [pulse * BEATS for pulse in made(1000, 100, 900)], 842, "beats")
+            else:
+                self.tell(f"no signal is sent whole, as {waits:.1f} ms are more than the {AHEAD[0]} ms that are ahead,"
+                          " and that is known", not is_out)
 
     def send_subghz(self) -> None:
         for shortest, span in ((100, 900), (30, 20)):
@@ -550,19 +649,32 @@ class Signals(Trial):
             self.judge(f"pulses from {shortest} us, in waves of the field", played, made(4000, shortest, span), 4, "us")
 
     def be_a_key_that_talks(self) -> None:
-        _, said = self.ok()
-        self.tell("it was sent", said.strip() == "true", said.strip())
-        turns = self.played(1)
-        self.judge_time(turns[:-1], 1000 / BEATS)
-        played = [part for turn in turns for part in turn.level(2, False)]
-        self.judge("the contact", played, [pulse * BEATS for pulse in made(2000, 38, 200)], 0, "beats", is_low_at_rest=False)
+        sent = {name: pulses * 50 for name, _, pulses in talking_keys()}
+        gap = 125
+        metakom = [-gap, *sent["Metakom 12355678"]]
+        metakom[-1] += gap
+        for page in ("no page", "a long page"):
+            for name, wanted in (("pulses", made(2000, 38, 200)), ("Cyfral 1234", sent["Cyfral 1234"]),
+                                 ("Metakom 12355678", metakom)):
+                _, said = self.ok()
+                is_out, waits = said.split()
+                self.tell(f"{name} beside {page}, which keeps the others waiting for {int(waits) / 1000:.1f} ms",
+                          is_out == "true", said.strip())
+                turns = self.played(1)
+                self.judge_time(turns[:-1], 1000 / BEATS)
+                played = [part for turn in turns for part in turn.level(2, False)]
+                self.judge("the contact", played, [pulse * BEATS for pulse in wanted], 0, "beats", is_low_at_rest=False)
 
     def stop_halfway(self) -> None:
         parts = ("infrared", "Sub-GHz", "writing a card", "being a card", "a key that talks", "a key of 1-Wire",
-                 "a source that is late")
+                 "asking a key of 1-Wire", "a source that is late")
         for part in parts:
             _, said = self.ok()
-            self.tell(f"{part}: it stops, and all is at rest", said.strip() == "true", said.strip())
+            *fed, stopped = said.splitlines()
+            self.tell(f"{part}: it stops, and all is at rest", stopped == "true", said.strip())
+            if fed:
+                self.tell("the 5 V stay on for the person who turned them on, and only until that one turns them off",
+                          fed[0] == "5 V: FromBattery" and fed[1].startswith("5 V: Off"), " and ".join(fed))
 
     PARTS = {
         "hear-infrared": hear_infrared,
@@ -580,6 +692,7 @@ class Signals(Trial):
         "be-a-card": be_a_card,
         "be-a-key-that-talks": be_a_key_that_talks,
         "stop-halfway": stop_halfway,
+        "learn-and-send": learn_and_send,
     }
 
     def try_all(self, parts: list[str]) -> None:
@@ -590,9 +703,22 @@ class Signals(Trial):
                 part(self)
                 self.leave()
             else:
-                self.touch("right")
+                self.touch("right", LONG)
                 self.until(lambda report, number=number: report.trial == number + 1, "the next trial")
         self.check()
+
+
+def talking_keys() -> Iterator[tuple[str, str, Pulses]]:
+    """The keys that say their number by themselves: which one, what a decoder makes of it, and the pulses of one round."""
+    parts = {name: dict(fields) for name, fields in golden("ibutton/signals")}
+    for name, fields in parts.items():
+        heard = parts.get(f"{name}, as it is sent", {}).get("heard")
+        if "sent" in fields and heard and heard != "nothing":
+            kind, number = heard.split()
+            pulses = unpack(fields["sent"])
+            # Of a Metakom it has the start of the next round too, and the gap before the first one, which is in its end.
+            round_ = pulses[1 : 1 + 2 * 35] if kind == "Metakom" else pulses
+            yield name, f"{kind} {bytes.fromhex(number).hex(' ').upper()}", round_
 
 
 def with_highest_bit(message: str) -> str:

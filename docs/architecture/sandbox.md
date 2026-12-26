@@ -97,7 +97,7 @@ A file `.oxi`, of numbers with the lowest byte first:
 
 ## What the emulator proves
 
-QEMU has the memory protection of this core, with its regions and their eighths, the levels of privilege, and the faults with their addresses. [`app_test`](../../firmware/examples/app_test.rs) runs four real apps there, step by step beside the same app without a cage, and their pictures are the same. Then [one app](../../firmware/apps/examples/hostile.rs) tries every way out that we know, and after each the next one runs.
+QEMU has the memory protection of this core, with its regions and their eighths, the levels of privilege, and the faults with their addresses. [`app_test`](../../firmware/examples/app_test.rs) runs four real apps there, step by step beside the same app without a cage, and their pictures are the same. Then [one app](../../firmware/apps/examples/hostile.rs) tries every way out that we know, and after each the next one runs. Before all of that the trial crashes by itself: alone, while an app is open, while one runs, with a task that hangs beside one, and while DMA writes over the arena. The start after each has the right record.
 
 What it cannot say, from the ARMv7-M Architecture Reference Manual (DDI 0403E.e) where it says **Read**:
 
@@ -125,7 +125,7 @@ Read from what the linker made, and for Momentum from the `firmware.elf` and the
 | QR Code | 45,891 | 71,680 | 15,512 | 10,665 |
 | Barcode | 62,598 | 81,920 | 36,576 | 16,667 |
 
-**An app of ours is much larger, and that is the price of the wall.** Momentum's apps can call more than 2,600 functions of the firmware directly, with nothing between them. Ours bring their own copy of what they use of `kit` and `design`, both languages, a desk, and a stack that is large enough for the deepest call. The arena has 112 KB, so one app fits at a time, with room for a module beside most of them.
+**An app of ours is much larger, and that is the price of the wall.** Momentum's apps can call more than 2,600 functions of the firmware directly, with nothing between them. Ours bring their own copy of what they use of `kit` and `design`, both languages, a desk, and a stack that is large enough for the deepest call. The arena has 136 KB, so one app fits at a time, with room for a module beside most of them.
 
 **A hard screen keeps everything else waiting for up to 115 ms.** The firmware draws it in one go, in a task, and a text is laid out again for each picture: once to know how long it is, once for each page that the person turns, and once to draw it. A screen has room for 3,900 bytes of it. We looked for the worst among 66 texts, from line breaks and letters that the display does not have to mixes of both, in every kind of screen that has a text, in one part and in 48, from different places in it and in the ways to hold the device. It is one value of letters that the display does not have, two pages further: 114.7 ms. The trial has two of the hardest beside a task that wants its turn every 10 ms, and fails when that waits longer than 130 ms. This counts instructions too, and a real core waits for its flash as well.
 

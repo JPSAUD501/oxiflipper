@@ -101,6 +101,15 @@ impl<S: SpiDevice> Bus<S> {
         self.send(&[TO_TEST_REGISTERS, 0x04], &[0x10])
     }
 
+    /// The field, the oscillator and the receiver are off after this.
+    pub fn rest(&mut self) -> Result<(), Fault> {
+        // Each one is tried, whatever came of the one before.
+        let stopped = self.command(Command::Stop);
+        self.write(Register::Operation, &[0])?;
+        self.listen_for(Interrupts::NONE)?;
+        stopped
+    }
+
     fn send(&mut self, start: &[u8], bytes: &[u8]) -> Result<(), Fault> {
         self.0.transaction(&mut [Operation::Write(start), Operation::Write(bytes)]).map_err(|_| Fault::Bus)
     }

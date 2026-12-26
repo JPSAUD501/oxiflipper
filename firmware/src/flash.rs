@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Writes the part of the flash that is between this firmware and the radio stack, and no other. The second core reads
-//! its program from the same flash, so both take turns with it as ST says in AN5289.
+//! Writes the part of the flash that is between this firmware and the pages that it keeps things in, and no other. The
+//! second core reads its program from the same flash, so both take turns with it as ST says in AN5289.
 //!
 //! This core stands still while a page is erased, for about 22 ms, because its program is there too. So this is not for
 //! the middle of something whose time counts. Whatever else waits has its turn after each page, and after each piece that
@@ -46,7 +46,7 @@ pub enum Fault {
     NotWritten,
 }
 
-/// A page that nobody else has: after this firmware, and before the radio stack.
+/// A page that nobody else has: after this firmware, and before the theme.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, defmt::Format)]
 pub struct Page(u8);
 
@@ -56,11 +56,13 @@ impl Page {
         unsafe extern "C" {
             /// The end of all that `cortex-m-rt` puts in the flash.
             static __veneer_limit: u8;
+            /// From memory.x. The theme and the store come after the firmware, and are never free.
+            static _theme_start: u8;
         }
-        let end = &raw const __veneer_limit as u32;
-        let first = (end - START).div_ceil(PAGE) as u8;
+        let page = |address: *const u8| (address as u32 - START).div_ceil(PAGE) as u8;
+        // On this device the radio stack can start before the usual place.
         let radio = REGISTERS.sfr().read().sfsa();
-        (first..radio).map(Self)
+        (page(&raw const __veneer_limit)..page(&raw const _theme_start).min(radio)).map(Self)
     }
 
     pub const fn address(self) -> u32 {
