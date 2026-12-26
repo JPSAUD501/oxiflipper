@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod hardware;
+
 use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
     Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoRandom, Note, Over, Random,
-    Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With,
+    Rgb, Rights, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
-    Answer, Beats, Called, DESK, Did, Ends, Event, REQUEST, Request, Tune, Wish, entries, read_reply,
+    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, ROW, Request, Tune, Wish, entries,
+    read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
+    wires::Told,
 };
 
 /// The firmware, as an app sees it.
@@ -52,7 +56,8 @@ impl<A: App> Inside<A> {
         let called: Called<'_> =
             desk.get(..length).ok_or(TooMuch).and_then(|bytes| Reader::new(bytes).take().map_err(|Bad| TooMuch))?;
         let event = called.event.keep(&mut word)?;
-        let Called { now, language, turn, clock, battery, reached, .. } = called;
+        let Called { now, language, units, name, turn, clock, battery, reached, .. } = called;
+        let name = &Name::<LONGEST_NAME>::new(name);
         if matches!(event, Kept::Secret) {
             desk[..length].fill(0);
         }
@@ -71,7 +76,10 @@ impl<A: App> Inside<A> {
         let firmware = &RefCell::new(firmware);
         let (random, files) = (&mut self.random, &mut Card(firmware));
         let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware));
-        let with = &mut With { now, language, turn, clock, battery, random, files, sound, device };
+        let hardware = &mut hardware::Outer::<A>::new(firmware);
+        let name = name.as_str();
+        let with =
+            &mut With { now, language, units, name, turn, clock, battery, random, files, sound, device, hardware };
         let (app, did) = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
                 (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))
@@ -79,6 +87,11 @@ impl<A: App> Inside<A> {
             (_, None) => return Err(TooMuch),
             (Kept::Samples, Some(app)) => return Ok(samples(app, with, firmware)),
             (Kept::Strokes { from, most }, Some(app)) => return Ok(strokes(app, from, most, with, firmware)),
+            (Kept::Told, Some(app)) => {
+                // No news are for an app without rights, and then these take no room in it.
+                let did = if A::RIGHTS == Rights::NONE { Ok(Change::Stay) } else { told(app, length, with, firmware) };
+                (&*app, Some(did?))
+            }
             (event, Some(app)) => {
                 let did = act(app, event, &word, with);
                 if matches!(event, Kept::Secret) {
@@ -94,15 +107,23 @@ impl<A: App> Inside<A> {
 /// An [`Event`] with its text somewhere else.
 #[derive(Clone, Copy)]
 enum Kept {
-    Open { has_file: bool, random: u32 },
-    Touch { touch: oxiflipper_design::Touch, is_ok: bool },
+    Open {
+        has_file: bool,
+        random: u32,
+    },
+    Touch {
+        touch: oxiflipper_design::Touch,
+        is_ok: bool,
+    },
     Back,
     Text,
     Name,
     File,
     Hex(Bytes),
     Number(i32),
-    OneOf { left: usize },
+    OneOf {
+        left: usize,
+    },
     Secret,
     Typed(Typed),
     Nothing,
@@ -112,7 +133,12 @@ enum Kept {
     Leave,
     ClockSet,
     Samples,
-    Strokes { from: u32, most: u8 },
+    Strokes {
+        from: u32,
+        most: u8,
+    },
+    /// It is still on the desk.
+    Told,
 }
 
 impl Event<'_> {
@@ -141,6 +167,7 @@ impl Event<'_> {
             Event::ClockSet => Kept::ClockSet,
             Event::Samples => Kept::Samples,
             Event::Strokes { from, most } => Kept::Strokes { from, most },
+            Event::Told(_) => Kept::Told,
         })
     }
 }
@@ -148,8 +175,8 @@ impl Event<'_> {
 /// None when the app is over.
 fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
     Some(match event {
-        // It is open, and the samples and the strokes were given before.
-        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } => Change::Stay,
+        // It is open, and the samples, the strokes and the news were given before.
+        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } | Kept::Told => Change::Stay,
         Kept::Touch { touch, is_ok } => app.touch(touch, is_ok, with),
         Kept::Back => match app.back(with) {
             Some(change) => change,
@@ -200,6 +227,23 @@ fn strokes<A: App>(app: &mut A, from: u32, most: u8, with: &mut With<'_>, firmwa
     let mut to = Writer::new(firmware.desk());
     to.many(&strokes[..count], STROKES);
     to.length()
+}
+
+/// How long a message with news is at most. In front of them is what every event has.
+const LONGEST_TOLD: usize = ROW + 128;
+
+#[inline(never)]
+fn told<A: App>(app: &mut A, length: usize, with: &mut With<'_>, firmware: &Shared<'_>) -> Result<Change, TooMuch> {
+    let mut bytes = [0; LONGEST_TOLD];
+    let bytes = bytes.get_mut(..length).ok_or(TooMuch)?;
+    // Out of the desk, because the app may ask for something while it is at it.
+    bytes.copy_from_slice(&firmware.borrow_mut().desk()[..length]);
+    match Reader::new(bytes).take::<Called<'_>>() {
+        Ok(Called { event: Event::Told(told), .. }) => {
+            Ok(told.open::<Told<'_>>().map_err(|Bad| TooMuch)?.tell(|news| app.news(news, with)))
+        }
+        _ => Err(TooMuch),
+    }
 }
 
 /// Writes a [`Said`](crate::Said).
@@ -383,6 +427,10 @@ impl Files for Card<'_, '_> {
         // It makes the file also when there is nothing to put in it.
         self.act(Request::Add { name, bytes: first })?;
         others.chunks(BLOCK).try_for_each(|bytes| self.act(Request::Add { name, bytes }))
+    }
+
+    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        self.act(Request::Make { name, size })
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

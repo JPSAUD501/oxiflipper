@@ -1,0 +1,831 @@
+# Fields of Mine Sweeper, and games on them. tools/codes/sweeper_simon.py says what is in the lines.
+# Made by it, from Momentum-Apps 85b0cdb.
+
+[field 1]
+field: 16 7 0
+mines: ...........*.**..*.................*..*.........*..........*..*........*...........................*....*..****.
+solvable: no
+does: flag 0 4, on 96 15
+does: open 13 5, on 95 15
+does: open 0 1, on 94 15
+does: open 8 5, on 93 15
+does: flag 12 6, on 93 14
+does: open 2 5, on 92 14
+does: open 10 4, on 91 14
+does: open 10 5, on 90 14
+does: flag 0 0, on 90 13
+does: flag 13 0, on 90 12
+does: around 0 1, lost 86 12
+ends: F1###########F##1*##############22##############################F#########1#######1#####2#1##3##############F###
+
+[field 2]
+field: 16 7 0
+mines: ..*.....*..*................*........*.*...***.....*................*....*.....*..............**.............*..
+solvable: no
+does: flag 8 6, on 96 15
+does: open 10 4, on 95 15
+does: flag 11 2, on 95 14
+does: flag 12 2, on 95 13
+does: open 7 3, on 94 13
+does: open 0 5, on 55 13
+does: flag 14 5, on 55 12
+does: around 8 5, lost 38 12
+ends: 01##############011#############001########FF###001##2212#2232##0012#1001*1001##00011100111012F#00000000F0001###
+
+[field 3]
+field: 16 7 0
+mines: .........*....*..*...*..............*...*........*...*.........**..*...........*..*.***.........................
+solvable: no
+does: flag 4 2, on 96 15
+does: open 10 6, on 46 15
+does: flag 8 2, on 46 14
+does: around 8 3, on 45 14
+does: around 9 2, on 44 14
+does: around 9 3, on 44 14
+does: open 1 5, on 43 14
+does: around 9 1, on 43 14
+does: around 15 5, on 43 14
+does: open 2 3, on 42 14
+does: open 15 1, on 41 14
+does: open 2 6, on 40 14
+does: open 5 4, on 39 14
+does: flag 5 5, on 39 13
+does: around 7 2, on 35 13
+does: open 3 0, on 29 13
+does: open 4 3, on 28 13
+does: open 6 0, on 27 13
+does: flag 15 3, on 27 12
+does: around 1 5, on 27 12
+does: open 7 0, on 25 12
+does: flag 3 4, on 25 11
+does: flag 2 5, on 25 10
+does: around 2 6, on 22 10
+does: flag 1 3, on 22 9
+does: flag 6 5, on 22 8
+does: flag 15 4, on 22 7
+does: around 7 2, on 22 7
+does: open 0 0, on 21 7
+does: around 1 6, on 19 7
+does: open 6 4, on 18 7
+does: around 14 2, on 17 7
+does: around 7 6, on 16 7
+does: around 6 4, on 16 7
+does: open 5 0, on 15 7
+does: open 2 2, on 14 7
+does: around 10 0, on 14 7
+does: around 6 6, on 13 7
+does: open 3 3, on 12 7
+does: around 3 1, on 11 7
+does: open 1 4, on 10 7
+does: open 1 2, on 9 7
+does: open 0 3, on 8 7
+does: around 3 3, on 6 7
+does: around 0 0, on 6 7
+does: around 2 3, on 6 7
+does: flag 4 5, on 6 6
+does: around 3 5, on 5 6
+does: around 5 4, on 5 6
+does: around 9 3, on 5 6
+does: open 0 1, on 4 6
+does: around 1 2, on 4 6
+does: flag 5 3, on 4 5
+does: open 5 2, on 3 5
+does: flag 14 0, on 3 4
+does: flag 0 4, on 3 3
+does: flag 5 1, on 3 2
+does: open 0 2, on 2 2
+does: around 15 1, on 1 2
+does: flag 9 0, on 1 1
+does: open 1 0, on 0 1
+does: flag 1 1, won 0 0
+ends: 111011101F1001F11F112F11221001112221F321F10000112F223F111100002FF33F44310000002F12F3FFF1000000110112232100000000
+
+[field 4]
+field: 16 7 0
+mines: ..............*......***.....*............*..*....*...*......*..*..*...*.....*........................**........
+solvable: no
+does: open 0 5, on 95 16
+does: open 9 3, on 94 16
+does: flag 13 0, on 94 15
+does: flag 9 0, on 94 14
+does: flag 12 2, on 94 13
+does: flag 14 0, on 94 12
+does: flag 13 3, on 94 11
+does: flag 6 2, on 94 10
+does: around 9 3, on 94 10
+does: around 0 5, on 94 10
+does: flag 6 6, on 94 9
+does: flag 12 4, on 94 8
+does: flag 2 3, on 94 7
+does: flag 0 4, on 94 6
+does: flag 7 6, on 94 5
+does: flag 7 4, on 94 4
+does: around 0 5, on 82 4
+does: flag 7 1, on 82 3
+does: around 1 4, on 79 3
+does: around 5 5, on 75 3
+does: around 6 5, on 74 3
+does: flag 5 1, on 74 2
+does: around 7 5, on 71 2
+does: around 8 6, on 42 2
+does: open 8 0, on 41 2
+does: around 0 3, on 26 2
+does: around 4 2, on 22 2
+does: flag 13 4, on 22 1
+does: around 5 3, lost 21 1
+ends: 00001###1F###FF#00001F#F######31011113F#####F#3012F211*#11113F30F22#112F1000FF201111113320001110000001FF10000000
+
+[field 5]
+field: 16 7 0
+mines: ..*.*.*................**...........**...*......*.............*.....**.............**.....*..............*......
+solvable: no
+does: flag 6 1, on 96 15
+does: flag 15 3, on 96 14
+does: open 1 4, on 95 14
+does: flag 6 1, on 95 15
+does: flag 13 3, on 95 14
+does: flag 4 4, on 95 13
+does: open 11 2, on 56 13
+does: open 0 2, on 55 13
+does: around 13 2, lost 54 13
+ends: #########1000000#########21000001#########100111##########100F*F#1##F#####110111###########10000###########10000
+
+[field 6]
+field: 16 7 0
+mines: .....***...........*......*..*.*.*...................................*.........*..*....**....*...*............*.
+solvable: no
+does: open 0 6, on 95 16
+does: around 0 6, on 95 16
+does: open 5 3, on 94 16
+does: open 6 3, on 93 16
+does: flag 15 1, on 93 15
+does: around 0 6, on 93 15
+does: around 0 6, on 93 15
+does: flag 2 5, on 93 14
+does: around 6 3, on 93 14
+does: flag 7 0, on 93 13
+does: around 6 3, on 93 13
+does: around 6 3, on 93 13
+does: around 0 6, on 93 13
+does: around 6 3, on 93 13
+does: flag 3 1, on 93 12
+does: flag 6 0, on 93 11
+does: flag 5 4, on 93 10
+does: flag 10 1, on 93 9
+does: around 6 3, on 50 9
+does: around 10 2, on 49 9
+does: around 4 3, on 42 9
+does: open 12 1, on 41 9
+does: around 4 1, on 41 9
+does: around 11 1, on 38 9
+does: around 7 1, on 37 9
+does: around 2 4, on 33 9
+does: around 4 4, on 31 9
+does: flag 5 0, on 31 8
+does: open 1 1, on 30 8
+does: flag 14 6, on 30 7
+does: around 9 5, on 30 7
+does: open 2 6, on 29 7
+does: around 3 5, on 24 7
+does: flag 15 4, on 24 6
+does: around 9 1, on 23 6
+does: around 14 3, on 21 6
+does: open 2 1, on 20 6
+does: flag 7 5, on 20 5
+does: flag 13 1, on 20 4
+does: around 15 2, on 19 4
+does: around 12 0, on 18 4
+does: flag 13 5, on 18 3
+does: around 13 0, on 17 3
+does: flag 1 2, on 17 2
+does: around 1 1, on 12 2
+does: around 2 1, on 11 2
+does: flag 1 6, on 11 1
+does: around 14 1, on 10 1
+does: around 13 4, on 9 1
+does: around 6 6, on 8 1
+does: around 11 2, on 8 1
+does: open 0 4, on 5 1
+does: flag 8 5, on 5 0
+does: open 15 5, on 4 0
+does: around 3 0, on 3 0
+does: around 15 5, on 2 0
+does: around 14 3, on 2 0
+does: around 12 6, on 1 0
+does: open 8 6, won 0 0
+ends: 00112FFF11111121112F223211F11F2F1F21100001111121111011100000001101111F222100112F12F1112FF1001F321F210012210012F1
+
+[field 7]
+field: 16 7 0
+mines: ......**....**.....................*....*..........*.*.............*...**.....*...........**..........**........
+solvable: no
+does: flag 3 4, on 96 15
+does: flag 2 4, on 96 14
+does: open 14 2, on 63 14
+does: flag 1 0, on 63 13
+does: flag 13 0, on 63 12
+does: around 13 1, on 63 12
+does: flag 7 6, on 63 11
+does: flag 4 5, on 63 10
+does: flag 3 3, on 63 9
+does: open 1 2, on 33 9
+does: flag 8 2, on 33 8
+does: around 9 2, on 32 8
+does: around 5 5, lost 27 8
+ends: 0F0001##1001#F10001111##21012210002#####F1000000003F####3200011100FF312##22211##0011F13#########000001*F########
+
+[field 8]
+field: 16 7 0
+mines: ...*.....................*.............*..*.*......*....**.....*...........*....**.*..*.............*.......*...
+solvable: no
+does: flag 12 6, on 96 15
+does: open 5 6, on 95 15
+does: flag 10 2, on 95 14
+does: flag 4 3, on 95 13
+does: flag 0 0, on 95 12
+does: open 14 4, on 94 12
+does: flag 6 5, on 94 11
+does: flag 6 1, on 94 10
+does: flag 15 2, on 94 9
+does: flag 3 3, on 94 8
+does: flag 15 5, on 94 7
+does: around 14 4, lost 81 7
+ends: F#####################F###################F####F###FF#######211*############1011######F#####210F#####2######F100
+
+[field 9]
+field: 16 7 0
+mines: .....*.**..............*.*.........*.*.................*........*........*........*..............**..*.....*..*.
+solvable: no
+does: flag 9 4, on 96 15
+does: flag 5 2, on 96 14
+does: flag 2 5, on 96 13
+does: open 15 5, on 95 13
+does: around 15 5, on 95 13
+does: around 15 5, on 95 13
+does: around 15 5, on 95 13
+does: around 15 5, on 95 13
+does: around 15 5, on 95 13
+does: around 15 5, on 95 13
+does: around 15 5, on 95 13
+does: around 15 5, on 95 13
+does: open 13 5, on 94 13
+does: around 15 5, on 94 13
+does: around 13 5, on 94 13
+does: flag 5 0, on 94 12
+does: around 13 5, on 94 12
+does: around 13 5, on 94 12
+does: flag 14 6, on 94 11
+does: flag 7 0, on 94 10
+does: open 11 0, on 60 10
+does: around 10 4, on 58 10
+does: flag 11 6, on 58 9
+does: flag 9 1, on 58 8
+does: around 9 5, on 47 8
+does: around 10 2, on 46 8
+does: around 11 5, on 45 8
+does: flag 1 6, on 45 7
+does: around 12 5, on 44 7
+does: around 14 5, on 43 7
+does: around 9 2, on 40 7
+does: flag 7 3, on 40 6
+does: open 2 3, on 39 6
+does: around 10 0, on 38 6
+does: open 0 3, on 37 6
+does: around 7 4, on 36 6
+does: around 8 3, on 35 6
+does: around 10 5, on 35 6
+does: around 6 4, on 26 6
+does: around 4 3, on 26 6
+does: around 6 3, on 25 6
+does: around 3 4, on 24 6
+does: open 5 1, on 23 6
+does: around 6 6, on 23 6
+does: around 5 1, on 18 6
+does: around 10 5, on 18 6
+does: flag 7 1, on 18 5
+does: around 8 3, on 18 5
+does: open 2 2, on 17 5
+does: around 2 4, on 14 5
+does: around 4 0, on 4 5
+does: around 8 1, on 4 5
+does: flag 8 0, on 4 4
+does: around 3 5, on 4 4
+does: around 8 3, on 4 4
+does: around 1 5, on 4 4
+does: flag 5 6, on 4 3
+does: around 5 5, on 3 3
+does: open 3 6, on 2 3
+does: open 0 5, on 1 3
+does: around 8 5, on 1 3
+does: around 8 3, on 1 3
+does: flag 3 2, on 1 2
+does: around 11 5, on 1 2
+does: around 3 3, on 1 2
+does: flag 2 6, on 1 1
+does: open 0 6, on 0 1
+does: flag 0 4, won 0 0
+ends: 00001F3FF21000000011324F4F100000001F2F32311000001111212F21100000F21100112F10000024F21110112111111FF21F10001F11F1
+
+[field 10]
+field: 16 7 0
+mines: .........*...*....*..*.......*....................*..........*........*..*..**..*....*................**....*...
+solvable: no
+does: flag 4 0, on 96 15
+does: open 15 5, on 80 15
+does: flag 6 2, on 80 14
+does: flag 12 1, on 80 13
+does: open 11 5, on 79 13
+does: flag 10 5, on 79 12
+does: flag 1 5, on 79 11
+does: flag 9 0, on 79 10
+does: open 10 1, on 78 10
+does: around 10 1, on 54 10
+does: open 4 2, on 53 10
+does: flag 5 1, on 53 9
+does: flag 2 1, on 53 8
+does: flag 7 6, on 53 7
+does: flag 5 5, on 53 6
+does: flag 13 1, on 53 5
+does: around 4 2, on 43 5
+does: around 7 3, lost 40 5
+ends: ####F#101F102#20##F11F101110FF20###211F000002#20###1011111113#20###112*11#####20#F###F####F2#310#######F#####100
+
+[field 11]
+field: 16 7 0
+mines: ..............*.............*........*..*....*.......*......*....*..**.*....*......*.......*.*........*.........
+solvable: no
+does: flag 1 4, on 96 15
+does: open 6 4, on 95 15
+does: flag 5 3, on 95 14
+does: flag 8 2, on 95 13
+does: flag 12 3, on 95 12
+does: around 6 4, on 95 12
+does: open 4 0, on 42 12
+does: flag 5 2, on 42 11
+does: around 2 3, on 40 11
+does: around 8 1, on 39 11
+does: around 7 1, on 38 11
+does: flag 12 4, on 38 10
+does: around 11 3, on 37 10
+does: around 1 3, on 36 10
+does: open 12 6, on 35 10
+does: flag 5 4, on 35 9
+does: open 15 1, on 34 9
+does: open 15 6, on 23 9
+does: flag 13 5, on 23 8
+does: around 0 4, on 21 8
+does: around 6 2, on 19 8
+does: open 13 4, on 18 8
+does: open 11 6, on 17 8
+does: flag 11 5, on 17 7
+does: flag 7 4, on 17 6
+does: open 12 0, on 16 6
+does: around 7 2, on 16 6
+does: flag 5 3, on 16 7
+does: flag 6 6, on 16 6
+does: open 13 6, on 15 6
+does: around 7 5, on 14 6
+does: around 11 6, on 13 6
+does: flag 3 5, on 13 5
+does: flag 12 1, on 13 4
+does: flag 13 2, on 13 3
+does: flag 14 0, on 13 2
+does: open 5 6, on 12 2
+does: flag 5 3, on 12 1
+does: open 13 0, on 11 1
+does: around 12 2, on 9 1
+does: open 4 5, on 8 1
+does: around 1 5, on 4 1
+does: around 15 1, on 3 1
+does: around 6 4, on 2 1
+does: open 3 6, on 1 1
+does: flag 4 6, on 1 0
+does: flag 4 4, on 1 0
+does: around 5 5, lost 0 0
+ends: 00000000000112F1000011111101F32100002F21F1023F1011114F422102F3101F22*F3F1013F310112F3332101F3F100011F1F100112110
+
+[field 12]
+field: 16 7 0
+mines: .....**..........*.....*.**........*.*....*...........**....................*........*............*......*..*...
+solvable: no
+does: open 13 0, on 67 16
+does: around 13 4, on 67 16
+does: around 13 3, on 67 16
+does: around 13 6, on 67 16
+does: around 11 0, on 67 16
+does: around 13 3, on 67 16
+does: flag 10 2, on 67 15
+does: around 11 0, on 67 15
+does: around 11 3, on 67 15
+does: open 3 1, on 66 15
+does: around 13 3, on 66 15
+does: around 11 1, on 66 15
+does: around 13 4, on 66 15
+does: around 11 1, on 66 15
+does: flag 9 6, on 66 14
+does: around 13 3, on 66 14
+does: around 12 3, on 66 14
+does: flag 9 1, on 66 13
+does: flag 6 3, on 66 12
+does: open 6 6, on 65 12
+does: around 11 2, on 65 12
+does: flag 6 0, on 65 11
+does: open 1 5, on 64 11
+does: flag 2 6, on 64 10
+does: flag 1 1, on 64 9
+does: around 1 5, on 45 9
+does: around 3 5, on 43 9
+does: around 0 2, on 42 9
+does: flag 5 2, on 42 8
+does: around 1 2, on 41 8
+does: around 0 1, on 39 8
+does: flag 7 3, on 39 7
+does: open 10 5, on 38 7
+does: open 10 0, on 37 7
+does: open 10 6, on 36 7
+does: around 10 5, on 25 7
+does: around 10 6, on 25 7
+does: flag 5 0, on 25 6
+does: open 12 5, on 24 6
+does: flag 3 2, on 24 5
+does: open 4 0, on 23 5
+does: around 4 4, on 23 5
+does: flag 12 6, on 23 4
+does: open 8 0, on 22 4
+does: open 6 2, on 21 4
+does: around 8 4, on 15 4
+does: around 10 3, on 14 4
+does: open 7 2, on 13 4
+does: around 9 3, on 12 4
+does: flag 7 1, on 12 3
+does: around 6 2, on 9 3
+does: around 4 0, on 6 3
+does: around 4 1, on 5 3
+does: flag 12 4, on 5 2
+does: around 8 0, on 2 2
+does: flag 10 1, on 2 1
+does: open 5 4, on 1 1
+does: flag 5 5, on 1 0
+does: open 5 6, won 0 0
+ends: 11101FF2222100001F21334F2FF20000112F2F4333F20000001122FF11121100000012321001F10001111F101112220001F111101F11F100
+
+[field 13]
+field: 16 7 1
+mines: ..............*..*.*......*.....*.........**...*....**..*..*.....*..*...**.....*..................*..*..........
+solvable: no
+does: open 3 2, on 92 19
+does: flag 12 3, on 92 18
+does: flag 1 4, on 92 17
+does: flag 15 6, on 92 16
+does: open 5 4, on 91 16
+does: flag 15 1, on 91 15
+does: flag 9 4, on 91 14
+does: flag 14 0, on 91 13
+does: flag 8 4, on 91 12
+does: around 3 2, on 91 12
+does: around 3 2, on 91 12
+does: flag 4 0, on 91 11
+does: flag 15 4, on 91 10
+does: flag 14 1, on 91 9
+does: open 6 3, on 90 9
+does: flag 9 3, on 90 8
+does: open 4 6, on 89 8
+does: flag 0 5, on 89 7
+does: open 9 1, on 88 7
+does: open 2 1, on 87 7
+does: flag 2 6, on 87 6
+does: flag 9 0, on 87 5
+does: flag 4 3, on 87 4
+does: flag 14 0, on 87 5
+does: open 2 5, on 86 5
+does: flag 0 0, on 86 4
+does: around 2 5, on 80 4
+does: around 1 5, on 78 4
+does: flag 10 2, on 78 3
+does: around 0 4, on 76 3
+does: open 6 0, on 61 3
+does: around 3 6, on 60 3
+does: around 2 4, on 58 3
+does: flag 14 0, on 58 2
+does: around 2 3, on 56 2
+does: open 10 5, on 55 2
+does: flag 1 1, on 55 1
+does: open 12 2, on 54 1
+does: flag 11 3, on 54 0
+does: around 4 1, lost 52 0
+ends: F##1F0000F####F##F2*100002####FF#222321113F#2###2212F#1##F#FF###1F12#3##FF#####FF2222#####1#####01F11##########F
+
+[field 14]
+field: 16 7 2
+mines: .............*.....*.**.*...*..**.......*..*.*...................***.....*...*........*.*.*..*...............*..
+solvable: no
+does: flag 8 0, on 91 20
+does: flag 0 0, on 91 19
+does: flag 2 5, on 91 18
+does: flag 1 2, on 91 17
+does: flag 9 5, on 91 16
+does: flag 12 1, on 91 15
+does: flag 8 5, on 91 14
+does: flag 8 2, on 91 13
+does: flag 3 1, on 91 12
+does: flag 13 2, on 91 11
+does: flag 13 5, on 91 10
+does: flag 4 0, on 91 9
+does: flag 1 3, on 91 8
+does: flag 1 4, on 91 7
+does: flag 6 1, on 91 6
+does: flag 5 1, on 91 5
+does: flag 13 4, on 91 4
+does: open 6 4, on 90 4
+does: flag 3 5, on 90 3
+does: flag 9 4, on 90 2
+does: flag 12 2, on 90 1
+does: flag 1 6, on 90 0
+does: flag 9 4, on 90 1
+does: open 15 2, on 89 1
+does: open 7 5, on 88 1
+does: open 11 1, on 87 1
+does: flag 2 4, on 87 0
+does: around 11 1, lost 79 0
+ends: F###F###F1012######F#FF##212F####F######F#1*FF#1#F###############FF###1######F####FF###2FF###F###F##############
+
+[field 15]
+field: 16 16 0
+mines: ....*......*...............*........*.....*........**........*..............*.........*.................................*........*...*............*.*..*......*........**.*.*....*.....***........*.*.......*...*.........**.*..*....*....**......*........*....
+solvable: yes
+
+[field 16]
+field: 16 16 1
+mines: ..*.*......*..*.....*.*...*................**....*.......*.........*...............*...........*......*.*..*......*......*.*..*.....*...*...***..*...............................*..*....*.........*..**....*..*...*......*.*.*.*.........**.........*..........
+solvable: no
+
+[field 17]
+field: 20 9 2
+mines: ..*.*.....*..........*.***.....**....**....*....*.......*.....................*.*.....*.*.*.......*....*..........*............*....*.*.......*......*......*......**.*......*..**..
+solvable: no
+does: flag 17 4, on 146 33
+does: flag 18 8, on 146 32
+does: flag 9 7, on 146 31
+does: flag 14 5, on 146 30
+does: flag 12 6, on 146 29
+does: flag 14 8, on 146 28
+does: flag 3 5, on 146 27
+does: flag 9 1, on 146 26
+does: flag 2 3, on 146 25
+does: open 0 3, on 145 25
+does: flag 17 6, on 145 24
+does: flag 7 0, on 145 23
+does: flag 4 2, on 145 22
+does: flag 10 4, on 145 21
+does: flag 11 8, on 145 20
+does: around 0 3, on 145 20
+does: flag 6 4, on 145 19
+does: open 17 7, on 144 19
+does: flag 12 1, on 144 18
+does: flag 16 6, on 144 17
+does: around 17 7, lost 133 17
+ends: #######F#####################F##F###########F###############1#F#######################F###F######F#####F##########F##111############F###FF00#########F######*310###########F##F#**F0
+
+[field 18]
+field: 17 31 0
+mines: ....*.*....*..............*..*.....*........*...............*.*...*......*.............***...*..............*........*............*......*.*.*......**..**...*......**..*........*...................*......*.*........................*..*.....*..................*...*...................*...............*..*..........*......*.**....*.............*.........*.............*......*.*......................*........**..*.*......*..**.*................................*......*...*.....**.....**..**.*..*...*.*.*......*....*....*...*.*..
+solvable: no
+
+[field 19]
+field: 32 32 2
+mines: .......*.......*......*....*....................**.**...*..*...*...*................*..*...........*.....**.*......*...*.............**.*.....*....*.....*..*.*.......*.*.......*.*.*.**............*..........*..*.*........**..*.***..**.**......*....*.**..**...**...*.............*.**...*.**...*.......*..*.......***...*.........*.*.................*...........*.......................*.*.....****..**........**...*.*.**..*..*...**...........*...*............*......**..*..**.........*....................**.*...*.....*.*.................*.....*.....*..*...*.**...*......*..**...*....................*...**....*........*....*..**.....*.......................*..*...........*.....*..*...........*......*.....*.*.......*...*.......*...*.....*..*......**...*......*...*.......***..*.*.......*..*.**........*...*...............*........*....**.*.........*............*..*........*...................*.*.....*...*....*........*..*................*.***.......**....**.**.*.....*..*.*.*..............*.....*.......*..................
+solvable: no
+
+[field 21]
+field: 16 7 0
+mines: ..*..*........*.....................*.*....*...*.............*....*..***.....*..*............*.............*....
+solvable: yes
+does: open 3 0, on 95 16
+does: around 3 0, on 95 16
+does: open 8 3, on 94 16
+does: flag 2 0, on 94 15
+does: around 3 0, on 90 15
+does: around 2 1, on 76 15
+does: around 3 0, on 76 15
+does: open 12 3, on 75 15
+does: around 3 2, on 75 15
+does: flag 13 5, on 75 14
+does: around 3 2, on 75 14
+does: flag 13 3, on 75 13
+does: around 0 4, on 75 13
+does: around 4 0, on 75 13
+does: around 1 3, on 75 13
+does: around 1 1, on 75 13
+does: open 3 4, on 74 13
+does: flag 11 6, on 74 12
+does: open 4 3, on 73 12
+does: open 12 4, on 72 12
+does: around 1 1, on 72 12
+does: around 2 1, on 72 12
+does: flag 13 4, on 72 11
+does: flag 6 2, on 72 10
+does: flag 15 2, on 72 9
+does: open 12 6, on 71 9
+does: open 11 3, on 70 9
+does: around 12 6, on 67 9
+does: around 12 5, on 20 9
+does: around 7 2, on 19 9
+does: around 13 6, on 17 9
+does: flag 4 2, on 17 8
+does: around 8 3, on 17 8
+does: flag 5 0, on 17 7
+does: flag 7 4, on 17 6
+does: around 14 5, on 11 6
+does: flag 6 4, on 11 5
+does: around 6 1, on 9 5
+does: around 15 3, on 8 5
+does: flag 0 5, on 8 4
+does: open 13 2, on 7 4
+does: open 0 6, on 6 4
+does: open 5 3, on 5 4
+does: around 14 2, on 3 4
+does: open 4 4, on 2 4
+does: around 13 2, on 1 4
+does: flag 5 4, on 1 3
+does: flag 11 2, on 1 2
+does: open 15 0, on 0 2
+does: flag 2 4, on 0 1
+does: around 6 0, on 0 1
+does: around 2 3, on 0 1
+does: around 5 5, on 0 1
+does: around 5 2, on 0 1
+does: around 13 2, on 0 1
+does: around 5 1, on 0 1
+does: flag 14 0, won 0 0
+ends: 01F11F10000001F101122321001111220001F2F1001F212F0112244310113F3112F11FFF10003F30F211123210113F2011000000001F2110
+
+[field 24]
+field: 16 7 0
+mines: ..**...*............*.........*................*........*..*..*......*.............*.*...*............**.....*..
+solvable: yes
+does: flag 4 1, on 96 15
+does: flag 8 3, on 96 14
+does: flag 9 5, on 96 13
+does: flag 14 1, on 96 12
+does: flag 2 0, on 96 11
+does: flag 7 0, on 96 10
+does: open 1 6, on 69 10
+does: around 4 2, on 66 10
+does: around 5 1, on 57 10
+does: open 12 1, on 39 10
+does: open 11 6, on 30 10
+does: open 7 4, on 29 10
+does: flag 15 2, on 29 9
+does: around 9 2, on 27 9
+does: around 9 3, on 25 9
+does: open 14 2, on 24 9
+does: open 3 6, on 23 9
+does: open 8 5, on 22 9
+does: open 13 3, on 21 9
+does: around 10 5, on 20 9
+does: around 8 0, on 20 9
+does: around 6 0, on 20 9
+does: around 12 2, on 20 9
+does: flag 3 0, on 20 8
+does: around 6 3, on 20 8
+does: flag 5 5, on 20 7
+does: flag 6 6, on 20 6
+does: around 13 0, on 19 6
+does: around 7 3, on 18 6
+does: around 7 4, on 16 6
+does: flag 5 4, on 16 5
+does: around 9 6, on 15 5
+does: open 4 6, on 14 5
+does: around 14 0, on 12 5
+does: around 8 4, on 12 5
+does: around 10 5, on 12 5
+does: flag 3 5, on 12 4
+does: around 7 4, on 12 4
+does: open 15 4, on 11 4
+does: around 4 4, on 10 4
+does: flag 7 6, on 10 3
+does: around 4 6, on 9 3
+does: around 5 3, on 9 3
+does: around 4 5, on 9 3
+does: open 13 5, on 8 3
+does: around 9 6, on 8 3
+does: open 15 6, on 3 3
+does: around 7 4, on 3 3
+does: open 15 3, on 2 3
+does: around 7 3, on 2 3
+does: around 12 2, on 2 3
+does: flag 14 3, on 2 2
+does: flag 11 3, on 2 1
+does: flag 13 6, on 2 0
+does: open 13 4, on 1 0
+does: open 12 3, won 0 0
+ends: 01FF211F100001110123F111100001F2000111011111123F00001111F11F11F200113F2122211111001F3F422F101110001122FF21101F10
+
+[field 30]
+field: 16 7 0
+mines: ....*.....*.........*.*....*...*..*.......*.........................**.........*.......*......*...**.*..........
+solvable: yes
+does: open 15 3, on 95 16
+does: open 2 4, on 71 16
+does: flag 14 5, on 71 15
+does: around 3 5, on 71 15
+does: around 2 5, on 71 15
+does: around 1 2, on 71 15
+does: open 6 0, on 70 15
+does: around 2 3, on 70 15
+does: around 3 0, on 70 15
+does: open 12 3, on 20 15
+does: flag 4 4, on 20 14
+does: open 5 1, on 19 14
+does: open 15 5, on 18 14
+does: around 13 5, on 17 14
+does: open 4 3, on 16 14
+does: around 3 4, on 15 14
+does: around 14 6, on 14 14
+does: around 8 6, on 14 14
+does: around 3 5, on 14 14
+does: flag 10 0, on 14 13
+does: flag 15 4, on 14 12
+does: flag 2 6, on 14 11
+does: around 9 0, on 13 11
+does: around 15 3, on 12 11
+does: around 13 5, on 12 11
+does: open 11 0, on 11 11
+does: open 15 0, on 10 11
+does: open 6 5, on 9 11
+does: around 4 3, on 9 11
+does: open 7 6, on 8 11
+does: flag 15 1, on 8 10
+does: around 14 2, on 8 10
+does: flag 7 5, on 8 9
+does: around 7 6, on 7 9
+does: around 2 1, on 7 9
+does: around 15 3, on 7 9
+does: around 1 3, on 7 9
+does: flag 4 1, on 7 8
+does: around 6 4, on 7 8
+does: around 9 3, on 7 8
+does: around 14 4, on 7 8
+does: around 3 0, on 7 8
+does: around 1 6, on 7 8
+does: around 1 1, on 7 8
+does: around 1 2, on 7 8
+does: open 5 2, on 6 8
+does: flag 11 1, on 6 7
+does: around 3 1, on 6 7
+does: open 4 6, on 5 7
+does: around 14 6, on 5 7
+does: around 4 3, on 5 7
+does: around 12 2, on 5 7
+does: around 11 0, on 5 7
+does: open 5 0, on 4 7
+does: around 14 4, on 4 7
+does: around 14 3, on 4 7
+does: around 7 2, on 4 7
+does: around 5 2, on 4 7
+does: flag 4 0, on 4 6
+does: open 3 2, on 3 6
+does: flag 5 4, on 3 5
+does: flag 2 2, on 3 4
+does: around 3 2, on 2 4
+does: flag 6 1, on 2 3
+does: around 6 3, on 1 3
+does: flag 3 6, on 1 2
+does: around 6 4, on 0 2
+does: flag 5 6, on 0 1
+does: around 3 4, on 0 1
+does: flag 10 2, won 0 0
+ends: 0002F31101F210110113F3F1023F101F01F2121101F2101101122210011100110001FF211000012F0123433F100001F201FF2F2110000111
+
+[field 31]
+field: 16 7 0
+mines: ......*.*...*...........*.**.*....*..............*...*.*.......*............*...........*.*..*..................
+solvable: yes
+does: open 1 5, on 69 16
+does: flag 10 5, on 69 15
+does: flag 12 1, on 69 14
+does: flag 2 2, on 69 13
+does: flag 6 0, on 69 12
+does: open 6 1, on 68 12
+does: around 3 3, on 66 12
+does: open 0 1, on 51 12
+does: around 5 1, on 50 12
+does: around 6 1, on 47 12
+does: flag 10 2, on 47 11
+does: flag 15 0, on 47 10
+does: open 13 0, on 46 10
+does: open 10 3, on 35 10
+does: open 14 1, on 34 10
+does: open 12 5, on 33 10
+does: around 14 1, lost 27 10
+ends: 000001F3#####21F01110113####F*1012F1112222F2#121##211###1001####111011222212####00000001##F#2###00000001########
+
+[field 32]
+field: 16 7 0
+mines: .........***...........*............*...................*.....*.**................*......*.**....*....*....*....
+solvable: yes
+does: flag 8 2, on 96 15
+does: flag 0 5, on 96 14
+does: open 15 0, on 68 14
+does: around 9 3, lost 66 14
+ends: ############1000#########2321000########F1000111########*10001##########222222##F###############################
