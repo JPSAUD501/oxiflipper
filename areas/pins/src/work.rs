@@ -2,14 +2,13 @@
 
 //! What the screens want done with the header, and what they hear of it, as values.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 pub use oxiflipper_ports::{
     Bridge, Broken, Computer, Fault, Holder, Passed, Pin, Pull, SerialLine, Supply, Taken, Uart, Use,
 };
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::options::{Rgb, Value};
-use oxiflipper_ui::Needs;
+use oxiflipper_ui::{Needs, Stays};
 
 use crate::{door::Code, options::TvColor, sfp::Module};
 
@@ -189,7 +188,12 @@ impl oxiflipper_ui::Work for Work {
                     Pin::A4 => Needs::PULSES_A4,
                     pin => of(pin),
                 });
-                all(Pin::ALL.into_iter().filter(is_used).map(of).chain(waves).chain(drive.reads.map(|input| of(input.pin))))
+                all(Pin::ALL
+                    .into_iter()
+                    .filter(is_used)
+                    .map(of)
+                    .chain(waves)
+                    .chain(drive.reads.map(|input| of(input.pin))))
             }
             Does::Bridge(bridge) => {
                 let selects = bridge.sends_high.map(|_| Pin::A4);

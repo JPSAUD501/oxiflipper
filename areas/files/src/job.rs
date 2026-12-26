@@ -4,8 +4,7 @@
 
 use oxiflipper_design::Line;
 use oxiflipper_protocol::oxi::{OnTaken, ProblemCode};
-use oxiflipper_ui::Both;
-use oxiflipper_ui::Stays;
+use oxiflipper_ui::{Both, Stays};
 
 use crate::{
     names::image_of,

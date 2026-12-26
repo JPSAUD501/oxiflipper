@@ -7,7 +7,7 @@ use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_pretend::Heap;
 use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, ScreenRow};
-use oxiflipper_ui::{Condition, Date, Ending, Language, Memory, Order, Place, Settings, Shell, Ticket, Told, Yes};
+use oxiflipper_ui::{Condition, Date, Ending, Language, Memory, Order, Settings, Shell, Ticket, Told, Yes};
 
 #[allow(dead_code, reason = "each file of tests is a program of its own, and one of them has another memory")]
 pub type System = oxiflipper_catalog::System<Heap>;

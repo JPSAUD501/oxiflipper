@@ -2,10 +2,10 @@
 
 //! The `.sub` file, which keeps the code of a remote, the bits of an unknown one, or a recording.
 
-use oxiflipper_stays::Stays;
 use oxiflipper_files::{
     Change, Data, Decimal, Error, Fault, Field, Header, Kind, Line, Part, Place, Update, Value, header,
 };
+use oxiflipper_stays::Stays;
 
 use crate::protocols::princeton::{GUARD, checked_guard};
 use crate::{BinRaw, Code, Extra, Maker, Name, Pace, Preset, Protocol, Registers, preset};

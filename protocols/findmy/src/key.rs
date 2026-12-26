@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::fmt::{self, Write};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_bluetooth::Name;
 use oxiflipper_files::{Part, parts};

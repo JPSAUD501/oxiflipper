@@ -3,13 +3,12 @@
 //! The two coils, with nothing said on them. To turn a field on is to send, so only a key that says so does it, and it is
 //! off again after five minutes, because the coil gets warm (Assumed).
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Fact, Icon, Key, Message, Name, Picture, Progress, Signal, Text, Touch, Value, View,
 };
 use oxiflipper_ports::bench::Field;
 use oxiflipper_protocol::oxi::{FieldSet, FieldSetResult, JobFound, ProblemCode};
-use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight};
+use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays};
 
 use crate::{
     Give, Options, Place, Screen, What,

@@ -2,10 +2,9 @@
 
 //! Bluetooth does not do what the person wants, and what to do about it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Content, Icon, Key, Message, Page, Picture, Scroll, Signal, Text, Touch, View};
 use oxiflipper_ports::{Stack, StackKind, StackVersion};
-use oxiflipper_ui::{Both, Change, Language, Nature, Says, Shown};
+use oxiflipper_ui::{Both, Change, Language, Nature, Says, Shown, Stays};
 
 use crate::{
     Next, Work,

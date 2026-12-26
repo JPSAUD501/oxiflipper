@@ -300,39 +300,50 @@ fn before_ending(keyboard: Keyboard) -> Keyboard {
     keyboard.with_cursor(at)
 }
 
-impl Files {
-    fn new(why: Why, begin: Begin, path: &str, screen: Screen) -> Self {
+impl Default for Files {
+    fn default() -> Self {
         Self {
-            why,
-            begin,
-            folder: Line::of(split(path).0),
+            why: Why::Browse,
+            begin: Begin::List,
+            folder: Line::default(),
             depth: 0,
             under: Under::Out,
-            path: Line::of(path),
+            path: Line::default(),
             is_folder: false,
-            parts: names::parts_of(path),
+            parts: Parts::default(),
             source: Source::List,
             chosen: Do::Open,
             mark: Line::default(),
             is_mark_folder: false,
             word: Text::default(),
-            root: Line::of(CARD),
+            root: Line::default(),
             order: Order::FoldersFirst,
             hidden: false,
-            screen,
+            screen: Screen::Menu,
         }
     }
+}
 
-    /// For another area.
-    fn of_thing(thing: &Thing, screen: Screen) -> Self {
-        let Thing { path, name, parts } = thing;
-        let area = Self::new(Why::Errand { name: name.clone() }, Begin::Item, path.as_str(), screen);
-        Self { parts: parts.clone(), ..area }
+impl Files {
+    /// The menu and all that comes after it are about this one.
+    fn is_about(&mut self, path: &str) {
+        self.folder = Line::of(split(path).0);
+        self.path = Line::of(path);
+        self.parts = names::parts_of(path);
     }
 
-    fn list(folder: &str, seek: Seek) -> Self {
-        let screen = Screen::List(List::new(Kind::Browse, seek));
-        Self { folder: Line::of(folder), ..Self::new(Why::Browse, Begin::List, folder, screen) }
+    /// The same for another area.
+    fn is_for(&mut self, thing: &Thing) {
+        let Thing { path, name, parts } = thing;
+        self.is_about(path.as_str());
+        (self.why, self.begin) = (Why::Errand { name: name.clone() }, Begin::Item);
+        self.parts = parts.clone();
+    }
+
+    fn begin_list(&mut self, folder: &str, seek: Seek) {
+        self.is_about(folder);
+        self.folder = Line::of(folder);
+        self.open_list(Kind::Browse, seek);
     }
 
     fn follow(&mut self, around: &Us<'_, '_>) {
@@ -712,7 +723,8 @@ impl Files {
         match note {
             Note::Gone if is_ok => {
                 let (order, hidden) = (self.order, self.hidden);
-                *self = Self { order, hidden, ..Self::list(CARD, Seek::Start) };
+                *self = Self { order, hidden, ..Self::default() };
+                self.begin_list(CARD, Seek::Start);
                 Change::Opened.into()
             }
             Note::NoMod if is_ok => Step::Go(Route::to("update.repair")),
@@ -728,6 +740,11 @@ impl Files {
     fn job(&self) -> Option<&Job> {
         if let Screen::Job(job) = &self.screen { Some(job) } else { None }
     }
+}
+
+/// The same path, when all of it fits in a [`Line`].
+fn is_whole(path: &str) -> Option<&str> {
+    Line::whole(path).map(|_| path)
 }
 
 impl Area for Files {
@@ -816,38 +833,41 @@ impl Area for Files {
         }
     }
 
-    fn open(to: To<'_>, around: &mut Us<'_, '_>) -> Option<Self> {
-        let mut area = match to {
+    fn open(&mut self, to: To<'_>, around: &mut Us<'_, '_>) -> Option<()> {
+        self.follow(around);
+        match to {
             To::Screen(At { entry: "" | "list", about, row }) => {
-                let folder = Line::whole(if about.is_empty() { CARD } else { about.trim_end_matches('/') })?;
-                let mut area = Self::list(folder.as_str(), row.map_or(Seek::Start, Seek::Row));
+                let folder = if about.is_empty() { CARD } else { is_whole(about.trim_end_matches('/'))? };
+                self.begin_list(folder, row.map_or(Seek::Start, Seek::Row));
                 // A place that somebody marked is all there is to go back from. One with a row is where the person was.
-                area.depth = if row.is_some() { levels(folder.as_str()) } else { 0 };
-                area
+                self.depth = if row.is_some() { levels(folder) } else { 0 };
             }
             To::Screen(At { entry: "item", about, .. }) if !about.is_empty() => {
-                let path = Line::whole(about)?;
-                Self::new(Why::Browse, Begin::Item, path.as_str(), Screen::Menu)
+                self.is_about(is_whole(about)?);
+                self.begin = Begin::Item;
             }
             To::Screen(At { entry: "trash", row, .. }) => {
-                let screen = Screen::List(List::new(Kind::Trash, row.map_or(Seek::Start, Seek::Row)));
-                Self { begin: Begin::Trash, screen, ..Self::list(CARD, Seek::Start) }
+                self.begin_list(CARD, Seek::Start);
+                self.open_list(Kind::Trash, row.map_or(Seek::Start, Seek::Row));
+                self.begin = Begin::Trash;
             }
             To::Screen(At { entry: "options", row, .. }) => {
-                let screen = Screen::Options { selected: row.unwrap_or(0).min(3) };
-                Self { begin: Begin::Options, screen, ..Self::list(CARD, Seek::Start) }
+                self.begin_list(CARD, Seek::Start);
+                self.screen = Screen::Options { selected: row.unwrap_or(0).min(3) };
+                self.begin = Begin::Options;
             }
             To::Screen(At { entry: "find", about, .. }) => {
-                let folder = Line::whole(if about.is_empty() { CARD } else { about })?;
-                let mut area = Self { begin: Begin::Find, ..Self::list(folder.as_str(), Seek::Start) };
-                area.type_name(Naming::Find, "");
-                area
+                self.begin_list(if about.is_empty() { CARD } else { is_whole(about)? }, Seek::Start);
+                self.type_name(Naming::Find, "");
+                self.begin = Begin::Find;
             }
-            To::Errand(Errand::Details(thing)) => Self::of_thing(thing, Screen::Details(Known::default())),
+            To::Errand(Errand::Details(thing)) => {
+                self.is_for(thing);
+                self.screen = Screen::Details(Known::default());
+            }
             To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(_) => return None,
-        };
-        area.follow(around);
-        Some(area)
+        }
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -1096,7 +1116,7 @@ impl Area for Files {
         matches!(self.screen, Screen::Typing { .. } | Screen::Ending { .. })
     }
 
-    fn ask(request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<Self, ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
         let (about, from) = match request {
             Request::FileFind(request) => {
                 let folder = on_card(if request.folder.is_empty() { CARD } else { request.folder })?;
@@ -1109,10 +1129,11 @@ impl Area for Files {
             Request::TrashList(request) => (About::Trash, request.from),
             _ => return Err(ProblemCode::Unsupported),
         };
-        let screen = Screen::Answer { about, from, rows: Text::default(), next: 0, is_over: false };
-        let mut area = Self::new(Why::Program, Begin::Item, CARD, screen);
-        area.follow(around);
-        Ok(area)
+        self.follow(around);
+        self.is_about(CARD);
+        (self.why, self.begin) = (Why::Program, Begin::Item);
+        self.screen = Screen::Answer { about, from, rows: Text::default(), next: 0, is_over: false };
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {

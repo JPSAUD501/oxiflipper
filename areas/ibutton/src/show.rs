@@ -3,15 +3,15 @@
 //! What each screen looks like.
 
 use oxiflipper_design::{
-    Action, Bytes, Commands, Content, Detail, Details, Fact, Icon, Journey, Keyboard, Line, List, Message, Name, Page,
-    Picture, Progress, Reading, Row, Scroll, View, within,
+    Action, Bytes, Commands, Content, Detail, Details, Fact, Icon, Keyboard, Line, List, Message, Name, Page, Picture,
+    Reading, Row, Scroll, View, within,
 };
-use oxiflipper_ibutton::{Dallas, Key, Protocol, Rom};
+use oxiflipper_ibutton::{Dallas, Key, Protocol};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, Choice as _, Shown, Sight, Target, words::common};
 
 use crate::{
-    Began, Does, End, Filling, Ibutton, Keep, Kind, NAMES, Options, Part, Screen, Seen, Subject, Typed, WINDOW, Why,
+    Began, Does, Ibutton, Keep, Kind, NAMES, Options, Screen, Seen, Subject, Typed, WINDOW, Why,
     subject::{bytes_of, rom_of},
     words as w,
 };

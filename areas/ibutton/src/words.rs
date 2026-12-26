@@ -6,8 +6,8 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_ibutton::{Blank, Key, Model, Protocol, Rom};
 use oxiflipper_ui::{Both, Language};
 
-use crate::{Flaw, Wrong};
 use crate::work::NAMES;
+use crate::{Flaw, Wrong};
 
 pub(crate) const KEYS: Both = Both("Keys", "Chaves");
 pub(crate) const READ_A_KEY: Both = Both("Read a contact key", "Ler chave de contato");

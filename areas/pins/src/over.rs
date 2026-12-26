@@ -2,9 +2,8 @@
 
 //! What comes over any tool: something else has the pins, or 5 V does not start.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Content, Icon, Name, Picture, Question, View};
-use oxiflipper_ui::{Both, Shown, Sight, words::common};
+use oxiflipper_ui::{Both, Shown, Sight, Stays, words::common};
 
 use crate::{
     naming::Naming,

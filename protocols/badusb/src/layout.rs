@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_hid::{Key, Modifiers};
+use oxiflipper_stays::Stays;
 
 /// Which keys make each letter on the computer, as a `.kl` file has it: for each character of ASCII the key, and above
 /// it the modifiers.

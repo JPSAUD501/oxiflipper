@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Text;
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Both, Language};
+use oxiflipper_ui::{Both, Language, Stays};
 
 /// When something was, as a person says it on the day that they ask.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

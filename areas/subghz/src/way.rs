@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
 use oxiflipper_subghz::Key;
+use oxiflipper_ui::Stays;
 
 use crate::{Asked, Counter, List, ListEdit};
 

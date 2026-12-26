@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::str;
+use oxiflipper_stays::Stays;
 
 use crate::Value;
 use crate::value::ends_word;

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_bluetooth::{Address, LONGEST};
 use oxiflipper_files::hex_byte;
+use oxiflipper_stays::Stays;
 
 use crate::{Network, Tag, TagFault};
 

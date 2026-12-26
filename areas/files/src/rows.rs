@@ -4,10 +4,9 @@
 //! the selected one are kept, and the others are read when the person gets near them.
 
 use core::cmp::Ordering;
-use oxiflipper_ui::Stays;
 
 use oxiflipper_design::Line;
-use oxiflipper_ui::settings::Order;
+use oxiflipper_ui::{Stays, settings::Order};
 
 use crate::names::before;
 

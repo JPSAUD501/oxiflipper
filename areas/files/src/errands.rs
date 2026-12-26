@@ -330,30 +330,35 @@ fn looks_for(files: &Kinds, language: Language) -> Line {
 }
 
 impl Door<Files> for Errands {
-    fn open(&self, to: To<'_>, into: &mut Option<Files>, around: &mut Us<'_, '_>) {
-        let To::Errand(errand) = to else { return };
-        let area = into.insert(match errand {
+    fn open(&self, area: &mut Files, to: To<'_>, around: &mut Us<'_, '_>) -> Option<()> {
+        let To::Errand(errand) = to else { return None };
+        area.follow(around);
+        match errand {
             Errand::Pick(pick) => {
-                let screen = Screen::List(List::new(Kind::Pick, Seek::Start));
-                let folder = pick.folder.clone();
-                Files { folder, ..Files::new(Why::Pick(pick.clone()), Begin::Item, CARD, screen) }
+                area.is_about(CARD);
+                (area.why, area.begin) = (Why::Pick(pick.clone()), Begin::Item);
+                area.folder = pick.folder.clone();
+                area.open_list(Kind::Pick, Seek::Start);
             }
-            Errand::Delete(thing) => Files::of_thing(thing, Screen::Weighing),
+            Errand::Delete(thing) => {
+                area.is_for(thing);
+                area.screen = Screen::Weighing;
+            }
             Errand::Name(thing) => {
-                let mut area = Files::of_thing(thing, Screen::Weighing);
+                area.is_for(thing);
                 area.type_name(Naming::Rename, split(thing.path.as_str()).1);
-                area
             }
             Errand::Place(thing) => {
-                let list = List::new(Kind::Place(Act::Move), Seek::Start);
-                Files { folder: Line::of(CARD), ..Files::of_thing(thing, Screen::List(list)) }
+                area.is_for(thing);
+                area.folder = Line::of(CARD);
+                area.open_list(Kind::Place(Act::Move), Seek::Start);
             }
-            Errand::Details(_) | Errand::PickMod => return,
-        });
-        area.follow(around);
+            Errand::Details(_) | Errand::PickMod => return None,
+        }
+        Some(())
     }
 
-    fn ask(&self, request: &Request<'_>, into: &mut Option<Files>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
+    fn ask(&self, area: &mut Files, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
         let (path, task) = match request {
             Request::FileDelete(request) => {
                 (on_card(request.path)?, if request.for_good { Task::Delete } else { Task::ToTrash })
@@ -364,8 +369,7 @@ impl Door<Files> for Errands {
             }
             _ => return Err(ProblemCode::Unsupported),
         };
-        *into = Some(Files::asked(path.as_str(), Job::new(task, Line::default()), around)?);
-        Ok(())
+        area.asked(path.as_str(), Job::new(task, Line::default()), around)
     }
 
     fn nature(&self, area: &Files) -> Nature {

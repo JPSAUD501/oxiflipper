@@ -8,8 +8,7 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_protocol::oxi::{Effect, OnTaken};
 use oxiflipper_storage::{Info, Stamp};
 use oxiflipper_trash::{Kept, Measured};
-use oxiflipper_ui::Stays;
-use oxiflipper_ui::{Kinds, Needs, settings::Order};
+use oxiflipper_ui::{Kinds, Needs, Stays, settings::Order};
 
 use crate::rows::{From, Rows, Window};
 

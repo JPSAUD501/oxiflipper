@@ -16,16 +16,17 @@ pub struct Jobs;
 
 impl Files {
     /// What a program wants done, which begins at once.
-    pub(crate) fn asked(path: &str, job: Job, around: &mut Us<'_, '_>) -> Result<Self, ProblemCode> {
+    pub(crate) fn asked(&mut self, path: &str, job: Job, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
         // The card itself is no thing on it.
         if path == CARD && matches!(job.task, Task::ToTrash | Task::Delete | Task::Move { .. }) {
             return Err(ProblemCode::Protected);
         }
-        let mut area = Self::new(Why::Program, Begin::Item, path, Screen::Menu);
-        area.follow(around);
-        let favorite = around.favorites().row(&area.target()).map(|row| row as u32);
-        area.screen = Screen::Job(Job { favorite, ..job });
-        Ok(area)
+        self.follow(around);
+        self.is_about(path);
+        (self.why, self.begin) = (Why::Program, Begin::Item);
+        let favorite = around.favorites().row(&self.target()).map(|row| row as u32);
+        self.screen = Screen::Job(Job { favorite, ..job });
+        Ok(())
     }
 
     /// Where a job leads that did not work, or that was stopped.
@@ -217,9 +218,11 @@ impl Files {
 
 impl Door<Files> for Jobs {
     /// Nothing leads here from outside but a program, which [asks](Door::ask).
-    fn open(&self, _: To<'_>, _: &mut Option<Files>, _: &mut Us<'_, '_>) {}
+    fn open(&self, _: &mut Files, _: To<'_>, _: &mut Us<'_, '_>) -> Option<()> {
+        None
+    }
 
-    fn ask(&self, request: &Request<'_>, into: &mut Option<Files>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
+    fn ask(&self, area: &mut Files, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
         let (path, job) = match request {
             Request::FileCopy(request) => {
                 let job = Job::new(Task::Copy, on_card(request.to)?);
@@ -237,8 +240,7 @@ impl Door<Files> for Jobs {
             }
             _ => return Err(ProblemCode::Unsupported),
         };
-        *into = Some(Files::asked(path.as_str(), job, around)?);
-        Ok(())
+        area.asked(path.as_str(), job, around)
     }
 
     fn nature(&self, area: &Files) -> Nature {

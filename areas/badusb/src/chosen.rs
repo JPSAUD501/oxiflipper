@@ -2,13 +2,12 @@
 
 //! The screens where the person chooses how all scripts are typed: with which keyboard, by which way, and as whom.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Icon, Key, Keyboard, List, Message, Name, Picture, Question, Row,
     Text, Touch, Typing, View, leap, step, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Around, Both, Change, Choice, Language, Route, Shown, Sight, words::common};
+use oxiflipper_ui::{Around, Both, Change, Choice, Language, Route, Shown, Sight, Stays, words::common};
 
 use crate::{
     Options, Work,

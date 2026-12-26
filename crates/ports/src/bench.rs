@@ -5,9 +5,9 @@
 //! None of these waits, except for a [`Reader`], which wakes the one who asked. Each `rest` gives back what was there
 //! before the test, and a job calls it however it ends.
 
-use oxiflipper_stays::Stays;
 use core::fmt;
 use core::task::{Context, Poll};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::Text;
 

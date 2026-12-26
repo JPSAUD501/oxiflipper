@@ -2,10 +2,9 @@
 
 //! The lists of settings: which rows there are, and what Left, Right and OK change on each.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Key, Text};
 use oxiflipper_ui::{
-    Both, Choice, Target,
+    Both, Choice, Stays, Target,
     options::{Number, Rgb},
     settings,
     settings::Rainbow,

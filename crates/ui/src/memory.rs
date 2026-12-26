@@ -3,9 +3,9 @@
 //! What the platform gives to the areas that are open: a place for each, as large as that area says, and its code.
 
 use core::ops::{Deref, DerefMut};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_stays::Stays;
 
 use crate::{area::Area, door::Door};
 
@@ -15,7 +15,7 @@ use crate::{area::Area, door::Door};
 /// It answers at once. Before it says that there is no room, it lets go of what nobody uses: code that it kept for the
 /// next time. What is in use is given up by the [`System`](crate::System), which knows what the person sees, and then asks
 /// again.
-pub trait Memory: 'static {
+pub trait Memory: Sized + 'static {
     /// It is nobody else's, and the memory is free again when it is dropped.
     type Place<T: Stays>: DerefMut<Target = T> + 'static;
     /// Such a place whose value is on the card, with nothing of it in memory.
@@ -34,15 +34,19 @@ pub trait Memory: 'static {
         &mut self,
         room: Self::Place<T>,
         held: Self::Place<U>,
-    ) -> Result<(Self::Away<T>, Self::Away<U>), (Self::Place<T>, Self::Place<U>)>;
+    ) -> Result<BothAway<Self, T, U>, BothHere<Self, T, U>>;
 
     /// None when the card with it is gone.
     fn bring_back<T: Stays, U: Stays>(
         &mut self,
         room: Self::Away<T>,
         held: Self::Away<U>,
-    ) -> Option<(Self::Place<T>, Self::Place<U>)>;
+    ) -> Option<BothHere<Self, T, U>>;
 }
+
+/// What an area knows, and what its works keep.
+type BothHere<M, T, U> = (<M as Memory>::Place<T>, <M as Memory>::Place<U>);
+type BothAway<M, T, U> = (<M as Memory>::Away<T>, <M as Memory>::Away<U>);
 
 /// One part of one area. The numbers are those of this build: a module of another one never opens.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

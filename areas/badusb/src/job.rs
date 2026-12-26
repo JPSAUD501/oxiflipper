@@ -2,7 +2,6 @@
 
 //! Does what the screens want, with the ports of the device.
 
-use oxiflipper_ui::Stays;
 use core::future::poll_fn;
 use core::ops::ControlFlow;
 use core::task::Poll;
@@ -13,7 +12,7 @@ use oxiflipper_hid::Lamps;
 use oxiflipper_ports::{Clock, Files, Folder, Keyboard, Me, NotReady, Path, Permit, Random, Stop, Stopped, Typing};
 use oxiflipper_protocol::oxi::{BadusbTrouble, ProblemCode};
 use oxiflipper_storage::{Error, File, Place, Stamp};
-use oxiflipper_ui::card_code;
+use oxiflipper_ui::{Stays, card_code};
 
 use crate::{
     FOLDER,
