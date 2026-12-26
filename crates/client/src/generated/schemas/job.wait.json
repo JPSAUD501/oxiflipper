@@ -722,7 +722,7 @@
                         "CARD",
                         "INTERNET"
                       ],
-                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Sending is asked for each time. CARD: Reads cards."
+                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Whether it sends is in `transmits`. CARD: Reads cards."
                     },
                     "is_allowed": {
                       "type": "boolean"
@@ -757,6 +757,10 @@
                   "STOPPED"
                 ],
                 "description": "NO_MANIFEST: Its file does not say what it is. MISSING: It needs something that this version of the firmware does not have. NEEDS_FILES: It needs files that are not on the card. NOT_ALONE: It is a part of another app. STOPPED: It broke, or did not answer."
+              },
+              "transmits": {
+                "type": "boolean",
+                "description": "It sends: by radio, by infrared, over Bluetooth, or as a card. The display says so each time before it opens, and it sends only on a key that is pressed in it."
               }
             },
             "required": [
@@ -773,7 +777,8 @@
               "file_bytes",
               "rights",
               "pins",
-              "refusal"
+              "refusal",
+              "transmits"
             ]
           },
           "app_install": {
@@ -1193,6 +1198,12 @@
                 "type": "string",
                 "maxLength": 31,
                 "description": "The name that the script gives the device, as the computer sees it."
+              },
+              "stops_at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The first line that stops it, or 0."
               }
             },
             "required": [
@@ -1203,7 +1214,8 @@
               "count",
               "missing",
               "never_typed",
-              "shown_as"
+              "shown_as",
+              "stops_at"
             ]
           },
           "badusb_type": {
@@ -1243,6 +1255,32 @@
             "required": [
               "on_card",
               "damaged"
+            ]
+          },
+          "badusb_assign": {
+            "type": "object",
+            "properties": {
+              "layout": {
+                "type": "string",
+                "maxLength": 48,
+                "description": "The one that is kept now, or nothing."
+              }
+            },
+            "required": [
+              "layout"
+            ]
+          },
+          "badusb_shuffle": {
+            "type": "object",
+            "properties": {
+              "now": {
+                "type": "string",
+                "maxLength": 12,
+                "description": "The new ones, in base 16: 8 digits by cable, and 12 by Bluetooth."
+              }
+            },
+            "required": [
+              "now"
             ]
           },
           "computer_connect": {

@@ -3,14 +3,15 @@
 //! What programs did, the last thing first.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Details, Fact, Label, Line, List, Message, Name, Picture, Row, Scroll, Text, Touch, View,
-    leap, within,
+    Action, Content, Detail, Details, Fact, Label, List, Message, Name, Picture, Row, Scroll, Text, Touch, View, leap,
+    within,
 };
 use oxiflipper_ports::{DeedState, PEER_NAME};
 use oxiflipper_ui::{Both, Change, Language, Shown, Stays, Window, words::common};
 
 use crate::{
     Did, Found, Next, Work,
+    deeds::{name_of, sentence},
     links::{Links, Origin},
     words::{COMPUTER, NONE_YET, OPENING, STOPPED, THEY_DID, name_or},
 };
@@ -19,6 +20,7 @@ const LISTED_HERE: Both = Both("What a program does is listed here", "O que um p
 const WHO: Both = Both("Who", "Quem");
 const WHEN: Both = Both("When", "Quando");
 const WHAT: Both = Both("What", "O quê");
+const PLACE: Both = Both("Place", "Local");
 const TIMES: Both = Both("Times", "Vezes");
 const RESULT: Both = Both("Result", "Resultado");
 const DONE: Both = Both("Done", "Feito");
@@ -72,7 +74,7 @@ impl Record {
                 self.rows.put(did.at, did);
                 Change::Stay
             }
-            Found::Stack(_) | Found::Thing(_) => Change::Stay,
+            Found::Stack(_) | Found::Thing { .. } | Found::Things(_) => Change::Stay,
         }
     }
 
@@ -142,7 +144,7 @@ impl Record {
             ("signal.send", "Portão", 1, DeedState::GoesOn),
             ("signal.send", "TV da sala", 3, DeedState::Done),
             ("card.format", "", 1, DeedState::Failed),
-            ("signal.send", "Garagem", 1, DeedState::Stopped),
+            ("storage.write", "/ext/subghz/Garagem.sub", 2, DeedState::Stopped),
             ("screen.press", "OK", 12, DeedState::Done),
             ("notes.sync", "Mercado", 1, DeedState::Done),
         ];
@@ -168,34 +170,15 @@ impl Record {
         give("opening", Self::new(Text::default(), None));
         give("", item("", 1));
         give("nameless", item("", 2));
+        give("file", item("", 3));
     }
-}
-
-/// What was done, and to what: "Sent Gate".
-fn sentence(did: &Did, language: Language) -> Line {
-    let what = match did.operation.as_str() {
-        "signal.send" => Both("Sent", "Enviou"),
-        "tag.read" => Both("Read a tag", "Leu uma tag"),
-        "card.format" => Both("Erased the SD card", "Apagou o cartão SD"),
-        "screen.choose" => Both("Chose", "Escolheu"),
-        "screen.press" => Both("Pressed", "Apertou"),
-        "connection.forget" => Both("Forgot", "Esqueceu"),
-        "connection.leave" => Both("Left", "Saiu"),
-        // What has no words of ours is there by its name.
-        other => return joined(other, did.thing.as_str()),
-    };
-    joined(what.of(language), did.thing.as_str())
-}
-
-fn joined(what: &str, thing: &str) -> Line {
-    let space = if thing.is_empty() { "" } else { " " };
-    Line::from_format(format_args!("{what}{space}{thing}"))
 }
 
 fn show_item(did: &Did, scroll: &Scroll, to: &mut Shown<'_>, language: Language) {
     let say = |words: Both| words.of(language);
     let who = name_or(did.who.as_str(), COMPUTER, language);
-    let title = if did.thing.as_str().is_empty() { who } else { did.thing.as_str() };
+    let (thing, name) = (did.thing.as_str(), name_of(did.thing.as_str()));
+    let title = if thing.is_empty() { who } else { name };
     let result = match did.state {
         DeedState::Done => DONE,
         DeedState::GoesOn => GOES_ON,
@@ -203,14 +186,23 @@ fn show_item(did: &Did, scroll: &Scroll, to: &mut Shown<'_>, language: Language)
         DeedState::Failed => common::FAILED,
     };
     let (when, times) = (did.when.long(language), Text::<12>::from_format(format_args!("{}", did.times)));
-    let facts = [
+    let mut facts = [
         Fact::new(say(WHO), who),
         Fact::new(say(WHEN), when.as_str()),
         Fact::new(say(WHAT), did.operation.as_str()),
         Fact::new(say(RESULT), say(result)),
-        Fact::new(say(TIMES), times.as_str()),
+        Fact::new("", ""),
+        Fact::new("", ""),
     ];
-    // Once is what anybody thinks.
-    let facts = if did.times > 1 { &facts[..] } else { &facts[..4] };
-    to.view("record.item", &View::new(Name(title), Content::Details(Details { facts, scroll })));
+    // Once is what anybody thinks, and a name says no more than the title.
+    let more = [
+        (did.times > 1).then(|| Fact::new(say(TIMES), times.as_str())),
+        (name != thing).then(|| Fact::new(say(PLACE), thing)),
+    ];
+    let mut count = 4;
+    for fact in more.into_iter().flatten() {
+        facts[count] = fact;
+        count += 1;
+    }
+    to.view("record.item", &View::new(Name(title), Content::Details(Details { facts: &facts[..count], scroll })));
 }

@@ -13,7 +13,7 @@ use oxiflipper_ui::Stays;
 
 use crate::{
     Began, By, Edit, End, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW,
-    subject::{kind_of, make},
+    subject::{DRAFT, kind_of, make},
     words::{digits, memory_of},
 };
 
@@ -142,10 +142,13 @@ impl Ibutton {
                 self.begin_with(Subject::saved(path(request.path)?), Screen::Opening { then: Then::Details });
             }
             Request::TagSave(request) => {
-                let new = New::Bare(said(request.kind, request.uid, request.as_typed)?);
+                let subject = match (request.kind, request.uid) {
+                    ("", []) => Subject::saved(Line::of(DRAFT)),
+                    (kind, number) => Subject::New(New::Bare(said(kind, number, request.as_typed)?)),
+                };
                 let by = By::Program { is_numbered: request.is_numbered };
                 let keep = Keep::New { path: path(request.path)?, by };
-                self.begin_with(Subject::New(new), Self::keeping(keep));
+                self.begin_with(subject, Self::keeping(keep));
             }
             Request::TagEdit(request) => {
                 let edit = match (request.uid, request.contents) {
@@ -171,6 +174,7 @@ impl Ibutton {
                 let screen = Screen::Using { seconds: request.seconds, is_all: true };
                 self.begin_with(subject(request.path, request.kind, request.uid)?, screen);
             }
+            Request::TagCopy(request) => self.begin_copy(request)?,
             Request::IbuttonKinds => self.begin(Began::Add, Screen::Types { selected: 0, is_asked: true }),
             Request::IbuttonSearch(request) => {
                 self.begin(Began::Pins, Screen::Search { selected: 0, going: Some(Some(request.seconds)) });
@@ -208,6 +212,7 @@ impl Ibutton {
                     total: self.memory() as u32,
                 })
             }
+            Some(Operation::TagCopy) => self.gives_copied(),
             Some(Operation::TagUse) => JobFound::TagUse(TagUseResult { asked: self.served }),
             Some(Operation::IbuttonKinds) => JobFound::IbuttonKinds(IbuttonKindsResult { kinds: &KINDS }),
             Some(Operation::IbuttonSearch) => {

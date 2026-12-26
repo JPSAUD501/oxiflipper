@@ -3,8 +3,8 @@
 //! What a theme is once it was looked at, and the file that is written beside it, so that a start reads one file and not
 //! hundreds.
 //!
-//! The file is a [`Header`], and then blocks, each with a [`Block`] before what it has. Icons have the name that Momentum
-//! gives them, so a firmware with other icons reads the same file.
+//! The file is a [`Header`], and then blocks, each with a [`Block`] before what it has. Icons have the name of
+//! their file, so a firmware with other icons reads the same one.
 
 use oxiflipper_packs::Flaw;
 use oxiflipper_protocol::oxi::LookCheckResultWhy;
@@ -120,7 +120,7 @@ pub struct Block {
 pub enum Kind {
     /// The whole file of the letters, by its name without the ending: "Primary". It was checked.
     Letters,
-    /// By the name of Momentum, "Archive/dir_10px": the width, the height, and the rows as
+    /// By its folder and name, "Archive/dir_10px": the width, the height, and the rows as
     /// [`Picture`](oxiflipper_packs::Picture) has them.
     Icon,
 }

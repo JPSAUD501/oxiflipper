@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-stays.workspace = true
 
 [dev-dependencies]
 oxiflipper-golden.workspace = true

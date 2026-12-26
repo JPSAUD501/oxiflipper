@@ -77,23 +77,23 @@ impl Device {
         Some(self.whole(order))
     }
 
-    fn whole(&mut self, order: Order<Ticket>) -> Order<Work> {
-        self.part = order.work.part.part;
-        self.shell.whole(order).expect("its screen is on")
-    }
-
-    /// What is to go on beside the screen.
+    /// What is to begin beside it.
     #[allow(dead_code, reason = "see `order`")]
     pub fn order_beside(&mut self, begin: impl FnMut(Beside, &Ticket) -> Option<u32>) -> Option<Order<Work>> {
         let order = self.shell.order_beside(begin)?;
         Some(self.whole(order))
     }
 
-    /// Another value for a work that goes on.
+    /// What a job that goes on is to go on with, once.
     #[allow(dead_code, reason = "see `order`")]
     pub fn change(&mut self, number: u32) -> Option<Order<Work>> {
         let order = self.shell.change(number)?;
         Some(self.whole(order))
+    }
+
+    fn whole(&mut self, order: Order<Ticket>) -> Order<Work> {
+        self.part = order.work.part.part;
+        self.shell.whole(order).expect("its screen is on")
     }
 
     /// The link takes what a program asks for.

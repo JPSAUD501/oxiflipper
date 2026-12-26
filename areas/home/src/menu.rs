@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The main menu in the style that the person chose, for who does not want the tabs. Its rows are those of the tab More,
+//! with the other tabs after the first one, because there are none around it.
+
+use core::ops::Range;
+
+use oxiflipper_design::{About, Icon, Key, Launch, Launcher, Style, Text, Touch, Turn, within};
+use oxiflipper_shortcuts::{Action as Does, List, TABS, icon, label};
+use oxiflipper_ui::{
+    Around, Beside, Both, Change, Language, NoOptions, Shown, Sight, Step, Target, settings::Menu, words::common,
+};
+
+use crate::{
+    Home, Screen, TURN_OFF_PAGE, Under, say_level,
+    tabs::{EMPTY, Tab, held_wish},
+};
+
+const MENU: Both = Both("Menu", "Menu");
+const ON: Both = Both("On", "Sim");
+const OFF: Both = Both("Off", "Não");
+
+/// The tabs that are in it: More is the menu itself.
+const PLACES: [Tab; 4] = [Tab::Favorites, Tab::Read, Tab::Remotes, Tab::Cards];
+
+/// There is none for who has the tabs.
+pub const fn style(menu: Menu) -> Option<Style> {
+    Some(match menu {
+        Menu::Tabs => return None,
+        Menu::Dsi => Style::Dsi,
+        Menu::List => Style::List,
+        Menu::Wii => Style::Wii,
+        Menu::Ps4 => Style::Ps4,
+        Menu::Vertical => Style::Vertical,
+        Menu::C64 => Style::C64,
+        Menu::Compact => Style::Compact,
+        Menu::Mntm => Style::Mntm,
+        Menu::CoverFlow => Style::CoverFlow,
+    })
+}
+
+#[derive(Clone, Copy)]
+enum Place {
+    Tab(Tab),
+    /// This row of the list of the person.
+    Row(usize),
+}
+
+/// What is in this place, when the list has so many rows.
+fn place(at: usize, rows: usize) -> Place {
+    let before = rows.min(1);
+    match at.checked_sub(before) {
+        None => Place::Row(at),
+        Some(after) if after >= PLACES.len() => Place::Row(at - PLACES.len()),
+        Some(after) => Place::Tab(PLACES[after]),
+    }
+}
+
+/// The rows of the list that this style may show around the selected place. It is never more than there is memory for.
+pub fn seen(style: Style, selected: usize, turn: Turn) -> Range<usize> {
+    // Only this one shows a page that is larger than what is around.
+    let page = match (style, turn) {
+        (Style::Compact, Turn::Portrait) => Some(11),
+        (Style::Compact, _) => Some(18),
+        _ => None,
+    };
+    let places = match page {
+        Some(page) => selected / page * page..(selected / page + 1) * page,
+        None => selected.saturating_sub(8)..selected + 9,
+    };
+    let row = |at: usize| at.saturating_sub(PLACES.len());
+    let first = if places.start == 0 { 0 } else { row(places.start) };
+    first..row(places.end)
+}
+
+/// What a style without room says in the place of the whole name.
+fn short(target: &Target, language: Language) -> Option<&'static str> {
+    let Target::Place(name) = target else { return None };
+    let words = match name.as_str() {
+        "rfid" => Both("RFID", "RFID"),
+        "infrared" => Both("Infrared", "Infra"),
+        "files" => Both("Files", "Arq."),
+        "login" => Both("Login", "Login"),
+        "computer" => Both("PC", "PC"),
+        _ => return None,
+    };
+    Some(words.of(language))
+}
+
+/// The same for a tab.
+const fn short_of(tab: Tab) -> Option<Both> {
+    match tab {
+        Tab::Remotes => Some(Both("Remotes", "TV")),
+        Tab::Favorites => Some(Both("Faves", "Favor.")),
+        _ => None,
+    }
+}
+
+impl Home {
+    /// Opens the menu on the place where the person left it.
+    pub(crate) fn open_menu(&mut self, style: Style) {
+        self.hold_rows(Tab::More);
+        self.screen = Screen::Menu { style };
+    }
+
+    /// The row of the list that is selected in the menu. A tab is none.
+    pub(crate) fn row_on_menu(&self, has: &dyn Fn(&str) -> bool) -> Option<usize> {
+        match place(within(self.on_menu, self.menu_count(has)), self.count(has)) {
+            Place::Tab(_) => None,
+            Place::Row(row) => Some(row),
+        }
+    }
+
+    fn menu_count(&self, has: &dyn Fn(&str) -> bool) -> usize {
+        self.count(has) + PLACES.len()
+    }
+
+    pub(crate) fn show_menu(&self, style: Style, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let language = sight.language();
+        let has = |screen: &str| sight.has(screen);
+        let rows = self.count(&has);
+        let launch = |at: usize, show: &mut dyn FnMut(Launch<'_>)| match place(at, rows) {
+            Place::Tab(tab) => {
+                let known = TABS[tab as usize];
+                let launch = Launch::new(sight.say(known.words), known.icon);
+                show(match short_of(tab) {
+                    Some(words) => launch.short(sight.say(words)),
+                    None => launch,
+                });
+            }
+            Place::Row(row) => match self.target(row, &has) {
+                Some((target, is_there)) => {
+                    let icon = if is_there { icon(&target) } else { Icon::Warning };
+                    let launch = Launch::new(label(&target, language), icon);
+                    show(match short(&target, language) {
+                        Some(short) => launch.short(short),
+                        None => launch,
+                    });
+                }
+                None => show(Launch::new("…", Icon::All).unknown()),
+            },
+        };
+        let marks = sight.marks();
+        let status = sight.status(&marks);
+        let condition = sight.condition();
+        let name = condition.map(|condition| condition.name.as_str()).filter(|name| !name.is_empty());
+        let level = say_level(language, sight.home().dolphin.level());
+        let time: Text<16> = condition.map_or_else(Text::default, |condition| match condition.half() {
+            "" => Text::of(condition.time.as_str()),
+            half => Text::from_format(format_args!("{} {half}", condition.time.as_str())),
+        });
+        let free = condition.and_then(|condition| condition.free_memory);
+        let memory: Text<32> = free.map_or_else(Text::default, |bytes| match language {
+            Language::English => Text::from_format(format_args!("{bytes} bytes free")),
+            Language::Portuguese => Text::from_format(format_args!("{bytes} bytes livres")),
+        });
+        let launcher = Launcher {
+            style,
+            count: self.menu_count(&has),
+            selected: self.on_menu,
+            launch: &launch,
+            open: sight.say(common::OPEN),
+            empty: sight.say(EMPTY),
+            about: About {
+                name: name.unwrap_or("Oxiflipper"),
+                level: level.as_str(),
+                time: time.as_str(),
+                battery: status.map(|status| status.battery).unwrap_or_default(),
+                power: sight.say(if sight.is_on(Beside::FiveVolts) { ON } else { OFF }),
+                memory: memory.as_str(),
+            },
+        };
+        to.launcher("menu", sight.say(MENU), &launcher, sight.settings.turn);
+    }
+
+    pub(crate) fn touch_menu(
+        &mut self,
+        style: Style,
+        touch: Touch,
+        is_ok: bool,
+        around: &mut Around<'_, '_, NoOptions>,
+    ) -> Step {
+        if touch == Touch::Press(Key::Back) {
+            return self.back_to(Under::Dolphin);
+        }
+        let count = self.menu_count(&|screen| around.has(screen));
+        if is_ok {
+            return self.use_place(within(self.on_menu, count), around);
+        }
+        let launcher = Launcher {
+            style,
+            count,
+            selected: self.on_menu,
+            launch: &|_, _| {},
+            open: "",
+            empty: "",
+            about: About::default(),
+        };
+        let selected = launcher.step(touch, around.settings().turn);
+        let had = core::mem::replace(&mut self.on_menu, selected);
+        if selected == had { Change::Stay.into() } else { Change::Moved.into() }
+    }
+
+    fn use_place(&mut self, at: usize, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let has = |screen: &str| around.has(screen);
+        let row = match place(at, self.count(&has)) {
+            Place::Tab(tab) => {
+                self.tabs_from = Some(self.under());
+                self.go_to(tab);
+                return Change::Opened.into();
+            }
+            Place::Row(row) => row,
+        };
+        let Some((target, is_there)) = self.target(row, &has) else { return Change::Stay.into() };
+        if !is_there {
+            return self.goes(Screen::Gone { from: self.under(), list: List::Menu, target });
+        }
+        let takes_a_hold = matches!(&target, Target::Action(name)
+            if Does::find(name.as_str()).is_some_and(|does| held_wish(does, around.has(TURN_OFF_PAGE)).is_some()));
+        if takes_a_hold {
+            // Here OK only opens. In the list it says what a held key does.
+            self.tabs_from = Some(self.under());
+            self.selected[Tab::More as usize] = row;
+            self.go_to(Tab::More);
+            return Change::Opened.into();
+        }
+        self.lead(&target, around)
+    }
+
+    /// Each style, on the first place and further on.
+    pub(crate) fn menu_scenes(give: &mut dyn FnMut(&'static str, Self)) {
+        const NAMES: [&str; 9] = ["list", "wii", "dsi", "ps4", "vertical", "c64", "compact", "mntm", "coverflow"];
+        for (words, style) in NAMES.into_iter().zip(Style::ALL) {
+            let mut home = Self::at(Tab::More, 0);
+            home.open_menu(style);
+            home.on_menu = 3;
+            give(words, home);
+        }
+    }
+}

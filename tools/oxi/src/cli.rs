@@ -22,11 +22,11 @@ use crate::{
     find as finder, log, mcp,
     picture::Picture,
     simulate::{Act, Clock, Simulator, WORDS},
-    text,
+    text, theme,
 };
 
 /// What a person does with one command of their own, and not with the operation behind it.
-const BY_HAND: [&str; 4] = ["hello", "pair", "events.follow", "events.leave"];
+const BY_HAND: [&str; 5] = ["hello", "pair", "events.follow", "events.leave", "connection.leave"];
 
 const EXAMPLES: &str = "\
 Start here:
@@ -35,6 +35,7 @@ Start here:
   oxi status
   oxi files list /ext
   oxi files get /ext/infrared/tv.ir            copy a file to this computer
+  oxi theme pack my-theme                      make a theme out of PNG pictures
 
 With no Flipper at hand, `oxi simulate` runs one, and `--device sim:4242` talks to it.
 
@@ -105,7 +106,7 @@ pub fn command() -> Command {
                 .arg(Arg::new("name").long("name").help("The name that the Flipper shows. At most 32 plain letters")),
         )
         .subcommand(
-            Command::new("unpair").about("Forgets the pairing on this computer. The Flipper keeps it until it is taken back there"),
+            Command::new("unpair").about("Gives the pairing of this computer back. After that the Flipper asks again"),
         )
         .subcommand(
             Command::new("events")
@@ -153,7 +154,8 @@ pub fn command() -> Command {
         };
         root = root.subcommand(command.hide(is_planned));
     }
-    root.subcommand(
+    root.subcommand(theme::command())
+    .subcommand(
         Command::new("mcp")
             .about("Serves the Flipper to a model, as an MCP server on this program's input and output")
             .long_about(
@@ -300,7 +302,7 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         ("pair", _) => pair(&device()?, inner.get_one::<String>("name"), is_json)?,
         ("unpair", _) => {
             device()?.unpair()?;
-            say(&json!({}), is_json, "This computer forgot the pairing. Take it back on the Flipper too.");
+            say(&json!({}), is_json, "The pairing is gone. `oxi pair` asks for a new one.");
         }
         ("events", _) => {
             for heard in device()?.events(inner.get_one::<u32>("after").copied().unwrap_or(0))? {
@@ -317,6 +319,11 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         }
         ("skill", _) => print(SKILL.trim_end()),
         ("udev", _) => print(UDEV.trim_end()),
+        ("theme", Some((action, typed))) => {
+            let (made, text, is_useful) = theme::obey(action, typed)?;
+            say(&made, is_json, &text);
+            return Ok((!is_useful).then_some(Code::Failed));
+        }
         ("files", Some(("get", typed))) => copy_here(&device()?, typed, is_json)?,
         ("files", Some(("put", typed))) => copy_there(&device()?, typed, is_json)?,
         ("find", Some(("keys", typed))) => {

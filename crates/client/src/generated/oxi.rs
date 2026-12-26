@@ -44,6 +44,10 @@ pub struct AppGetResult {
     pub pins: ::prost::alloc::string::String,
     #[prost(enumeration = "AppRefusal", tag = "14")]
     pub refusal: i32,
+    /// It sends: by radio, by infrared, over Bluetooth, or as a card. The display says so each time before it opens, and it
+    /// sends only on a key that is pressed in it.
+    #[prost(bool, tag = "15")]
+    pub transmits: bool,
 }
 /// Nested message and enum types in `AppGetResult`.
 pub mod app_get_result {
@@ -68,7 +72,7 @@ pub mod app_get_result {
             /// Changes files that are not its own.
             Write = 3,
             Pins = 4,
-            /// Listens. Sending is asked for each time.
+            /// Listens. Whether it sends is in `transmits`.
             Radio = 5,
             /// Reads cards.
             Card = 6,
@@ -252,7 +256,8 @@ pub struct BadusbCheck {
     pub path: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub text: ::prost::alloc::string::String,
-    /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+    /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one that is kept for this
+    /// script, see "badusb.assign", or the one that the script says, or the one in the settings.
     #[prost(string, tag = "3")]
     pub layout: ::prost::alloc::string::String,
 }
@@ -281,6 +286,9 @@ pub struct BadusbCheckResult {
     /// The name that the script gives the device, as the computer sees it.
     #[prost(string, tag = "8")]
     pub shown_as: ::prost::alloc::string::String,
+    /// The first line that stops it, or 0.
+    #[prost(uint32, tag = "9")]
+    pub stops_at: u32,
 }
 /// A line of a script that stops it, or that does something else than what is written.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -377,7 +385,7 @@ pub mod badusb_trouble {
 /// person is.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct BadusbType {
-    /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
+    /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad". A longer one is a file, and goes in `path`.
     #[prost(string, tag = "1")]
     pub text: ::prost::alloc::string::String,
     /// As in "badusb.check".
@@ -388,6 +396,9 @@ pub struct BadusbType {
     /// A script with a line that stops it is INVALID, and nothing is typed. With this it runs up to that line.
     #[prost(bool, tag = "4")]
     pub anyway: bool,
+    /// Of a script that is on the SD card, in the place of `text`: "/ext/badusb/notes.txt".
+    #[prost(string, tag = "5")]
+    pub path: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `BadusbType`.
 pub mod badusb_type {
@@ -443,6 +454,33 @@ pub struct BadusbLayoutsResult {
     /// Files there that are no keyboard.
     #[prost(string, tag = "2")]
     pub damaged: ::prost::alloc::string::String,
+}
+/// Keeps a keyboard for one script alone, whoever runs it. What "badusb.type" says by itself still comes first.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BadusbAssign {
+    /// Of the script, which has to be there.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// As in "badusb.check". Without one the script has the usual keyboard again.
+    #[prost(string, tag = "2")]
+    pub layout: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BadusbAssignResult {
+    /// The one that is kept now, or nothing.
+    #[prost(string, tag = "1")]
+    pub layout: ::prost::alloc::string::String,
+}
+/// Gives the keyboard other numbers, that nobody can guess, so that a computer takes it for one that it never saw. It is
+/// for the way to connect that is chosen in the settings: the numbers of the maker and the product by cable, and the
+/// address by Bluetooth.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BadusbShuffle {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BadusbShuffleResult {
+    /// The new ones, in base 16: 8 digits by cable, and 12 by Bluetooth.
+    #[prost(string, tag = "1")]
+    pub now: ::prost::alloc::string::String,
 }
 /// Says what the SD card is, and how much is free on it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5234,7 +5272,8 @@ pub struct TagFactsResult {
     #[prost(uint32, tag = "10")]
     pub revision: u32,
 }
-/// Saves a card or a key that nobody read, as a new file.
+/// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device
+/// and that nobody saved. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagSave {
     #[prost(string, tag = "1")]
@@ -5822,7 +5861,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -5932,6 +5971,10 @@ pub mod request {
         BadusbType(super::BadusbType),
         #[prost(message, tag = "182")]
         BadusbLayouts(super::BadusbLayouts),
+        #[prost(message, tag = "183")]
+        BadusbAssign(super::BadusbAssign),
+        #[prost(message, tag = "184")]
+        BadusbShuffle(super::BadusbShuffle),
         #[prost(message, tag = "220")]
         ComputerConnect(super::ComputerConnect),
         #[prost(message, tag = "221")]
@@ -6604,7 +6647,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -6674,6 +6717,10 @@ pub mod job {
             BadusbType(super::super::BadusbTypeResult),
             #[prost(message, tag = "182")]
             BadusbLayouts(super::super::BadusbLayoutsResult),
+            #[prost(message, tag = "183")]
+            BadusbAssign(super::super::BadusbAssignResult),
+            #[prost(message, tag = "184")]
+            BadusbShuffle(super::super::BadusbShuffleResult),
             #[prost(message, tag = "220")]
             ComputerConnect(super::super::ComputerConnectResult),
             #[prost(message, tag = "221")]
