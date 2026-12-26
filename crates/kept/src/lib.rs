@@ -6,6 +6,7 @@
 //! - [`Pages`] is the flash as it is read, which never waits, and [`Writer`] is the right to change it.
 //! - [`Key`] is the name of a value and the most that it can have.
 //! - [`Store`] finds, keeps and forgets them.
+//! - [`Waiting`] has what is not written yet, and says when to write it.
 //!
 //! **How it lies there.** The pages are two halves, and only one of them counts. A change is written behind the last one
 //! in that half, and the newest value of a name counts. When there is no more room, what still counts is written to the
@@ -22,12 +23,16 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod bytes;
 mod key;
 mod pages;
 mod record;
 mod store;
+mod waiting;
 
+pub use bytes::{Bytes, Changed};
 pub use key::{Key, LONGEST_NAME};
 pub use oxiflipper_rescue::{NotWritten, PAGE, Piece, Torn};
 pub use pages::{Pages, Writer};
 pub use store::{Store, Unkept, Value};
+pub use waiting::{Moment, Next, Ticket, Waiting};
