@@ -3,28 +3,45 @@
 //! The contact of the iButton. It is one wire that anybody can pull low, and it is on the antenna of RFID, whose pull has
 //! to be low whenever a key is heard or played there.
 
-use core::{cell::Cell, future::pending, ptr::NonNull};
+use core::{
+    cell::Cell,
+    future::{pending, poll_fn},
+    ptr::NonNull,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+    task::{Context, Poll},
+};
 
 use cortex_m::peripheral::DWT;
-use embassy_futures::yield_now;
 use embassy_stm32::{
     Peri,
+    dma::{Channel, Priority, Transfer, TransferOptions},
     gpio::{AfType, Flex, OutputType, Speed},
     interrupt::typelevel::{EXTI15_10, TIM1_UP_TIM16},
-    pac::{self, common::Reg, exti::regs::Lines, timer::TimBasicNoCr2, timer::vals::Ocm},
+    pac::{
+        self,
+        common::Reg,
+        exti::regs::Lines,
+        timer::{
+            TimBasicNoCr2,
+            vals::{Ocm, Urs},
+        },
+    },
     peripherals::{EXTI14, PA2, PB14, TIM1},
-    timer::UpDma,
+    timer::{Ch1, Ch2, Dma as TimerDma, UpDma},
 };
-use embassy_sync::blocking_mutex::CriticalSectionMutex;
-use oxiflipper_edges::{Action, Contact, Heard, Key, PER_MICRO, Responder, Slot, Step, Tick, Waves, Width};
-use oxiflipper_signal::{Level, Source};
+use embassy_sync::{blocking_mutex::CriticalSectionMutex, waitqueue::AtomicWaker};
+use embassy_time::Timer;
+use oxiflipper_edges::{Action, Contact, Key, PER_MICRO, Responder, Slot, Tick, Waves, Width};
+use oxiflipper_ports::Heard;
+use oxiflipper_signal::{Level, Pulse, Source};
 
 use super::{
-    Clocked, Dma, Pull, Stopped,
+    Clocked, Dma, Pull, Rings, Stopped,
     comparator::{Ear, Listener},
     player::{Feed, Registers, play},
+    read, write,
 };
-use crate::interrupts::Direct;
+use crate::interrupts::{Direct, Interrupts, Running};
 
 const TIMER_1: u8 = 1;
 const LINE: usize = 14;
@@ -36,74 +53,118 @@ fn open<'b>(contact: Peri<'b, PB14>) -> Flex<'b> {
     contact
 }
 
-/// Asks keys of 1-Wire. They get their power from the wire, and some need the 5 V for it, which somebody else turns on.
+/// Asks keys of 1-Wire, one slot at a time. They get their power from the wire, and some need the 5 V for it, which
+/// somebody else turns on.
+///
+/// The timer counts the slot. At one of its numbers DMA lets go of the wire, and at another it takes down how the wire
+/// is. So it takes no turn of the core and no interrupt to be in time, only to begin a slot and after its end. A key does
+/// not mind how long the wire is high between two.
 pub struct Host<'b> {
+    // They stop before the timer does, and the wire is let go last.
+    _let_go: Transfer<'b>,
+    _look: Transfer<'b>,
+    _round: Running<'b, TIM1_UP_TIM16>,
+    _timer: Clocked<'b, TIM1>,
+    /// The pins of the port at the last look.
+    seen: &'b AtomicU32,
     contact: Flex<'b>,
-    /// When the last slot let go or looked, as the cycle counter has it, and for how long nothing may happen after that.
-    last: u32,
-    rest: u32,
 }
 
+/// The timer stopped.
+static ENDED: AtomicWaker = AtomicWaker::new();
+
 impl<'b> Host<'b> {
-    pub fn new(contact: Peri<'b, PB14>) -> Self {
-        Self { contact: open(contact), last: 0, rest: 0 }
+    /// It takes the first place of each ring.
+    pub fn new(
+        contact: Peri<'b, PB14>,
+        timer: Peri<'b, TIM1>,
+        round: &'b mut Direct<TIM1_UP_TIM16>,
+        dma: Dma<'b>,
+    ) -> Self {
+        let contact = open(contact);
+        let timer = Clocked::new(timer);
+        pac::TIM1.psc().write_value(PER_MICRO as u16 - 1);
+        pac::TIM1.cr1().write(|w| {
+            w.set_opm(true);
+            // Only the end of a slot asks for the interrupt, and not the start.
+            w.set_urs(Urs::CounterOnly);
+        });
+        // The timer only counts. None of its own outputs is on.
+        pac::TIM1.dier().write(|w| {
+            w.set_uie(true);
+            w.set_ccde(LET_GO, true);
+            w.set_ccde(LOOK, true);
+        });
+
+        let Dma { first, second, rings: Rings { first: high, second: seen } } = dma;
+        let (high, seen) = (&high[..1], &seen[..1]);
+        high[0].store(1 << LINE, Relaxed);
+        let mut options = TransferOptions::default();
+        options.circular = true;
+        options.complete_transfer_ir = false;
+        options.priority = Priority::VeryHigh;
+        let let_go = TimerDma::<TIM1, Ch1>::request(&*first);
+        let look = TimerDma::<TIM1, Ch2>::request(&*second);
+        // SAFETY: whoever has the channels has the rings, and their memory is there for ever. The one register sets the pin
+        // that this one has, and the other is only read. Both take 32 bits at once.
+        let (let_go, look) = unsafe {
+            let (set, pins) = (pac::GPIOB.bsrr().as_ptr().cast(), pac::GPIOB.idr().as_ptr().cast());
+            (
+                write::<_, u32>(Channel::new(first, Interrupts), let_go, high, Reg::from_ptr(set), options),
+                read(Channel::new(second, Interrupts), look, Reg::from_ptr(pins), seen, options),
+            )
+        };
+        let round = round.run(|| {
+            pac::TIM1.sr().write(|w| w.0 = !1);
+            ENDED.wake();
+        });
+        Self { _let_go: let_go, _look: look, _round: round, _timer: timer, seen: &seen[0], contact }
     }
 
-    /// Whether nobody pulls the wire, as it has to be before a reset.
-    pub fn is_high(&self) -> bool {
-        self.contact.is_high()
-    }
-
-    /// Does one of these to the wire, and says if it was high at the look.
-    ///
-    /// Only the part that a key counts is without interrupts. Between two slots everybody else gets their turn, and a
-    /// key does not mind.
+    /// Does this to the wire, and says if it was high at the look. Without a look it says yes. Dropped halfway, it lets go
+    /// of the wire.
     pub async fn slot(&mut self, slot: Slot) -> bool {
-        yield_now().await;
-        while DWT::cycle_count().wrapping_sub(self.last) < self.rest {}
-
-        let alone = slot.alone();
-        let is_alone = |at: u32| alone.is_some_and(|start| at >= start);
-        let mut at_work = AtWork { contact: &mut self.contact, from: None, is_high: true };
-        for (at, step) in slot.steps().filter(|(at, _)| !is_alone(*at)) {
-            at_work.step(at, step);
-        }
-        if let Some(start) = alone {
-            at_work.wait(start);
+        let course = slot.course();
+        let timer = pac::TIM1;
+        timer.ccr(LET_GO).write(|w| w.set_ccr(course.let_go));
+        timer.ccr(LOOK).write(|w| w.set_ccr(course.look));
+        timer.arr().write(|w| w.set_arr(course.end));
+        // It counts from zero, and the first microsecond is a whole one.
+        timer.egr().write(|w| w.set_ug(true));
+        timer.sr().write(|w| w.0 = 0);
+        {
+            let asking = Asking(&mut self.contact);
             cortex_m::interrupt::free(|_| {
-                for (at, step) in slot.steps().filter(|(at, _)| is_alone(*at)) {
-                    at_work.step(at, step);
+                if slot.low > 0 {
+                    asking.0.set_low();
                 }
+                timer.cr1().modify(|w| w.set_cen(true));
             });
+            poll_fn(|cx| {
+                ENDED.register(cx.waker());
+                if timer.cr1().read().cen() { Poll::Pending } else { Poll::Ready(()) }
+            })
+            .await;
         }
-        let is_high = at_work.is_high;
-        (self.last, self.rest) = (DWT::cycle_count(), slot.rest * PER_MICRO);
+        let is_high = slot.look.is_none() || self.seen.load(Relaxed) >> LINE & 1 == 1;
+        if course.left > 0 {
+            Timer::after_micros(course.left.into()).await;
+        }
         is_high
     }
 }
 
-struct AtWork<'a, 'b> {
-    contact: &'a mut Flex<'b>,
-    /// When the first step was, which is when the others count from.
-    from: Option<u32>,
-    is_high: bool,
-}
+/// The places of the two numbers in the timer.
+const LET_GO: usize = 0;
+const LOOK: usize = 1;
 
-impl AtWork<'_, '_> {
-    fn step(&mut self, at: u32, step: Step) {
-        self.wait(at);
-        self.from.get_or_insert_with(DWT::cycle_count);
-        match step {
-            Step::Pull => self.contact.set_low(),
-            Step::LetGo => self.contact.set_high(),
-            Step::Look => self.is_high = self.contact.is_high(),
-        }
-    }
+/// The wire may be low while this is there.
+struct Asking<'a, 'b>(&'a mut Flex<'b>);
 
-    fn wait(&self, at: u32) {
-        if let Some(from) = self.from {
-            while DWT::cycle_count().wrapping_sub(from) < at * PER_MICRO {}
-        }
+impl Drop for Asking<'_, '_> {
+    fn drop(&mut self) {
+        pac::TIM1.cr1().modify(|w| w.set_cen(false));
+        self.0.set_high();
     }
 }
 
@@ -117,6 +178,19 @@ pub struct Wire<'b> {
     pub pull: Peri<'b, PA2>,
 }
 
+impl Wire<'_> {
+    pub(crate) fn reborrow(&mut self) -> Wire<'_> {
+        Wire {
+            contact: self.contact.reborrow(),
+            line: self.line.reborrow(),
+            edge: self.edge,
+            timer: self.timer.reborrow(),
+            alarm: self.alarm,
+            pull: self.pull.reborrow(),
+        }
+    }
+}
+
 /// Is a key for as long as this runs. It answers in the interrupts of the wire and of an alarm, because a reader looks 15
 /// us after it asks. At overdrive speed that is 2 us, and then it stays in the one of the wire until the reader is done.
 pub async fn be_key<K: Key + Send>(wire: Wire<'_>, key: &mut K) -> ! {
@@ -127,7 +201,7 @@ pub async fn be_key<K: Key + Send>(wire: Wire<'_>, key: &mut K) -> ! {
     pac::TIM1.cr1().write(|w| {
         w.set_opm(true);
         // Only the end of the time asks for the interrupt, and not the start.
-        w.set_urs(pac::timer::vals::Urs::CounterOnly);
+        w.set_urs(Urs::CounterOnly);
     });
     pac::TIM1.egr().write(|w| w.set_ug(true));
     pac::TIM1.dier().write(|w| w.set_uie(true));
@@ -298,15 +372,17 @@ pub struct Talker<'b> {
 }
 
 impl<'b> Talker<'b> {
-    pub async fn new(ear: Ear<'b>, contact: Peri<'b, PB14>, pull: Peri<'b, PA2>) -> Self {
+    /// `silence` is how many microseconds without an edge are one.
+    pub fn new(ear: Ear<'b>, contact: Peri<'b, PB14>, pull: Peri<'b, PA2>, silence: u32) -> Self {
         // Nobody pulls it, and it is not left open to what is around.
         let contact = open(contact);
         let pull = Pull::off(pull);
-        Self { listener: ear.listen().await, _contact: contact, _pull: pull }
+        Self { listener: ear.listen(silence), _contact: contact, _pull: pull }
     }
 
-    pub async fn hear(&mut self) -> Heard {
-        self.listener.hear().await
+    /// What was heard since the last time, or it wakes the task when there may be more.
+    pub fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [Pulse]) -> Poll<Heard> {
+        self.listener.poll_hear(cx, into)
     }
 }
 

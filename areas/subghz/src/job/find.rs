@@ -52,12 +52,12 @@ async fn strongest(
     let mut best: Option<Strongest> = None;
     for hertz in all {
         let tuning = Tuning { hertz, registers: &bytes[..count], from: how.antenna, has_sound: false };
-        match radio.tune(&tuning) {
+        let used = match radio.tune(&tuning) {
             // A person can have one in the list that no radio reaches.
             Err(Untuned::OutOfReach) => continue,
             other => other?,
         };
-        let mut there = There::new(radio, clock);
+        let mut there = There::new(radio, clock, used);
         clock.sleep(SETTLES).await;
         let Some(strength) = there.strength() else { continue };
         if best.is_none_or(|best| best.strength < strength) {

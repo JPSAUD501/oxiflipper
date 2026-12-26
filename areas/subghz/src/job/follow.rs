@@ -5,7 +5,7 @@
 use oxiflipper_app::Tell;
 use oxiflipper_files::Place;
 use oxiflipper_ports::codes::{BinRaw, Cipher, Code, Codes, Player, Radio as Tuned, SILENCE, Selection, Signal};
-use oxiflipper_ports::{Clock, Files, Radio, Untuned};
+use oxiflipper_ports::{Clock, Files, Radio};
 use oxiflipper_signal::{Level, Pulse, Source as _};
 use oxiflipper_storage::Stamp;
 
@@ -43,10 +43,10 @@ async fn air(
 ) -> Result<(), Trouble> {
     let frequency = setting.frequency;
     let preset = card::preset_of(&setting.modulation, files).await?;
-    tune(radio, setting, &preset, frequency)?;
+    let used = tune(radio, setting, &preset, frequency)?;
     let tuned = Tuned { frequency, preset, position: None };
     let mut hearing = Hearing::new(codes, Selection::ALL);
-    let mut there = There::new(radio, clock);
+    let mut there = There::new(radio, clock, used);
     loop {
         match (there.news().await, gives) {
             (News::Pulses(count), Gives::Codes) => {
@@ -69,7 +69,7 @@ async fn air(
                 hearing.reset(codes);
                 tell.fact(Found::Lost).await;
             }
-            (News::Gone, _) => return Err(Untuned::NoModule.into()),
+            (News::Gone, _) => return Err(there.gone.into()),
             (News::Pulses(_) | News::Silence | News::Loud(_) | News::Lost, _) => {}
         }
     }

@@ -13,7 +13,7 @@ use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
 use embassy_stm32::{interrupt, interrupt::InterruptExt, interrupt::Priority, pac, pac::gpio::vals};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use embassy_time::{Duration, Instant, Timer, with_deadline};
+use embassy_time::{Duration, Instant, Timer, with_deadline, with_timeout};
 use heapless::Vec;
 use oxiflipper_header::{Bits, Pin, Unread};
 use oxiflipper_ports::{AtDoor, DoorCode};
@@ -84,9 +84,8 @@ mod watch;
 
 use board::Board;
 use header::{
-    Header,
-    door::{Door, Said},
-    modules,
+    door::{Door, Said, WIRES},
+    owner::{self, Ask, Brings, Lost, Parts},
 };
 use port::DoorPort;
 use report::Findings;
@@ -212,6 +211,9 @@ const fn card(value: u64, count: u32, gap: u32) -> Card {
     Card { value, count, gap, wrong: Wrong::Nothing }
 }
 
+/// Longer than it takes to ask for the pins again.
+const LOST: Duration = Duration::from_millis(500);
+
 /// run.py holds the same one there.
 const KEY: DoorCode = DoorCode { value: 0x01A1_B2C3_D4E5_F68F, bits: 64, is_key: true };
 
@@ -243,19 +245,23 @@ async fn hear_wrong(door: &mut Door<'_>, card: Card, stall: u32) -> Vec<Said, 4>
 async fn try_all(shared: &'static Shared) {
     let mut found = Findings;
     let mut bench = shared.bench.take().await;
-    let mut pins = shared.header.take().await;
-    let mut serial = modules::serial(shared).await;
+    let brings = Brings::bench(&mut bench);
+    let is_free = |pin| owner::user(Parts::pin(pin)).is_none();
+    let mut port = DoorPort::new(brings);
     {
-        let header = Header::new(None, Some(&mut pins), Some(&mut serial), None, None);
-        let mut port = DoorPort::new(&header);
-        found.is("without the bench it does not begin", AtDoor::begin(&mut port, false).is_err());
-        found.is("and has no pin after that", header.is_free(Pin::A4) && header.is_free(Pin::A7));
+        let other = defmt::unwrap!(Ask::new("other", Parts::pin(Pin::B3)).lend().ok());
+        let other = defmt::unwrap!(other.await.ok());
+        let key = other.with(brings).pin(Pin::OneWire);
+        found.is("it does not begin while another has pin 17", key.is_ok() && AtDoor::begin(&mut port, false).is_err());
+        found.is("and has no pin after that", is_free(Pin::A4) && is_free(Pin::A7));
     }
-    let header = Header::new(Some(&mut bench), Some(&mut pins), Some(&mut serial), None, None);
-    let mut port = DoorPort::new(&header);
     {
-        let _other = header.pin(Pin::OneWire).ok();
-        found.is("it does not begin while another has pin 17", AtDoor::begin(&mut port, false).is_err());
+        let other = defmt::unwrap!(Ask::new("other", Parts::pin(Pin::A4)).lend().ok());
+        let other = defmt::unwrap!(other.await.ok());
+        let who = AtDoor::begin(&mut port, false).map(|_| ()).map_err(|taken| taken.by);
+        found.is("it says who has pin 4", who.is_err_and(|by| by.as_str() == "other"));
+        let door = AtDoor::begin(&mut port, true);
+        found.is("and takes it over when the person says so", door.is_ok() && other.lost().await == Lost::TakenAway);
     }
     {
         let mut door = defmt::unwrap!(AtDoor::begin(&mut port, false).ok());
@@ -265,6 +271,13 @@ async fn try_all(shared: &'static Shared) {
         let end = Instant::now() + Duration::from_secs(20);
         let key = with_deadline(end, door.code()).await.ok();
         found.is("a key on the contact", key == Some(KEY));
+
+        {
+            let other = defmt::unwrap!(Ask::new("other", Parts::pin(Pin::A4)).taking_over(true).lend().ok());
+            found.is("nothing comes once somebody takes a wire", with_timeout(LOST, door.code()).await.is_err());
+            found.is("and it lets go", with_timeout(LOST, other).await.is_ok_and(|loan| loan.is_ok()));
+        }
+        found.is("it is back when that one is gone", with_timeout(LOST, door.code()).await == Ok(KEY));
 
         let orders = [
             ("26 bits, 1 ms apart", card(0x216_611E, 26, 1_000), None, 8),
@@ -284,13 +297,11 @@ async fn try_all(shared: &'static Shared) {
     }
     let modes = pac::GPIOA.moder().read();
     let is_analog = [4, 7].into_iter().all(|place| modes.moder(place) == vals::Moder::Analog);
-    found.is(
-        "the wires are let go of",
-        is_analog && [Pin::A4, Pin::A7, Pin::OneWire].iter().all(|&pin| header.is_free(pin)),
-    );
+    found.is("the wires are let go of", is_analog && [Pin::A4, Pin::A7, Pin::OneWire].into_iter().all(is_free));
 
     {
-        let mut door = defmt::unwrap!(Door::new(&header).ok());
+        let loan = defmt::unwrap!(defmt::unwrap!(Ask::new("driver", WIRES).lend().ok()).await.ok());
+        let mut door = defmt::unwrap!(Door::new(&loan.with(brings)).ok());
         [Pin::A4, Pin::A7].iter().for_each(|&wire| hold(wire, vals::Pupdr::PullUp));
         let whole = card(0x216_611E, 26, 1_000);
         let ways = [

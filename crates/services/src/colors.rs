@@ -25,8 +25,8 @@ pub enum Look {
 pub struct Rainbow {
     /// Each LED is ahead of the one before it. Otherwise all have the same color.
     pub is_wave: bool,
-    /// How far it moves each time. All the way round is 256.
-    pub step: u8,
+    /// How far it moves each time. All the way round is 256, and below 0 it goes the other way.
+    pub step: i8,
     /// How long it stays, in milliseconds.
     pub every: u16,
     /// 0 is white, and 255 has no white in it.
@@ -46,7 +46,7 @@ impl Rainbow {
 
     /// The next place in the round.
     pub const fn after(&self, hue: u8) -> u8 {
-        hue.wrapping_add(self.step)
+        hue.wrapping_add_signed(self.step)
     }
 }
 
@@ -63,9 +63,40 @@ impl Look {
     }
 }
 
+/// What the LEDs were told last. They keep it by themselves, also while the device starts again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Told(Option<[Rgb; LIGHTS]>);
+
+impl Told {
+    /// What is left to tell them. `wanted` is none for a person who has no such LEDs. Then nothing is ever sent, because
+    /// their wire is another thing's. Only who had them a moment ago has them turned off first.
+    pub fn lacks(self, wanted: Option<[Rgb; LIGHTS]>) -> Option<[Rgb; LIGHTS]> {
+        let wanted = wanted.or(self.0.map(|_| Default::default()))?;
+        (self.0 != Some(wanted)).then_some(wanted)
+    }
+
+    pub fn tell(&mut self, lights: [Rgb; LIGHTS]) {
+        self.0 = Some(lights);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_who_has_the_leds_sends_them_anything() {
+        let (dark, lit) = ([Rgb::default(); LIGHTS], [ORANGE; LIGHTS]);
+        let mut told = Told::default();
+        assert_eq!(told.lacks(None), None);
+        // They may be lit since before the start.
+        assert_eq!(told.lacks(Some(dark)), Some(dark));
+        told.tell(lit);
+        assert_eq!(told.lacks(Some(lit)), None);
+        assert_eq!(told.lacks(None), Some(dark));
+        told.tell(dark);
+        assert_eq!(told.lacks(None), None);
+    }
 
     /// Worked out by hand from `hsv2rgb` in upstream's `lib/toolbox/colors.c`, and from the places that
     /// `rgb_backlight.c` gives the three LEDs.
@@ -77,6 +108,7 @@ mod tests {
         let one = Look::Moves(Rainbow { is_wave: false, strength: 0, ..wave });
         assert_eq!(one.shown(200, 80), [color(80, 80, 80); LIGHTS]);
         assert_eq!(wave.after(254), 3);
+        assert_eq!(Rainbow { step: -5, ..wave }.after(3), 254);
     }
 
     #[test]

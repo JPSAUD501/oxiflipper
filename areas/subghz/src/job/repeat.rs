@@ -62,8 +62,8 @@ pub async fn repeat(
     let mut echo = Echo { code: None, until: 0 };
     let sent = Cell::new(0);
     loop {
-        tuner.go(radio, catcher.frequency).await?;
-        let mut there = There::new(radio, clock);
+        let used = tuner.go(radio, catcher.frequency).await?;
+        let mut there = There::new(radio, clock, used);
         let caught = loop {
             let Ok(caught) = stop.race(|| catcher.next(codes, &mut there)).await else { return Ok(()) };
             if ends.is_some_and(|ends| clock.now() >= ends) {

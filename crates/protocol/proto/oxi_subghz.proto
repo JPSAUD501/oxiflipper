@@ -530,7 +530,7 @@ message SubghzBand {
   uint32 from = 1;
   uint32 to = 2;
   // In dBm.
-  uint32 power = 3;
+  int32 power = 3;
   // How much of an hour it may send, in percent.
   uint32 duty = 4;
   // That was used up. In so many minutes there is some again.

@@ -62,7 +62,6 @@ oxiflipper-whole.workspace = true
 
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
-embedded-hal = "1.0.0"
 heapless = "0.9.4"
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-counter = { path = "../apps/counter" }
@@ -74,6 +73,7 @@ oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
 oxiflipper-qrcode = { path = "../apps/qrcode" }
+oxiflipper-rfid = { path = "../protocols/rfid" }
 oxiflipper-slix = { path = "../protocols/slix" }
 oxiflipper-st25tb = { path = "../protocols/st25tb" }
 oxiflipper-tetris = { path = "../apps/tetris" }

@@ -5,9 +5,10 @@ clock of the machine runs on meanwhile. With -icount it does not, so the counter
 wait of the firmware took too long. Now nothing is left out there.
 
 A key of 1-Wire measured its reader by the same time, and let go of the wire once the reader had looked. With -icount it
-goes by the clock of the chip, and holds a 0 for 30 us and its presence for 120 us, whether the reader looked or not. So
-a reader that looks too late reads a 1, as with a real key (Read in the data sheet of the DS1990A: 15 to 60 us, and 60 to
-240 us).
+goes by the clock of the chip, and holds a 0 for 30 us, whether the reader looked or not. So a reader that looks too late
+reads a 1, as with a real key (Read in the data sheet of the DS1990A: 15 to 60 us). Its presence begins at once and ends
+after 150 us, as that of a key that waits for 30 us and holds for 120 (Read there: 15 to 60 us, and 60 to 240 us). A
+TM01x is asked 140 us after a reset, as upstream does.
 
 diff --git a/qemu/hw/arm/flipper/flipper_ibutton.c b/qemu/hw/arm/flipper/flipper_ibutton.c
 --- a/qemu/hw/arm/flipper/flipper_ibutton.c
@@ -25,7 +26,7 @@ diff --git a/qemu/hw/arm/flipper/flipper_ibutton.c b/qemu/hw/arm/flipper/flipper
  #define OW_OD_BIT_NS      (7 * SCALE_US)
  #define OW_HOLD_MAX_NS    (1 * SCALE_MS)    /* the master never sampled */
 +#define OW_HOLD_NS        (30 * SCALE_US)   /* a 0, by the clock */
-+#define OW_PRESENCE_NS    (120 * SCALE_US)
++#define OW_PRESENCE_NS    (150 * SCALE_US)
  #define OW_TAIL_NS        (2 * SCALE_MS)    /* a wait's end to the line's rise:
                                               * the write's lock, no more */
  #define WAVE_SETTLE_NS    (1 * SCALE_MS)    /* the contact, then the key */

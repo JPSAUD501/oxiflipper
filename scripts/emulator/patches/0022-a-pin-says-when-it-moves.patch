@@ -1,0 +1,60 @@
+SoC: say when one pin goes up and down.
+
+With OXIFLIPPER_PIN_TRACE set to a pin and the name of a file, such as A8=/tmp/trace, each change of the level that the
+firmware gives this pin writes a line there: when it was, in nanoseconds, and 1 or 0. It is for a pin that no model listens
+to and that the core moves by itself, as the wire of the three LEDs that a person can put behind the display. Without the
+variable nothing changes.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_soc.c b/qemu/hw/arm/flipper/stm32wb55_soc.c
+--- a/qemu/hw/arm/flipper/stm32wb55_soc.c
++++ b/qemu/hw/arm/flipper/stm32wb55_soc.c
+@@ -11,6 +11,7 @@
+  */
+ #include "qemu/osdep.h"
+ #include "qemu/units.h"
++#include "qemu/timer.h"
+ #include "qapi/error.h"
+ #include "hw/core/irq.h"
+ #include "hw/core/qdev-clock.h"
+@@ -37,11 +38,41 @@
+     { 0x000000CF, 0x00000000, 0x00000000 },
+ };
+ 
++/* "NS LEVEL", for the one pin that OXIFLIPPER_PIN_TRACE names, as in A8=FILE */
++static void soc_pin_trace(int n, int level)
++{
++    static FILE *file;
++    static int traced = -2;
++
++    if (traced == -2) {
++        static const char ports[] = "ABCDEH";
++        const char *given = g_getenv("OXIFLIPPER_PIN_TRACE");
++        char port;
++        int pin, path = 0;
++
++        traced = -1;
++        if (given && sscanf(given, "%c%d=%n", &port, &pin, &path) == 2 && path &&
++            strchr(ports, port) && pin >= 0 && pin < 16) {
++            traced = (strchr(ports, port) - ports) * 16 + pin;
++            file = fopen(given + path, "w");
++            if (file) {
++                setvbuf(file, NULL, _IOLBF, 0);
++            }
++        }
++    }
++    if (file && n == traced) {
++        fprintf(file, "%" PRId64 " %d\n", qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), level);
++    }
++}
++
+ static void soc_gpio_tap(void *opaque, int n, int level)
+ {
+     WB55SocState *s = opaque;
+     int port = n / 16, pin = n % 16;
+ 
++    if (s->pin_level[n] != !!level) {
++        soc_pin_trace(n, !!level);
++    }
+     s->pin_level[n] = !!level;
+     qemu_set_irq(qdev_get_gpio_in(DEVICE(&s->syscfg),
+                                   gpio_code[port] * 16 + pin), level);

@@ -522,6 +522,12 @@ Each has an input that shows it. We decide case by case whether to do the same.
 
 - **A held key of SIRC with many ones is heard once.** `infrared encode SIRC20 0x1FFF 0x7F` with a few frames, given back
   to `infrared decode`, gives one message.
+- **So is a held key of many remotes of Pioneer.** It wants more than 26,000 us of silence to hear a code end, and its own
+  recordings of remotes have 25,400 to 25,600. `audio 421 Play` of `infrared/decode` has two codes, and `audio 578 Vol_up`
+  three.
+- **A held key of NEC42ext with 40 ones or more is not heard at all.** The code fills almost all of the 110 ms that it has,
+  and leaves less than the 4,000 us that end it. `infrared encode NEC42ext 0x3FFFFFF 0xFFFF 3` shows it. Ours does the
+  same: no remote is known that sends such a code.
 - **A second code after a broken one of Pioneer can crash the decoder.** The first has 32 bits that do not check, and a long
   pause comes after it. `cargo oracle infrared` finds some in every run.
 - **RC5X loses the highest bit of a command.** It says that a command has 7 bits, and sends and hears 6.
