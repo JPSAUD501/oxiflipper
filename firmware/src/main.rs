@@ -34,11 +34,12 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
-#[expect(dead_code, reason = "nobody gives them their work yet")]
 mod platform;
-#[expect(dead_code, reason = "no job is started with them yet")]
+#[expect(dead_code, reason = "no job runs yet")]
 mod ports;
 mod power;
+#[expect(dead_code, reason = "no job runs yet")]
+mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
 mod restart;

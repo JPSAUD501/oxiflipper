@@ -320,7 +320,7 @@ async fn own(bluetooth: &'static Bluetooth, roles: &'static Roles) {
 async fn person(keys: Keys, parts: &'static Parts, roles: &'static Roles) {
     let bluetooth = &parts.bluetooth;
     let mut numbers = [0; 16];
-    parts.random.fill(&mut numbers).await;
+    defmt::unwrap!(parts.random.fill(&mut numbers).await);
     for (to, word) in REPORT.random.iter().zip(numbers.as_chunks().0) {
         to.store(u32::from_le_bytes(*word), Relaxed);
     }

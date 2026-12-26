@@ -11,6 +11,8 @@ publish.workspace = true
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-services.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 

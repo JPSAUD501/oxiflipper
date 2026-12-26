@@ -20,7 +20,7 @@ use embassy_sync::{
     signal::Signal,
     waitqueue::MultiWakerRegistration,
 };
-use embassy_time::{Duration, with_timeout};
+use embassy_time::{Duration, Timer, with_timeout};
 use oxiflipper_bluetooth::{Beacon, RootKeys};
 use oxiflipper_ports::{LinkTrouble, Silent};
 use oxiflipper_second_core::{
@@ -38,6 +38,8 @@ use crate::{
 const WAITING: usize = 6;
 /// Who asked for something hears of it at once. What is not heard by then has nobody who waits for it.
 const HEARD_WITHIN: Duration = Duration::from_secs(1);
+/// A role that could not begin is tried again then.
+const AGAIN_AFTER: Duration = Duration::from_secs(1);
 
 pub struct Roles {
     bluetooth: &'static Bluetooth,
@@ -366,7 +368,10 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
             return;
         }
         let Some(role) = wish.role(self.roles.about, ROOM as u16) else { return };
-        let Some(keys) = self.open(wish.book()).await else { return };
+        let Some(keys) = self.open(wish.book()).await else {
+            Timer::after(AGAIN_AFTER).await;
+            return;
+        };
         // Somebody may want something else since the card was asked.
         if self.roles.look(|now| now.table.wish()) == wish {
             (self.on, self.wants_list) = (wish, wish.book().is_some());
@@ -394,13 +399,13 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
         let sheet = known.sheet()?;
         let Some(book) = book else {
             sheet.fill(0);
-            return Some(self.roles.random.root_keys().await);
+            return self.root_keys().await;
         };
         let (keys, mut trouble) = self.shelf.open(book, has_card, sheet).await;
         let keys = match keys {
             Some(keys) => keys,
             None => {
-                let keys = self.roles.random.root_keys().await;
+                let keys = self.root_keys().await?;
                 if self.shelf.begin(book, keys, sheet).is_err() {
                     trouble = Some(Trouble::Unkept(book));
                 }
@@ -411,6 +416,12 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
         self.say(trouble);
         self.write(book).await;
         Some(keys)
+    }
+
+    /// None when there are no random numbers. Keys that somebody could guess protect nobody, so the role waits.
+    async fn root_keys(&self) -> Option<RootKeys> {
+        let keys = self.roles.random.root_keys().await;
+        keys.inspect_err(|fault| defmt::warn!("there are no keys for Bluetooth: {}", fault)).ok()
     }
 
     /// Keeps an open book, on the device and then on the card.

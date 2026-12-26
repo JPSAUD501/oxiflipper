@@ -8,7 +8,7 @@
 use std::mem::discriminant;
 
 use oxiflipper_design::{
-    Alphabet, Dial, Frame, HOLD, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Turn, Typing, free_name,
+    Alphabet, Dial, Frame, HOLD, Icon, Key, Keyboard, Line, Scroll, Signal, Text, Touch, Turn, Typing, free_name,
     is_same_name, leap, step, within,
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
@@ -413,7 +413,7 @@ impl Gallery {
         }
         let mut shell = Shell::new(flows, settings);
         shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
-        shell.condition = Some(Condition { time: line("14:32"), battery: 78, charging: false });
+        shell.condition = Some(Condition { time: Text::of("14:32"), battery: Some(78), ..Condition::default() });
         Self { shell, now: 0, late: None }
     }
 

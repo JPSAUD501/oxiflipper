@@ -2,6 +2,12 @@
 
 //! What a job may ask of the device, over the drivers. Each file is one port of `crates/ports`.
 
+pub mod battery;
 pub mod beacons;
+pub mod cipher;
+pub mod clock;
 pub mod files;
 pub mod links;
+pub mod log;
+pub mod near;
+pub mod random;
