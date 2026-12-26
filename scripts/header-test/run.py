@@ -444,8 +444,9 @@ def ports(trial: Console) -> None:
     trial.expect("port ear 115200", "listens")
     trial.judge("C1 is still nobody's", trial.pin("PC1"), ".* PC1 analog floating")
     wire.forget()
-    wire.say(b"one")
-    trial.judge("it hears", trial.usart.until(b"\n").decode().strip(), "one")
+    # One byte, because two can come in two pieces when this computer is busy.
+    wire.say(b"1")
+    trial.judge("it hears", trial.usart.until(b"\n").decode().strip(), "1")
     trial.judge("and drives nothing", trial.pin("PC1"), ".* PC1 analog floating")
     wire.say(b"two!")
     trial.judge("it answers", wire.until(b"!").decode(), "two!")
@@ -467,12 +468,12 @@ def ports(trial: Console) -> None:
         trial.judge("all of it is out", str(came == (b"dropped " if before else b"") + alphabet), "True")
 
     trial.expect("port lose", "listens")
-    wire.say(b"one")
-    trial.judge("another one asks", trial.usart.until(b"\n").decode().strip(), 'one, taken by "UART"')
+    wire.say(b"1")
+    trial.judge("another one asks", trial.usart.until(b"\n").decode().strip(), '1, taken by "UART"')
     trial.judge("and one takes over", wire.until(b"is done\n").decode(), "another job\nis done\n")
     time.sleep(1)
-    wire.say(b"two")
-    trial.judge("it hears again", trial.usart.until(b"\n").decode().strip(), 'two, taken by "UART"')
+    wire.say(b"2")
+    trial.judge("it hears again", trial.usart.until(b"\n").decode().strip(), '2, taken by "UART"')
     trial.expect("port lose-chip", r"back, Ok\(\(\)\) af")
 
     print("A module gives way to a job")

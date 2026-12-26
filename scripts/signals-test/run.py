@@ -282,7 +282,7 @@ class Signals(Trial):
     def forget(self) -> None:
         """Has the example start with a decoder that knows nothing. One that goes on knows a key that is held."""
         before = self.report()
-        self.touch(key, LONG)
+        self.touch("ok", LONG)
         self.until(lambda report: report.done > before.done, "a new decoder")
 
     def play_in(self, part: str, pulses: Pulses, millis: int) -> tuple[list[int], str]:
@@ -385,7 +385,8 @@ class Signals(Trial):
 
     def hear_cards(self, demodulation: str) -> None:
         self.trace_starts = self.trace.stat().st_size
-        self.touch(key, LONG)
+        self.touch("ok", LONG)
+        self.until(lambda _: self.look_at("rfid", "field") != "off", "the field")
         start = self.pass_time(100)
         hertz, duty = (125_000, 0.5) if demodulation == "ASK" else (62_500, 0.25)
         field, wave = self.look_at("rfid", "field"), self.played(1)[-1]
