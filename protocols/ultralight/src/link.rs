@@ -61,6 +61,8 @@ pub enum Said<'a> {
 pub struct Link {
     is_awake: bool,
     losses: u8,
+    /// What came in one of the losses, and made no sense. Then the silence of the others is no answer.
+    heard: Option<Trouble>,
     /// None is when it is not sure any more. Not every tag goes back to the first one when it is chosen again: Momentum's
     /// does not.
     sector: Option<u8>,
@@ -94,6 +96,7 @@ impl Link {
         Self {
             is_awake: false,
             losses: 0,
+            heard: None,
             sector: Some(0),
             is_new_there: false,
             refusals: 0,
@@ -225,19 +228,19 @@ impl Link {
             (_, Said::Lost(trouble)) => return self.lose(doing, trouble, tries),
             (Doing::Password | Doing::Key | Doing::Proof(_), _) => {
                 self.login = Login::Wrong;
-                (self.is_awake, self.losses) = (false, 0);
+                (self.is_awake, self.losses, self.heard) = (false, 0, None);
             }
             (_, Said::No) if self.is_new_there && self.refusals + 1 < tries => {
                 self.refusals += 1;
                 (self.is_awake, self.sector, self.is_new_there) = (false, None, false);
             }
             (_, Said::No) => {
-                (self.is_awake, self.losses, self.refusals) = (false, 0, 0);
+                (self.is_awake, self.losses, self.heard, self.refusals) = (false, 0, None, 0);
                 return Said::No;
             }
             (Doing::Sector(_) | Doing::SectorEnd(_), _) => return self.lose(doing, Trouble::Unexpected, tries),
             (_, said) => {
-                (self.losses, self.refusals, self.is_new_there) = (0, 0, false);
+                (self.losses, self.heard, self.refusals, self.is_new_there) = (0, None, 0, false);
                 return said;
             }
         }
@@ -277,11 +280,15 @@ impl Link {
     fn lose<'a>(&mut self, doing: Doing, trouble: Trouble, tries: u8) -> Said<'a> {
         self.is_awake = false;
         self.losses += 1;
+        if trouble != Trouble::Silent {
+            self.heard = Some(trouble);
+        }
         let is_login = matches!(doing, Doing::Password | Doing::Key | Doing::Proof(_)) && self.login != Login::Right;
         if self.losses < tries && (!is_login || self.may_repeat) {
             return Said::NotYet;
         }
         (self.losses, self.refusals) = (0, 0);
+        let trouble = self.heard.take().unwrap_or(trouble);
         if is_login {
             self.login = Login::Unheard;
             return Said::NotYet;

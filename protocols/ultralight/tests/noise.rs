@@ -223,6 +223,26 @@ fn a_locked_tag_says_which_pages_stayed() {
     assert_eq!(reader.dialog().written(), 32);
 }
 
+/// Harms so many of the answers to this command, one after the other.
+fn harming(command: u8, harms: &[Harm]) -> impl FnMut(&Frame) -> Harm {
+    let (mut is_next, mut harms) = (false, harms.iter());
+    move |frame| {
+        let is_answer = core::mem::replace(&mut is_next, frame.bytes().first() == Some(&command));
+        if is_answer { harms.next().copied().unwrap_or(Harm::None) } else { Harm::None }
+    }
+}
+
+#[test]
+fn noise_and_then_silence_is_no_answer() {
+    let mut original = tag(Model::Ntag213, 1, None);
+    let mut card = Card::new();
+    let harms = [Harm::Break, Harm::Lose, Harm::Lose, Harm::Lose, Harm::Lose];
+    let ending = read(&mut card, &mut original, None, harming(0x60, &harms));
+    assert_eq!((ending.result, card.is_empty()), (Err(Trouble::Damaged), true));
+    let ending = read(&mut card, &mut original, None, harming(0x3C, &harms));
+    assert_eq!((ending.result, card.known()), (Err(Trouble::Damaged), 0));
+}
+
 #[test]
 fn a_password_that_locks_the_tag_is_sent_once() {
     let mut original = tag(Model::Ntag216, 3, Some((4, true)));
