@@ -120,12 +120,12 @@ pub enum ComputerNews<'a> {
     Interrupted,
     Key(Pressed),
     Waiting,
-    /// At most [`LED`] bytes.
+    /// At most [`LONG`] bytes.
     Led(Led<'a>),
 }
 
-/// How much the program that leads an app gives it at once.
-pub(crate) const LED: usize = 1024;
+/// How much the program that leads an app gives it at once, and how long a line in the terminal can be.
+pub(crate) const LONG: usize = 1024;
 
 crosses_as!(ComputerNews<'a> {
     0 => Port { channel, settings, is_open, is_asking },
@@ -155,11 +155,11 @@ impl<'a> ComputerNews<'a> {
             News::Request(request, bytes) if bytes.len() <= ROW => Self::Request(request, bytes),
             News::CardOn => Self::CardOn,
             News::CardAsked(command) if command.data.len() <= ROW => Self::CardAsked(command),
-            News::Command(line) if line.len() <= ROW => Self::Command(line),
+            News::Command(line) if line.len() <= LONG => Self::Command(line),
             News::Interrupted => Self::Interrupted,
             News::Key(pressed) => Self::Key(pressed),
             News::Waiting => Self::Waiting,
-            News::Led(Led::Bytes(bytes)) if bytes.len() > LED => return None,
+            News::Led(Led::Bytes(bytes)) if bytes.len() > LONG => return None,
             News::Led(led) => Self::Led(led),
             _ => return None,
         })

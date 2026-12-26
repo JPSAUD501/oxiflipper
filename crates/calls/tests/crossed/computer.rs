@@ -157,7 +157,7 @@ fn go<A: App>() -> (Vec<Act>, String) {
     let tell = |stage: &mut Stage<A>, news: News<'_>| assert!(stage.news(news), "{news:?}");
     let key = News::Key(Pressed { key: Typed::Enter, held: Held::NOTHING });
     let line = "é ".repeat(300);
-    for most in [None, Some(701)] {
+    for most in [None, Some(301)] {
         stage.change_bench(room(most));
         tell(&mut stage, News::Command(&line));
         tell(&mut stage, key);
@@ -167,7 +167,7 @@ fn go<A: App>() -> (Vec<Act>, String) {
     tell(&mut stage, News::Connected(Part::Usb, true));
     let request = oxiflipper_kit::Request { kind: 0x21, request: 9, value: 1, index: 2, length: 3 };
     tell(&mut stage, News::Request(request, b"abc"));
-    for most in [None, Some(700)] {
+    for most in [None, Some(300)] {
         stage.change_bench(room(most));
         tell(&mut stage, News::Bytes(Part::Usb, 1, &[0xA5; 512]));
     }

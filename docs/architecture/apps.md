@@ -179,6 +179,23 @@ A key that sends is one whose `Action` `sends` on the picture, as for typing, so
 
 **A right lets an app listen, and never lets it send.** `App::RIGHTS` names the rights of all that it uses: `Radio` for infrared and Sub-GHz, `Card` for the three kinds of cards and keys, `Pins` for pins, buses and the 5 V, `Keyboard` for what types, `Accessory` for whatever else the device is to a computer or a phone, `Terminal`, and `Remote` to carry the remote control. To send with a radio or to be a card, it is enough that the app names the right, and the key is what counts. A device for people (HID) could type, so it takes `Keyboard`, whatever it says that it is.
 
+Which call needs which right. A call that is not here needs none:
+
+| Right | Calls |
+| --- | --- |
+| `Keyboard` | `Change::Type`, `press`, and `be` of the cable and of Bluetooth for a keyboard, a mouse, media keys, or any other device for people |
+| `AllFiles` | `Files` that list or read outside of the app's own folder, and the calls of the hardware that read such a file |
+| `Write` | `Files` that change something there, and the calls of the hardware that save such a file |
+| `Pins` | All of `pins`, `i2c`, `spi`, `serial`, `one_wire` and `power`, but for `Power::is_on`. `SubGhz::mirror` takes `Radio` too |
+| `Radio` | All of `infrared`. All of `subghz`, but for `may_send`, `region`, `frequency`, `preset` and `has`, which only say what the device is set to |
+| `Card` | All of `nfc`, `rfid` and `contact_keys` |
+| `Accessory` | `be` of the cable and of Bluetooth for a serial port, a disk, a smart card or a device of its own, `put_card`, `answer_card`, `beacon` |
+| `Terminal` | All of `terminal`, and `App::COMMAND` |
+| `Identity` | `Device::fact` for the numbers that no other device has |
+| `Remote` | All of `session` |
+
+`Internet` is for calls that are not there yet. What goes on after `be`, such as `send` on the cable, takes the right that `be` took, and `stop`, `Pins::release` and `Serial::close` never need one. The program that leads an app is no right but `App::IS_LED`.
+
 **What the device settles by itself is not a call.** These things of Momentum have none, because an app is better off without them:
 
 - **How a voltage is measured.** `millivolts` is the mean of many long looks, in millivolts, whatever the converter has to be told for that. With one way for all apps, two of them never show different numbers for the same pin.
