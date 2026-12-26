@@ -30,6 +30,7 @@ embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
+oxiflipper-calls.workspace = true
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
 oxiflipper-cc1101 = { path = "../crates/cc1101" }
@@ -38,6 +39,7 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true
@@ -57,12 +59,10 @@ oxiflipper-usb.workspace = true
 [dev-dependencies]
 heapless = "0.9.4"
 oxiflipper-barcode = { path = "../apps/barcode" }
-oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
-oxiflipper-kit.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
 oxiflipper-tetris = { path = "../apps/tetris" }
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }

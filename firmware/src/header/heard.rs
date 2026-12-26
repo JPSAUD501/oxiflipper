@@ -93,18 +93,26 @@ pub fn wakes(waker: &Waker) {
     WAKER.register(waker);
 }
 
+/// Forgets all of them, for the first pin that somebody hears.
+pub fn clear() {
+    EDGES.clear();
+}
+
 /// One pin that is heard, until this is dropped.
 pub struct Hears<'h> {
     line: Option<Line<'h>>,
     pin: Loose<'h>,
+    /// When it began, by the cycle counter, until the first edge that is its own.
+    since: Option<u32>,
 }
 
 impl<'h> Hears<'h> {
     /// `pin` is an input already. Without a line there has to be [`Looks`].
     pub fn new(header: &Header<'h>, pin: Loose<'h>, has_line: bool) -> Result<Self, Refusal> {
-        forget(pin.pin());
+        LOST.fetch_and(!bit(pin.pin()), Relaxed);
+        let since = Some(DWT::cycle_count());
         let line = if has_line { Some(Line::new(header, pin.pin(), Edges::Both, tell)?) } else { None };
-        let hears = Self { line, pin };
+        let hears = Self { line, pin, since };
         if hears.line.is_none() {
             hears.look_at();
         }
@@ -117,6 +125,17 @@ impl<'h> Hears<'h> {
 
     pub const fn needs_looks(&self) -> bool {
         self.line.is_none()
+    }
+
+    /// Whether this edge is its own, and not one from who had the pin before.
+    pub fn has(&mut self, edge: &Edge) -> bool {
+        let now = DWT::cycle_count();
+        let is_new = |since| now.wrapping_sub(edge.at) <= now.wrapping_sub(since);
+        let is_own = edge.pin == self.pin.pin() && self.since.is_none_or(is_new);
+        if is_own {
+            self.since = None;
+        }
+        is_own
     }
 
     /// Whether edges of it were lost.
@@ -144,21 +163,10 @@ impl<'h> Hears<'h> {
     }
 }
 
-/// What it did for who had it before is nobody's.
-fn forget(pin: Pin) {
-    LOST.fetch_and(!bit(pin), Relaxed);
-    for _ in 0..EDGES.len() {
-        if let Some(edge) = next().filter(|edge| edge.pin != pin) {
-            _ = EDGES.try_send(edge);
-        }
-    }
-}
-
 impl Drop for Hears<'_> {
     fn drop(&mut self) {
         LOOKED_AT.fetch_and(!bit(self.pin.pin()), SeqCst);
         self.line = None;
-        forget(self.pin.pin());
     }
 }
 

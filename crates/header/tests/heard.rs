@@ -62,4 +62,17 @@ fn every_chip_on_the_wire_is_found_once() {
     found.sort_unstable();
     chips.sort_unstable();
     assert_eq!(found, chips);
+
+    // From application note 27 of the maker.
+    let number = u64::from_le_bytes([0x02, 0x1c, 0xb8, 0x01, 0, 0, 0, 0xa2]);
+    assert!(walk_along(number).is_whole());
+    assert!(!walk_along(number ^ 1 << 20).is_whole());
+}
+
+fn walk_along(chip: u64) -> Walk {
+    let mut walk = Walk::to_the_first();
+    for bit in 0..Walk::BITS {
+        walk.step(chip >> bit & 1 == 0, chip >> bit & 1 == 1);
+    }
+    walk
 }

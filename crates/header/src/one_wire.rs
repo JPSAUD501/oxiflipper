@@ -54,4 +54,13 @@ impl Walk {
     pub const fn found(&self) -> [u8; 8] {
         self.found.to_le_bytes()
     }
+
+    /// Whether what it found is a number, by the check at its end.
+    pub fn is_whole(&self) -> bool {
+        // All zeros check out as well, and are what a wire that is held low says.
+        let check = self.found().into_iter().fold(0, |check: u8, byte| {
+            (0..8).fold(check ^ byte, |check, _| check >> 1 ^ if check & 1 == 1 { 0x8C } else { 0 })
+        });
+        self.at == Self::BITS && check == 0 && self.found != 0
+    }
 }

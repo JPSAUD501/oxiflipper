@@ -38,11 +38,12 @@ const MOST: u64 = 1 << 31;
 const LEAST: u32 = 16;
 
 impl Is {
-    /// Of nanoseconds. None is that a part is too short for the timer.
+    /// Of nanoseconds. None is that a part is too short for the timer, or that a whole bit takes no time.
     pub fn bits(zero: [u16; 2], one: [u16; 2]) -> Option<Self> {
         let beats = |time: u16| (u32::from(time) * PER_MICRO + 500) / 1_000;
         let (zero, one) = (zero.map(beats), one.map(beats));
-        let is_possible = zero.into_iter().chain(one).all(|beats| beats == 0 || beats >= LEAST);
+        let is_possible = zero.into_iter().chain(one).all(|beats| beats == 0 || beats >= LEAST)
+            && [zero, one].iter().all(|both| both != &[0, 0]);
         is_possible.then_some(Self::Bits { zero, one })
     }
 }

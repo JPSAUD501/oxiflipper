@@ -159,6 +159,8 @@ fn to_go() -> u32 {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Now {
     Plays,
+    /// All of it is in the ring, and nobody says when the last pulse is over. So one looks again and again.
+    Ends,
     /// Its last pulse is over.
     Over,
     /// The ring ran dry, and the pin stayed for too long as it was.
@@ -236,17 +238,20 @@ impl<'h, M: AsMut<[u8]>> OnPin<'h, M> {
         (self.pin, self.opposite)
     }
 
-    /// How it goes. The waker hears when all of it is in the ring, or when it is late, and then the last pulse can still
-    /// take a while.
+    /// How it goes. The waker hears when it [`Ends`](Now::Ends), and when it is late.
     pub fn look(&self, waker: &core::task::Waker) -> Now {
         WAKER.register(waker);
         with(|playing| {
             let Some(player) = playing else { return Now::Over };
             player.queue.follow(to_go());
-            match (player.is_late, player.is_over && player.queue.progress() == Progress::Over) {
-                (true, _) => Now::Late,
-                (false, true) => Now::Over,
-                (false, false) => Now::Plays,
+            if player.is_late {
+                Now::Late
+            } else if !player.is_over {
+                Now::Plays
+            } else if player.queue.progress() == Progress::Over {
+                Now::Over
+            } else {
+                Now::Ends
             }
         })
     }
