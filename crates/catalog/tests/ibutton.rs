@@ -658,7 +658,7 @@ fn a_program_changes_only_what_it_read() {
     room.device.card.put(ON_CARD, large_file(&large).as_bytes());
     room.device.card.put("ibutton/Old.ibtn", FILE.replace("5C", "5X").as_bytes());
     let mut port = Port::new(&room);
-    let Ok(JobFound::TagFacts(facts)) = port.ask(&Request::TagFacts(TagFacts { path: PATH }), 300) else {
+    let Ok(JobFound::TagFacts(facts)) = port.ask(&Request::TagFacts(TagFacts { path: PATH, from: 0 }), 300) else {
         panic!("it opens")
     };
     let (revision, memory) = (facts.revision, facts.memory);

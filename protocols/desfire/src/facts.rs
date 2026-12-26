@@ -183,6 +183,11 @@ impl<'a> Version<'a> {
         &self.0[14..21]
     }
 
+    /// The editions of the chip and of its program, each with the part after the point.
+    pub fn editions(&self) -> [(u8, u8); 2] {
+        [(self.0[3], self.0[4]), (self.0[10], self.0[11])]
+    }
+
     pub fn batch(&self) -> &'a [u8] {
         &self.0[21..26]
     }

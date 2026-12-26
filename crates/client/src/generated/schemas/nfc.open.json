@@ -1,0 +1,93 @@
+{
+  "name": "nfc.open",
+  "description": "Opens a tag that has a password or a key, and reads what was closed. It is closed again when it leaves the device. What was closed is in the file of the card then, or on the display when there is no file.",
+  "effect": "WRITES_TAG",
+  "longestMs": 120000,
+  "isPlanned": true,
+  "tool": "write_tag",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "A saved one, and only that tag is opened. When it is empty, it is the first one that comes."
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "PASSWORD",
+          "AMIIBO",
+          "XIAOMI",
+          "TONIEBOX"
+        ],
+        "description": "PASSWORD: The one in `password`. AMIIBO: These three are made from the number of the tag, or are always the same: figures for game consoles, filters of air purifiers, and figures of a music box."
+      },
+      "password": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24,
+        "description": "4 bytes, or the 16 of a key."
+      },
+      "may_lock": {
+        "type": "boolean",
+        "description": "Also when the tag could lock itself after some wrong passwords, or does not say whether it does."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "end": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "OPENED",
+          "SAME",
+          "NO_CARD_THERE",
+          "OTHER_CARD",
+          "OTHER_KIND",
+          "NO_CHANGE",
+          "RISKY"
+        ],
+        "description": "NONE: It did not come to an end. OPENED: `read` says how much of it is known now. SAME: It was open already, and nothing was sent. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one of the file. OTHER_KIND: This kind has no password, or this way does not make one for it. NO_CHANGE: The password is wrong. RISKY: It could lock itself, so nothing was sent. `may_lock` goes on all the same."
+      },
+      "uid": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24
+      },
+      "read": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "total": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "password": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24,
+        "description": "What it was, or would have been, opened with."
+      },
+      "tries": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "It locks itself after so many wrong ones. 0 is when it never does, or does not say."
+      }
+    },
+    "required": [
+      "end",
+      "uid",
+      "read",
+      "total",
+      "password",
+      "tries"
+    ]
+  }
+}

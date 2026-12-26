@@ -20,6 +20,7 @@
 //       and `job`                           320 diagnostics
 //                                           340 home
 //                                           380 infrared
+//                                           420 what only NFC has
 syntax = "proto3";
 package oxi;
 
@@ -36,6 +37,7 @@ import "oxi_home.proto";
 import "oxi_infrared.proto";
 import "oxi_login.proto";
 import "oxi_look.proto";
+import "oxi_nfc.proto";
 import "oxi_options.proto";
 import "oxi_pins.proto";
 import "oxi_screen.proto";
@@ -228,6 +230,16 @@ message Request {
     InfraredSave infrared_save = 384;
     InfraredEdit infrared_edit = 385;
     InfraredLibraries infrared_libraries = 386;
+    NfcUndo nfc_undo = 420;
+    NfcKinds nfc_kinds = 421;
+    NfcEdit nfc_edit = 422;
+    NfcLog nfc_log = 423;
+    NfcOpen nfc_open = 424;
+    NfcListen nfc_listen = 425;
+    NfcScan nfc_scan = 426;
+    NfcSend nfc_send = 427;
+    PageRead page_read = 428;
+    PageWrite page_write = 429;
   }
 }
 
@@ -290,6 +302,7 @@ message Reply {
     CrashListResult crash_list = 366;
     CrashReadResult crash_read = 367;
     CrashDeleteResult crash_delete = 368;
+    NfcLogResult nfc_log = 423;
 
     Problem problem = 100;
     Job job = 101;
@@ -577,6 +590,15 @@ message Job {
       InfraredSaveResult infrared_save = 384;
       InfraredSignals infrared_edit = 385;
       InfraredLibrariesResult infrared_libraries = 386;
+      TagFactsResult nfc_undo = 420;
+      NfcKindsResult nfc_kinds = 421;
+      TagFactsResult nfc_edit = 422;
+      NfcOpenResult nfc_open = 424;
+      NfcListenResult nfc_listen = 425;
+      NfcScanResult nfc_scan = 426;
+      NfcSendResult nfc_send = 427;
+      PageResult page_read = 428;
+      PageResult page_write = 429;
     }
   }
 

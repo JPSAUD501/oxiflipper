@@ -34,6 +34,7 @@ mod header;
 mod keyboard;
 mod links;
 mod machine;
+mod near;
 mod radio;
 mod tasks;
 mod things;
@@ -50,6 +51,7 @@ pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wi
 pub use keyboard::Keyboard;
 pub use links::Links;
 pub use machine::Machine;
+pub use near::Near;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Store};
@@ -64,6 +66,7 @@ pub struct Device {
     pub coil: Coil,
     pub computer: Computer,
     pub keyboard: Keyboard,
+    pub near: Near,
     pub radio: Radio,
     pub gps: Gps,
     pub store: Store,
@@ -88,6 +91,7 @@ impl Device {
             coil: Coil::new(clock.clone()),
             computer: Computer::new(clock.clone()),
             keyboard: Keyboard::new(clock.clone()),
+            near: Near::new(clock.clone()),
             radio: Radio::new(clock.clone()),
             gps: Gps::default(),
             store: Store::new(),

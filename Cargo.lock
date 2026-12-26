@@ -2002,7 +2002,26 @@ dependencies = [
 name = "oxiflipper-area-nfc"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-desfire",
+ "oxiflipper-design",
+ "oxiflipper-emv",
+ "oxiflipper-felica",
+ "oxiflipper-files",
+ "oxiflipper-iso15693",
+ "oxiflipper-known-cards",
+ "oxiflipper-ndef",
+ "oxiflipper-nfc",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
+ "oxiflipper-storage",
+ "oxiflipper-tags",
+ "oxiflipper-type4",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
 ]
 
 [[package]]
@@ -2274,7 +2293,9 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-known-cards",
  "oxiflipper-libraries",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -2286,6 +2307,7 @@ dependencies = [
  "oxiflipper-subghz",
  "oxiflipper-u2f",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
  "oxiflipper-update",
  "oxiflipper-weather",
  "p256",
@@ -2933,6 +2955,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-known-cards"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-felica",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "oxiflipper-st25tb",
+ "oxiflipper-ultralight",
+]
+
+[[package]]
 name = "oxiflipper-libraries"
 version = "0.1.0"
 dependencies = [
@@ -3190,6 +3225,7 @@ dependencies = [
  "oxiflipper-edges",
  "oxiflipper-files",
  "oxiflipper-hid",
+ "oxiflipper-nfc",
  "oxiflipper-pocsag",
  "oxiflipper-signal",
  "oxiflipper-storage",
@@ -3211,6 +3247,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-infrared",
  "oxiflipper-link",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-rfid",

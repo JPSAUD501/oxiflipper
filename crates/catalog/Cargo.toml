@@ -51,7 +51,9 @@ oxiflipper-hash.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-known-cards = { path = "../../protocols/cards" }
 oxiflipper-libraries = { path = "../../tools/libraries" }
+oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../pretend" }
 oxiflipper-protocol.workspace = true
@@ -62,6 +64,7 @@ oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-u2f = { path = "../../protocols/u2f" }
+oxiflipper-ultralight = { path = "../../protocols/ultralight" }
 oxiflipper-update.workspace = true
 oxiflipper-weather = { path = "../../protocols/weather" }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }

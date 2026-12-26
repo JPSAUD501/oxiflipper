@@ -39,6 +39,8 @@ Whoever has the hardware asks the shell after every key, every tick and every ev
 
 **A `Permit` is the only way to send, write or erase.** Whatever does one of these takes a reference to it. Only the shell makes one, from a key whose picture said so or from a paired agent, it cannot be copied, and it goes with its work. It says who did it, for the record. A test gets one the same way, by pressing the key.
 
+**What sends goes on only while the person is told of it.** An answer to `heard`, `tick` or a key keeps it on when it is `Stay`, `Progress` or `Heard`. Any other change stops it, unless it came of a key that sends, and so does Back. So a page over something that sends, such as the log of a card that is being used, is left with OK.
+
 ## A work that changes
 
 A radio gets another frequency, a script gets an answer, a reader pauses. The area only has another value in `work`, and `Work::becomes` says that the one that goes on can take it. Then the job keeps its number and its `Permit` is for nothing stronger, and whoever does it gets the new value with `Shell::change`. Without `becomes`, or when the new value is stronger, the job ends and another one begins. An answer has a number in it, so that the same answer twice is two.

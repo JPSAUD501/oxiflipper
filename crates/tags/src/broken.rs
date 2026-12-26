@@ -13,6 +13,7 @@ const NOT_A_CARD: Both = Both("Not a card file", "Não é de cartão");
 const GONE: Both = Both("It is not there any more", "Não está mais lá");
 const NOT_YET: Both = Both("Not in this version yet", "Ainda não nesta versão");
 const IN_USE: Both = Both("Name in use", "Nome em uso");
+const LONG_NAME: Both = Both("The name is too long", "Nome longo demais");
 
 /// Why something with a file did not work, in a few words. What is wrong with the SD card is for the shell to say.
 pub const fn why(code: ProblemCode) -> Both {
@@ -21,6 +22,7 @@ pub const fn why(code: ProblemCode) -> Both {
         ProblemCode::Damaged | ProblemCode::Invalid => DAMAGED,
         ProblemCode::Unsupported => TYPE,
         ProblemCode::Exists => IN_USE,
+        ProblemCode::TooLong => LONG_NAME,
         _ => common::FAILED,
     }
 }

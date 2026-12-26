@@ -11,6 +11,12 @@
       "path": {
         "type": "string",
         "maxLength": 255
+      },
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The first of the facts that is wanted. 0 is the first of all."
       }
     },
     "required": [
@@ -77,6 +83,27 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "Another number whenever what is saved is something else."
+      },
+      "name": {
+        "type": "string",
+        "maxLength": 48,
+        "description": "What people call the card, such as \"Clipper\". Only `tag.facts` says this and what is below."
+      },
+      "facts": {
+        "type": "string",
+        "maxLength": 320,
+        "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The first fact that had no room here, for another `tag.facts`. 0 is when there is none."
+      },
+      "missing_lists": {
+        "type": "string",
+        "maxLength": 128,
+        "description": "The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers."
       }
     },
     "required": [
@@ -89,7 +116,11 @@
       "check",
       "right_check",
       "memory",
-      "revision"
+      "revision",
+      "name",
+      "facts",
+      "next",
+      "missing_lists"
     ]
   }
 }

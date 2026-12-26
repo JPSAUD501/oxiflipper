@@ -1,0 +1,55 @@
+{
+  "name": "nfc.kinds",
+  "description": "Lists the kinds of NFC cards that can be made from nothing but a number.",
+  "effect": "READS",
+  "longestMs": 1000,
+  "isPlanned": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "kinds": {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "What `tag.save`, `tag.use` and `tag.copy` take."
+            },
+            "number": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "How many bytes its number has. One without memory can have 4 or 7, and this is then 0."
+            },
+            "memory": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "can_be_copied": {
+              "type": "boolean",
+              "description": "Whether another tag of the same kind takes what this one has."
+            }
+          },
+          "required": [
+            "name",
+            "number",
+            "memory",
+            "can_be_copied"
+          ]
+        }
+      }
+    },
+    "required": [
+      "kinds"
+    ]
+  }
+}

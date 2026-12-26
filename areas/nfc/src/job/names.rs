@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The facts of the card in hand with their names, of which the long lists are on the SD card. A list is read in pieces,
+//! once for each name, and without it the number stays.
+
+use core::fmt::Write as _;
+
+use oxiflipper_design::Text;
+use oxiflipper_known_cards::{Date, Moment, Time, lists::List, lists::Lookup};
+use oxiflipper_ports::{Clock, Files};
+use oxiflipper_storage::Error;
+
+use super::file::place;
+use crate::{
+    facts::{Fact, Style, Value, What},
+    held::Dump,
+    known::{About, Known, Missing, Said, each, name},
+    work::{Lines, Told},
+};
+
+/// The facts one after the other, with the names of the lists that are there.
+struct Names<'a, 'f> {
+    files: &'a mut Files<'f>,
+    dump: &'a mut Dump,
+    now: Moment,
+    missing: Missing,
+}
+
+/// The day of the device. A ticket that is over by then says so.
+pub(super) fn now(clock: &dyn Clock) -> Moment {
+    let stamp = clock.date();
+    let time = Time { hour: stamp.hour, minute: stamp.minute, second: stamp.second };
+    Moment { date: Date { year: stamp.year, month: stamp.month, day: stamp.day }, time }
+}
+
+impl<'a, 'f> Names<'a, 'f> {
+    fn new(files: &'a mut Files<'f>, dump: &'a mut Dump, clock: &dyn Clock) -> Self {
+        Self { files, dump, now: now(clock), missing: Missing::default() }
+    }
+
+    /// The fact at this place, of those that are wanted. It has its name when there is one.
+    async fn get(&mut self, at: usize, is_wanted: impl Fn(&Said) -> bool) -> Option<Said> {
+        let (mut found, mut count) = (None, 0);
+        each(self.dump, self.now, &mut |said| {
+            if is_wanted(&said) {
+                if count == at {
+                    found = Some(said);
+                }
+                count += 1;
+            }
+        });
+        let mut said = found?;
+        if let Some(lookup) = said.find.take()
+            && let Some(name) = self.find(lookup).await
+        {
+            said.fact.value = Value::Text(name);
+        }
+        Some(said)
+    }
+
+    async fn find(&mut self, mut lookup: Lookup) -> Option<Text<48>> {
+        let list = lookup.list();
+        if self.missing.has(list) {
+            return None;
+        }
+        if self.read(&mut lookup).await.is_err() {
+            self.missing.add(list);
+            return None;
+        }
+        Some(match list {
+            List::Japan => {
+                let station = lookup.found_in_japan()?;
+                Text::from_format(format_args!("{}, {}", station.name, station.line))
+            }
+            _ => Text::of(lookup.found()?.trim()),
+        })
+    }
+
+    async fn read(&mut self, lookup: &mut Lookup) -> Result<(), Error> {
+        let mut file = self.files.open(place(lookup.list().path())?).await?;
+        let (mut piece, mut at) = ([0; 256], 0);
+        loop {
+            let count = self.files.read(&mut file, at, &mut piece).await?;
+            if count == 0 || !lookup.read(&piece[..count]) {
+                return Ok(());
+            }
+            at += count as u64;
+        }
+    }
+}
+
+/// The name of the card, its first facts and what else there is of it.
+pub(super) async fn known(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock) -> Known {
+    let mut known = Known::of(name(dump));
+    each(dump, now(clock), &mut |said| match said.about {
+        About::Card => known.has_more |= !said.is_first,
+        About::Ticket(_) => known.has_tickets = true,
+        About::Use(_) => known.has_uses = true,
+    });
+    let mut names = Names::new(files, dump, clock);
+    // One more than there is room for says that there is more.
+    for at in 0..=Known::MOST {
+        match names.get(at, |said| said.is_first).await {
+            Some(said) => known.push(said.fact),
+            None => break,
+        }
+    }
+    known.missing = names.missing;
+    known
+}
+
+/// All facts of one part, for a person.
+pub(super) async fn lines(
+    files: &mut Files<'_>,
+    dump: &mut Dump,
+    clock: &dyn Clock,
+    about: About,
+    style: Style,
+) -> Lines {
+    let mut lines = Lines::default();
+    let mut names = Names::new(files, dump, clock);
+    // The last line is for the lists.
+    for at in 0..Lines::MOST - 1 {
+        let Some(Said { fact: Fact { what, value }, .. }) = names.get(at, |said| said.about == about).await else {
+            break;
+        };
+        lines.push(what.words(), format_args!("{}", value.say(style)));
+    }
+    if !names.missing.is_empty() {
+        lines.push(What::MissingList.words(), format_args!("{}", names.missing));
+    }
+    lines
+}
+
+/// The facts from this one on, as many as fit, for a program.
+pub(super) async fn told(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, from: u32) -> Told {
+    let mut told = Told { name: name(dump).map(|name| Text::of(name.0)).unwrap_or_default(), ..Told::default() };
+    let mut names = Names::new(files, dump, clock);
+    for at in from.. {
+        let Some(Said { about, fact: Fact { what, value }, .. }) = names.get(at as usize, |_| true).await else {
+            break;
+        };
+        let mut line = Text::<128>::default();
+        // It has room for the longest key and the longest value.
+        let _ = match about {
+            About::Card => write!(line, "{} {}", what.key(), value.plain()),
+            About::Ticket(number) => write!(line, "ticket.{}.{} {}", number + 1, what.key(), value.plain()),
+            About::Use(number) => write!(line, "use.{}.{} {}", number + 1, what.key(), value.plain()),
+        };
+        if !told.push(line.as_str()) {
+            told.next = at;
+            break;
+        }
+    }
+    told.miss(&names.missing);
+    told
+}

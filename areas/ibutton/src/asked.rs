@@ -243,7 +243,14 @@ impl Ibutton {
                     Some(End::OtherKind) => TagCopyResultEnd::OtherKind,
                     Some(End::NoChange) => TagCopyResultEnd::NoChange,
                 };
-                JobFound::TagCopy(TagCopyResult { end, had, blank, written: *written, total: *total, is_locked: false })
+                JobFound::TagCopy(TagCopyResult {
+                    end,
+                    had,
+                    blank,
+                    written: *written,
+                    total: *total,
+                    ..TagCopyResult::default()
+                })
             }
             Some(Operation::IbuttonKinds) => JobFound::IbuttonKinds(IbuttonKindsResult { kinds: &KINDS }),
             Some(Operation::IbuttonSearch) => {
@@ -270,6 +277,10 @@ impl Ibutton {
             Key::Cyfral(_) | Key::Metakom(_) => (0, 0),
         };
         Some(TagFactsResult {
+            name: "",
+            facts: "",
+            next: 0,
+            missing_lists: "",
             path: path.as_str(),
             technology: TagReadTechnology::Ibutton,
             kind: key.protocol().name(),
