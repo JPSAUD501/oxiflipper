@@ -7180,11 +7180,14 @@ pub mod oxi {
     pub struct TagUseResult {
         /// How often a reader asked for the number and got it. Not every kind can know.
         pub asked: u32,
+        /// Another key was at the reader too when this ended, so nobody got a number.
+        pub is_crowded: bool,
     }
 
     impl Write for TagUseResult {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.asked));
+            to.number(2, u64::from(self.is_crowded));
         }
     }
 

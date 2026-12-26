@@ -21,6 +21,8 @@ pub struct Slave<'a> {
     status: u8,
     is_fast: bool,
     talk: Talk,
+    /// How many ones of its answers since the last reset somebody else made a zero of.
+    against: u8,
     news: Option<Served>,
 }
 
@@ -31,6 +33,8 @@ pub enum Served {
     Identified,
     /// It wrote to the memory.
     Changed,
+    /// Another key pulls the wire as well, so the reader got nothing that it can use.
+    Crowded,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -38,7 +42,10 @@ enum Talk {
     /// Quiet until the next reset.
     Idle,
     /// The key says that it is there.
-    Presence,
+    Presence {
+        /// Somebody pulled the wire before the key did: another key that is faster, or a reader whose contact is loose.
+        was_missed: bool,
+    },
     Take {
         what: Take,
         /// The bits that came so far, from the top.
@@ -117,6 +124,13 @@ const FAST_RESET: u32 = 48;
 const LONGEST_FAST_RESET: u32 = 80;
 /// Beyond this the wire was not pulled by a reader. It is one without power, or held by something.
 const LONGEST_RESET: u32 = 1200;
+/// A key says that it is there 15 to 60 us after a reset, for 60 to 240 us. So all of them are done after this.
+const PRESENCE: u32 = 300;
+/// When this key pulls the wire and it is low for longer than this, another key holds it. It is upstream's limit.
+const LONGEST_PRESENCE: u32 = 480;
+const LONGEST_FAST_PRESENCE: u32 = 24;
+/// So many ones that came out as zeros are another key, and not a reader that pulled for too long once.
+const SURE: u8 = 3;
 
 impl<'a> Slave<'a> {
     /// The memory has to be as large as that of the key, and nothing for one that has none.
@@ -130,6 +144,7 @@ impl<'a> Slave<'a> {
             status: 0,
             is_fast: false,
             talk: Talk::Idle,
+            against: 0,
             news: None,
         })
     }
@@ -151,7 +166,7 @@ impl<'a> Slave<'a> {
         if let Talk::Take { what: Take::Scratch(_), count: 1.., .. } = self.talk {
             self.status |= PARTIAL;
         }
-        self.talk = Talk::Presence;
+        (self.talk, self.against) = (Talk::Presence { was_missed: false }, 0);
     }
 
     fn byte(&self, what: Say, at: usize) -> u8 {
@@ -176,8 +191,7 @@ impl<'a> Slave<'a> {
 
     fn next(&mut self, bit: bool) -> Talk {
         match self.talk {
-            Talk::Idle => Talk::Idle,
-            Talk::Presence => Talk::take(Take::RomCommand),
+            Talk::Idle | Talk::Presence { .. } => Talk::Idle,
             Talk::Take { what, value, count } => {
                 let value = value >> 1 | u8::from(bit) << 7;
                 if count == 7 { self.took(what, value) } else { Talk::Take { what, value, count: count + 1 } }
@@ -209,7 +223,9 @@ impl<'a> Slave<'a> {
     }
 
     fn identified(&mut self) -> Talk {
-        self.news = self.news.or(Some(Served::Identified));
+        if self.against < SURE {
+            self.news = self.news.or(Some(Served::Identified));
+        }
         self.chosen()
     }
 
@@ -335,6 +351,22 @@ impl Key for Slave<'_> {
             self.talk = Talk::Idle;
             return None;
         }
+        match self.talk {
+            // It pulled the wire itself, so this is no reset, however long another key made it.
+            Talk::Presence { was_missed: false } => {
+                let is_held = low > if self.is_fast { LONGEST_FAST_PRESENCE } else { LONGEST_PRESENCE };
+                self.talk = if is_held { Talk::Idle } else { Talk::take(Take::RomCommand) };
+                if is_held {
+                    self.news = Some(Served::Crowded);
+                }
+                return None;
+            }
+            Talk::Presence { was_missed: true } if low < if self.is_fast { FAST_RESET } else { PRESENCE } => {
+                self.talk = Talk::take(Take::RomCommand);
+                return None;
+            }
+            _ => {}
+        }
         if low >= if self.is_fast { FAST_RESET } else { RESET } {
             self.is_fast &= low <= LONGEST_FAST_RESET;
             self.reset();
@@ -342,8 +374,21 @@ impl Key for Slave<'_> {
             return Some(if self.is_fast { Hold { after: 2, low: 10 } } else { Hold { after: 20, low: 100 } });
         }
         let bit = low <= if self.is_fast { LONGEST_FAST_ONE } else { LONGEST_ONE };
+        // At overdrive speed the time of a short pull is not known well enough for this.
+        if !bit && !self.is_fast && matches!(self.talk, Talk::Say { .. }) && self.answer().is_none() {
+            self.against = self.against.saturating_add(1);
+            if self.against == SURE {
+                self.news = Some(Served::Crowded);
+            }
+        }
         self.talk = self.next(bit);
         None
+    }
+
+    fn missed(&mut self) {
+        if let Talk::Presence { was_missed } = &mut self.talk {
+            *was_missed = true;
+        }
     }
 
     fn is_fast(&self) -> bool {

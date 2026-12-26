@@ -48,7 +48,7 @@ use oxiflipper_ibutton::{
 };
 use oxiflipper_infrared::{Decoder, Found};
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
-use oxiflipper_ports::{self as port, Answering, Contact as _, Listening, Permit, Sender, Stop, Unsent, contact::Pull};
+use oxiflipper_ports::{self as port, Contact as _, Listening, Permit, Sender, Stop, Unsent, contact::Pull};
 use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_subghz::{Receiver, Selection};
 use panic_probe as _;
@@ -715,28 +715,11 @@ async fn say_when_they_are_off() {
     say(format_args!("5 V: {:?} after {} ms\n", five_volts::state(), before.elapsed().as_millis()));
 }
 
-/// A key as the port wants it.
-struct Emulated<'a>(Slave<'a>);
-
-impl Answering for Emulated<'_> {
-    fn answer(&self) -> Option<u32> {
-        oxiflipper_edges::Key::answer(&self.0)
-    }
-
-    fn rose(&mut self, low: u32) -> Option<(u32, u32)> {
-        oxiflipper_edges::Key::rose(&mut self.0, low).map(|hold| (hold.after, hold.low))
-    }
-
-    fn is_fast(&self) -> bool {
-        oxiflipper_edges::Key::is_fast(&self.0)
-    }
-}
-
 /// The one that knows overdrive speed.
-fn a_ds1996(memory: &mut Memory) -> Emulated<'_> {
+fn a_ds1996(memory: &mut Memory) -> Slave<'_> {
     (0_u8..).zip(memory.iter_mut().take(256)).for_each(|(at, place)| *place = at.wrapping_mul(7));
     let key = Dallas::of(Rom([0x0C, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0x05]));
-    Emulated(defmt::unwrap!(Slave::new(key, memory)))
+    defmt::unwrap!(Slave::new(key, memory))
 }
 
 async fn be_a_key(bench: &mut Bench, rings: &mut Rings<'static>, memory: &mut Memory) {

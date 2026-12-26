@@ -5,25 +5,23 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::convert::Infallible;
-use std::future::{Future, pending, poll_fn};
+use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::rc::Rc;
-use std::task::Poll;
 
 use oxiflipper_app::{Job as Errand, Needs, News as Heard, Runner};
 use oxiflipper_area_files::{self as files, Worker};
 use oxiflipper_area_ibutton::{Bench, Shelf};
 use oxiflipper_catalog::{Found, Held as Kept, System, Work};
 use oxiflipper_design::{Key as Button, Turn};
-use oxiflipper_ibutton::{Cyfral, Dallas, Decoder, Exchange, Host, Job, Key, Rom, Slave, Speed};
-use oxiflipper_ports::{Answering, Contact, Desk, Ear, Files, Hold, Late, Permit, Slot, Stop, contact::Pull, serve};
+use oxiflipper_ibutton::{Cyfral, Dallas, Decoder, Exchange, Host, Key, Rom, Slave, Speed};
+use oxiflipper_ports::{Answering, Desk, Files, Hold, Slot, Stop, contact::Pull, serve};
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{
     Effect, IbuttonSearch, JobFound, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart,
     TagCopyResultEnd, TagEdit, TagFacts, TagRead, TagReadTechnology, TagSave, TagUse,
 };
-use oxiflipper_signal::{Decoder as _, Encoder as _, Level, Pulse};
+use oxiflipper_signal::{Decoder as _, Encoder as _, Level};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Language, OPEN, Order, Rooms, Told};
 
@@ -90,90 +88,12 @@ impl Answering for Held {
         hold
     }
 
+    fn missed(&mut self) {
+        self.slave.missed();
+    }
+
     fn is_fast(&self) -> bool {
         self.slave.is_fast()
-    }
-}
-
-/// Pulls the wire once, with all of these on it.
-fn pull(keys: &mut [&mut dyn Answering], Pull { low, look, .. }: Pull) -> bool {
-    if low == 0 {
-        return true;
-    }
-    let is_low_for = keys.iter().filter_map(|key| key.answer()).fold(low, u32::max);
-    let holds: Vec<_> = keys.iter_mut().filter_map(|key| key.rose(is_low_for)).collect();
-    let from = is_low_for + holds.iter().map(|hold| hold.after).min().unwrap_or(0);
-    let to = is_low_for + holds.iter().map(|hold| hold.after + hold.low).max().unwrap_or(0);
-    if to > from {
-        keys.iter_mut().for_each(|key| assert_eq!(key.rose(to - from), None));
-    }
-    let look = low + look.unwrap_or(0);
-    look >= is_low_for && !(from..to).contains(&look)
-}
-
-/// What is at the pins, and what came of it.
-#[derive(Default)]
-struct Pins {
-    keys: Vec<Held>,
-    /// A key is taken away after so many more pulls.
-    leaves_after: Option<usize>,
-    /// A reader asks the device for its number that often.
-    asks: usize,
-    /// What a reader got.
-    read: Vec<Rom>,
-    /// What went out by itself.
-    said: Vec<Pulse>,
-}
-
-struct Wire<'r> {
-    pins: &'r RefCell<Pins>,
-    ear: oxiflipper_pretend::Ear,
-}
-
-impl Contact for Wire<'_> {
-    async fn pull(&mut self, now: Pull) -> bool {
-        let pins = &mut *self.pins.borrow_mut();
-        if let Some(left) = &mut pins.leaves_after {
-            match left.checked_sub(1) {
-                Some(less) => *left = less,
-                None => {
-                    pins.keys.clear();
-                    pins.leaves_after = None;
-                }
-            }
-        }
-        let mut keys: Vec<&mut dyn Answering> = pins.keys.iter_mut().map(|key| key as _).collect();
-        pull(&mut keys, now)
-    }
-
-    async fn be<K: Answering + Send>(&mut self, _: &impl Permit, key: &mut K) -> Infallible {
-        poll_fn(|_| {
-            let mut pins = self.pins.borrow_mut();
-            for _ in 0..std::mem::take(&mut pins.asks) {
-                let mut host = Host::new(Exchange::new(Speed::Regular).send(&[0x33]).read(8));
-                run(&mut host, key);
-                let got = host.outcome().and_then(Option::as_ref).expect("it answers");
-                pins.read.push(Rom(*got.first_chunk().expect("eight bytes")));
-            }
-            Poll::Pending
-        })
-        .await
-    }
-
-    async fn talk(&mut self, _: &impl Permit, pulses: &mut impl Iterator<Item = Pulse>) -> Result<(), Late> {
-        self.pins.borrow_mut().said.extend(pulses.take(200));
-        pending().await
-    }
-
-    fn ear(&mut self) -> &mut dyn Ear {
-        &mut self.ear
-    }
-}
-
-fn run<J: Job>(host: &mut Host<J>, key: &mut impl Answering) {
-    while let Some(slot) = host.slot() {
-        let is_high = pull(&mut [&mut *key], Pull { low: slot.low, look: slot.look, rest: slot.rest });
-        host.saw(if is_high { Level::High } else { Level::Low });
     }
 }
 
@@ -183,7 +103,8 @@ type News = RefCell<VecDeque<(u32, Told<Found>)>>;
 struct Room {
     device: oxiflipper_pretend::Device,
     desks: [Desk; 2],
-    pins: RefCell<Pins>,
+    /// What readers got from the device.
+    read: Rc<RefCell<Vec<Rom>>>,
     shelf: Cell<Option<Box<Shelf>>>,
     rooms: Cell<Option<Box<Rooms<Kept, OPEN>>>>,
     news: News,
@@ -194,10 +115,26 @@ impl Room {
         Self {
             device: oxiflipper_pretend::Device::new(),
             desks: [Desk::new(), Desk::new()],
-            pins: RefCell::default(),
+            read: Rc::default(),
             shelf: Cell::new(Some(Box::default())),
             rooms: Cell::new(Some(Box::default())),
             news: News::default(),
+        }
+    }
+
+    /// A reader asks the device for its number so often, as soon as it is a key.
+    fn ask(&self, times: usize) {
+        for _ in 0..times {
+            let read = self.read.clone();
+            self.device.contact.ask(move |pull| {
+                let mut host = Host::new(Exchange::new(Speed::Regular).send(&[0x33]).read(8));
+                while let Some(slot) = host.slot() {
+                    let is_high = pull(Pull { low: slot.low, look: slot.look, rest: slot.rest });
+                    host.saw(if is_high { Level::High } else { Level::Low });
+                }
+                let got = host.outcome().and_then(Option::as_ref).expect("it answers");
+                read.borrow_mut().push(Rom(*got.first_chunk().expect("eight bytes")));
+            });
         }
     }
 
@@ -241,7 +178,7 @@ impl Room {
             _ => panic!("nothing else has any work"),
         };
         let mut shelf = self.shelf.take().expect("one work at a time");
-        let mut contact = Wire { pins: &self.pins, ear: self.device.ear.clone() };
+        let mut contact = self.device.contact.clone();
         let files = Files::new(&self.desks[0]);
         let mut bench = Bench { contact: &mut contact, files, clock: &self.device.clock, shelf: &mut shelf };
         let mut say = |told: Told<_>| tell(told.of(|found| Some(Found::Ibutton(found))).expect("all of them"));
@@ -297,6 +234,7 @@ impl World<'_> {
 
 struct Port<'r> {
     device: Device,
+    held: Vec<Rc<RefCell<Held>>>,
     world: World<'r>,
 }
 
@@ -311,11 +249,23 @@ impl<'r> Port<'r> {
         tasks.settle();
         let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
         device.shell.favorites.fill(std::iter::empty());
-        Self { device, world: World { room, tasks, going: None, jobs: 0 } }
+        Self { device, held: Vec::new(), world: World { room, tasks, going: None, jobs: 0 } }
     }
 
     fn wait(&mut self, milliseconds: u32) {
         self.device.wait_and(milliseconds, &mut |device| self.world.run(device));
+    }
+
+    /// What is done with a key takes as long as on the device.
+    fn wait_for(&mut self, screen: &str) {
+        for _ in 0..300 {
+            if self.screen() == screen {
+                // A key that was on its way when the screen changed does nothing on the new one.
+                return self.wait(500);
+            }
+            self.wait(100);
+        }
+        panic!("it is still {}, and not {screen}", self.screen());
     }
 
     fn press(&mut self, keys: &[Button]) {
@@ -370,11 +320,17 @@ impl<'r> Port<'r> {
 
     /// The person holds these to the pins.
     fn hold(&mut self, keys: impl IntoIterator<Item = Held>) {
-        self.world.room.pins.borrow_mut().keys = keys.into_iter().collect();
+        self.held = keys.into_iter().map(|key| Rc::new(RefCell::new(key))).collect();
+        self.hold_again();
+    }
+
+    /// The same ones, with what became of them.
+    fn hold_again(&mut self) {
+        self.world.room.device.contact.hold(self.held.iter().map(|key| key.clone() as _));
     }
 
     fn rom(&self) -> Rom {
-        self.world.room.pins.borrow().keys[0].rom()
+        self.held[0].borrow().rom()
     }
 
     /// A paired program asks for it, and waits.
@@ -419,18 +375,18 @@ fn a_key_is_read_saved_and_used_at_a_reader() {
 
     port.open("", Some("/ext/ibutton/Gate 2.ibtn"));
     assert_eq!(port.screen(), "ibutton.ready");
-    room.pins.borrow_mut().asks = 1;
+    room.ask(1);
     port.wait(500);
-    assert_eq!(room.pins.borrow().read, [], "it is no key before the person says so");
+    assert_eq!(*room.read.borrow(), [], "it is no key before the person says so");
     port.press(&[Ok]);
     port.wait(300);
     assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.use", "A reader asked for it"));
-    assert_eq!(room.pins.borrow().read, [GATE]);
+    assert_eq!(*room.read.borrow(), [GATE]);
     port.press(&[Back]);
     assert_eq!(port.screen(), "ibutton.ready");
-    room.pins.borrow_mut().asks = 1;
+    room.ask(1);
     port.wait(500);
-    assert_eq!(room.pins.borrow().read, [GATE], "Back ended it");
+    assert_eq!(*room.read.borrow(), [GATE], "Back ended it");
 }
 
 /// Where a key is until it has a name.
@@ -485,9 +441,9 @@ fn a_saved_key_gets_another_name_and_goes_to_the_trash() {
 
     // It is the same key under its new name.
     port.press(&[Back, Back, Ok]);
-    room.pins.borrow_mut().asks = 1;
+    room.ask(1);
     port.wait(300);
-    assert_eq!((port.screen().as_str(), room.pins.borrow().read.as_slice()), ("ibutton.use", &[GATE][..]));
+    assert_eq!((port.screen().as_str(), room.read.borrow().as_slice()), ("ibutton.use", &[GATE][..]));
     port.press(&[Back, Down, Ok]);
     port.choose("Delete");
     assert_eq!(port.screen(), "files.delete");
@@ -518,7 +474,7 @@ fn a_key_that_talks_by_itself_is_heard_and_said() {
     port.open("ibutton.read", None);
     let mut says = key.encoder();
     for _ in 0..200 {
-        room.device.ear.give(says.by_ref());
+        room.device.contact.ear.give(says.by_ref());
         says.again();
         port.wait(10);
     }
@@ -526,8 +482,41 @@ fn a_key_that_talks_by_itself_is_heard_and_said() {
     port.press(&[Button::Down, Button::Ok]);
     assert_eq!(port.screen(), "ibutton.use");
     let mut decoder = Decoder::new();
-    let said = std::mem::take(&mut room.pins.borrow_mut().said);
+    let said = room.device.contact.said();
     assert_eq!(said.into_iter().find_map(|pulse| decoder.feed(pulse)), Some(Key::Cyfral(key)));
+}
+
+#[test]
+fn a_number_that_did_not_go_out_whole_is_no_file_that_does_not_open() {
+    let room = Room::new();
+    room.device.card.put(ON_CARD, b"Filetype: Flipper iButton key\nVersion: 2\nProtocol: Cyfral\nData: 3A 7C\n");
+    let mut port = Port::new(&room);
+    port.open("", Some(PATH));
+    room.device.contact.be_late_after(500);
+    port.press(&[Button::Ok]);
+    port.wait(500);
+    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.use.cut-off", "It was cut off"));
+    port.press(&[Button::Ok]);
+    port.wait(500);
+    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.use", "On"));
+}
+
+#[test]
+fn another_key_at_the_reader_is_told_until_it_is_gone() {
+    let room = Room::new();
+    room.device.card.put(ON_CARD, FILE.as_bytes());
+    let mut port = Port::new(&room);
+    port.open("", Some(PATH));
+    port.press(&[Button::Ok]);
+    port.hold([Held::new(Rom([0x01, 0xA0, 0x11, 0x42, 0x07, 0, 0, 0]).corrected(), &[])]);
+    room.ask(1);
+    port.wait(300);
+    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.use", "Another key is there"));
+    assert!(room.read.borrow().iter().all(|rom| !rom.is_right()), "nobody got a number");
+    port.hold([]);
+    room.ask(1);
+    port.wait(300);
+    assert_eq!((port.says().as_str(), room.read.borrow().last()), ("A reader asked for it", Some(&GATE)));
 }
 
 #[test]
@@ -559,14 +548,14 @@ fn only_the_key_that_the_person_saw_is_written() {
     port.hold([Held::blank(blank)]);
     port.wait(3000);
     port.press(&[Ok]);
-    port.wait(300);
-    assert_eq!((port.screen().as_str(), port.says().as_str(), port.rom()), ("ibutton.copy.over", "Copied", GATE));
+    port.wait_for("ibutton.copy.over");
+    assert_eq!((port.says().as_str(), port.rom()), ("Copied", GATE));
 
     port.press(&[Ok]);
     port.hold([Held::new(blank, &[])]);
     port.wait(3000);
     port.press(&[Ok]);
-    port.wait(1000);
+    port.wait_for("ibutton.copy.over");
     assert_eq!((port.says().as_str(), port.rom()), ("It does not change", blank));
 }
 
@@ -589,22 +578,22 @@ fn a_memory_goes_on_when_the_key_is_back() {
     let mut port = Port::new(&room);
     port.open("ibutton.read", None);
     port.hold([Held::new(first.0, &first.1)]);
-    port.wait(500);
+    port.wait_for("ibutton.found");
     // More, and the second thing that can be done.
     port.press(&[Down, Down, Ok, Down, Ok]);
     assert_eq!(port.screen(), "ibutton.memory.ready");
 
     port.hold([Held::new(second, &[0; 128])]);
     port.wait(800);
-    room.pins.borrow_mut().leaves_after = Some(3_000);
+    room.device.contact.leave_after(3_000);
     port.press(&[Ok]);
     port.wait(300);
     assert_eq!(port.screen(), "ibutton.memory");
-    assert!(room.pins.borrow().keys.is_empty(), "it was taken away on the way");
-    port.hold([Held::new(second, &[0; 128])]);
-    port.wait(800);
-    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.memory.over", "Memory copied"));
-    assert_eq!(port.rom(), second, "its number stays");
+    assert!(room.device.contact.is_empty(), "it was taken away on the way");
+    port.hold_again();
+    port.wait_for("ibutton.memory.over");
+    assert_eq!((port.says().as_str(), port.rom()), ("Memory copied", second), "its number stays");
+    assert_eq!(port.held[0].borrow().slave.memory(), first.1);
 }
 
 #[test]
@@ -626,16 +615,16 @@ fn a_program_does_the_same_by_the_names_of_the_operations() {
     assert_eq!(port.ask(&save(&wrong, false, true), 0).err(), Some(ProblemCode::Invalid));
 
     let room_for = Request::TagUse(TagUse { path: PATH, seconds: 1, ..TagUse::default() });
-    room.pins.borrow_mut().asks = 2;
+    room.ask(2);
     let Ok(JobFound::TagUse(used)) = port.ask(&room_for, 1500) else { panic!("it is used") };
-    assert_eq!((used.asked, room.pins.borrow().read.as_slice()), (2, &[GATE, GATE][..]));
+    assert_eq!((used.asked, room.read.borrow().as_slice()), (2, &[GATE, GATE][..]));
     assert!(port.world.going.is_none(), "it ends by itself");
 
     port.hold([Held::blank(Rom([1, 5, 5, 5, 5, 5, 5, 0]).corrected())]);
     let over = |over| Request::TagCopy(TagCopy { path: PATH, part: TagCopyPart::Number, over, ..TagCopy::default() });
     let Ok(JobFound::TagCopy(copied)) = port.ask(&over(&GATE.0), 500) else { panic!("it is over") };
     assert_eq!(copied.end, TagCopyResultEnd::OtherCard, "that is not the one that was named");
-    let Ok(JobFound::TagCopy(copied)) = port.ask(&over(&[]), 500) else { panic!("it is over") };
+    let Ok(JobFound::TagCopy(copied)) = port.ask(&over(&[]), 5_000) else { panic!("it is over") };
     assert_eq!((copied.end, copied.blank, copied.had[1]), (TagCopyResultEnd::Copied, "RW1990", 5));
     assert_eq!(port.rom(), GATE);
 

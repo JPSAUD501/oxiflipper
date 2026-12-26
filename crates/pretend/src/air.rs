@@ -83,9 +83,8 @@ impl Hearing {
 
 impl ports::Ear for Ear {
     fn listen(&mut self, silence: u32) {
-        let mut hearing = self.0.borrow_mut();
-        assert!(hearing.silence.is_none(), "two listen at once");
-        hearing.silence = Some(silence);
+        self.rest();
+        self.0.borrow_mut().silence = Some(silence);
     }
 
     fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [Pulse]) -> Poll<Heard> {

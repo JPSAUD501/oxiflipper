@@ -4861,6 +4861,9 @@ pub struct TagUseResult {
     /// How often a reader asked for the number and got it. Not every kind can know.
     #[prost(uint32, tag = "1")]
     pub asked: u32,
+    /// Another key was at the reader too when this ended, so nobody got a number.
+    #[prost(bool, tag = "2")]
+    pub is_crowded: bool,
 }
 /// Writes a card or a key onto the blank that is held to the device. It loses what it had.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

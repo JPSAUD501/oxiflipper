@@ -252,8 +252,11 @@ pub enum Found {
         key: Key,
         revision: u32,
     },
-    /// A reader asked for the number and got it, so many times by now.
-    Asked(u32),
+    /// How often a reader asked for the number and got it, by now. While another key pulls the wire too, none does.
+    Asked {
+        times: u32,
+        is_crowded: bool,
+    },
     /// What the key that is about to be written says.
     Had(Rom),
     /// The key that is being written is away, and another one may be in its place.

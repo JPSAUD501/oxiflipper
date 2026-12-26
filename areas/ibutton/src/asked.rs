@@ -229,7 +229,9 @@ impl Ibutton {
                     total: self.memory() as u32,
                 })
             }
-            Some(Operation::TagUse) => JobFound::TagUse(TagUseResult { asked: self.served }),
+            Some(Operation::TagUse) => {
+                JobFound::TagUse(TagUseResult { asked: self.served, is_crowded: self.is_crowded })
+            }
             Some(Operation::TagCopy) => {
                 let Copied { had, end, written, total, .. } = &self.copied;
                 let blank = if let Some(End::Copied(blank)) = end { blank_name(*blank) } else { "" };

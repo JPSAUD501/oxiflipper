@@ -8,7 +8,7 @@
 use core::convert::Infallible;
 use core::future::{Future, poll_fn};
 use core::pin::pin;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::task::Poll;
 
 use oxiflipper_ibutton::{
@@ -390,18 +390,18 @@ pub(crate) async fn be<C: Contact>(
     let is_wanted = || end.is_none_or(|end| clock.now() < end);
     match key {
         Key::Dallas(key) => {
-            let served = AtomicU32::new(0);
+            let (times, is_crowded) = (AtomicU32::new(0), AtomicBool::new(false));
             let memory = shelf.memory.get_mut(..memory_of(Key::Dallas(key).protocol())).unwrap_or_default();
             let slave = Slave::new(key, memory).ok_or(ProblemCode::Failed)?;
-            let mut answers = Answers { slave, served: &served };
+            let mut answers = Answers { slave, times: &times, is_crowded: &is_crowded };
             let watching = async {
-                let mut told = 0;
+                let mut told = (0, false);
                 while is_wanted() {
                     clock.sleep(TELLS).await;
-                    let now = served.load(Ordering::Relaxed);
+                    let now = (times.load(Ordering::Relaxed), is_crowded.load(Ordering::Relaxed));
                     if now != told {
                         told = now;
-                        tell(Told::Found(Found::Asked(now)));
+                        tell(Told::Found(Found::Asked { times: now.0, is_crowded: now.1 }));
                     }
                 }
             };
@@ -424,10 +424,11 @@ async fn say<C: Contact>(
     contact.talk(permit, &mut pulses).await.map_err(|ports::Late| ProblemCode::Failed.into())
 }
 
-/// A key that counts how often somebody got its number.
+/// A key that counts how often somebody got its number, and knows whether it is alone.
 struct Answers<'a> {
     slave: Slave<'a>,
-    served: &'a AtomicU32,
+    times: &'a AtomicU32,
+    is_crowded: &'a AtomicBool,
 }
 
 impl Answering for Answers<'_> {
@@ -437,10 +438,19 @@ impl Answering for Answers<'_> {
 
     fn rose(&mut self, low: u32) -> Option<Hold> {
         let hold = self.slave.rose(low);
-        if self.slave.news() == Some(Served::Identified) {
-            self.served.fetch_add(1, Ordering::Relaxed);
+        match self.slave.news() {
+            Some(Served::Identified) => {
+                self.times.fetch_add(1, Ordering::Relaxed);
+                self.is_crowded.store(false, Ordering::Relaxed);
+            }
+            Some(Served::Crowded) => self.is_crowded.store(true, Ordering::Relaxed),
+            Some(Served::Changed) | None => {}
         }
         hold
+    }
+
+    fn missed(&mut self) {
+        self.slave.missed();
     }
 
     fn is_fast(&self) -> bool {

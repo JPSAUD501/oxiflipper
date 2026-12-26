@@ -197,11 +197,19 @@ impl Ibutton {
                 to.view("ready", &View { action, more, ..View::new(title, content) });
             }
             Screen::Using { .. } => {
-                let (heading, body) =
-                    if self.served > 0 { (w::ASKED, w::HOLD_STILL) } else { (w::ON, w::HOLD_TO_READER) };
+                let (heading, body) = match self.served {
+                    _ if self.is_crowded => (w::CROWDED, w::ONE_AT_A_TIME),
+                    0 => (w::ON, w::HOLD_TO_READER),
+                    _ => (w::ASKED, w::HOLD_STILL),
+                };
                 let message = message(Picture::Emitting(Icon::Key), sight.say(heading), sight.say(body));
                 let more = Some(sight.say(common::DETAILS));
                 to.view("use", &View { back: stop, more, ..View::new(title, Content::Message(message)) });
+            }
+            Screen::CutOff { .. } => {
+                let content = Content::Message(warning(sight.say(w::CUT_OFF), sight.say(w::NOT_WHOLE)));
+                let action = Some(Action::press(sight.say(common::TRY_AGAIN)).sends());
+                to.view("use.cut-off", &View { action, ..View::new(title, content) });
             }
             Screen::Details { scroll, .. } => self.show_details(to, sight, scroll),
             Screen::CopyReady { part, there, was_other } => self.show_ready(to, sight, *part, *there, *was_other),

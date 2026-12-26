@@ -2281,10 +2281,15 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "How often a reader asked for the number and got it. Not every kind can know."
+              },
+              "is_crowded": {
+                "type": "boolean",
+                "description": "Another key was at the reader too when this ended, so nobody got a number."
               }
             },
             "required": [
-              "asked"
+              "asked",
+              "is_crowded"
             ]
           },
           "tag_copy": {

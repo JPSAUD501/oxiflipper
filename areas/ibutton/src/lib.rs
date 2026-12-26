@@ -61,6 +61,8 @@ pub struct Ibutton {
     copied: Copied,
     /// How often a reader asked for the number, the last time that it was used.
     served: u32,
+    /// Another key is at the reader too, so nobody gets a number.
+    is_crowded: bool,
     /// The number of the last key that was read, as a program gets it.
     id: Text<16>,
     /// What a program asked for here, until the person does something.
@@ -142,6 +144,11 @@ enum Screen {
         /// 0 is until the person stops it.
         seconds: u32,
         /// It was opened for this alone.
+        is_all: bool,
+    },
+    /// The device was too late for a key that talks by itself, so a reader heard half of its number.
+    CutOff {
+        seconds: u32,
         is_all: bool,
     },
     Details {
@@ -317,6 +324,7 @@ impl Ibutton {
             fault: None,
             copied: Copied::over(None),
             served: 0,
+            is_crowded: false,
             id: Text::default(),
             asked: None,
         }
@@ -543,6 +551,7 @@ impl Ibutton {
             }
             Screen::Found { selected: 0 } => Self::names(language),
             Screen::Found { selected: 1 } | Screen::Ready => Screen::Using { seconds: 0, is_all: false },
+            Screen::CutOff { seconds, is_all } => Screen::Using { seconds: *seconds, is_all: *is_all },
             Screen::Found { .. } => Screen::Menu { selected: 0 },
             Screen::Menu { selected } => {
                 let does = self.menu().nth(*selected);
@@ -729,7 +738,7 @@ impl Ibutton {
                 Keep::Edit { line: None, .. } => self.menu_on(Does::Number),
             },
             Screen::Saved { is_new: false } => self.menu_on(Does::Number),
-            Screen::Using { is_all: false, .. } => self.base(),
+            Screen::Using { is_all: false, .. } | Screen::CutOff { is_all: false, .. } => self.base(),
             Screen::Details { is_from_menu: true, .. } => self.menu_on(Does::Details),
             Screen::Details { .. } => self.base(),
             Screen::Copying => self.menu_on(Does::Copy),
@@ -754,6 +763,7 @@ impl Ibutton {
             | Screen::Linked
             | Screen::Ready
             | Screen::Using { .. }
+            | Screen::CutOff { .. }
             | Screen::Broken { .. } => return Step::Leave,
         };
         Change::Returned.into()
@@ -911,10 +921,14 @@ impl Ibutton {
                 *made = Some((key, revision));
                 Change::Stay
             }
-            (Screen::Using { .. }, Found::Asked(now)) => match mem::replace(&mut self.served, now) {
-                0 => Change::Heard(Signal::Attention),
-                _ => Change::Stay,
-            },
+            (Screen::Using { .. }, Found::Asked { times, is_crowded }) => {
+                let was = (mem::replace(&mut self.served, times), mem::replace(&mut self.is_crowded, is_crowded));
+                match (was, is_crowded) {
+                    ((_, false), true) | ((0, _), false) => Change::Heard(Signal::Attention),
+                    ((_, true), false) => Change::Progress,
+                    _ => Change::Stay,
+                }
+            }
             (Screen::Filling { is, .. }, Found::Away { is_other }) => {
                 *is = if is_other { Filling::Other } else { Filling::Away };
                 Change::Progress
@@ -997,9 +1011,11 @@ impl Area for Ibutton {
             Screen::Ended { end: End::NoChange | End::Same, .. } | Screen::CopyReady { was_other: true, .. } => {
                 Says::Signal(Signal::Attention)
             }
-            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::Broken { .. } | Screen::Ended { .. } => {
-                Says::Signal(Signal::Failed)
-            }
+            Screen::Unsure { .. }
+            | Screen::NotSaved { .. }
+            | Screen::CutOff { .. }
+            | Screen::Broken { .. }
+            | Screen::Ended { .. } => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
         let end = match self.screen {
@@ -1110,7 +1126,7 @@ impl Area for Ibutton {
             (Work::Read(_), Screen::Read { seen, .. }) => *seen = Seen::Nothing,
             (Work::Search { .. }, _) => self.devices.nobody_is_there(),
             (Work::Copy { over, .. } | Work::CopyMemory { over, .. }, _) => self.copied = Copied::over(*over),
-            (Work::Use { .. }, _) => self.served = 0,
+            (Work::Use { .. }, _) => (self.served, self.is_crowded) = (0, false),
             _ => {}
         }
     }
@@ -1146,6 +1162,10 @@ impl Area for Ibutton {
             (Work::Names { .. }, Ending::Failed(why)) => match self.card_trouble(why) {
                 Some(step) => return step,
                 None => Screen::NotSaved { why, keep: None },
+            },
+            (Work::Use { .. }, Ending::Failed(ProblemCode::Failed)) => match self.screen {
+                Screen::Using { seconds, is_all } => Screen::CutOff { seconds, is_all },
+                _ => return Change::Stay.into(),
             },
             (Work::Open { .. } | Work::Use { .. } | Work::Peek { .. }, Ending::Failed(code)) => {
                 return self.fail(code);
