@@ -21,67 +21,89 @@ impl<const QUICK: usize, const SYMBOLS: usize> Codes<QUICK, SYMBOLS> {
 
     /// From the length of the code of each symbol, 0 for one that does not come.
     fn make(&mut self, lengths: &[u8]) -> Result<(), Damaged> {
-        self.counts = [0; LONGEST + 1];
-        for length in lengths {
-            self.counts[usize::from(*length)] += 1;
-        }
-        self.counts[0] = 0;
-        let (mut free, mut starts) = (1_i32, [0; LONGEST + 1]);
-        for length in 1..=LONGEST {
-            free = free * 2 - i32::from(self.counts[length]);
-            if free < 0 {
-                return Err(Damaged);
-            }
-            starts[length] = starts[length - 1] + usize::from(self.counts[length - 1]);
-        }
-        // Bits that stand for nothing are only fine where a single distance, or none, has a code.
-        if free > 0 && self.counts.iter().sum::<u16>() > self.counts[1].min(1) {
-            return Err(Damaged);
-        }
-        for (symbol, length) in lengths.iter().enumerate().filter(|(_, length)| **length > 0) {
-            let place = &mut starts[usize::from(*length)];
-            self.symbols[*place] = symbol as u16;
-            *place += 1;
-        }
-        self.quick = [0; QUICK];
-        let (mut code, mut at) = (0_u16, 0);
-        for length in 1..=QUICK.trailing_zeros() {
-            code *= 2;
-            for _ in 0..self.counts[length as usize] {
-                // The first bit of a code is its highest one, and comes first.
-                let first = usize::from(code.reverse_bits() >> (16 - length));
-                for place in (first..QUICK).step_by(1 << length) {
-                    self.quick[place] = self.symbols[at] << 4 | length as u16;
-                }
-                code += 1;
-                at += 1;
-            }
-        }
-        Ok(())
+        make(&mut self.quick, &mut self.counts, &mut self.symbols, lengths)
     }
 
     /// The symbol that comes next, and how many bits it takes. None when more of them have to come first.
     fn find(&self, bits: u64, held: u32) -> Result<Option<(usize, u32)>, Damaged> {
-        let quick = self.quick[bits as usize % QUICK];
-        if quick > 0 {
-            let length = u32::from(quick % 16);
-            return Ok((length <= held).then_some((usize::from(quick / 16), length)));
-        }
-        let (mut code, mut first, mut at) = (0, 0, 0);
-        for length in 1..=LONGEST {
-            if length as u32 > held {
-                return Ok(None);
-            }
-            code |= (bits >> (length - 1)) as usize & 1;
-            let count = usize::from(self.counts[length]);
-            if code < first + count {
-                return Ok(Some((usize::from(self.symbols[at + code - first]), length as u32)));
-            }
-            at += count;
-            (first, code) = ((first + count) * 2, code * 2);
-        }
-        Err(Damaged)
+        find(&self.quick, &self.counts, &self.symbols, bits, held)
     }
+}
+
+// Apart, so that a program has them once for tables of both sizes.
+
+fn make(
+    quick: &mut [u16],
+    counts: &mut [u16; LONGEST + 1],
+    symbols: &mut [u16],
+    lengths: &[u8],
+) -> Result<(), Damaged> {
+    *counts = [0; LONGEST + 1];
+    for length in lengths {
+        counts[usize::from(*length)] += 1;
+    }
+    counts[0] = 0;
+    let (mut free, mut starts) = (1_i32, [0; LONGEST + 1]);
+    for length in 1..=LONGEST {
+        free = free * 2 - i32::from(counts[length]);
+        if free < 0 {
+            return Err(Damaged);
+        }
+        starts[length] = starts[length - 1] + usize::from(counts[length - 1]);
+    }
+    // Bits that stand for nothing are only fine where a single distance, or none, has a code.
+    if free > 0 && counts.iter().sum::<u16>() > counts[1].min(1) {
+        return Err(Damaged);
+    }
+    for (symbol, length) in lengths.iter().enumerate().filter(|(_, length)| **length > 0) {
+        let place = &mut starts[usize::from(*length)];
+        symbols[*place] = symbol as u16;
+        *place += 1;
+    }
+    quick.fill(0);
+    let (mut code, mut at) = (0_u16, 0);
+    for length in 1..=quick.len().trailing_zeros() {
+        code *= 2;
+        for _ in 0..counts[length as usize] {
+            // The first bit of a code is its highest one, and comes first.
+            let first = usize::from(code.reverse_bits() >> (16 - length));
+            for place in (first..quick.len()).step_by(1 << length) {
+                quick[place] = symbols[at] << 4 | length as u16;
+            }
+            code += 1;
+            at += 1;
+        }
+    }
+    Ok(())
+}
+
+fn find(
+    quick: &[u16],
+    counts: &[u16; LONGEST + 1],
+    symbols: &[u16],
+    bits: u64,
+    held: u32,
+) -> Result<Option<(usize, u32)>, Damaged> {
+    // The size of the table is a power of two.
+    let quick = quick[bits as usize & (quick.len() - 1)];
+    if quick > 0 {
+        let length = u32::from(quick % 16);
+        return Ok((length <= held).then_some((usize::from(quick / 16), length)));
+    }
+    let (mut code, mut first, mut at) = (0, 0, 0);
+    for length in 1..=LONGEST {
+        if length as u32 > held {
+            return Ok(None);
+        }
+        code |= (bits >> (length - 1)) as usize & 1;
+        let count = usize::from(counts[length]);
+        if code < first + count {
+            return Ok(Some((usize::from(symbols[at + code - first]), length as u32)));
+        }
+        at += count;
+        (first, code) = ((first + count) * 2, code * 2);
+    }
+    Err(Damaged)
 }
 
 /// All of it is zeros before it is used, so that it takes no room in a program.

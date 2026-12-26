@@ -9,7 +9,7 @@ use oxiflipper_storage::{Blocks, Error, File, Info, Place, Storage};
 
 use crate::{
     BACKUP, Checked, Device, Files, Install, Part, Problem, Reason, Step, Way, Workspace, check, check_files,
-    progress::Teller,
+    progress::{Teller, percent},
     put_files, save_settings,
     settings::{append, remove},
     write,
@@ -302,7 +302,7 @@ impl<B: Blocks> Files for Counted<'_, '_, B> {
     async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
         let count = self.files.read(file, at, into).await?;
         self.read += count as u64;
-        self.tell.say(Step::Check, (self.read.min(self.total) * 100 / self.total.max(1)) as u8);
+        self.tell.say(Step::Check, percent(self.read, self.total));
         Ok(count)
     }
 
@@ -349,7 +349,7 @@ fn named<B: Blocks>(files: &mut Storage<B>, folder: Option<u32>) -> Result<Optio
     let count = finish(files.read(&mut file, 0, &mut text)).map_err(|error| failed(Reason::reading(error)))?;
     // One that fills all of the room can be longer than it.
     let name = str::from_utf8(&text[..count]).ok().filter(|_| count < text.len());
-    let path = name.and_then(|name| Path::of(&[on_card(name.trim_end())?]));
+    let path = name.and_then(|name| Path::of(&[on_card(name.trim_ascii_end())?]));
     path.filter(|path| !path.is_empty()).map(Some).ok_or(failed(Reason::NotWhole))
 }
 

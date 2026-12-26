@@ -12,6 +12,15 @@ const WRITE_PAGE: u32 = 65;
 const COMPARE_PAGE: u32 = 6;
 const PUT_KILOBYTE: u32 = 4;
 
+/// How much this is of all of it, in percent. A division of 64 bits would take a kilobyte of the updater, so both numbers
+/// lose the bits that no percent depends on.
+pub(crate) fn percent(done: u64, all: u64) -> u8 {
+    const BITS: u32 = 24;
+    let shift = (u64::BITS - all.leading_zeros()).saturating_sub(BITS);
+    let (done, all) = ((done.min(all) >> shift) as u32, (all >> shift) as u32);
+    (done * 100 / all.max(1)) as u8
+}
+
 /// Tells which step runs, and how much of the whole update is done. That never goes back, also when a step begins again
 /// with another package.
 pub(crate) struct Teller<'t> {

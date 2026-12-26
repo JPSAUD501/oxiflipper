@@ -12,6 +12,12 @@ use crate::value::ends_word;
 #[derive(Debug)]
 pub struct Reader<const ROOM: usize = 256> {
     bytes: [u8; ROOM],
+    marks: Marks,
+}
+
+/// Where things are in the bytes of a [`Reader`]. It does the work for one of any size, so that a program has it once.
+#[derive(Debug)]
+struct Marks {
     length: usize,
     /// How long the key of this line is. In every part but the first, it is kept at the start with its colon.
     key: Option<usize>,
@@ -76,9 +82,6 @@ impl<const ROOM: usize> Default for Reader<ROOM> {
 }
 
 impl<const ROOM: usize> Reader<ROOM> {
-    /// Half of the room, so that a part always has space for some of the value. A longer one is not a key.
-    const LONGEST_KEY: usize = ROOM / 2;
-
     pub const fn new() -> Self {
         Self::at(Place::START)
     }
@@ -86,49 +89,61 @@ impl<const ROOM: usize> Reader<ROOM> {
     /// Reads on from a line that was seen before. The first text it is given is the one at that offset.
     pub const fn at(place: Place) -> Self {
         const { assert!(ROOM >= 8, "a line needs some room") };
-        Self { bytes: [0; ROOM], length: 0, key: None, is_first: true, is_torn: false, given: None, place }
+        let marks = Marks { length: 0, key: None, is_first: true, is_torn: false, given: None, place };
+        Self { bytes: [0; ROOM], marks }
     }
 
     /// Takes from the start of `text` what it needs for the next part. When there is none, it took everything and waits
     /// for more.
     pub fn next(&mut self, text: &mut &[u8]) -> Option<Part<'_>> {
-        self.let_go();
-        let free = &mut self.bytes[self.length..];
+        self.marks.next(&mut self.bytes, text)
+    }
+
+    /// The last line, when the text is over and it has no end of its own.
+    pub fn finish(&mut self) -> Option<Part<'_>> {
+        self.marks.finish(&mut self.bytes)
+    }
+}
+
+impl Marks {
+    fn next<'b>(&mut self, bytes: &'b mut [u8], text: &mut &[u8]) -> Option<Part<'b>> {
+        self.let_go(bytes);
+        let free = &mut bytes[self.length..];
         let fits = text.len().min(free.len());
         let end = text[..fits].iter().position(|byte| *byte == b'\n');
         let (now, later) = text.split_at(end.map_or(fits, |at| at + 1));
         free[..now.len()].copy_from_slice(now);
         self.length += now.len();
         *text = later;
-        (end.is_some() || self.length == ROOM).then(|| self.give(end.is_some()))
+        (end.is_some() || self.length == bytes.len()).then(|| self.give(bytes, end.is_some()))
     }
 
-    /// The last line, when the text is over and it has no end of its own.
-    pub fn finish(&mut self) -> Option<Part<'_>> {
-        self.let_go();
-        (self.length > 0 || !self.is_first).then(|| self.give(true))
+    fn finish<'b>(&mut self, bytes: &'b mut [u8]) -> Option<Part<'b>> {
+        self.let_go(bytes);
+        (self.length > 0 || !self.is_first).then(|| self.give(bytes, true))
     }
 
-    fn give(&mut self, closes: bool) -> Part<'_> {
+    fn give<'b>(&mut self, bytes: &'b [u8], closes: bool) -> Part<'b> {
         if self.is_first {
-            self.key = Self::key_in(&self.bytes[..self.length]);
+            // There is always room for the value behind it.
+            self.key = key_in(&bytes[..self.length], bytes.len() / 2);
         }
         let from = self.kept();
         // Only the space that belongs to the colon. A name may start with one of its own.
         let value = match self.key {
-            Some(key) if self.is_first && self.bytes[key + 1..self.length].starts_with(b" ") => key + 2,
+            Some(key) if self.is_first && bytes[key + 1..self.length].starts_with(b" ") => key + 2,
             Some(key) => key + 1,
             None => from,
         };
         let cut = match self.key {
-            Some(_) if !closes => self.bytes[value..self.length].iter().rposition(|byte| ends_word(*byte)),
+            Some(_) if !closes => bytes[value..self.length].iter().rposition(|byte| ends_word(*byte)),
             _ => None,
         };
         let to = cut.map_or(self.length, |at| value + at + 1);
         let given = Given { from, to, closes, tears: !closes && cut.is_none() };
         self.given = Some(given);
 
-        let mut text = &self.bytes[value..to];
+        let mut text = &bytes[value..to];
         if closes {
             text = text.strip_suffix(b"\n").unwrap_or(text);
             text = text.strip_suffix(b"\r").unwrap_or(text);
@@ -136,18 +151,15 @@ impl<const ROOM: usize> Reader<ROOM> {
         let is_torn = self.is_torn || given.tears;
         let value = Value::new(text, self.place.line, self.is_first, closes, is_torn);
         Part {
-            field: self
-                .key
-                .and_then(|length| str::from_utf8(&self.bytes[..length]).ok())
-                .map(|key| Field { key, value }),
-            raw: &self.bytes[from..to],
+            field: self.key.and_then(|length| str::from_utf8(&bytes[..length]).ok()).map(|key| Field { key, value }),
+            raw: &bytes[from..to],
             place: self.place,
             is_first: self.is_first,
             is_last: closes,
         }
     }
 
-    fn let_go(&mut self) {
+    fn let_go(&mut self, bytes: &mut [u8]) {
         let Some(Given { from, to, closes, tears }) = self.given.take() else { return };
         self.place.offset += (to - from) as u32;
         self.is_first = closes;
@@ -157,7 +169,7 @@ impl<const ROOM: usize> Reader<ROOM> {
             self.length = 0;
         } else {
             let kept = self.kept();
-            self.bytes.copy_within(to..self.length, kept);
+            bytes.copy_within(to..self.length, kept);
             self.length = kept + self.length - to;
         }
     }
@@ -166,12 +178,12 @@ impl<const ROOM: usize> Reader<ROOM> {
     fn kept(&self) -> usize {
         if self.is_first { 0 } else { self.key.map_or(0, |key| key + 1) }
     }
+}
 
-    fn key_in(line: &[u8]) -> Option<usize> {
-        let length = line.iter().take(Self::LONGEST_KEY + 1).position(|byte| *byte == b':')?;
-        let is_key = length > 0 && line[0] != b'#' && str::from_utf8(&line[..length]).is_ok();
-        is_key.then_some(length)
-    }
+fn key_in(line: &[u8], longest: usize) -> Option<usize> {
+    let length = line.iter().take(longest + 1).position(|byte| *byte == b':')?;
+    let is_key = length > 0 && line[0] != b'#' && str::from_utf8(&line[..length]).is_ok();
+    is_key.then_some(length)
 }
 
 /// Goes through a text that is in memory as a whole.

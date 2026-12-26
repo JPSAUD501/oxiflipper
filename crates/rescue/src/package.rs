@@ -182,7 +182,7 @@ fn name(value: Value<'_>) -> Result<FileName, Unread> {
 
 /// A package that has no radio stack can leave the value away.
 fn word(value: Value<'_>) -> Result<u32, Unread> {
-    if value.beginning().trim().is_empty() {
+    if value.beginning().trim_ascii().is_empty() {
         return Ok(0);
     }
     Ok(u32::from_le_bytes(value.bytes().all().map_err(|_| Unread::NotWhole)?))

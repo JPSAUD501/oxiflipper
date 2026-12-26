@@ -6,7 +6,7 @@
 #![no_std]
 #![no_main]
 
-use core::{mem::MaybeUninit, str};
+use core::mem::MaybeUninit;
 
 use cortex_m_rt::{ExceptionFrame, entry, exception};
 use oxiflipper_design::{Color, Frame};
@@ -85,7 +85,7 @@ fn main() -> ! {
                     wait_until_read();
                     jump::restart(Mode::Normal);
                 }
-                face.say(Color::Red, Shows::Waits(&problem));
+                face.say(Color::Red, if has_card() { Shows::Waits(&problem) } else { Shows::NoCard });
                 wait_for_another_try();
             }
         }
@@ -104,8 +104,10 @@ struct Face {
     display: Display,
     frame: &'static mut Frame,
     reader: Reader,
-    /// Where the bar was when this began, in percent.
+    /// Where the bar was when this began, and how far it came, in percent. It stays there while the same is done again
+    /// after a card was gone.
     begin: u8,
+    done: u8,
     /// What the last picture is about, and when it was drawn.
     shown: Option<(Step, u8)>,
     drawn: u32,
@@ -123,7 +125,7 @@ impl Face {
     fn new(frame: &'static mut MaybeUninit<Frame>, begin: u8) -> Self {
         let frame = frame.write(Frame::new());
         let (light, display) = (Light::start(), Display::start());
-        Self { light, display, frame, reader: Reader::default(), begin, shown: None, drawn: 0, age: 0 }
+        Self { light, display, frame, reader: Reader::default(), begin, done: begin, shown: None, drawn: 0, age: 0 }
     }
 
     /// White while a loss of power would matter most, and purple for the rest.
@@ -132,10 +134,11 @@ impl Face {
         if self.shown.is_none_or(|(before, _)| color(before) != color(step)) {
             self.light.show(Some(color(step)));
         }
+        self.done = self.done.max(further(self.begin, done));
         let is_due = clock::beats().wrapping_sub(self.drawn) > clock::beats_of(Self::PACE);
-        if is_due || self.shown != Some((step, done)) {
-            self.draw(Shows::Going(step, further(self.begin, done)));
-            self.shown = Some((step, done));
+        if is_due || self.shown != Some((step, self.done)) {
+            self.draw(Shows::Going(step, self.done));
+            self.shown = Some((step, self.done));
         }
     }
 
@@ -163,7 +166,7 @@ fn read_asked(files: &mut Files) -> Reader {
         finish(files.mount()).ok()?;
         let mut file = finish(files.open(ASKED)).ok()?;
         let count = finish(files.read(&mut file, 0, &mut text)).ok()?;
-        str::from_utf8(&text[..count]).ok().map(Reader::read)
+        Some(Reader::read(&text[..count]))
     };
     read().unwrap_or_default()
 }

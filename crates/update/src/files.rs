@@ -10,6 +10,7 @@ use oxiflipper_storage::{Error, File, Info, Place};
 use crate::{
     Event, Files, LIST, Line, Lines, Md5, Problem, Reason, Sink, Step, Trash, Workspace,
     check::takes,
+    progress::percent,
     read_archive,
     settings::{append, remove},
 };
@@ -39,7 +40,7 @@ pub async fn put_files<F: Files>(
     /// How much is done when they are unpacked, and when they are compared.
     const UNPACKED: u8 = 60;
     const COMPARED: u8 = 80;
-    let part = |from: u8, to: u8, done: u64| from + (u64::from(to - from) * done.min(room) / room.max(1)) as u8;
+    let part = |from: u8, to: u8, done| from + (u16::from(to - from) * u16::from(percent(done, room)) / 100) as u8;
 
     tell(Step::Files, 0);
     delete_all(files, STAGING).await.map_err(unpacking)?;

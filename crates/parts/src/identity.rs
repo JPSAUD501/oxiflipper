@@ -5,6 +5,9 @@
 /// How much of that memory there is to read.
 pub const LENGTH: usize = 32;
 
+/// What the memory starts with, before the number that says how the rest is written.
+const MARK: [u8; 2] = 0xbabe_u16.to_le_bytes();
+
 /// There are two displays, and each one needs its own contrast.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Panel {
@@ -46,7 +49,6 @@ pub struct Identity {
 impl Identity {
     /// The factory changed what it writes twice, and the first bytes say which one this is.
     pub fn read(bytes: &[u8; LENGTH]) -> Self {
-        const MARK: [u8; 2] = 0xbabe_u16.to_le_bytes();
         /// The last board that was made before there was a mark.
         const LAST_WITHOUT_MARK: u8 = 10;
         let none = Self::default();
@@ -56,8 +58,7 @@ impl Identity {
                     .with_name(&bytes[16..])
             }
             [a, b, 2, ..] if [a, b] == MARK => {
-                let panel = if bytes[12] == 2 { Panel::Mgg } else { Panel::Erc };
-                let half = Self { board: Some(bytes[8]), panel, ..none };
+                let half = Self { board: Some(bytes[8]), panel: Panel::read(bytes), ..none };
                 // The second half is written later than the first, so it can be missing.
                 if bytes[16] == u8::MAX {
                     half
@@ -84,6 +85,14 @@ impl Identity {
 }
 
 impl Panel {
+    /// From the memory of the factory, for a program that asks nothing else.
+    pub const fn read(bytes: &[u8; LENGTH]) -> Self {
+        match *bytes {
+            [a, b, 2, _, _, _, _, _, _, _, _, _, 2, ..] if a == MARK[0] && b == MARK[1] => Self::Mgg,
+            _ => Self::Erc,
+        }
+    }
+
     /// The ratio of its resistors, from 0 to 7, and its contrast, from 0 to 63.
     pub const fn contrast(self) -> (u8, u8) {
         match self {

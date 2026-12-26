@@ -24,22 +24,32 @@ impl<const ROOM: usize> Text<ROOM> {
     /// A line as the files of a Flipper have it. The end of a line inside of the value becomes a space, so that no name
     /// can write a line of its own.
     pub fn field(&mut self, key: &str, value: &[&str]) -> Option<()> {
-        self.push(key)?;
-        self.push(": ")?;
-        for part in value {
-            for (at, line) in part.split(['\n', '\r']).enumerate() {
-                self.push(if at > 0 { " " } else { "" })?;
-                self.push(line)?;
-            }
-        }
-        self.push("\n")
+        field(&mut self.bytes, &mut self.length, key, value)
     }
 
     pub fn push(&mut self, part: &str) -> Option<()> {
-        self.bytes.get_mut(self.length..self.length + part.len())?.copy_from_slice(part.as_bytes());
-        self.length += part.len();
-        Some(())
+        push(&mut self.bytes, &mut self.length, part)
     }
+}
+
+// Apart, so that a program has them once for texts of all sizes.
+
+fn push(bytes: &mut [u8], length: &mut usize, part: &str) -> Option<()> {
+    bytes.get_mut(*length..*length + part.len())?.copy_from_slice(part.as_bytes());
+    *length += part.len();
+    Some(())
+}
+
+fn field(bytes: &mut [u8], length: &mut usize, key: &str, value: &[&str]) -> Option<()> {
+    push(bytes, length, key)?;
+    push(bytes, length, ": ")?;
+    for part in value {
+        for (at, line) in part.split(['\n', '\r']).enumerate() {
+            push(bytes, length, if at > 0 { " " } else { "" })?;
+            push(bytes, length, line)?;
+        }
+    }
+    push(bytes, length, "\n")
 }
 
 /// A number in digits. What the language has for that would take more than a kilobyte of the updater.

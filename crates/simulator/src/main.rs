@@ -84,11 +84,13 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
 
 /// What the updater shows, which has no shell around it, beside the screens before and after it.
 fn updater(folder: &Path, language: Language, suffix: &str, turn: Turn, held: &str) -> Result<(), Box<dyn Error>> {
+    /// The dolphin is over the sea.
+    const AGE: u32 = 400;
     let mut result = Ok(());
     oxiflipper_updating::scenes(&mut |words, shows| {
         let name = format!("update/updater.{words}.{held}.{suffix}");
         let mut frame = Frame::new();
-        shows.draw(&mut frame, Reader { language, turn }, 0);
+        shows.draw(&mut frame, Reader { language, turn }, AGE);
         if result.is_ok() {
             result = gallery::check(&name, &frame, Fit::Shortened).and_then(|()| {
                 Sheet { scale: 4, columns: 1, turn }.save(&[frame], &folder.join(format!("{name}.png")))

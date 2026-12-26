@@ -11,8 +11,11 @@
 
 mod words;
 
-use oxiflipper_design::{Align, Area, Canvas, Frame, Icon, Journey, LINE, Line, Moment, Turn, Weight};
-use oxiflipper_ui::{Choice, Language, options::Value};
+use oxiflipper_design::{Align, Area, Canvas, Drawing, Frame, Icon, Journey, LINE, Line, Moment, ROW, Turn, Weight};
+use oxiflipper_ui::{
+    Both, Choice, Language,
+    words::{TURN_OFF, card, common::TRY_AGAIN},
+};
 use oxiflipper_update::{Part, Problem, Reason, Step};
 
 pub use words::{reason, step};
@@ -21,8 +24,6 @@ pub use words::{reason, step};
 pub const ASKED: &str = "update/.asked";
 /// So much of the way to a new version is done when the device restarts, in percent. The updater goes on from there.
 pub const COPIED: u8 = 60;
-/// The hardware that this is for, and nothing else.
-const TARGET: u32 = 7;
 
 const LANGUAGE: &str = "Language: ";
 const HELD: &str = "Held: ";
@@ -47,14 +48,15 @@ impl Reader {
         Line::from_format(format_args!("{LANGUAGE}{}\n{HELD}{}\n", self.language.key(), Choice::key(self.turn)))
     }
 
-    /// From the text of [`ASKED`].
-    pub fn read(asked: &str) -> Self {
-        let value = |key| asked.lines().find_map(|line| line.strip_prefix(key));
-        let old = Self::default();
-        Self {
-            language: value(LANGUAGE).and_then(Language::read).unwrap_or(old.language),
-            turn: value(HELD).and_then(Turn::read).unwrap_or(old.turn),
+    /// From the text of [`ASKED`]. It looks at bytes, because the updater has no other use for what looks at letters.
+    pub fn read(asked: &[u8]) -> Self {
+        fn value<C: Choice>(asked: &[u8], key: &str) -> Option<C> {
+            let mut lines = asked.split(|byte| *byte == b'\n');
+            let value = lines.find_map(|line| line.strip_prefix(key.as_bytes()))?;
+            C::ALL.iter().copied().find(|choice| choice.key().as_bytes() == value)
         }
+        let old = Self::default();
+        Self { language: value(asked, LANGUAGE).unwrap_or(old.language), turn: value(asked, HELD).unwrap_or(old.turn) }
     }
 }
 
@@ -76,6 +78,8 @@ pub enum Shows<'a> {
     Kept(&'a Problem),
     /// There is no firmware, and the updater waits for the person.
     Waits(&'a Problem),
+    /// The same, because the card is not there. It goes on by itself when it is.
+    NoCard,
 }
 
 impl Shows<'_> {
@@ -83,7 +87,7 @@ impl Shows<'_> {
     pub fn draw(self, frame: &mut Frame, reader: Reader, age: u32) {
         let Reader { language, turn } = reader;
         let canvas = &mut Canvas::new(frame, turn, Moment { age, ..Moment::default() });
-        let (problem, heading, next) = match self {
+        let (heading, words) = match self {
             Self::Going(step, done) => {
                 let (heading, body) = (words::doing(step).of(language), words::LEAVE.of(language));
                 return Journey { heading, body, percent: done }.draw(canvas);
@@ -92,47 +96,79 @@ impl Shows<'_> {
                 let (heading, body) = (words::INSTALLED.of(language), words::STARTING.of(language));
                 return Journey { heading, body, percent: 100 }.draw(canvas);
             }
-            Self::WithoutFiles(problem) => (problem, words::INSTALLED, words::NO_FILES),
-            Self::Kept(problem) => (problem, words::NOT_INSTALLED, words::STILL_HERE),
-            Self::Waits(problem) => (problem, words::NO_FIRMWARE, what_to_do(problem)),
+            Self::WithoutFiles(problem) => (words::INSTALLED, [Some(words::cause(problem)), Some(words::NO_FILES)]),
+            Self::Kept(problem) => (words::NOT_INSTALLED, [Some(words::cause(problem)), Some(words::STILL_HERE)]),
+            Self::Waits(problem) => (words::NO_FIRMWARE, [Some(words::cause(problem)), what_to_do(problem)]),
+            Self::NoCard => (card::GONE, [Some(card::PUT_BACK), None]),
         };
-        // Which file of the package it was changes nothing in what to do, and its name is wider than portrait.
-        let part = problem.part.filter(|part| matches!(part, Part::Pointer));
-        let reason = words::reason(&Problem { part, ..*problem }, TARGET, language);
-        draw_problem(canvas, heading.of(language), [reason.as_str(), next.of(language)]);
+        let keys: &[_] = match self {
+            Self::Waits(_) => &[(Icon::BACK, TURN_OFF), (Icon::PRESS, TRY_AGAIN)],
+            Self::NoCard => &[(Icon::BACK, TURN_OFF)],
+            // It goes on by itself, and sooner with any key.
+            _ => &[],
+        };
+        let area = draw_keys(canvas, keys, language);
+        draw_problem(canvas, area, heading.of(language), words.map(|words| words.map(|words| words.of(language))));
     }
 }
 
-/// How the person gets a firmware again. Whatever it is, the updater goes on when the card is put in or OK is pressed.
-const fn what_to_do(problem: &Problem) -> oxiflipper_ui::Both {
+/// How the person gets a firmware again, when OK alone does not bring it. Whatever it is, the updater goes on when the
+/// card is put in or OK is pressed.
+const fn what_to_do(problem: &Problem) -> Option<Both> {
     match problem.reason {
-        Reason::CardRead | Reason::CardWrite => words::CARD_AGAIN,
-        Reason::NotWritten | Reason::NotEqual | Reason::ChipOptions | Reason::Unknown => words::PRESS_OK,
-        Reason::NoRoom(_) => words::MAKE_ROOM,
-        _ => words::COPY_AGAIN,
+        Reason::CardRead | Reason::CardWrite => Some(words::CARD_AGAIN),
+        Reason::NotWritten | Reason::NotEqual | Reason::ChipOptions | Reason::Unknown => None,
+        Reason::NoRoom(_) => Some(words::MAKE_ROOM),
+        _ => Some(words::COPY_AGAIN),
     }
 }
 
-fn draw_problem(canvas: &mut Canvas<'_>, heading: &str, words: [&str; 2]) {
-    /// Between two lines that say different things.
-    const AIR: i32 = 3;
+/// What the keys do, as the foot of any other screen says it. Gives what is left over it.
+fn draw_keys(canvas: &mut Canvas<'_>, keys: &[(Drawing<'_>, Both)], language: Language) -> Area {
+    /// From the mark of a key to what it does.
+    const MARK: i32 = 11;
+    let mut area = canvas.area();
+    if keys.is_empty() {
+        return area;
+    }
     let portrait = canvas.is_portrait();
-    let align = if portrait { Align::Center } else { Align::Left };
-    let mut area = canvas.area().inset(2, 1);
+    let rows = if portrait { keys.len() as i32 } else { 1 };
+    let foot = area.take_bottom(1 + rows * ROW);
+    canvas.rule(foot.y);
+    for (at, (mark, words)) in (0..).zip(keys) {
+        let words = words.of(language);
+        let wide = MARK + Weight::Regular.width(words);
+        let (x, y) = match (portrait, at) {
+            (true, _) => ((foot.width - wide) / 2, foot.y + 2 + at * ROW),
+            (false, 0) => (2, foot.y + 2),
+            (false, _) => (foot.width - wide - 2, foot.y + 2),
+        };
+        // The dot of OK is smaller than the arrow, and in the middle of its row.
+        canvas.draw(mark, x + Icon::BACK.width() - mark.width(), y + (Icon::BACK.height() - mark.height()) / 2);
+        canvas.write(words, x + MARK, y, Align::Left, Weight::Regular);
+    }
+    area
+}
+
+fn draw_problem(canvas: &mut Canvas<'_>, area: Area, heading: &str, words: [Option<&str>; 2]) {
+    /// Between two things that say something different.
+    const AIR: i32 = 2;
+    let portrait = canvas.is_portrait();
+    let (align, air) = if portrait { (Align::Center, AIR) } else { (Align::Left, 0) };
+    let mut area = area.inset(2, 0);
+    let mut place = area;
     if portrait {
-        let x = (canvas.width() - 2 * Icon::SIZE) / 2;
-        canvas.draw_large(Icon::Warning.drawing(), x, area.y);
+        canvas.draw_large(Icon::Warning.drawing(), (canvas.width() - 2 * Icon::SIZE) / 2, area.y);
         area.take_top(2 * Icon::SIZE + AIR);
+        place = area;
     } else {
         canvas.draw(Icon::Warning.drawing(), area.x, area.y);
+        place.take_left(Icon::SIZE + AIR + 1);
     }
-    let beside = if portrait { 0 } else { Icon::SIZE + AIR };
-    let place = Area { x: area.x + beside, width: area.width - beside, ..area };
-    let taken = canvas.write_lines(heading, place, align, Weight::Bold);
-    area.take_top(taken * LINE + if portrait { AIR } else { 1 });
-    for text in words {
-        let taken = canvas.write_lines(text, area, align, Weight::Regular);
-        area.take_top(taken * LINE + if portrait { AIR } else { 0 });
+    let mut taken = canvas.write_lines(heading, place, align, Weight::Bold);
+    for text in words.into_iter().flatten() {
+        area.take_top(taken * LINE + air);
+        taken = canvas.write_lines(text, area, align, Weight::Regular);
     }
 }
 
@@ -159,4 +195,5 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Shows<'_>)) {
     give("waits-card", Shows::Waits(&Step::Package.problem(Reason::CardRead)));
     give("waits-room", Shows::Waits(&Step::Save.problem(Reason::NoRoom(0)).with(Part::Backup)));
     give("waits-chip", Shows::Waits(&Step::Write.problem(Reason::NotWritten)));
+    give("no-card", Shows::NoCard);
 }

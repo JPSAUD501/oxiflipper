@@ -5,7 +5,7 @@
 
 use oxiflipper_design::Frame;
 use oxiflipper_parts::{
-    identity::{self, Identity},
+    identity::{self, Panel},
     panel,
 };
 
@@ -25,7 +25,7 @@ impl Display {
         DISPLAY_RESET.set(true);
         wait(1000);
         let mut display = Self(());
-        send(false, &panel::start(identity().panel));
+        send(false, &panel::start(which()));
         display.show(&Frame::new());
         send(false, &panel::ON);
         display
@@ -49,8 +49,8 @@ fn send(is_pixels: bool, bytes: &[u8]) {
     DISPLAY_SELECT.set(true);
 }
 
-fn identity() -> Identity {
+fn which() -> Panel {
     const FACTORY: *const [u8; identity::LENGTH] = 0x1fff_7000 as _;
     // SAFETY: the one-time memory is always there to read, and nothing here writes it.
-    Identity::read(&unsafe { FACTORY.read_volatile() })
+    Panel::read(&unsafe { FACTORY.read_volatile() })
 }
