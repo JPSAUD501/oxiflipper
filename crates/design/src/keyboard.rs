@@ -9,7 +9,7 @@ use crate::{
     frame::Ink,
     keys::{Key, Touch, Turn},
     letters::{Align, LINE, MORE, Name, Weight, more, number_of, started},
-    line::{LONGEST, Line, Text},
+    line::{LONGEST, Line, Number, Text},
 };
 
 const ROWS: usize = 4;
@@ -244,18 +244,18 @@ impl Keyboard {
     }
 
     /// What tells a name with letters that are not here from another one.
-    fn number(&self) -> Option<Line> {
+    fn number(&self) -> Option<Number> {
         let is_known = |letter| letter == ' ' || Weight::Regular.has_in_names(letter);
         let is_told = matches!(self.alphabet, Alphabet::Name | Alphabet::Exact | Alphabet::File)
             && !self.text().chars().all(is_known);
-        is_told.then(|| Line::from_format(format_args!("#{:04X}", number_of(self.text()))))
+        is_told.then(|| Number::from_format(format_args!("#{:04X}", number_of(self.text()))))
     }
 
     /// What tells it from another name on Save, or how many letters there are, when that cannot be seen or the end is
     /// near. In the field, where the cursor is.
-    fn count(&self) -> Option<Line> {
+    fn count(&self) -> Option<Number> {
         if self.place == Place::Field && !self.text().is_empty() {
-            return Some(Line::from_format(format_args!("{}/{}", self.cursor, self.text.count())));
+            return Some(Number::from_format(format_args!("{}/{}", self.cursor, self.text.count())));
         }
         let count = self.text.count();
         let is_name = self.alphabet.is_of_names();
@@ -265,12 +265,12 @@ impl Keyboard {
         }
         let next = self.lengths.iter().find(|length| **length >= count).unwrap_or(&self.longest);
         let shows = if is_name { count + 5 >= self.longest } else { count > 0 };
-        shows.then(|| Line::from_format(format_args!("{count}/{next}")))
+        shows.then(|| Number::from_format(format_args!("{count}/{next}")))
     }
 
     /// Beside the words that say why the name is another one, only what tells it apart has a place. In portrait that is
     /// in the field.
-    fn count_beside(&self, portrait: bool) -> Option<Line> {
+    fn count_beside(&self, portrait: bool) -> Option<Number> {
         if self.is_offered { self.number().filter(|_| !portrait) } else { self.count() }
     }
 
@@ -523,11 +523,21 @@ impl Keyboard {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
         // On Save the person sees what is saved.
         if self.is_on(Command::Save) && self.alphabet.is_tidied() {
-            let tidied = self.tidied();
-            if tidied.text() != self.text() {
-                return tidied.draw(canvas, name, words);
-            }
+            return self.draw_tidied(canvas, name, words);
         }
+        self.draw_as_typed(canvas, name, words);
+    }
+
+    /// Apart, because a second text is only on the stack while this one is drawn.
+    #[inline(never)]
+    fn draw_tidied(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
+        let tidied = self.tidied();
+        let shown = if tidied.text() == self.text() { self } else { &tidied };
+        shown.draw_as_typed(canvas, name, words);
+    }
+
+    #[inline(never)]
+    fn draw_as_typed(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
         let mut area = canvas.area();
         let field = area.take_top(12).inset(1, 0);
         canvas.answer();
