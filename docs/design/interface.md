@@ -290,7 +290,7 @@ The same few signals everywhere, so that a person can use the device without loo
 
 No signal is the only one to say something: the screen says it too. Silent mode turns off sound and vibration, never the light or the screen. The alarm is the exception, because the person asked to be called: its pattern `insists`, so its vibration and its notes come again with each round, and the display blinks with the light. No area has one yet.
 
-The light of the display goes off half a minute after the last key, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
+The light of the display goes off half a minute after the last key, or once the device is locked, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
 
 ## Motion
 
@@ -300,6 +300,7 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 | --- | --- | --- |
 | The device starts | The dolphin leaps over the sea and leaves the name behind it | 1.5 s, or until any key |
 | It is turned off | The picture closes to a line, and to a dot | 0.5 s |
+| It locks, or opens | The edge of the cover comes down over the screen, or goes up. What is on the cover stays in its place, so each dot changes once and the time can be read at once | 0.3 s, or until any key, unless the person turned it off |
 | An update, or another long job | A small dolphin leaps along the sea, and the water behind it fills | While it lasts |
 | Something is being looked for or loaded | A fin crosses the water | While it lasts, and only after 300 ms |
 | A job whose end is known | A glint goes through what is done, and then a gap along the edge of what is not, so nobody takes a slow one for one that stopped | While it lasts |
@@ -331,7 +332,7 @@ If the person chose it, ten wrong passcodes in a row delete everything. The lock
 
 ## The dolphin
 
-It leaps when the device starts and along an update, and it is on the lock, at the first start, where a list is still empty, and at the end of a long job. Never beside a list, a failure or a question.
+It leaps when the device starts and along an update, and it sleeps on the cover of the lock, afloat under the moon. It is also at the first start, where a list is still empty, and at the end of a long job. Never beside a list, a failure or a question.
 
 It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far. It has [a portrait](../../crates/design/src/portrait.rs) there: a calf up to level 10, grown up to level 20, and then old, with a bite out of its fin. The eye and the mouth say whether it is happy, calm or angry, which the words say too. It lives in water, is a dark dolphin as the one of the mark, and faces right as that one. The portrait stands still until OK is held, because it is beside words.
 

@@ -9,6 +9,7 @@
 mod action;
 pub mod brand;
 mod canvas;
+mod cover;
 mod drawing;
 mod frame;
 mod icons;

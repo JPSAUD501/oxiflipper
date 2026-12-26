@@ -1137,6 +1137,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", asks(Asks::EraseAfterTen));
     give("", list(Page::LockShows));
     give("seconds", on(Page::LockShows, Item::Set("lock_shows.seconds")));
+    give("cover", on(Page::LockShows, Item::Set("lock_shows.slides")));
     give("", Settings::new(Screen::Guide(top())));
     give("", list(Page::Length));
     give("weak", on(Page::Length, Item::Steps(Code::SHORTEST)));

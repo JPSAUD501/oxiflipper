@@ -8,7 +8,7 @@
 use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
-    system::{self, CLOSING, COMMAND, START},
+    system::{self, CLOSING, COMMAND, START, Way},
 };
 use oxiflipper_protocol::oxi::Effect;
 
@@ -34,6 +34,7 @@ use crate::{
 };
 
 mod agent;
+mod cover;
 mod home;
 mod kept;
 mod locked;
@@ -193,6 +194,8 @@ pub struct Shell<A: App> {
     is_delayed: bool,
     panel: Option<usize>,
     locked: Option<Locked>,
+    /// The cover, while it is on its way.
+    slide: Option<cover::Slide>,
     keeper: Keeper,
     /// A mod is on its way, or did not open.
     opening: Option<Opening>,
@@ -300,6 +303,7 @@ impl<A: App> Shell<A> {
             is_delayed: false,
             panel: None,
             locked: None,
+            slide: None,
             keeper: Keeper::default(),
             opening: None,
             said_to_opening: None,
@@ -479,6 +483,7 @@ impl<A: App> Shell<A> {
     /// A key goes down. It is named as it is on the device, in landscape.
     pub fn down(&mut self, key: Key, now: u32) {
         self.now = now;
+        self.end_slide();
         self.check_pending();
         // Once the finger is on it, nothing goes on that a program could be seen to do.
         let is_spent = key == Key::Back && self.stop_program();
@@ -694,6 +699,7 @@ impl<A: App> Shell<A> {
             self.go_on();
         }
         self.receive();
+        self.tick_slide();
         self.tell_of_card();
         self.fingers.guards.tick(now);
         let nature = self.app.nature();
@@ -738,7 +744,8 @@ impl<A: App> Shell<A> {
         let is_idle = self.scene.is_none()
             && !self.fingers.keys.is_down()
             && self.locked.as_ref().is_some_and(|lock| !lock.is_asking())
-            && !self.goes_on(Beside::Lock);
+            && !self.goes_on(Beside::Lock)
+            && self.slide.is_none();
         let pause = if is_idle { 10 * PAUSE } else { PAUSE };
         self.is_stale |= self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked;
         self.catch_up();
@@ -1041,6 +1048,8 @@ impl<A: App> Shell<A> {
         self.is_unseen |= is_waiting;
         self.quiet();
         self.cover(asks);
+        self.slide(Way::Down);
+        self.darken_behind_the_cover();
         if is_news {
             self.call_back();
         }
@@ -1402,6 +1411,7 @@ impl<A: App> Shell<A> {
             match locked.touch(touch, is_ok, &mut self.settings, self.has.turn_off, self.now) {
                 Did::Nothing => {}
                 Did::Opens => {
+                    self.slide(Way::Up);
                     self.uncover();
                     self.settle();
                 }
@@ -1763,6 +1773,7 @@ impl<A: App> Shell<A> {
             frame = Frame::new();
             self.paint(&mut frame, moment, Marks::default());
         }
+        self.draw_slide(&mut frame);
         frame
     }
 

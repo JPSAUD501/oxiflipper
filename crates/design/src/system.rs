@@ -7,8 +7,8 @@
 use crate::{
     Icon,
     action::{Action, Foot, ROW, filled},
-    brand::MARK,
     canvas::{Area, Canvas},
+    cover,
     frame::{Fit, Ink},
     letters::{Align, LINE, Label, Rule, Weight, count_lines},
     motion::{self, STEP},
@@ -124,7 +124,10 @@ impl Prompt<'_> {
     }
 }
 
-pub use crate::motion::{CLOSING, START};
+pub use crate::{
+    cover::{SLIDING, Way, slide},
+    motion::{CLOSING, START},
+};
 
 /// What the display shows while the device starts, for [`START`].
 pub fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
@@ -171,8 +174,8 @@ pub struct Lock<'a> {
     /// How to open it. Empty where nothing opens it from here, and where the person knows.
     pub hint: &'a str,
     pub status: Option<Status<'a>>,
-    /// What goes on behind the words: over the whole display, and upright over all that is above them. Our mark is there
-    /// without it.
+    /// What goes on behind the words: over the whole display, and upright over all that is above them. Without
+    /// it our dolphin is there, asleep.
     pub behind: Option<&'a dyn Fn(&mut Canvas<'_>)>,
     /// For how long Back is down, in milliseconds, when that opens it. The hint fills as it gets to the end.
     pub down_for: u32,
@@ -218,9 +221,9 @@ impl Lock<'_> {
             canvas.fill(ground, Ink::Clear);
             canvas.outline(ground);
         } else {
-            let picture = if portrait { Area { height: y, ..whole } } else { Area { width: 56, ..whole } };
-            let mark = picture.center(MARK.width(), MARK.height());
-            canvas.draw(&MARK, if portrait { mark.x } else { mark.x.min(area.x - MARK.width()) }, mark.y);
+            // The line at the top is over it when the display is upright, and beside it when it is not.
+            let picture = if portrait { Area { height: y, ..whole } } else { Area { width: area.x, ..whole } };
+            cover::draw(&mut canvas.part(picture), if portrait { area.y } else { 0 });
         }
         if let Some(status) = &self.status {
             status.draw_over(canvas);
