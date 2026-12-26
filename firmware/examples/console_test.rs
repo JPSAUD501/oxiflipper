@@ -91,7 +91,6 @@ mod platform {
 mod ports {
     pub mod battery;
     pub mod built;
-    pub mod cipher;
     pub mod clock;
     pub mod device;
     pub mod files;
@@ -101,7 +100,6 @@ mod ports {
     pub mod unpacking;
     pub mod update;
     pub mod updating;
-    pub mod vault;
 }
 #[path = "../src/power.rs"]
 mod power;
@@ -152,7 +150,6 @@ use ports::{
     tester::Tester,
     update::Updates,
     updating::{self, Updating},
-    vault::Vault,
 };
 use shared::Shared;
 
@@ -278,8 +275,7 @@ fn console(
     let own: &Own = defmt::unwrap!(cortex_m::singleton!(: Own = Own::new(shared, identity, arena)));
     let files: &Files = defmt::unwrap!(cortex_m::singleton!(: Files = Files::new(keeper, identity, arena)));
     let memory = defmt::unwrap!(cortex_m::singleton!(: Memory = Memory::new()));
-    let vault = Vault::new(&shared.secrets, &shared.second_core);
-    let doors = Doors { own, files, tester: Tester::new(roles), vault, updating };
+    let doors = Doors { own, files, tester: Tester::new(roles), updating };
     let console = Console::new(memory, doors, &shared.random, [None; MOST_PAIRINGS], 1);
     defmt::unwrap!(cortex_m::singleton!(: Console = console))
 }

@@ -40,5 +40,4 @@ pub mod tester;
 pub mod unpacking;
 pub mod update;
 pub mod updating;
-pub mod vault;
 pub mod wires;

@@ -20,8 +20,7 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_card::State;
 use oxiflipper_console::{Effect, Greeting, Shell, Trust, Work};
 use oxiflipper_device::{
-    AboutCommands, DeviceCommands, End, FileCommands, Messages, bluetooth::BluetoothCommands, secrets::SecretCommands,
-    updates::UpdateCommands,
+    AboutCommands, DeviceCommands, End, FileCommands, Messages, bluetooth::BluetoothCommands, updates::UpdateCommands,
 };
 use oxiflipper_link::{
     Area, Areas, Asked as What, Decision, End as JobEnd, Link, MOST_PAIRINGS, Manners, Order, Pairing, Program, Room,
@@ -48,7 +47,6 @@ use crate::{
         device::{Asked, Files, NAME, Own, VERSION},
         tester::Tester,
         updating::Updating,
-        vault::Vault,
     },
     power,
     random::Random,
@@ -93,10 +91,7 @@ pub struct Acting {
 /// All that a person can type. Two that are joined are one again.
 type Commands = (
     (FileCommands<&'static Files>, DeviceCommands<Asked>),
-    (
-        AboutCommands<Asked, &'static Files>,
-        (BluetoothCommands<Tester>, (SecretCommands<Vault>, UpdateCommands<&'static Updating>)),
-    ),
+    (AboutCommands<Asked, &'static Files>, (BluetoothCommands<Tester>, UpdateCommands<&'static Updating>)),
 );
 
 /// What the commands ask, each with the owner of what it needs.
@@ -104,7 +99,6 @@ pub struct Doors {
     pub own: &'static Own,
     pub files: &'static Files,
     pub tester: Tester,
-    pub vault: Vault,
     pub updating: &'static Updating,
 }
 
@@ -235,13 +229,10 @@ impl Console {
         pairings: [Option<Pairing>; MOST_PAIRINGS],
         boot: u32,
     ) -> Self {
-        let Doors { own, files, tester, vault, updating } = doors;
+        let Doors { own, files, tester, updating } = doors;
         let commands = (
             (FileCommands::new(files), DeviceCommands::new(Asked(own))),
-            (
-                AboutCommands::new(Asked(own), files),
-                (BluetoothCommands::new(tester), (SecretCommands::new(vault), UpdateCommands::new(updating))),
-            ),
+            (AboutCommands::new(Asked(own), files), (BluetoothCommands::new(tester), UpdateCommands::new(updating))),
         );
         let talk = Talk {
             shell: memory.shell.write(Shell::new()),

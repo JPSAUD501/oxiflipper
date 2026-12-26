@@ -3,21 +3,27 @@
 """Runs firmware/examples/console_test.rs in the emulator with a card, and plays the computer at the other end of its
 cable: a person who types commands, and a program that sends every old message in crates/protocol/tests/old_messages.txt.
 
-    cargo firmware --example console_test
-    run.py target/thumbv7em-none-eabihf/release/examples/console_test CARD [STEP...]
+    OXIFLIPPER_LARGE_EXAMPLE=1 cargo firmware --example console_test
+    run.py [--package FOLDER] target/thumbv7em-none-eabihf/release/examples/console_test CARD [STEP...]
 
 CARD is an image with a FAT file system and nothing on it, and stays as it is. Without steps it does all.
+--package is what `cargo bundle` made. Then `updates` also has it installed, until the device starts again for the updater.
+That needs mtools.
 It ends with 0 when every answer was right, 1 when one was not, and with the other codes of scripts/emulator/boot.py,
 which it uses. OXIFLIPPER_EMULATOR says which emulator.
 """
 
+import gzip
 import hashlib
+import io
 import os
 import re
 import shutil
 import socket
 import struct
+import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import traceback
@@ -31,12 +37,16 @@ sys.path[:0] = [str(ROOT / "scripts/emulator"), str(ROOT / "scripts/usb-test")]
 import boot  # noqa: E402
 from computer import Computer  # noqa: E402
 
+sys.path.insert(0, str(boot.EMULATOR / "scripts"))
+import fe_ble  # noqa: E402
+
 MARK = b"oxi console tes1"
 MESSAGES = ROOT / "crates/protocol/tests/old_messages.txt"
 OUT, BACK = 1, 2
 PROMPT = b">: "
 PATIENCE = 30  # seconds
 WIDTH, HEIGHT = 128, 64
+REFUSED_FOR = 11  # seconds after Back, with one more for a busy computer
 
 
 class Report(NamedTuple):
@@ -50,10 +60,10 @@ class Report(NamedTuple):
 
 
 class Device(boot.Flipper):
-    def __init__(self, firmware: Path, card: Path):
+    def __init__(self, firmware: Path, card: Path, *options: str):
         with socket.create_server(("127.0.0.1", 0)) as free:
             self.port = free.getsockname()[1]
-        super().__init__(firmware, card, ["--usbip", str(self.port)], PATIENCE)
+        super().__init__(firmware, card, ["--usbip", str(self.port), *options], PATIENCE)
 
     def report(self) -> Report:
         ram = self.ram()
@@ -61,8 +71,8 @@ class Device(boot.Flipper):
         assert at >= 0, "the firmware is not the one of the test"
         return Report(*struct.unpack_from("<5I", ram, at + len(MARK)))
 
-    def until(self, is_right: Callable[[Report], bool]) -> Report:
-        end = time.monotonic() + PATIENCE
+    def until(self, is_right: Callable[[Report], bool], patience: float = PATIENCE) -> Report:
+        end = time.monotonic() + patience
         while not is_right(report := self.report()):
             self.check()
             assert time.monotonic() < end, f"it never came: {report}"
@@ -142,9 +152,9 @@ class Port:
         self.write(line.encode() + b"\r")
         return self.answer()
 
-    def allow(self, kind: int, key: str = "ok") -> None:
+    def allow(self, kind: int, key: str = "ok", patience: float = PATIENCE) -> None:
         """The person answers what the display asks."""
-        self.device.until(lambda report: report.question == kind)
+        self.device.until(lambda report: report.question == kind, patience)
         self.device.press(key, 100)
 
     def facts(self, line: str) -> dict[str, str]:
@@ -446,6 +456,8 @@ ANSWERS = {
     "storage_info_request": "OK",
     "storage_rename_request": "OK",
     "storage_timestamp_request": "OK",
+    # It is carried out, but there is no such archive.
+    "storage_tar_extract_request": "ERROR_STORAGE_INVALID_PARAMETER",
     # The error of upstream for a device that is not locked.
     "desktop_is_locked_request": "ERROR",
     "desktop_status_subscribe_request": "OK",
@@ -586,22 +598,215 @@ def restart(device: Device) -> None:
     device.until(lambda report: report.presses == 0)
 
 
+Entries = dict[str, bytes | None]
+
+
+def packed(entries: Entries) -> bytes:
+    """An archive as programs send them. A folder has no bytes."""
+    room = io.BytesIO()
+    with tarfile.open(fileobj=room, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for name, data in entries.items():
+            entry = tarfile.TarInfo(name)
+            entry.type = tarfile.DIRTYPE if data is None else tarfile.REGTYPE
+            entry.size = len(data or b"")
+            archive.addfile(entry, io.BytesIO(data or b""))
+    return room.getvalue()
+
+
+def letters_only(data: bytes) -> bytes:
+    """A heatshrink stream that repeats nothing, with the head that Momentum's packages have."""
+    bits = "".join(f"1{byte:08b}" for byte in data)
+    bits += "0" * (-len(bits) % 8)
+    return struct.pack("<IBBB", 0x53445348, 1, 13, 6) + int(bits, 2).to_bytes(len(bits) // 8, "big")
+
+
+def archives(device: Device) -> None:
+    """A program sends one and has it unpacked, as the phone app does with what it installs."""
+    entries: Entries = {
+        "apps": None,
+        "apps/long.bin": os.urandom(3000) + bytes(5000),
+        "apps/deep/er/empty": b"",
+        "small.txt": b"small",
+    }
+    plain = packed(entries)
+    with port(device) as cable:
+        session = Session(cable)
+
+        def unpack(archive: str, folder: str) -> str:
+            return session.ask(71, field(1, f"/ext/{archive}") + field(2, f"/ext/{folder}")).status
+
+        first = session.send(13, field(1, "/ext/in"))
+        cable.allow(2)
+        assert session.answer(first).status == "OK"
+        for kind, data in (("tar", plain), ("tar.gz", gzip.compress(plain)), ("ths", letters_only(plain))):
+            assert session.save(f"/ext/in/a.{kind}", data) == "OK", kind
+            assert (status := unpack(f"in/a.{kind}", f"out {kind}")) == "OK", (kind, status)
+            for name, wanted in entries.items():
+                assert wanted is None or session.read(f"/ext/out {kind}/{name}") == wanted, (kind, name)
+
+        assert session.save("/ext/in/no.tar", b"no archive" * 200) == "OK"
+        assert (status := unpack("in/no.tar", "no")) != "OK", status
+        assert (status := unpack("in/none.tar", "no")) == "ERROR_STORAGE_INVALID_PARAMETER", status
+        # One that leads out of its folder, and one with letters that no other program could ask for.
+        for name in ("../../led.txt", "a/../../led.txt", "caf\u00e9.txt"):
+            assert session.save("/ext/in/bad.tar", packed({name: b"bad"})) == "OK"
+            assert (status := unpack("in/bad.tar", "bad")) != "OK", (name, status)
+            for path in ("/ext/led.txt", "/ext/bad/led.txt", "/led.txt"):
+                assert session.ask(24, field(1, path)).status != "OK", (name, path)
+
+        # The cable goes out while the files come.
+        many: Entries = {f"{at}.bin": os.urandom(40_000) for at in range(6)}
+        assert session.save("/ext/in/many.tar", packed(many)) == "OK"
+        session.send(71, field(1, "/ext/in/many.tar") + field(2, "/ext/many"))
+        time.sleep(0.7)
+        device.cable(False)
+    time.sleep(3)
+    device.cable(True)
+    with port(device) as cable:
+        session = Session(cable)
+        first = session.send(13, field(1, "/ext/after"))
+        cable.allow(2)
+        assert session.answer(first).status == "OK"
+        found = [fields(entry) for _, content in session.ask(7, field(1, "/ext/many")).contents for entry in content.get(1, [])]
+        names = {name.decode() for entry in found for name in entry[2]}
+        assert len(names) < len(many), f"it had ended before: {names}"
+        for name in names:
+            assert session.read(f"/ext/many/{name}") == many.get(name), f"{name} is not whole"
+        assert session.ask(71, field(1, "/ext/in/many.tar") + field(2, "/ext/many")).status == "OK", "nor again"
+        assert session.read("/ext/many/5.bin") == many["5.bin"]
+
+
+def radio(device: Device) -> None:
+    """`bt`, on a device whose radio stack can test. A phone finds the device again after each way that a test ends."""
+    link = device.folder / "ble.sock"
+    with port(device) as cable, fe_ble.Central(link, timeout=PATIENCE) as phone:
+        assert phone.advertising()["name"] == "Oxi"
+        assert re.search(r"Ret: 0, HCI_Version: \d+", said := cable.run("bt hci_info")), said
+        assert "hci_info" in (said := cable.run("bt")) and "tx_carrier" not in said, said
+        assert "Usage" in (said := cable.run("bt tx_carrier 3 0")), said
+        cable.write(b"sysctl debug 1\r")
+        cable.allow(1)
+        cable.answer()
+        assert "tx_carrier" in (said := cable.run("bt")), said
+
+        def is_found() -> None:
+            phone.pump(0.2)
+            assert phone.advertising()["name"] == "Oxi"
+
+        def begin(line: str) -> str:
+            cable.write(f"bt {line}\r".encode())
+            said = cable.until(b"Press CTRL+C to stop\r\n")
+            end = time.monotonic() + PATIENCE
+            while phone.adv or phone.connected:
+                phone.pump(0.2)
+                assert time.monotonic() < end, "a phone still finds it"
+            return said
+
+        phone.connect()
+        assert "Receiving carrier at 5 channel" in (said := begin("rx_carrier 5")), said
+        cable.until(b"RSSI: ")
+        cable.write(b"\x03")
+        cable.until(PROMPT)
+        is_found()
+
+        assert "Transmitting carrier at 7 channel at 0 dB power" in (said := begin("tx_carrier 7 0")), said
+        device.until(lambda report: report.acting == 2)
+        device.press("back", 100)
+        assert "Back" in (said := cable.until(PROMPT)), said
+        device.until(lambda report: report.acting == 0)
+        is_found()
+        assert "Back" in (said := cable.run("bt tx_carrier 7 0")), f"it went on at once: {said}"
+        time.sleep(REFUSED_FOR)
+
+        begin("rx_packet 1 1")
+        cable.write(b"\x03")
+        assert re.search(r"Received \d+ packets", said := cable.until(PROMPT)), said
+        is_found()
+
+        begin("tx_packet 1 0 1")
+        device.cable(False)
+        is_found()
+
+
+def updates(device: Device) -> None:
+    """The copy of the settings, and a package that only the person can have installed."""
+    with port(device) as cable:
+
+        def write(path: str, data: bytes) -> None:
+            cable.write(f"storage write_chunk {path} {len(data)}\r".encode())
+            if not cable.device.report().acting:
+                cable.device.until(lambda report: report.question == 1 or report.acting > 0)
+                if cable.device.report().question:
+                    cable.allow(1)
+            cable.until(b"Ready\r\n")
+            cable.write(data)
+            cable.until(PROMPT)
+
+        def digest(path: str) -> str:
+            return cable.run(f"storage md5 {path}")
+
+        cable.write(b"storage mkdir /ext/kept\r")
+        cable.allow(1)
+        cable.answer()
+        write("/int/own.settings", b"as it was" * 20)
+        before = digest("/int/own.settings")
+        assert "Result: OK" in (said := cable.run("update backup /ext/kept/a.tar")), said
+        cable.run("storage remove /int/own.settings")
+        write("/int/own.settings", b"another")
+        assert digest("/int/own.settings") != before
+        assert "Result: FAIL" in (said := cable.run("update restore /ext/kept/none.tar")), said
+        assert "Result: OK" in (said := cable.run("update restore /ext/kept/a.tar")), said
+        assert digest("/int/own.settings") == before, "it is not what it was"
+        assert "Result: FAIL" in (said := cable.run("update backup /ext/none/a.tar")), said
+        assert ".new" not in (said := cable.run("storage list /ext/kept")), said
+
+        said = cable.run("update install /ext/kept/update.fuf")
+        assert "Error: " in said and device.report().question == 0, said
+        if not PACKAGE:
+            return
+        install = b"update install /ext/update/new/update.fuf\r"
+        cable.write(install)
+        # It is trusted by now for all other things, and still they are asked.
+        cable.allow(3, "back", patience=300)
+        assert "Not allowed on the Flipper" in (said := cable.answer()), said
+        cable.write(install)
+        device.until(lambda report: report.question == 3, 300)
+        cable.write(b"\x03")
+        cable.until(PROMPT)
+        device.until(lambda report: report.question == 0)
+        cable.write(install)
+        cable.allow(3, patience=300)
+        cable.until(b"Restarting to apply update")
+    device.until(lambda report: report.presses == 0, 60)
+
+
 STEPS: dict[str, Callable[[Device], None]] = {
-    step.__name__: step for step in (commands, files, person, messages, program, pulled_cable, restart)
+    step.__name__: step
+    for step in (commands, files, person, messages, program, pulled_cable, restart, archives, radio, updates)
 }
+OPTIONS = {"radio": ["--radio-stack", "full"]}
+"""Of `flipperemu run`, for a step that needs another device."""
+PACKAGE: Path | None = None
 
 
 def main() -> int:
-    if len(sys.argv) < 3:
+    global PACKAGE
+    given = sys.argv[1:]
+    if given[:1] == ["--package"] and len(given) > 1:
+        PACKAGE, given = Path(given[1]), given[2:]
+    if len(given) < 2:
         print(__doc__, file=sys.stderr)
         return 2
-    firmware, card = Path(sys.argv[1]), Path(sys.argv[2])
+    firmware, card = Path(given[0]), Path(given[1])
     held = True
-    for name in sys.argv[3:] or STEPS:
+    for name in given[2:] or STEPS:
         with tempfile.TemporaryDirectory(prefix="oxiflipper-") as folder:
             image = Path(folder) / "card.img"
             shutil.copyfile(card, image)
-            device = Device(firmware, image)
+            if name == "updates" and PACKAGE:
+                subprocess.run(["mmd", "-i", image, "::update"], check=True)
+                subprocess.run(["mcopy", "-s", "-i", image, PACKAGE, "::update/new"], check=True)
+            device = Device(firmware, image, *OPTIONS.get(name, []))
             try:
                 device.start()
                 STEPS[name](device)
@@ -615,8 +820,13 @@ def main() -> int:
             except Exception:
                 held = False
                 print(f"  BAD {name}\n{traceback.format_exc()}", flush=True)
-                with suppress(boot.Failure):
+                try:
+                    device.log()
+                    device.check()
                     print(f"     {device.report()}", flush=True)
+                except boot.Failure as failure:
+                    print(f"     {failure}", flush=True)
+                    device.tell_fault()
             finally:
                 device.close()
     return 0 if held else 1

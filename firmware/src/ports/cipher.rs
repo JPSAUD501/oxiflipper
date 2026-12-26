@@ -3,7 +3,7 @@
 //! Does what is asked of the keys that nobody can read.
 
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_ports::{Block, How, KeyDesk, NoCipher};
+use oxiflipper_ports::{KeyDesk, NoCipher, Question};
 
 use crate::{
     second_core::{Fault, SecondCore},
@@ -19,15 +19,14 @@ const LOOK_EVERY: Duration = Duration::from_millis(20);
 pub async fn run(desk: &'static KeyDesk, secrets: &'static Secrets, core: &'static SecondCore) -> ! {
     loop {
         let mut question = desk.next().await;
-        let how = question.how;
-        let answer = work(how, question.blocks(), secrets, core).await;
+        let answer = work(&mut question, secrets, core).await;
         desk.answer(answer.map(|()| question));
     }
 }
 
-/// It can be dropped where it waits, and then the blocks are of no use.
-pub async fn work(how: How, blocks: &mut [Block], secrets: &Secrets, core: &SecondCore) -> Result<(), NoCipher> {
+async fn work(question: &mut Question, secrets: &Secrets, core: &SecondCore) -> Result<(), NoCipher> {
     let end = Instant::now() + ON_WITHIN;
+    let how = question.how;
     let mut cipher = loop {
         match secrets.open(core, how.slot, how.direction, &how.start).await {
             Ok(cipher) => break cipher,
@@ -39,7 +38,7 @@ pub async fn work(how: How, blocks: &mut [Block], secrets: &Secrets, core: &Seco
             }
         }
     };
-    cipher.go_on(blocks);
+    cipher.go_on(question.blocks());
     if let Err(fault) = cipher.close().await {
         // What was worked on is right, and the key leaves before the next one comes.
         defmt::warn!("a key stays in its place: {}", fault);

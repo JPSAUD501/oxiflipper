@@ -25,7 +25,7 @@ use super::{
     files::OwnDesk,
     update::{Unweighed, Updates},
 };
-use crate::{arena::Arena, kept::Kept, log, platform::ending};
+use crate::{arena::Arena, kept::Kept, log, placed::Placed, platform::ending};
 
 /// As long as the command line waits for any other answer.
 const ANSWER_WITHIN: Duration = Duration::from_secs(60);
@@ -107,21 +107,30 @@ impl Updating {
         loop {
             let work = self.wanted.wait().await;
             self.stopped.reset();
-            let ended = match work {
-                // It would leave some settings of each, so it goes on to its end, also when nobody waits for it.
-                Work::Restore => Some(self.restore(card).await),
-                Work::Backup => {
-                    let ended = until(self.stopped.wait(), self.back_up(card)).await;
-                    if ended != Some(Ok(())) {
-                        self.clean(card).await;
-                    }
-                    ended
-                }
-                Work::Check => until(self.stopped.wait(), self.install(card)).await,
-            };
-            if !self.stopped.signaled() {
-                self.ended.set(ended);
+            let ended = Cell::new(Some(Err(NO_MEMORY)));
+            // What it keeps meanwhile is 10 KB, and most of the time there is no such work.
+            if let Some(work) = Placed::new(self.arena, || async { ended.set(self.carry_out(work, card).await) }) {
+                work.await;
             }
+            if !self.stopped.signaled() {
+                self.ended.set(ended.get());
+            }
+        }
+    }
+
+    /// None when it was stopped.
+    async fn carry_out(&self, work: Work, card: &dyn Card) -> Option<End> {
+        match work {
+            // It would leave some settings of each, so it goes on to its end, also when nobody waits for it.
+            Work::Restore => Some(self.restore(card).await),
+            Work::Backup => {
+                let ended = until(self.stopped.wait(), self.back_up(card)).await;
+                if ended != Some(Ok(())) {
+                    self.clean(card).await;
+                }
+                ended
+            }
+            Work::Check => until(self.stopped.wait(), self.install(card)).await,
         }
     }
 
@@ -216,6 +225,8 @@ impl Door for &'static Updating {
     fn stop(&mut self) {
         self.wanted.reset();
         self.stopped.signal(());
+        // At once, so that nobody is asked about a package that is not wanted any more.
+        self.offer.take();
         self.ended.set(None);
     }
 
