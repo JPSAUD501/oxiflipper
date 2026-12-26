@@ -236,7 +236,7 @@ fn say_rows(list: &List<'_>, window: Window, each: Each<'_>) {
     let selected = if count == 0 { 0 } else { within(selected, count) };
     for at in asked_for(count, selected, window) {
         row(at, &mut |row| {
-            let mut strength = Text::<SHORT>::default();
+            let mut amount = Text::<SHORT>::default();
             let (value, is_news) = match row.detail {
                 Detail::Text(text) | Detail::Choice(text) => (text, false),
                 Detail::News(text) => (text, true),
@@ -244,8 +244,12 @@ fn say_rows(list: &List<'_>, window: Window, each: Each<'_>) {
                 Detail::Chosen(true) => ("chosen".into(), false),
                 Detail::Carried => (CARRIED.into(), false),
                 Detail::Strength(bars) => {
-                    let _ = write!(strength, "{bars}/4");
-                    (strength.as_str().into(), true)
+                    let _ = write!(amount, "{bars}/4");
+                    (amount.as_str().into(), true)
+                }
+                Detail::Level(percent) => {
+                    let _ = write!(amount, "{percent}%");
+                    (amount.as_str().into(), false)
                 }
                 Detail::None | Detail::Chosen(false) | Detail::More => ("".into(), false),
             };

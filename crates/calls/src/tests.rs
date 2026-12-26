@@ -58,6 +58,7 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
         Detail::More,
         Detail::Carried,
         Detail::Strength(2),
+        Detail::Level(40),
     ];
     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
         let detail = details[at % details.len()];

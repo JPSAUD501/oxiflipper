@@ -44,6 +44,9 @@ const CHOSEN: Drawing = drawing!("......#" ".....##" "#...##." "##.##.." ".###..
 const STRENGTH: i32 = 7;
 /// The arrows on both sides of a choice, and their air.
 const ARROWS: i32 = 13;
+/// The bar of a level, lying down and upright. In the line of its own that it gets upright it is as wide as that.
+const LEVEL: [i32; 2] = [25, 11];
+const LEVEL_HEIGHT: i32 = 7;
 /// The bar in the place of the arrows, while a name goes by.
 const WAIT: i32 = 20;
 /// The dots in the place of a value that only fits when its row is selected.
@@ -72,6 +75,9 @@ pub enum Detail<'a> {
     Carried,
     /// How strong a signal is, from 0 to 4.
     Strength(u8),
+    /// A setting that Left and Right change on the spot, too, for what is felt and not read: how loud, how bright. In
+    /// percent.
+    Level(u8),
 }
 
 #[derive(Clone, Copy)]
@@ -169,7 +175,7 @@ impl<'a> Row<'a> {
         let mark = action.map_or(0, |action| action.mark_width() + 5);
         let detail = self.detail_beside(portrait, selected).width(portrait);
         let is_under = match self.detail {
-            Detail::Choice(_) if portrait && selected => true,
+            Detail::Choice(_) | Detail::Level(_) if portrait && selected => true,
             Detail::Text(_) | Detail::News(_) | Detail::Choice(_) => needed + detail + mark > name.width,
             Detail::Chosen(true) if portrait && selected => {
                 self.name.is_split(name.width - detail) && !self.name.is_split(name.width)
@@ -217,7 +223,7 @@ impl<'a> Row<'a> {
     /// arrow.
     fn has_mark(&self, portrait: bool) -> bool {
         let is_held = self.told().is_some_and(|action| action.is_held());
-        self.is_alone || !portrait && (is_held || !matches!(self.detail, Detail::Choice(_)))
+        self.is_alone || !portrait && (is_held || !matches!(self.detail, Detail::Choice(_) | Detail::Level(_)))
     }
 
     /// Left and Right do the same as OK here, and by the same rules. When it has to be held they only choose.
@@ -347,6 +353,8 @@ impl Detail<'_> {
             Self::More => TO_RIGHT.width() + 3,
             Self::Carried => TO_UP.width() + 4,
             Self::Strength(_) => STRENGTH + 4,
+            Self::Level(_) if portrait => LEVEL[1] + 3,
+            Self::Level(_) => LEVEL[0] + ARROWS,
         }
     }
 
@@ -356,6 +364,8 @@ impl Detail<'_> {
             Self::Text(text) | Self::Choice(text) if text.rule == Rule::Ours => canvas.aim_with_words(text.text),
             Self::Text(text) | Self::Choice(text) => canvas.aim_with(text.text),
             Self::Switch(is_on) => canvas.aim_with(if *is_on { "on" } else { "off" }),
+            // The next step goes on from whatever is there, and OK does nothing with it.
+            Self::Level(_) => {}
             Self::None | Self::News(_) | Self::Chosen(_) | Self::More | Self::Carried | Self::Strength(_) => {}
         }
     }
@@ -364,7 +374,7 @@ impl Detail<'_> {
     fn lines(&self, width: i32) -> i32 {
         match self {
             Self::Text(text) | Self::News(text) | Self::Choice(text) => text.lines(width - ARROWS - 2, Weight::Regular),
-            Self::Chosen(true) => 1,
+            Self::Chosen(true) | Self::Level(_) => 1,
             _ => 0,
         }
     }
@@ -410,6 +420,18 @@ impl Detail<'_> {
                     canvas.fill(Area::new(right - STRENGTH + 2 * bar, 9 - height, 1, height), Ink::Dark);
                 }
             }
+            Self::Level(percent) if canvas.is_portrait() => {
+                draw_level(canvas, Area::new(right - LEVEL[1], 2, LEVEL[1], LEVEL_HEIGHT), *percent);
+            }
+            Self::Level(percent) => {
+                let bar = Area::new(right - 5 - LEVEL[0], 2, LEVEL[0], LEVEL_HEIGHT);
+                draw_level(canvas, bar, *percent);
+                if selected {
+                    canvas.draw_arrow(Key::Left, bar.x - 5, 3, acts);
+                    canvas.draw_arrow(Key::Right, right - 3, 3, acts);
+                    press_choice_in(canvas, acts, Area::new(bar.x - 7, 1, canvas.width(), canvas.height() - 2));
+                }
+            }
             Self::None | Self::Chosen(false) => {}
         }
     }
@@ -425,16 +447,38 @@ impl Detail<'_> {
     fn draw_under(&self, canvas: &mut Canvas<'_>, acts: Option<Aside<'_>>, is_target: bool) {
         let area = canvas.area();
         let words = area.inset(ARROWS / 2 + 1, 0);
+        if let Self::Level(percent) = self {
+            draw_level(canvas, Area { y: (area.height - LEVEL_HEIGHT) / 2, height: LEVEL_HEIGHT, ..words }, *percent);
+            return self.draw_arrows_beside(canvas, acts);
+        }
         let (Self::Text(text) | Self::News(text) | Self::Choice(text)) = self else {
             return self.draw(canvas, true, acts, is_target);
         };
         self.write(canvas, *text, words, Align::Center, is_target);
         if matches!(self, Self::Choice(_)) {
-            canvas.draw_arrow(Key::Left, 2, area.height / 2 - 2, acts);
-            canvas.draw_arrow(Key::Right, area.width - 5, area.height / 2 - 2, acts);
-            press_choice_in(canvas, acts, Area { height: area.height - 1, ..area.inset(1, 0) });
+            self.draw_arrows_beside(canvas, acts);
         }
     }
+
+    /// On both sides of a value that is under its name.
+    fn draw_arrows_beside(&self, canvas: &mut Canvas<'_>, acts: Option<Aside<'_>>) {
+        let area = canvas.area();
+        canvas.draw_arrow(Key::Left, 2, area.height / 2 - 2, acts);
+        canvas.draw_arrow(Key::Right, area.width - 5, area.height / 2 - 2, acts);
+        press_choice_in(canvas, acts, Area { height: area.height - 1, ..area.inset(1, 0) });
+    }
+}
+
+/// An amount above nothing always shows, and one that is not all is never full.
+fn draw_level(canvas: &mut Canvas<'_>, bar: Area, percent: u8) {
+    canvas.outline(bar);
+    let inside = bar.inset(2, 2);
+    let width = match percent {
+        0 => 0,
+        100.. => inside.width,
+        percent => (inside.width * i32::from(percent) / 100).clamp(1, inside.width - 1),
+    };
+    canvas.fill(Area { width, ..inside }, Ink::Dark);
 }
 
 /// The value goes with its arrows. One of them alone would look like one more letter of it.

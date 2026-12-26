@@ -2,7 +2,7 @@
 
 //! What goes on beside the screen that is on: over other screens, behind the lock, or with no screen at all.
 
-use oxiflipper_design::Mark;
+use oxiflipper_design::{Icon, Mark};
 
 use crate::words::Both;
 
@@ -48,11 +48,19 @@ impl Beside {
         }
     }
 
+    pub(crate) const fn icon(self) -> Icon {
+        match self {
+            Self::FiveVolts => Icon::Pins,
+            Self::Beacon => Icon::Fob,
+            Self::Listening | Self::Gps | Self::Asked => Icon::Radio,
+        }
+    }
+
     /// In the quick panel, where portrait leaves room for one short word beside the switch.
     pub(crate) const fn words(self) -> Both {
         match self {
             Self::FiveVolts => Both("5 V", "5 V"),
-            Self::Beacon => Both("Find me", "Achar"),
+            Self::Beacon => Both("Find", "Achar"),
             Self::Listening | Self::Gps | Self::Asked => Both("", ""),
         }
     }

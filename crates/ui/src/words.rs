@@ -111,6 +111,8 @@ pub(crate) const SOUND: Both = Both("Sound", "Som");
 pub(crate) const VOLUME: Both = Both("Volume", "Volume");
 pub(crate) const DISPLAY_LIGHT: Both = Both("Display light", "Luz da tela");
 pub(crate) const SETTINGS: Both = Both("Settings", "Ajustes");
+/// The same beside its bar.
+pub(crate) const LIGHT: Both = Both("Light", "Luz");
 pub(crate) const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
 pub(crate) const TURN_OFF: Both = Both("Turn off", "Desligar");
 pub(crate) const WAITING: Both = Both("Something is waiting", "Algo espera você");

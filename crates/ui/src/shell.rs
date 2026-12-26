@@ -1865,12 +1865,13 @@ impl<A: App> Shell<A> {
 
     fn show_panel(&self, eye: &mut dyn Eye, selected: usize) {
         let say = |words: words::Both| words.of(self.settings.language);
-        // OK does nothing with it: the row over it is for silence.
-        // Upright, neither it nor Bluetooth has room for an icon beside the value.
-        let percent = |words: words::Both, now: i32, show: &mut dyn FnMut(Row<'_>)| {
-            let now = Line::from_format(format_args!("{now}%"));
-            show(Row::fact(say(words), "").detail(Detail::Choice(now.as_str().into())));
+        // OK does nothing with it: the row for sound is for silence.
+        let level = |words: words::Both, icon, now: i32| {
+            Row::fact(say(words), "").icon(icon).detail(Detail::Level(now.clamp(0, 100) as u8))
         };
+        // Upright, the whole word has no room between its rune and the switch.
+        let bluetooth =
+            if self.settings.turn == Turn::Portrait { "Bluet." } else { say(words::BLUETOOTH) };
         let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(row) = self.quick().nth(index) else { return };
             match row {
@@ -1879,13 +1880,14 @@ impl<A: App> Shell<A> {
                     let is_on = self.goes_on(beside);
                     let action = Action::press(say(common::CHANGE));
                     let action = if is_on { action } else { action.commits() };
-                    show(Row::new(say(beside.words()), action).detail(Detail::Switch(is_on)));
+                    show(Row::new(say(beside.words()), action).icon(beside.icon()).detail(Detail::Switch(is_on)));
                 }
-                Quick::Volume => percent(words::VOLUME, self.settings.speaker.volume.get(), show),
-                Quick::Light => percent(words::DISPLAY_LIGHT, self.settings.display.light.get(), show),
+                Quick::Volume => show(level(words::VOLUME, Icon::Sound, self.settings.speaker.volume.get())),
+                Quick::Light => show(level(words::LIGHT, Icon::Light, self.settings.display.light.get())),
                 Quick::Settings => show(Row::of(Action::press(say(words::SETTINGS))).icon(Icon::Settings)),
                 Quick::Bluetooth => show(
-                    Row::new(say(words::BLUETOOTH), Action::press(say(common::CHANGE)))
+                    Row::new(bluetooth, Action::press(say(common::CHANGE)))
+                        .icon(Icon::Bluetooth)
                         .detail(Detail::Switch(self.settings.connection.bluetooth)),
                 ),
                 Quick::Turn => show(Row::of(Action::press(say(words::TURN))).icon(Icon::Turn)),

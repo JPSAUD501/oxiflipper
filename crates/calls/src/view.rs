@@ -104,6 +104,7 @@ crosses_as!(Detail<'a> {
     6 => More,
     7 => Carried,
     8 => Strength(level),
+    9 => Level(percent),
 });
 crosses_as!(Progress { 0 => Known(percent), 1 => Paused(percent), 2 => Unknown });
 crosses_whole!(Journey<'a> { heading, body, percent });
