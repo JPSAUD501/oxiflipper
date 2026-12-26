@@ -16,6 +16,7 @@ pub mod emitter;
 pub mod files;
 pub mod links;
 pub mod log;
+pub mod machine;
 pub mod near;
 pub mod person;
 pub mod random;

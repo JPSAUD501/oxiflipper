@@ -2373,6 +2373,7 @@ dependencies = [
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-usb",
+ "oxiflipper-whole",
  "panic-probe",
 ]
 
@@ -3583,6 +3584,15 @@ dependencies = [
  "oxiflipper-keypad",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-whole"
+version = "0.1.0"
+dependencies = [
+ "embassy-sync",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
 ]
 
 [[package]]

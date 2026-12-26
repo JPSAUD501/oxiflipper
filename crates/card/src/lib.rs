@@ -44,7 +44,7 @@ use held::Hold;
 
 pub use held::Held;
 pub use news::{Listener, Seen};
-pub use speed::{SIZES, Speed};
+pub use speed::{Piece, SIZES, Speed};
 
 /// What the keeper needs to know of the world, besides the slot itself.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
@@ -240,10 +240,11 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
 
     /// Measures how fast files are written and read, in pieces of each of the [`SIZES`]. `each` gets one after the other.
     /// It takes a name that nothing on the card has, and nothing of it stays, unless the card is pulled out meanwhile.
-    pub async fn measure(&self, each: &mut dyn FnMut(Speed)) -> Result<(), Error> {
+    /// Whoever asks lends the `piece`, whatever is in it.
+    pub async fn measure(&self, piece: &mut Piece, each: &mut dyn FnMut(Speed)) -> Result<(), Error> {
         let files = &mut self.files().await;
         let Part { storage, test_file } = &mut *files.part;
-        speed::measure(storage, test_file, &|| self.outside.now(), each).await
+        speed::measure(storage, test_file, piece, &|| self.outside.now(), each).await
     }
 
     /// Notices the cards that go in and out, and looks after the one that is there. Nothing works without it.

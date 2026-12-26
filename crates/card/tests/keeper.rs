@@ -418,21 +418,21 @@ fn a_measurement_leaves_nothing_behind() {
     bench.pass(1000);
     bench.run(async { bench.keeper.files().await.rename("tv.ir", "rwfiletest.bin").await }).unwrap();
     let left = || bench.has("rwfiletest2.bin");
-    let mut speeds = vec![];
-    bench.run(bench.keeper.measure(&mut |speed| speeds.push(speed))).unwrap();
+    let (mut speeds, mut piece) = (vec![], [0; 1024]);
+    bench.run(bench.keeper.measure(&mut piece, &mut |speed| speeds.push(speed))).unwrap();
     let sizes: Vec<_> = speeds.iter().map(|speed| (speed.size, speed.is_write)).collect();
     assert_eq!(sizes, SIZES.into_iter().flat_map(|size| [(size, true), (size, false)]).collect::<Vec<_>>());
     assert!(speeds.iter().all(|speed| speed.bytes_per_second > 0));
     assert_eq!(left(), Err(Error::NotFound));
 
     for step in 0..60 {
-        bench.run_for(step * 2, bench.keeper.measure(&mut |_| {}));
+        bench.run_for(step * 2, bench.keeper.measure(&mut piece, &mut |_| {}));
         bench.pass(500);
         assert_eq!(left(), Err(Error::NotFound), "{step}");
     }
     // The second one starts before the keeper could clean up after the first.
-    bench.run_for(100, bench.keeper.measure(&mut |_| {}));
-    bench.run(bench.keeper.measure(&mut |_| {})).unwrap();
+    bench.run_for(100, bench.keeper.measure(&mut piece, &mut |_| {}));
+    bench.run(bench.keeper.measure(&mut piece, &mut |_| {})).unwrap();
     bench.pass(500);
     assert_eq!((left(), bench.has("rwfiletest3.bin")), (Err(Error::NotFound), Err(Error::NotFound)));
     let own = bench.run(async { bench.keeper.files().await.stat("rwfiletest.bin").await }).unwrap();

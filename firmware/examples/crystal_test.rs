@@ -20,7 +20,7 @@ use embassy_stm32::{
 use embassy_time::Timer;
 use oxiflipper_services::{
     calendar::{Stamp, seconds},
-    kept::System,
+    kept::{System, register},
 };
 use panic_probe as _;
 
@@ -127,7 +127,7 @@ fn main() -> ! {
 async fn look() {
     if calendar::now().year == 2000 {
         calendar::set(NOON);
-        calendar::keep_system(LEFT_HANDED);
+        calendar::keep(register::SYSTEM, LEFT_HANDED.0);
     }
     REPORT.is_exact.store(clock::is_exact().into(), Relaxed);
     REPORT.rate.store(RTC.prer().read().0, Relaxed);

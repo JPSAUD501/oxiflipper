@@ -7,7 +7,10 @@
 //! Nothing is in the air until it gets a role. Only the [`Giver`] can give one, and there is one of it, which
 //! `platform/roles.rs` has. Everybody else asks there.
 
-use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use core::{
+    future::pending,
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
+};
 
 use embassy_futures::select::{Either, Either4, select, select4};
 use embassy_stm32::{Peri, peripherals::IPCC};
@@ -131,6 +134,8 @@ pub type Looker<'b> = Receiver<'b, Raw, State, LOOKERS>;
 pub struct Bluetooth {
     asked: Channel<Raw, Ask, 2>,
     has_giver: AtomicBool,
+    /// No role begins any more.
+    is_over: AtomicBool,
     state: Watch<Raw, State, LOOKERS>,
     found: Mutex<Raw, Option<Found>>,
     from_phone: Pipe<Raw, ROOM>,
@@ -155,6 +160,7 @@ impl Bluetooth {
         Self {
             asked: Channel::new(),
             has_giver: AtomicBool::new(false),
+            is_over: AtomicBool::new(false),
             state: Watch::new_with(State::Starting),
             found: Mutex::new(None),
             from_phone: Pipe::new(),
@@ -179,6 +185,17 @@ impl Bluetooth {
     pub fn giver(&'static self) -> Option<Giver> {
         let state = self.state()?;
         (!self.has_giver.swap(true, Relaxed)).then_some(Giver { bluetooth: self, state })
+    }
+
+    /// Ends the role that there is, and no other begins after it: the device itself ends. It is over once nobody hears
+    /// anything of the device.
+    pub async fn end(&self) {
+        self.is_over.store(true, Relaxed);
+        // With too many who look it is never over, and then the restart after its limit is what stops the radio.
+        let Some(mut state) = self.state() else { return pending().await };
+        state.try_get();
+        self.asked.send(Ask::Rest).await;
+        rests(&mut state).await;
     }
 
     /// How it is now.
@@ -277,8 +294,7 @@ impl Giver {
         // It is said once more after the question, because one from before it may still be on its way.
         self.state.try_get();
         self.ask(Ask::Rest).await;
-        let is_over = |state: &State| matches!(state, State::Resting | State::Broken(_));
-        matches!(self.state.changed_and(is_over).await, State::Resting)
+        rests(&mut self.state).await
     }
 
     /// The sheet while it rests, and whether something on it changed since [`Bluetooth::changed`] gave it.
@@ -408,6 +424,7 @@ impl Driver {
     async fn role(&mut self) -> (Role, RootKeys) {
         loop {
             match self.bluetooth.asked.receive().await {
+                Ask::Be(..) if self.bluetooth.is_over.load(Relaxed) => {}
                 Ask::Be(role, keys) => return (role, keys),
                 Ask::Battery(level, state) => self.battery = Some((level, state)),
                 Ask::Beacon(beacon) => self.beacon = beacon,
@@ -458,7 +475,7 @@ impl Driver {
                 match room.and_then(|room| message.get_mut(..room)) {
                     Some(message) => Either::First(bluetooth.to_phone.read(message).await),
                     None if can_report => Either::Second(bluetooth.reports.receive().await),
-                    None => core::future::pending().await,
+                    None => pending().await,
                 }
             };
             let others = select4(bluetooth.asked.receive(), bluetooth.was_read.wait(), to_send, Timer::at(wake));
@@ -488,6 +505,7 @@ impl Driver {
                     }
                 }
                 Either::Second(Either4::First(ask)) => match ask {
+                    Ask::Be(..) if bluetooth.is_over.load(Relaxed) => {}
                     Ask::Be(role, keys) => {
                         next = Some((role, keys));
                         host.stop(now());
@@ -529,6 +547,12 @@ impl Driver {
             }
         }
     }
+}
+
+/// Waits for the next time that it is said. False when there is no Bluetooth.
+async fn rests(state: &mut Looker<'_>) -> bool {
+    let is_over = |state: &State| matches!(state, State::Resting | State::Broken(_));
+    matches!(state.changed_and(is_over).await, State::Resting)
 }
 
 fn tell(bluetooth: &Bluetooth, event: SystemEvent) {

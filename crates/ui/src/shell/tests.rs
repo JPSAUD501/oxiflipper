@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Axis, Graph, HOLD, Message, Name, Pad, Picture, Progress, Value, step, system::ASKING};
+use oxiflipper_design::{Axis, Graph, HOLD, Line, Message, Name, Pad, Picture, Progress, Value, step, system::ASKING};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::*;

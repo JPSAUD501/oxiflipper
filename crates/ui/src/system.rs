@@ -370,6 +370,7 @@ impl<R: Registry> App for System<R> {
         self.top().show(to, &self.options, settings, favorites);
     }
 
+    #[inline(never)]
     fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         self.is_asked = false;
         let (top, options) = self.top_mut();

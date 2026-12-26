@@ -94,7 +94,7 @@ impl Display {
         )?;
         link.adjust(voltages)?;
         link.send(Level::Low, &[command::POWER_ON])?;
-        link.draw(&Frame::new())?;
+        link.clear()?;
         link.send(Level::Low, &[command::SHOW_MEMORY, command::DISPLAY_ON])?;
         drop(link);
         Ok(Self { wires, panel, voltages })
@@ -147,6 +147,12 @@ impl<'t> Link<'t> {
         let bias = command::BIAS | u8::from(is_bias_seventh);
         let ratio = command::RESISTOR_RATIO | ratio & 0b111;
         self.send(Level::Low, &[bias, ratio, command::CONTRAST, contrast.min(Voltages::MOST)])
+    }
+
+    /// Apart from the task that it starts in, which would have a picture on the stack for as long as it runs.
+    #[inline(never)]
+    fn clear(&mut self) -> Result<(), Error> {
+        self.draw(&Frame::new())
     }
 
     fn draw(&mut self, frame: &Frame) -> Result<(), Error> {

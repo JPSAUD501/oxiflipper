@@ -313,7 +313,7 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 ## What outlives a restart
 
-**Twenty registers that are kept with the date** hold what upstream keeps there, in its layout: [`kept.rs`](../../crates/services/src/kept.rs) reads the hand, the hours, silence, the log and the light sleep, and writes only how to start. So the person finds these settings in either firmware. We never leave a value in the register where upstream keeps the address of its last message, because it would show whatever is there.
+**Twenty registers that are kept with the date** hold what upstream keeps there, in its layout: [`kept.rs`](../../crates/services/src/kept.rs) reads the hand, the hours, silence, the log and the light sleep, and [`Mode`](../../crates/rescue/src/boot.rs) writes how to start. So the person finds these settings in either firmware. Upstream uses the first eight. The seventeenth counts the starts of [a new firmware](update.md#a-cut-at-any-moment), and the eighteenth says [how an erase went](../../crates/whole/src/wiped.rs). We never leave a value in the register where upstream keeps the address of its last message, because it would show whatever is there.
 
 **Three of upstream's flags in there mean nothing to us,** and stay as they are for the day the person goes back. *Lock* locks the next start, and here the person's setting for that decides, so a restart is no way around the code. *Format internal* erases a folder that we do not have. *C2 update* says that the installation of a radio stack goes on after the restart, and we never install one.
 
@@ -351,7 +351,7 @@ The first is the one to take. The times of the two are instructions counted in a
 - **OK is the chip's boot pin.** It reads high when pressed, and the other five read low. Held during a reset, it starts ST's bootloader instead of the firmware.
 - **There are two displays,** ERC and MGG. They need different contrast settings, and the one-time memory says which one a device has. One that does not say has the ERC.
 - **RFID and NFC share a pin.** `PA2` is the RFID pull and also the interrupt of the NFC chip, so only one can be active. While nobody has it, it is high, and `PB13` is low. That is how upstream leaves them at the start and after RFID, and it says that this pulls the antenna down from both sides. After NFC upstream leaves `PA2` open instead.
-- **Two pins send when they are high:** `PB9` (infrared) and `PB13` (RFID). They are held low from the start and whenever nobody uses them.
+- **Two pins send when they are high:** `PB9` (infrared) and `PB13` (RFID). They are held low from the start and whenever nobody uses them, also while the device is off with a cable in. For the time around a reset, when no program holds them, PWR has pulls of its own, which stay on (**Read** in upstream's `furi_hal_resources.c`). [`restart.rs`](../../firmware/src/restart.rs) turns them on for these two, the motor and the speaker. Upstream leaves out the one of RFID.
 - **The backlight is not a pin.** It is a channel of the LP5562, over I2C. Without it the display still works, but dark.
 - **Some people put three LEDs of any color in its place** (SK6805), with the pin of the motor, `PA8`, as their only wire (**Read** in upstream). So the pin takes turns, and such a Flipper does not vibrate. [`strip.rs`](../../firmware/src/strip.rs) sends to them with upstream's times and with the interrupts off for one pulse at a time, where upstream has them off for all 100 µs. Nothing is sent before the person says that the LEDs are there.
 
@@ -361,7 +361,7 @@ What the emulator cannot say about the services, with what goes wrong if we are 
 
 1. **The way back from Stop 2.** The emulator only waits there. If a clock does not come back, the device hangs with its display on, and the watchdog restarts it every eight seconds. Measure the current too: a second core that keeps the chip awake costs battery and shows nothing.
 2. **The watchdog of the chip,** which the emulator does not have: plant a loop with the interrupts off.
-3. **Turning off, and back on with Back, with a cable and with the alarm.** Then look whether the date went on.
+3. **Turning off, and back on with Back, with a cable and with the alarm.** Then look whether the date went on. With a cable in, look at the infrared light through a camera: it has to be dark, also through a restart.
 4. **The date from Momentum to here and back.**
 5. **The 5 V,** with nothing on the header, with a load, and with a cable that comes and goes.
 6. **Whether a radio chip goes on through a reset of the processor,** and whether the start then stops it: plant a crash while the NFC field is on, and while the CC1101 listens, and look at what each chip says it does before the stop and after.
@@ -372,7 +372,7 @@ What the emulator cannot say about the services, with what goes wrong if we are 
 These come from upstream's `documentation/KeyCombo.md`:
 
 - **Reset:** hold Left and Back for a couple of seconds.
-- **ST's bootloader:** `restart(Boot::Bootloader)` goes there once. Or hold OK while the device resets. It is in ROM, so it works with any firmware, or with none, as long as the option bytes are intact. From there a computer can install a firmware over USB.
+- **ST's bootloader:** `restart(Mode::Rom)` goes there once. Or hold OK while the device resets. It is in ROM, so it works with any firmware, or with none, as long as the option bytes are intact. From there a computer can install a firmware over USB.
 - **Left at boot** opens a friendlier way, which is part of the firmware. In upstream's it is ST's bootloader with a picture. In ours it is [the recovery](update.md#the-recovery), which also installs from the card, and Left again is ST's bootloader. It is only there when `cargo bundle` made what was installed.
 
 This is why the option bytes are never written. They are what makes the OK key work.
