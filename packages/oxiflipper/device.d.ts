@@ -79,7 +79,7 @@ type OldPrefix = "@next-flip/fz-sdk-mntm/" | "@flipperdevices/fz-sdk/";
 declare function require<Name extends keyof OldModules>(name: Name): OldModules[Name];
 declare function require<Name extends keyof OldModules>(name: `${OldPrefix}${Name}`): OldModules[Name];
 
-/** What a firmware can have beside the version 1.0 of the modules. This one has all of them. */
+/** What a firmware can have beside the version 1.0 of the modules. `doesSdkSupport` says whether this one does. */
 type SdkFeature =
   | "baseline"
   | "badusb-mouse"

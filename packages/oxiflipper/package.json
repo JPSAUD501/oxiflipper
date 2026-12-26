@@ -23,7 +23,8 @@
     "old-scripts.json"
   ],
   "scripts": {
-    "test": "tsc --project test && node --test build/"
+    "page": "tsc --project test && node build/page.js",
+    "test": "tsc --project test && node --test build/*.test.js"
   },
   "devDependencies": {
     "@types/node": "20.19.9",
