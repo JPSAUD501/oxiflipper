@@ -9,7 +9,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 pub mod job;
 mod words;
 mod work;
@@ -27,7 +26,7 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_u2f::{Known, Purpose, Question, Site};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, Deed, End, Ending, Nature, NoOptions, Says, Shown,
-    Sight, Spot, Step, Title, To, Told, words::common,
+    Sight, Spot, Stays, Step, Title, To, Told, words::common,
 };
 
 use words::*;
@@ -87,6 +86,12 @@ enum Note {
     Nothing,
     Called,
     SignedAlone(Site),
+}
+
+impl Default for Login {
+    fn default() -> Self {
+        Self::new(Screen::Opening)
+    }
 }
 
 impl Login {
@@ -302,13 +307,13 @@ impl Area for Login {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         let is_here = match to {
             To::Screen(At { entry, .. }) => entry.is_empty(),
             To::File(path) => path.eq_ignore_ascii_case(KEY_FILE),
             To::Use(_) | To::Errand(_) => false,
         };
-        is_here.then(|| Self::new(Screen::Opening))
+        is_here.then_some(())
     }
 
     fn nature(&self) -> Nature {
@@ -511,9 +516,9 @@ impl Area for Login {
     }
 
     /// It opens as for the person. Whatever is wrong is on its screen, and in what `login.read` says.
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
         match request {
-            Request::LoginOpen => Ok(Self::new(Screen::Opening)),
+            Request::LoginOpen => Ok(()),
             _ => Err(ProblemCode::Unsupported),
         }
     }

@@ -3,10 +3,9 @@
 //! What the mods are for. A group is a folder of `apps`, so what a person arranges on a computer is what shows here. Two
 //! folders of Momentum that are the same thing for a person are one group.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Text};
 use oxiflipper_ports::mods as port;
-use oxiflipper_ui::Both;
+use oxiflipper_ui::{Both, Stays};
 
 use crate::words::ALL;
 

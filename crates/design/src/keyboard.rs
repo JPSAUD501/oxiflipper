@@ -3,7 +3,6 @@
 //! Typing with six keys. The letters are in the order of the alphabet, seven to a row, in both ways to hold the device:
 //! it takes fewer steps between letters than a wide keyboard, and there is one place to learn for each.
 
-use oxiflipper_stays::Stays;
 use crate::{
     action::{Action, ROW, draw_wait},
     canvas::{Area, Canvas},
@@ -12,6 +11,7 @@ use crate::{
     letters::{Align, LINE, MORE, Name, Weight, more, number_of, started},
     line::{LONGEST, Line, Text},
 };
+use oxiflipper_stays::Stays;
 
 const ROWS: usize = 4;
 pub(crate) const LETTERS: &str = "abcdefghijklmnopqrstuvwxyz-.";
@@ -253,7 +253,8 @@ impl Keyboard {
         if let Some(number) = self.number().filter(|_| self.is_on(Command::Save)) {
             return Some(number);
         }
-        let next = (count..self.longest).find(|length| self.lengths != 0 && self.may_have(*length)).unwrap_or(self.longest);
+        let next =
+            (count..self.longest).find(|length| self.lengths != 0 && self.may_have(*length)).unwrap_or(self.longest);
         let shows = if is_name { count + 5 >= self.longest } else { count > 0 };
         shows.then(|| Line::from_format(format_args!("{count}/{next}")))
     }

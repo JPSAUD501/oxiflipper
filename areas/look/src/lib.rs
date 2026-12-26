@@ -9,7 +9,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use core::mem;
 
 use oxiflipper_design::{
@@ -19,7 +18,7 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultLeft, LookUseResult, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions, Says,
-    SdCard, Shown, Sight, Spot, Step, Title, To, Told,
+    SdCard, Shown, Sight, Spot, Stays, Step, Title, To, Told,
     options::{Number, Rgb, Value as _},
     settings,
     settings::{Menu, Rainbow},
@@ -182,6 +181,12 @@ const ORIGINAL_ROW: usize = 1;
 const BEFORE_THEMES: usize = 2;
 /// Light 1, 2 and 3 have six digits: two for each part of the color.
 const DIGITS: &[usize] = &[6];
+
+impl Default for Look {
+    fn default() -> Self {
+        Self::new(Self::page(Page::First, 0))
+    }
+}
 
 impl Look {
     const fn new(screen: Screen) -> Self {
@@ -611,11 +616,11 @@ impl Area for Look {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         let To::Screen(At { entry, about, row }) = to else { return None };
         let look = &around.settings().look;
         let selected = row.unwrap_or(0);
-        let screen = match entry {
+        self.screen = match entry {
             "" => Self::page(Page::First, selected),
             "themes" => Self::themes(row.map_or(Wanted::InUse, Wanted::Row)),
             "menus" => Self::menus(look),
@@ -624,7 +629,8 @@ impl Area for Look {
             _ => return None,
         };
         // See `fold`.
-        Some(Self { is_entry: !entry.is_empty() && about.is_empty(), ..Self::new(screen) })
+        self.is_entry = !entry.is_empty() && about.is_empty();
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -813,25 +819,26 @@ impl Area for Look {
         Some(if self.is_entry { spot } else { spot.about(oxiflipper_design::Line::of("look")) })
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
         let theme = |name: &str| ThemeName::whole(name).ok_or(ProblemCode::NotFound);
         let is_there = |name: &str| oxiflipper_packs::is_name(name) && !name.contains(['/', '\\']);
-        let (screen, kept) = match request {
+        self.screen = match request {
             Request::LookThemes(request) => {
                 let after = ThemeName::whole(request.after).ok_or(ProblemCode::Invalid)?;
-                let kept = Kept::Themes(Themes::new(), Some(Asked::new(after)));
-                (Self::themes(Wanted::InUse), kept)
+                self.kept = Kept::Themes(Themes::new(), Some(Asked::new(after)));
+                Self::themes(Wanted::InUse)
             }
             Request::LookCheck(request) if is_there(request.name) => {
-                (Self::begin(Job { theme: theme(request.name)?, is_use: false }), Kept::Nothing)
+                Self::begin(Job { theme: theme(request.name)?, is_use: false })
             }
             Request::LookUse(request) if request.name.is_empty() || is_there(request.name) => {
-                (Self::begin(Job { theme: theme(request.name)?, is_use: true }), Kept::Nothing)
+                Self::begin(Job { theme: theme(request.name)?, is_use: true })
             }
             Request::LookCheck(_) | Request::LookUse(_) => return Err(ProblemCode::NotFound),
             _ => return Err(ProblemCode::Unsupported),
         };
-        Ok(Self { kept, is_entry: true, ..Self::new(screen) })
+        self.is_entry = true;
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -860,13 +867,7 @@ impl Area for Look {
         let job = |is_use| Job { theme: named("Watch Dogs"), is_use };
 
         give("", Self::new(Self::page(Page::First, 0)));
-        give(
-            "chosen",
-            Self {
-                made_up: Some(MadeUp::ThemeAndMenu),
-                ..Self::new(Self::page(Page::First, 1))
-            },
-        );
+        give("chosen", Self { made_up: Some(MadeUp::ThemeAndMenu), ..Self::new(Self::page(Page::First, 1)) });
         give("too-many-favorites", Self::new(Screen::TooMany(Page::First)));
 
         give("", Self { made_up: Some(MadeUp::Theme), ..listed(&mut THEMES.into_iter(), 6) });

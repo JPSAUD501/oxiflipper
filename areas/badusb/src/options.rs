@@ -6,9 +6,8 @@ use oxiflipper_badusb::{Identity, Settings};
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Address, Name, Pairing, UsbIdentity};
 use oxiflipper_ports::Me;
-use oxiflipper_ui::Stays;
 use oxiflipper_ui::{
-    Both, Choice, Language, options,
+    Both, Choice, Language, Stays, options,
     options::{Kind, Value},
 };
 

@@ -10,8 +10,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
-
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step, within};
 use oxiflipper_protocol::oxi::{
     BadusbAssign, BadusbAssignResult, BadusbCheckResult, BadusbLayoutsResult, BadusbShuffleResult, BadusbTrouble,
@@ -19,7 +17,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, CardTrouble, Change, Deed, Ending, Entry, Errand, Kinds, Nature, Pick, Returned,
-    Route, Says, Shown, Sight, Spot, Step, Title, To, Told,
+    Route, Says, Shown, Sight, Spot, Stays, Step, Title, To, Told,
 };
 
 mod chosen;
@@ -62,6 +60,15 @@ pub struct Badusb {
     folders: Folders,
     /// They are as [`Self::folders`] says, and need no other look.
     is_looked: bool,
+}
+
+impl Default for Badusb {
+    fn default() -> Self {
+        let script = Script::new(What::default(), Keys::default());
+        // Until it is known, the way to the scripts is there.
+        let folders = Folders { has_scripts: true, has_old: false };
+        Self { screen: Screen::Opening, script, going: None, has_list: false, folders, is_looked: false }
+    }
 }
 
 /// The one that is open.
@@ -238,16 +245,6 @@ impl Script {
 }
 
 impl Badusb {
-    fn new(screen: Screen, script: Script) -> Self {
-        // Until it is known, the way to the scripts is there.
-        let folders = Folders { has_scripts: true, has_old: false };
-        Self { screen, script, going: None, has_list: false, folders, is_looked: false }
-    }
-
-    fn list(selected: usize) -> Self {
-        Self { has_list: true, ..Self::new(Screen::Start { selected }, Script::new(What::default(), Keys::default())) }
-    }
-
     fn paused(&self) -> Option<&Going> {
         self.going.as_ref().filter(|_| !matches!(self.screen, Screen::Running))
     }
@@ -533,30 +530,33 @@ impl Area for Badusb {
     type Found = Found;
     type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
-        let choosing = |choosing| Self::new(Screen::Choosing(choosing), Script::new(What::default(), Keys::default()));
-        match to {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
+        self.screen = match to {
             To::Screen(At { entry: "", about: "", row }) => {
-                let mut area = Self::list(0);
-                let selected = within(row.unwrap_or(0), area.rows(around.options).count());
-                area.screen = Screen::Start { selected };
-                Some(area)
+                self.has_list = true;
+                Screen::Start { selected: within(row.unwrap_or(0), self.rows(around.options).count()) }
             }
             To::Screen(At { entry: "options", row, .. }) => {
-                Some(choosing(Choosing::options(within(row.unwrap_or(0), Setting::all(around.options.by).len()))))
+                let row = within(row.unwrap_or(0), Setting::all(around.options.by).len());
+                Screen::Choosing(Choosing::options(row))
             }
-            To::Screen(At { entry: "layout", about: "", .. }) => Some(choosing(Choosing::layouts())),
+            To::Screen(At { entry: "layout", about: "", .. }) => Screen::Choosing(Choosing::layouts()),
             // The one of this script alone.
             To::Screen(At { entry: "layout", about: path, .. }) if is_script(path) => {
-                let script = Script::new(What::File(Line::whole(path)?), usual(around.options));
-                Some(Self::new(Screen::Opening, Script { is_for_keyboard: true, ..script }))
+                self.script.what = What::File(Line::whole(path)?);
+                self.script.keys = usual(around.options);
+                self.script.is_for_keyboard = true;
+                Screen::Opening
             }
             To::File(path) | To::Screen(At { entry: "", about: path, .. }) if is_script(path) => {
-                Some(Self::new(Screen::Opening, Script::new(What::File(Line::whole(path)?), usual(around.options))))
+                self.script.what = What::File(Line::whole(path)?);
+                self.script.keys = usual(around.options);
+                Screen::Opening
             }
             // Its text is there before it runs.
-            To::File(_) | To::Screen(_) | To::Use(_) | To::Errand(_) => None,
-        }
+            To::File(_) | To::Screen(_) | To::Use(_) | To::Errand(_) => return None,
+        };
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -938,8 +938,11 @@ impl Area for Badusb {
         }
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let layout = |name| LayoutName::whole(name).ok_or(ProblemCode::Invalid);
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        let keys = |name| {
+            let by_hand = LayoutName::whole(name).ok_or(ProblemCode::Invalid)?;
+            Ok(Keys { by_hand, ..usual(around.options) })
+        };
         let what = |path: &str, text: &str| match path {
             "" => Line::whole(text).map(What::Text).ok_or(ProblemCode::TooLong),
             path if is_script(path) => Line::whole(path).map(What::File).ok_or(ProblemCode::NotFound),
@@ -947,22 +950,21 @@ impl Area for Badusb {
         };
         match request {
             Request::BadusbCheck(request) => {
-                let what = what(request.path, request.text)?;
-                let keys = Keys { by_hand: layout(request.layout)?, ..usual(around.options) };
-                Ok(Self::new(Screen::Opening, Script::new(what, keys)))
+                self.script.what = what(request.path, request.text)?;
+                self.script.keys = keys(request.layout)?;
+                self.screen = Screen::Opening;
             }
             // There is nothing to type, or two things.
             Request::BadusbType(request) if request.text.is_empty() == request.path.is_empty() => {
-                Err(ProblemCode::Invalid)
+                return Err(ProblemCode::Invalid);
             }
             Request::BadusbType(request) => {
-                let what = what(request.path, request.text)?;
-                let keys = Keys { by_hand: layout(request.layout)?, ..usual(around.options) };
-                let script = Script { is_asked: true, ..Script::new(what.clone(), keys.clone()) };
-                let mut area = Self::new(Screen::Running, script);
-                area.start(Order {
-                    what,
-                    keys,
+                self.script.what = what(request.path, request.text)?;
+                self.script.keys = keys(request.layout)?;
+                self.script.is_asked = true;
+                self.start(Order {
+                    what: self.script.what.clone(),
+                    keys: self.script.keys.clone(),
                     way: match request.by {
                         BadusbTypeBy::Usual => None,
                         BadusbTypeBy::Cable => Some(Way::Cable),
@@ -974,17 +976,12 @@ impl Area for Badusb {
                     begins: Begins::Start,
                     turn: 0,
                 });
-                Ok(area)
             }
-            Request::BadusbLayouts => {
-                Ok(Self::new(Screen::Choosing(Choosing::layouts()), Script::new(What::default(), Keys::default())))
-            }
-            Request::BadusbShuffle => {
-                let choosing = Choosing::shuffling(around.options.by);
-                Ok(Self::new(Screen::Choosing(choosing), Script::new(What::default(), Keys::default())))
-            }
-            _ => Err(ProblemCode::Unsupported),
+            Request::BadusbLayouts => self.screen = Screen::Choosing(Choosing::layouts()),
+            Request::BadusbShuffle => self.screen = Screen::Choosing(Choosing::shuffling(around.options.by)),
+            _ => return Err(ProblemCode::Unsupported),
         }
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {

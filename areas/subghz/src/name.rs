@@ -2,14 +2,13 @@
 
 //! The name of something that is saved, and whatever else is typed with letters.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Icon, Keyboard, Line, List, Message, Name, Picture, Row, Text, Touch,
     Typing as Typed, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step};
+use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Stays, Step};
 
 use crate::{About, Counter, Kind, Options, Problem, Screen, Subghz, Typing, words};
 

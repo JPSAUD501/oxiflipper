@@ -2,13 +2,12 @@
 
 //! All that is known about one mod: for its own screens, and for a program that asks.
 
-use oxiflipper_ui::Stays;
 use core::fmt::Write as _;
 
 use oxiflipper_design::{Fact, Line, Text};
 use oxiflipper_ports::mods::{About, Key, Refusal, Right, Trust};
 use oxiflipper_protocol::oxi::{AppGetResult, AppGetResultRight, AppGetResultRightName, AppGetResultTrust, AppRefusal};
-use oxiflipper_ui::{Language, Target};
+use oxiflipper_ui::{Language, Stays, Target};
 
 use crate::words::*;
 

@@ -2,11 +2,10 @@
 
 //! What does not work, why, and what the person can do about it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Content, Icon, Line, Message, Name, Page, Picture, View};
 use oxiflipper_ports::Barred;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Words, Both, CardTrouble, Change, Shown, Sight, Step, Title, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Stays, Step, Title, Words, words::common};
 
 use crate::{About, Fault, Lists, Options, Place, Screen, Subghz, What, Wrong, words};
 

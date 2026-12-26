@@ -2,14 +2,14 @@
 
 //! Who is let in: the list, all about one of them, and the way to forget it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, Label, List, Name, Question, Row, Signal, Text, Touch, Turn, View, step, within,
 };
 use oxiflipper_ports::{LinkWay, PEER_NAME, PeerKind, Stack, Which};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Both, Change, Choice, Ending, Language, Nature, Says, Settings, Shown, Spot, settings::ByCable, words::common,
+    Both, Change, Choice, Ending, Language, Nature, Says, Settings, Shown, Spot, Stays, settings::ByCable,
+    words::common,
 };
 
 use crate::{

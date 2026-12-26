@@ -31,6 +31,7 @@ oxiflipper-catalog.workspace = true
 oxiflipper-cc1101 = { path = "../crates/cc1101" }
 oxiflipper-design.workspace = true
 oxiflipper-edges.workspace = true
+oxiflipper-modules.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-signal.workspace = true
@@ -43,7 +44,6 @@ oxiflipper-ui.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
-oxiflipper-modules.workspace = true
 
 [lints]
 workspace = true

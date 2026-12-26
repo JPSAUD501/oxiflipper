@@ -350,7 +350,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Badusb)) {
     let with = |screen, change: &dyn Fn(&mut Script)| {
         let mut script = script();
         change(&mut script);
-        Badusb::new(screen, script)
+        Badusb { screen, script, ..Badusb::default() }
     };
     let nothing = |_: &mut Script| {};
     let going = |screen, begins, doing, percent, change: &dyn Fn(&mut Going, &mut Script)| {
@@ -377,11 +377,12 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Badusb)) {
     // What is not typed any more is on another screen.
     let over = |screen, doing| Badusb { screen, ..running(doing) };
 
-    give("", Badusb::list(0));
+    give("", Badusb { screen: Screen::Start { selected: 0 }, has_list: true, ..Badusb::default() });
     give("paused", Badusb { screen: Screen::Start { selected: 0 }, has_list: true, ..running(Doing::Types) });
     give("", Badusb { screen: Screen::Another, has_list: true, ..running(Doing::Types) });
     let folders = Folders { has_scripts: true, has_old: true };
-    give("old", Badusb { folders, is_looked: true, ..Badusb::list(1) });
+    let old = Badusb { screen: Screen::Start { selected: 1 }, has_list: true, folders, ..Badusb::default() };
+    give("old", Badusb { is_looked: true, ..old });
     give("", with(Screen::Old { selected: 0 }, &nothing));
     give("move", with(Screen::Old { selected: 1 }, &nothing));
     give("", with(Screen::Moving, &nothing));
@@ -515,6 +516,6 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Badusb)) {
     }
 
     Choosing::scenes(&mut |words, choosing| {
-        give(words, Badusb::new(Screen::Choosing(choosing), Script::new(What::default(), Keys::default())));
+        give(words, Badusb { screen: Screen::Choosing(choosing), ..Badusb::default() });
     });
 }

@@ -2,10 +2,10 @@
 
 //! The mods on the card: which there are, what each may do, and opening, installing and deleting one.
 
-use oxiflipper_stays::Stays;
 use core::future::poll_fn;
 use core::ops::ControlFlow;
 use core::task::{Context, Poll};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::Text;
 

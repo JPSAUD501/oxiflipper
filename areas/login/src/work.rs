@@ -2,12 +2,11 @@
 
 //! What the screens want done, and what comes of it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Text;
 use oxiflipper_ports::User;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_u2f::{Question, Site};
-use oxiflipper_ui::Needs;
+use oxiflipper_ui::{Needs, Stays};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Work {

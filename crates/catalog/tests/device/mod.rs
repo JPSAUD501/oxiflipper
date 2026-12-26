@@ -9,9 +9,11 @@ use oxiflipper_pretend::Heap;
 use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, ScreenRow};
 use oxiflipper_ui::{Beside, Condition, Date, Ending, Language, Order, Settings, Shell, Ticket, Told, Yes};
 
-
 pub type System = oxiflipper_catalog::System<Heap>;
-#[allow(dead_code, reason = "each file of tests is a program of its own, and not all of them do work that keeps things")]
+#[allow(
+    dead_code,
+    reason = "each file of tests is a program of its own, and not all of them do work that keeps things"
+)]
 pub type Held = oxiflipper_catalog::Held<Heap>;
 
 pub struct Device {

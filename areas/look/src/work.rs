@@ -2,14 +2,13 @@
 
 //! What the screens want done, and whoever does it.
 
-use oxiflipper_ui::Stays;
 use core::future::pending;
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_ports::{Backlight, Files};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_ui::{Needs, Permit, options::Rgb};
+use oxiflipper_ui::{Needs, Permit, Stays, options::Rgb};
 
 use crate::{
     prepare::{Bench, check, list, prepare},

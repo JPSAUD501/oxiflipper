@@ -8,7 +8,7 @@ use core::str::Chars;
 
 use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Kinds, Both, Language, settings::Order};
+use oxiflipper_ui::{Both, Kinds, Language, settings::Order};
 
 /// The end of a name that says what kind of file it is, with its dot. ".draft" is a hidden file and no ending.
 pub fn ending(name: &str) -> &str {

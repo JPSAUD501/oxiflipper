@@ -5,10 +5,10 @@
 //! of them can be forgotten. How to add one is in docs/architecture/areas.md.
 
 use core::fmt::Write as _;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::{Icon, Label, Line, Name, Status, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
-use oxiflipper_stays::Stays;
 
 use crate::{
     app::{Change, Device, Nature, Wish},
@@ -473,7 +473,8 @@ pub enum Returned<'a> {
 ///
 /// Everything here is asked by the shell, which has the rules that no screen can forget. What each method is for is what
 /// it is for in an [`App`](crate::App).
-pub trait Area: Stays + Sized {
+/// Its [`Default`] is what it is before anything opened in it: whatever it shows then is never seen.
+pub trait Area: Default + Stays + Sized {
     const CARD: Card;
     /// How many parts its code is in: see [`Area::code`].
     const PARTS: u8 = 1;
@@ -501,8 +502,10 @@ pub trait Area: Stays + Sized {
         &Whole
     }
 
-    /// There is none when it does not have this, as when a file is not what its name says.
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Self::Options>) -> Option<Self>;
+    /// Opens in its own room, or gives nothing when it does not have this, as when a file is not what its name says. It is
+    /// as its [`Default`] then, so this only sets what is another than there. The room is gone when it gives nothing. Only
+    /// the first screen of the device is as the person left it: it begins anew, or stays as it was when it gives nothing.
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Self::Options>) -> Option<()>;
 
     fn nature(&self) -> Nature {
         Nature::STILL
@@ -582,8 +585,8 @@ pub trait Area: Stays + Sized {
     fn is_unsaved(&self) -> bool;
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
-    /// had gone there.
-    fn ask(_: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<Self, ProblemCode> {
+    /// had gone there, and in the same way as with [`Area::open`].
+    fn ask(&mut self, _: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<(), ProblemCode> {
         Err(ProblemCode::Unsupported)
     }
 
@@ -617,8 +620,8 @@ pub trait Area: Stays + Sized {
 }
 
 /// An area that is not begun. The device shows nothing of it.
-#[derive(Stays)]
-pub enum Planned {}
+#[derive(Default, Stays)]
+pub struct Planned;
 
 impl Area for Planned {
     const CARD: Card = Card {
@@ -636,20 +639,18 @@ impl Area for Planned {
     type Found = NoWork;
     type Held = ();
 
-    fn open(_: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, _: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         None
     }
 
-    fn show(&self, _: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
-        match *self {}
-    }
+    fn show(&self, _: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {}
 
     fn touch(&mut self, _: Touch, _: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
-        match *self {}
+        Step::Leave
     }
 
     fn is_unsaved(&self) -> bool {
-        match *self {}
+        false
     }
 
     fn scenes(_: &mut dyn FnMut(&'static str, Self)) {}

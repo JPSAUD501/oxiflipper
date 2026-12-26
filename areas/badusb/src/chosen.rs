@@ -7,8 +7,7 @@ use oxiflipper_design::{
     Text, Touch, Typing, View, leap, step, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::Stays;
-use oxiflipper_ui::{Around, Both, Change, Choice, Language, Route, Shown, Sight, words::common};
+use oxiflipper_ui::{Around, Both, Change, Choice, Language, Route, Shown, Sight, Stays, words::common};
 
 use crate::{
     Options, Work,

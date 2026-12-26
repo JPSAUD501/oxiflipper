@@ -2,13 +2,12 @@
 
 //! What programs did, the last thing first.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Label, List, Message, Name, Picture, Row, Scroll, Text, Touch, View, leap,
     within,
 };
 use oxiflipper_ports::{DeedState, PEER_NAME};
-use oxiflipper_ui::{Both, Change, Language, Shown, Window, words::common};
+use oxiflipper_ui::{Both, Change, Language, Shown, Stays, Window, words::common};
 
 use crate::{
     Did, Found, Next, Work,

@@ -2,7 +2,6 @@
 
 //! What the screens want done, and what does it with the files of the card.
 
-use oxiflipper_ui::Stays;
 use core::{cmp::Ordering, ops::ControlFlow};
 
 use oxiflipper_animations::{Piece, Play};
@@ -12,7 +11,7 @@ use oxiflipper_ports::{Files, Folder, Listed};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_shortcuts::{KINDS, List, Reading, find};
 use oxiflipper_storage::{Error, Place};
-use oxiflipper_ui::{Needs, Target, card_code};
+use oxiflipper_ui::{Needs, Stays, Target, card_code};
 
 use crate::{record::Fact, rows::WINDOW};
 

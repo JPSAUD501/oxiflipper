@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use crate::Needs;
+use oxiflipper_stays::Stays;
 
 /// How a remote says which one it is.
 ///

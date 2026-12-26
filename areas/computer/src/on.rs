@@ -2,16 +2,15 @@
 
 //! A remote while it is on, and what comes over it: nobody is there yet, the link was lost, which program for meetings.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
-    Action, Content, Detail, Fact, Icon, Key, Line, List, Message, Name, Page, Picture, Row, Scroll, Signal, Text,
-    Touch, Value, View, step,
+    Action, Content, Detail, Fact, Icon, Key, List, Message, Name, Page, Picture, Row, Scroll, Signal, Text, Touch,
+    Value, View, step,
 };
 use oxiflipper_hid::Modifiers;
 use oxiflipper_ports::computer::{Link, Role, State, Way};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Around, Both, Change, Choice, End, Ending, Errand, Nature, Route, Says, Shown, Sight, Step, Told, words::common,
+    Around, Both, Change, Choice, End, Ending, Nature, Says, Shown, Sight, Stays, Step, Told, words::common,
 };
 
 use crate::{
@@ -80,8 +79,6 @@ enum Over {
     },
     InUse,
     NoRadio,
-    /// Nothing can take over what is in use.
-    Stuck(ProblemCode),
     Programs {
         selected: usize,
     },
@@ -206,7 +203,6 @@ impl On {
                 let action = Some(Action::press(sight.say(CABLE)));
                 to.view("no-radio", &View { action, ..View::new(title, Content::Message(message)) });
             }
-            Over::Stuck(code) => crate::show_problem(to, sight, &crate::DOES_NOT_OPEN.into(), &crate::why(*code).into()),
             Over::Programs { selected } => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let program = at.checked_sub(1).and_then(|at| Program::on(sight.options.system).nth(at));
@@ -322,7 +318,7 @@ impl On {
         let step = match &mut self.over {
             Over::Nothing => return self.touch_open(touch, is_ok, around),
             _ if is_back => return self.back(),
-            Over::Connecting | Over::Stuck(_) => Change::Stay,
+            Over::Connecting => Change::Stay,
             Over::Waiting { .. } if touch == Touch::Press(Key::Right) => {
                 self.takes(if self.way == Way::Cable { Way::Bluetooth } else { Way::Cable });
                 self.over = Over::Waiting { is_lost: false };
@@ -495,7 +491,7 @@ impl On {
     pub fn work(&self) -> Option<Work> {
         let does = match (&self.over, &self.doing) {
             // It cannot be there while the person says what to do.
-            (Over::NoRadio | Over::Stuck(_), _) => return None,
+            (Over::NoRadio, _) => return None,
             (Over::Nothing, Doing::Pad(pad)) => pad.does(self.chosen.meeting(), self.chosen.speed),
             (Over::Nothing, Doing::Typing(typing)) => typing.does(),
             (Over::Nothing, Doing::Stirs) => Does::Stirs { every: self.chosen.every, most_ms: 0 },

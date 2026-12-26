@@ -2,7 +2,6 @@
 
 //! What a program asks for by the name of an operation, what the display says meanwhile, and what the program gets.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Progress, View};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SignalSendResult, SubghzDecodeResult, SubghzFactsResult,
@@ -10,11 +9,11 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{Code, Extra, Maker, Pace, Protocol, Radio as Tuned, Secret, Selection};
-use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
+use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Stays, Step, options::Value as _, words::common};
 
 use crate::{
-    Counter, Hertz, How, Kind, List, ListEdit, Modulation, Of, Opened, Options, Place, Problem, Repeats, Screen,
-    Sending, Subghz, What, WhenFull, Which, Why, Work, words,
+    Counter, Hertz, How, Kind, List, ListEdit, Modulation, Of, Opened, Options, Place, Problem, Radio, Repeats, Screen,
+    Sending, Subghz, Way, What, WhenFull, Which, Why, Work, words,
 };
 
 const LISTENING: Both = Both("Listening", "Ouvindo");
@@ -59,48 +58,41 @@ pub(crate) enum Asked {
 }
 
 impl Subghz {
-    pub(crate) fn begin_asked(request: &Request<'_>, options: &Options) -> Result<Self, ProblemCode> {
-        let new = |asked, path| {
-            let path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
-            Ok(Self { path, ..Self::new(Place::new(Screen::Asked(asked)), options) })
-        };
-        match request {
+    pub(crate) fn begin_asked(&mut self, request: &Request<'_>, options: &Options) -> Result<(), ProblemCode> {
+        self.radio = Radio::of(options);
+        let (asked, path) = match request {
             Request::SignalSend(request) => {
-                let which = Which::named(request.button).ok_or(ProblemCode::NotFound)?;
-                Ok(Self { which, ..new(Asked::Send { times: request.times.max(1) }, request.path)? })
+                self.which = Which::named(request.button).ok_or(ProblemCode::NotFound)?;
+                (Asked::Send { times: request.times.max(1) }, request.path)
             }
             Request::SubghzListen(request) => {
-                let mut area = new(Asked::Listen, "")?;
-                area.tune(request.frequency, request.modulation)?;
-                let listening = &mut area.radio.listening;
+                self.tune(request.frequency, request.modulation)?;
+                let listening = &mut self.radio.listening;
                 // What a person hides from a list would be a silence that a program cannot explain.
                 listening.selection = Selection::ALL;
                 listening.finds_unknown = false;
                 (listening.repeats, listening.when_full) = (Repeats::OneRow, WhenFull::RemoveOld);
                 (listening.saves_all, listening.ends_with_first) = (false, true);
-                Ok(area)
+                (Asked::Listen, "")
             }
-            Request::SubghzFacts(request) => new(Asked::Facts, request.path),
+            Request::SubghzFacts(request) => (Asked::Facts, request.path),
             Request::SubghzDecode(request) => {
-                let which = u8::try_from(request.which).unwrap_or(u8::MAX);
-                new(Asked::Decode { which }, request.path)
+                (Asked::Decode { which: u8::try_from(request.which).unwrap_or(u8::MAX) }, request.path)
             }
             Request::SubghzSave(request) => {
-                let mut area = new(Asked::Save, request.path)?;
-                area.opened = Some(described(request)?);
-                Ok(area)
+                self.opened = Some(described(request)?);
+                (Asked::Save, request.path)
             }
             Request::SubghzRecord(request) => {
                 let seconds = request.seconds;
                 if !(1..=LONGEST).contains(&seconds) {
                     return Err(ProblemCode::Invalid);
                 }
-                let mut area = new(Asked::Record { seconds }, request.path)?;
-                area.tune(request.frequency, request.modulation)?;
-                area.radio.recording.above = None;
-                Ok(area)
+                self.tune(request.frequency, request.modulation)?;
+                self.radio.recording.above = None;
+                (Asked::Record { seconds }, request.path)
             }
-            Request::SubghzEdit(request) => new(Asked::Edit { counter: request.counter }, request.path),
+            Request::SubghzEdit(request) => (Asked::Edit { counter: request.counter }, request.path),
             Request::SubghzFrequencies(request) => {
                 let list = if request.is_for_hopping { List::Hopping } else { List::Mine };
                 let hertz = |hertz| Hertz::new(hertz).map(Hertz::get).ok_or(ProblemCode::Invalid);
@@ -110,10 +102,13 @@ impl Subghz {
                     (0, remove) => Some(ListEdit::Remove(list, remove)),
                     _ => return Err(ProblemCode::Invalid),
                 };
-                new(Asked::Frequencies(edit), "")
+                (Asked::Frequencies(edit), "")
             }
-            _ => Err(ProblemCode::Unsupported),
-        }
+            _ => return Err(ProblemCode::Unsupported),
+        };
+        self.path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
+        self.way = Way::new(Place::new(Screen::Asked(asked)));
+        Ok(())
     }
 
     /// Sets the radio for this one time, and leaves the settings of the person as they are.

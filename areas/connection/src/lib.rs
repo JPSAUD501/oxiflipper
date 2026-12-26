@@ -9,12 +9,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Key, Line, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, Entry, Errand, Nature, NoOptions, Returned, Shown, Sight, Spot, Step, To,
-    Told,
+    Area, Around, At, Card, Change, Entry, Nature, NoOptions, Returned, Shown, Sight, Spot, Stays, Step, To, Told,
 };
 
 mod asked;
@@ -47,6 +45,12 @@ const NAME: &str = "connection";
 #[derive(Stays)]
 pub struct Connection(Screen);
 
+impl Default for Connection {
+    fn default() -> Self {
+        Self(Radio::new().into())
+    }
+}
+
 #[allow(clippy::large_enum_variant, reason = "there is no heap, and an area has the room of its largest screen")]
 #[derive(Stays)]
 enum Screen {
@@ -64,7 +68,6 @@ enum Next {
     /// To the one that it came from.
     Returns(Screen),
     Leaves,
-    Gives(Answer),
 }
 
 impl From<Links> for Screen {
@@ -90,7 +93,6 @@ impl Connection {
         let (screen, change) = match next {
             Next::Here(change) => return change.into(),
             Next::Leaves => return Step::Leave,
-            Next::Gives(answer) => return Step::Give(answer),
             Next::Opens(screen) => (screen, Change::Opened),
             Next::Returns(screen) => (screen, Change::Returned),
         };
@@ -116,17 +118,18 @@ impl Area for Connection {
     type Held = ();
 
     /// "connection.thing" is about the one with this name, and without a name about the computer on the cable.
-    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         let list = |goal, is_alone| Links::at(Origin { goal, is_alone }).into();
         let thing = |name| Some(Goal::Thing { name: Text::whole(name)?, selected: 0 });
-        Some(Self(match to {
+        self.0 = match to {
             To::Screen(At { entry: "", about: "", row }) => list(Goal::Row(row.unwrap_or(0)), false),
             To::Screen(At { entry: "", about, .. }) => list(thing(about)?, false),
             To::Screen(At { entry: "thing", about, .. }) => list(thing(about)?, true),
             To::Screen(At { entry: "record", about, .. }) => Record::new(Text::whole(about)?, None).into(),
             To::Screen(At { entry: "radio", .. }) => Radio::new().into(),
             To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(_) => return None,
-        }))
+        };
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -228,11 +231,10 @@ impl Area for Connection {
         false
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
-        match request {
-            Request::ConnectionForget(request) => Ok(Self(Screen::Forget(Forget::new(request)?))),
-            _ => Err(ProblemCode::Unsupported),
-        }
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
+        let Request::ConnectionForget(request) = request else { return Err(ProblemCode::Unsupported) };
+        self.0 = Screen::Forget(Forget::new(request)?);
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {

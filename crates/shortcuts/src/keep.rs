@@ -2,8 +2,8 @@
 
 //! The files. Nothing here holds a list in memory while the card works, only where each of its rows is written.
 
-use oxiflipper_stays::Stays;
 use core::ops::ControlFlow;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::Text;
 use oxiflipper_files::{Data, Line, SAVED_HEADER, Saved, header, saved_header};

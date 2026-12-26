@@ -8,8 +8,8 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Language;
 
 use crate::{
-    Began, By, Edit, End, Filling, Flaw, Ibutton, Keep, Kind, New, Part, Piece, Screen, Seen, Subject, Then, Typed, WINDOW,
-    Which, Why, Window, Wrong, asked::Copied, subject::path_of,
+    Began, By, Edit, End, Filling, Flaw, Ibutton, Keep, Kind, New, Part, Piece, Screen, Seen, Subject, Then, Typed,
+    WINDOW, Which, Why, Window, Wrong, asked::Copied, subject::path_of,
 };
 
 const GATE: &str = "Portão";

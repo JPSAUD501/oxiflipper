@@ -3,14 +3,13 @@
 //! The tests of the two radios that send in the air, one screen for each. All of it is off when a screen opens, only a key
 //! that says so sends, and that ends by itself after a minute.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Content, Detail, Icon, List, Name, Question, Row, Signal, Text, Touch, View, step};
 use oxiflipper_ports::bench::{self, Holder, Pattern, Refused, Sample, Says, Stack, Wave};
 use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, RadioListen, RadioListenResult, RadioPath, RadioSend, RadioSendPattern, RadioSendResult,
     RadioSendSays, RadioUsed,
 };
-use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, words::common};
+use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays, words::common};
 
 use crate::{
     GOT_IT, Give, Options, Place, Screen, What,

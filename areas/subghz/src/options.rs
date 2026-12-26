@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Text;
 use oxiflipper_ports::Limits;
 use oxiflipper_subghz::{Group, Hidden, Preset, Selection, Settings, Step, Strength, is_frequency};
 use oxiflipper_ui::{
-    Both, Choice, options,
+    Both, Choice, Stays, options,
     options::{Kind, Value},
 };
 

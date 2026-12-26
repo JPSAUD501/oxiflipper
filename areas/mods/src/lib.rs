@@ -8,7 +8,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 mod groups;
 mod known;
 mod questions;
@@ -23,8 +22,8 @@ use oxiflipper_design::{
 use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Refusal, Right};
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, ErrandKind, Favorites, Lead,
-    Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Step, To, Told, Window, Words,
+    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, ErrandKind, Favorites,
+    Lead, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window, Words,
     words::{card, common},
 };
 
@@ -157,6 +156,12 @@ enum Doing {
     Delete,
 }
 
+impl Default for Mods {
+    fn default() -> Self {
+        Self::new(Screen::Groups)
+    }
+}
+
 impl Mods {
     fn new(screen: Screen) -> Self {
         Self {
@@ -179,8 +184,8 @@ impl Mods {
         Self { among, ..Self::new(Screen::List) }
     }
 
-    fn opening(what: What) -> Self {
-        Self::new(Screen::Opening { under: Under::Nothing, what, how: How::Asking })
+    const fn opening(what: What) -> Screen {
+        Screen::Opening { under: Under::Nothing, what, how: How::Asking }
     }
 
     /// How many rows the list or "Manage" has. Neither has one while there is no mod.
@@ -611,28 +616,34 @@ impl Area for Mods {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-        let groups =
-            |row: Option<usize>| Self { group: row.unwrap_or_default(), has_groups: true, ..Self::new(Screen::Groups) };
-        Some(match to {
-            To::Screen(At { entry: "", about: "", row }) => groups(row),
-            To::Screen(At { entry: "list", about, row }) => {
-                Self { row: row.unwrap_or_default(), ..Self::list(Among::read(about)?) }
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+        self.screen = match to {
+            To::Screen(At { entry: "", about: "", row }) => {
+                (self.group, self.has_groups) = (row.unwrap_or_default(), true);
+                Screen::Groups
             }
-            To::Screen(At { entry: "find", .. }) => Self::new(Self::find()),
+            To::Screen(At { entry: "list", about, row }) => {
+                (self.among, self.row) = (Among::read(about)?, row.unwrap_or_default());
+                Screen::List
+            }
+            To::Screen(At { entry: "find", .. }) => Self::find(),
             // The two that need a mod are for a favorite, an arrow and the way back, and are no entries.
             // A favorite has the name of the area and the mod, and no more.
             To::Screen(At { entry: "" | "open", about, .. }) if !about.is_empty() => {
                 Self::opening(What::Key(Key::Mod(Text::whole(about)?)))
             }
             To::Screen(At { entry: "item", about, row }) if !about.is_empty() => {
-                let key = Some(Key::Mod(Text::whole(about)?));
-                Self { key, ..Self::new(Screen::Item { selected: row.unwrap_or_default() }) }
+                self.key = Some(Key::Mod(Text::whole(about)?));
+                Screen::Item { selected: row.unwrap_or_default() }
             }
             To::File(path) => Self::opening(What::Path(Line::whole(path)?)),
-            To::Errand(Errand::PickMod) => Self { is_picking: true, ..groups(None) },
+            To::Errand(Errand::PickMod) => {
+                (self.is_picking, self.has_groups) = (true, true);
+                Screen::Groups
+            }
             To::Screen(_) | To::Use(_) | To::Errand(_) => return None,
-        })
+        };
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -843,35 +854,36 @@ impl Area for Mods {
         false
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
         let mod_with = |id: &str| match Text::whole(id) {
             _ if id.is_empty() => Err(ProblemCode::Invalid),
             Some(id) => Ok(Key::Mod(id)),
             None => Err(ProblemCode::NotFound),
         };
-        Ok(match request {
+        self.screen = match request {
             Request::AppGet(request) => {
-                let screen = Screen::Details { is_alone: true, scroll: Scroll::default() };
-                Self { key: Some(mod_with(request.id)?), ..Self::new(screen) }
+                self.key = Some(mod_with(request.id)?);
+                Screen::Details { is_alone: true, scroll: Scroll::default() }
             }
             Request::AppInstall(request) => {
                 let is_folder = |name: &str| !name.contains(['/', '\\', ':']) && !name.starts_with('.');
                 if !is_folder(request.group) {
                     return Err(ProblemCode::Invalid);
                 }
-                Self::new(Screen::Installing {
+                Screen::Installing {
                     path: Line::whole(request.path).ok_or(ProblemCode::Invalid)?,
                     folder: Text::whole(request.group).ok_or(ProblemCode::Invalid)?,
                     is_unsigned: request.may_be_unsigned,
                     percent: None,
-                })
+                }
             }
             Request::AppDelete(request) => {
                 let how = Delete { is_for_good: request.for_good, keeps_files: request.keep_files };
-                Self::new(Screen::Deleting { under: Under::Nothing, key: mod_with(request.id)?, how, percent: None })
+                Screen::Deleting { under: Under::Nothing, key: mod_with(request.id)?, how, percent: None }
             }
             _ => return Err(ProblemCode::Unsupported),
-        })
+        };
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {

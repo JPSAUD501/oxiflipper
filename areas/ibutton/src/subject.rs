@@ -2,11 +2,10 @@
 
 //! The key that the screens are about, and how one is made of what somebody typed.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Line;
 use oxiflipper_files::hex_byte;
 use oxiflipper_ibutton::{Dallas, Key, Model, Protocol, Rom};
-use oxiflipper_ui::{Both, Choice};
+use oxiflipper_ui::{Both, Choice, Stays};
 
 use crate::{
     What,

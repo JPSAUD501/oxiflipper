@@ -2,7 +2,6 @@
 
 //! What the screens want done, and doing it with whoever has the mods.
 
-use oxiflipper_ui::Stays;
 use core::ops::ControlFlow;
 
 use oxiflipper_design::{Line, Text};
@@ -11,7 +10,7 @@ use oxiflipper_ports::{
     mods::{About, Delete, Installed, Key, Listed, Mods, Refusal, Right, Trouble, Trust, Which},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_ui::{Needs, Ending, Told};
+use oxiflipper_ui::{Ending, Needs, Stays, Told};
 
 use crate::{
     Rows,
@@ -109,7 +108,13 @@ impl oxiflipper_ui::Work for Work {
 
     fn needs(&self) -> Needs {
         match self {
-            Self::Groups | Self::List { .. } | Self::About(_) | Self::Open { .. } | Self::Allow { .. } | Self::Install { .. } | Self::Delete { .. } => Needs::NOTHING,
+            Self::Groups
+            | Self::List { .. }
+            | Self::About(_)
+            | Self::Open { .. }
+            | Self::Allow { .. }
+            | Self::Install { .. }
+            | Self::Delete { .. } => Needs::NOTHING,
         }
     }
 

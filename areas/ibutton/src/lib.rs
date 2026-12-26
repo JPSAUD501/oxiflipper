@@ -8,17 +8,17 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use core::mem;
 
 use oxiflipper_design::{
     Alphabet, Icon, Key as Button, Keyboard, LONGEST, Line, Scroll, Signal, Text, Touch, Turn, Typing, leap,
 };
-use oxiflipper_ibutton::{Dallas, Key, Model, Protocol, Rom};
-use oxiflipper_protocol::oxi::{TagReadTechnology, JobFound, Operation, ProblemCode, Request};
-use oxiflipper_ui::{Whole, Lead, Door, Kinds, 
-    Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Ending, Entry, Errand, Language, Nature,
-    Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told, options,
+use oxiflipper_ibutton::{Dallas, Key, Protocol, Rom};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagReadTechnology};
+use oxiflipper_ui::{
+    Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Door, Ending, Entry, Errand, Kinds, Language,
+    Lead, Nature, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told, Whole,
+    options,
 };
 
 mod asked;
@@ -309,6 +309,12 @@ const fn lengths(kind: Protocol) -> &'static [usize] {
     }
 }
 
+impl Default for Ibutton {
+    fn default() -> Self {
+        Self::new(Began::Read, Self::read(Which::Any))
+    }
+}
+
 impl Ibutton {
     fn new(began: Began, screen: Screen) -> Self {
         Self {
@@ -347,16 +353,20 @@ impl Ibutton {
         Screen::Keeping { keep, taken: None, made: None }
     }
 
-    fn saved(path: Line, screen: Screen) -> Self {
-        Self { subject: Some(Subject::saved(path)), ..Self::new(Began::File, screen) }
+    fn begin(&mut self, began: Began, screen: Screen) {
+        (self.began, self.screen) = (began, screen);
     }
 
-    fn opening(path: Line) -> Self {
-        if path.as_str() == DRAFT {
-            let screen = Screen::Opening { then: Then::Found };
-            return Self { subject: Some(Subject::saved(path)), ..Self::new(Began::Draft, screen) };
-        }
-        Self::saved(path, Screen::Opening { then: Then::Ready })
+    fn begin_with(&mut self, subject: Subject, screen: Screen) {
+        self.subject = Some(subject);
+        self.begin(Began::File, screen);
+    }
+
+    fn begin_opening(&mut self, path: Line) {
+        let (began, then) =
+            if path.as_str() == DRAFT { (Began::Draft, Then::Found) } else { (Began::File, Then::Ready) };
+        self.subject = Some(Subject::saved(path));
+        self.begin(began, Screen::Opening { then });
     }
 
     fn key(&self) -> Option<Key> {
@@ -546,7 +556,9 @@ impl Ibutton {
                 let Some(screen) = self.keyboard(Typed::Line(*line)) else { return Change::Stay.into() };
                 screen
             }
-            Screen::Broken { why: Why::File(error), .. } => Screen::Fault { error: error.clone(), scroll: Scroll::default() },
+            Screen::Broken { why: Why::File(error), .. } => {
+                Screen::Fault { error: error.clone(), scroll: Scroll::default() }
+            }
             _ => return Change::Stay.into(),
         };
         Change::Opened.into()
@@ -948,35 +960,34 @@ impl Area for Ibutton {
         if part == 0 { &Whole } else { &Copying }
     }
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
-        Some(match to {
-            To::Screen(At { entry: "" | "read", about: "", .. }) => Self::new(Began::Read, Self::read(Which::Any)),
-            To::Screen(At { entry: "add", .. }) => Self::new(Began::Add, Self::types(around.options.kind)),
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
+        match to {
+            To::Screen(At { entry: "" | "read", about: "", .. }) => {}
+            To::Screen(At { entry: "add", .. }) => self.begin(Began::Add, Self::types(around.options.kind)),
             To::Screen(At { entry: "pins", .. }) => {
-                Self::new(Began::Pins, Screen::Search { selected: 0, going: Some(None) })
+                self.begin(Began::Pins, Screen::Search { selected: 0, going: Some(None) });
             }
             // Only a program goes there, so it is in no list.
-            To::Screen(At { entry: "linked", .. }) => Self::new(Began::File, Screen::Linked),
-            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => Self::opening(Line::whole(path)?),
+            To::Screen(At { entry: "linked", .. }) => self.begin(Began::File, Screen::Linked),
+            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => self.begin_opening(Line::whole(path)?),
             To::Use(path) => {
                 let seconds = around.settings().files.closes_after.get().unsigned_abs();
-                Self::saved(Line::whole(path)?, Screen::Using { seconds, is_all: true })
+                self.begin_with(Subject::saved(Line::whole(path)?), Screen::Using { seconds, is_all: true });
             }
             To::Screen(_) | To::Errand(_) => return None,
-        })
+        }
+        Some(())
     }
 
     fn nature(&self) -> Nature {
         let says = match &self.screen {
-            Screen::Read { .. }
-            | Screen::Search { going: Some(_), .. }
-            | Screen::Keeping { .. } => Says::Signal(Signal::Working),
+            Screen::Read { .. } | Screen::Search { going: Some(_), .. } | Screen::Keeping { .. } => {
+                Says::Signal(Signal::Working)
+            }
             Screen::Using { .. } => Says::Signal(Signal::Sending),
             Screen::Found { .. } if matches!(self.began, Began::Add | Began::Draft) => Says::Nothing,
             Screen::Found { .. } | Screen::Saved { .. } => Says::Signal(Signal::Done),
-            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::Broken { .. } => {
-                Says::Signal(Signal::Failed)
-            }
+            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::Broken { .. } => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
         let end = match self.screen {
@@ -1161,8 +1172,8 @@ impl Area for Ibutton {
         self.has_new() || matches!(self.screen, Screen::Naming { .. } | Screen::Bytes { .. })
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        Self::asked(request)
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        self.begin_asked(request)
     }
 
     fn found(&self) -> JobFound<'_> {

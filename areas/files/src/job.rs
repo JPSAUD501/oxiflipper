@@ -2,10 +2,9 @@
 
 //! Something that changes the card, from the key that began it to what came of it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Line;
 use oxiflipper_protocol::oxi::{OnTaken, ProblemCode};
-use oxiflipper_ui::Both;
+use oxiflipper_ui::{Both, Stays};
 
 use crate::work::{Parts, Work};
 

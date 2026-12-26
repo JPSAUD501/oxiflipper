@@ -188,7 +188,8 @@ impl Update {
                     let Some(package) = self.packages.get(at) else { return give(Row::fact(say(common::NOT_ALL), "")) };
                     let icon = if package.wrong.is_some() { Icon::Warning } else { Icon::Update };
                     let row = Row::new(Name(package.name.as_str()), Action::press(say(common::OPEN))).icon(icon);
-                    let is_here = package.version().is_some() && package.version() == packages::version(self.here.as_str());
+                    let is_here =
+                        package.version().is_some() && package.version() == packages::version(self.here.as_str());
                     give(if is_here { row.detail(Detail::Chosen(true)) } else { row });
                 };
                 let picture = Picture::Icon(Icon::Folder);

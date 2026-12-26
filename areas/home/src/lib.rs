@@ -6,10 +6,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
-
 mod dolphin;
-
 mod guests;
 mod menu;
 mod record;
@@ -26,7 +23,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, List, find, label};
 use oxiflipper_ui::{
     Area, Around, Arrow, At, Both, Card, CardProblem, CardTrouble, Change, End, Ending, Entry, Language, Mood, Nature,
-    NoOptions, Returned, Route, Says, SdCard, Settings, Shown, Sight, Spot, Step, Target, Title, To, Told, Wish,
+    NoOptions, Returned, Route, Says, SdCard, Settings, Shown, Sight, Spot, Stays, Step, Target, Title, To, Told, Wish,
     settings::OpensOn,
     words::{card, common},
 };
@@ -233,6 +230,15 @@ impl Home {
     /// To the end of the way. The first time it says what is new there.
     fn end_of_way(&mut self, around: &Around<'_, '_, NoOptions>) {
         self.screen = if around.settings().home.knows_arrows { Screen::Dolphin } else { Screen::Arrows };
+    }
+
+    /// As if the device had just started, on this screen. Only the dolphin goes on where it stood.
+    fn begin_on(&mut self, screen: Screen) {
+        (self.screen, self.tab, self.selected) = (screen, Tab::Favorites, [0; Tab::ALL.len()]);
+        self.rows = Rows::default();
+        self.record = Record::default();
+        (self.led, self.on_menu, self.tabs_from) = (None, 0, None);
+        self.stage.try_again();
     }
 
     /// The first screen, once it is known which one that is, and what goes by the settings on any of them.
@@ -497,21 +503,29 @@ impl Area for Home {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         let To::Screen(At { entry, row, .. }) = to else { return None };
         let from = Under::Tabs;
-        let mut home = match entry {
-            "" => Self::default(),
-            "dolphin" => Self::on(Screen::Dolphin),
-            "clock" => Self::on(Screen::Clock { from }),
-            "passport" => Self::on(Screen::Passport { from, shows_all: false }),
-            "record" => Self::on(Screen::Record { is_read: false, scroll: Scroll::default() }),
-            "start" => Self::on(Screen::Start(Start::go_on(around))),
-            "start.language" => Self::on(Screen::Start(Start::again(around))),
-            tab => Self::at(Tab::ALL.into_iter().find(|one| one.name() == tab)?, row.unwrap_or(0)),
+        let (mut tab, mut selected) = (Tab::Favorites, 0);
+        let screen = match entry {
+            "" => Screen::First,
+            "dolphin" => Screen::Dolphin,
+            "clock" => Screen::Clock { from },
+            "passport" => Screen::Passport { from, shows_all: false },
+            "record" => Screen::Record { is_read: false, scroll: Scroll::default() },
+            "start" => Screen::Start(Start::go_on(around)),
+            "start.language" => Screen::Start(Start::again(around)),
+            name => {
+                tab = Tab::ALL.into_iter().find(|one| one.name() == name)?;
+                selected = row.unwrap_or(0);
+                Screen::Tabs
+            }
         };
-        home.begin(around);
-        Some(home)
+        self.begin_on(screen);
+        self.tab = tab;
+        self.selected[tab as usize] = selected;
+        self.begin(around);
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -629,7 +643,7 @@ impl Area for Home {
                 start::Next::Stays(change) => change.into(),
                 start::Next::Goes(screen) => Step::Go(Route::to(screen)),
                 start::Next::IsOver => {
-                    *self = Self::default();
+                    self.begin_on(Screen::First);
                     self.begin(around);
                     Change::Opened.into()
                 }

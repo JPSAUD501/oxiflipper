@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Journey, Key, Line, List, Row, Status, Touch, View, step,
     system::{Lock, Passcode},
 };
+use oxiflipper_stays::Stays;
 
 use crate::{
     beside::Goes,

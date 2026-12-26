@@ -2,8 +2,8 @@
 
 //! What a program asks of the header by name. Each thing opens the screen where a person does the same.
 
-use oxiflipper_ui::Stays;
 use core::fmt::Write as _;
+use oxiflipper_ui::Stays;
 
 use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::{

@@ -2,9 +2,8 @@
 
 //! The first screen, the lists that only lead on, and the questions before something that costs battery or time.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Content, Detail, Icon, List, Name, Row, Text, Touch, View, step};
-use oxiflipper_ui::{Around, Both, Change, Shown, Sight, settings::TrackMemory, words::common};
+use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Stays, settings::TrackMemory, words::common};
 
 use crate::{
     Give, Options, Place, Screen, TITLE,

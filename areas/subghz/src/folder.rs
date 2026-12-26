@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
 use core::cmp::Ordering;
+use oxiflipper_ui::Stays;
 
 /// What is in one folder: the folders first, then the files by their names.
 #[derive(Stays)]

@@ -3,10 +3,9 @@
 //! The remotes that are a pad under the keys of the device. Which key does what is one table, and the picture, the touch
 //! and the work all come from it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Axis, Content, Key, Name, Pad as Picture, Side, Touch, View};
 use oxiflipper_hid::{Buttons, Key as Usage, Media, Modifiers};
-use oxiflipper_ui::{Both, Change, Choice, Shown, Sight};
+use oxiflipper_ui::{Both, Change, Choice, Shown, Sight, Stays};
 
 use crate::{
     Remote,

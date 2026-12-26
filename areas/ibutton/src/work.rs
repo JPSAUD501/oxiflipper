@@ -2,12 +2,11 @@
 
 //! What the screens want done, and what comes of it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Error, Fault};
 use oxiflipper_ibutton::{Blank, Key, Protocol, Rom};
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::{Needs, Language};
+use oxiflipper_ui::{Language, Needs, Stays};
 
 /// A key, and where its memory is. That can be 8 KB, so no screen ever has it.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
@@ -161,8 +160,20 @@ impl oxiflipper_ui::Work for Work {
 
     fn needs(&self) -> Needs {
         match self {
-            Self::Read(_) | Self::Look | Self::Search { .. } | Self::Use { .. } | Self::Copy { .. } | Self::CopyMemory { .. } => Needs::IBUTTON,
-            Self::Open { .. } | Self::Peek { .. } | Self::Names { .. } | Self::Save { .. } | Self::Edit { .. } | Self::Keep(_) | Self::Put { .. } | Self::Kinds => Needs::NOTHING,
+            Self::Read(_)
+            | Self::Look
+            | Self::Search { .. }
+            | Self::Use { .. }
+            | Self::Copy { .. }
+            | Self::CopyMemory { .. } => Needs::IBUTTON,
+            Self::Open { .. }
+            | Self::Peek { .. }
+            | Self::Names { .. }
+            | Self::Save { .. }
+            | Self::Edit { .. }
+            | Self::Keep(_)
+            | Self::Put { .. }
+            | Self::Kinds => Needs::NOTHING,
         }
     }
 

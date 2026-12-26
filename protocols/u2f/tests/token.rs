@@ -5,8 +5,8 @@
 mod support;
 
 use oxiflipper_u2f::{
-    Certificate, CertificateFault, ChipFault, File, Known, LONGEST, News, Opened, PATIENCE, Purpose, Question, Reply, Site,
-    Slot, Start, Token, Trouble, about,
+    Certificate, CertificateFault, ChipFault, File, Known, LONGEST, News, Opened, PATIENCE, Purpose, Question, Reply,
+    Site, Slot, Start, Token, Trouble, about,
 };
 use p256::ecdsa::signature::hazmat::PrehashVerifier;
 use p256::ecdsa::{Signature, VerifyingKey};

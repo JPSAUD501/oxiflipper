@@ -2,20 +2,19 @@
 
 //! What a program asks for, and what it gets.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ibutton::{Key, Protocol, Rom};
 use oxiflipper_protocol::oxi::{
     IbuttonKindsResult, IbuttonKindsResultKind, IbuttonSearchResult, JobFound, Operation, ProblemCode, Request,
-    TagContentsResult, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagFactsResult, TagReadResult, TagReadTechnology,
-    TagUseResult,
+    TagContentsResult, TagFactsResult, TagReadResult, TagReadTechnology, TagUseResult,
 };
 use oxiflipper_ui::Area as _;
+use oxiflipper_ui::Stays;
 
 use crate::{
-    Began, By, Edit, End, Filling, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW, Which,
-    subject::{DRAFT, kind_of, make, rom_of},
-    words::{blank_name, digits, memory_of},
+    Began, By, Edit, End, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW,
+    subject::{DRAFT, kind_of, make},
+    words::{digits, memory_of},
 };
 
 /// The keys that were on the pins at once, in the order in which they were found.
@@ -136,14 +135,11 @@ pub(crate) fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, Pr
 }
 
 impl Ibutton {
-    pub(crate) fn asked(request: &Request<'_>) -> Result<Self, ProblemCode> {
-        let of = |subject, screen| Self { subject: Some(subject), ..Self::new(Began::File, screen) };
-        let area = match request {
-            Request::TagRead(request) if request.technology == TagReadTechnology::Ibutton => {
-                Self::new(Began::Read, Self::read(Which::Any))
-            }
+    pub(crate) fn begin_asked(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+        match request {
+            Request::TagRead(request) if request.technology == TagReadTechnology::Ibutton => {}
             Request::TagFacts(request) => {
-                of(Subject::saved(path(request.path)?), Screen::Opening { then: Then::Details })
+                self.begin_with(Subject::saved(path(request.path)?), Screen::Opening { then: Then::Details });
             }
             Request::TagSave(request) => {
                 let subject = match (request.kind, request.uid) {
@@ -152,7 +148,7 @@ impl Ibutton {
                 };
                 let by = By::Program { is_numbered: request.is_numbered };
                 let keep = Keep::New { path: path(request.path)?, by };
-                of(subject, Self::keeping(keep))
+                self.begin_with(subject, Self::keeping(keep));
             }
             Request::TagEdit(request) => {
                 let edit = match (request.uid, request.contents) {
@@ -167,24 +163,25 @@ impl Ibutton {
                     _ => return Err(ProblemCode::Invalid),
                 };
                 let subject = Subject::Saved { path: path(request.path)?, key: None, revision: request.revision };
-                of(subject, Self::keeping(Keep::Edit { edit, line: None }))
+                self.begin_with(subject, Self::keeping(Keep::Edit { edit, line: None }));
             }
             Request::TagContents(request) => {
                 let line = request.from as usize / LINE * LINE;
                 let screen = Screen::Data { line, window: None, from: Some(request.from) };
-                of(Subject::saved(path(request.path)?), screen)
+                self.begin_with(Subject::saved(path(request.path)?), screen);
             }
             Request::TagUse(request) => {
                 let screen = Screen::Using { seconds: request.seconds, is_all: true };
-                of(subject(request.path, request.kind, request.uid)?, screen)
+                self.begin_with(subject(request.path, request.kind, request.uid)?, screen);
             }
-            Request::IbuttonKinds => Self::new(Began::Add, Screen::Types { selected: 0, is_asked: true }),
+            Request::IbuttonKinds => self.begin(Began::Add, Screen::Types { selected: 0, is_asked: true }),
             Request::IbuttonSearch(request) => {
-                Self::new(Began::Pins, Screen::Search { selected: 0, going: Some(Some(request.seconds)) })
+                self.begin(Began::Pins, Screen::Search { selected: 0, going: Some(Some(request.seconds)) });
             }
             _ => return Err(ProblemCode::Unsupported),
-        };
-        Ok(Self { asked: request.operation(), ..area })
+        }
+        self.asked = request.operation();
+        Ok(())
     }
 
     pub(crate) fn gives(&self) -> JobFound<'_> {

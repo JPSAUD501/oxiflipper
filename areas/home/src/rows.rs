@@ -2,12 +2,11 @@
 
 //! The part of a long list that is in memory: the rows around the selected one.
 
-use oxiflipper_ui::Stays;
 use core::ops::Range;
 
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::List;
-use oxiflipper_ui::Target;
+use oxiflipper_ui::{Stays, Target};
 
 use crate::work::{Edge, Shelf, Work};
 

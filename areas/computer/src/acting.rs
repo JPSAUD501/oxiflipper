@@ -2,7 +2,6 @@
 
 //! What a program does with the keyboard and the mouse, by the same work as the person.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_badusb::{Layout, key, media, modifier};
 use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Signal, View};
 use oxiflipper_hid::Buttons;
@@ -13,7 +12,7 @@ use oxiflipper_protocol::oxi::{
     ComputerType, ComputerTypeResult, JobFound, MeetingPress, MeetingPressSystem, MeetingPressWhat, ProblemCode,
     Request,
 };
-use oxiflipper_ui::{Both, Change, Choice, End, Ending, Nature, Says, Shown, Sight, Step, Told, words::common};
+use oxiflipper_ui::{Both, Change, Choice, End, Ending, Nature, Says, Shown, Sight, Stays, Step, Told, words::common};
 
 use crate::{
     PC_OR_PHONE,
