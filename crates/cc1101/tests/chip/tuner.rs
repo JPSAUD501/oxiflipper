@@ -3,7 +3,8 @@
 //! One job after another, by somebody who does not know what the chip was doing.
 
 use oxiflipper_cc1101::{
-    Airtime, Direct, Frequency, LONGEST_PACKET, Payload, Place, Preset, Range, Refusal, Rules, Station, Trouble, Tuner,
+    Airtime, Direct, Frequency, LONGEST_PACKET, Path, Payload, Place, Preset, Range, Refusal, Rules, Station, Trouble,
+    Tuner,
 };
 
 use crate::pretend::Bench;
@@ -61,6 +62,36 @@ fn a_refused_signal_leaves_a_chip_that_still_listens() {
     assert_eq!(tuner.strength(), None);
     tuner.listen(&here).expect("it listens again");
     assert!(tuner.strength().is_some());
+}
+
+/// Whoever tests the ways to the antenna has the chip on one that does not fit its frequency, also from one frequency to
+/// the next.
+#[test]
+fn a_path_that_was_chosen_stays_for_as_long_as_it_is_wanted() {
+    let (bench, airtime) = (Bench::new(None), Airtime::new(|| 0));
+    let mut tuner = Tuner::new(bench.radio("inside"));
+    // The pin of the chip that is half of the switch, and the one of the processor that is the other.
+    let faces = |bench: &Bench| {
+        let chip = bench.chip();
+        (chip.registers[0], chip.switch)
+    };
+    let usual = Preset::AM650;
+    let fresh = |hertz| {
+        let bench = Bench::new(None);
+        let _receiving =
+            bench.radio("inside").tune(&usual, station(usual, hertz).frequency).map(|tuned| tuned.receive());
+        faces(&bench)
+    };
+    tuner.through(Some(Path::High));
+    for hertz in [433_920_000, 434_420_000] {
+        tuner.listen(&station(usual, hertz)).expect("it listens");
+        assert_eq!(faces(&bench), fresh(868_350_000));
+        tuner.send(&station(usual, hertz), &RULES, &airtime).expect("it sends");
+        assert_eq!(faces(&bench), fresh(868_350_000));
+    }
+    tuner.through(None);
+    tuner.listen(&station(usual, 433_920_000)).expect("it listens");
+    assert_eq!(faces(&bench), fresh(433_920_000));
 }
 
 /// The person pulls the module out while it listens, and puts it back.

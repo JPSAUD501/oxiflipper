@@ -49,7 +49,20 @@ impl<'b> Field<'b> {
         contact: Peri<'b, PB14>,
         carrier: Carrier,
     ) -> Option<Self> {
-        let beat = Beat::new(carrier).filter(|beat| beat.off > 0)?;
+        Self::of(timer, out, pull, contact, Beat::new(carrier)?)
+    }
+
+    /// The same, in beats of the timer.
+    pub fn of(
+        timer: Peri<'b, TIM1>,
+        out: &'b mut Silent<PB13>,
+        pull: Peri<'b, PA2>,
+        contact: Peri<'b, PB14>,
+        beat: Beat,
+    ) -> Option<Self> {
+        if beat.off == 0 || beat.off >= beat.period {
+            return None;
+        }
         let contact = ground(contact);
         let pull = Pull::off(pull);
         let timer = Clocked::new(timer);

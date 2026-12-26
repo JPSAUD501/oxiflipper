@@ -3,7 +3,7 @@
 use core::task::{Context, Poll};
 
 use embassy_time::{Duration, Instant};
-use oxiflipper_cc1101::{self as cc1101, Board, Direct, Payload, Radio, Station, Strength, Trouble, Tuner};
+use oxiflipper_cc1101::{self as cc1101, Board, Direct, Path, Payload, Radio, Station, Strength, Trouble, Tuner};
 use oxiflipper_ports::{Ear, Emitter, LONGEST_PACKET, Late, Limits, Meter, Packet, RadioGone as Gone, Unheard};
 use oxiflipper_signal::{Carrier, Pulse};
 
@@ -22,6 +22,9 @@ const LOOK: Duration = Duration::from_millis(1);
 pub trait Side {
     /// Whether the chip is there.
     fn answers(&mut self) -> bool;
+
+    /// Which way signals go to the antenna from the next `tune` on. None is the one that fits the frequency.
+    fn through(&mut self, path: Option<Path>);
 
     /// Goes there and is silent. [`Trouble::Absent`] is a chip that is not there.
     fn tune(&mut self, to: &Station<Direct>, has_sound: bool) -> Result<(), Trouble>;
@@ -151,6 +154,10 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
         let answers = self.signals.0.tune(&anywhere).is_ok();
         self.signals.0.rest();
         answers
+    }
+
+    fn through(&mut self, path: Option<Path>) {
+        self.signals.0.through(path);
     }
 
     fn tune(&mut self, to: &Station<Direct>, has_sound: bool) -> Result<(), Trouble> {

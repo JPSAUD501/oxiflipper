@@ -22,7 +22,7 @@ impl<'b> Antenna<'b> {
     pub async fn talk(&mut self, reader: &mut dyn Reader) -> Result<(), NearFault> {
         self.0.reading().talk(reader).await.map_err(|fault| match fault {
             Fault::Bus => NearFault::Bus,
-            Fault::WrongChip => NearFault::WrongChip,
+            Fault::WrongChip(_) => NearFault::WrongChip,
             Fault::Oscillator => NearFault::Oscillator,
             Fault::Stuck => NearFault::Stuck,
         })

@@ -238,7 +238,7 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
 
     found.is("it waits with something else there", true);
     press(&mut keys, &[Key::Right]).await;
-    found.is("it is something else", jobs.look().await == Err(Problem::Chip(Trouble::Stranger)));
+    found.is("it is something else", matches!(jobs.look().await, Err(Problem::Chip(Trouble::Stranger { .. }))));
     found.is("no pin is left driven", is_at_rest());
 
     found.is("it waits with the module", true);

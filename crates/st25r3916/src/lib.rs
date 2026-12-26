@@ -49,7 +49,7 @@ use registers::{Command, Interrupts, Register, display, operation};
 
 pub use card::Guise;
 pub use doors::{Line, Moment, Wires};
-pub use field::Watching;
+pub use field::{Shining, Watching};
 pub use load::Load;
 pub use reader::Reading;
 
@@ -57,16 +57,17 @@ pub use reader::Reading;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fault {
     Bus,
-    /// Something else answers, or nothing.
-    WrongChip,
+    /// Something else answers, or nothing. It is what [`IDENTITY`] would be.
+    WrongChip(u8),
     /// The crystal does not start.
     Oscillator,
     /// The chip does not say that it did what it was told to.
     Stuck,
 }
 
-/// The top five bits of [`Register::Identity`]. The others are the revision.
-const IDENTITY: u8 = 0b00101;
+/// What the register of the identity says, without its last three bits, which are the revision.
+pub const IDENTITY: u8 = 0b00101 << 3;
+const REVISION: u8 = 0b111;
 
 /// When the supply is below this, the regulators have to know that it is not the 5 V one. It is 3.6 V, in steps of
 /// 23.4 mV.
@@ -153,8 +154,8 @@ pub fn rest(spi: impl SpiDevice) -> Result<(), Fault> {
     let mut bus = Bus::new(spi);
     bus.rest()?;
     let [identity] = bus.read(Register::Identity)?;
-    if identity >> 3 != IDENTITY {
-        return Err(Fault::WrongChip);
+    if identity & !REVISION != IDENTITY {
+        return Err(Fault::WrongChip(identity));
     }
     let [operation] = bus.read(Register::Operation)?;
     if operation == 0 { Ok(()) } else { Err(Fault::Stuck) }
@@ -183,8 +184,8 @@ impl<S: SpiDevice, L: Line> Job<'_, S, L> {
         const STRONG: u8 = 0x04;
         radio.bus.write(Register::Pins, &[0x07, STRONG])?;
         let [identity] = radio.bus.read(Register::Identity)?;
-        if identity >> 3 != IDENTITY {
-            return Err(Fault::WrongChip);
+        if identity & !REVISION != IDENTITY {
+            return Err(Fault::WrongChip(identity));
         }
         settings::prepare(&mut radio.bus)?;
         radio.bus.interrupts()?;

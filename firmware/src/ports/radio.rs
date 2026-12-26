@@ -103,7 +103,7 @@ impl<'b> SubGhz<'b> {
         tune(self.side()).map(|()| to).map_err(|trouble| {
             defmt::warn!("the radio is not tuned: {}", defmt::Debug2Format(&trouble));
             match (to, trouble) {
-                (Used::Outside, Trouble::Absent | Trouble::Stranger) => Untuned::NoModule,
+                (Used::Outside, Trouble::Absent | Trouble::Stranger { .. }) => Untuned::NoModule,
                 _ => Untuned::NoRadio,
             }
         })

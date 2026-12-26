@@ -359,6 +359,22 @@ fn the_field_of_somebody_else_is_seen() {
     assert!(door.is_at_rest() && other_door.is_at_rest());
 }
 
+#[test]
+fn a_field_with_nothing_on_it_stays_until_it_is_dropped() {
+    let world = world();
+    let (door, other_door) = (chip(&world), chip(&world));
+    let mut radio = started(&door);
+    let mut other = started(&other_door);
+    let mut watching = run(&world, pin!(other.watch()), &mut []).expect("it watches");
+    let mut next = || run(&world, pin!(watching.change()), &mut []);
+    assert_eq!(next(), Ok(false));
+    let mut shining = run(&world, pin!(radio.shine()), &mut []).expect("it goes on");
+    assert_eq!((next(), shining.is_on()), (Ok(true), Ok(true)));
+    drop(shining);
+    assert_eq!(next(), Ok(false));
+    assert!(door.is_at_rest());
+}
+
 /// A call can be dropped wherever it waits, by a person who leaves. The field is off then, and all goes on from there.
 #[test]
 fn what_is_dropped_halfway_leaves_the_chip_at_rest() {
