@@ -6,7 +6,7 @@
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 
 use super::{ACTED, App, Shell};
-use crate::work::{By, Permit};
+use crate::work::{By, Permit, Work as _};
 
 /// A command that does more than read, or that did a moment ago.
 pub(super) struct Typed {
@@ -45,6 +45,12 @@ impl<A: App> Shell<A> {
     pub fn permit_terminal(&self) -> Option<Permit> {
         let effect = self.typed.as_ref()?.does.filter(|effect| *effect > Effect::Listens)?;
         Some(Permit::new(By::Agent, effect))
+    }
+
+    /// What the job with this number is called, for a command that finds its place taken.
+    pub fn name_of(&self, number: u32) -> Option<&'static str> {
+        let given = self.given.as_ref().filter(|given| given.number == number).map(|given| given.work.name());
+        given.or_else(|| self.name_beside(number))
     }
 
     /// Whether a command does something now, so that the device stays open.

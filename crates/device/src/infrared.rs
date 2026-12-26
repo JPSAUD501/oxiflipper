@@ -20,8 +20,8 @@ pub trait Infrared {
     /// From here on [`Infrared::heard`] has what comes, decoded or only as pulses.
     fn listen(&mut self, decodes: bool);
     fn heard(&mut self) -> Option<Signal>;
-    /// Of the last signal that has no protocol, in microseconds. It starts with the light on.
-    fn pulse(&self, number: usize) -> Option<u32>;
+    /// The next one of the last signal that has no protocol, in microseconds. It starts with the light on.
+    async fn pulse(&mut self) -> Option<u32>;
 
     /// Forgets the pulses that were added.
     fn clear(&mut self);
@@ -143,8 +143,8 @@ pub enum Run {
     Listen {
         decodes: bool,
         is_on: bool,
-        /// Of the signal that is shown: the next pulse, and how many there are.
-        shown: Option<(usize, usize)>,
+        /// How many pulses are left of the signal that is shown.
+        shown: Option<usize>,
     },
     Send {
         what: What,
@@ -236,11 +236,11 @@ impl<I: Infrared> InfraredCommands<I> {
         Next::More
     }
 
-    fn listen(
+    async fn listen(
         &mut self,
         decodes: bool,
         is_on: &mut bool,
-        shown: &mut Option<(usize, usize)>,
+        shown: &mut Option<usize>,
         now: u64,
         page: &mut Page<'_>,
     ) -> Next {
@@ -251,9 +251,9 @@ impl<I: Infrared> InfraredCommands<I> {
             self.infrared.listen(decodes);
         }
         while page.room() > LINE {
-            if let Some((next, count)) = *shown {
-                let pulse = if next < count { self.infrared.pulse(next) } else { None };
-                *shown = pulse.map(|_| (next + 1, count));
+            if let Some(left) = *shown {
+                let pulse = if left > 0 { self.infrared.pulse().await } else { None };
+                *shown = pulse.map(|_| left - 1);
                 match pulse {
                     Some(pulse) => _ = page.number(pulse.into()).text(" "),
                     None => _ = page.text("\r\n"),
@@ -264,7 +264,7 @@ impl<I: Infrared> InfraredCommands<I> {
                 None => return Next::At(now + LOOK_EVERY),
                 Some(Signal::Raw(count)) => {
                     page.text("RAW, ").number(count as u64).text(" samples:\r\n");
-                    *shown = Some((0, count));
+                    *shown = Some(count);
                 }
                 Some(Signal::Message(message)) => {
                     let Some(protocol) = self.infrared.protocol(message.protocol) else { continue };
@@ -472,7 +472,7 @@ impl<I: Infrared> Commands for InfraredCommands<I> {
         let Around { now, page, .. } = around;
         match run {
             Run::Usage { is_wrong, remote } => self.usage(*is_wrong, remote, page).await,
-            Run::Listen { decodes, is_on, shown } => self.listen(*decodes, is_on, shown, now, page),
+            Run::Listen { decodes, is_on, shown } => self.listen(*decodes, is_on, shown, now, page).await,
             Run::Send { what, is_on } => {
                 if !*is_on {
                     *is_on = true;

@@ -106,7 +106,7 @@ impl Hearing {
             }
             self.heard += 1;
         }
-        ended.or(found.filter(|found| !found.is_repeat).map(|found| Found::Heard(Heard::Known(found.message))))
+        ended.or(found.map(said))
     }
 
     /// Nothing came for [`SILENCE`].
@@ -118,7 +118,7 @@ impl Hearing {
         let is_known = core::mem::take(&mut self.is_known) || found.is_some();
         let heard = core::mem::take(&mut self.heard);
         if is_known || heard < FEWEST {
-            return found.filter(|found| !found.is_repeat).map(|found| Found::Heard(Heard::Known(found.message)));
+            return found.map(said);
         }
         if self.hear_as == HearAs::Known {
             return Some(Found::Unknown);
@@ -142,6 +142,10 @@ impl Hearing {
     }
 }
 
+fn said(found: oxiflipper_infrared::Found) -> Found {
+    if found.is_repeat { Found::Again(found.message) } else { Found::Heard(Heard::Known(found.message)) }
+}
+
 impl Held {
     /// The receiver takes the carrier away, so nobody knows which one it was. This is what most remotes have.
     pub(crate) const CARRIER: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
@@ -154,7 +158,7 @@ impl Held {
     }
 
     /// Forgets all that was learned.
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         (self.first, self.count, self.safe, self.on_card) = (0, 0, 0, OnCard::NOTHING);
     }
 

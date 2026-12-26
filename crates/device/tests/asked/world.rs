@@ -569,6 +569,8 @@ impl Rfid for Coil {
 pub struct Light {
     world: World,
     heard: Later<Signal>,
+    /// The next pulse of the signal that is shown.
+    shown: usize,
     added: Vec<u32>,
     decoded: VecDeque<infrared::Decoded>,
     names: VecDeque<&'static str>,
@@ -596,7 +598,14 @@ const PULSES: [u32; 7] = [9_000, 4_500, 560, 1_690, 560, 40_000, 560];
 
 impl Light {
     const fn new(world: World) -> Self {
-        Self { world, heard: Later::never(), added: Vec::new(), decoded: VecDeque::new(), names: VecDeque::new() }
+        Self {
+            world,
+            heard: Later::never(),
+            shown: 0,
+            added: Vec::new(),
+            decoded: VecDeque::new(),
+            names: VecDeque::new(),
+        }
     }
 
     fn has(&self, remote: &str) -> Result<(), NoRemote> {
@@ -627,8 +636,9 @@ impl Infrared for Light {
         self.heard.next(&self.world)
     }
 
-    fn pulse(&self, number: usize) -> Option<u32> {
-        PULSES.get(number).copied()
+    async fn pulse(&mut self) -> Option<u32> {
+        self.shown = (self.shown + 1) % PULSES.len();
+        Some(PULSES[(self.shown + PULSES.len() - 1) % PULSES.len()])
     }
 
     fn clear(&mut self) {

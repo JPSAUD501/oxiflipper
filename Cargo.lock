@@ -3033,6 +3033,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-operations"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-area-infrared",
+ "oxiflipper-catalog",
+ "oxiflipper-console",
+ "oxiflipper-design",
+ "oxiflipper-device",
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-oracle"
 version = "0.1.0"
 dependencies = [

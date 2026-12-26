@@ -3,7 +3,7 @@
 use oxiflipper_files::{Data, Decimal, Line};
 use oxiflipper_signal::{self as signal, Carrier, Decoder as _, Level, Pulse};
 
-use crate::{Decoder, Encoder, Message};
+use crate::{Decoder, Encoder, Found, Message};
 
 /// What a button of a remote sends.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,6 +57,13 @@ impl<'a> Raw<'a> {
         let mut decoder = Decoder::default();
         let found = self.pulses().find_map(|pulse| decoder.feed(pulse));
         found.or_else(|| decoder.silence()).map(|found| found.message)
+    }
+
+    /// Everything that a protocol makes of it, with what a held button says. What only a silence would end does not count,
+    /// as it does not in Momentum.
+    pub fn messages(&self) -> impl Iterator<Item = Found> {
+        let mut decoder = Decoder::default();
+        self.pulses().filter_map(move |pulse| decoder.feed(pulse))
     }
 
     /// The same when the recording has nothing else, so that all of it is in the message.

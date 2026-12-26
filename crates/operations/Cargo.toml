@@ -1,0 +1,29 @@
+[package]
+name = "oxiflipper-operations"
+description = "What stands behind the commands of the cable: the same jobs that the screens run"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-app.workspace = true
+oxiflipper-area-infrared = { path = "../../areas/infrared" }
+oxiflipper-console.workspace = true
+oxiflipper-design.workspace = true
+oxiflipper-device.workspace = true
+oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-signal.workspace = true
+oxiflipper-ui.workspace = true
+
+[dev-dependencies]
+oxiflipper-catalog.workspace = true
+oxiflipper-golden.workspace = true
+oxiflipper-pretend.workspace = true
+oxiflipper-storage.workspace = true
+
+[lints]
+workspace = true
