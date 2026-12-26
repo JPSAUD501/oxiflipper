@@ -5,9 +5,8 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::task::{Context, Poll};
 
-use oxiflipper_ports::{self as ports, Clock as _, Heard, Late, WakerSlot};
+use oxiflipper_ports::{self as ports, Clock as _, Heard, Late, WakerSlot, codes::Debounce};
 use oxiflipper_signal::{Carrier, Level, Pulse};
-use oxiflipper_subghz::Debounce;
 
 use crate::Clock;
 

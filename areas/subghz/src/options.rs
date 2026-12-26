@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Signal, Text};
+use oxiflipper_ports::codes::{Group, Hidden, Name, Preset, Selection, Settings, Step, Strength, is_frequency};
 use oxiflipper_ports::{Copies, Limits, SerialPins};
-use oxiflipper_subghz::{Group, Hidden, Name, Preset, Selection, Settings, Step, Strength, is_frequency};
 use oxiflipper_ui::{
     Both, Choice, options,
     options::{Kind, Number, Value},

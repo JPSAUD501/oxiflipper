@@ -5,16 +5,20 @@
 use core::fmt::{self, Display};
 
 use oxiflipper_kit::{Both, Language};
-use oxiflipper_subghz::{Action, Alert, Channel, Device, Event, Fact, Model, PinKey, State, Switch, Switches};
+use oxiflipper_subghz::{Action, Alert, Channel, Code, Device, Event, Fact, Model, PinKey, State, Switch, Switches};
 
 use crate::sheet::Sheet;
 
-pub fn add(sheet: &mut Sheet, language: Language, fact: Fact) {
+/// The code is the one that the fact is about.
+pub fn add(sheet: &mut Sheet, language: Language, code: &Code, fact: Fact) {
     let say = |english, portuguese| *Both { english, portuguese }.of(language);
     let yes_or_no = |is_so| if is_so { say("Yes", "Sim") } else { say("No", "Não") };
     match fact {
         Fact::Model(of) => sheet.add(say("Model", "Modelo"), format_args!("{}", model(of).of(language))),
-        Fact::Serial(serial) => sheet.add(say("Serial", "Serial"), format_args!("{serial:X} ({serial})")),
+        Fact::Serial(serial) => {
+            let serial = serial.get();
+            sheet.add(say("Serial", "Serial"), format_args!("{serial:X} ({serial})"));
+        }
         Fact::PrintedSerial(serial) => sheet.add(say("Printed", "Impresso"), format_args!("{serial}")),
         Fact::Button(button, does) => {
             let name = say("Button", "Botão");
@@ -26,10 +30,13 @@ pub fn add(sheet: &mut Sheet, language: Language, fact: Fact) {
         Fact::Buttons(buttons) => sheet.add(say("Buttons", "Botões"), format_args!("{buttons:04b}")),
         Fact::Counter(count) => sheet.add(say("Counter", "Contador"), format_args!("{count:X} ({count})")),
         Fact::Held(count) => sheet.add(say("Held for", "Segurado"), format_args!("{count}")),
-        Fact::Maker(Some(name)) => sheet.add(say("Maker", "Fabricante"), format_args!("{}", name.as_str())),
-        Fact::Maker(None) => {
+        Fact::Maker => {
             let unknown = say("Sub-GHz can find it with its keys", "O Sub-GHz pode achar com as chaves dele");
-            sheet.add(say("Maker", "Fabricante"), format_args!("{unknown}"));
+            let maker = code.known_maker();
+            sheet.add(
+                say("Maker", "Fabricante"),
+                format_args!("{}", maker.as_ref().map_or(unknown, |name| name.as_str())),
+            );
         }
         Fact::Seed(Some(seed)) => sheet.add(say("Seed", "Semente"), format_args!("{seed:08X}")),
         Fact::Seed(None) => sheet.add(say("Seed", "Semente"), format_args!("{}", say("Not known", "Não se sabe"))),

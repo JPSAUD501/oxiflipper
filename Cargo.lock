@@ -2047,7 +2047,6 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
- "oxiflipper-subghz",
  "oxiflipper-ui",
 ]
 
@@ -2305,6 +2304,14 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-timepiece",
+]
+
+[[package]]
+name = "oxiflipper-codes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-signal",
 ]
 
 [[package]]
@@ -3126,6 +3133,7 @@ name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-codes",
  "oxiflipper-design",
  "oxiflipper-edges",
  "oxiflipper-files",
@@ -3491,6 +3499,7 @@ dependencies = [
 name = "oxiflipper-subghz"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",

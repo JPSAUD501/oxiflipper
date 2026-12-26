@@ -37,13 +37,9 @@ impl Kind for Roger {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 28
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let Some(remote) = Self::remote(code, secret) else { return };
-        tell(Fact::Serial(remote.serial));
+        tell(Fact::serial(remote.serial));
         tell(Fact::Command((code.key() & 0xFF) as u16));
         tell(Fact::Button(remote.button, None));
     }

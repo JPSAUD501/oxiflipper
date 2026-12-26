@@ -112,7 +112,7 @@ impl Subghz {
             Screen::Teach(stage) => match stage.does() {
                 Does::Person(_) => self.go_on(stage),
                 Does::Sends(whose, _) if self.sent_from(whose).is_some() => {
-                    self.way.top_mut().sent = Sent::Now(oxiflipper_subghz::Key::Ok);
+                    self.way.top_mut().sent = Sent::Now(oxiflipper_ports::codes::Key::Ok);
                     Change::Moved.into()
                 }
                 Does::Sends(..) | Does::Hears(_) => STAY,

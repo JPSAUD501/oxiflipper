@@ -4,8 +4,8 @@ use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::pairs::{End, Heard, Pairs, Reading, Span};
 use super::{Bits, Kind, Listener, keeloq};
+use crate::Lock;
 use crate::keeloq::{decrypt, encrypt, key_of_remote};
-use crate::owner::Lock;
 use crate::sender::Find;
 use crate::{Code, Extra, Fact, Learning, Maker, MakerKey, Name, Owner, Protocol, Refused, Remote, Secret};
 
@@ -99,20 +99,16 @@ impl Kind for StarLine {
     type Listener = Ears;
     type Frame = u64;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let (fixed, hopping) = halves(code);
         if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::Serial(remote.serial));
+            tell(Fact::serial(remote.serial));
             tell(Fact::Button(remote.button, None));
             remote.counter.map(Fact::Counter).into_iter().for_each(&mut *tell);
         }
         tell(Fact::Fixed(fixed));
         tell(Fact::Hopping(hopping));
-        tell(Fact::Maker(keeloq::maker(code, secret)));
+        tell(Fact::Maker);
     }
 
     fn remote(code: &Code, secret: &Secret) -> Option<Remote> {
@@ -135,8 +131,7 @@ impl Kind for StarLine {
     }
 
     fn blank(bits: u16) -> Option<Code> {
-        let blank = Code::heard(Protocol::StarLine, bits, 0).with(Extra::Maker(Maker::default()));
-        Self::fits(bits).then_some(blank)
+        Some(Code::new(Protocol::StarLine, bits, 0)?.with(Extra::Maker(Maker::default())))
     }
 
     fn owner(code: &Code, key: &MakerKey) -> Option<Owner> {

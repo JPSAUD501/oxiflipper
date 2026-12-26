@@ -15,6 +15,8 @@ from collections.abc import Callable, Iterator
 from contextlib import suppress
 from pathlib import Path
 
+from built import complaint
+
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
 # What firmware/examples/trial/report.rs has in the memory.
 MARK = b"oxi trial report"
@@ -35,6 +37,8 @@ class Trial:
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
 
     def __init__(self, firmware: Path, emulator: Path, *given: str, counts: bool = True):
+        if why := complaint(emulator):
+            raise NoEmulator(why)
         sys.path.insert(0, str(emulator / "scripts"))
         # Short, because the path of a socket has at most 107 bytes.
         self.name = f"trial-{os.getpid()}"

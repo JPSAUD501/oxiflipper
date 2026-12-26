@@ -48,7 +48,6 @@ oxiflipper-signal.workspace = true
 oxiflipper-speaker.workspace = true
 oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
 oxiflipper-storage.workspace = true
-oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 oxiflipper-usb.workspace = true
@@ -65,6 +64,7 @@ oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-modules.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
 oxiflipper-sandbox.workspace = true
+oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-tetris = { path = "../apps/tetris" }
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 

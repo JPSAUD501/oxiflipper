@@ -4,7 +4,7 @@ use core::fmt::{self, Display};
 
 use oxiflipper_design::Icon;
 use oxiflipper_kit::{Both, Language};
-use oxiflipper_subghz::{Preset, Protocol, Search};
+use oxiflipper_subghz::{Codes as _, Engine, Preset, Protocol, Search};
 
 use crate::count::Counting;
 use crate::facts::{Time, add};
@@ -142,8 +142,9 @@ fn signal(sheet: &mut Sheet, said: &Said, language: Language) {
 fn code(sheet: &mut Sheet, said: &Said, language: Language) {
     if let Some(code) = &said.code {
         // Some makers need no key, and some files say it themselves.
-        let (code, secret) = Search::new(code).finish();
-        code.facts(&secret, |fact| add(sheet, language, fact));
+        let codes = Engine::default();
+        let (code, secret) = Search::new(&codes, code).finish(&codes);
+        codes.facts(&code, &secret, &mut |fact| add(sheet, language, &code, fact));
     }
     for (name, value) in FIELDS.into_iter().zip(said.fields) {
         if let Some(value) = value {

@@ -4,6 +4,9 @@
 
 use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Progress, View};
 use oxiflipper_ports::Limits;
+use oxiflipper_ports::codes::{
+    Code, Extra, Maker, Name as KeyName, Pace, Protocol, Radio as Tuned, Selection, Strength,
+};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SignalSendResult, SubghzBand, SubghzCreate, SubghzCreateResult,
     SubghzDecodeResult, SubghzEdit, SubghzEditResult, SubghzEncryptResult, SubghzFactsResult, SubghzFindResult,
@@ -12,15 +15,12 @@ use oxiflipper_protocol::oxi::{
     SubghzSave, SubghzSend, SubghzSendResult, SubghzSignal, SubghzStatusResult, SubghzStepsResult,
 };
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{
-    Code, Extra, Maker, Name as KeyName, Pace, Protocol, Radio as Tuned, Secret, Selection, Strength,
-};
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
 
 use crate::{
-    Brand, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module,
-    Numbers, Of, Opened, Options, Origin, Place, Problem, Repeats, STAY, Screen, Sheet, Sky, Strongest, Subghz, What,
-    WhenFull, Where, Which, Why, Work,
+    Brand, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Meaning, Model, Modulation,
+    Module, Numbers, Of, Opened, Options, Origin, Place, Problem, Repeats, STAY, Screen, Sheet, Sky, Strongest, Subghz,
+    What, WhenFull, Where, Which, Why, Work,
     finder::{self, Find},
     job::said_seed,
     lessons::{Course, Lesson, Task},
@@ -319,7 +319,7 @@ impl Subghz {
             Asked::Tell { times } => match self.opened.as_ref()? {
                 Opened { frequency, modulation: Some(modulation), kind: Kind::Code { code, .. }, .. } => {
                     let what = What::Told { frequency: *frequency, modulation: *modulation, code: *code };
-                    Work::Send(self.sending(what, Which::Key(oxiflipper_subghz::Key::Ok), How::Times(times)))
+                    Work::Send(self.sending(what, Which::Key(oxiflipper_ports::codes::Key::Ok), How::Times(times)))
                 }
                 _ => return None,
             },
@@ -581,8 +581,8 @@ impl Subghz {
                 SubghzSignal { protocol: "RAW", milliseconds: *milliseconds, pulses: *pulses, ..signal }
             }
             Kind::Bits { bits, pulse } => SubghzSignal { protocol: "BinRAW", bits: *bits, pulse: *pulse, ..signal },
-            Kind::Code { code, secret, mode } => {
-                let remote = code.remote(secret);
+            Kind::Code { code, means, mode } => {
+                let remote = means.remote;
                 let counter = remote.and_then(|remote| remote.counter);
                 let (pulse, maker, seed) = match code.extra() {
                     Extra::Pace(pace) => (pace.pulse, "", None),
@@ -602,7 +602,7 @@ impl Subghz {
                     has_counter: counter.is_some(),
                     counter: counter.unwrap_or(0),
                     mode: *mode,
-                    seed: seed.or_else(|| said_seed(code).map(|seed| seed.get())),
+                    seed: seed.or_else(|| said_seed(code, means).map(|seed| seed.get())),
                     ..signal
                 }
             }
@@ -743,7 +743,7 @@ fn described(asked: &SubghzSave<'_>) -> Result<Opened, ProblemCode> {
         "" => Modulation::Am650,
         name => Modulation::read(name).ok_or(ProblemCode::Invalid)?,
     };
-    let kind = Kind::Code { code, secret: Secret::None, mode: 0 };
+    let kind = Kind::Code { code, means: Meaning::default(), mode: 0 };
     Ok(Opened { frequency, modulation: Some(modulation), place: None, kind, when: Stamp::EARLIEST })
 }
 

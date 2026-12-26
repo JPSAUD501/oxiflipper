@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "oxiflipper-codes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-signal",
+]
+
+[[package]]
 name = "oxiflipper-files"
 version = "0.1.0"
 
@@ -14,7 +22,7 @@ version = "0.1.0"
 name = "oxiflipper-subghz"
 version = "0.1.0"
 dependencies = [
- "oxiflipper-files",
+ "oxiflipper-codes",
  "oxiflipper-signal",
 ]
 

@@ -45,7 +45,7 @@ use oxiflipper_infrared::{Decoder, Found};
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::{self as port, Listening, Permit, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse, Source};
-use oxiflipper_subghz::{Receiver, SILENCE as BETWEEN_CODES, Selection};
+use oxiflipper_subghz::{Codes, Engine, SILENCE as BETWEEN_CODES, Selection};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
@@ -560,18 +560,19 @@ async fn hear_subghz(bench: &mut Bench, rings: &mut Rings<'static>) {
     order_the_chip(bench, &[&[0x02, 0x0d], &[0x4d, 0x10, 0xb0, 0x71], &[0x34]]);
     let pin = bench.subghz_data.reborrow();
     let mut air = subghz::Air::new(bench.timer_2.reborrow(), dma!(bench, rings), pin, BETWEEN_CODES, None);
-    let mut receiver = Receiver::new(Selection::ALL);
+    let mut codes = Engine::default();
+    codes.listen(Selection::ALL);
     let mut pulses = [Pulse::low(0); 1];
     loop {
         let Either::First(heard) = select(air.hear(&mut pulses), OK.wait()).await else {
-            receiver = Receiver::new(Selection::ALL);
+            codes.listen(Selection::ALL);
             REPORT.done.fetch_add(1, Relaxed);
             continue;
         };
         note_all(heard, &pulses);
         let found = match heard {
-            port::Heard::Pulses(_) => receiver.feed(pulses[0]),
-            port::Heard::Silence => receiver.silence(),
+            port::Heard::Pulses(_) => codes.hear(pulses[0]),
+            port::Heard::Silence => codes.silence(),
             port::Heard::Lost => None,
         };
         if let Some(code) = found {

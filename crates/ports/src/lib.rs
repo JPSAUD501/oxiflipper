@@ -22,6 +22,7 @@ mod beacon;
 pub mod bench;
 mod card;
 mod clock;
+pub mod codes;
 pub mod computer;
 pub mod contact;
 mod ear;

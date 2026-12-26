@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::Name;
-
 /// One thing that a code says about its remote.
 ///
 /// None of it is text: how it is put into words, and in which language, is up to the screen. Where a value came over the
@@ -11,7 +9,7 @@ pub enum Fact {
     /// The name on the remote, when another brand uses the signal of this protocol.
     Model(Model),
     /// Usually read in hexadecimal.
-    Serial(u64),
+    Serial(Serial),
     /// A serial that is printed on the thing in decimal digits.
     PrintedSerial(u32),
     /// What came as the button, and what it does where that is known.
@@ -22,8 +20,9 @@ pub enum Fact {
     Counter(u32),
     /// How long the button is held, in codes or in what the remote counts.
     Held(u32),
-    /// None when no key on the card fits, and its file does not say it either.
-    Maker(Option<Name>),
+    /// Here a person reads who made it, which [`Code::known_maker`](crate::Code::known_maker) says. A name in each fact would make
+    /// all of them more than twice as long.
+    Maker,
     /// None when it has one that is not known.
     Seed(Option<u32>),
     /// The part of a rolling code that stays the same.
@@ -60,6 +59,21 @@ pub enum Fact {
     Identity([u8; 2]),
     /// The remote is teaching a receiver, and does not open anything.
     Programming,
+}
+
+/// The number of a remote in two halves, which make every fact a quarter smaller than a whole one would.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Serial([u32; 2]);
+
+impl Serial {
+    pub const fn new(serial: u64) -> Self {
+        Self([(serial >> 32) as u32, serial as u32])
+    }
+
+    pub const fn get(self) -> u64 {
+        let Self([high, low]) = self;
+        (high as u64) << 32 | low as u64
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -202,6 +216,15 @@ pub enum Switch {
     Off,
 }
 
+impl Fact {
+    /// How many a code has at the most.
+    pub const MOST: usize = 8;
+
+    pub const fn serial(serial: u64) -> Self {
+        Self::Serial(Serial::new(serial))
+    }
+}
+
 impl Switches {
     /// Up to 16 switches with two positions.
     pub const fn two(count: u8, on: u16) -> Self {
@@ -210,7 +233,7 @@ impl Switches {
     }
 
     /// Up to 16 switches with three positions, of two bits each. The first one is the highest.
-    pub(crate) fn three(count: u8, pairs: u32) -> Self {
+    pub fn three(count: u8, pairs: u32) -> Self {
         (0..count).fold(Self { count, on: 0, middle: 0, off: 0 }, |mut switches, switch| {
             let bit = 1 << switch;
             match pairs >> ((count - 1 - switch) * 2) & 3 {

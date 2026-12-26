@@ -38,10 +38,6 @@ impl Kind for Clemsa {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 18
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::Button(code.key() as u8 & 3, None));
         tell(Fact::Switches(Switches::three(8, code.key() as u32 >> 2)));

@@ -3,8 +3,8 @@
 //! What is saved, and the keys that send it.
 
 use oxiflipper_design::{Action, Axis, Content, Icon, Key, Line, Message, Name, Pad, Picture, Progress, Side, View};
+use oxiflipper_ports::codes::{self as subghz, Protocol};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_subghz::{self as subghz, Protocol};
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
 
 use crate::{About, CounterStep, Kind, Module, Options, Problem, Screen, Sent, Subghz, Why, words};
@@ -40,7 +40,7 @@ impl Subghz {
     /// The button of the remote that this key sends.
     fn button(&self, key: subghz::Key) -> Option<u8> {
         match &self.facts()?.kind {
-            Kind::Code { code, secret, .. } if code.protocol().can_be_sent() => code.button(key, secret),
+            Kind::Code { code, means, .. } if code.protocol().can_be_sent() => means.button(key),
             _ => None,
         }
     }

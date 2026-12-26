@@ -28,6 +28,7 @@ oxiflipper-card = { path = "crates/card" }
 oxiflipper-cards = { path = "crates/cards" }
 oxiflipper-catalog = { path = "crates/catalog" }
 oxiflipper-client = { path = "crates/client" }
+oxiflipper-codes = { path = "crates/codes" }
 oxiflipper-console = { path = "crates/console" }
 oxiflipper-design = { path = "crates/design" }
 oxiflipper-edges = { path = "crates/edges" }
@@ -110,6 +111,9 @@ opt-level = "z"
 
 # It hears a pulse every few hundred microseconds, and there are more than fifty protocols to come.
 [profile.release.package.oxiflipper-subghz]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-codes]
 opt-level = "z"
 
 # It has milliseconds for each decision.

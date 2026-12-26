@@ -11,7 +11,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Step, words::common};
 
 use crate::{
-    About, Brand, ENDING, FOLDER, Model, Numbers, Options, Part, Place, Problem, STAY, Screen, Sheet, Subghz,
+    About, Brand, ENDING, FOLDER, Model, Numbers, Options, Part, Place, Problem, STAY, Screen, Sheet, Subghz, Work,
     lessons::Course, name::Naming, words,
 };
 
@@ -34,6 +34,8 @@ pub(crate) struct Making {
     pub model: Model,
     /// None until the dice were rolled, for which the card has to have what its maker needs.
     pub numbers: Option<Numbers>,
+    /// The code on the keyboard is typed, and nobody knows yet whether a remote can have it.
+    pub is_typed: bool,
     /// How it will be called, and whatever is typed for it.
     pub naming: Naming,
 }
@@ -125,12 +127,20 @@ impl Subghz {
     pub(crate) fn rolled(&mut self, numbers: Numbers) -> Step {
         if let Sheet::Making(making) = &mut self.sheet {
             making.numbers = Some(numbers);
+            if core::mem::take(&mut making.is_typed) {
+                return self.leave();
+            }
         }
         Change::Moved.into()
     }
 
-    /// The dice are only not rolled when the card does not have the keys of the maker.
+    /// The dice are only not rolled when the card does not have the keys of the maker, and a number that was typed is only
+    /// refused when no remote has it.
     pub(crate) fn was_rolled(&mut self, failure: Option<ProblemCode>) -> Step {
+        if let Sheet::Making(Making { is_typed: is_typed @ true, .. }) = &mut self.sheet {
+            *is_typed = false;
+            return self.refuse_number();
+        }
         if self.screen() != Screen::Names(About::New) || self.has_numbers() {
             return STAY;
         }
@@ -145,7 +155,7 @@ impl Subghz {
     }
 
     fn make(&mut self, model: Model) -> Step {
-        self.sheet = Sheet::Making(Making { model, numbers: None, naming: Naming::default() });
+        self.sheet = Sheet::Making(Making { model, numbers: None, is_typed: false, naming: Naming::default() });
         self.go(Screen::Names(About::New))
     }
 
@@ -204,20 +214,40 @@ impl Subghz {
 
     /// The number that was typed is there from now on, or the keyboard says that it cannot be.
     pub(crate) fn set_number(&mut self, part: Part) -> Step {
-        let Sheet::Making(Making { model, numbers: Some(numbers), naming }) = &mut self.sheet else { return STAY };
-        let Some(keyboard) = &mut naming.keyboard else { return STAY };
-        let typed = u64::from_str_radix(keyboard.text(), 16).ok();
-        match typed.and_then(|value| model.recipe().with(*numbers, part, value)) {
+        let typed = self.typed_number(part);
+        let Sheet::Making(making) = &mut self.sheet else { return STAY };
+        match typed {
+            // What else is in a code follows from the number, and only its protocol knows how.
+            Some(_) if part == Part::Code => {
+                making.is_typed = true;
+                STAY
+            }
             Some(changed) => {
-                *numbers = changed;
+                making.numbers = Some(changed);
                 self.leave()
             }
-            None => {
-                let same = Text::<16>::of(keyboard.text());
-                keyboard.offer(same.as_str());
-                Change::Corrected.into()
-            }
+            None => self.refuse_number(),
         }
+    }
+
+    /// The numbers with the one on the keyboard. None when no remote of this kind can have it.
+    fn typed_number(&self, part: Part) -> Option<Numbers> {
+        let Sheet::Making(Making { model, numbers: Some(numbers), naming, .. }) = &self.sheet else { return None };
+        let value = u64::from_str_radix(naming.keyboard.as_ref()?.text(), 16).ok()?;
+        model.recipe().with(*numbers, part, value)
+    }
+
+    fn refuse_number(&mut self) -> Step {
+        let Some(keyboard) = self.sheet.keyboard_mut() else { return STAY };
+        let same = Text::<16>::of(keyboard.text());
+        keyboard.offer(same.as_str());
+        Change::Corrected.into()
+    }
+
+    /// Finds out whether a remote can have the code that was typed.
+    pub(crate) fn check_typed(&self, part: Part) -> Option<Work> {
+        let Sheet::Making(Making { model, is_typed: true, .. }) = &self.sheet else { return None };
+        Some(Work::Roll { model: *model, typed: Some(self.typed_number(part)?) })
     }
 
     /// It is on the card now, and Back goes to where the new remote began.

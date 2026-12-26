@@ -33,10 +33,6 @@ impl Kind for SomfyKeytis {
     type Listener = Ears;
     type Frame = u64;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let Some(Remote { serial, button, counter }) = Self::remote(code, secret) else { return };
         let action = match button {
@@ -44,7 +40,7 @@ impl Kind for SomfyKeytis {
             0x4 => Some(Action::Key(1)),
             _ => None,
         };
-        tell(Fact::Serial(serial));
+        tell(Fact::serial(serial));
         tell(Fact::Button(button, action));
         counter.map(Fact::Counter).into_iter().for_each(&mut *tell);
         if let Extra::Held(held) = code.extra() {
