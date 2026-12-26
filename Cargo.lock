@@ -2312,6 +2312,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-ports",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
