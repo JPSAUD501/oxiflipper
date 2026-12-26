@@ -887,7 +887,7 @@ impl Area for Settings {
             _ if self.lack().is_some() => Says::Nothing,
             Screen::Speed(Some(_)) => Says::Signal(Signal::Working),
             Screen::Goes(..) => Says::Critical,
-            Screen::Ready | Screen::Wiped { is_all: true } | Screen::Saved | Screen::Removed => {
+            Screen::Ready | Screen::Out | Screen::Wiped { is_all: true } | Screen::Saved | Screen::Removed => {
                 Says::Signal(Signal::Done)
             }
             Screen::Trouble(..) | Screen::Wiped { is_all: false } => Says::Signal(Signal::Failed),

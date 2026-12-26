@@ -173,9 +173,13 @@ pub(crate) enum Next {
 
 /// The screen over that of an area.
 pub(crate) struct Stand {
-    pub trouble: CardTrouble,
-    /// There was a card when the work began.
-    pub was_there: bool,
+    trouble: CardTrouble,
+    /// There was a card when the work began, or since.
+    was_there: bool,
+    /// What tells the card with which the work began from another one.
+    began_with: Option<u32>,
+    /// The card that can be read again came while another area was on.
+    has_new: bool,
     /// What failed is open, for the person who wants to know.
     details: Option<BadCard>,
     /// Where the last key was to lead did not open.
@@ -183,8 +187,20 @@ pub(crate) struct Stand {
 }
 
 impl Stand {
-    pub fn new(trouble: CardTrouble, was_there: bool) -> Self {
-        Self { trouble, was_there, details: None, refused: None }
+    pub fn new(trouble: CardTrouble, began_with: Option<u32>) -> Self {
+        let was_there = began_with.is_some();
+        Self { trouble, was_there, began_with, has_new: false, details: None, refused: None }
+    }
+
+    /// Whether the card was all that was in the way, and one that can be read is in now. Then nothing is any more.
+    pub fn is_over(&self) -> bool {
+        self.has_new && self.trouble.problem == CardProblem::Unusable
+    }
+
+    /// Whether this is not the card with which the work began.
+    pub fn is_another(&self, card: Option<SdCard>) -> bool {
+        let is_another = |began: u32| matches!(card, Some(SdCard::Ready { serial, .. }) if serial != began);
+        self.began_with.is_some_and(is_another)
     }
 
     /// The card is another now. It says whether that is another picture.
@@ -194,6 +210,7 @@ impl Stand {
             // Whatever was wrong with the card went with it.
             (self.trouble.problem, self.was_there) = (CardProblem::Unusable, self.was_there || before != Some(now));
         }
+        self.has_new = matches!(now, SdCard::Ready { .. });
         let is_other = self.looks(Some(now)) != looked;
         if is_other {
             (self.details, self.refused) = (None, None);
@@ -347,7 +364,7 @@ impl Stand {
     /// Each of these screens, with what is special about it.
     pub fn scenes(give: &mut dyn FnMut(&'static str, SdCard, Self)) {
         const READY: SdCard = SdCard::Ready { serial: 1, has_trash: true };
-        let mut one = |words, card, problem: CardProblem| give(words, card, Self::new(problem.into(), false));
+        let mut one = |words, card, problem: CardProblem| give(words, card, Self::new(problem.into(), None));
         one("", SdCard::Missing, CardProblem::Unusable);
         one("", SdCard::Reading, CardProblem::Unusable);
         one("", SdCard::Bad(BadCard::FileSystem), CardProblem::Unusable);
@@ -356,10 +373,10 @@ impl Stand {
         one("", READY, CardProblem::FolderFull);
         one("", READY, CardProblem::Locked);
         one("", READY, CardProblem::Blocked);
-        give("", SdCard::Missing, Self::new(CardProblem::Unusable.into(), true));
+        give("", SdCard::Missing, Self::new(CardProblem::Unusable.into(), Some(1)));
         let details = Some(BadCard::FileSystem);
         let bad = SdCard::Bad(BadCard::FileSystem);
-        give("", bad, Self { details, ..Self::new(CardProblem::Unusable.into(), false) });
+        give("", bad, Self { details, ..Self::new(CardProblem::Unusable.into(), None) });
     }
 }
 

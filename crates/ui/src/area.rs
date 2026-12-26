@@ -408,6 +408,10 @@ pub enum Step {
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch, because nothing opens over what the person sees by itself.
     Go(Route),
+    /// This area is done, and another one takes its place: after a save, the list that the thing is in now. It may come by
+    /// itself, because the person sees where it leads. Whoever came here from another area goes back to that one when the
+    /// way is to the first screen.
+    Instead(Route),
     /// The card is in the way of what goes on here. A screen that is the same for all areas says so, over this one, until
     /// the card is there again or the person leaves. See [`CardTrouble::of`].
     Card(CardTrouble),

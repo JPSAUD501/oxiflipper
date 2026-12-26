@@ -2,6 +2,7 @@
 
 //! The part of a long list that is in memory: the rows around the selected one.
 
+use oxiflipper_design::Line;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::List;
 use oxiflipper_ui::{Stays, Target};
@@ -67,6 +68,17 @@ impl Rows {
     /// They stay until those of now are there, so nothing goes away and comes back in the meantime.
     pub fn read_again(&mut self) {
         (self.is_stale, self.asked, self.waits) = (true, None, false);
+    }
+
+    /// The rows around this file are read first, and [`Rows::is_sought`] says which one it is.
+    pub fn seek(&mut self, shelf: Shelf, path: Line) {
+        self.asked = Some(Work::Files { shelf, from: Edge::From(path) });
+    }
+
+    /// It is told before how many there are, which nobody knows yet when a file is sought.
+    pub fn is_sought(&self, target: &Target) -> bool {
+        let Some(Work::Files { from: Edge::From(path), .. }) = &self.asked else { return false };
+        self.count.is_none() && matches!(target, Target::Thing(thing) if thing == path)
     }
 
     pub fn begins(&mut self, work: &Work) {

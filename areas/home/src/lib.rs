@@ -28,7 +28,7 @@ use oxiflipper_ui::{
 
 use guests::GOT_IT;
 use record::Record;
-use rows::Rows;
+use rows::{Rows, Source};
 use start::Start;
 use tabs::Tab;
 
@@ -452,7 +452,7 @@ impl Area for Home {
     type Held = ();
 
     fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
-        let To::Screen(At { entry, row, .. }) = to else { return None };
+        let To::Screen(At { entry, about, row }) = to else { return None };
         let from = Under::Tabs;
         let (mut tab, mut selected) = (Tab::Favorites, 0);
         let screen = match entry {
@@ -472,6 +472,10 @@ impl Area for Home {
         self.begin_on(screen);
         self.tab = tab;
         self.selected[tab as usize] = selected;
+        // Whoever saved something leads here to it.
+        if let (Some(Source::Shelf(shelf)), Some(path)) = (tab.source(), Line::whole(about).filter(|_| !about.is_empty())) {
+            self.rows.seek(shelf, path);
+        }
         self.begin(around);
         Some(())
     }
@@ -663,6 +667,9 @@ impl Area for Home {
         let is_of_tabs = matches!(work, Work::Rows { .. } | Work::Files { .. });
         match told {
             Told::Found(Found::Row { index, target, is_there }) if is_of_tabs => {
+                if self.rows.is_sought(&target) {
+                    self.selected[self.tab as usize] = index;
+                }
                 let is_other = self.rows.put(rows::Entry { index, target, is_there });
                 // What OK acts on is another thing now.
                 if is_other && index == self.selected() { Change::Moved.into() } else { Change::Stay.into() }

@@ -248,8 +248,8 @@ pub struct Shell<A: App> {
     card: Option<SdCard>,
     /// The areas do not know yet how it is.
     card_news: Option<SdCard>,
-    /// Somebody put it in just now, and hears how it is.
-    is_put_in: bool,
+    /// What somebody did with it just now, and hears of.
+    card_moved: Option<side::Moved>,
     /// The screen that the quick panel was to open found no room.
     is_full: bool,
     starts_again: bool,
@@ -335,7 +335,7 @@ impl<A: App> Shell<A> {
             gave: None,
             card: None,
             card_news: None,
-            is_put_in: false,
+            card_moved: None,
             is_full: false,
             starts_again: false,
             changes: None,

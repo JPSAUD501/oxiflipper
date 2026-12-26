@@ -2,7 +2,7 @@
 
 //! What goes on beside a screen, what changes while it goes on, and a card that is not as the work needs it.
 
-use oxiflipper_design::Key;
+use oxiflipper_design::{Key, Signal};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSendResult, TagRead};
 use oxiflipper_ui::{Beside, By, Ending, Order, SdCard, Ticket, Told};
 
@@ -233,6 +233,51 @@ fn what_the_card_refuses_waits_for_the_person() {
         let saves_again = desk.begins().iter().any(|(_, work)| *work == Does::Save);
         assert_eq!(saves_again, then == "radio.save", "{code:?}");
     }
+}
+
+/// Nobody has to look at the display for it. A screen that says it has its own signal, which is the same one.
+#[test]
+fn a_card_that_comes_out_calls_the_person_once() {
+    let mut desk = Desk::new();
+    desk.device.shell.started();
+    desk.device.shell.sd_card(SdCard::Missing);
+    assert_eq!(desk.device.shell.started(), Some(Signal::Attention.pattern()));
+    desk.device.shell.sd_card(SdCard::Missing);
+    assert_eq!(desk.device.shell.started(), None);
+
+    let mut empty = Device::new();
+    empty.shell.started();
+    empty.shell.sd_card(SdCard::Missing);
+    assert_eq!(empty.shell.started(), None, "it was never there");
+}
+
+/// A program opens the same area over a trouble with the card, and has one there too.
+#[test]
+fn a_trouble_with_the_card_is_still_said_after_another_one() {
+    let two = || {
+        let mut desk = saves(ProblemCode::CardLocked);
+        assert_eq!(desk.device.shell.open("radio", None), Ok(()));
+        desk.device.wait(1500);
+        desk.row("Save");
+        let jobs = desk.begins();
+        let (save, _) = *jobs.iter().find(|(_, work)| *work == Does::Save).expect("it began");
+        desk.tell(save, Told::Over(Ending::Failed(ProblemCode::Full)));
+        assert_eq!(desk.screen(), "sdcard.full");
+        desk
+    };
+    let mut desk = two();
+    desk.device.press(Key::Back);
+    desk.device.press(Key::Back);
+    assert_eq!(desk.screen(), "sdcard.locked");
+
+    // The card that comes back meanwhile is in the way of neither.
+    let mut desk = two();
+    desk.device.shell.sd_card(SdCard::Missing);
+    desk.device.shell.sd_card(READY);
+    assert_eq!(desk.screen(), "radio");
+    desk.device.press(Key::Back);
+    assert_eq!(desk.screen(), "radio");
+    assert!(desk.begins().iter().all(|(_, work)| *work != Does::Save));
 }
 
 #[test]

@@ -21,6 +21,7 @@ use crate::{
     seat::{Lack, OnLine, Screens, Seat, Whose},
     settings::Settings,
     shown::Shown,
+    stands::Stands,
     ticket::{Kept, Ticket},
     words::Both,
     work::{Order, Place, Told, Work, needs_permit},
@@ -162,8 +163,8 @@ pub struct System<R: Registry + OnLine<0>, M: Memory> {
     card: Option<SdCard>,
     /// The card that was in as the last work of a screen began.
     began_with: Option<u32>,
-    /// What the card is in the way of, and the area whose screen that is.
-    stand: Option<(Place, Stand)>,
+    /// What the card is in the way of.
+    stands: Stands,
     lacks: Option<u64>,
     /// The last number that a work of a screen got.
     last: u32,
@@ -204,8 +205,9 @@ impl<R: Registry + OnLine<0>, M: Memory + Default> System<R, M> {
             }
         });
         Stand::scenes(&mut |words, card, stand| {
-            let stand = Some((Place::default(), stand));
-            give(words, Self { card: Some(card), stand, ..Self::default() }.ready());
+            let mut system = Self { card: Some(card), ..Self::default() };
+            system.stands.put(Place::default(), stand, |_| true);
+            give(words, system.ready());
         });
         // Whichever is the first in the menu says it as all others do.
         if let Some((area, card)) = (0..).zip(R::CARDS).find(|(_, card)| card.is_in_menu) {
@@ -236,7 +238,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             is_in_use: false,
             card: None,
             began_with: None,
-            stand: None,
+            stands: Stands::NONE,
             lacks: None,
             last: 0,
             apart: [const { None }; 3],
@@ -317,6 +319,12 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         open.chain([(Place::default(), &self.first as &dyn Screens<R>)])
     }
 
+    fn places(&self) -> [Option<Place>; OPEN + 1] {
+        let mut places = [None; OPEN + 1];
+        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
+        places
+    }
+
     fn seat_mut(&mut self, place: Place) -> Option<&mut R::Here<M>> {
         let (opening, here) = self.rooms.get_mut(place.at)?.as_mut()?;
         (*opening == place.opening).then_some(here)
@@ -355,12 +363,11 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
 
     /// What stands in for the screen that is on.
     fn stand(&self) -> Option<&Stand> {
-        self.stand.as_ref().filter(|(place, _)| *place == self.place()).map(|(_, stand)| stand)
+        self.stands.of(self.place())
     }
 
     fn stand_mut(&mut self) -> Option<&mut Stand> {
-        let here = self.place();
-        self.stand.as_mut().filter(|(place, _)| *place == here).map(|(_, stand)| stand)
+        self.stands.of_mut(self.place())
     }
 
     /// The screen that is on may want another work now, and whoever asks after this hears of it.
@@ -434,6 +441,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             return self.follow_here(step, device);
         };
         match with {
+            _ if stand.is_over() => self.has_card(device),
             Returned::NotOpened(code) => {
                 stand.refuse(code);
                 Change::Moved
@@ -444,9 +452,15 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         }
     }
 
+    /// One that can be read is in now, and the area that is on waited for it.
+    fn has_card(&mut self, device: &mut Device<'_>) -> Change {
+        let is_another = self.stand().is_some_and(|stand| stand.is_another(self.card));
+        if is_another { self.begin_on_another(device) } else { self.go_on(device) }
+    }
+
     /// The card is not in the way any more. What reads begins again by itself, and what writes waits for a key.
     fn go_on(&mut self, device: &mut Device<'_>) -> Change {
-        self.stand = None;
+        self.stands.remove(self.place());
         self.renew();
         let is_let = self.top().work().is_none_or(|work| !needs_permit(&work));
         if is_let { Change::Returned } else { self.stop_under(device) }
@@ -473,7 +487,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         if here.screens_mut().open(To::Screen(At::START), with).is_none() {
             return self.go_on(device);
         }
-        self.stand = None;
+        self.stands.remove(place);
         self.put((place.at, Seating::Instead), here, self.is_asked)
     }
 
@@ -718,9 +732,11 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
                     *bytes = bytes.or(self.lacks);
                 }
                 self.lacks = None;
-                self.stand = Some((self.place(), Stand::new(trouble, self.began_with.is_some())));
+                let open: [Option<Place>; OPEN + 1] = self.places();
+                self.stands.put(self.place(), Stand::new(trouble, self.began_with), |at| open.contains(&Some(at)));
                 Change::Opened
             }
+            Step::Instead(route) => self.leads_on(route, device),
             Step::Go(_) => {
                 debug_assert!(false, "it goes to another area, and no key said so");
                 Change::Stay
@@ -728,13 +744,40 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         }
     }
 
-    fn leave(&mut self, answer: Option<Answer>, device: &mut Device<'_>) -> Change {
-        // There is nowhere to go from the first screen.
-        let Some(last) = self.links().count().checked_sub(1) else { return Change::Stay };
+    /// The last area is over, and this opens in its place. The first screen is under all others, so to go there would close
+    /// what the person came from too. Then they go back to that.
+    fn leads_on(&mut self, route: Route, device: &mut Device<'_>) -> Change {
+        let part = Self::part_of(&route);
+        if self.links().count() > 1 && part.is_none_or(|part| part.area == 0) {
+            return self.leave(None, device);
+        }
+        if !self.close_last() {
+            return Change::Stay;
+        }
+        match (self.go_to(&route, Way::Over, device), part) {
+            (Ok(change), _) => change,
+            (Err(lack @ (Lack::Waits | Lack::Missing(_))), Some(part)) => {
+                self.waits_for(part, What::Opens { route }, lack, device.now)
+            }
+            // Nobody there asked for it.
+            (Err(_), _) => self.unfold(Returned::Left, device),
+        }
+    }
+
+    /// It says whether there was one. There is nowhere to go from the first screen.
+    fn close_last(&mut self) -> bool {
+        let Some(last) = self.links().count().checked_sub(1) else { return false };
         if let Some(Link::Open(at)) = self.chain[last].take() {
             self.rooms[at] = None;
         }
         self.is_asked = false;
+        true
+    }
+
+    fn leave(&mut self, answer: Option<Answer>, device: &mut Device<'_>) -> Change {
+        if !self.close_last() {
+            return Change::Stay;
+        }
         self.unfold(answer.as_ref().map_or(Returned::Left, Returned::Answer), device)
     }
 
@@ -816,7 +859,8 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         self.folded.fill_with(|| None);
         self.chain = [None; OPEN + FOLDED];
         self.is_asked = false;
-        (self.stand, self.loading) = (None, None);
+        self.stands.clear();
+        self.loading = None;
     }
 
     /// The code is there, or is asked for once more.
@@ -989,7 +1033,7 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
                 Next::Leaves => return self.stop(device),
                 Next::Goes(route) => self.follow(Step::Go(route), device),
                 Next::Again => {
-                    self.stand = None;
+                    self.stands.remove(self.place());
                     let step = self.on_top(device, |top, with| top.again(with));
                     self.follow_here(step, device)
                 }
@@ -1014,7 +1058,7 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         let change = if self.loading.is_some() {
             self.give_up(device)
         } else if self.stand().is_some() {
-            self.stand = None;
+            self.stands.remove(self.place());
             if self.top().work().is_some() { self.stop_under(device) } else { Change::Returned }
         } else {
             let step = self.on_top(device, |top, with| top.stop(with));
@@ -1119,28 +1163,19 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         let before = self.card.replace(card);
         let on = self.place();
         let mut step = Step::Here(Change::Stay);
-        let mut places = [None; OPEN + 1];
-        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
-        for place in places.into_iter().flatten() {
+        for place in self.places().into_iter().flatten() {
             let Some((here, options)) = self.at_mut(place) else { continue };
             let own = here.sd_card(card, &mut With { options, device });
             if place == on {
                 step = own;
             }
         }
-        let began_with = self.began_with;
-        let change = if let Some(stand) = self.stand_mut() {
-            let is_other = stand.hear(before, card);
-            match card {
-                SdCard::Ready { serial, .. } if stand.trouble.problem == CardProblem::Unusable => {
-                    if began_with.is_some_and(|before| before != serial) {
-                        self.begin_on_another(device)
-                    } else {
-                        self.go_on(device)
-                    }
-                }
-                _ if is_other => Change::Opened,
-                _ => Change::Stay,
+        let is_other = self.stands.hear(on, before, card);
+        let change = if let Some(stand) = self.stand() {
+            match stand.is_over() {
+                true => self.has_card(device),
+                false if is_other => Change::Opened,
+                false => Change::Stay,
             }
         } else if is_between {
             Change::Stay

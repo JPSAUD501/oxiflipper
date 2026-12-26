@@ -10,7 +10,8 @@ use std::future::{pending, poll_fn};
 use std::rc::Rc;
 use std::task::Poll;
 
-use oxiflipper_area_ibutton::{self as ibutton, Bench, Shelf};
+use oxiflipper_area_home as home;
+use oxiflipper_area_ibutton::{Bench, Shelf};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key as Button, Turn};
 use oxiflipper_ibutton::{Cyfral, Dallas, Decoder, Exchange, Host, Job, Key, Rom, Slave, Speed};
@@ -22,7 +23,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_signal::{Decoder as _, Encoder as _, Level, Pulse};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Language, Order, Ticket, Told};
+use oxiflipper_ui::{Ending, Language, Order, Ticket, Told};
 
 mod device;
 
@@ -174,7 +175,7 @@ fn run<J: Job>(host: &mut Host<J>, key: &mut impl Answering) {
     }
 }
 
-type News = RefCell<VecDeque<(u32, Told<ibutton::Found>)>>;
+type News = RefCell<VecDeque<(u32, Told<Found>)>>;
 
 /// What lives in a `static` of the firmware.
 struct Room {
@@ -199,12 +200,25 @@ impl Room {
     /// This part of the area wants it, and its code does it.
     async fn work(&self, part: u8, order: Order<Work>, stop: Rc<Stop>) {
         let Order { number, work, permit, place, .. } = order;
-        let Work::Ibutton(work) = work else { panic!("nothing else has any work") };
+        let work = match work {
+            Work::Ibutton(work) => work,
+            // It is of the tabs, where a key goes that was saved.
+            Work::Home(work) => {
+                let mut tell = |found| self.news.borrow_mut().push_back((number, Told::Found(Found::Home(found))));
+                let done = home::run(&mut Files::new(&self.desks[0]), &work, &System::has_screen, &mut tell).await;
+                let ending = done.map_or_else(Ending::Failed, |()| Ending::Done);
+                return self.news.borrow_mut().push_back((number, Told::Over(ending)));
+            }
+            _ => panic!("nothing else has any work"),
+        };
         let mut shelf = self.shelf.take().expect("one work at a time");
         let mut contact = Wire { pins: &self.pins, ear: self.device.ear.clone() };
         let files = Files::new(&self.desks[0]);
         let mut bench = Bench { contact: &mut contact, files, clock: &self.device.clock, shelf: &mut shelf };
-        let mut tell = |told| self.news.borrow_mut().push_back((number, told));
+        let mut tell = |told: Told<_>| {
+            let told = told.of(|found| Some(Found::Ibutton(found))).expect("all of them");
+            self.news.borrow_mut().push_back((number, told));
+        };
         let ending = match part {
             0 => bench.run(&work, place.opening, permit.as_ref(), &stop, &mut tell).await,
             _ => bench.run_copying(&work, place.opening, permit.as_ref(), &stop, &mut tell).await,
@@ -233,7 +247,7 @@ impl World<'_> {
                 if is_going && matches!(told, Told::Over(_)) {
                     self.going = None;
                 }
-                device.shell.tell(number, told.of(|found| Some(Found::Ibutton(found))).expect("all of them"));
+                device.shell.tell(number, told);
             }
             if let Some((number, stop)) = &self.going {
                 if device.shell.wants(*number) || !stop.is_wanted() {
@@ -246,7 +260,7 @@ impl World<'_> {
                 self.jobs += 1;
                 Some(self.jobs)
             };
-            let Some(order) = device.order(begin) else { return };
+            let Some(order) = device.next(begin) else { return };
             self.begin(device.part, order);
         }
     }
@@ -350,7 +364,8 @@ fn a_key_is_read_saved_and_used_at_a_reader() {
     assert_eq!(port.screen(), "ibutton.saved");
     assert_eq!(port.file("ibutton/Gate 2.ibtn"), FILE);
     port.wait(1500);
-    assert_ne!(port.screen(), "ibutton.saved", "it goes away by itself");
+    let where_it_is = ("home.cards".to_owned(), "Gate 2".to_owned());
+    assert_eq!((port.screen(), port.device.selected()), where_it_is, "it goes to where the key is now");
 
     port.open("", Some("/ext/ibutton/Gate 2.ibtn"));
     assert_eq!(port.screen(), "ibutton.ready");

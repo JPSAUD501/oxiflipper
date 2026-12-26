@@ -30,6 +30,7 @@ mod seat;
 pub mod settings;
 mod shell;
 mod shown;
+mod stands;
 mod system;
 mod ticket;
 mod window;

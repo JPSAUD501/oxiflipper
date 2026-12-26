@@ -14,6 +14,13 @@ use crate::{
     work::{By, Order, Permit, Place, Told, Work, is_same, needs_permit},
 };
 
+/// What a hand did with the card.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Moved {
+    In,
+    Out,
+}
+
 /// The place of one of them.
 pub(super) struct Side<W> {
     /// Who turned it on, for one that lasts.
@@ -290,9 +297,16 @@ impl<A: App> Shell<A> {
     /// How the card is, whenever that changes. Every area that is open hears of it, and a screen that waited for a card goes
     /// on by itself. While something [critical](Says::Critical) goes on they hear it after that.
     pub fn sd_card(&mut self, card: SdCard) {
-        let was_missing = self.card == Some(SdCard::Missing);
-        // When the device starts there is a card already, and nobody put it in.
-        self.is_put_in = was_missing || self.is_put_in && self.card == Some(SdCard::Reading);
+        self.card_moved = match (self.card, card) {
+            // When the device starts there is a card already or there is none, and nobody did anything.
+            (None, _) => None,
+            (Some(SdCard::Missing), SdCard::Missing) | (Some(SdCard::Reading), SdCard::Ready { .. } | SdCard::Bad(_)) => {
+                self.card_moved
+            }
+            (Some(SdCard::Missing), _) => Some(Moved::In),
+            (Some(_), SdCard::Missing) => Some(Moved::Out),
+            _ => None,
+        };
         (self.card, self.card_news, self.is_stale) = (Some(card), Some(card), true);
         self.tell_of_card();
     }
@@ -305,21 +319,31 @@ impl<A: App> Shell<A> {
             change = app.sd_card(card, device);
             change
         });
-        if core::mem::take(&mut self.is_put_in) && !self.is_locked() && self.scene.is_none() {
-            let signal = match card {
-                SdCard::Ready { .. } => Some(Signal::Done),
-                // The screen that came says so already.
-                SdCard::Bad(_) if change == Change::Stay => Some(Signal::Failed),
-                SdCard::Reading => {
-                    self.is_put_in = true;
-                    None
-                }
-                SdCard::Bad(_) | SdCard::Missing => None,
-            };
-            if signal.is_some() {
-                self.say_once(signal.map(Signal::pattern));
-            }
+        if self.is_locked() || self.scene.is_some() {
+            self.card_moved = None;
         }
+        let signal = match (self.card_moved.take(), card) {
+            (Some(Moved::In), SdCard::Ready { .. }) => Some(Signal::Done),
+            // The screen that came says so already.
+            (Some(Moved::In), SdCard::Bad(_)) if change == Change::Stay => Some(Signal::Failed),
+            (moved @ Some(Moved::In), SdCard::Reading) => {
+                self.card_moved = moved;
+                None
+            }
+            (Some(Moved::Out), SdCard::Missing) if !self.says_of_card() => Some(Signal::Attention),
+            _ => None,
+        };
+        if signal.is_some() {
+            self.say_once(signal.map(Signal::pattern));
+        }
+    }
+
+    /// Whether the person hears without this that the card is out: from the screen that is on, or from a work that has
+    /// something to do with the card, which fails now or let go of it.
+    fn says_of_card(&self) -> bool {
+        let is_news = matches!(self.nature().says, Says::Signal(signal) if !signal.pattern().lasts() || signal == Signal::Attention);
+        let is_at_work = |work: &A::Work| matches!(work.effect(), Effect::Changes | Effect::Replaces);
+        is_news || self.given.as_ref().is_some_and(|given| given.is_wanted && is_at_work(&given.work))
     }
 
     /// So many bytes more are needed for what this job saves. Whoever does it says so before its end, which is
