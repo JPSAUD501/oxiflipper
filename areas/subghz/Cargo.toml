@@ -11,11 +11,11 @@ publish.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-gps = { path = "../../protocols/gps" }
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
-oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-ui.workspace = true
 
 [lints]

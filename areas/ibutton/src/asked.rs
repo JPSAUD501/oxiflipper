@@ -237,6 +237,10 @@ impl Ibutton {
             Key::Cyfral(_) | Key::Metakom(_) => (0, 0),
         };
         Some(TagFactsResult {
+            name: "",
+            facts: "",
+            next: 0,
+            missing_lists: "",
             path: path.as_str(),
             technology: TagReadTechnology::Ibutton,
             kind: key.protocol().name(),

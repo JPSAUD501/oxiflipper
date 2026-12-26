@@ -194,6 +194,9 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::RfidRecord(_)
         | Request::RfidSend(_)
         | Request::RfidAnalyze(_) => Area::Tags,
+        Request::NfcUndo(_) | Request::NfcKinds | Request::NfcEdit(_) | Request::NfcLog => Area::Tags,
+        Request::NfcOpen(_) | Request::NfcListen(_) | Request::NfcScan(_) | Request::NfcSend(_) => Area::Tags,
+        Request::PageRead(_) | Request::PageWrite(_) => Area::Tags,
         Request::SignalSend(_)
         | Request::SubghzListen(_)
         | Request::SubghzFacts(_)
@@ -201,7 +204,17 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::SubghzEdit(_)
         | Request::SubghzRecord(_)
         | Request::SubghzDecode(_)
-        | Request::SubghzFrequencies(_) => Area::Signals,
+        | Request::SubghzFrequencies(_)
+        | Request::SubghzFind(_)
+        | Request::SubghzRepeat(_)
+        | Request::SubghzStatus
+        | Request::SubghzKinds(_)
+        | Request::SubghzCreate(_)
+        | Request::SubghzSteps(_)
+        | Request::SubghzRegion
+        | Request::SubghzEncrypt(_)
+        | Request::SubghzKeep(_)
+        | Request::SubghzSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
         Request::ConnectionList(_) | Request::ConnectionForget(_) => Area::Connection,

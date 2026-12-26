@@ -30,16 +30,12 @@ impl Kind for Ido {
     type Listener = Ears<Self>;
     type Frame = ();
 
-    fn fits(bits: u16) -> bool {
-        bits == 48
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let number = code.reversed();
         let fixed = number as u32 & 0xFF_FFFF;
         tell(Fact::Fixed(fixed));
         tell(Fact::Hopping((number >> 24) as u32 & 0xFF_FFFF));
-        tell(Fact::Serial((fixed & 0xF_FFFF).into()));
+        tell(Fact::serial((fixed & 0xF_FFFF).into()));
         tell(Fact::Button((fixed >> 20) as u8, None));
     }
 }

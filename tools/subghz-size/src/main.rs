@@ -20,11 +20,11 @@ use core::pin::pin;
 use core::task::{Context, Waker};
 
 use oxiflipper_files::{Error, Line, Part, Reader, Writer};
-use oxiflipper_signal::{Decoder, Encoder, Pulse, Source};
+use oxiflipper_signal::{Encoder, Pulse, Source};
 use oxiflipper_subghz::{
-    BinRaw, BinRawFinder, Cipher, Code, Debounce, Gate, History, Hopper, Key, LastSettings, LastSettingsReader, New,
-    Player, Press, Protocol, RawReader, Receiver, Recorder, Recording, Remote, Search, SecretReader, Secrets,
-    Selection, Sender, Settings, SettingsReader, Signal, Strength, SubReader, WhenFull,
+    BinRaw, BinRawFinder, Cipher, Code, Codes, Debounce, Engine, Gate, Hopper, Key, LastSettings, LastSettingsReader,
+    New, Player, Press, Protocol, RawReader, Recorder, Recording, Remote, Saying, Sealer, Search, SecretReader,
+    Secrets, Selection, Settings, SettingsReader, Signal, Strength, SubReader,
 };
 
 /// Each has as many bytes as a value of that type.
@@ -36,9 +36,8 @@ macro_rules! sizes {
 }
 
 sizes! {
-    SIZE_OF_RECEIVER = Receiver,
+    SIZE_OF_ENGINE = Engine,
     SIZE_OF_CODE = Code,
-    SIZE_OF_SENDER = Sender,
     SIZE_OF_SUB_READER = SubReader<'static>,
     SIZE_OF_BIN_RAW = BinRaw,
     SIZE_OF_RECORDER = Recorder,
@@ -47,7 +46,6 @@ sizes! {
     SIZE_OF_SEARCH = Search,
     SIZE_OF_SETTINGS = Settings,
     SIZE_OF_LAST_SETTINGS = LastSettings,
-    SIZE_OF_HISTORY_OF_50 = History<(), 50>,
 }
 
 struct Card;
@@ -64,6 +62,10 @@ struct Chip;
 
 impl Cipher for Chip {
     fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        black_box(block)
+    }
+
+    fn encrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
         black_box(block)
     }
 }
@@ -94,14 +96,14 @@ fn send(mut pulses: impl Encoder) {
 }
 
 #[inline(never)]
-fn listen(pulses: &[Pulse], room: &mut [Pulse], bin_raw: &mut BinRaw, history: &mut History<(), 50>) {
-    let mut receiver = Receiver::new(black_box(Selection::ALL));
+fn listen(codes: &mut dyn Codes, pulses: &[Pulse], room: &mut [Pulse], bin_raw: &mut BinRaw) {
+    codes.listen(black_box(Selection::ALL));
     let (mut debounce, mut finder) = (Debounce::default(), BinRawFinder::new(room));
     let mut recorder = Recorder::default();
     let (mut gate, mut hopper) = (Gate::new(Some(Strength(-700))), Hopper::new(4, Strength(-900)));
     for pulse in pulses.iter().filter_map(|pulse| debounce.feed(*pulse)) {
-        if let Some(code) = receiver.feed(pulse).or_else(|| receiver.silence()) {
-            black_box(history.add(code, (), black_box(5)));
+        if let Some(code) = codes.hear(pulse).or_else(|| codes.silence()) {
+            black_box(codes.is_same(&code, &black_box(code)));
         }
         finder.feed(pulse);
         let strength = black_box(Strength(-900));
@@ -114,34 +116,36 @@ fn listen(pulses: &[Pulse], room: &mut [Pulse], bin_raw: &mut BinRaw, history: &
     }
     black_box(&*recorder.pause());
     black_box(&*recorder.finish());
-    history.remove_repeats();
 }
 
 #[inline(never)]
-fn keys(file: &[u8], code: &Code) {
-    let (mut reader, mut search) = (SecretReader::default(), Search::new(code));
+fn keys(codes: &mut dyn Codes, file: &[u8], code: &Code) {
+    let (mut reader, mut search) = (SecretReader::default(), Search::new(codes, code));
     read(file, |part| {
         if let Ok(Some(Secrets::Key(key))) = black_box(reader.read(part, &mut Chip)) {
-            search.offer(&key);
+            search.offer(codes, &key);
         }
     });
     black_box(reader.missing());
-    let (code, secret) = search.finish();
-    code.facts(&secret, |fact| {
+    let (table, mut sealer) = (Secrets::Table([0; 32]), Sealer::new([0; 16]));
+    write(sealer.header(&table));
+    black_box(sealer.seal(&table, &mut Chip).as_bytes());
+    let (code, secret) = search.finish(codes);
+    codes.facts(&code, &secret, &mut |fact| {
         black_box(fact);
     });
-    if let Ok(sending) = code.press(&black_box(Press::of(Key::Up)), &secret) {
-        send(sending.sender);
+    if let Ok(sending) = codes.press(&code, &black_box(Press::of(Key::Up)), &secret) {
+        send(Saying(codes));
         let update = sending.kept.update();
         black_box(&update);
     }
     let remote = black_box(Remote { serial: 1, button: 1, counter: None });
     let new = New { protocol: black_box(Protocol::KeeLoq), bits: 64, remote, seed: None };
-    black_box(new.code(&secret)).ok();
+    black_box(codes.create(&new, &secret)).ok();
 }
 
 #[inline(never)]
-fn files(file: &[u8], bin_raw: &mut BinRaw) {
+fn files(codes: &mut dyn Codes, file: &[u8], bin_raw: &mut BinRaw) {
     let mut reader = SubReader::new(bin_raw);
     read(file, |part| {
         black_box(reader.read(part)).ok();
@@ -152,7 +156,7 @@ fn files(file: &[u8], bin_raw: &mut BinRaw) {
         match saved.signal {
             Signal::Code(code) => {
                 write(code.lines());
-                keys(file, &code);
+                keys(codes, file, &code);
             }
             Signal::Raw(place) => {
                 let mut raw = RawReader::at(place);
@@ -190,8 +194,8 @@ fn panic(_: &PanicInfo) -> ! {
 #[unsafe(no_mangle)]
 extern "C" fn _start() -> ! {
     let mut bin_raw = BinRaw::EMPTY;
-    let mut history = History::new(WhenFull::Stop);
-    listen(black_box(&[]), black_box(&mut [Pulse::low(0); 8]), &mut bin_raw, &mut history);
-    files(black_box(b"Filetype: "), &mut bin_raw);
+    let mut engine = Engine::default();
+    listen(&mut engine, black_box(&[]), black_box(&mut [Pulse::low(0); 8]), &mut bin_raw);
+    files(&mut engine, black_box(b"Filetype: "), &mut bin_raw);
     loop {}
 }

@@ -48,7 +48,7 @@ fn derive(item: TokenStream) -> Result<TokenStream, &'static str> {
     // In an `impl`, because a field may be as long as `Self::LENGTH`.
     let check = parse("#[allow(dead_code)] fn fields_stay()").chain([in_braces(checks.collect())]);
     let check = parse("impl").chain(declared).chain(of_it).chain([in_braces(check.collect())]);
-    let asks = parse("fn stays<Field:").chain(path).chain(parse(">() {}"));
+    let asks = parse("fn stays<Field: ?Sized +").chain(path).chain(parse(">() {}"));
     all.extend(parse("const _: () =").chain([in_braces(asks.chain(check).collect())]).chain(parse(";")));
     Ok(all)
 }

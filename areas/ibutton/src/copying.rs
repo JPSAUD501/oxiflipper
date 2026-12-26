@@ -8,7 +8,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ibutton::{Key, Model, Rom};
 use oxiflipper_protocol::oxi::{
-    JobFound, Operation, ProblemCode, Request, TagCopyPart, TagCopyResult, TagCopyResultEnd,
+    JobFound, Operation, ProblemCode, Request, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagCopyResultWhy,
 };
 use oxiflipper_ui::{Around, Change, Door, Ending, Nature, Says, Shown, Sight, Spot, Step, To, Told, words::common};
 
@@ -322,6 +322,9 @@ impl Door<Ibutton> for Copying {
             Some(End::OtherKind) => TagCopyResultEnd::OtherKind,
             Some(End::NoChange) => TagCopyResultEnd::NoChange,
         };
-        JobFound::TagCopy(TagCopyResult { end, had, blank, written: *written, total: *total, is_locked: false })
+        let (written, total) = (*written, *total);
+        // A key does not say why it stays as it is.
+        let why = TagCopyResultWhy::NotSaid;
+        JobFound::TagCopy(TagCopyResult { end, had, blank, written, total, is_locked: false, why })
     }
 }

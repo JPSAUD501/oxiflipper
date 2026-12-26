@@ -5,15 +5,15 @@
 use oxiflipper_design::{
     Action, Content, Detail, Found as Choices, Graph, Icon, Line, List, Marks, Name, Row, Text, View,
 };
+use oxiflipper_ports::codes::Strength;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_subghz::Strength;
 use oxiflipper_ui::{
     Around, Both, CardTrouble, Change, Choice, Errand, Kinds, Language, Route, Shown, Sight, Stays, Step, Thing,
     words::common,
 };
 
 use crate::{
-    About, DRAFT, For, Key, Options, Problem, Screen, Sent, Subghz,
+    About, DRAFT, For, HearsFrom, Key, Kind, Options, Problem, Radio, Recording, Screen, Sent, Setting, Subghz,
     listen::{long, short},
     pages::next,
     words,
@@ -59,6 +59,8 @@ pub(crate) struct Samples {
     cut_for: u8,
     /// The remote that was recognized in it.
     pub known: Option<u8>,
+    /// How much there was when an option changed that it goes on with.
+    pub after: Option<u32>,
 }
 
 impl Default for Samples {
@@ -73,6 +75,7 @@ impl Default for Samples {
             is_cut: false,
             cut_for: 0,
             known: None,
+            after: None,
         }
     }
 }
@@ -82,6 +85,10 @@ impl Samples {
     const MOST: usize = 128;
     /// In samples, of which there are ten each second.
     const SHORT: u8 = 20;
+
+    pub fn levels(&self) -> &[u8] {
+        &self.levels[..self.count]
+    }
 
     pub fn told(&mut self, done: u32, total: u32) {
         let percent = u64::from(done) * 100 / u64::from(total.max(1));
@@ -108,7 +115,7 @@ impl Samples {
 }
 
 /// From the noise at -100 dBm to a remote beside the antenna at -40 dBm (Assumed), as 0 to 100.
-fn level(strength: Strength) -> u8 {
+pub(crate) fn level(strength: Strength) -> u8 {
     ((i32::from(strength.0) + 1_000) / 6).clamp(0, 100) as u8
 }
 
@@ -127,6 +134,29 @@ impl Subghz {
             return Change::Opened.into();
         }
         self.go(Screen::Record)
+    }
+
+    /// What was set changed. A file has one frequency and one modulation, so with others the recording begins again.
+    pub(crate) fn set_radio(&mut self, radio: Radio) {
+        let of_file = |radio: &Radio| Setting { has_sound: false, ..radio.listening.setting };
+        let (old, new) = (self.recording(), radio.recording(None));
+        let is_same = of_file(&self.radio) == of_file(&radio);
+        self.radio = radio;
+        if self.has_record() && (old.setting, old.above) != (new.setting, new.above) {
+            self.samples.after = is_same.then_some(self.samples.tenths);
+        }
+    }
+
+    pub(crate) fn recording(&self) -> Recording {
+        self.radio.recording(self.samples.after)
+    }
+
+    /// How long the recording without a name is, in tenths of a second.
+    pub(crate) fn tenths(&self) -> u32 {
+        match self.opened.as_ref().map(|opened| &opened.kind) {
+            Some(Kind::Recording { milliseconds, .. }) if self.samples.tenths == 0 => milliseconds / 100,
+            _ => self.samples.tenths,
+        }
     }
 
     pub(crate) fn end_record(&mut self) -> Step {
@@ -163,10 +193,11 @@ impl Subghz {
         let options = &mut *around.options;
         match self.screen() {
             Screen::Record => self.end_record(),
+            Screen::Recorded if self.is_sending_recording() => self.press_gate(),
             Screen::Recorded => match row {
                 0 => self.go_names(About::Draft),
                 1 => {
-                    self.way.top_mut().sent = Sent::Now(oxiflipper_subghz::Key::Ok);
+                    self.way.top_mut().sent = Sent::ToItsEnd;
                     Change::Moved.into()
                 }
                 _ => self.go(Screen::More),
@@ -187,7 +218,7 @@ impl Subghz {
             _ if row == 0 => self.go(Screen::Frequency(For::Listening)),
             _ => {
                 match row {
-                    1 => options.modulation = next(options.modulation, true),
+                    1 => options.modulation = self.next_modulation(options.modulation, true),
                     2 => options.above = next(options.above, true),
                     _ => options.sound = !options.sound,
                 }
@@ -199,7 +230,7 @@ impl Subghz {
     pub(crate) fn change_record_option(&mut self, key: Key, options: &mut Options) -> Option<Step> {
         let is_next = key == Key::Right;
         match self.row() {
-            1 => options.modulation = next(options.modulation, is_next),
+            1 => options.modulation = self.next_modulation(options.modulation, is_next),
             2 => options.above = next(options.above, is_next),
             _ => return None,
         }
@@ -209,13 +240,22 @@ impl Subghz {
     pub(crate) fn show_record(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         match self.screen() {
             Screen::Record => self.show_graph(to, sight),
+            Screen::Recorded if self.is_sending_recording() => {
+                self.show_invite(Name(sight.say(words::RECORDING)), self.way.top().sent, to, sight);
+            }
             Screen::Recorded => {
-                let length = seconds(self.samples.tenths, sight.language());
+                // One of the last time is on the card, and only the card says how long it is.
+                if self.samples.tenths == 0 && self.facts().is_none() {
+                    let loading = Content::Loading(sight.say(common::OPENING));
+                    return to.view("opening", &View::new(sight.say(words::RECORDING), loading));
+                }
+                let length = seconds(self.tenths(), sight.language());
                 let what = match self.samples.known {
                     Some(_) => self.title_of(About::Heard, sight),
                     None => Line::of(sight.say(words::RECORDING)),
                 };
-                let frequency = long(self.radio.recording.setting.frequency);
+                let frequency = self.facts().map_or(self.radio.listening.setting.frequency, |opened| opened.frequency);
+                let frequency = long(frequency);
                 let thing = format_args!("{}, {}, {}", what.as_str(), length.as_str(), frequency.as_str());
                 let thing = Line::from_format(thing);
                 let actions = [
@@ -249,7 +289,7 @@ impl Subghz {
                         0 => Row::new(sight.say(words::FREQUENCY), change)
                             .detail(Detail::Text(frequency.as_str().into())),
                         1 => Row::new(sight.say(words::MODULATION), change)
-                            .detail(Detail::Choice(sight.say(options.modulation.words()).into())),
+                            .detail(Detail::Choice(options.modulation.as_str().into())),
                         2 => Row::new(sight.say(words::ABOVE), change)
                             .detail(Detail::Choice(sight.say(options.above.words()).into())),
                         _ => Row::new(sight.say(words::SOUND), change).detail(Detail::Switch(options.sound)),
@@ -267,7 +307,7 @@ impl Subghz {
         let threshold = sight.options.above.strength();
         let title = if samples.is_cut {
             Line::of(sight.say(LOST))
-        } else if self.is_outside && samples.came < u32::from(Samples::SHORT) {
+        } else if self.hears_from == HearsFrom::Outside && samples.came < u32::from(Samples::SHORT) {
             Line::of(sight.say(FROM_OUTSIDE))
         } else if threshold.is_some() && !samples.is_going_in {
             Line::of(sight.say(WAITING))
@@ -279,7 +319,7 @@ impl Subghz {
         let graph = Graph {
             number: frequency.as_str(),
             unit: "MHz",
-            samples: &samples.levels[..samples.count],
+            samples: samples.levels(),
             threshold: threshold.map_or(0, level),
             marks: Some(Marks { every: 10, since: samples.came as usize % 10 }),
         };

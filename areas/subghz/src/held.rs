@@ -1,42 +1,109 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_signal::{Decoder as _, Pulse};
-use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{
-    BinRaw, Code, Debounce, Extra, Maker, Name, Pace, Protocol, Radio, Receiver, Secret, Selection, Strength,
+use oxiflipper_design::Line;
+use oxiflipper_ports::codes::{
+    BinRaw, Code, Codes, Debounce, Extra, Maker, Name, Pace, Preset, Protocol, Radio, Registers, Secret, Selection,
+    Strength,
 };
+use oxiflipper_signal::Pulse;
+use oxiflipper_storage::Stamp;
 use oxiflipper_ui::Stays;
 
-use crate::{Found, Heard, Modulation, Repeats, WhenFull, heard::Rows};
+use oxiflipper_ports::ears::pages::{Call, Function, Speed};
+use oxiflipper_ports::ears::weather::{Reading, Sensor, Tire, TireSensor};
+
+use crate::{Found, Gist, Heard, Modulation, Of, Page, Repeats, Report, WhenFull, Where, heard::Rows};
 
 /// What was heard, whole, for the work that says, saves or sends it. The screen has the place of each.
 #[derive(Stays)]
 pub struct Held {
     items: [Option<Item>; Rows::MOST],
     makers: [Option<Name>; Held::MAKERS],
-    tunings: [Option<(u32, Modulation)>; Held::TUNINGS],
+    tunings: [Option<(u32, Option<Modulation>)>; Held::TUNINGS],
+    /// Of what was heard with a modulation that is none of ours. There is no room for more than one.
+    own: Option<Registers>,
     /// The bits of the last signal that no protocol knew. There is no room for more than one.
     bits: BinRaw,
     /// Where the last one went, from which the next goes on.
-    last: usize,
+    last: u8,
+    /// The file of what was heard has these, and not those of a listening before.
+    pub(crate) is_on_card: bool,
+    /// How fast the GPS turned out to speak.
+    pub(crate) gps_speed: Option<u32>,
 }
 
-/// A [`Code`] with short numbers in the place of what many of them have.
+/// A [`Code`] or a [`Report`] with short numbers in the place of what many of them have. There are a hundred, so each
+/// byte counts.
 #[derive(Clone, Copy, Stays)]
 struct Item {
-    /// None for the bits of an unknown one.
-    protocol: Option<Protocol>,
-    bits: u16,
+    /// Of a sensor its message, and of a page who it is for.
     key: u64,
     slim: Slim,
-    when: Stamp,
-    tuning: u8,
-    /// Whether it came from a recording and not from the air.
-    is_recorded: bool,
+    when: When,
+    /// None as [`Item::NOWHERE`].
+    place: Where,
+    /// The longest code has 176.
+    bits: u8,
+    /// None for a report, and for the bits of an unknown one, which have [`Slim::None`].
+    protocol: Option<Protocol>,
+    times: u8,
+    mark: Mark,
 }
 
-/// An [`Extra`] whose maker is a number.
+/// Its tuning in the lowest four bits, then the list that it is in, and whether it is saved.
 #[derive(Clone, Copy, Stays)]
+struct Mark(u8);
+
+impl Mark {
+    const SAVED: u8 = 1 << 6;
+
+    const fn new(tuning: u8, of: Of) -> Self {
+        Self(tuning & 0xF | (of as u8) << 4)
+    }
+
+    fn tuning(self) -> usize {
+        usize::from(self.0 & 0xF)
+    }
+
+    const fn list(self) -> u8 {
+        self.0 >> 4 & 3
+    }
+
+    const fn is_of(self, of: Of) -> bool {
+        self.list() == of as u8
+    }
+
+    const fn is_saved(self) -> bool {
+        self.0 & Self::SAVED != 0
+    }
+}
+
+/// A moment to the second, in 32 bits. What is after 2043 is in that year.
+#[derive(Clone, Copy, Stays)]
+pub(crate) struct When(pub u32);
+
+impl When {
+    pub fn of(when: Stamp) -> Self {
+        let year = u32::from(when.year.clamp(1980, 2043) - 1980);
+        let day = year << 9 | u32::from(when.month) << 5 | u32::from(when.day);
+        Self(day << 17 | u32::from(when.hour) << 12 | u32::from(when.minute) << 6 | u32::from(when.second))
+    }
+
+    pub fn stamp(self) -> Stamp {
+        let part = |from: u32, bits: u32| (self.0 >> from & ((1 << bits) - 1)) as u8;
+        Stamp {
+            year: 1980 + (self.0 >> 26) as u16,
+            month: part(22, 4),
+            day: part(17, 5),
+            hour: part(12, 5),
+            minute: part(6, 6),
+            second: part(0, 6),
+        }
+    }
+}
+
+/// An [`Extra`] whose maker is a number, or what a report is beside its key.
+#[derive(Clone, Copy, PartialEq, Stays)]
 enum Slim {
     None,
     Pace(Pace),
@@ -48,32 +115,122 @@ enum Slim {
     Rest([u8; 8]),
     Held(u32),
     Long([u8; 14]),
+    /// With what [`Reading::beside`] says.
+    Weather(Sensor, [u8; 8]),
+    Tire(TireSensor),
+    /// Its text is in other places of the list, in their order, because a list has few pages with a long text, and only one
+    /// kind of thing at a time can fill it. A [`Slim::Text`] is no thing of the list by itself.
+    Page {
+        speed: Speed,
+        function: Function,
+        is_cut: bool,
+        is_damaged: bool,
+    },
+    /// A part of the text of the page in the place that [`Item::bits`] says. Its first letters are in [`Item::key`], and
+    /// zeros are after the last.
+    Text([u8; Item::LETTERS - 8]),
 }
 
 /// One of the things that are held.
+#[allow(clippy::large_enum_variant, reason = "it is looked at at once, and there is no heap to put a text in")]
 pub enum Kept<'a> {
     Code(Code),
     Bits(&'a BinRaw),
+    /// Its file also says when it came.
+    Report {
+        report: Report,
+        when: Stamp,
+    },
 }
 
 /// Where and when something is heard.
 #[derive(Clone, Copy, Debug)]
 pub struct Moment {
     pub frequency: u32,
-    pub modulation: Modulation,
+    /// None is the one that [`Held::tune`] was told last.
+    pub modulation: Option<Modulation>,
     pub strength: Strength,
     pub when: Stamp,
-    pub is_recorded: bool,
+    pub place: Option<Where>,
+    pub of: Of,
 }
 
 impl Item {
-    const fn new(moment: &Moment, tuning: u8) -> Self {
-        let Moment { when, is_recorded, .. } = *moment;
-        Self { protocol: None, bits: 0, key: 0, slim: Slim::None, when, tuning, is_recorded }
+    const NOWHERE: Where = Where { latitude: i32::MIN, longitude: i32::MIN };
+    /// How many letters of a text one place has.
+    const LETTERS: usize = 22;
+
+    fn new(moment: &Moment, tuning: u8) -> Self {
+        Self {
+            key: 0,
+            slim: Slim::None,
+            when: When::of(moment.when),
+            place: moment.place.unwrap_or(Self::NOWHERE),
+            bits: 0,
+            protocol: None,
+            times: 1,
+            mark: Mark::new(tuning, moment.of),
+        }
     }
 
     const fn with(self, code: &Code) -> Self {
-        Self { protocol: Some(code.protocol()), bits: code.bits(), key: code.key(), ..self }
+        Self { protocol: Some(code.protocol()), bits: code.bits() as u8, key: code.key(), ..self }
+    }
+
+    fn with_report(self, report: &Report) -> Self {
+        let (key, bits, slim) = match report {
+            Report::Weather(reading) => {
+                (reading.data, reading.bits, Slim::Weather(reading.sensor, reading.beside().to_le_bytes()))
+            }
+            Report::Tire(tire) => (tire.data, tire.sensor.bits(), Slim::Tire(tire.sensor)),
+            Report::Page(Page { call: Call { speed, address, function, is_cut }, is_damaged, .. }) => {
+                let slim = Slim::Page { speed: *speed, function: *function, is_cut: *is_cut, is_damaged: *is_damaged };
+                ((*address).into(), 0, slim)
+            }
+        };
+        Self { key, bits, slim, ..self }
+    }
+
+    /// A part of the text of this page.
+    fn text(self, at: usize, part: &str) -> Self {
+        let mut letters = [0; Self::LETTERS];
+        letters.iter_mut().zip(part.bytes()).for_each(|(place, letter)| *place = letter);
+        let (first, rest) = letters.split_at(8);
+        let first = first.iter().fold(0, |key, letter| key << 8 | u64::from(*letter));
+        let mut last = [0; Self::LETTERS - 8];
+        last.copy_from_slice(rest);
+        Self { key: first, bits: at as u8, slim: Slim::Text(last), ..self }
+    }
+
+    /// Its letters, when it is a part of the text of this page.
+    fn letters_of(&self, at: usize) -> Option<impl Iterator<Item = char> + use<>> {
+        let Slim::Text(rest) = self.slim else { return None };
+        let letters = self.key.to_be_bytes().into_iter().chain(rest).filter(|letter| *letter != 0).map(char::from);
+        (usize::from(self.bits) == at).then_some(letters)
+    }
+
+    const fn is_text(&self) -> bool {
+        matches!(self.slim, Slim::Text(_))
+    }
+
+    const fn is_bits(&self) -> bool {
+        self.protocol.is_none() && matches!(self.slim, Slim::None)
+    }
+
+    fn place(&self) -> Option<Where> {
+        Some(self.place).filter(|place| *place != Self::NOWHERE)
+    }
+
+    /// It is the one that was there, pressed once more.
+    fn after(mut self, before: Option<Self>) -> Self {
+        if let Some(before) = before {
+            self.times = before.times.saturating_add(1);
+            self.mark.0 |= before.mark.0 & Mark::SAVED;
+            if self.place().is_none() {
+                self.place = before.place;
+            }
+        }
+        self
     }
 }
 
@@ -85,7 +242,16 @@ fn nothing<T: Copy, const COUNT: usize>() -> [Option<T>; COUNT] {
 
 impl Default for Held {
     fn default() -> Self {
-        Self { items: nothing(), makers: nothing(), tunings: nothing(), bits: BinRaw::EMPTY, last: 0 }
+        Self {
+            items: nothing(),
+            makers: nothing(),
+            tunings: nothing(),
+            own: None,
+            bits: BinRaw::EMPTY,
+            last: 0,
+            is_on_card: false,
+            gps_speed: None,
+        }
     }
 }
 
@@ -95,13 +261,170 @@ impl Held {
 
     pub fn get(&self, at: u8) -> Option<(Kept<'_>, Radio, Stamp)> {
         let item = self.items.get(usize::from(at))?.as_ref()?;
-        let (frequency, modulation) = (*self.tunings.get(usize::from(item.tuning))?)?;
-        let radio = Radio { frequency, preset: modulation.preset(), position: None };
+        let (frequency, modulation) = (*self.tunings.get(item.mark.tuning())?)?;
+        let position = item.place().map(Where::in_file);
+        let preset = match modulation {
+            Some(modulation) => modulation.preset(),
+            None => Preset::Custom(self.own?),
+        };
+        let radio = Radio { frequency, preset, position };
+        let when = item.when.stamp();
         let kept = match item.protocol {
-            None => Kept::Bits(&self.bits),
+            None if item.is_bits() => Kept::Bits(&self.bits),
+            None => Kept::Report { report: self.report(at.into())?, when },
             Some(_) => Kept::Code(self.code(at.into())?),
         };
-        Some((kept, radio, item.when))
+        Some((kept, radio, when))
+    }
+
+    fn report(&self, at: usize) -> Option<Report> {
+        let item = self.items.get(at)?.as_ref()?;
+        Some(match item.slim {
+            Slim::Weather(sensor, beside) => {
+                Report::Weather(Reading::again(sensor, item.bits, item.key, u64::from_le_bytes(beside)))
+            }
+            Slim::Tire(sensor) => Report::Tire(Tire { sensor, data: item.key }),
+            Slim::Page { speed, function, is_cut, is_damaged } => {
+                let call = Call { speed, address: item.key as u32, function, is_cut };
+                Report::Page(Page { call, text: self.text(at), is_damaged })
+            }
+            _ => return None,
+        })
+    }
+
+    /// The text of the page in this place.
+    fn text(&self, at: usize) -> Line {
+        let mut text = Line::default();
+        let letters = self.items.iter().flatten().filter_map(|item| item.letters_of(at)).flatten();
+        // It came out of a line, so it fits into one.
+        letters.for_each(|letter| _ = text.push(letter));
+        text
+    }
+
+    /// Writes the text of a page into the free places. What has no more room is left out.
+    pub(crate) fn put_text(&mut self, at: u8, text: &str) {
+        let at = usize::from(at);
+        let Some(page) = self.items.get(at).copied().flatten() else { return };
+        let free = self.items.iter_mut().filter(|item| item.is_none());
+        for (place, from) in free.zip((0..text.len()).step_by(Item::LETTERS)) {
+            // A letter of a page has one byte.
+            let part = text.get(from..text.len().min(from + Item::LETTERS)).unwrap_or_default();
+            *place = Some(page.text(at, part));
+        }
+    }
+
+    /// How often it was heard, and zero where there is nothing.
+    pub(crate) fn times(&self, at: u8) -> u8 {
+        let item = self.items.get(usize::from(at)).copied().flatten();
+        item.filter(|item| !item.is_text()).map_or(0, |item| item.times)
+    }
+
+    /// Nothing is in this place any more.
+    fn free(&mut self, at: usize) {
+        self.items[at] = None;
+        self.items.iter_mut().for_each(|item| *item = item.filter(|item| item.letters_of(at).is_none()));
+    }
+
+    pub(crate) fn is_saved(&self, at: u8) -> bool {
+        self.items.get(usize::from(at)).copied().flatten().is_some_and(|item| item.mark.is_saved())
+    }
+
+    pub(crate) fn is_of(&self, at: u8, of: Of) -> bool {
+        self.items.get(usize::from(at)).copied().flatten().is_some_and(|item| item.mark.is_of(of))
+    }
+
+    pub(crate) fn saved(&mut self, at: u8) {
+        if let Some(Some(item)) = self.items.get_mut(usize::from(at)) {
+            item.mark.0 |= Mark::SAVED;
+        }
+    }
+
+    /// Forgets all that was heard, in its place, because all of it at once is too much for a stack.
+    pub(crate) fn empty(&mut self) {
+        self.items.fill(None);
+        self.makers.fill(None);
+        self.tunings.fill(None);
+        self.own = None;
+        self.bits = BinRaw::EMPTY;
+        (self.last, self.is_on_card) = (0, false);
+    }
+
+    /// Whether what is heard with this can be held beside the others.
+    pub(crate) fn has_room(&self, preset: &Preset) -> bool {
+        Modulation::of(preset).is_some() || self.own.is_none_or(|own| own == *preset.registers())
+    }
+
+    /// Forgets one that is in the way of these registers, and gives its place.
+    pub(crate) fn make_room(&mut self, preset: &Preset) -> Option<u8> {
+        if self.has_room(preset) {
+            return None;
+        }
+        let is_own =
+            |item: &Item| !item.is_text() && matches!(self.tunings.get(item.mark.tuning()), Some(Some((_, None))));
+        let at = self.items.iter().position(|item| item.as_ref().is_some_and(is_own))?;
+        self.free(at);
+        Some(at as u8)
+    }
+
+    /// The modulation of what is heard with this from now on. [`Held::make_room`] goes before it.
+    pub fn tune(&mut self, preset: &Preset) -> Option<Modulation> {
+        let known = Modulation::of(preset);
+        if known.is_none() {
+            self.own = Some(*preset.registers());
+        }
+        known
+    }
+
+    /// Puts one back where it was in a listening before this one. None for a code are the bits that are in
+    /// [`Held::bits`] by then.
+    pub(crate) fn restore(&mut self, at: u8, code: Option<&Code>, moment: &Moment, times: u8, is_saved: bool) {
+        let Some(tuning) = self.tuning(moment) else { return };
+        let mut item = Item { times, ..Item::new(moment, tuning) };
+        if let Some(code) = code {
+            item = Item { slim: self.slim(code.extra()), ..item.with(code) };
+        }
+        if let Some(place) = self.items.get_mut(usize::from(at)) {
+            *place = Some(item);
+        }
+        if is_saved {
+            self.saved(at);
+        }
+    }
+
+    /// The same for a report. The text of a page goes in with [`Held::put_text`], once all others have their places again.
+    pub(crate) fn restore_report(&mut self, at: u8, report: &Report, moment: &Moment, times: u8, is_saved: bool) {
+        let Some(tuning) = self.tuning(moment) else { return };
+        if let Some(place) = self.items.get_mut(usize::from(at)) {
+            *place = Some(Item { times, ..Item::new(moment, tuning).with_report(report) });
+        }
+        if is_saved {
+            self.saved(at);
+        }
+    }
+
+    /// The places from the oldest to the newest, once all are back.
+    pub(crate) fn in_order(&mut self) -> impl Iterator<Item = u8> + use<> {
+        let count = self.items.len();
+        let of_all = (0..count).filter_map(|at| Some((self.items[at].filter(|item| !item.is_text())?.when.0, at)));
+        let last = of_all.max().map_or(0, |(_, at)| at);
+        self.last = last as u8;
+        (1..=count).map(move |step| ((last + step) % count) as u8)
+    }
+
+    /// What a list says about this one.
+    pub(crate) fn heard(&self, codes: &dyn Codes, at: u8, strength: Strength) -> Option<Heard> {
+        let item = self.items.get(usize::from(at))?.as_ref()?;
+        let (gist, maker) = if let Some(code) = self.code(at.into()) {
+            let gist = Gist::Remote { protocol: code.protocol(), tail: tail(codes, &code) };
+            (gist, code.maker().name.filter(|name| *name != Name::UNKNOWN))
+        } else if let Some(report) = self.report(at.into()) {
+            let text = if let Report::Page(page) = &report { page.text.as_str().trim_start() } else { "" };
+            let start = &text[..text.floor_char_boundary(Name::LONGEST)];
+            (report.gist(), Name::new(start).filter(|_| !start.is_empty()))
+        } else {
+            (Gist::Unknown { tail: self.tail_of_bits() }, None)
+        };
+        Some(Heard { at, gist, maker, strength, times: item.times, is_saved: item.mark.is_saved(), is_again: false })
     }
 
     /// The counter of a remote that was sent from here goes on from where it is now.
@@ -116,19 +439,20 @@ impl Held {
     /// it, and what it is.
     pub fn keep(
         &mut self,
+        codes: &dyn Codes,
         code: &Code,
         moment: &Moment,
         repeats: Repeats,
         when_full: WhenFull,
         found: &mut dyn FnMut(Found),
     ) -> Option<u8> {
-        let serial = serial(code);
         let same = (0..Rows::MOST).find(|at| {
             repeats == Repeats::OneRow
-                && self.items[*at].is_some_and(|item| item.is_recorded == moment.is_recorded)
-                && self.code(*at).is_some_and(|other| is_same_remote(&other, code))
+                && self.items[*at].is_some_and(|item| item.mark.is_of(moment.of))
+                && self.code(*at).is_some_and(|other| is_same_remote(codes, &other, code))
         });
-        let Some(at) = same.or_else(|| self.place(when_full, found)) else {
+        let before = same.and_then(|at| self.items[at]);
+        let Some(at) = same.or_else(|| self.place(when_full, moment.of, found)) else {
             found(Found::Full);
             return None;
         };
@@ -137,75 +461,164 @@ impl Held {
             return None;
         };
         let slim = self.slim(code.extra());
-        self.items[at] = Some(Item { slim, ..Item::new(moment, tuning).with(code) });
-        self.last = at;
+        self.items[at] = Some(Item { slim, ..Item::new(moment, tuning).with(code) }.after(before));
+        self.last = at as u8;
+        let heard = self.heard(codes, at as u8, moment.strength)?;
         found(Found::Heard(Heard {
-            at: at as u8,
-            protocol: Some(code.protocol()),
-            tail: serial.map_or(code.key(), |(serial, _)| serial) as u16,
+            // It may be one that had no room above.
             maker: code.maker().name.filter(|name| *name != Name::UNKNOWN),
-            strength: moment.strength,
             is_again: same.is_some(),
+            ..heard
         }));
         Some(at as u8)
     }
 
-    /// The bits that a [`BinRawFinder`](oxiflipper_subghz::BinRawFinder) finds go here. Those of the one before are gone
+    /// Where the sensor that said this has its place, or the same page.
+    fn place_of(&self, report: &Report, repeats: Repeats, of: Of) -> Option<usize> {
+        (0..Rows::MOST).find(|at| {
+            self.items[*at].is_some_and(|item| item.mark.is_of(of))
+                && self.report(*at).is_some_and(|other| report.is_from_same(&other, repeats))
+        })
+    }
+
+    /// Whether there are enough places for a page and its text. Any other thing takes only one.
+    fn has_room_for(&self, report: &Report) -> bool {
+        let Report::Page(page) = report else { return true };
+        let free = self.items.iter().filter(|item| item.is_none()).count();
+        free > page.text.as_str().len().div_ceil(Item::LETTERS)
+    }
+
+    /// Makes room for the text of this one. Gives the place of the oldest thing in the list when that had to go, and there
+    /// may be another one to go then.
+    pub(crate) fn make_room_for(&mut self, report: &Report, repeats: Repeats, of: Of) -> Option<u8> {
+        if self.has_room_for(report) || self.place_of(report, repeats, of).is_some() {
+            return None;
+        }
+        let oldest = self.oldest(of)?;
+        self.free(oldest);
+        Some(oldest as u8)
+    }
+
+    fn oldest(&self, of: Of) -> Option<usize> {
+        let is_it = |at: &usize| self.items[*at].is_some_and(|item| item.mark.is_of(of) && !item.is_text());
+        let (count, last) = (self.items.len(), usize::from(self.last));
+        (1..=count).map(|step| (last + step) % count).find(is_it)
+    }
+
+    /// The same as [`Held::keep`], for a report. What a sensor says takes the place of what it said before.
+    pub(crate) fn keep_report(
+        &mut self,
+        codes: &dyn Codes,
+        report: Report,
+        moment: &Moment,
+        repeats: Repeats,
+        when_full: WhenFull,
+        found: &mut dyn FnMut(Found),
+    ) -> Option<u8> {
+        let same = self.place_of(&report, repeats, moment.of);
+        let before = same.and_then(|at| self.items[at]);
+        let report = match same.and_then(|at| self.report(at)) {
+            Some(earlier) => report.after(&earlier),
+            None => report,
+        };
+        let place = match same {
+            None if !self.has_room_for(&report) => None,
+            None => self.place(when_full, moment.of, found),
+            same => same,
+        };
+        let Some((at, tuning)) = place.zip(self.tuning(moment)) else {
+            found(Found::Full);
+            return None;
+        };
+        let mut item = Item::new(moment, tuning).with_report(&report).after(before);
+        if before.is_some_and(|before| (before.key, before.slim) != (item.key, item.slim)) {
+            // The file has what it said then.
+            item.mark.0 &= !Mark::SAVED;
+        }
+        self.items[at] = Some(item);
+        self.last = at as u8;
+        if let (Report::Page(page), None) = (&report, same) {
+            self.put_text(at as u8, page.text.as_str());
+        }
+        let heard = self.heard(codes, at as u8, moment.strength)?;
+        found(Found::Heard(Heard { is_again: same.is_some(), ..heard }));
+        Some(at as u8)
+    }
+
+    /// The bits that a [`BinRawFinder`](oxiflipper_ports::codes::BinRawFinder) finds go here. Those of the one before are gone
     /// with that, so tell [`Held::keep_bits`] in any case.
     pub const fn bits(&mut self) -> &mut BinRaw {
         &mut self.bits
     }
 
     /// There are new bits, in the place of those before.
-    pub fn keep_bits(&mut self, moment: &Moment, when_full: WhenFull, found: &mut dyn FnMut(Found)) {
-        let before = self.items.iter().position(|item| item.is_some_and(|item| item.protocol.is_none()));
+    pub fn keep_bits(&mut self, codes: &dyn Codes, moment: &Moment, when_full: WhenFull, found: &mut dyn FnMut(Found)) {
+        let before = self.items.iter().position(|item| item.is_some_and(|item| item.is_bits()));
         if let Some(before) = before {
             self.items[before] = None;
             found(Found::Forgotten(before as u8));
         }
-        let place = self.place(when_full, found);
+        let place = self.place(when_full, moment.of, found);
         let Some((at, tuning)) = place.zip(self.tuning(moment)) else { return found(Found::Full) };
         self.items[at] = Some(Item::new(moment, tuning));
-        self.last = at;
-        let bytes = self.bits.blocks().next().map_or(&[][..], |(_, bytes)| bytes);
-        found(Found::Heard(Heard {
-            at: at as u8,
-            protocol: None,
-            tail: bytes.iter().take(2).fold(0, |tail, byte| tail << 8 | u16::from(*byte)),
-            maker: None,
-            strength: moment.strength,
-            is_again: false,
-        }));
+        self.last = at as u8;
+        if let Some(heard) = self.heard(codes, at as u8, moment.strength) {
+            found(Found::Heard(heard));
+        }
     }
 
-    /// Another look into a recording begins.
-    pub fn forget_recorded(&mut self) {
-        self.items.iter_mut().for_each(|item| *item = item.filter(|item| !item.is_recorded));
+    /// Makes one of this one and the next that is the same remote, and gives the place that is free now. What is left has
+    /// the last code of the two, where the older one was.
+    pub(crate) fn join(&mut self, codes: &dyn Codes, at: u8) -> Option<u8> {
+        let into = usize::from(at);
+        let (item, code) = ((*self.items.get(into)?)?, self.code(into)?);
+        let is_it = |other: &usize| {
+            *other != into
+                && self.items[*other].is_some_and(|other| other.mark.list() == item.mark.list())
+                && self.code(*other).is_some_and(|other| is_same_remote(codes, &other, &code))
+        };
+        let gone = (0..self.items.len()).find(is_it)?;
+        let other = self.items[gone].take()?;
+        let (old, new) = if other.when.0 < item.when.0 { (other, item) } else { (item, other) };
+        let joined = new.after(Some(old));
+        self.items[into] = Some(Item { times: old.times.saturating_add(new.times), ..joined });
+        if usize::from(self.last) == gone {
+            self.last = at;
+        }
+        Some(gone as u8)
     }
 
-    /// The next free place, or that of the oldest one.
-    fn place(&mut self, when_full: WhenFull, found: &mut dyn FnMut(Found)) -> Option<usize> {
-        let count = self.items.len();
-        let free = (1..=count).map(|step| (self.last + step) % count).find(|at| self.items[*at].is_none());
-        free.or_else(|| {
-            let oldest = (self.last + 1) % count;
-            (when_full == WhenFull::RemoveOld).then(|| {
-                self.items[oldest] = None;
-                found(Found::Forgotten(oldest as u8));
-                oldest
-            })
-        })
+    /// Another list of this kind begins.
+    pub(crate) fn forget(&mut self, of: Of) {
+        self.items.iter_mut().for_each(|item| *item = item.filter(|item| !item.mark.is_of(of)));
+    }
+
+    /// The next free place, or that of the oldest one in the same list.
+    fn place(&mut self, when_full: WhenFull, of: Of, found: &mut dyn FnMut(Found)) -> Option<usize> {
+        let (count, last) = (self.items.len(), usize::from(self.last));
+        let mut places = (1..=count).map(|step| (last + step) % count);
+        if let Some(free) = places.find(|at| self.items[*at].is_none()) {
+            return Some(free);
+        }
+        let oldest = self.oldest(of).filter(|_| when_full == WhenFull::RemoveOld)?;
+        self.free(oldest);
+        found(Found::Forgotten(oldest as u8));
+        Some(oldest)
     }
 
     fn code(&self, at: usize) -> Option<Code> {
         let item = self.items.get(at)?.as_ref()?;
-        Some(Code::new(item.protocol?, item.bits, item.key)?.with(self.extra(item.slim)))
+        Some(Code::new(item.protocol?, item.bits.into(), item.key)?.with(self.extra(item.slim)))
+    }
+
+    fn tail_of_bits(&self) -> u16 {
+        let bytes = self.bits.blocks().next().map_or(&[][..], |(_, bytes)| bytes);
+        bytes.iter().take(2).fold(0, |tail, byte| tail << 8 | u16::from(*byte))
     }
 
     fn tuning(&mut self, moment: &Moment) -> Option<u8> {
         let tuning = Some((moment.frequency, moment.modulation));
-        let is_used =
-            |at: usize, items: &[Option<Item>]| items.iter().flatten().any(|item| usize::from(item.tuning) == at);
+        let is_used = |at: usize, items: &[Option<Item>]| items.iter().flatten().any(|item| item.mark.tuning() == at);
         let known = self.tunings.iter().position(|other| *other == tuning);
         let at = known.or_else(|| (0..Self::TUNINGS).find(|at| !is_used(*at, &self.items)))?;
         self.tunings[at] = tuning;
@@ -250,32 +663,42 @@ impl Held {
             Slim::Rest(rest) => Extra::Rest(u64::from_le_bytes(rest)),
             Slim::Held(held) => Extra::Held(held),
             Slim::Long(long) => Extra::Long(long),
+            // A code has none of these.
+            Slim::Weather(..) | Slim::Tire(_) | Slim::Page { .. } | Slim::Text(_) => Extra::None,
         }
     }
 }
 
 /// The part of a rolling code that stays, and its button.
-fn serial(code: &Code) -> Option<(u64, u8)> {
-    let remote = code.remote(&Secret::None).filter(|_| code.protocol().is_rolling())?;
+fn serial(codes: &dyn Codes, code: &Code) -> Option<(u64, u8)> {
+    let remote = codes.remote(code, &Secret::None).filter(|_| code.protocol().is_rolling())?;
     Some((remote.serial, remote.button))
 }
 
+/// The end of what tells it from the others of its kind.
+fn tail(codes: &dyn Codes, code: &Code) -> u16 {
+    serial(codes, code).map_or(code.key(), |(serial, _)| serial) as u16
+}
+
 /// A rolling code is another one with each press, and still the same remote.
-fn is_same_remote(one: &Code, other: &Code) -> bool {
-    let is_alike = || one.protocol() == other.protocol() && serial(one).is_some() && serial(one) == serial(other);
-    one.is_same(other) || is_alike()
+pub(crate) fn is_same_remote(codes: &dyn Codes, one: &Code, other: &Code) -> bool {
+    let is_alike = || {
+        let (serial, its_serial) = (serial(codes, one), serial(codes, other));
+        one.protocol() == other.protocol() && serial.is_some() && serial == its_serial
+    };
+    codes.is_same(one, other) || is_alike()
 }
 
 /// Some remotes also count how often they said it, so no two of their codes are the same.
-fn is_same_press(one: &Code, other: &Code) -> bool {
-    let counted = |code: &Code| code.remote(&Secret::None).filter(|remote| remote.counter.is_some());
-    one.is_same(other) || one.protocol() == other.protocol() && counted(one).is_some() && counted(one) == counted(other)
+pub(crate) fn is_same_press(codes: &dyn Codes, one: &Code, other: &Code) -> bool {
+    let counted = |code: &Code| codes.remote(code, &Secret::None).filter(|remote| remote.counter.is_some());
+    codes.is_same(one, other)
+        || one.protocol() == other.protocol() && counted(one).is_some() && counted(one) == counted(other)
 }
 
-/// Turns pulses into codes, and says each press once.
+/// Says each press once, of what the codes hear. They listen for this and for nothing else until it is over.
 pub struct Hearing {
     debounce: Debounce,
-    receiver: Receiver,
     /// The last codes, and when each came again, in milliseconds.
     recent: [Option<(Code, u64)>; Hearing::RECENT],
     next: usize,
@@ -285,38 +708,34 @@ impl Hearing {
     /// So that two remotes at once do not fill the list by turns.
     const RECENT: usize = 8;
     /// In milliseconds. A remote that is held says the same again in less (Read, `subghz_history.c`).
-    const HELD: u64 = 600;
+    pub(crate) const HELD: u64 = 600;
 
-    pub fn new(selection: Selection) -> Self {
-        Self {
-            debounce: Debounce::default(),
-            receiver: Receiver::new(selection),
-            recent: [None; Self::RECENT],
-            next: 0,
-        }
+    pub fn new(codes: &mut dyn Codes, selection: Selection) -> Self {
+        codes.listen(selection);
+        Self { debounce: Debounce::default(), recent: [None; Self::RECENT], next: 0 }
     }
 
-    pub fn hear(&mut self, pulse: Pulse, now: u64) -> Option<Code> {
+    pub fn hear(&mut self, codes: &mut dyn Codes, pulse: Pulse, now: u64) -> Option<Code> {
         let pulse = self.debounce.feed(pulse)?;
-        let code = self.receiver.feed(pulse)?;
-        self.is_new(&code, now).then_some(code)
+        let code = codes.hear(pulse)?;
+        self.is_new(codes, &code, now).then_some(code)
     }
 
-    /// Nothing came for [`SILENCE`](oxiflipper_subghz::SILENCE).
-    pub fn silence(&mut self, now: u64) -> Option<Code> {
-        let last = self.debounce.silence().and_then(|pulse| self.receiver.feed(pulse));
-        let code = last.or(self.receiver.silence())?;
-        self.is_new(&code, now).then_some(code)
+    /// Nothing came for [`SILENCE`](oxiflipper_ports::codes::SILENCE).
+    pub fn silence(&mut self, codes: &mut dyn Codes, now: u64) -> Option<Code> {
+        let last = self.debounce.silence().and_then(|pulse| codes.hear(pulse));
+        let code = last.or(codes.silence())?;
+        self.is_new(codes, &code, now).then_some(code)
     }
 
     /// Some of it was lost, or the radio is somewhere else now.
-    pub fn reset(&mut self) {
+    pub fn reset(&mut self, codes: &mut dyn Codes) {
         self.debounce = Debounce::default();
-        self.receiver.reset();
+        codes.reset();
     }
 
-    fn is_new(&mut self, code: &Code, now: u64) -> bool {
-        let known = self.recent.iter_mut().flatten().find(|(other, _)| is_same_press(other, code));
+    fn is_new(&mut self, codes: &dyn Codes, code: &Code, now: u64) -> bool {
+        let known = self.recent.iter_mut().flatten().find(|(other, _)| is_same_press(codes, other, code));
         if let Some((_, last)) = known {
             let is_held = now.saturating_sub(*last) < Self::HELD;
             *last = now;

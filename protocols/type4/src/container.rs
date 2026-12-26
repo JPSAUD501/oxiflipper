@@ -3,11 +3,12 @@
 use core::fmt::{self, Write};
 
 use oxiflipper_files::Items;
+use oxiflipper_stays::Stays;
 
 use crate::commands::MOST_AT_ONCE;
 
 /// What the capability container says: where the message is, and how it is reached.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Container {
     /// Of the specification that the card follows, a digit in each half: 20 is 2.0.
     pub version: u8,

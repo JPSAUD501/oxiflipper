@@ -6,8 +6,8 @@
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_ports::{Clock, Coil, Files, Heard, Reading, Saving, Stop};
-use oxiflipper_rfid::{Card, Chunk, Demodulation, RawHeader, RawReader, Reader, Wave};
-use oxiflipper_signal::{Level, Pulse};
+use oxiflipper_rfid::{Card, Chunk, Decoder, Demodulation, RawHeader, RawReader, Reader, Wave};
+use oxiflipper_signal::{Decoder as _, Level, Pulse};
 use oxiflipper_storage::Error;
 use oxiflipper_tags::Hearing;
 
@@ -15,6 +15,7 @@ use super::{
     Trouble,
     files_group::{SAVED_IN, exists},
     place,
+    sending::trouble_of,
 };
 use crate::{Found, Half, Listen, Looked, Recording, Ways};
 
@@ -93,48 +94,47 @@ async fn one_turn(
     None
 }
 
-/// Says what is on the back, again and again, and writes nothing. What it said stays until another card is heard, or
-/// nothing is for a while.
+/// Says what is on the back, again and again, and writes nothing. What it said stays until another card is heard, or the
+/// way that heard it has run a whole turn without it. So a card that answers only one way is not lost while the other way
+/// has its turn.
 pub async fn look(coil: &mut dyn Coil, clock: &dyn Clock, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
     let ways = [Demodulation::Ask, Demodulation::Psk];
-    let patience = u64::from(Reader::PATIENCE);
     let mut at = 0;
-    let mut said: Option<Card> = None;
-    let mut last = clock.now();
+    // The card that is believed, and which way last heard it.
+    let mut said: Option<(Card, usize)> = None;
     loop {
-        let demod = ways[at % 2];
+        let way = at % ways.len();
+        let demod = ways[way];
         at += 1;
         let mut reading = Reading::new(coil, demod.field());
         let mut reader = Reader::new(demod);
         let mut buffer = [Pulse::low(0); ROOM];
         let start = clock.now();
-        let deadline = start + u64::from(Reader::SETTLE) + patience;
+        let deadline = start + u64::from(Reader::SETTLE) + u64::from(Reader::PATIENCE);
+        let mut heard_now = false;
         loop {
             let now = clock.now();
             let settled = now.saturating_sub(start) >= u64::from(Reader::SETTLE);
             let Some(heard) = clock.within(deadline.saturating_sub(now), || reading.hear(&mut buffer)).await else {
                 break;
             };
-            match decode(heard, &buffer, &mut reader, settled) {
-                Some(card) => {
-                    last = clock.now();
-                    if said != Some(card) {
-                        said = Some(card);
-                        tell.fact(Found::There(Some(card))).await;
-                    }
+            if let Some(card) = decode(heard, &buffer, &mut reader, settled) {
+                heard_now = true;
+                if said.map(|(believed, _)| believed) != Some(card) {
+                    tell.fact(Found::There(Some(card))).await;
                 }
-                None if said.is_some() && clock.now().saturating_sub(last) >= patience => {
-                    said = None;
-                    tell.fact(Found::There(None)).await;
-                }
-                None => {}
+                said = Some((card, way));
             }
             if heard == Heard::Silence {
                 reader = Reader::new(demod);
             }
         }
         drop(reading);
-        if said.is_some() && clock.now().saturating_sub(last) >= patience {
+        // It is gone only once the way that heard it last has had a whole turn without it.
+        if let Some((_, heard_way)) = said
+            && heard_way == way
+            && !heard_now
+        {
             said = None;
             tell.fact(Found::There(None)).await;
         }
@@ -206,7 +206,9 @@ async fn record_halves(
             return Ok(None);
         }
         let before = index as u64 * millis;
-        match capture(*half, before, whole, millis, stem, coil, clock, files, stop, tell).await? {
+        let file = Line::from_format(format_args!("{stem}{}", half.end()));
+        let until = Until::Whole { before, whole, millis };
+        match capture(half.demodulation(), until, file.as_str(), coil, clock, files, stop, tell).await? {
             Some(kept) => pulses += kept,
             None => return Ok(None),
         }
@@ -225,25 +227,45 @@ async fn discard(stem: &str, files: &mut Files<'_>) {
     }
 }
 
-/// Captures one half, and gives how many waves it kept. `None` when it was stopped before the half was whole, so that
-/// nothing is kept. `before` and `whole` are where this half starts in the progress and how long all of them are.
+/// Records one way into a file until it is stopped, and keeps what came.
+pub async fn follow(
+    way: Demodulation,
+    path: &str,
+    coil: &mut dyn Coil,
+    clock: &dyn Clock,
+    files: &mut Files<'_>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    capture(way, Until::Stopped, path, coil, clock, files, stop, tell).await.map(drop)
+}
+
+/// How long to record.
+#[derive(Clone, Copy)]
+enum Until {
+    /// All of these milliseconds, or nothing is kept. `before` and `whole` are where they start in the progress and how
+    /// long all of it is.
+    Whole { before: u64, whole: u64, millis: u64 },
+    /// What came until then is kept, also with holes.
+    Stopped,
+}
+
+/// Captures one way, and gives how many waves it kept. `None` when it was stopped before it was whole.
 #[allow(
     clippy::too_many_arguments,
     reason = "a capture touches the coil, the clock, the files and the person's answer"
 )]
 async fn capture(
-    half: Half,
-    before: u64,
-    whole: u64,
-    millis: u64,
-    stem: &str,
+    demod: Demodulation,
+    until: Until,
+    path: &str,
     coil: &mut dyn Coil,
     clock: &dyn Clock,
     files: &mut Files<'_>,
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<u32>, Trouble> {
-    let demod = half.demodulation();
+    let path = place(path)?;
     let mut reading = Reading::new(coil, demod.field());
     let mut buffer = [Pulse::low(0); ROOM];
     // Let the field settle, reading and throwing away so that the buffer does not run over.
@@ -254,24 +276,30 @@ async fn capture(
             break;
         }
     }
-    let file = Line::from_format(format_args!("{stem}{}", half.end()));
-    let mut saving = files.save(place(file.as_str())?).await?;
+    let mut saving = files.save(path).await?;
     saving.write(&RawHeader::new(demod).bytes()).await.map_err(Trouble::Card)?;
     let mut chunk = Chunk::new();
     let mut high = None;
     let mut pulses = 0;
+    let mut has_holes = false;
     let start = clock.now();
     loop {
-        let elapsed = clock.now().saturating_sub(start);
-        if elapsed >= millis {
-            break;
-        }
-        if stop.is_stopped() {
-            return Ok(None);
-        }
-        tell.progress((before + elapsed) as u32, whole as u32);
-        let Some(heard) = clock.within(millis - elapsed, || reading.hear(&mut buffer)).await else {
-            break;
+        let left = match until {
+            Until::Whole { before, whole, millis } => {
+                let elapsed = clock.now().saturating_sub(start);
+                if elapsed >= millis {
+                    break;
+                }
+                tell.progress((before + elapsed) as u32, whole as u32);
+                millis - elapsed
+            }
+            Until::Stopped => u64::MAX,
+        };
+        let heard = match stop.race(|| clock.within(left, || reading.hear(&mut buffer))).await {
+            Ok(Some(heard)) => heard,
+            Ok(None) => break,
+            Err(_) if matches!(until, Until::Stopped) => break,
+            Err(_) => return Ok(None),
         };
         match heard {
             Heard::Pulses(count) => {
@@ -280,7 +308,13 @@ async fn capture(
                 }
             }
             // The SD card could not keep up, so the recording would have holes.
-            Heard::Lost => return Err(Trouble::Slow),
+            Heard::Lost if matches!(until, Until::Whole { .. }) => return Err(Trouble::Slow),
+            Heard::Lost => {
+                high = None;
+                if !core::mem::replace(&mut has_holes, true) {
+                    tell.fact(Found::Skips).await;
+                }
+            }
             Heard::Silence => {}
         }
     }
@@ -375,6 +409,40 @@ async fn in_half(recording: &Recording, half: Half, files: &mut Files<'_>) -> Re
     }
     looked.is_cut |= raw.finish().is_err();
     Ok(looked)
+}
+
+/// Gives the waves of a file one after the other, as they are, up to the first card. It believes the first round of a
+/// card, because whoever looks at waves wants to know which of them make one.
+pub async fn waves(path: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    let mut file = files.open(place(path)?).await?;
+    let mut raw = RawReader::new();
+    let mut decoder = Decoder::new(Demodulation::Ask);
+    let mut buffer = [0; 256];
+    let mut at = 0;
+    loop {
+        let count = files.read(&mut file, at, &mut buffer).await?;
+        if count == 0 {
+            return raw.finish().map_err(trouble_of);
+        }
+        at += count as u64;
+        for byte in buffer.get(..count).unwrap_or_default() {
+            let is_new = raw.header().is_none();
+            let wave = raw.feed(*byte).map_err(trouble_of)?;
+            if let Some(header) = raw.header().filter(|_| is_new) {
+                if header.field == Demodulation::Psk.field() {
+                    decoder = Decoder::new(Demodulation::Psk);
+                }
+                tell.fact(Found::Opened(header.field)).await;
+            }
+            if let Some(wave) = wave {
+                let card = wave.pulses().into_iter().filter_map(|pulse| decoder.feed(pulse)).next();
+                tell.fact(Found::Wave { wave, card }).await;
+                if card.is_some() {
+                    return Ok(());
+                }
+            }
+        }
+    }
 }
 
 /// The first "Record N" that no recording has, as a whole path without an ending.

@@ -23,11 +23,12 @@ use crate::{
     keys::{Heard, Learned, MOST, Purpose, State},
     light::{Out, Unlit, find},
     screen::{LIBRARIES, Library},
-    work::{Edit, Given, How, ROWS, To, What, Which, Work, row},
+    work::{Edit, Given, How, Piece, ROWS, To, What, Which, Work, row},
 };
 
 const CARD: &str = "/ext/";
 const SAVED: Folder = Folder::new("infrared");
+const PACKS: Folder = Folder::new("infrared/assets");
 /// What was learned and not saved. It is a remote like any other, and says in two comments what it is for.
 const DRAFT: &str = "/ext/infrared/.draft.ir";
 const KIND: &str = "Kind: ";
@@ -80,7 +81,17 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
     let result = match work {
         Work::Open { path } => stop.race(|| open(&mut files, path.as_str(), held, tell)).await,
         Work::Look { path, place } => stop.race(|| look(&mut files, path.as_str(), *place, held, tell)).await,
-        Work::Remotes => stop.race(|| remotes(&mut files, tell)).await,
+        Work::Remotes => stop.race(|| remotes(&mut files, SAVED, tell)).await,
+        Work::Packs => stop.race(|| remotes(&mut files, PACKS, tell)).await,
+        Work::Follow { hear_as } => stop.race(|| follow(ear, *hear_as, held, tell)).await,
+        Work::Decode { from, to } => {
+            let to = to.as_ref().map(Line::as_str);
+            match stop.race(|| decode(&mut files, from.as_str(), to, held, tell)).await {
+                // What came before a signal that is none is worth having.
+                Ok(Ok((Some(saving), end))) => Ok(saving.finish().await.map_err(Failure::from).and(end)),
+                other => other.map(|decoded| decoded.and_then(|(_, end)| end)),
+            }
+        }
         Work::Waits => stop.race(|| waits(&mut files, tell)).await,
         Work::Module => stop.race(|| find(pins, clock, tell)).await.map(|pin| {
             drop(pin);
@@ -569,7 +580,7 @@ async fn facts(
     Ok(())
 }
 
-async fn remotes(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
+async fn remotes(files: &mut Files<'_>, folder: Folder, tell: &Tell<'_, Found>) -> Result<()> {
     let mut from = Entries::default();
     loop {
         let mut found = None;
@@ -586,8 +597,8 @@ async fn remotes(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
             }
             ControlFlow::Continue(())
         };
-        let next = match files.list(SAVED.itself(), from, see).await {
-            // Nobody saved one yet.
+        let next = match files.list(folder.itself(), from, see).await {
+            // Nobody put one there yet.
             Err(Error::NotFound) => return Ok(()),
             next => next?,
         };
@@ -824,6 +835,8 @@ async fn learn(
         }
         all.iter().flatten().count() >= usize::from(most)
     };
+    // A button that is held is one press.
+    let is_new = |found: &Found| !matches!(found, Found::Again(_));
     let mut listening = Listening::new(ear, SILENCE);
     let mut hearing = Hearing::new(hear_as);
     let mut pulses = [Pulse::low(0); 32];
@@ -838,7 +851,7 @@ async fn learn(
         match came {
             Came::Pulses(count) => {
                 for pulse in pulses.iter().take(count) {
-                    if let Some(found) = hearing.hear(*pulse, held) {
+                    if let Some(found) = hearing.hear(*pulse, held).filter(is_new) {
                         let is_last = is_last(&found);
                         tell.fact(found).await;
                         if is_last {
@@ -848,7 +861,7 @@ async fn learn(
                 }
             }
             Came::Silence => {
-                if let Some(found) = hearing.silence(held) {
+                if let Some(found) = hearing.silence(held).filter(is_new) {
                     let is_last = is_last(&found);
                     tell.fact(found).await;
                     if is_last {
@@ -858,6 +871,39 @@ async fn learn(
             }
             Came::Lost => tell.fact(hearing.lost()).await,
         }
+    }
+}
+
+async fn follow(ear: &mut dyn Ear, hear_as: HearAs, held: &mut Held, tell: &Tell<'_, Found>) -> Result<()> {
+    let mut listening = Listening::new(ear, SILENCE);
+    let mut hearing = Hearing::new(hear_as);
+    let mut pulses = [Pulse::low(0); 32];
+    held.clear();
+    loop {
+        match listening.hear(&mut pulses).await {
+            Came::Pulses(count) => {
+                for pulse in pulses.iter().take(count) {
+                    pass_on(hearing.hear(*pulse, held), held, tell).await;
+                }
+            }
+            Came::Silence => pass_on(hearing.silence(held), held, tell).await,
+            Came::Lost => tell.fact(hearing.lost()).await,
+        }
+    }
+}
+
+async fn pass_on(found: Option<Found>, held: &mut Held, tell: &Tell<'_, Found>) {
+    match found {
+        Some(Found::Heard(heard @ Heard::Recorded { .. })) => {
+            if let Some(Signal::Raw(raw)) = held.signal(heard) {
+                for piece in Piece::all(raw.lengths()) {
+                    tell.fact(Found::Lengths(piece)).await;
+                }
+            }
+            held.clear();
+        }
+        Some(found) => tell.fact(found).await,
+        None => {}
     }
 }
 
@@ -976,7 +1022,7 @@ async fn send(
         return go_out(unlit, &signal, how, is_toggled, stop, tell).await;
     }
     let found = match what {
-        What::Learned(_) | What::Given(_) => None,
+        What::Learned(_) | What::Given(_) | What::Typed(..) => None,
         What::Saved { path, place } => {
             let mut file = files.open(path_of(path.as_str())?).await?;
             Some(next(files, &mut file, *place, held.room()).await?.ok_or(Reason::Gone)?)
@@ -992,6 +1038,7 @@ async fn send(
     let signal = match (found, what) {
         (Some(entry), _) => entry.kept?.signal(held),
         (None, What::Given(signal)) => given(signal, held),
+        (None, What::Typed(carrier, lengths)) => typed(*carrier, lengths.iter(), held),
         (None, _) => None,
     };
     go_out(unlit, &signal.ok_or(Reason::Gone)?, how, is_toggled, stop, tell).await
@@ -1000,11 +1047,13 @@ async fn send(
 fn given<'h>(signal: &Given, held: &'h mut Held) -> Option<Signal<'h>> {
     match signal {
         Given::Message(message) => Some(Signal::Known(*message)),
-        Given::Raw(carrier, lengths) => {
-            let count = held.room().iter_mut().zip(lengths.iter()).map(|(place, length)| *place = length).count();
-            held.recorded(*carrier, count).map(Signal::Raw)
-        }
+        Given::Raw(carrier, lengths) => typed(*carrier, lengths.iter(), held),
     }
+}
+
+fn typed(carrier: Carrier, lengths: impl Iterator<Item = u32>, held: &mut Held) -> Option<Signal<'_>> {
+    let count = held.room().iter_mut().zip(lengths).map(|(place, length)| *place = length).count();
+    held.recorded(carrier, count).map(Signal::Raw)
 }
 
 async fn go_out(
@@ -1428,6 +1477,82 @@ async fn recognize<'f>(
     }
     saving.copy(&mut file, copied..size).await?;
     Ok(saving)
+}
+
+/// Says what the recordings of a file are, and gives the file with all of it, not finished yet. A signal that is none ends
+/// it, and is the other thing that this gives.
+async fn decode<'f>(
+    files: &'f mut Files<'_>,
+    from: &str,
+    to: Option<&str>,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) -> Result<(Option<Saving<'f>>, Result<()>)> {
+    let mut file = files.open(path_of(from)?).await?;
+    let kind = kind(files, &mut file).await?;
+    tell.fact(Found::Opened).await;
+    let mut place = Some(Place::START);
+    let Some(to) = to else {
+        tell.fact(Found::Ready).await;
+        while let Some(at) = place {
+            let Some(entry) = next(files, &mut file, at, held.room()).await? else { break };
+            place = entry.next;
+            say_what_it_is(entry, held, None, tell).await?;
+        }
+        return Ok((None, Ok(())));
+    };
+    let mut saving = files.save(path_of(to)?).await?;
+    saving.write_text(header(KINDS[usize::from(kind == Kind::Library)].name, 1)).await?;
+    tell.fact(Found::Ready).await;
+    while let Some(at) = place {
+        let mut reading = Reading::new(held.room());
+        let after = saving.read_text(&mut file, at, |part| reading.see(&part)).await?.break_value();
+        let Some(entry) = reading.finish(after) else { break };
+        place = entry.next;
+        match say_what_it_is(entry, held, Some(&mut saving), tell).await {
+            Ok(()) => {}
+            Err(broken @ Failure::Trouble(_)) => return Ok((Some(saving), Err(broken))),
+            Err(other) => return Err(other),
+        }
+    }
+    Ok((Some(saving), Ok(())))
+}
+
+async fn say_what_it_is(
+    entry: Entry,
+    held: &Held,
+    mut to: Option<&mut Saving<'_>>,
+    tell: &Tell<'_, Found>,
+) -> Result<()> {
+    let Entry { name, kept, .. } = entry;
+    let mut keep = async |signal: Signal<'_>| {
+        let Some(to) = &mut to else { return Ok(()) };
+        let written = to.write_text(signal.lines(name.as_str())).await;
+        if written.is_err() {
+            tell.fact(Found::Unsaved(name.clone())).await;
+        }
+        written.map_err(Failure::from)
+    };
+    let raw = match kept?.signal(held).ok_or(Reason::Damaged)? {
+        Signal::Raw(raw) => raw,
+        known @ Signal::Known(_) => {
+            keep(known).await?;
+            tell.fact(Found::Known).await;
+            return Ok(());
+        }
+    };
+    tell.fact(Found::Recording { name: name.clone(), lengths: raw.lengths().len() as u16 }).await;
+    let mut is_known = false;
+    for found in raw.messages() {
+        is_known = true;
+        if found.is_repeat {
+            tell.fact(Found::Again(found.message)).await;
+        } else {
+            tell.fact(Found::Heard(Heard::Known(found.message))).await;
+            keep(Signal::Known(found.message)).await?;
+        }
+    }
+    if is_known { Ok(()) } else { keep(Signal::Raw(raw)).await }
 }
 
 /// What worked goes first, and then all others of the same device: those that say the same address, or that are under

@@ -18,7 +18,7 @@ use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Hardware, Small, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode, Request, ScreenContent, SignalSend};
 use oxiflipper_storage::{Stamp, Storage};
-use oxiflipper_subghz::{Code, Preset, Protocol, Radio, Secret};
+use oxiflipper_subghz::{Code, Protocol};
 use oxiflipper_ui::{By, Ending, Language, Order, Target, Told, Waited};
 
 mod device;
@@ -105,10 +105,15 @@ impl World {
                 told
             }
             Work::Subghz(subghz::Work::Open { .. }) => {
-                let radio = Radio { frequency: 433_920_000, preset: Preset::Am650, position: None };
                 let code = Code::new(Protocol::Princeton, 24, 0x5C_3F01).expect("it fits");
-                let kind = subghz::Kind::Code { code, secret: Secret::None, mode: 0 };
-                let opened = subghz::Opened { radio, kind, when: Stamp::EARLIEST };
+                let kind = subghz::Kind::Code { code, means: subghz::Meaning::default(), mode: 0 };
+                let opened = subghz::Opened {
+                    frequency: 433_920_000,
+                    modulation: Some(subghz::Modulation::Am650),
+                    place: None,
+                    kind,
+                    when: Stamp::EARLIEST,
+                };
                 (vec![Found::Subghz(subghz::Found::Opened(opened))], Ending::Done)
             }
             Work::Subghz(subghz::Work::Send(sending)) => {
@@ -320,7 +325,7 @@ fn an_errand_comes_back_to_who_asked() {
     port.world.memory.takes(200);
     port.press(Key::Ok);
     assert_eq!(port.device.screen(), "subghz.gate");
-    port.press(Key::Down);
+    [Key::Down, Key::Ok].into_iter().for_each(|key| port.press(key));
     port.choose("Rename");
     assert_eq!(port.device.screen(), "files.name");
     // One more letter, and then the last of the commands beside the keyboard.

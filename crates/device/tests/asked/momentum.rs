@@ -28,6 +28,24 @@ const WE_CHOSE: &[(&str, &str)] = &[
     ("names in other languages", "they come as UTF-8, and in the messages they are not left out"),
     ("a text that is not typed", "Ctrl+C ends it"),
     ("the parts after an error", "one request gets one answer"),
+    ("a pin with a wrong mode", "the numbers in what it says are not the other way around"),
+    ("a note that is not there", "it names what is wrong, and not what comes after it"),
+    ("a test of the radio with a wrong number", "nothing is sent with a number that nobody typed"),
+    ("the signals of a remote", "they are in the order of the file"),
+    ("a card of another kind after one that is kept", "it starts anew, with no word of a value that is right"),
+    ("a password of a wrong size", "it says once what is wrong"),
+];
+
+/// The same for one part of one answer: the case, what was sent, what they say there, and what comes here instead.
+const SMALL_CHOICES: &[(&str, &str, &str, &str)] = &[
+    // Ctrl+C ends it at once, and not after one more line.
+    ("the Bluetooth radio", "\x03", "RSSI:  -47.5 dB\r", ""),
+    ("the Bluetooth radio", "\x03", "RSSI: -47.5 dB\r", ""),
+    ("only a wave", "\x03", "RSSI: -63.5dbm\r", ""),
+    // There it waits for one more letter before it goes.
+    ("others are in the chat", "\x03", "\r\n", "\r\n\r\nExit chat\r\n\r\n>: "),
+    // Two lines are two lines.
+    ("all that an Ultralight card says", "mfu info\r", "grantedAccess write", "granted\r\nAccess write"),
 ];
 
 fn cases(file: &str) -> Vec<Case> {
@@ -42,7 +60,7 @@ fn files(case: &Case) -> Files {
 #[test]
 fn a_terminal_sees_what_it_saw_there() {
     let mut differ = Vec::new();
-    for case in ["shell", "device", "files"].into_iter().flat_map(cases) {
+    for case in ["shell", "device", "areas", "files"].into_iter().flat_map(cases) {
         let device = Fake::default();
         let did = device.did.clone();
         let mut terminal = Terminal::ready(files(&case), device);
@@ -51,8 +69,10 @@ fn a_terminal_sees_what_it_saw_there() {
             // A key that starts like a longer one is over when nothing comes after it.
             seen.extend(terminal.wait(1_000));
             let mut there = unquote(said);
-            if case.name() == "two names fit" {
-                swap(&mut there, b"led", b"log");
+            for (_, _, old, new) in
+                SMALL_CHOICES.iter().filter(|choice| (choice.0, choice.1.into()) == (case.name(), unquote(sent)))
+            {
+                there = String::from_utf8(there).expect("text").replace(old, new).into();
             }
             if seen != there {
                 differ.push(format!("{}: {sent}\n  there {}\n  here  {}", case.name(), quote(&there), quote(&seen)));
@@ -67,18 +87,6 @@ fn a_terminal_sees_what_it_saw_there() {
         }
     }
     assert!(differ.is_empty(), "{}", differ.join("\n"));
-}
-
-/// Here the names are in order, and there in none. The rest of what is seen is the same.
-fn swap(seen: &mut [u8], one: &[u8; 3], other: &[u8; 3]) {
-    for at in 2..seen.len() {
-        let name = &mut seen[at - 2..=at];
-        if name == one {
-            name.copy_from_slice(other);
-        } else if name == other {
-            name.copy_from_slice(one);
-        }
-    }
 }
 
 #[test]

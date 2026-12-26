@@ -158,7 +158,18 @@ fn an_em4305_is_written() {
         expected.extend(&word[1..]);
     }
     let image = card(CARD).em4305().expect("the chip sends it");
-    assert_eq!(field(image.write()), pack_pulses(&expected));
+    assert_eq!(field(image.write(None)), pack_pulses(&expected));
+}
+
+/// A card that asks for a password before it takes a word gets a login command first, with that password.
+#[test]
+fn an_em4305_is_written_after_a_login() {
+    let image = card(CARD).em4305().expect("the chip sends it");
+    let plain: Vec<Pulse> = image.write(None).collect();
+    let logged_in: Vec<Pulse> = image.write(Some(0x1234_5678)).collect();
+    // The login is one command more, so the write is longer, and it holds the field steady at the end either way.
+    assert!(logged_in.len() > plain.len(), "a login goes out first");
+    assert_eq!(logged_in.last(), plain.last());
 }
 
 #[test]

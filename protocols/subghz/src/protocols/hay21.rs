@@ -36,13 +36,9 @@ impl Kind for Hay21 {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 21
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let [serial, button, counter] = parts(code);
-        tell(Fact::Serial(serial.into()));
+        tell(Fact::serial(serial.into()));
         let action = match button {
             0x5A => Some(Action::OnOff),
             0xC3 => Some(Action::Mode),

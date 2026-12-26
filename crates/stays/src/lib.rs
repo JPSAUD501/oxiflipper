@@ -14,7 +14,7 @@
 use core::{
     cell::Cell,
     convert::Infallible,
-    num::{NonZeroU8, NonZeroU16, NonZeroU32},
+    num::{NonZeroI16, NonZeroU8, NonZeroU16, NonZeroU32},
     ops::{Range, RangeInclusive},
 };
 
@@ -70,7 +70,7 @@ macro_rules! stay {
 }
 
 stay!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize, f32, f64, bool, char, ());
-stay!(NonZeroU8, NonZeroU16, NonZeroU32, Infallible);
+stay!(NonZeroI16, NonZeroU8, NonZeroU16, NonZeroU32, Infallible);
 
 impl<T: Stays, const LENGTH: usize> Stays for [T; LENGTH] {}
 impl<T: Stays> Stays for Cell<T> {}

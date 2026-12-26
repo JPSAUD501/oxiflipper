@@ -3,6 +3,7 @@
 //! What the bytes of a card mean. Nothing here is kept: each of these looks into the [`Memory`].
 
 use oxiflipper_nfc::Bytes;
+use oxiflipper_stays::Stays;
 
 use crate::memory::{Command, Entries, Kind, Memory, Reason};
 
@@ -10,7 +11,7 @@ use crate::memory::{Command, Entries, Kind, Memory, Reason};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Version<'a>(pub(crate) &'a [u8; Version::SIZE]);
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Generation {
     /// The first of all, the MF3ICD40. It has no number.
     First,
@@ -181,6 +182,11 @@ impl<'a> Version<'a> {
     /// The number of the card, even when it answers to a random one. Zeros are what it says in that case.
     pub fn uid(&self) -> &'a [u8] {
         &self.0[14..21]
+    }
+
+    /// The editions of the chip and of its program, each with the part after the point.
+    pub fn editions(&self) -> [(u8, u8); 2] {
+        [(self.0[3], self.0[4]), (self.0[10], self.0[11])]
     }
 
     pub fn batch(&self) -> &'a [u8] {

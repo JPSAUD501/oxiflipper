@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::Text;
-use oxiflipper_ports::Limits;
-use oxiflipper_subghz::{Group, Hidden, Preset, Selection, Settings, Step, Strength, is_frequency};
+use oxiflipper_design::{Signal, Text};
+use oxiflipper_ports::codes::{Group, Hidden, Name, Preset, Selection, Settings, Step, Strength, is_frequency};
+use oxiflipper_ports::{Limits, SerialPins};
 use oxiflipper_ui::{
     Both, Choice, Stays, options,
-    options::{Kind, Value},
+    options::{Kind, Number, Value},
 };
 
-use crate::words;
+use crate::{Brand, Serial, words};
 
 options! {
     /// What a person chose for listening, for recordings and for the radio itself.
     pub struct Options {
         pub frequency: Hertz = Hertz(433_920_000) => words::FREQUENCY,
-        pub modulation: Modulation = Modulation::Am650 => words::MODULATION,
+        pub modulation: Chosen = Chosen::Ours(Modulation::Am650) => words::MODULATION,
         /// It goes from one frequency to the next until something is louder than this.
         pub hop: Loud<0> = Loud(0) => words::HOP,
         /// The bits of what no protocol knows are listed too.
@@ -25,6 +25,9 @@ options! {
         pub ignore_sensors: bool = false => Both("Ignore sensors", "Ignorar sensores"),
         pub ignore_princeton: bool = false => Both("Ignore Princeton", "Ignorar Princeton"),
         pub ignore_nice_flor_s: bool = false => Both("Ignore Nice Flor-S", "Ignorar Nice Flor-S"),
+        /// Neither are weather sensors and those of tires.
+        pub ignore_weather: bool = false => Both("Ignore weather", "Ignorar clima"),
+        pub ignore_tires: bool = false => Both("Ignore tires", "Ignorar pneus"),
         pub repeats: Repeats = Repeats::OneRow => words::REPEATS,
         pub when_full: WhenFull = WhenFull::Stop => words::LIST_FULL,
         pub save_all: bool = false => words::SAVE_ALL,
@@ -34,11 +37,17 @@ options! {
         /// A new listening begins where the last one was, and not always at the same frequency.
         pub begin_with_last: bool = true => Both("Begin with the last one", "Começar na última"),
         pub begin_with: Hertz = Hertz(433_920_000) => words::BEGIN_WITH,
+        /// In dBm. From here on something counts when its frequency is looked for.
+        pub find_above: FindAbove = Number::near(-93) => Both("Find above", "Procurar acima"),
+        pub tell_by: TellBy = TellBy::All => words::TELL_BY,
+        pub repeat_each: Each = Each::Normal => words::EACH_FOR,
         pub module: Module = Module::Automatic => words::MODULE,
         pub module_pin: ModulePin = ModulePin::Four => words::MODULE_PIN,
         pub gps: Gps = Gps::Off => words::GPS,
         pub gps_pins: GpsPins = GpsPins::Thirteen => words::GPS_PINS,
         pub counter_step: CounterStep = CounterStep::One => words::COUNTER_STEP,
+        /// Whose remote was made last.
+        pub new_maker: Brand = Brand::FIRST => Both("Last maker", "Última marca"),
         pub name_by_kind: bool = false => words::TYPE_IN_NAME,
         pub data_pin: bool = false => words::DATA_ON_17,
         /// To send outside of what the region allows, in the usual bands.
@@ -49,9 +58,9 @@ options! {
 }
 
 impl Options {
-    const IGNORED: [Group; Self::GROUPS] =
-        [Group::Cars, Group::Alarms, Group::Sensors, Group::Princeton, Group::NiceFlorS];
-    pub(crate) const GROUPS: usize = 5;
+    /// Those of [`Options::ignored`] that are groups of remotes, which come first.
+    const IGNORED: [Group; 5] = [Group::Cars, Group::Alarms, Group::Sensors, Group::Princeton, Group::NiceFlorS];
+    pub(crate) const GROUPS: usize = 7;
 
     /// How far the person let the device send.
     pub fn limits(&self) -> Limits {
@@ -62,6 +71,16 @@ impl Options {
         }
     }
 
+    /// Where and how fast the GPS speaks. None while it is off.
+    pub(crate) fn serial(&self) -> Option<Serial> {
+        let speed = match self.gps {
+            Gps::Off => return None,
+            Gps::Automatic => None,
+            speed => speed.key().parse().ok(),
+        };
+        Some(Serial { pins: self.gps_pins.pins(), speed })
+    }
+
     /// Each group that can be left out of the list, and whether it is.
     pub(crate) const fn ignored(&mut self) -> [&mut bool; Self::GROUPS] {
         [
@@ -70,12 +89,22 @@ impl Options {
             &mut self.ignore_sensors,
             &mut self.ignore_princeton,
             &mut self.ignore_nice_flor_s,
+            &mut self.ignore_weather,
+            &mut self.ignore_tires,
         ]
     }
 
     /// The same, only to look at.
     pub(crate) const fn is_ignored(&self) -> [bool; Self::GROUPS] {
-        [self.ignore_cars, self.ignore_alarms, self.ignore_sensors, self.ignore_princeton, self.ignore_nice_flor_s]
+        [
+            self.ignore_cars,
+            self.ignore_alarms,
+            self.ignore_sensors,
+            self.ignore_princeton,
+            self.ignore_nice_flor_s,
+            self.ignore_weather,
+            self.ignore_tires,
+        ]
     }
 
     /// The frequency that a new listening begins with. None is the one of the last listening.
@@ -149,6 +178,8 @@ const LOUD: [(&str, &str); 11] = [
 ];
 
 impl<const LEFT_OUT: usize> Loud<LEFT_OUT> {
+    pub const OFF: Self = Self(0);
+
     const EACH: [Self; LOUD.len() + 1] = {
         let mut each = [Self(0); LOUD.len() + 1];
         let mut at = 1;
@@ -189,11 +220,18 @@ macro_rules! choice {
         #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
         pub enum $name { $($each),* }
 
+        impl $name {
+            /// Its key, also where a table is made.
+            pub(crate) const fn name(self) -> &'static str {
+                match self { $(Self::$each => $key),* }
+            }
+        }
+
         impl Choice for $name {
             const ALL: &'static [Self] = &[$(Self::$each),*];
 
             fn key(self) -> &'static str {
-                match self { $(Self::$each => $key),* }
+                self.name()
             }
 
             fn words(self) -> Both {
@@ -224,6 +262,36 @@ impl Modulation {
     /// None for one that was made for a file.
     pub fn of(preset: &Preset) -> Option<Self> {
         Self::ALL.iter().copied().find(|modulation| modulation.preset() == *preset)
+    }
+}
+
+/// A modulation to listen with.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum Chosen {
+    Ours(Modulation),
+    /// One that the person has in `setting_user`, by its name there.
+    Own(Name),
+}
+
+impl Chosen {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Ours(modulation) => modulation.key(),
+            Self::Own(name) => name.as_str(),
+        }
+    }
+}
+
+impl Value for Chosen {
+    const KIND: Kind = Kind::Text { least: 1, most: Name::LONGEST };
+
+    fn say(&self, give: &mut dyn FnMut(&str)) {
+        give(self.as_str());
+    }
+
+    fn read(text: &str) -> Option<Self> {
+        let own = || Name::new(text).filter(|_| !text.is_empty() && !text.contains(char::is_control));
+        Modulation::read(text).map(Self::Ours).or_else(|| own().map(Self::Own))
     }
 }
 
@@ -263,6 +331,56 @@ choice! {
 
 choice! {
     GpsPins { Thirteen = "13, 14", Fifteen = "15, 16" }
+}
+
+impl GpsPins {
+    const fn pins(self) -> SerialPins {
+        match self {
+            Self::Thirteen => SerialPins::Pins13And14,
+            Self::Fifteen => SerialPins::Pins15And16,
+        }
+    }
+}
+
+pub type FindAbove = Number<-97, -60>;
+
+choice! {
+    /// How a frequency that was found is told.
+    TellBy {
+        All = "all" => Both("Buzz, sound", "Tudo"),
+        Buzz = "buzz" => Both("Buzz", "Vibração"),
+        Light = "light" => Both("Light only", "Só luz"),
+    }
+}
+
+impl TellBy {
+    pub(crate) const fn signal(self) -> Signal {
+        match self {
+            Self::All => Signal::Done,
+            Self::Buzz => Signal::DoneQuietly,
+            Self::Light => Signal::DoneInLight,
+        }
+    }
+}
+
+choice! {
+    /// How long the repeater sends each signal, in whole ones.
+    Each {
+        Short = "short" => Both("Short", "Curto"),
+        Normal = "normal" => Both("Normal", "Normal"),
+        Long = "long" => Both("Long", "Longo"),
+    }
+}
+
+impl Each {
+    /// About 300 ms, 900 ms and 1.8 s of a signal of 100 ms (Assumed, from what upstream means to do).
+    pub(crate) const fn times(self) -> u32 {
+        match self {
+            Self::Short => 3,
+            Self::Normal => 9,
+            Self::Long => 18,
+        }
+    }
 }
 
 choice! {

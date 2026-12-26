@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 /// The kinds of weather sensors, in the order in which upstream listens for them (`protocol_items.c`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 #[repr(u8)]
 pub enum Sensor {
     /// Also sold as nor-tec 73383 and DAY 73365.

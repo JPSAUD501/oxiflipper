@@ -8,6 +8,8 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::code::Line;
+use crate::decoder::Bits;
+use crate::register::Register;
 use crate::{CYCLE, Card, Protocol};
 
 const BLOCKS: usize = 8;
@@ -18,6 +20,7 @@ const PASSWORD: usize = 7;
 const STEPS: usize = BLOCKS + 1;
 
 const HAS_PASSWORD: u32 = 1 << 4;
+const HAS_TERMINATOR: u32 = 1 << 3;
 
 /// How a chip sends, which is what its first block says. The password is not here, because it has to come together with
 /// the block that holds it: see [`Image::write`].
@@ -104,7 +107,7 @@ impl Config {
                 | (self.carrier as u32) << 10
                 | (self.waits_for_password as u32) << 9
                 | (count as u32) << 5
-                | (self.has_terminator as u32) << 3
+                | if self.has_terminator { HAS_TERMINATOR } else { 0 }
                 | self.starts_late as u32,
         )
     }
@@ -220,12 +223,64 @@ impl Image {
 /// Block 7 becomes zero first, and that is the password for the rest. So a card that is taken away in between has the
 /// first of the [`PASSWORDS`].
 pub fn unlock(password: u32) -> Write {
-    const EM4100: u32 = 0x0014_8040;
-
     let mut write = Write::EMPTY;
     write.push(PASSWORD, 0, Some(password));
     write.push(0, EM4100, Some(0));
     write
+}
+
+/// The first block of a card that was [unlocked](unlock).
+const EM4100: u32 = 0x0014_8040;
+
+/// Asks a T5577 for its first block, without a password.
+///
+/// That is a command of six bits, and none that writes has so few, so it changes nothing on any chip. One that has no
+/// password sends that block again and again until the field is off, which [`Open`] hears. One that has a password goes on
+/// with its card, as it does after every command that it does not take (data sheet of the ATA5577C, 4.11.2 and 5). To ask
+/// with a password is not safe: those 38 bits are a write for a chip that has none.
+pub fn ask() -> impl Iterator<Item = Pulse> + Clone {
+    // To read, from the first page, block 0.
+    const BITS: [u32; 6] = [ONE, ZERO, ZERO, ZERO, ZERO, ZERO];
+
+    let bits = BITS.into_iter().map(|on| (on, GAP));
+    [(SETTLE, START)].into_iter().chain(bits).flat_map(|(on, off)| [Pulse::high(on * CYCLE), Pulse::low(off * CYCLE)])
+}
+
+/// Hears whether a T5577 answers [`ask`], which only one without a password does.
+///
+/// What counts is what the block says: that there is no password, and that the chip sends in the way in which it was heard.
+/// So no card is taken for it that only sends the same bits again and again.
+#[derive(Clone, Debug)]
+pub struct Open {
+    bits: Bits,
+    config: u32,
+}
+
+impl Open {
+    /// What an open chip with this card would answer. None for a card that no reader hears, and for those with a mark
+    /// where their code starts, as nobody heard yet where that is in an answer.
+    pub fn new(card: &Card) -> Option<Self> {
+        let config = card.t5577()?.blocks()[0];
+        (config & HAS_TERMINATOR == 0).then(|| Self { bits: Bits::new(card.protocol().shape().line), config })
+    }
+
+    /// What a chip answers that was just [unlocked](unlock).
+    pub const fn unlocked() -> Self {
+        Self { bits: Bits::new(Line::Manchester { half: 32 }), config: EM4100 }
+    }
+
+    /// Whether it answered.
+    pub fn feed(&mut self, pulse: Pulse) -> bool {
+        /// What two chips with the same card may have otherwise: the key that keeps some of it from changing, how they
+        /// say the rate, the wave for the phase, and whether they start late.
+        const ITS_OWN: u32 = 0xF0FE_0C01;
+
+        let config = self.config & !ITS_OWN;
+        // Nothing marks where the block starts, and where the phase tells the bits nobody knows which one is a one.
+        let is_it = |bits: u32| (0..32).any(|turn| bits.rotate_left(turn) & !ITS_OWN == config);
+        let find = |register: &Register<[u32]>| register.again().filter(|bits| is_it(*bits) || is_it(!bits));
+        self.bits.feed(pulse, find).is_some()
+    }
 }
 
 /// The chip has two pages. The first one has what it sends, and the second one who made it and how strong it sends.
@@ -275,6 +330,8 @@ struct Step {
 
 // All in cycles.
 const WAIT: u32 = 400;
+/// Before a question, which goes out only once.
+const SETTLE: u32 = 1000;
 /// The chip needs 700 to keep a block.
 const KEEP: u32 = 700 + WAIT;
 const START: u32 = 30;

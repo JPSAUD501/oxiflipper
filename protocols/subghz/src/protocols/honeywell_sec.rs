@@ -84,10 +84,6 @@ impl Kind for HoneywellSec {
     type Frame = Code;
 
     /// Files from before the start was filled up have fewer bits.
-    fn fits(bits: u16) -> bool {
-        matches!(bits, 62..=BITS)
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
         tell(Fact::PrintedSerial((key >> 24) as u32 & 0xF_FFFF));

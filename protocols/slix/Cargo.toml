@@ -11,6 +11,7 @@ publish.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-iso15693 = { path = "../iso15693" }
 oxiflipper-nfc = { path = "../nfc" }
+oxiflipper-stays.workspace = true
 
 [dev-dependencies]
 oxiflipper-golden.workspace = true

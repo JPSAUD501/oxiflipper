@@ -4,7 +4,8 @@
 
 use oxiflipper_design::{Line, Text};
 use oxiflipper_protocol::oxi::{Effect, TagCopyResultEnd};
-use oxiflipper_rfid::{Card, Demodulation, t5577::Password};
+use oxiflipper_rfid::{Card, Demodulation, Wave, t5577::Password};
+use oxiflipper_signal::Carrier;
 use oxiflipper_tags::{Chip, Copied, Free, Hearing, Wanted, Wrong};
 use oxiflipper_ui::{Needs, Stays};
 
@@ -195,10 +196,14 @@ pub enum Work {
     Recordings { first: u16 },
     /// Makes the halves of a new recording, each of `seconds`. A free "Record N" when the stem is none.
     Record { stem: Option<Line>, seconds: u64, ways: Ways },
+    /// Records one way into this file, in the place of what it had, until somebody stops it. What came until then stays.
+    Follow { way: Demodulation, path: Line },
     /// Plays a file again and again, until `seconds` pass or it is stopped. 0 seconds is until it is stopped.
     Send { path: Line, seconds: u64 },
     /// Looks for a card in both halves of a recording.
     Analyze { recording: Recording },
+    /// Gives each wave of a file, up to the first card that it takes to know.
+    Waves { path: Line },
     /// A program asks for the table of card kinds. The table is a part of the program, so this does nothing.
     Kinds,
 }
@@ -212,9 +217,10 @@ impl oxiflipper_ui::Work for Work {
             | Self::Suggest
             | Self::Recordings { .. }
             | Self::Analyze { .. }
+            | Self::Waves { .. }
             | Self::Kinds => Effect::Reads,
             Self::Listen { .. } | Self::Look => Effect::Listens,
-            Self::Save { .. } | Self::Record { .. } => Effect::Changes,
+            Self::Save { .. } | Self::Record { .. } | Self::Follow { .. } => Effect::Changes,
             Self::Keep { .. } | Self::Edit { .. } => Effect::Replaces,
             Self::Use { .. } | Self::Send { .. } => Effect::Sends,
             Self::Copy { .. } | Self::Unlock { .. } => Effect::WritesTag,
@@ -229,6 +235,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Copy { .. }
             | Self::Unlock { .. }
             | Self::Record { .. }
+            | Self::Follow { .. }
             | Self::Send { .. } => Needs::RFID,
             Self::Open { .. }
             | Self::Country { .. }
@@ -239,6 +246,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Suggest
             | Self::Recordings { .. }
             | Self::Analyze { .. }
+            | Self::Waves { .. }
             | Self::Kinds => Needs::NOTHING,
         }
     }
@@ -257,9 +265,9 @@ impl oxiflipper_ui::Work for Work {
             Self::Suggest => "rfid.suggest",
             Self::Unlock { .. } => "rfid.unlock",
             Self::Recordings { .. } => "rfid.recordings",
-            Self::Record { .. } => "rfid.record",
+            Self::Record { .. } | Self::Follow { .. } => "rfid.record",
             Self::Send { .. } => "rfid.send",
-            Self::Analyze { .. } => "rfid.analyze",
+            Self::Analyze { .. } | Self::Waves { .. } => "rfid.analyze",
             Self::Kinds => "rfid.kinds",
         }
     }
@@ -273,6 +281,8 @@ pub enum Unlocked {
         password: u32,
         is_empty: bool,
     },
+    /// It answered the direct read before anything was tried, so it already had no password and was left as it is.
+    Already,
     NoneThere,
     /// Not the one that the person said yes to. It was left alone.
     Another,
@@ -313,7 +323,7 @@ pub enum Found {
         at: u16,
         recording: Recording,
     },
-    /// Parts of what is sent were lost, as the SD card is slow.
+    /// Parts of what is sent or followed were lost, as the SD card is slow.
     Skips,
     /// What a blank said before a write, for the program that asked for a copy or an unlock.
     Had(Option<Card>),
@@ -328,6 +338,13 @@ pub enum Found {
     },
     /// What an analysis measured.
     Looked(Looked),
+    /// The field that a file with pulses is for, once it is clear that it is one.
+    Opened(Carrier),
+    /// One after the other, and the card that this one was the last of.
+    Wave {
+        wave: Wave,
+        card: Option<Card>,
+    },
 }
 
 /// What an analysis of a recording measured, for the program that asked for it.

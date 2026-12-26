@@ -41,6 +41,7 @@ mod kept;
 mod locked;
 mod over;
 mod side;
+mod terminal;
 mod whose;
 
 pub use doer::Waited;
@@ -191,6 +192,8 @@ pub struct Shell<A: App> {
     askers: Askers,
     /// When a program last did something.
     acted: Option<u32>,
+    /// What the command line on the cable does, or did a moment ago.
+    typed: Option<terminal::Typed>,
     /// When the person stopped a program with Back. None does anything for [`REFUSED_FOR`] after that.
     refused: Option<u32>,
     /// The number of the screen as programs know it, and what it said then, in short.
@@ -323,6 +326,7 @@ impl<A: App> Shell<A> {
             given: None,
             askers: Askers::NONE,
             acted: None,
+            typed: None,
             refused: None,
             revision: 0,
             said: None,
@@ -711,6 +715,7 @@ impl<A: App> Shell<A> {
         self.forget_what_came();
         self.settings.tries.tick(now);
         self.acted = self.acted.filter(|since| now.wrapping_sub(*since) < ACTED);
+        self.forget_typed();
         self.refused = self.refused.filter(|since| now.wrapping_sub(*since) < REFUSED_FOR);
         let touch = self.fingers.keys.tick(now);
         self.take(touch);
@@ -739,7 +744,7 @@ impl<A: App> Shell<A> {
         let [is_at_work, is_awaited, stays_open] =
             [nature.is_at_work(), nature.is_awaited, nature.stays_open].map(|is| is && !self.is_covered());
         // What goes on keeps the device open. The light is for a person who looks at it.
-        if is_used || is_at_work || is_awaited || stays_open {
+        if is_used || is_at_work || is_awaited || stays_open || self.is_typed_going_on() {
             self.used = now;
         }
         if (is_used || is_awaited) && self.locked.is_none() {
@@ -1343,21 +1348,23 @@ impl<A: App> Shell<A> {
             }
             _ => {}
         }
-        let pattern = self.nature().pattern();
-        if self.nature().says == Says::Asking && matches!(change, Change::Opened | Change::Returned) {
+        let nature = self.nature();
+        let kept = nature.keeps.map(Signal::pattern);
+        let pattern = nature.pattern();
+        if nature.says == Says::Asking && matches!(change, Change::Opened | Change::Returned) {
             self.settle();
             self.refresh();
             if self.takes() == Some(Takes::Press) {
                 self.fingers.guards.wait(Key::Ok, ASKED, self.now);
             }
         }
-        let lasting = pattern.filter(Pattern::lasts);
+        let lasting = pattern.filter(Pattern::lasts).or(kept);
         let current = self.saying.map(|(pattern, _)| pattern);
         if !matches!(change, Change::Opened | Change::Returned) {
             // On the same screen only the light of what is over goes, and that of what begins comes. The finger felt it
             // already.
             self.saying = self.saying.filter(|(pattern, _)| !pattern.lasts() || lasting == Some(*pattern));
-            if (self.nature().is_at_work() || self.nature().keeps.is_some()) && self.saying.is_none() {
+            if (nature.is_at_work() || kept.is_some()) && self.saying.is_none() {
                 self.saying = lasting.map(|pattern| (pattern, self.now));
             }
             return;
@@ -1367,11 +1374,15 @@ impl<A: App> Shell<A> {
         // The same work goes on, so its light does not start again.
         let is_going_on = lasting.is_some() && lasting == current;
         if !is_told && !is_going_on {
-            let next = if change == Change::Returned { lasting } else { pattern };
+            let next = if change == Change::Returned { lasting } else { lasting.or(pattern) };
             // What it says is not said under the end of something else.
             self.once = self.once.filter(|_| next.is_none());
             self.saying = next.map(|pattern| (pattern, self.now));
             self.started = next.or(self.started);
+        }
+        // What this screen says once is said over what stays on.
+        if change == Change::Opened && kept.is_some() && pattern != lasting {
+            self.say_once(pattern);
         }
     }
 

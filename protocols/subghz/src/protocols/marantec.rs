@@ -73,13 +73,9 @@ impl Kind for Marantec {
     type Listener = Ears;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let Some(remote) = Self::remote(code, secret) else { return };
-        tell(Fact::Serial(remote.serial));
+        tell(Fact::serial(remote.serial));
         tell(Fact::Checksum(code.key() as u8, Some(check(code.key()) == code.key() as u8)));
         tell(Fact::Button(remote.button, None));
     }

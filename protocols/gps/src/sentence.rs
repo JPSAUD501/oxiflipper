@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_files::Decimal;
+use oxiflipper_stays::Stays;
 
 /// A place on Earth, in degrees. North and east are positive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,7 +11,7 @@ pub struct Position {
 }
 
 /// The time of day in UTC.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Stays)]
 pub struct Time {
     pub hour: u8,
     pub minute: u8,

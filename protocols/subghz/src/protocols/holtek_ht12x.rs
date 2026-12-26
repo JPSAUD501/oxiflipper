@@ -46,10 +46,6 @@ impl Kind for HoltekHt12x {
     type Listener = EarsForTwo<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
-
     /// A button that is down and a switch that is on are a 0.
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = !code.key();

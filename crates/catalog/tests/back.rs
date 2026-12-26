@@ -7,6 +7,7 @@ use std::{cell::Cell, rc::Rc, thread};
 
 use oxiflipper_area_files as files;
 use oxiflipper_area_infrared as infrared;
+use oxiflipper_area_nfc as nfc;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{HOLD, Key, Line, Signal, Touch, Turn};
 use oxiflipper_files::Place as InFile;
@@ -578,10 +579,12 @@ impl Play {
         }
     }
 
-    /// All that the person reads, and where. The same area may be open twice, and all folders open with the same words.
+    /// All that the person reads, and where. The same area may be open twice, and all folders open with the same words, as
+    /// do all the levels of a card.
     fn read(&mut self) -> String {
         let folder = match self.going.as_ref().map(|going| &going.order.work) {
             Some(Work::Files(files::Work::List { folder, .. })) => folder.clone(),
+            Some(Work::Nfc(nfc::Work::List { level, .. })) => Line::from_format(format_args!("{level:?}")),
             _ => Line::default(),
         };
         let place = (self.shell.app().place(), folder);
@@ -611,7 +614,8 @@ impl Play {
 
     /// Nobody but the person does anything any more, and no job ends by itself. Only one Back may be for the program.
     fn go_home(&mut self) {
-        const MOST: usize = 12;
+        /// The deepest way is that into a file of an NFC card, which has nine screens under it.
+        const MOST: usize = 16;
         self.is_ending = false;
         self.wait(Self::SEEN);
         for at in 0..MOST {

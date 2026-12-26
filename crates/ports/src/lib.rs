@@ -23,11 +23,14 @@ pub mod bench;
 mod card;
 mod cipher;
 mod clock;
+pub mod codes;
 mod coil;
 pub mod computer;
 pub mod contact;
 mod ear;
+pub mod ears;
 mod emitter;
+mod gps;
 mod header;
 mod key_cable;
 mod keyboard;
@@ -36,12 +39,14 @@ pub mod log;
 pub mod machine;
 pub mod mods;
 mod near;
+pub mod packets;
 mod person;
 mod radio;
 mod random;
 mod reader;
 mod serial;
 mod settings;
+mod speaker;
 mod stop;
 mod waker;
 mod wires;
@@ -56,6 +61,7 @@ pub use coil::{Blanking, Coil, Loading, Reading};
 pub use contact::{Answering, Contact, Hold};
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
+pub use gps::{Gps, Receiving, SerialPins};
 pub use header::{
     Connected, Drives, Fault, HeldPins, Holder, ModuleEnd, Modules, Pin, PinSet, Pins, Power, Pull, Supply, Taken, Use,
 };
@@ -66,6 +72,7 @@ pub use links::{
 };
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};
+pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, Unheard};
 pub use person::{Battery, Charge, Person};
 pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use random::{NoneLeft, Pool, Random};
@@ -75,6 +82,7 @@ pub use serial::{
     SerialLine, SerialListening, StopBits, Uart,
 };
 pub use settings::{Settings, Store, Stored, Unkept};
+pub use speaker::{Sounding, Speaker, Tone};
 pub use stop::{Stop, Stopped};
 pub use waker::WakerSlot;
 pub use wires::{Bus, NoAnswer, Wires};

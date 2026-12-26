@@ -25,14 +25,19 @@
 mod air;
 mod cable;
 mod card;
+mod chip;
 mod clock;
 mod coil;
 mod computer;
+mod contacts;
+mod gps;
 mod header;
 mod keyboard;
 mod links;
 mod machine;
 mod memory;
+mod near;
+mod packets;
 mod radio;
 mod tasks;
 mod things;
@@ -40,17 +45,21 @@ mod things;
 pub use air::{Ear, Emitter, Play};
 pub use cable::Cable;
 pub use card::Card;
+pub use chip::{Chip, Em4305, T5577};
 pub use clock::Clock;
 pub use coil::{Coil, Write};
 pub use computer::{Computer, Other, Told};
+pub use contacts::{AtPins, Contacts, HeldKey};
+pub use gps::Gps;
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
 pub use links::Links;
 pub use machine::Machine;
 pub use memory::{Heap, Small};
+pub use near::Near;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
-pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Store};
+pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Speaker, Store};
 
 /// All the parts of a device, with a card that has a file system and no files.
 #[derive(Clone)]
@@ -60,9 +69,12 @@ pub struct Device {
     pub ear: Ear,
     pub emitter: Emitter,
     pub coil: Coil,
+    pub contacts: Contacts,
     pub computer: Computer,
     pub keyboard: Keyboard,
+    pub near: Near,
     pub radio: Radio,
+    pub gps: Gps,
     pub store: Store,
     pub random: Random,
     pub person: Person,
@@ -72,20 +84,25 @@ pub struct Device {
     pub beacons: Beacons,
     pub header: Header,
     pub backlight: Backlight,
+    pub speaker: Speaker,
     pub links: Links,
 }
 
 impl Device {
     pub fn new() -> Self {
         let clock = Clock::new();
+        let ear = Ear::new();
         Self {
             card: Card::new(),
-            ear: Ear::new(),
+            contacts: Contacts::new(ear.clone()),
+            ear,
             emitter: Emitter::new(clock.clone()),
             coil: Coil::new(clock.clone()),
             computer: Computer::new(clock.clone()),
             keyboard: Keyboard::new(clock.clone()),
+            near: Near::new(clock.clone()),
             radio: Radio::new(clock.clone()),
+            gps: Gps::default(),
             store: Store::new(),
             random: Random::new(),
             person: Person::new(),
@@ -95,6 +112,7 @@ impl Device {
             beacons: Beacons::new(),
             header: Header::default(),
             backlight: Backlight::new(),
+            speaker: Speaker::new(),
             links: Links::new(),
             clock,
         }

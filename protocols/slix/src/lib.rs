@@ -23,6 +23,7 @@ mod opening;
 mod reading;
 
 use oxiflipper_nfc::Cycles;
+use oxiflipper_stays::Stays;
 
 pub use chip::Nxp;
 pub use command::Order;
@@ -46,7 +47,7 @@ pub const COUNTER: u16 = 79;
 /// How long a tag stays quiet without the field after [`Nxp`] was told to. NXP says that it depends on how warm it is.
 pub const REMEMBERS: Cycles = Cycles::millis(2000);
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Model {
     Slix,
     SlixS,
@@ -66,7 +67,7 @@ pub enum Password {
 }
 
 /// What NXP adds to a tag.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Slix {
     /// In the order of [`Password::ALL`].
     pub passwords: [[u8; 4]; 5],
@@ -86,7 +87,7 @@ pub struct Slix {
 }
 
 /// Which part of the memory needs which password. The bits are those of the command and of the file.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Condition(pub u8);
 
 impl Condition {

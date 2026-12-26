@@ -5,12 +5,14 @@
 use core::fmt::Write as _;
 
 use oxiflipper_design::Text;
-use oxiflipper_subghz::{Action, Alert, Channel, Device, Event, Fact, Model, PinKey, State, Switch, Switches};
+use oxiflipper_ports::codes::{
+    Action, Alert, Channel, Code, Device, Event, Fact, Model, PinKey, State, Switch, Switches,
+};
 use oxiflipper_ui::{Both, Language};
 
 use crate::words;
 
-pub(crate) type Value = Text<48>;
+pub type Value = Text<48>;
 
 const YES: Both = Both("Yes", "Sim");
 const NO: Both = Both("No", "Não");
@@ -19,15 +21,15 @@ pub(crate) const fn yes(is_so: bool) -> Both {
     if is_so { YES } else { NO }
 }
 
-/// The name of the row, and what is in it.
-pub(crate) fn row(fact: Fact, language: Language) -> (Both, Value) {
+/// The name of the row, and what is in it. The code is the one that the fact is about.
+pub fn row(fact: Fact, code: &Code, language: Language) -> (Both, Value) {
     let hex = |number: u64| Value::from_format(format_args!("{number:X}"));
     let number = |number: u32| Value::from_format(format_args!("{number}"));
     let say = |words: Both| Value::of(words.of(language));
     let known = |known: Option<Value>| known.unwrap_or_else(|| say(words::UNKNOWN));
     match fact {
         Fact::Model(model) => (Both("Model", "Modelo"), Value::of(self::model(model))),
-        Fact::Serial(serial) => (Both("Serial", "Série"), hex(serial)),
+        Fact::Serial(serial) => (Both("Serial", "Série"), hex(serial.get())),
         Fact::PrintedSerial(serial) => (Both("Printed", "Impresso"), number(serial)),
         Fact::Button(button, does) => {
             let value = match does {
@@ -54,7 +56,7 @@ pub(crate) fn row(fact: Fact, language: Language) -> (Both, Value) {
         }
         Fact::Counter(counter) => (words::COUNTER, Value::from_format(format_args!("{counter:04X}"))),
         Fact::Held(held) => (Both("Held for", "Segurado"), number(held)),
-        Fact::Maker(name) => (Both("Maker", "Fabricante"), known(name.map(|name| Value::of(name.as_str())))),
+        Fact::Maker => (Both("Maker", "Fabricante"), known(code.known_maker().map(|name| Value::of(name.as_str())))),
         Fact::Seed(seed) => {
             let seed = seed.map(|seed| Value::from_format(format_args!("{seed:08X}")));
             (Both("Seed", "Semente"), known(seed))

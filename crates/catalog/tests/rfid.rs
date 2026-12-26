@@ -115,6 +115,13 @@ impl World {
         self.card = Some((card.encoder(), after_write));
     }
 
+    /// A blank chip is held to the antenna, which answers writes and the direct read, in the place of a card that only
+    /// replays a fixed signal.
+    fn hold_chip(&mut self, chip: impl Into<oxiflipper_pretend::Chip>) {
+        self.card = None;
+        self.room.pretend.coil.hold(chip);
+    }
+
     fn begin(&mut self, order: Order<Work>) {
         let number = order.number;
         let effect = order.work.effect();
@@ -493,6 +500,41 @@ fn a_program_unlock_reads_the_persons_password_file() {
     let request = Request::RfidUnlock(RfidUnlock { passwords: &[], and_known: true, over: &[] });
     let JobFound::RfidUnlock(result) = port.ask(&request, 6000).expect("it answers") else { panic!("not an unlock") };
     assert_eq!(result.skipped, 1, "the one line that is no password was passed over");
+}
+
+/// The eight blocks of a T5577 that is this card.
+fn t5577_blocks(card: &Card) -> [u32; 8] {
+    let image = card.t5577().expect("a T5577");
+    let mut blocks = [0; 8];
+    blocks[..image.blocks().len()].copy_from_slice(image.blocks());
+    blocks
+}
+
+#[test]
+fn a_locked_t5577_is_unlocked_by_its_password() {
+    use oxiflipper_pretend::T5577;
+
+    let mut port = Port::new();
+    let password = [0x51, 0x24, 0x36, 0x48];
+    port.world.hold_chip(T5577::new(t5577_blocks(&a_card())).with_password(u32::from_be_bytes(password)));
+    // The password is given, so it is the first one tried: the direct read that follows proves the card opened.
+    let request = Request::RfidUnlock(RfidUnlock { passwords: &password, and_known: false, over: &[] });
+    let JobFound::RfidUnlock(result) = port.ask(&request, 8000).expect("it answers") else { panic!("not an unlock") };
+    assert_eq!(result.end, TagCopyResultEnd::Copied, "it opened");
+    assert_eq!(result.password, &password, "it says which one opened it");
+}
+
+#[test]
+fn a_card_that_has_no_password_is_left_as_it_is() {
+    use oxiflipper_pretend::T5577;
+
+    let mut port = Port::new();
+    port.world.hold_chip(T5577::new(t5577_blocks(&a_card())));
+    let request = Request::RfidUnlock(RfidUnlock { passwords: &[], and_known: false, over: &[] });
+    let JobFound::RfidUnlock(result) = port.ask(&request, 6000).expect("it answers") else { panic!("not an unlock") };
+    // It answered the direct read before anything was written, so nothing was done.
+    assert_eq!(result.end, TagCopyResultEnd::Same, "it was already open");
+    assert!(result.password.is_empty(), "no password opened it");
 }
 
 #[test]

@@ -7,7 +7,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_files::Fault;
 use oxiflipper_ports::{Clock, Coil, Files, Loading, Path, Stop};
 use oxiflipper_rfid::{RawError, RawReader};
-use oxiflipper_signal::Pulse;
+use oxiflipper_signal::{Carrier, Pulse};
 use oxiflipper_ui::Permit;
 
 use super::{Trouble, place, read_card};
@@ -74,7 +74,7 @@ pub async fn send(
     let permit = permit.ok_or(Trouble::Unasked)?;
     let path = place(path)?;
     // The file is checked before anything is sent.
-    validate(path, files).await?;
+    tell.fact(Found::Opened(validate(path, files).await?)).await;
     let start = clock.now();
     let until = (seconds != 0).then(|| start.saturating_add(seconds * 1000));
     let mut loading = Loading::new(coil, permit);
@@ -94,7 +94,7 @@ pub async fn send(
 }
 
 /// Reads the first bytes of the file to make sure it is a recording.
-async fn validate(path: Path<'_>, files: &mut Files<'_>) -> Result<(), Trouble> {
+async fn validate(path: Path<'_>, files: &mut Files<'_>) -> Result<Carrier, Trouble> {
     let mut file = files.open(path).await?;
     let mut raw = RawReader::new();
     let mut bytes = [0; 20];
@@ -102,12 +102,12 @@ async fn validate(path: Path<'_>, files: &mut Files<'_>) -> Result<(), Trouble> 
     for byte in bytes.get(..read).unwrap_or_default() {
         raw.feed(*byte).map_err(trouble_of)?;
     }
-    raw.header().map(drop).ok_or(Trouble::Damaged)
+    raw.header().map(|header| header.field).ok_or(Trouble::Damaged)
 }
 
 /// A `.raw` of another kind or version says so, and one that is cut or makes no sense is damaged: the SD card is not at
 /// fault for any of them.
-fn trouble_of(error: RawError) -> Trouble {
+pub(super) fn trouble_of(error: RawError) -> Trouble {
     match error {
         RawError::OtherKind => Trouble::File(oxiflipper_files::Error { line: 0, fault: Fault::OtherKind }),
         RawError::OtherVersion(version) => {

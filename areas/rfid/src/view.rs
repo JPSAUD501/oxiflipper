@@ -57,7 +57,9 @@ const NO_PASSWORD: Both = Both("No password now", "Já está sem senha");
 const IS_EMPTY: Both = Both("It is an empty card now", "Agora está vazio");
 const NONE_OPENED: Both = Both("None opened it", "Nenhuma abriu");
 const IF_YOU_KNOW: Both = Both("Type it if you know it", "Digite se souber");
+const ALREADY_OPEN: Both = Both("It was open already", "Já estava aberto");
 const COPY_TO_IT: Both = Both("Copy to it", "Copiar nele");
+const LAST_CARD: Both = Both("Card not saved", "Cartão não salvo");
 
 const RECORDINGS: Both = Both("Recordings", "Gravações");
 const RECORD: Both = Both("Record", "Gravar");
@@ -135,9 +137,11 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
             let content = Content::Dial(Dialing { dial, unit: "", note: note.as_str() });
             to.view("number", &View { action, ..View::new(sight.say(number.words), content) });
         }
-        Screen::Bytes { keyboard } => {
+        Screen::Bytes { keyboard, at } => {
             let words = commands(language, DONE, LOOKS_WRONG);
-            to.view("bytes", &View::new(sight.say(BYTES), Content::Keyboard { keyboard, words }));
+            let number = at.and_then(|at| area.draft.and_then(|draft| numbers(&draft).nth(at)));
+            let (id, title) = number.map_or(("bytes", BYTES), |number| ("number", number.words));
+            to.view(id, &View::new(sight.say(title), Content::Keyboard { keyboard, words }));
         }
         Screen::UnlockReady { heard, .. } => {
             let named;
@@ -238,16 +242,25 @@ fn show_place(area: &Rfid, place: Place, name: &str, to: &mut Shown<'_>, sight: 
     match place {
         Place::Home(selected) => {
             let open = Action::press(sight.say(common::OPEN));
+            let waiting = area.hand.card().filter(|hand| hand.path.is_none());
+            let waiting_name = waiting.map(|hand| hand.name());
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                let Some(row) = Home::ALL.get(at) else { return };
-                let (words, icon) = match row {
-                    Home::Read => (READ_CARD, Icon::Read),
-                    Home::Saved => (SAVED_ONES, Icon::Folder),
-                    Home::Tools => (TOOLS, Icon::Tools),
+                let (words, icon) = match Home::ALL.get(at) {
+                    Some(Home::Read) => (READ_CARD, Icon::Read),
+                    Some(Home::Saved) => (SAVED_ONES, Icon::Folder),
+                    Some(Home::Tools) => (TOOLS, Icon::Tools),
+                    // The card that waits, not saved, opens again from here.
+                    None => {
+                        if let Some(name) = &waiting_name {
+                            let detail = Detail::Text(sight.say(LAST_CARD).into());
+                            show(Row::new(Name(name.as_str()), open).icon(Icon::Card).detail(detail));
+                        }
+                        return;
+                    }
                 };
                 show(Row::new(sight.say(words), open).icon(icon));
             };
-            let content = list(Home::ALL.len(), selected, &row);
+            let content = list(area.home_rows(), selected, &row);
             to.view("home", &View::new(sight.say(Rfid::CARD.title), content));
         }
         Place::Found(selected) => {
@@ -330,7 +343,7 @@ fn show_numbers(area: &Rfid, selected: usize, to: &mut Shown<'_>, sight: &Sight<
         }
         let mut numbers = numbers(&draft);
         if let Some(number) = numbers.nth(at) {
-            let value = Text::<24>::from_format(format_args!("{}", number.value));
+            let value = number.text();
             return show(Row::new(sight.say(number.words), change).detail(Detail::Text(Name(value.as_str()).into())));
         }
         if at + 2 + usize::from(wrong(&draft).is_some()) == count {
@@ -366,6 +379,7 @@ fn show_unlocked(unlocked: Unlocked, to: &mut Shown<'_>, sight: &Sight<'_, Optio
             };
             (Icon::Check, NO_PASSWORD, body, COPY_TO_IT)
         }
+        Unlocked::Already => (Icon::Check, NO_PASSWORD, sight.say(ALREADY_OPEN), COPY_TO_IT),
         Unlocked::NoneThere => (Icon::Eye, NO_CARD_THERE, sight.say(TO_BACK), common::TRY_AGAIN),
         Unlocked::Another => (Icon::Card, ANOTHER_CARD, sight.say(AS_IT_WAS), common::TRY_AGAIN),
         Unlocked::NoneOpened => (Icon::Lock, NONE_OPENED, sight.say(IF_YOU_KNOW), TYPE_IT),

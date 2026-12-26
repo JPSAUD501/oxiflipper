@@ -241,8 +241,9 @@ pub struct Nature {
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
-    /// The light for what stays on here without being work: a microphone, a button of a mouse. No key ends it because it is
-    /// on, so Back, the lock and the panel do what they always do. It is only seen while the screen says nothing else.
+    /// The light for what stays on here without being work of this screen: a microphone, a button of a mouse, or the
+    /// listening that these options lie over. No key ends it because it is on, so Back, the lock and the panel do what they
+    /// always do. What the screen itself says comes first, and what it says once is said over this.
     pub keeps: Option<Signal>,
     /// The screen shows what a notice would say, or has to be seen without a break. Those wait until it is gone.
     pub keeps_notices: bool,

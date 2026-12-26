@@ -7,7 +7,7 @@ use oxiflipper_ports::Barred;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Stays, Step, Title, Words, words::common};
 
-use crate::{About, Fault, Lists, Options, Place, Screen, Subghz, What, Wrong, words};
+use crate::{About, Fault, FromCard, Lists, Options, Place, Screen, Sheet, Subghz, What, Wrong, words};
 
 const ONLY_LISTENING: Both = Both("Only listening here", "Aqui só dá para ouvir");
 const NOT_IN_REGION: Both = Both("Not allowed in your region", "Proibido na sua região");
@@ -17,10 +17,12 @@ const CHOOSE_IT: Both = Both("Choose it to send", "Escolha para enviar");
 const CANNOT_REACH: Both = Both("This radio cannot reach it", "Este rádio não alcança");
 const TIME_IS_UP: Both = Both("Time is up", "Tempo esgotado");
 const NOT_A_RADIO_FILE: Both = Both("Not a radio file", "Não é arquivo de rádio");
+const NOT_A_REMOTE: Both = Both("It is not a remote", "Não é um controle");
 const NEWER: Both = Both("Made by a newer version", "De uma versão mais nova");
 const MISSING: Both = Both("missing", "faltando");
 const WRONG: Both = Both("not right", "errado");
 const LINE: Both = Both("Line", "Linha");
+const NO_MODULATION: Both = Both("Its modulation is gone", "A modulação não existe");
 const NOT_YET: Both = Both("Not in this version yet", "Ainda não nesta versão");
 
 /// Why a work failed, when the code alone does not say it.
@@ -29,6 +31,7 @@ pub(crate) enum Why {
     Barred(Barred),
     NoModule,
     NoRadio,
+    NoModulation,
     Fault(Fault),
 }
 
@@ -58,6 +61,7 @@ impl Problem {
     pub fn radio(why: Option<&Why>) -> Self {
         match why {
             Some(Why::NoModule) => Self::new(words::DID_NOT_START, words::NO_MODULE),
+            Some(Why::NoModulation) => Self::new(words::DID_NOT_START, NO_MODULATION),
             Some(Why::Barred(Barred::OutOfReach)) => Self::new(words::OUT_OF_REACH, CANNOT_REACH),
             _ => Self::new(words::DID_NOT_START, words::OFF_AND_ON),
         }
@@ -68,12 +72,24 @@ impl Problem {
         match why {
             Some(Why::NoModule) => Self::new(words::NOT_SENT, words::NO_MODULE),
             Some(Why::NoRadio) => Self::new(words::NOT_SENT, words::DID_NOT_START),
+            // Such as a weather sensor.
+            Some(Why::Fault(Fault { wrong: Wrong::OtherFile, .. })) => Self::new(words::NOT_SENT, NOT_A_REMOTE),
             _ if code == ProblemCode::Unsupported => Self::new(words::NOT_SENT, words::NO_KEYS),
+            None if code == ProblemCode::Invalid => Self::new(words::NOT_SENT, words::NUMBERS_WRONG),
             _ => Self::file(words::NOT_SENT, code),
         }
     }
 
-    /// Something about a file. What is about the card itself, [`Subghz::card`] says.
+    /// No remote can be as a program wants it.
+    pub fn making(heading: Both, why: Option<&Why>, code: ProblemCode) -> Self {
+        match (why, code) {
+            (None, ProblemCode::Invalid) => Self::new(heading, words::NUMBERS_WRONG),
+            (None, ProblemCode::Unsupported) => Self::new(heading, words::NO_KEYS),
+            _ => Self::file(heading, code),
+        }
+    }
+
+    /// Something about a file. What is about the card itself, [`Subghz::card_trouble`] says.
     pub fn file(heading: Both, code: ProblemCode) -> Self {
         let why = match code {
             ProblemCode::NotFound => words::GONE,
@@ -140,15 +156,23 @@ impl Subghz {
     /// Nobody does the work that this screen still wants. It has to want something else now.
     pub(crate) fn give_up(&mut self) -> Step {
         match self.screen() {
-            Screen::Folder if !self.folder.is_read => self.folder.is_read = true,
-            Screen::Names(_) if self.naming.taken.is_none() => self.naming.taken = Some(0),
-            Screen::Region | Screen::Bands if self.region.is_none() => self.region = Some(None),
+            Screen::Signals => self.waiting.is_read = true,
+            Screen::Listen { .. } => {
+                self.from_card = FromCard::No;
+                return self.leave();
+            }
+            Screen::Folder if self.sheet.folder().is_none() => self.end_list(),
+            Screen::Names(About::New) if !self.has_numbers() => return self.leave(),
+            Screen::Names(_) if self.taken().is_none() => self.set_taken(0),
+            Screen::Region | Screen::Bands if self.sheet.region().is_none() => self.sheet = Sheet::NO_REGION,
             Screen::Lists | Screen::Own(_) | Screen::Frequency(_) | Screen::AllFrequencies(_)
-                if self.lists.is_none() =>
+                if self.sheet.lists().is_none() =>
             {
-                self.lists = Some(Lists::NONE);
+                self.sheet.set_lists(Lists::NONE);
             }
             _ if self.is_old && self.facts().is_some() => self.is_old = false,
+            // The screens under this one about the same thing would want to read it too.
+            _ if self.about().is_some() => return self.leave_thing(),
             _ => return self.leave(),
         }
         Change::Returned.into()

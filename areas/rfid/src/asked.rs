@@ -204,8 +204,8 @@ impl Rfid {
             is_wrong: wrong(card).is_some(),
             check,
             right_check,
-            memory: 0,
             revision: revision(card),
+            ..TagFactsResult::default()
         })
     }
 
@@ -225,6 +225,7 @@ impl Rfid {
             written: if is_full { total } else { 0 },
             total,
             is_locked: written.is_some_and(|w| w.password.is_some()),
+            ..TagCopyResult::default()
         }
     }
 

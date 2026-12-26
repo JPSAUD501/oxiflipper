@@ -5992,6 +5992,533 @@ pub mod oxi {
         }
     }
 
+    /// Forgets what a reader or `tag.edit` changed in a card that is saved. It is again as it was read. The answer is NOT_FOUND when nothing was changed.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcUndo<'a> {
+        pub path: &'a str,
+        /// Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+        pub revision: u32,
+    }
+
+    impl<'a> Read<'a> for NfcUndo<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.revision = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcKindsResult<'a> {
+        pub kinds: &'a [NfcKindsResultKind<'a>],
+    }
+
+    impl Write for NfcKindsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.kinds.iter().take(16) {
+                to.message(1, item);
+            }
+        }
+    }
+
+    /// Changes in a saved card what only NFC cards have. `tag.edit` changes its number and its memory, and `nfc.undo` takes both back.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcEdit<'a> {
+        pub path: &'a str,
+        /// Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+        pub revision: u32,
+        /// What a card of type A says before anything else: the two bytes of its ATQA, as people write them, and its SAK. When it is empty, they stay.
+        pub answers: &'a [u8],
+        /// Whether a SLIX that is used takes any password.
+        pub any_password: NfcEditAnyPassword,
+    }
+
+    impl<'a> Read<'a> for NfcEdit<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.revision = value.uint32()?,
+                3 => self.answers = value.bytes(3)?,
+                4 => self.any_password = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcEditAnyPassword {
+        #[default]
+        Stays = 0,
+        Yes = 1,
+        No = 2,
+    }
+
+    impl TryFrom<Value<'_>> for NfcEditAnyPassword {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Stays,
+                1 => Self::Yes,
+                2 => Self::No,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcLogResult<'a> {
+        /// How many frames there were, also those that are not here. 0 is also when no card is on.
+        pub frames: u32,
+        /// The last ones, one to a line: R for the reader or C for the card, the time since the one before, and the bytes. As in "R 12.0 ms 30 04 26 EE". A line that ends in an ellipsis was longer.
+        pub log: &'a str,
+    }
+
+    impl Write for NfcLogResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frames));
+            to.text(2, self.log, 640);
+        }
+    }
+
+    /// Opens a tag that has a password or a key, and reads what was closed. It is closed again when it leaves the device. What was closed is in the file of the card then, or on the display when there is no file.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcOpen<'a> {
+        /// A saved one, and only that tag is opened. When it is empty, it is the first one that comes.
+        pub path: &'a str,
+        pub method: NfcOpenMethod,
+        /// 4 bytes, or the 16 of a key.
+        pub password: &'a [u8],
+        /// Also when the tag could lock itself after some wrong passwords, or does not say whether it does.
+        pub may_lock: bool,
+    }
+
+    impl<'a> Read<'a> for NfcOpen<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.method = value.try_into()?,
+                3 => self.password = value.bytes(16)?,
+                4 => self.may_lock = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcOpenMethod {
+        /// The one in `password`.
+        #[default]
+        Password = 0,
+        /// These three are made from the number of the tag, or are always the same: figures for game consoles, filters of air purifiers, and figures of a music box.
+        Amiibo = 1,
+        Xiaomi = 2,
+        Toniebox = 3,
+    }
+
+    impl TryFrom<Value<'_>> for NfcOpenMethod {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Password,
+                1 => Self::Amiibo,
+                2 => Self::Xiaomi,
+                3 => Self::Toniebox,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcOpenResult<'a> {
+        pub end: NfcOpenResultEnd,
+        pub uid: &'a [u8],
+        pub read: u32,
+        pub total: u32,
+        /// What it was, or would have been, opened with.
+        pub password: &'a [u8],
+        /// It locks itself after so many wrong ones. 0 is when it never does, or does not say.
+        pub tries: u32,
+    }
+
+    impl Write for NfcOpenResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.bytes(2, self.uid);
+            to.number(3, u64::from(self.read));
+            to.number(4, u64::from(self.total));
+            to.bytes(5, self.password);
+            to.number(6, u64::from(self.tries));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcOpenResultEnd {
+        /// It did not come to an end.
+        #[default]
+        None = 0,
+        /// `read` says how much of it is known now.
+        Opened = 1,
+        /// It was open already, and nothing was sent.
+        Same = 2,
+        /// Nothing answered.
+        NoCardThere = 3,
+        /// It is not the one of the file.
+        OtherCard = 4,
+        /// This kind has no password, or this way does not make one for it.
+        OtherKind = 5,
+        /// The password is wrong.
+        NoChange = 6,
+        /// It could lock itself, so nothing was sent. `may_lock` goes on all the same.
+        Risky = 7,
+    }
+
+    impl TryFrom<Value<'_>> for NfcOpenResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Opened,
+                2 => Self::Same,
+                3 => Self::NoCardThere,
+                4 => Self::OtherCard,
+                5 => Self::OtherKind,
+                6 => Self::NoChange,
+                7 => Self::Risky,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Is a saved tag for its own reader, until that says the password of the tag. Nothing is opened by it: `nfc.open` takes what it found.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcListen<'a> {
+        pub path: &'a str,
+        /// 0 is until somebody stops it. After it, the answer is NOT_FOUND.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for NfcListen<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcListenResult<'a> {
+        pub password: &'a [u8],
+    }
+
+    impl Write for NfcListenResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.bytes(1, self.password);
+        }
+    }
+
+    /// Says every way in which what is on the back answers. A phone can be several cards at once.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct NfcScan {
+        /// For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND.
+        pub seconds: u32,
+    }
+
+    impl Read<'_> for NfcScan {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcScanResult<'a> {
+        /// One to a line, with the number that it has there: "Mifare DESFire 04A17C3D5E2F80". What another one stands on is not here.
+        pub speaks: &'a str,
+    }
+
+    impl Write for NfcScanResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.speaks, 320);
+        }
+    }
+
+    /// Says bytes to the card on the back just as they are, and gives what it answers. For whoever knows the commands of that card: some of them write to it or lock it for good.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcSend<'a> {
+        /// In hexadecimal, with a space between one command and the next. All go to the same card, without a pause that would make it forget. At most 8, and 264 bytes in all.
+        pub commands: &'a str,
+        pub how: NfcSendHow,
+        /// For a frame: how long the card has to begin its answer, up to 1000. 0 is 50.
+        pub wait_ms: u32,
+        /// For a frame: the checksum is in the bytes already, or the card wants none.
+        pub has_no_checksum: bool,
+    }
+
+    impl<'a> Read<'a> for NfcSend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.commands = value.text(540)?,
+                2 => self.how = value.try_into()?,
+                3 => self.wait_ms = value.uint32()?,
+                4 => self.has_no_checksum = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcSendHow {
+        /// Whole commands of ISO 14443-4, such as an APDU, to a card of type A or B.
+        #[default]
+        Commands = 0,
+        CommandsA = 1,
+        CommandsB = 2,
+        /// Single frames, once the card was chosen.
+        FramesA = 3,
+        FramesB = 4,
+        /// ISO 15693.
+        FramesV = 5,
+        /// FeliCa. The first byte is the length of the frame.
+        FramesF = 6,
+    }
+
+    impl TryFrom<Value<'_>> for NfcSendHow {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Commands,
+                1 => Self::CommandsA,
+                2 => Self::CommandsB,
+                3 => Self::FramesA,
+                4 => Self::FramesB,
+                5 => Self::FramesV,
+                6 => Self::FramesF,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcSendResult<'a> {
+        pub stop: NfcSendResultStop,
+        /// Of the card that was chosen.
+        pub uid: &'a [u8],
+        /// In hexadecimal, one to a line, without the checksum. An answer of 4 bits is one byte here.
+        pub answers: &'a str,
+        pub answered: u32,
+        pub total: u32,
+    }
+
+    impl Write for NfcSendResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.stop as u64);
+            to.bytes(2, self.uid);
+            to.text(3, self.answers, 640);
+            to.number(4, u64::from(self.answered));
+            to.number(5, u64::from(self.total));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcSendResultStop {
+        /// Every command has its answer.
+        #[default]
+        None = 0,
+        /// Nothing came.
+        NoCardThere = 1,
+        /// The card does not talk that way.
+        OtherKind = 2,
+        /// It said nothing to the one after the last answer, or left.
+        Silence = 3,
+        /// It said something, and that did not come through.
+        Damaged = 4,
+        /// The answer to the one after the last here had no room.
+        TooLong = 5,
+    }
+
+    impl TryFrom<Value<'_>> for NfcSendResultStop {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::NoCardThere,
+                2 => Self::OtherKind,
+                3 => Self::Silence,
+                4 => Self::Damaged,
+                5 => Self::TooLong,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Reads one page of an NTAG or a MIFARE Ultralight on the back. For one that has a password there is `nfc.open`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct PageRead {
+        pub page: u32,
+    }
+
+    impl Read<'_> for PageRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.page = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Writes one page of an NTAG or a MIFARE Ultralight on the back, and reads it again.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PageWrite<'a> {
+        pub page: u32,
+        pub contents: &'a [u8],
+        /// The tag can count the wrong ones, so it hears it once, and only after it said no.
+        pub password: &'a [u8],
+        /// For a page that is not for the owner: locks, one-time bits, settings and the password. What is written there can stay for ever, or close the tag.
+        pub for_good: bool,
+        /// The number of the only tag that may be written. When it is empty, it is the first one that comes.
+        pub over: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for PageWrite<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.page = value.uint32()?,
+                2 => self.contents = value.bytes(4)?,
+                3 => self.password = value.bytes(4)?,
+                4 => self.for_good = value.number()? != 0,
+                5 => self.over = value.bytes(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PageResult<'a> {
+        pub end: PageResultEnd,
+        pub why: PageResultWhy,
+        pub uid: &'a [u8],
+        /// What is on the page now. Empty when nobody knows.
+        pub contents: &'a [u8],
+    }
+
+    impl Write for PageResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.number(2, self.why as u64);
+            to.bytes(3, self.uid);
+            to.bytes(4, self.contents);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum PageResultEnd {
+        /// It did not come to an end.
+        #[default]
+        None = 0,
+        /// It was read, or written and read back.
+        Done = 1,
+        /// It had these bytes already, and nothing was written.
+        Same = 2,
+        /// Nothing answered.
+        NoCardThere = 3,
+        /// It is not the one that `over` says.
+        OtherCard = 4,
+        /// It is no NTAG or MIFARE Ultralight.
+        OtherKind = 5,
+        /// `why` says what was in the way.
+        NoChange = 6,
+    }
+
+    impl TryFrom<Value<'_>> for PageResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Done,
+                2 => Self::Same,
+                3 => Self::NoCardThere,
+                4 => Self::OtherCard,
+                5 => Self::OtherKind,
+                6 => Self::NoChange,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum PageResultWhy {
+        #[default]
+        NotSaid = 0,
+        /// It has a password, and did not hear the right one.
+        Password = 1,
+        /// It is locked for good.
+        Locked = 2,
+        /// It said yes, and `contents` has what is there now.
+        NotTaken = 3,
+        NoSuchPage = 4,
+        /// The tag never shows this one, which has its password or its key.
+        Hidden = 5,
+        /// It needs `for_good`. Nothing was written.
+        ForGood = 6,
+    }
+
+    impl TryFrom<Value<'_>> for PageResultWhy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::NotSaid,
+                1 => Self::Password,
+                2 => Self::Locked,
+                3 => Self::NotTaken,
+                4 => Self::NoSuchPage,
+                5 => Self::Hidden,
+                6 => Self::ForGood,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcKindsResultKind<'a> {
+        /// What `tag.save`, `tag.use` and `tag.copy` take.
+        pub name: &'a str,
+        /// How many bytes its number has. One without memory can have 4 or 7, and this is then 0.
+        pub number: u32,
+        pub memory: u32,
+        /// Whether another tag of the same kind takes what this one has.
+        pub can_be_copied: bool,
+    }
+
+    impl Write for NfcKindsResultKind<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 32);
+            to.number(2, u64::from(self.number));
+            to.number(3, u64::from(self.memory));
+            to.number(4, u64::from(self.can_be_copied));
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct PinsLookResult<'a> {
         pub holes: &'a [PinsLookResultHole],
@@ -7137,10 +7664,10 @@ pub mod oxi {
     /// What a radio heard, or what is in a file.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzSignal<'a> {
-        /// Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording.
+        /// Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording. Of what is no remote it is the kind of the sensor, such as "Nexus-TH", or "POCSAG" for a page, and the result has a `report` beside this.
         pub protocol: &'a str,
         pub bits: u32,
-        /// The code. There is none for "BinRAW" and "RAW".
+        /// The code, or what a sensor sent. There is none for "BinRAW", "RAW" and "POCSAG".
         pub key: &'a [u8],
         /// In hertz.
         pub frequency: u32,
@@ -7160,6 +7687,12 @@ pub mod oxi {
         /// How long a recording is, and how much is in it.
         pub milliseconds: u32,
         pub pulses: u32,
+        /// Where it was heard, when a GPS said so.
+        pub place: Option<SubghzPlace>,
+        /// How the counter moves with each press. 0 for the usual way, and "subghz.edit" says what the others are.
+        pub mode: u32,
+        /// What some receivers know all of their remotes by. A remote says it while it teaches, and else only its file has it.
+        pub seed: Option<u32>,
     }
 
     impl Write for SubghzSignal<'_> {
@@ -7178,23 +7711,170 @@ pub mod oxi {
             to.number(12, u64::from(self.counter));
             to.number(13, u64::from(self.milliseconds));
             to.number(14, u64::from(self.pulses));
+            if let Some(message) = &self.place {
+                to.message(15, message);
+            }
+            to.number(16, u64::from(self.mode));
+            to.optional(17, self.seed);
         }
     }
 
-    /// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a few times, close to the Flipper.
+    /// What something says that is no remote. It is never sent.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SubghzReport<'a> {
+        /// Nothing, or something that this device does not know.
+        #[default]
+        Unknown,
+        Weather(SubghzWeather),
+        Tire(SubghzTire),
+        Page(SubghzPage<'a>),
+    }
+
+    impl Write for SubghzReport<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            let (number, message): (u32, &dyn Write) = match self {
+                Self::Unknown => return,
+                Self::Weather(message) => (1, message),
+                Self::Tire(message) => (2, message),
+                Self::Page(message) => (3, message),
+            };
+            to.message(number, message);
+        }
+    }
+
+    /// What a weather sensor says. What is not here it did not say.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzWeather {
+        pub temperature: Option<SubghzTemperature>,
+        /// In percent.
+        pub humidity: Option<u32>,
+        /// What a switch of the sensor chose, so that two of a kind can be told apart.
+        pub channel: Option<u32>,
+        /// The sensor says that its battery is weak. Not every kind can say it.
+        pub has_low_battery: bool,
+        /// Somebody pressed the button on the sensor.
+        pub is_pressed: bool,
+        /// Many sensors take another one when they get a new battery.
+        pub id: u32,
+        /// In millimeters per second.
+        pub wind: Option<u32>,
+        /// Where the wind comes from, in tenths of a degree from the north to the east.
+        pub wind_from: Option<u32>,
+        /// The message has a sum that does not fit it, so the values may be wrong.
+        pub is_wrong: bool,
+    }
+
+    impl Write for SubghzWeather {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.temperature {
+                to.message(1, message);
+            }
+            to.optional(2, self.humidity);
+            to.optional(3, self.channel);
+            to.number(4, u64::from(self.has_low_battery));
+            to.number(5, u64::from(self.is_pressed));
+            to.number(6, u64::from(self.id));
+            to.optional(7, self.wind);
+            to.optional(8, self.wind_from);
+            to.number(9, u64::from(self.is_wrong));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzTemperature {
+        /// In hundredths of a degree Celsius.
+        pub celsius: i32,
+    }
+
+    impl Write for SubghzTemperature {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.int32(1, self.celsius);
+        }
+    }
+
+    /// What a sensor in a tire says.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzTire {
+        /// Above that of the air outside, in pascals. 100000 is 1 bar.
+        pub pressure: u32,
+        pub temperature: Option<SubghzTemperature>,
+        pub id: u32,
+    }
+
+    impl Write for SubghzTire {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.pressure));
+            if let Some(message) = &self.temperature {
+                to.message(2, message);
+            }
+            to.number(3, u64::from(self.id));
+        }
+    }
+
+    /// A text for a pager.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzPage<'a> {
+        /// The number of the pager, which is also called its RIC.
+        pub address: u32,
+        /// In bits per second.
+        pub speed: u32,
+        /// "A", "B", "C" or "D". By custom, A has digits, B is a call without a text, and C and D have letters.
+        pub function: &'a str,
+        pub text: &'a str,
+        /// The end of the text is missing.
+        pub is_cut: bool,
+        /// Some of the letters may be others.
+        pub is_damaged: bool,
+    }
+
+    impl Write for SubghzPage<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.address));
+            to.number(2, u64::from(self.speed));
+            to.text(3, self.function, 1);
+            to.text(4, self.text, 256);
+            to.number(5, u64::from(self.is_cut));
+            to.number(6, u64::from(self.is_damaged));
+        }
+    }
+
+    /// A place on the ground, in millionths of a degree.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzPlace {
+        /// To the north, unless `is_south`.
+        pub latitude: u32,
+        pub is_south: bool,
+        /// To the east, unless `is_west`.
+        pub longitude: u32,
+        pub is_west: bool,
+    }
+
+    impl Write for SubghzPlace {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.latitude));
+            to.number(2, u64::from(self.is_south));
+            to.number(3, u64::from(self.longitude));
+            to.number(4, u64::from(self.is_west));
+        }
+    }
+
+    /// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a few times, close to the Flipper. A weather sensor, a tire or a page only with `takes_sensors`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzListen<'a> {
         /// In hertz, such as 433920000. 0 for the one that the person has set.
         pub frequency: u32,
-        /// Such as "AM650" or "FM476". Empty for the one that the person has set.
+        /// Such as "AM650" or "FM476", or the name of one that the person has in "/ext/subghz/assets/setting_user", which is NOT_FOUND when it is not there. Empty for the one that the person has set.
         pub modulation: &'a str,
+        /// To take a weather sensor, a tire or a page, too. They speak by themselves, so one of them may come before a remote. Weather sensors and tires are in AM, and most send once or twice each minute. Pages are in "FM95" and "Pagers".
+        pub takes_sensors: bool,
     }
 
     impl<'a> Read<'a> for SubghzListen<'a> {
         fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
             match number {
                 1 => self.frequency = value.uint32()?,
-                2 => self.modulation = value.text(16)?,
+                2 => self.modulation = value.text(31)?,
+                3 => self.takes_sensors = value.number()? != 0,
                 _ => {}
             }
             Ok(())
@@ -7204,6 +7884,7 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzListenResult<'a> {
         pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
     }
 
     impl Write for SubghzListenResult<'_> {
@@ -7211,10 +7892,13 @@ pub mod oxi {
             if let Some(message) = &self.signal {
                 to.message(1, message);
             }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(2, &self.report);
+            }
         }
     }
 
-    /// Says what a file of a remote or a recording has.
+    /// Says what a file of a remote, a recording, a sensor or a page has.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzFacts<'a> {
         pub path: &'a str,
@@ -7233,6 +7917,7 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzFactsResult<'a> {
         pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
     }
 
     impl Write for SubghzFactsResult<'_> {
@@ -7240,10 +7925,13 @@ pub mod oxi {
             if let Some(message) = &self.signal {
                 to.message(1, message);
             }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(2, &self.report);
+            }
         }
     }
 
-    /// Finds the remotes that are in a recording.
+    /// Finds the remotes, sensors and pages that are in a recording.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzDecode<'a> {
         pub path: &'a str,
@@ -7267,6 +7955,7 @@ pub mod oxi {
         pub count: u32,
         /// Nothing when there is no such one.
         pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
     }
 
     impl Write for SubghzDecodeResult<'_> {
@@ -7274,6 +7963,9 @@ pub mod oxi {
             to.number(1, u64::from(self.count));
             if let Some(message) = &self.signal {
                 to.message(2, message);
+            }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(3, &self.report);
             }
         }
     }
@@ -7283,7 +7975,7 @@ pub mod oxi {
     pub struct SubghzSave<'a> {
         /// Such as "/ext/subghz/Gate.sub".
         pub path: &'a str,
-        /// The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED.
+        /// The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED, and "subghz.keep" saves it.
         pub protocol: &'a str,
         pub bits: u32,
         pub key: &'a [u8],
@@ -7309,6 +8001,99 @@ pub mod oxi {
         }
     }
 
+    /// Saves a signal exactly as it was heard, from the air or out of a recording. So it also saves the kinds that "subghz.save" cannot describe. EXISTS when there is something with that name, and NOT_FOUND when there is no such signal.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzKeep<'a> {
+        /// The new file, such as "/ext/subghz/Gate.sub".
+        pub path: &'a str,
+        /// The recording that it is in. Empty to listen for it, as "subghz.listen" does.
+        pub from: &'a str,
+        /// Which one of that recording, as in "subghz.decode".
+        pub which: u32,
+        /// As in "subghz.listen", and the next one too. They are only for that.
+        pub frequency: u32,
+        pub modulation: &'a str,
+        /// To take a signal that no protocol knows, too, as its bits. Something else that sends nearby may come first then.
+        pub takes_unknown: bool,
+        /// As in "subghz.listen". The apps of Momentum for such sensors and pages open the file.
+        pub takes_sensors: bool,
+    }
+
+    impl<'a> Read<'a> for SubghzKeep<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.from = value.text(255)?,
+                3 => self.which = value.uint32()?,
+                4 => self.frequency = value.uint32()?,
+                5 => self.modulation = value.text(31)?,
+                6 => self.takes_unknown = value.number()? != 0,
+                7 => self.takes_sensors = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzKeepResult<'a> {
+        pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
+    }
+
+    impl Write for SubghzKeepResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.signal {
+                to.message(1, message);
+            }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(2, &self.report);
+            }
+        }
+    }
+
+    /// Sends a code that no file has. The limits of the region hold. A code that is another one with each press goes out as it is here, and a receiver that heard it before does not open. A remote that is saved is better sent with "signal.send", which counts on.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzSend<'a> {
+        /// As in "subghz.save", and the rest too. UNSUPPORTED when it needs more than this.
+        pub protocol: &'a str,
+        pub bits: u32,
+        pub key: &'a [u8],
+        pub frequency: u32,
+        pub modulation: &'a str,
+        pub pulse: u32,
+        /// How often, up to 200. 0 for once.
+        pub times: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzSend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.protocol = value.text(32)?,
+                2 => self.bits = value.uint32()?,
+                3 => self.key = value.bytes(8)?,
+                4 => self.frequency = value.uint32()?,
+                5 => self.modulation = value.text(16)?,
+                6 => self.pulse = value.uint32()?,
+                7 => self.times = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzSendResult {
+        /// How many whole ones went out.
+        pub sent: u32,
+    }
+
+    impl Write for SubghzSendResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.sent));
+        }
+    }
+
     /// Records what the radio hears into a new file, exactly as it comes. EXISTS when there is something with that name.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzRecord<'a> {
@@ -7326,7 +8111,7 @@ pub mod oxi {
                 1 => self.path = value.text(255)?,
                 2 => self.seconds = value.uint32()?,
                 3 => self.frequency = value.uint32()?,
-                4 => self.modulation = value.text(16)?,
+                4 => self.modulation = value.text(31)?,
                 _ => {}
             }
             Ok(())
@@ -7348,25 +8133,56 @@ pub mod oxi {
         }
     }
 
-    /// Changes the counter of a saved remote whose code is another one with each press. It sends nothing. A receiver that is far from the new number no longer opens for this remote.
+    /// Changes a saved remote. What is left out stays as it is, and at least one thing has to change. It sends nothing. A receiver that knew the remote may not open for it any more, so ask the person before you change one that they use.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzEdit<'a> {
         pub path: &'a str,
-        pub counter: u32,
+        /// For a remote whose code is another one with each press. A receiver that is far from the new number does not open.
+        pub counter: Option<u32>,
+        /// How the counter moves with each press of this remote. 0 is one more each time. Some kinds have others, which go through a few numbers again and again: KeeLoq up to 6, CAME Atomo up to 3, Nice FloR-S and Alutech AT-4N up to 2.
+        pub mode: Option<u32>,
+        /// What its button sends, and not a name as in a remote of infrared.
+        pub button_code: Option<u32>,
+        pub serial: Option<u32>,
+        pub seed: Option<u32>,
+        /// Whose key a KeeLoq remote uses, by the name that this key has on the card.
+        pub maker: &'a str,
+        /// In hertz.
+        pub frequency: u32,
     }
 
     impl<'a> Read<'a> for SubghzEdit<'a> {
         fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
             match number {
                 1 => self.path = value.text(255)?,
-                2 => self.counter = value.uint32()?,
+                2 => self.counter = Some(value.uint32()?),
+                3 => self.mode = Some(value.uint32()?),
+                4 => self.button_code = Some(value.uint32()?),
+                5 => self.serial = Some(value.uint32()?),
+                6 => self.seed = Some(value.uint32()?),
+                7 => self.maker = value.text(31)?,
+                8 => self.frequency = value.uint32()?,
                 _ => {}
             }
             Ok(())
         }
     }
 
-    /// Says which frequencies the person added to those of the firmware, and changes that list. Without a frequency it only says it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzEditResult<'a> {
+        /// The remote as it is now.
+        pub signal: Option<SubghzSignal<'a>>,
+    }
+
+    impl Write for SubghzEditResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.signal {
+                to.message(1, message);
+            }
+        }
+    }
+
+    /// Says which frequencies the person added to those of the firmware, and changes that list by one thing. When it is asked for no change it only says it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzFrequencies {
         /// In hertz, and so is the next.
@@ -7374,6 +8190,9 @@ pub mod oxi {
         pub remove: u32,
         /// They are for the list to go through while it listens, and not for the one to choose from.
         pub is_for_hopping: bool,
+        /// To offer those of the firmware too, or only those of the person.
+        pub add_ours: bool,
+        pub remove_ours: bool,
     }
 
     impl Read<'_> for SubghzFrequencies {
@@ -7382,6 +8201,8 @@ pub mod oxi {
                 1 => self.add = value.uint32()?,
                 2 => self.remove = value.uint32()?,
                 3 => self.is_for_hopping = value.number()? != 0,
+                4 => self.add_ours = value.number()? != 0,
+                5 => self.remove_ours = value.number()? != 0,
                 _ => {}
             }
             Ok(())
@@ -7416,6 +8237,548 @@ pub mod oxi {
                 to.message(2, item);
             }
             to.number(3, u64::from(self.has_ours));
+        }
+    }
+
+    /// Finds the frequency of a remote. Ask the person to hold its key down, close to the Flipper. The frequency is what "subghz.listen" takes to hear what the remote says.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzFind {
+        /// For how long, up to 120. 0 for 30.
+        pub seconds: u32,
+        /// How weak a signal may be and still count, in dBm under zero: 80 is -80 dBm. 0 for what the person has set, and else from 60 to 97.
+        pub weakest: u32,
+        /// Goes on until so many presses were found, up to 20, for more than one remote or key. Between two of them the person lets go for a second. 0 for one.
+        pub presses: u32,
+    }
+
+    impl Read<'_> for SubghzFind {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.seconds = value.uint32()?,
+                2 => self.weakest = value.uint32()?,
+                3 => self.presses = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFindResult<'a> {
+        /// Of the last one, in hertz. 0 when nothing was strong enough.
+        pub frequency: u32,
+        /// How strong it was, in dBm under zero.
+        pub strength: u32,
+        /// Each frequency that a press was found at, the last one first.
+        pub found: &'a [SubghzFound],
+    }
+
+    impl Write for SubghzFindResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frequency));
+            to.number(2, u64::from(self.strength));
+            for item in self.found.iter().take(4) {
+                to.message(3, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzFound {
+        /// In hertz.
+        pub frequency: u32,
+        /// How strong the last press was, in dBm under zero.
+        pub strength: u32,
+        /// How many presses were there.
+        pub times: u32,
+    }
+
+    impl Write for SubghzFound {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frequency));
+            to.number(2, u64::from(self.strength));
+            to.number(3, u64::from(self.times));
+        }
+    }
+
+    /// Sends again each signal that it hears, for a remote that is too far from its gate. It opens a screen that says so, and goes on until its time is up, somebody stops it or the person presses Back. The limits of the region hold.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzRepeat<'a> {
+        /// As in "subghz.listen", and the next one too.
+        pub frequency: u32,
+        pub modulation: &'a str,
+        /// How often each signal goes out, up to 100. 0 for what the person has set.
+        pub times: u32,
+        /// For how long. 0 until it is stopped.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzRepeat<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.frequency = value.uint32()?,
+                2 => self.modulation = value.text(31)?,
+                3 => self.times = value.uint32()?,
+                4 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzRepeatResult {
+        /// How many signals went out, each counted as often as it was sent.
+        pub sent: u32,
+    }
+
+    impl Write for SubghzRepeatResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.sent));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzStatusResult<'a> {
+        /// Which radio the person chose: "automatic", "inside" or "outside".
+        pub module: &'a str,
+        /// A radio outside answers.
+        pub has_module: bool,
+        /// "off", "automatic", or how fast it speaks.
+        pub gps: &'a str,
+        /// The GPS says something that makes sense.
+        pub gps_answers: bool,
+        pub satellites: u32,
+        /// Nothing while it does not know.
+        pub place: Option<SubghzPlace>,
+        /// In UTC, such as 133005 for 13:30:05.
+        pub has_time: bool,
+        pub time: u32,
+        /// Such as "BR". Empty when nobody told the Flipper where it is, and then it only sends when the person allowed that. "subghz.region" says where it may send, and for how long.
+        pub country: &'a str,
+        /// How far the person let it send: "region", "beyond" for the three usual bands, or "wider". No program changes that.
+        pub limits: &'a str,
+        /// The radio outside is the one that would be used now.
+        pub uses_module: bool,
+        /// How fast the GPS speaks, once it was understood.
+        pub gps_speed: u32,
+        /// The card has keys of makers, which KeeLoq and FAAC SLH need.
+        pub has_maker_keys: bool,
+        /// The card has the table without which there is no Nice FloR-S, and the one of Alutech AT-4N.
+        pub has_nice_table: bool,
+        pub has_alutech_table: bool,
+    }
+
+    impl Write for SubghzStatusResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.module, 16);
+            to.number(2, u64::from(self.has_module));
+            to.text(3, self.gps, 16);
+            to.number(4, u64::from(self.gps_answers));
+            to.number(5, u64::from(self.satellites));
+            if let Some(message) = &self.place {
+                to.message(6, message);
+            }
+            to.number(7, u64::from(self.has_time));
+            to.number(8, u64::from(self.time));
+            to.text(9, self.country, 2);
+            to.text(10, self.limits, 8);
+            to.number(11, u64::from(self.uses_module));
+            to.number(12, u64::from(self.gps_speed));
+            to.number(13, u64::from(self.has_maker_keys));
+            to.number(14, u64::from(self.has_nice_table));
+            to.number(15, u64::from(self.has_alutech_table));
+        }
+    }
+
+    /// Says which new remotes "subghz.create" can make: the makers, or the kinds of one of them.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzKinds<'a> {
+        /// One of the names of the makers. Empty for all of these names.
+        pub maker: &'a str,
+    }
+
+    impl<'a> Read<'a> for SubghzKinds<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.maker = value.text(12)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SubghzKindsResult<'a> {
+        /// Nothing, or something that this device does not know.
+        #[default]
+        Unknown,
+        Makers(SubghzMakers<'a>),
+        OfMaker(SubghzMakerKinds<'a>),
+    }
+
+    impl Write for SubghzKindsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            let (number, message): (u32, &dyn Write) = match self {
+                Self::Unknown => return,
+                Self::Makers(message) => (1, message),
+                Self::OfMaker(message) => (2, message),
+            };
+            to.message(number, message);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzMakers<'a> {
+        pub makers: &'a [SubghzMaker<'a>],
+    }
+
+    impl Write for SubghzMakers<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.makers.iter().take(43) {
+                to.message(1, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzMaker<'a> {
+        pub name: &'a str,
+    }
+
+    impl Write for SubghzMaker<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 12);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzMakerKinds<'a> {
+        pub kinds: &'a [SubghzKind<'a>],
+        /// Those that cannot be made, because the card does not have the key or the table that they need.
+        pub missing: &'a [SubghzMissing],
+    }
+
+    impl Write for SubghzMakerKinds<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.kinds.iter().take(8) {
+                to.message(1, item);
+            }
+            for item in self.missing.iter().take(8) {
+                to.message(2, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzMissing {
+        /// Its place in `kinds`, where 0 is the first.
+        pub row: u32,
+    }
+
+    impl Write for SubghzMissing {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.row));
+        }
+    }
+
+    /// Of a number that a kind does not have there are no digits.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzKind<'a> {
+        /// Empty when this maker has only one, or when they differ by their frequency alone.
+        pub kind: &'a str,
+        /// In hertz.
+        pub frequency: u32,
+        pub modulation: &'a str,
+        pub bits: u32,
+        /// The code is another one with each press, so a receiver has to be taught it: see "subghz.steps".
+        pub is_rolling: bool,
+        /// How many hexadecimal digits each number can have that a person or a program chooses.
+        pub code_digits: u32,
+        pub serial_digits: u32,
+        pub button_digits: u32,
+        pub counter_digits: u32,
+        pub seed_digits: u32,
+    }
+
+    impl Write for SubghzKind<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.kind, 12);
+            to.number(2, u64::from(self.frequency));
+            to.text(3, self.modulation, 8);
+            to.number(4, u64::from(self.bits));
+            to.number(5, u64::from(self.is_rolling));
+            to.number(6, u64::from(self.code_digits));
+            to.number(7, u64::from(self.serial_digits));
+            to.number(8, u64::from(self.button_digits));
+            to.number(9, u64::from(self.counter_digits));
+            to.number(10, u64::from(self.seed_digits));
+        }
+    }
+
+    /// Makes a new remote and saves it. It sends nothing, and no receiver knows it before it was taught. Without numbers it gets some that no other remote has, which is best. UNSUPPORTED when the card does not have what its maker needs.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzCreate<'a> {
+        /// Such as "/ext/subghz/Gate.sub".
+        pub path: &'a str,
+        /// As "subghz.kinds" says them, and the next two too.
+        pub maker: &'a str,
+        pub kind: &'a str,
+        /// 0 for the first one of that kind.
+        pub frequency: u32,
+        /// When the name is taken, it gets the next one that is free, with a number, and the result says which. If not, the answer is EXISTS, and the result says that name.
+        pub is_numbered: bool,
+        /// Any of these that the kind has. INVALID when one of them is too long, or is not there for this kind.
+        pub serial: Option<u32>,
+        pub button_code: Option<u32>,
+        pub counter: Option<u32>,
+        pub seed: Option<u32>,
+        /// All of a code that never changes.
+        pub code: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for SubghzCreate<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.maker = value.text(12)?,
+                3 => self.kind = value.text(12)?,
+                4 => self.frequency = value.uint32()?,
+                5 => self.is_numbered = value.number()? != 0,
+                6 => self.serial = Some(value.uint32()?),
+                7 => self.button_code = Some(value.uint32()?),
+                8 => self.counter = Some(value.uint32()?),
+                9 => self.seed = Some(value.uint32()?),
+                10 => self.code = value.bytes(8)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzCreateResult<'a> {
+        /// The file that was made. With EXISTS nothing was, and this name is free.
+        pub path: &'a str,
+        pub signal: Option<SubghzSignal<'a>>,
+        /// How a receiver learns it, in the first of the ways that its maker has.
+        pub lesson: Option<SubghzLesson<'a>>,
+    }
+
+    impl Write for SubghzCreateResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+            if let Some(message) = &self.signal {
+                to.message(2, message);
+            }
+            if let Some(message) = &self.lesson {
+                to.message(3, message);
+            }
+        }
+    }
+
+    /// Says how a receiver learns a saved remote. It sends nothing. Tell the person what to do in your own words, one step after the other, and wait until they did it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzSteps<'a> {
+        pub path: &'a str,
+        /// One of the names in `ways`. Empty for the first one.
+        pub way: &'a str,
+    }
+
+    impl<'a> Read<'a> for SubghzSteps<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.way = value.text(8)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzStepsResult<'a> {
+        pub lesson: Option<SubghzLesson<'a>>,
+    }
+
+    impl Write for SubghzStepsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.lesson {
+                to.message(1, message);
+            }
+        }
+    }
+
+    /// Nothing is in it for a remote whose code never changes, which a receiver learns by its own button, or not at all.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzLesson<'a> {
+        /// Ask the person which of these they have.
+        pub ways: &'a [SubghzWay<'a>],
+        /// Those of one of the ways.
+        pub steps: &'a [SubghzStep<'a>],
+    }
+
+    impl Write for SubghzLesson<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.ways.iter().take(4) {
+                to.message(1, item);
+            }
+            for item in self.steps.iter().take(7) {
+                to.message(2, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzWay<'a> {
+        /// Such as "box", for who can open the box of the motor, "remote", for who has one that works, and "copy", for who has a saved copy of one.
+        pub name: &'a str,
+        /// The remote that it begins with may not work any more after it. The person has to know that before.
+        pub risks_the_old: bool,
+    }
+
+    impl Write for SubghzWay<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 8);
+            to.number(2, u64::from(self.risks_the_old));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzStep<'a> {
+        /// What it is, such as "send-twice" and "wait-ten". One name is always the same thing.
+        pub name: &'a str,
+        pub does: SubghzStepDoes,
+        /// It is about the old remote, of which there is a saved copy, and not about the new one.
+        pub is_old: bool,
+        /// For SENDS, what "signal.send" takes as its button. Empty for the one that was saved.
+        pub button: &'a str,
+        /// How long it takes, or how long to send. 0 when the receiver shows when it is enough.
+        pub seconds: u32,
+        /// How often, when that is more than once.
+        pub times: u32,
+        /// For MAKES, whose remote this receiver learns.
+        pub maker: &'a str,
+    }
+
+    impl Write for SubghzStep<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 16);
+            to.number(2, self.does as u64);
+            to.number(3, u64::from(self.is_old));
+            to.text(4, self.button, 2);
+            to.number(5, u64::from(self.seconds));
+            to.number(6, u64::from(self.times));
+            to.text(7, self.maker, 12);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum SubghzStepDoes {
+        /// The person does it, at the receiver or with the old remote.
+        #[default]
+        Person = 0,
+        /// The Flipper sends, with "signal.send".
+        Sends = 1,
+        /// The Flipper hears the old remote, with "subghz.listen". What it says there as its `seed` is for "subghz.edit" of the new one.
+        Hears = 2,
+        /// The person says which saved remote is a copy of the old one.
+        Chooses = 3,
+        /// This receiver never learns this remote. Make one of `maker`.
+        Makes = 4,
+    }
+
+    impl TryFrom<Value<'_>> for SubghzStepDoes {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Person,
+                1 => Self::Sends,
+                2 => Self::Hears,
+                3 => Self::Chooses,
+                4 => Self::Makes,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzRegionResult<'a> {
+        /// As in "subghz.status", and the next one too.
+        pub country: &'a str,
+        pub limits: &'a str,
+        pub bands: &'a [SubghzBand],
+    }
+
+    impl Write for SubghzRegionResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.country, 2);
+            to.text(2, self.limits, 8);
+            for item in self.bands.iter().take(6) {
+                to.message(3, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzBand {
+        /// In hertz, and so is the next.
+        pub from: u32,
+        pub to: u32,
+        /// In dBm.
+        pub power: u32,
+        /// How much of an hour it may send, in percent.
+        pub duty: u32,
+        /// That was used up. In so many minutes there is some again.
+        pub minutes: u32,
+    }
+
+    impl Write for SubghzBand {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.from));
+            to.number(2, u64::from(self.to));
+            to.number(3, u64::from(self.power));
+            to.number(4, u64::from(self.duty));
+            to.number(5, u64::from(self.minutes));
+        }
+    }
+
+    /// Encrypts a file with keys of makers or with the table of one, so that only a Flipper reads it. The result is a new file, and the plain one stays.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzEncrypt<'a> {
+        /// The new file, such as "/ext/subghz/assets/keeloq_mfcodes_user".
+        pub path: &'a str,
+        /// The plain one, a keystore as Momentum has it. One line that is wrong makes it DAMAGED, and a key for a way of learning that nobody knows makes it UNSUPPORTED.
+        pub from: &'a str,
+        /// As in "subghz.create".
+        pub is_numbered: bool,
+        /// What the encryption starts with, 16 bytes. Empty for some by chance.
+        pub iv: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for SubghzEncrypt<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.from = value.text(255)?,
+                3 => self.is_numbered = value.number()? != 0,
+                4 => self.iv = value.bytes(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzEncryptResult<'a> {
+        /// As in "subghz.create".
+        pub path: &'a str,
+    }
+
+    impl Write for SubghzEncryptResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
         }
     }
 
@@ -7523,12 +8886,15 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagFacts<'a> {
         pub path: &'a str,
+        /// The first of the facts that is wanted. 0 is the first of all.
+        pub from: u32,
     }
 
     impl<'a> Read<'a> for TagFacts<'a> {
         fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
             match number {
                 1 => self.path = value.text(255)?,
+                2 => self.from = value.uint32()?,
                 _ => {}
             }
             Ok(())
@@ -7554,6 +8920,14 @@ pub mod oxi {
         pub memory: u32,
         /// Another number whenever what is saved is something else.
         pub revision: u32,
+        /// What people call the card, such as "Clipper". Only `tag.facts` says this and what is below.
+        pub name: &'a str,
+        /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD", "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
+        pub facts: &'a str,
+        /// The first fact that had no room here, for another `tag.facts`. 0 is when there is none.
+        pub next: u32,
+        /// The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers.
+        pub missing_lists: &'a str,
     }
 
     impl Write for TagFactsResult<'_> {
@@ -7568,6 +8942,10 @@ pub mod oxi {
             to.number(8, u64::from(self.right_check));
             to.number(9, u64::from(self.memory));
             to.number(10, u64::from(self.revision));
+            to.text(11, self.name, 48);
+            to.text(12, self.facts, 320);
+            to.number(13, u64::from(self.next));
+            to.text(14, self.missing_lists, 128);
         }
     }
 
@@ -7708,8 +9086,9 @@ pub mod oxi {
         pub part: TagCopyPart,
         /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had` is then empty.
         pub over: &'a [u8],
-        /// For 125 kHz: the password that the blank has now, and the one to lock the copy with. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none.
+        /// The password of the one to be written, when it is not that of the card. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none. An NFC tag can count the wrong ones, so it hears it once, and only after it said no.
         pub password: &'a [u8],
+        /// For 125 kHz: the password to lock the copy with.
         pub lock: &'a [u8],
     }
 
@@ -7761,6 +9140,8 @@ pub mod oxi {
         pub total: u32,
         /// For 125 kHz: whether the copy has a password now.
         pub is_locked: bool,
+        /// For NO_CHANGE, when the device can tell.
+        pub why: TagCopyResultWhy,
     }
 
     impl Write for TagCopyResult<'_> {
@@ -7771,6 +9152,7 @@ pub mod oxi {
             to.number(4, u64::from(self.written));
             to.number(5, u64::from(self.total));
             to.number(6, u64::from(self.is_locked));
+            to.number(7, self.why as u64);
         }
     }
 
@@ -7805,6 +9187,32 @@ pub mod oxi {
                 4 => Self::OtherCard,
                 5 => Self::OtherKind,
                 6 => Self::NoChange,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum TagCopyResultWhy {
+        #[default]
+        NotSaid = 0,
+        /// It has a password, and did not hear the right one.
+        Password = 1,
+        /// It is locked for good.
+        Locked = 2,
+        /// It said yes, and what it has now is something else.
+        NotTaken = 3,
+    }
+
+    impl TryFrom<Value<'_>> for TagCopyResultWhy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::NotSaid,
+                1 => Self::Password,
+                2 => Self::Locked,
+                3 => Self::NotTaken,
                 _ => return Err(Broken::Value),
             })
         }
@@ -8584,6 +9992,16 @@ pub mod oxi {
         SubghzRecord(SubghzRecord<'a>),
         SubghzDecode(SubghzDecode<'a>),
         SubghzFrequencies(SubghzFrequencies),
+        SubghzFind(SubghzFind),
+        SubghzRepeat(SubghzRepeat<'a>),
+        SubghzStatus,
+        SubghzKinds(SubghzKinds<'a>),
+        SubghzCreate(SubghzCreate<'a>),
+        SubghzSteps(SubghzSteps<'a>),
+        SubghzRegion,
+        SubghzEncrypt(SubghzEncrypt<'a>),
+        SubghzKeep(SubghzKeep<'a>),
+        SubghzSend(SubghzSend<'a>),
         RegistersRead(RegistersRead),
         MemoryRead,
         TasksRead(TasksRead),
@@ -8636,6 +10054,16 @@ pub mod oxi {
         InfraredSave(InfraredSave<'a>),
         InfraredEdit(InfraredEdit<'a>),
         InfraredLibraries(InfraredLibraries),
+        NfcUndo(NfcUndo<'a>),
+        NfcKinds,
+        NfcEdit(NfcEdit<'a>),
+        NfcLog,
+        NfcOpen(NfcOpen<'a>),
+        NfcListen(NfcListen<'a>),
+        NfcScan(NfcScan),
+        NfcSend(NfcSend<'a>),
+        PageRead(PageRead),
+        PageWrite(PageWrite<'a>),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -8837,6 +10265,22 @@ pub mod oxi {
                 304 => Self::SubghzRecord(value.message()?),
                 305 => Self::SubghzDecode(value.message()?),
                 306 => Self::SubghzFrequencies(value.message()?),
+                310 => Self::SubghzFind(value.message()?),
+                311 => Self::SubghzRepeat(value.message()?),
+                312 => {
+                    value.nothing()?;
+                    Self::SubghzStatus
+                }
+                313 => Self::SubghzKinds(value.message()?),
+                314 => Self::SubghzCreate(value.message()?),
+                315 => Self::SubghzSteps(value.message()?),
+                316 => {
+                    value.nothing()?;
+                    Self::SubghzRegion
+                }
+                317 => Self::SubghzEncrypt(value.message()?),
+                318 => Self::SubghzKeep(value.message()?),
+                319 => Self::SubghzSend(value.message()?),
                 320 => Self::RegistersRead(value.message()?),
                 321 => {
                     value.nothing()?;
@@ -8925,6 +10369,22 @@ pub mod oxi {
                 384 => Self::InfraredSave(value.message()?),
                 385 => Self::InfraredEdit(value.message()?),
                 386 => Self::InfraredLibraries(value.message()?),
+                420 => Self::NfcUndo(value.message()?),
+                421 => {
+                    value.nothing()?;
+                    Self::NfcKinds
+                }
+                422 => Self::NfcEdit(value.message()?),
+                423 => {
+                    value.nothing()?;
+                    Self::NfcLog
+                }
+                424 => Self::NfcOpen(value.message()?),
+                425 => Self::NfcListen(value.message()?),
+                426 => Self::NfcScan(value.message()?),
+                427 => Self::NfcSend(value.message()?),
+                428 => Self::PageRead(value.message()?),
+                429 => Self::PageWrite(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -8995,6 +10455,7 @@ pub mod oxi {
         CrashList(CrashListResult<'a>),
         CrashRead(CrashReadResult<'a>),
         CrashDelete(CrashDeleteResult),
+        NfcLog(NfcLogResult<'a>),
     }
 
     impl Write for Reply<'_> {
@@ -9059,6 +10520,7 @@ pub mod oxi {
                 Self::CrashList(message) => (366, message),
                 Self::CrashRead(message) => (367, message),
                 Self::CrashDelete(message) => (368, message),
+                Self::NfcLog(message) => (423, message),
             };
             to.message(number, message);
         }
@@ -9649,10 +11111,20 @@ pub mod oxi {
         SubghzListen(SubghzListenResult<'a>),
         SubghzFacts(SubghzFactsResult<'a>),
         SubghzSave,
-        SubghzEdit,
+        SubghzEdit(SubghzEditResult<'a>),
         SubghzRecord(SubghzRecordResult),
         SubghzDecode(SubghzDecodeResult<'a>),
         SubghzFrequencies(SubghzFrequenciesResult<'a>),
+        SubghzFind(SubghzFindResult<'a>),
+        SubghzRepeat(SubghzRepeatResult),
+        SubghzStatus(SubghzStatusResult<'a>),
+        SubghzKinds(SubghzKindsResult<'a>),
+        SubghzCreate(SubghzCreateResult<'a>),
+        SubghzSteps(SubghzStepsResult<'a>),
+        SubghzRegion(SubghzRegionResult<'a>),
+        SubghzEncrypt(SubghzEncryptResult<'a>),
+        SubghzKeep(SubghzKeepResult<'a>),
+        SubghzSend(SubghzSendResult),
         RegistersRead(RegistersReadResult<'a>),
         MemoryRead(MemoryReadResult<'a>),
         TasksRead(TasksReadResult<'a>),
@@ -9677,6 +11149,15 @@ pub mod oxi {
         InfraredSave(InfraredSaveResult<'a>),
         InfraredEdit(InfraredSignals<'a>),
         InfraredLibraries(InfraredLibrariesResult<'a>),
+        NfcUndo(TagFactsResult<'a>),
+        NfcKinds(NfcKindsResult<'a>),
+        NfcEdit(TagFactsResult<'a>),
+        NfcOpen(NfcOpenResult<'a>),
+        NfcListen(NfcListenResult<'a>),
+        NfcScan(NfcScanResult<'a>),
+        NfcSend(NfcSendResult<'a>),
+        PageRead(PageResult<'a>),
+        PageWrite(PageResult<'a>),
     }
 
     impl Write for JobFound<'_> {
@@ -9760,10 +11241,20 @@ pub mod oxi {
                 Self::SubghzListen(message) => (300, message),
                 Self::SubghzFacts(message) => (301, message),
                 Self::SubghzSave => (302, &Nothing),
-                Self::SubghzEdit => (303, &Nothing),
+                Self::SubghzEdit(message) => (303, message),
                 Self::SubghzRecord(message) => (304, message),
                 Self::SubghzDecode(message) => (305, message),
                 Self::SubghzFrequencies(message) => (306, message),
+                Self::SubghzFind(message) => (310, message),
+                Self::SubghzRepeat(message) => (311, message),
+                Self::SubghzStatus(message) => (312, message),
+                Self::SubghzKinds(message) => (313, message),
+                Self::SubghzCreate(message) => (314, message),
+                Self::SubghzSteps(message) => (315, message),
+                Self::SubghzRegion(message) => (316, message),
+                Self::SubghzEncrypt(message) => (317, message),
+                Self::SubghzKeep(message) => (318, message),
+                Self::SubghzSend(message) => (319, message),
                 Self::RegistersRead(message) => (320, message),
                 Self::MemoryRead(message) => (321, message),
                 Self::TasksRead(message) => (322, message),
@@ -9788,6 +11279,15 @@ pub mod oxi {
                 Self::InfraredSave(message) => (384, message),
                 Self::InfraredEdit(message) => (385, message),
                 Self::InfraredLibraries(message) => (386, message),
+                Self::NfcUndo(message) => (420, message),
+                Self::NfcKinds(message) => (421, message),
+                Self::NfcEdit(message) => (422, message),
+                Self::NfcOpen(message) => (424, message),
+                Self::NfcListen(message) => (425, message),
+                Self::NfcScan(message) => (426, message),
+                Self::NfcSend(message) => (427, message),
+                Self::PageRead(message) => (428, message),
+                Self::PageWrite(message) => (429, message),
             };
             to.message(number, message);
         }
@@ -10088,6 +11588,16 @@ pub mod oxi {
         SubghzRecord,
         SubghzDecode,
         SubghzFrequencies,
+        SubghzFind,
+        SubghzRepeat,
+        SubghzStatus,
+        SubghzKinds,
+        SubghzCreate,
+        SubghzSteps,
+        SubghzRegion,
+        SubghzEncrypt,
+        SubghzKeep,
+        SubghzSend,
         RegistersRead,
         MemoryRead,
         TasksRead,
@@ -10140,6 +11650,16 @@ pub mod oxi {
         InfraredSave,
         InfraredEdit,
         InfraredLibraries,
+        NfcUndo,
+        NfcKinds,
+        NfcEdit,
+        NfcLog,
+        NfcOpen,
+        NfcListen,
+        NfcScan,
+        NfcSend,
+        PageRead,
+        PageWrite,
     }
 
     impl Operation {
@@ -10255,6 +11775,16 @@ pub mod oxi {
                 Self::SubghzRecord => "subghz.record",
                 Self::SubghzDecode => "subghz.decode",
                 Self::SubghzFrequencies => "subghz.frequencies",
+                Self::SubghzFind => "subghz.find",
+                Self::SubghzRepeat => "subghz.repeat",
+                Self::SubghzStatus => "subghz.status",
+                Self::SubghzKinds => "subghz.kinds",
+                Self::SubghzCreate => "subghz.create",
+                Self::SubghzSteps => "subghz.steps",
+                Self::SubghzRegion => "subghz.region",
+                Self::SubghzEncrypt => "subghz.encrypt",
+                Self::SubghzKeep => "subghz.keep",
+                Self::SubghzSend => "subghz.send",
                 Self::RegistersRead => "registers.read",
                 Self::MemoryRead => "memory.read",
                 Self::TasksRead => "tasks.read",
@@ -10307,6 +11837,16 @@ pub mod oxi {
                 Self::InfraredSave => "infrared.save",
                 Self::InfraredEdit => "infrared.edit",
                 Self::InfraredLibraries => "infrared.libraries",
+                Self::NfcUndo => "nfc.undo",
+                Self::NfcKinds => "nfc.kinds",
+                Self::NfcEdit => "nfc.edit",
+                Self::NfcLog => "nfc.log",
+                Self::NfcOpen => "nfc.open",
+                Self::NfcListen => "nfc.listen",
+                Self::NfcScan => "nfc.scan",
+                Self::NfcSend => "nfc.send",
+                Self::PageRead => "page.read",
+                Self::PageWrite => "page.write",
             }
         }
 
@@ -10348,6 +11888,10 @@ pub mod oxi {
                 | Self::RfidAnalyze
                 | Self::SubghzFacts
                 | Self::SubghzDecode
+                | Self::SubghzStatus
+                | Self::SubghzKinds
+                | Self::SubghzSteps
+                | Self::SubghzRegion
                 | Self::RegistersRead
                 | Self::MemoryRead
                 | Self::TasksRead
@@ -10364,7 +11908,9 @@ pub mod oxi {
                 | Self::CrashList
                 | Self::CrashRead
                 | Self::InfraredFacts
-                | Self::InfraredLibraries => Effect::Reads,
+                | Self::InfraredLibraries
+                | Self::NfcKinds
+                | Self::NfcLog => Effect::Reads,
                 Self::TagRead
                 | Self::LoginOpen
                 | Self::PinsWatch
@@ -10375,9 +11921,12 @@ pub mod oxi {
                 | Self::SerialRead
                 | Self::IbuttonSearch
                 | Self::SubghzListen
+                | Self::SubghzFind
                 | Self::KeysFollow
                 | Self::RadioListen
-                | Self::InfraredListen => Effect::Listens,
+                | Self::InfraredListen
+                | Self::NfcScan
+                | Self::PageRead => Effect::Listens,
                 Self::JobStop
                 | Self::FileCopy
                 | Self::FileMove
@@ -10402,6 +11951,9 @@ pub mod oxi {
                 | Self::SubghzSave
                 | Self::SubghzRecord
                 | Self::SubghzFrequencies
+                | Self::SubghzCreate
+                | Self::SubghzEncrypt
+                | Self::SubghzKeep
                 | Self::LightSet
                 | Self::VibrationSet
                 | Self::SoundPlay
@@ -10438,7 +11990,9 @@ pub mod oxi {
                 | Self::MenuReset
                 | Self::ArrowsReset
                 | Self::CrashDelete
-                | Self::InfraredEdit => Effect::Replaces,
+                | Self::InfraredEdit
+                | Self::NfcUndo
+                | Self::NfcEdit => Effect::Replaces,
                 Self::ScreenChoose
                 | Self::ScreenPress
                 | Self::SignalSend
@@ -10459,14 +12013,17 @@ pub mod oxi {
                 | Self::SerialWrite
                 | Self::TagUse
                 | Self::RfidSend
+                | Self::SubghzRepeat
+                | Self::SubghzSend
                 | Self::RadioSend
                 | Self::InfraredTest
                 | Self::FieldSet
                 | Self::CardFollow
                 | Self::AppStart
                 | Self::InfraredSend
-                | Self::InfraredTry => Effect::Sends,
-                Self::TagCopy | Self::RfidUnlock => Effect::WritesTag,
+                | Self::InfraredTry
+                | Self::NfcListen => Effect::Sends,
+                Self::TagCopy | Self::RfidUnlock | Self::NfcOpen | Self::NfcSend | Self::PageWrite => Effect::WritesTag,
                 Self::UpdateInstall | Self::DeviceRecovery => Effect::Critical,
             }
         }
@@ -10555,6 +12112,16 @@ pub mod oxi {
                 Self::SubghzRecord => Some(660000),
                 Self::SubghzDecode => Some(120000),
                 Self::SubghzFrequencies => Some(10000),
+                Self::SubghzFind => Some(130000),
+                Self::SubghzRepeat => Some(86400000),
+                Self::SubghzStatus => Some(30000),
+                Self::SubghzKinds => Some(60000),
+                Self::SubghzCreate => Some(60000),
+                Self::SubghzSteps => Some(60000),
+                Self::SubghzRegion => Some(10000),
+                Self::SubghzEncrypt => Some(60000),
+                Self::SubghzKeep => Some(120000),
+                Self::SubghzSend => Some(120000),
                 Self::RegistersRead => Some(5000),
                 Self::MemoryRead => Some(5000),
                 Self::TasksRead => Some(6000),
@@ -10579,6 +12146,15 @@ pub mod oxi {
                 Self::InfraredSave => Some(60000),
                 Self::InfraredEdit => Some(60000),
                 Self::InfraredLibraries => Some(60000),
+                Self::NfcUndo => Some(10000),
+                Self::NfcKinds => Some(1000),
+                Self::NfcEdit => Some(10000),
+                Self::NfcOpen => Some(120000),
+                Self::NfcListen => Some(600000),
+                Self::NfcScan => Some(60000),
+                Self::NfcSend => Some(60000),
+                Self::PageRead => Some(60000),
+                Self::PageWrite => Some(60000),
                 _ => None,
             }
         }
@@ -10702,6 +12278,16 @@ pub mod oxi {
                 Self::SubghzRecord(_) => Operation::SubghzRecord,
                 Self::SubghzDecode(_) => Operation::SubghzDecode,
                 Self::SubghzFrequencies(_) => Operation::SubghzFrequencies,
+                Self::SubghzFind(_) => Operation::SubghzFind,
+                Self::SubghzRepeat(_) => Operation::SubghzRepeat,
+                Self::SubghzStatus => Operation::SubghzStatus,
+                Self::SubghzKinds(_) => Operation::SubghzKinds,
+                Self::SubghzCreate(_) => Operation::SubghzCreate,
+                Self::SubghzSteps(_) => Operation::SubghzSteps,
+                Self::SubghzRegion => Operation::SubghzRegion,
+                Self::SubghzEncrypt(_) => Operation::SubghzEncrypt,
+                Self::SubghzKeep(_) => Operation::SubghzKeep,
+                Self::SubghzSend(_) => Operation::SubghzSend,
                 Self::RegistersRead(_) => Operation::RegistersRead,
                 Self::MemoryRead => Operation::MemoryRead,
                 Self::TasksRead(_) => Operation::TasksRead,
@@ -10754,6 +12340,16 @@ pub mod oxi {
                 Self::InfraredSave(_) => Operation::InfraredSave,
                 Self::InfraredEdit(_) => Operation::InfraredEdit,
                 Self::InfraredLibraries(_) => Operation::InfraredLibraries,
+                Self::NfcUndo(_) => Operation::NfcUndo,
+                Self::NfcKinds => Operation::NfcKinds,
+                Self::NfcEdit(_) => Operation::NfcEdit,
+                Self::NfcLog => Operation::NfcLog,
+                Self::NfcOpen(_) => Operation::NfcOpen,
+                Self::NfcListen(_) => Operation::NfcListen,
+                Self::NfcScan(_) => Operation::NfcScan,
+                Self::NfcSend(_) => Operation::NfcSend,
+                Self::PageRead(_) => Operation::PageRead,
+                Self::PageWrite(_) => Operation::PageWrite,
             })
         }
 
@@ -10787,6 +12383,10 @@ pub mod oxi {
                 Self::SubghzEdit(request) => request.path,
                 Self::SubghzRecord(request) => request.path,
                 Self::SubghzDecode(request) => request.path,
+                Self::SubghzCreate(request) => request.path,
+                Self::SubghzSteps(request) => request.path,
+                Self::SubghzEncrypt(request) => request.path,
+                Self::SubghzKeep(request) => request.path,
                 Self::FavoritesAdd(request) => request.to,
                 Self::MenuAdd(request) => request.to,
                 Self::HomeOpen(request) => request.to,
@@ -10795,6 +12395,9 @@ pub mod oxi {
                 Self::InfraredTry(request) => request.path,
                 Self::InfraredSave(request) => request.path,
                 Self::InfraredEdit(request) => request.path,
+                Self::NfcUndo(request) => request.path,
+                Self::NfcEdit(request) => request.path,
+                Self::NfcListen(request) => request.path,
                 _ => "",
             }
         }

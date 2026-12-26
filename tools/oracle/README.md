@@ -45,9 +45,10 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid_tools settings` | the bits of each setting of both chips |
 | `lfrfid_tools open_raw FILE` | what a recording (`.ask.raw`, `.psk.raw`) has: each time that the signal is high, and that with the low one after it |
 | `lfrfid_tools save_raw FREQUENCY WAVES...` | a recording of those |
-| `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
+| `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as. `"Schrader GG4"` and `POCSAG` are only heard by name, because Momentum leaves them out of its table |
 | `subghz encode FILE [KEY [STEP]]` | what a `.sub` file sends while the key is held, and the file after it. A key of 0 to 4 is OK, Up, Down, Left, Right. The step is how far a counter goes, 1 if nobody says |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
+| `subghz weather decode all\|NAME PULSES...`, `subghz weather show FILE` | the same for the weather sensors that the firmware has the code of and does not listen for |
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
 | `subghz by-hand NUMBER` | the files of the remotes that "Add manually" makes in one step, when that is the number that chance gives |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
@@ -251,7 +252,17 @@ and one digit per pulse that says which value it is.
 - **`subghz/raw_captured`**: `heard` are the pulses from the radio. `is_the_same` says that the file plays them again.
 - **`subghz/binraw`**: Momentum's raw captures without the ones that say something to another protocol. `round` is what the
   saved file sends.
+- **`subghz/weather`**: what the weather sensors of the firmware, which it does not listen for, hear in the signals of the
+  same names in `apps/weather`, and a `file` as in `subghz/captures`. A case without one is a signal
+  that nobody hears. `status` is there when Momentum cannot open the file that it saved, and says why
+  (`SubGhzProtocolStatus`).
 - **`subghz/files`**: what Momentum takes for a good file.
+- **`subghz/tires`**: the first four are messages that a radio heard of a real sensor, from the recordings of rtl_433 that
+  [`schrader.golden`](recorder/src/schrader.golden) names, and the others are made up. `sent` is what rtl_433 reads in them,
+  or what we put there: the flags, the number, the pressure in pascals and the temperature. `text` and `file` are what
+  Momentum hears, `ours` is the file that we write, and `opened` and `saved` what Momentum reads in it and saves again.
+- **`subghz/pages`**: the signals of `apps/pocsag`, by the same names, in the decoder that Momentum has in its firmware.
+  `opened` and `saved` are what it makes of the file of the app.
 - **`subghz-engine/settings`**, **`subghz-engine/last_settings`**: a file, and what Momentum makes of it. A `preset` is its
   registers and its name. The library does not have the presets FM95, FM15k and Pagers: the app adds them after those of
   the file (`subghz.c`).
@@ -445,9 +456,8 @@ answer, and only a device can say. Each model is only as good as this:
 - **The cipher of the Flipper** ([`hardware.c`](shim/hardware.c)) has made-up keys for U2F, and changes nothing for the
   keystore of sub-GHz.
 
-What it does not have: the other workers, the sensors that Momentum compiles and leaves out of its list (weather, TPMS,
-POCSAG), the way a plugin finds out what card it has and asks for its blocks with keys of its own (`verify` and `read`), a
-MIFARE Classic in `nfc read`, `emulate` and `describe`, and the radios but for what the Sub-GHz chip and the NFC chip are
+What it does not have: the other workers, the way a plugin finds out what card it has and asks for its blocks with keys
+of its own (`verify` and `read`), a MIFARE Classic in `nfc read`, `emulate` and `describe`, and the radios but for what the Sub-GHz chip and the NFC chip are
 told. `nfc-base` calls the functions of the pollers and the listeners one by one, so the order is the one that the request
 gives, and not the one of their state machines: `nfc read` and `nfc emulate` have that. `nfc-ultralight` runs those of its
 family whole, and leaves out how the card is chosen. `nfc-felica` runs those of its families as they are. There, a search

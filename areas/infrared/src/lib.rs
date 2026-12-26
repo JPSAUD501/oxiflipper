@@ -36,7 +36,9 @@ pub use jobs::{Ports, run};
 pub use keys::{Heard, Learned, State};
 pub use light::{Light, Out};
 pub use screen::Layer;
-pub use work::{Edit, Found, Given, HearAs, How, Looks, Reason, Through, To, Trouble, What, Which, Work};
+pub use work::{
+    Edit, Found, Given, HearAs, How, Lengths, Looks, Piece, Reason, Through, To, Trouble, What, Which, Work,
+};
 
 use keys::{Keys, Mark, Names};
 use screen::{Goal, Heading, LIBRARIES, Naming, Pressed, ROOT, Screen, Sent, Used};

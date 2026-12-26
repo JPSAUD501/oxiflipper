@@ -10,7 +10,7 @@
 
 use oxiflipper_design::{Alphabet, Dial, Icon, Key, Keyboard, Line, Scroll, Signal, Text, Touch, Typing, leap, step};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagCopyResultEnd, TagReadTechnology};
-use oxiflipper_rfid::{Card as Badge, t5577};
+use oxiflipper_rfid::{Card as Badge, Protocol, t5577};
 use oxiflipper_tags::{
     Broken, Chosen, Copied, Copying, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Ready, Tag, There, Wanted,
     Wrong,
@@ -39,7 +39,7 @@ pub use work::{Done, First, Found, Half, Listen, Looked, Raw, Recording, Saved, 
 options! {
     pub struct Options {
         /// The type of the last card that was typed in.
-        pub kind: Kind = Kind(oxiflipper_rfid::Protocol::Em4100) => Both("New card", "Cartão novo"),
+        pub kind: Kind = Kind(Protocol::Em4100) => Both("New card", "Cartão novo"),
         /// Eight digits, or nothing.
         pub password: Text<8> = Text::default() => Both("Last password", "Última senha"),
     }
@@ -312,12 +312,15 @@ impl Rfid {
     fn touch_ok(&mut self, place: Place, around: &mut Around<'_, '_, Options>) -> Step {
         match place {
             Place::Home(row) => match Home::ALL.get(row) {
-                Some(Home::Read) | None => {
+                Some(Home::Read) => {
                     self.listen = Listen::Turns;
                     self.go(Place::Read)
                 }
                 Some(Home::Saved) => pick_card(),
                 Some(Home::Tools) => self.go(Place::Doors(Doors::Tools, 0)),
+                // The last row, when a card was read and not saved: it waits here, and OK opens it again.
+                None if self.waits() => self.go(Place::Found(0)),
+                None => Change::Stay.into(),
             },
             Place::Found(0) => self.go(Place::Naming),
             Place::Found(1) | Place::Ready => {
@@ -371,7 +374,7 @@ impl Rfid {
     fn select(&self, place: Place, touch: Touch, around: &Around<'_, '_, Options>) -> Option<Place> {
         let menu = |menu| self.hand.card().map_or(0, |hand| Menus::of(hand, menu).count());
         Some(match place {
-            Place::Home(row) => Place::Home(step(row, Home::ALL.len(), touch)),
+            Place::Home(row) => Place::Home(step(row, self.home_rows(), touch)),
             Place::Found(row) => Place::Found(step(row, 3, touch)),
             Place::More(row) => Place::More(step(row, menu(Menu::Found), touch)),
             Place::Edit(row) => Place::Edit(step(row, menu(Menu::Saved), touch)),
@@ -390,10 +393,24 @@ impl Rfid {
         self.hand.card().is_some_and(|hand| hand.path.is_some())
     }
 
+    /// Whether a card was read or typed and not saved, so it waits as the last row of the first screen. Back there never
+    /// drops it without a word.
+    fn waits(&self) -> bool {
+        self.hand.card().is_some_and(|hand| hand.path.is_none())
+    }
+
+    /// The rows of the first screen, with the one for a card that waits when there is one.
+    fn home_rows(&self) -> usize {
+        Home::ALL.len() + usize::from(self.waits())
+    }
+
     fn touch_numbers(&mut self, selected: usize) -> Step {
         let Some(draft) = self.draft else { return Change::Stay.into() };
         let rows = numbers(&draft).count();
         if let Some(number) = numbers(&draft).nth(selected) {
+            if number.is_hex {
+                return self.open_screen(digits_of(number.text().as_str(), Some(selected)));
+            }
             let digits = decimal(number.most).count();
             let text = Line::from_format(format_args!("{:0digits$}", number.value));
             return self.open_screen(Screen::Dial { dial: Dial::new(text.as_str()), at: selected });
@@ -440,7 +457,12 @@ impl Rfid {
 
     /// The end of a copy.
     fn copied(&mut self, copied: Copied) -> Step {
-        if let (Copied::Done { password: password @ Some(_), .. }, Hand::Card(hand)) = (copied, &mut self.hand) {
+        let password = match copied {
+            Copied::Done { password, .. } => password,
+            Copied::WriteDown { password, .. } => Some(password),
+            _ => None,
+        };
+        if let (Some(_), Hand::Card(hand)) = (password, &mut self.hand) {
             hand.password = password;
         }
         let Screen::Copying { there, .. } = self.screen else { return Change::Stay.into() };
@@ -522,8 +544,11 @@ impl Rfid {
             Found::Copied(Copied::Done { chip, password }) => {
                 (written.end, written.blank, written.password) = (TagCopyResultEnd::Copied, Some(chip), password);
             }
+            Found::Copied(Copied::WriteDown { chip, password }) => {
+                (written.end, written.blank, written.password) = (TagCopyResultEnd::Copied, Some(chip), Some(password));
+            }
             Found::Copied(Copied::Same) => written.end = TagCopyResultEnd::Same,
-            Found::Copied(Copied::NoChange) => written.end = TagCopyResultEnd::NoChange,
+            Found::Copied(Copied::NoChange | Copied::Locked) => written.end = TagCopyResultEnd::NoChange,
             Found::Copied(Copied::NoneThere) => written.end = TagCopyResultEnd::NoCardThere,
             Found::Copied(Copied::Never) => written.end = TagCopyResultEnd::OtherKind,
             _ => return,
@@ -540,6 +565,9 @@ impl Rfid {
                 written.kept_number = !is_empty;
                 written.password = Some(password);
                 self.opened = Some(password.to_be_bytes());
+            }
+            Found::Unlocked(Unlocked::Already) => {
+                (written.end, written.kept_number) = (TagCopyResultEnd::Same, true);
             }
             Found::Unlocked(Unlocked::NoneThere) => written.end = TagCopyResultEnd::NoCardThere,
             Found::Unlocked(Unlocked::Another) => written.end = TagCopyResultEnd::OtherCard,
@@ -573,14 +601,19 @@ fn number_rows(card: &Badge) -> usize {
 }
 
 fn bytes_of(card: &Badge) -> Screen {
-    /// Two digits for each byte of the types that there are.
-    const LENGTHS: [usize; 13] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
     let text = card::hex(card.data());
     let mut digits = Line::default();
     text.as_str().split(' ').flat_map(str::chars).for_each(|digit| _ = digits.push(digit));
-    let size = card.data().len();
+    digits_of(digits.as_str(), None)
+}
+
+/// As many digits as there are now, in base 16, for the number at this place or for all that the card says.
+fn digits_of(digits: &str, at: Option<usize>) -> Screen {
+    /// Two digits for each byte of the types that there are.
+    const LENGTHS: [usize; 13] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
+    let size = digits.len() / 2;
     let keyboard = Keyboard::new(Alphabet::Hex, 2 * size).with_lengths(LENGTHS.get(size..=size).unwrap_or_default());
-    Screen::Bytes { keyboard: keyboard.clone().with_text(digits.as_str()).unwrap_or(keyboard) }
+    Screen::Bytes { keyboard: keyboard.clone().with_text(digits).unwrap_or(keyboard), at }
 }
 
 /// What was typed, with the type that the card has.
@@ -615,6 +648,17 @@ fn recording_menu(recording: &Recording) -> Menus<Plays> {
     Menus::new(Menu::File, extra)
 }
 
+/// What leads here, with the kinds of card that are ours.
+const LEADS: [(Lead, u8); 1 + Protocol::ALL.len()] = {
+    let mut leads = [(Lead::Tag(TagReadTechnology::Rfid), 0); _];
+    let mut at = 0;
+    while at < Protocol::ALL.len() {
+        leads[1 + at] = (Lead::Kind(Protocol::ALL[at].name()), 0);
+        at += 1;
+    }
+    leads
+};
+
 impl Area for Rfid {
     const CARD: Card = Card {
         name: "rfid",
@@ -646,7 +690,7 @@ impl Area for Rfid {
         ],
         guests: &[],
     };
-    const LEADS: &'static [(Lead, u8)] = &[(Lead::Tag(TagReadTechnology::Rfid), 0)];
+    const LEADS: &'static [(Lead, u8)] = &LEADS;
     type Options = Options;
     type Work = Work;
     type Found = Found;
@@ -704,8 +748,11 @@ impl Area for Rfid {
             | Screen::Saved { problem: None, .. }
             | Screen::Recorded { problem: None }
             | Screen::Copying { copying: Copying::Over(Copied::Done { .. }), .. }
-            | Screen::Unlocked(Unlocked::Opened { .. }) => signal(Signal::Done),
-            Screen::Copying { copying: Copying::Over(Copied::NoChange | Copied::NoneThere), .. }
+            | Screen::Unlocked(Unlocked::Opened { .. } | Unlocked::Already) => signal(Signal::Done),
+            Screen::Copying {
+                copying: Copying::Over(Copied::NoChange | Copied::Locked | Copied::WriteDown { .. } | Copied::NoneThere),
+                ..
+            }
             | Screen::CopyReady { ready: Ready { there: There::Another, .. }, .. }
             | Screen::Unlocked(Unlocked::NoneThere | Unlocked::Another)
             | Screen::NoCard => signal(Signal::Attention),
@@ -783,10 +830,15 @@ impl Area for Rfid {
                     }
                 };
             }
-            Screen::Bytes { keyboard } => {
+            Screen::Bytes { keyboard, at } => {
                 return match keyboard.touch(touch, is_ok, turn, now) {
                     Typing::Going => Change::Moved.into(),
                     Typing::Left => self.back(),
+                    Typing::Saved if let Some(at) = *at => {
+                        let number = u64::from_str_radix(keyboard.text(), 16).ok();
+                        let card = self.draft.zip(number).and_then(|(card, number)| with_number(&card, at, number));
+                        self.take_draft(card, at)
+                    }
                     Typing::Saved => {
                         let card = self.draft.and_then(|old| card_of(&old, keyboard.text()));
                         let row = card.map_or(0, |card| numbers(&card).count());
@@ -834,7 +886,7 @@ impl Area for Rfid {
                     Change::Opened.into()
                 }
                 Screen::Copying { copying: Copying::Over(copied), .. } => {
-                    if matches!(copied, Copied::Done { .. }) {
+                    if matches!(copied, Copied::Done { .. } | Copied::WriteDown { .. }) {
                         self.old = None;
                     }
                     self.ask_to_copy()
@@ -854,7 +906,7 @@ impl Area for Rfid {
                     self.screen = Screen::Unlocking { there, last, done: 0, total: 0 };
                     Change::Opened.into()
                 }
-                Screen::Unlocked(Unlocked::Opened { .. }) => pick_card(),
+                Screen::Unlocked(Unlocked::Opened { .. } | Unlocked::Already) => pick_card(),
                 Screen::Unlocked(Unlocked::NoneOpened) => self.ask_password(Purpose::Unlock),
                 Screen::Unlocked(_) => self.turn(Place::UnlockReady),
                 Screen::Recordings(recordings) => match recordings.selected.checked_sub(1) {
@@ -889,7 +941,7 @@ impl Area for Rfid {
                     self.enter(Place::Details);
                     return Change::Opened.into();
                 }
-                Screen::Copying { copying: Copying::Over(Copied::NoChange), .. } => {
+                Screen::Copying { copying: Copying::Over(Copied::NoChange | Copied::Locked), .. } => {
                     return self.ask_password(Purpose::Copy);
                 }
                 Screen::UnlockReady { .. } => return self.ask_password(Purpose::Unlock),
