@@ -62,6 +62,7 @@ oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-update.workspace = true
+oxiflipper-weather = { path = "../../protocols/weather" }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 [lints]

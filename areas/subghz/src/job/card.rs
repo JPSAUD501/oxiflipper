@@ -15,7 +15,7 @@ use oxiflipper_storage::{Error, File, Place as From, Stamp};
 use oxiflipper_ui::{Language, options::Value as _};
 
 use super::air::{HOPS, go_through};
-use super::{SIGNALS, Trouble, owner, place, read, secret, secret_of_new, update};
+use super::{SIGNALS, Trouble, owner, place, read, report, secret, secret_of_new, update};
 use crate::{
     Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
     Numbers, Opened,
@@ -100,6 +100,10 @@ pub async fn write<'f>(
         Kept::Bits(bits) => {
             bit_lines = radio.lines().chain(bits.lines());
             &mut bit_lines
+        }
+        Kept::Report { report, when } => {
+            report::write(report, radio, *when, &mut saving).await?;
+            return Ok(saving);
         }
     };
     saving.write_text(all).await?;
@@ -219,6 +223,7 @@ pub async fn open_heard(
     let (kept, radio, when) = held.get(at).ok_or(Trouble::Gone)?;
     let kind = match kept {
         Kept::Bits(bits) => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
+        Kept::Report { report, .. } => Kind::Report(report),
         Kept::Code(code) => {
             let (code, kind) = code_kind(code, 0, files, cipher, codes).await;
             held.change(at, &code);
@@ -227,6 +232,26 @@ pub async fn open_heard(
     };
     tell.fact(Found::Opened(Opened::new(&radio, kind, when))).await;
     Ok(())
+}
+
+/// A file that may also be one of a sensor or of a page. Only a part that such a file can come to has this, because it is
+/// two more readers.
+pub async fn open_any(
+    path: &str,
+    files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    match open_file(path, files, cipher, codes, tell).await {
+        Err(Trouble::File(error)) if report::may_be(&error) => {
+            let when = files.stat(place(path)?).await?.modified;
+            let opened = report::open(path, files, error, when).await?;
+            tell.fact(Found::Opened(opened)).await;
+            Ok(())
+        }
+        done => done,
+    }
 }
 
 pub async fn open_file(

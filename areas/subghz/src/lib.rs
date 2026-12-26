@@ -5,6 +5,7 @@
 //!
 //! - `listen`, `gate`, `name`, `make`, `teach`, `edit`, `record`, `folder_list`, `pages`, `finder`, `repeater`, `position`
 //!   and `trouble` are the screens, each file with those that belong together.
+//! - `report` is what is heard and is no remote: weather sensors, tires and pages. `say` puts it into words.
 //! - `recipes` is the table of the remotes that the device can make, and `lessons` the one of how a receiver learns them.
 //! - `asked` is what a program asks for, on a screen that says so.
 //! - `way` is how the person got to a screen. What several screens are about is in [`Subghz`] itself, so that listening
@@ -42,6 +43,8 @@ mod position;
 mod recipes;
 mod record;
 mod repeater;
+mod report;
+mod say;
 mod scenes;
 mod sheet;
 mod teach;
@@ -70,6 +73,7 @@ pub use options::{
 use part::{ASKED, Cut, Group, any, has};
 pub use recipes::{Brand, Given, Model, Numbers, Part, Recipe};
 use record::Samples;
+pub use report::{Celsius, Gist, Page, Report, Reports};
 use sheet::{Few, Sheet};
 use teach::Stage;
 use trouble::{Problem, Why};

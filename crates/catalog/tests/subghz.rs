@@ -6,15 +6,17 @@
 use std::num::NonZeroU32;
 
 use oxiflipper_area_subghz::{
-    Found, Heard, How, Kind, Meaning, Model, Modulation, Numbers, Opened, Origin, Sending, Strongest, What, Work,
+    Found, Gist, Heard, How, Kind, Meaning, Model, Modulation, Numbers, Opened, Origin, Report, Sending, Strongest,
+    What, Work,
 };
 use oxiflipper_catalog as catalog;
 use oxiflipper_design::{Color, Key, Line, Turn};
 use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_pretend::Small;
 use oxiflipper_protocol::oxi::{
-    JobFound, ProblemCode, Request, ScreenContent, SignalSend, SubghzCreate, SubghzEdit, SubghzKeep, SubghzKinds,
-    SubghzKindsResult, SubghzListen, SubghzRecord, SubghzSave, SubghzSend, SubghzStepDoes, SubghzSteps,
+    JobFound, ProblemCode, Request, ScreenContent, SignalSend, SubghzCreate, SubghzEdit, SubghzFacts, SubghzKeep,
+    SubghzKinds, SubghzKindsResult, SubghzListen, SubghzRecord, SubghzReport, SubghzSave, SubghzSend, SubghzStepDoes,
+    SubghzSteps,
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
@@ -22,6 +24,7 @@ use oxiflipper_subghz::{
     Strength,
 };
 use oxiflipper_ui::{By, Ending, Language, Order, Ticket, Told, Work as _, settings::LockAfter};
+use oxiflipper_weather::{Reading, Sensor};
 
 mod device;
 
@@ -30,6 +33,7 @@ type System = catalog::System<Small>;
 
 const GATE: &str = "/ext/subghz/Gate.sub";
 const TAPE: &str = "/ext/subghz/Bell.sub";
+const SENSOR: &str = "/ext/subghz/Garden.sub";
 
 struct Port {
     memory: Small,
@@ -100,6 +104,13 @@ impl Air {
                     && path.as_str() == TAPE
                 {
                     opened.kind = Kind::Recording { milliseconds: 3_200, pulses: 1_284 };
+                }
+                if let Work::Open { what: What::File(path) } = work
+                    && path.as_str() == SENSOR
+                {
+                    // The last digit of its sum is another one.
+                    let reading = Reading::again(Sensor::Oregon2, 32, 0x1D20_4850, 24 << 56 | 0x4400_5245);
+                    opened.kind = Kind::Report(Report::Weather(reading));
                 }
                 tell(Told::Found(catalog::Found::Subghz(Found::Opened(opened))));
             }
@@ -242,8 +253,8 @@ fn opened() -> Opened {
 }
 
 fn heard(at: u8, tail: u16) -> Found {
-    let (protocol, strength) = (Some(Protocol::Princeton), Strength(-500));
-    Found::Heard(Heard { at, protocol, tail, maker: None, strength, times: 1, is_saved: false, is_again: false })
+    let (gist, strength) = (Gist::Remote { protocol: Protocol::Princeton, tail }, Strength(-500));
+    Found::Heard(Heard { at, gist, maker: None, strength, times: 1, is_saved: false, is_again: false })
 }
 
 #[test]
@@ -280,6 +291,20 @@ fn a_recording_goes_to_its_end_after_the_key_and_again_while_it_is_down() {
     assert!(port.air.going.is_some());
     port.press_for(Key::Back, 50);
     assert_eq!((port.device.screen().as_str(), port.air.going.is_none()), ("subghz.recording", true));
+}
+
+#[test]
+fn a_file_of_a_sensor_shows_what_it_says_and_a_wrong_sum_is_told() {
+    let mut port = Port::open("", Some(SENSOR));
+    assert_eq!(port.device.screen().as_str(), "subghz.details");
+    port.press_for(Key::Ok, 2_000);
+    assert!(port.air.sent.is_empty(), "nobody can send it");
+
+    port.ask(&Request::SubghzFacts(SubghzFacts { path: SENSOR })).expect("it opens");
+    let JobFound::SubghzFacts(result) = port.device.shell.found() else { panic!("it has no answer") };
+    let SubghzReport::Weather(weather) = result.report else { panic!("{result:?}") };
+    assert_eq!((weather.temperature.map(|it| it.celsius), weather.humidity), (Some(440), Some(25)));
+    assert!(weather.is_wrong);
 }
 
 #[test]
@@ -532,7 +557,8 @@ fn a_repeater_is_on_from_one_key_to_the_next() {
 #[test]
 fn a_program_hears_a_remote_saves_it_and_sends_it() {
     let mut port = Port::new();
-    port.ask(&Request::SubghzListen(SubghzListen { frequency: 868_350_000, modulation: "FM476" })).expect("it listens");
+    let listen = SubghzListen { frequency: 868_350_000, modulation: "FM476", takes_sensors: false };
+    port.ask(&Request::SubghzListen(listen)).expect("it listens");
     let Some(Order { work: catalog::Work::Subghz(Work::Listen(how)), .. }) = &port.air.going else {
         panic!("it does not listen")
     };

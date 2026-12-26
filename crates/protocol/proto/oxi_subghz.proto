@@ -9,10 +9,11 @@ import "oxi_options.proto";
 
 // What a radio heard, or what is in a file.
 message SubghzSignal {
-  // Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording.
+  // Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording. Of what is no remote it is
+  // the kind of the sensor, such as "Nexus-TH", or "POCSAG" for a page, and the result has a `report` beside this.
   string protocol = 1 [(size) = {bytes: 32}];
   uint32 bits = 2;
-  // The code. There is none for "BinRAW" and "RAW".
+  // The code, or what a sensor sent. There is none for "BinRAW", "RAW" and "POCSAG".
   bytes key = 3 [(size) = {bytes: 8}];
   // In hertz.
   uint32 frequency = 4;
@@ -40,6 +41,64 @@ message SubghzSignal {
   optional uint32 seed = 17;
 }
 
+// What something says that is no remote. It is never sent.
+message SubghzReport {
+  oneof of {
+    SubghzWeather weather = 1;
+    SubghzTire tire = 2;
+    SubghzPage page = 3;
+  }
+}
+
+// What a weather sensor says. What is not here it did not say.
+message SubghzWeather {
+  SubghzTemperature temperature = 1;
+  // In percent.
+  optional uint32 humidity = 2;
+  // What a switch of the sensor chose, so that two of a kind can be told apart.
+  optional uint32 channel = 3;
+  // The sensor says that its battery is weak. Not every kind can say it.
+  bool has_low_battery = 4;
+  // Somebody pressed the button on the sensor.
+  bool is_pressed = 5;
+  // Many sensors take another one when they get a new battery.
+  uint32 id = 6;
+  // In millimeters per second.
+  optional uint32 wind = 7;
+  // Where the wind comes from, in tenths of a degree from the north to the east.
+  optional uint32 wind_from = 8;
+  // The message has a sum that does not fit it, so the values may be wrong.
+  bool is_wrong = 9;
+}
+
+message SubghzTemperature {
+  // In hundredths of a degree Celsius.
+  int32 celsius = 1;
+}
+
+// What a sensor in a tire says.
+message SubghzTire {
+  // Above that of the air outside, in pascals. 100000 is 1 bar.
+  uint32 pressure = 1;
+  SubghzTemperature temperature = 2;
+  uint32 id = 3;
+}
+
+// A text for a pager.
+message SubghzPage {
+  // The number of the pager, which is also called its RIC.
+  uint32 address = 1;
+  // In bits per second.
+  uint32 speed = 2;
+  // "A", "B", "C" or "D". By custom, A has digits, B is a call without a text, and C and D have letters.
+  string function = 3 [(size) = {bytes: 1}];
+  string text = 4 [(size) = {bytes: 256}];
+  // The end of the text is missing.
+  bool is_cut = 5;
+  // Some of the letters may be others.
+  bool is_damaged = 6;
+}
+
 // A place on the ground, in millionths of a degree.
 message SubghzPlace {
   // To the north, unless `is_south`.
@@ -51,7 +110,7 @@ message SubghzPlace {
 }
 
 // Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a
-// few times, close to the Flipper.
+// few times, close to the Flipper. A weather sensor, a tire or a page only with `takes_sensors`.
 message SubghzListen {
   option (operation) = {effect: LISTENS, is_job: true, longest_ms: 120000, tool: LISTEN, is_planned: true};
   // In hertz, such as 433920000. 0 for the one that the person has set.
@@ -59,13 +118,17 @@ message SubghzListen {
   // Such as "AM650" or "FM476", or the name of one that the person has in "/ext/subghz/assets/setting_user", which is
   // NOT_FOUND when it is not there. Empty for the one that the person has set.
   string modulation = 2 [(size) = {bytes: 31}];
+  // To take a weather sensor, a tire or a page, too. They speak by themselves, so one of them may come before a remote.
+  // Weather sensors and tires are in AM, and most send once or twice each minute. Pages are in "FM95" and "Pagers".
+  bool takes_sensors = 3;
 }
 
 message SubghzListenResult {
   SubghzSignal signal = 1;
+  SubghzReport report = 2;
 }
 
-// Says what a file of a remote or a recording has.
+// Says what a file of a remote, a recording, a sensor or a page has.
 message SubghzFacts {
   option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
@@ -73,9 +136,10 @@ message SubghzFacts {
 
 message SubghzFactsResult {
   SubghzSignal signal = 1;
+  SubghzReport report = 2;
 }
 
-// Finds the remotes that are in a recording.
+// Finds the remotes, sensors and pages that are in a recording.
 message SubghzDecode {
   option (operation) = {effect: READS, is_job: true, longest_ms: 120000, tool: FILES_READ, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
@@ -87,6 +151,7 @@ message SubghzDecodeResult {
   uint32 count = 1;
   // Nothing when there is no such one.
   SubghzSignal signal = 2;
+  SubghzReport report = 3;
 }
 
 // Saves a remote, such as one that "subghz.listen" heard. EXISTS when there is something with that name.
@@ -122,10 +187,13 @@ message SubghzKeep {
   string modulation = 5 [(size) = {bytes: 31}];
   // To take a signal that no protocol knows, too, as its bits. Something else that sends nearby may come first then.
   bool takes_unknown = 6;
+  // As in "subghz.listen". The apps of Momentum for such sensors and pages open the file.
+  bool takes_sensors = 7;
 }
 
 message SubghzKeepResult {
   SubghzSignal signal = 1;
+  SubghzReport report = 2;
 }
 
 // Sends a code that no file has. The limits of the region hold. A code that is another one with each press goes out as it

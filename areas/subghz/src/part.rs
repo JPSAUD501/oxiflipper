@@ -262,8 +262,7 @@ macro_rules! parts {
     };
 }
 
-// Where two have what a screen needs, the first one opens it. Weather stations, tires and pages are heard as remotes are,
-// and will be of `Hears`, `Finds` and `Tells`.
+// Where two have what a screen needs, the first one opens it.
 parts! {
     Begins 0 [Start List Recalls Recorded OpensFile SendsFile]
     Hears 1 [List Listening Settles]
@@ -843,8 +842,18 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                     Work::Open { what: What::File(_) } | Work::Change { .. } | Work::Create { .. } => (About::File, 0),
                     _ => (About::Draft, 0),
                 };
-                if let Kind::Code { code, .. } = &opened.kind {
-                    area.key = code.key().to_be_bytes();
+                match &opened.kind {
+                    Kind::Code { code, .. } => area.key = code.key().to_be_bytes(),
+                    Kind::Report(report) => {
+                        if let Some(data) = report.data() {
+                            area.key = data.to_be_bytes();
+                        }
+                        // There is nothing to send, so what it says is all of it.
+                        if area.screen() == Screen::Gate {
+                            area.way.replace(Screen::Details(About::File));
+                        }
+                    }
+                    _ => {}
                 }
                 (area.opened, area.opened_of, area.is_old) = (Some(opened), Some(about), false);
                 Change::Moved.into()
@@ -985,7 +994,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
         }
         match area.way.back().last()? {
             Place { screen: Screen::Signals, row, .. } => Some(spot.on_row((*row).into())),
-            Place { screen: Screen::Gate, .. } => Some(spot.about(area.path.clone())),
+            Place { screen: Screen::Gate | Screen::Details(About::File), .. } => Some(spot.about(area.path.clone())),
             _ => None,
         }
     }

@@ -5,6 +5,7 @@
 //! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear.
 //! - `teach` is what a new remote needs from the old one.
 //! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
+//! - `report` is what is only about weather sensors, tires and pages.
 //! - `settle` is what the card has to do with what was heard.
 //! - `parts` is which of them each part of the area does.
 //! - `card` is what only uses files, `secrets` is the keys of the makers, and `log` is the file of what was heard.
@@ -18,6 +19,7 @@ use oxiflipper_ports::codes::{
     BinRaw, Cipher, Code, Codes, Needs, Owner, Radio as Tuned, Refused, Saved, Search, Secret, SecretReader, Secrets,
     SubReader,
 };
+use oxiflipper_ports::ears::Ears;
 use oxiflipper_ports::{
     Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Random, Saving, Stop, Stopped, Untuned,
 };
@@ -36,6 +38,7 @@ mod find;
 mod log;
 mod parts;
 mod repeat;
+mod report;
 mod secrets;
 mod settle;
 mod sky;
@@ -55,6 +58,8 @@ pub struct Tools<'t, P> {
     pub cipher: &'t mut dyn Cipher,
     /// How each protocol does it. It hears and says for one work at a time.
     pub codes: &'t mut dyn Codes,
+    /// Hears what is no remote, also for one work at a time.
+    pub ears: &'t mut dyn Ears,
     /// For the numbers of a new remote, which no other one should have.
     pub random: &'t dyn Random,
     /// None for a work that sends nothing.
@@ -77,16 +82,17 @@ type Done = Result<Result<(), Trouble>, Stopped>;
 
 impl<P: Permit> Doing<'_, '_, P> {
     async fn listen<T: Then>(&mut self, how: &Listening) -> Done {
-        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, .. }, held, stop, tell } = self;
-        let heard = stop.race(|| air::listen::<T>(how, files, *clock, *radio, *gps, *cipher, *codes, held, tell)).await;
-        heard.map(|heard| heard.map(|_| ()))
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
+        stop.race(|| air::listen::<T>(how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell))
+            .await
+            .map(|heard| heard.map(|_| ()))
     }
 
     /// Until one comes, which it opens.
     async fn catch(&mut self, how: &Listening) -> Done {
-        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, .. }, held, stop, tell } = self;
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
         let caught = async || {
-            let at = air::listen::<Under>(how, files, *clock, *radio, *gps, *cipher, *codes, held, tell).await?;
+            let at = air::listen::<Under>(how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell).await?;
             match at {
                 Some(at) => card::open_heard(at, files, *cipher, *codes, held, tell).await,
                 None => Ok(()),
@@ -96,16 +102,18 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn catch_to(&mut self, path: &str, how: &Listening) -> Done {
-        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, .. }, held, stop, tell } = self;
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
         card::finish(
-            stop.race(|| air::catch_to(path, how, files, *clock, *radio, *gps, *cipher, *codes, held, tell)).await,
+            stop.race(|| air::catch_to(path, how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell))
+                .await,
         )
         .await
     }
 
     async fn keep_from(&mut self, to: &str, from: &str, which: u8) -> Done {
-        let Self { tools: Tools { files, cipher, codes, .. }, held, stop, tell } = self;
-        card::finish(stop.race(|| air::keep_from(to, from, which, files, *cipher, *codes, held, tell)).await).await
+        let Self { tools: Tools { files, cipher, codes, ears, .. }, held, stop, tell } = self;
+        card::finish(stop.race(|| air::keep_from(to, from, which, files, *cipher, *codes, *ears, held, tell)).await)
+            .await
     }
 
     async fn settle(&mut self, saves_all: bool) -> Done {
@@ -155,14 +163,14 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn decode(&mut self, what: &What) -> Done {
-        let Self { tools: Tools { files, codes, .. }, held, stop, tell } = self;
-        let found = stop.race(|| air::decode(what, None, files, *codes, held, tell)).await;
+        let Self { tools: Tools { files, codes, ears, .. }, held, stop, tell } = self;
+        let found = stop.race(|| air::decode(what, None, files, *codes, *ears, held, tell)).await;
         found.map(|found| found.map(|_| ()))
     }
 
     async fn decode_and_open(&mut self, what: &What, which: Option<u8>) -> Done {
-        let Self { tools: Tools { files, cipher, codes, .. }, held, stop, tell } = self;
-        stop.race(|| air::decode_and_open(what, which, files, *cipher, *codes, held, tell))
+        let Self { tools: Tools { files, cipher, codes, ears, .. }, held, stop, tell } = self;
+        stop.race(|| air::decode_and_open(what, which, files, *cipher, *codes, *ears, held, tell))
             .await
             .map(|found| found.map(|_| ()))
     }
@@ -195,6 +203,12 @@ impl<P: Permit> Doing<'_, '_, P> {
     async fn open_file(&mut self, what: &What) -> Done {
         let Self { tools: Tools { files, cipher, codes, .. }, stop, tell, .. } = self;
         stop.race(|| card::open_file(path_of(what).unwrap_or_default(), files, *cipher, *codes, tell)).await
+    }
+
+    /// The same where it may also be the file of a sensor or of a page.
+    async fn open_any(&mut self, what: &What) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, stop, tell, .. } = self;
+        stop.race(|| card::open_any(path_of(what).unwrap_or_default(), files, *cipher, *codes, tell)).await
     }
 
     async fn roll(&mut self, model: Model, typed: Option<Numbers>) -> Done {

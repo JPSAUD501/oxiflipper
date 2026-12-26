@@ -104,7 +104,7 @@ impl Subghz {
     fn unsaved(&self) -> usize {
         match self.rows.count(Of::Air) {
             0 => self.waiting.heard.into(),
-            _ => self.rows.iter(Of::Air).filter(|row| !row.is_saved).count(),
+            _ => self.rows.iter(Of::Air).filter(|row| !row.is_saved()).count(),
         }
     }
 
@@ -290,9 +290,9 @@ impl Subghz {
     }
 
     fn show_row(&self, row: &heard::Row, sight: &Sight<'_, Options>, show: &mut dyn FnMut(Row<'_>)) {
-        let name = self.rows.name(row, sight.language());
+        let name = self.rows.name(row, sight.settings);
         let open = Row::new(Name(name.as_str()), Action::press(sight.say(common::OPEN)));
-        let detail = if row.is_saved { Detail::Chosen(true) } else { Detail::Strength(row.strength) };
+        let detail = if row.is_saved() { Detail::Chosen(true) } else { Detail::Strength(row.strength()) };
         let row =
             if row.can_be_sent() { open.held(Action::hold(sight.say(common::SEND)).harmless().sends()) } else { open };
         show(row.detail(detail));
@@ -445,7 +445,7 @@ impl Subghz {
             About::File => self.title(),
             About::Heard => {
                 let row = self.rows.with(self.heard);
-                row.map_or_else(|| Line::of(sight.say(words::UNKNOWN)), |row| self.rows.name(row, sight.language()))
+                row.map_or_else(|| Line::of(sight.say(words::UNKNOWN)), |row| self.rows.name(row, sight.settings))
             }
             About::New => self.title_of_new(),
             About::Draft => {

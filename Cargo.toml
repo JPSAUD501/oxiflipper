@@ -27,6 +27,7 @@ oxiflipper-catalog = { path = "crates/catalog" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-codes = { path = "crates/codes" }
 oxiflipper-design = { path = "crates/design" }
+oxiflipper-ears = { path = "crates/ears" }
 oxiflipper-edges = { path = "crates/edges" }
 oxiflipper-expansion = { path = "protocols/expansion" }
 oxiflipper-files = { path = "crates/files" }
@@ -97,6 +98,9 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.oxiflipper-codes]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-weather]
 opt-level = "z"
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.

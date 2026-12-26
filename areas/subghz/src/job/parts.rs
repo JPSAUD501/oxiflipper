@@ -104,7 +104,7 @@ parts! { on:
     tells as Tells {
         Work::Listen(how) => on.listen::<Under>(how),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
-        Work::Open { what } => on.open_file(what),
+        Work::Open { what } => on.open_any(what),
         Work::Watch(how) => on.watch(how),
     }
     /// How the radio is set.
@@ -131,7 +131,7 @@ parts! { on:
     /// A saved remote, and the list of them.
     opens as Opens {
         Work::List { folder } => on.list(folder.as_str()),
-        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_any(what),
         Work::Send(how) => on.send_file(how),
     }
     /// The counter of a saved remote.
@@ -167,7 +167,7 @@ parts! { on:
     /// A program sends, reads a file or changes it.
     sends_for_program as SendsForProgram {
         Work::Send(how) => on.send_file(how),
-        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_any(what),
         Work::Change { path, to } => on.change(path, to),
     }
     /// A program listens.

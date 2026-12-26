@@ -11,10 +11,10 @@ use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Stays, Step, words::common};
 
 use crate::{
-    About, Counter, Kind, Options, Problem, Screen, Sheet, Subghz,
+    About, Counter, Kind, Opened, Options, Problem, Report, Screen, Sheet, Subghz,
     make::NOT_VALID,
     part::{Cut, Group, has},
-    words,
+    say, words,
 };
 
 const NUMBERS: Both = Both("Numbers", "Números");
@@ -107,7 +107,9 @@ impl Subghz {
 
     pub(crate) fn names(&self, about: About) -> impl Iterator<Item = Wanted> + use<> {
         let taken = self.taken().unwrap_or(0);
-        let proposed = (0..PROPOSED.len()).filter(move |at| taken & 1 << at == 0).map(Wanted::Proposed);
+        // They are names of what a remote opens.
+        let is_report = matches!(self.opened, Some(Opened { kind: Kind::Report(_), .. })) && about == About::Heard;
+        let proposed = (0..PROPOSED.len()).filter(move |at| !is_report && taken & 1 << at == 0).map(Wanted::Proposed);
         // Nothing says yet when it came.
         let has_moment = self.opened.is_some() && self.opened_of == Some((about, self.of_heard(about)));
         let numbers = (about == About::New).then_some(Wanted::Numbers);
@@ -125,6 +127,9 @@ impl Subghz {
                     Kind::Bits { .. } if self.radio.names_kind => "BinRAW",
                     Kind::Recording { .. } if self.radio.names_kind => "RAW",
                     Kind::Recording { .. } => words::RECORDING.of(language),
+                    Kind::Report(Report::Tire(_)) if !self.radio.names_kind => say::TIRE.of(language),
+                    Kind::Report(Report::Page(_)) if !self.radio.names_kind => say::PAGE.of(language),
+                    Kind::Report(report) => report.kind(),
                     Kind::Code { .. } | Kind::Bits { .. } => GATE.of(language),
                 };
                 Some(Line::from_format(format_args!("{kind} {}", moment(opened.when).as_str())))

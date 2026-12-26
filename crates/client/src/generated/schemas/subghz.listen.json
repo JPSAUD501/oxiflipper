@@ -1,6 +1,6 @@
 {
   "name": "subghz.listen",
-  "description": "Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a few times, close to the Flipper.",
+  "description": "Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a few times, close to the Flipper. A weather sensor, a tire or a page only with `takes_sensors`.",
   "effect": "LISTENS",
   "longestMs": 120000,
   "isPlanned": true,
@@ -18,6 +18,10 @@
         "type": "string",
         "maxLength": 31,
         "description": "Such as \"AM650\" or \"FM476\", or the name of one that the person has in \"/ext/subghz/assets/setting_user\", which is NOT_FOUND when it is not there. Empty for the one that the person has set."
+      },
+      "takes_sensors": {
+        "type": "boolean",
+        "description": "To take a weather sensor, a tire or a page, too. They speak by themselves, so one of them may come before a remote. Weather sensors and tires are in AM, and most send once or twice each minute. Pages are in \"FM95\" and \"Pagers\"."
       }
     },
     "additionalProperties": false
@@ -31,7 +35,7 @@
           "protocol": {
             "type": "string",
             "maxLength": 32,
-            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording. Of what is no remote it is the kind of the sensor, such as \"Nexus-TH\", or \"POCSAG\" for a page, and the result has a `report` beside this."
           },
           "bits": {
             "type": "integer",
@@ -42,7 +46,7 @@
             "type": "string",
             "contentEncoding": "base64",
             "maxLength": 12,
-            "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+            "description": "The code, or what a sensor sent. There is none for \"BinRAW\", \"RAW\" and \"POCSAG\"."
           },
           "frequency": {
             "type": "integer",
@@ -160,6 +164,154 @@
           "pulses",
           "mode"
         ]
+      },
+      "report": {
+        "type": "object",
+        "properties": {
+          "weather": {
+            "type": "object",
+            "properties": {
+              "temperature": {
+                "type": "object",
+                "properties": {
+                  "celsius": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+                    "description": "In hundredths of a degree Celsius."
+                  }
+                },
+                "required": [
+                  "celsius"
+                ]
+              },
+              "humidity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In percent."
+              },
+              "channel": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What a switch of the sensor chose, so that two of a kind can be told apart."
+              },
+              "has_low_battery": {
+                "type": "boolean",
+                "description": "The sensor says that its battery is weak. Not every kind can say it."
+              },
+              "is_pressed": {
+                "type": "boolean",
+                "description": "Somebody pressed the button on the sensor."
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Many sensors take another one when they get a new battery."
+              },
+              "wind": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In millimeters per second."
+              },
+              "wind_from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Where the wind comes from, in tenths of a degree from the north to the east."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "The message has a sum that does not fit it, so the values may be wrong."
+              }
+            },
+            "required": [
+              "has_low_battery",
+              "is_pressed",
+              "id",
+              "is_wrong"
+            ]
+          },
+          "tire": {
+            "type": "object",
+            "properties": {
+              "pressure": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Above that of the air outside, in pascals. 100000 is 1 bar."
+              },
+              "temperature": {
+                "type": "object",
+                "properties": {
+                  "celsius": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+                    "description": "In hundredths of a degree Celsius."
+                  }
+                },
+                "required": [
+                  "celsius"
+                ]
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "pressure",
+              "id"
+            ]
+          },
+          "page": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The number of the pager, which is also called its RIC."
+              },
+              "speed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In bits per second."
+              },
+              "function": {
+                "type": "string",
+                "maxLength": 1,
+                "description": "\"A\", \"B\", \"C\" or \"D\". By custom, A has digits, B is a call without a text, and C and D have letters."
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "is_cut": {
+                "type": "boolean",
+                "description": "The end of the text is missing."
+              },
+              "is_damaged": {
+                "type": "boolean",
+                "description": "Some of the letters may be others."
+              }
+            },
+            "required": [
+              "address",
+              "speed",
+              "function",
+              "text",
+              "is_cut",
+              "is_damaged"
+            ]
+          }
+        }
       }
     }
   }

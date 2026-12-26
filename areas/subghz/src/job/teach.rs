@@ -15,7 +15,7 @@ use oxiflipper_ports::{Clock, Files, Radio};
 use super::air::{Catcher, Caught, There, Tuner};
 use super::card::each;
 use super::{SIGNALS, Trouble, log, owner, read, secret, without};
-use crate::{FOLDER, Found, Held, Learning, Meaning, Moment, Of, Repeats, Wants, WhenFull};
+use crate::{FOLDER, Found, Held, Learning, Meaning, Moment, Of, Repeats, Wants, WhenFull, report::Senses};
 
 /// What a remote of KeeLoq has as its button while it says its seed.
 const TEACHING: u8 = 0xF;
@@ -46,7 +46,7 @@ pub async fn learn(
         },
     };
     let frequency = how.setting.frequency;
-    let mut catcher = Catcher::new(codes, frequency, Selection::ALL, false, &mut []);
+    let mut catcher = Catcher::new(codes, frequency, Selection::ALL, Senses::default(), false, &mut []);
     let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     loop {
         tuner.go(radio, frequency).await?;
@@ -55,7 +55,7 @@ pub async fn learn(
             let code = match catcher.next(codes, &mut there).await {
                 Caught::Code(code) => code,
                 Caught::Elsewhere => break,
-                Caught::Nothing | Caught::Bits => continue,
+                Caught::Nothing | Caught::Bits | Caught::Report(_) => continue,
             };
             let seed = said_seed(&code, &Meaning::read(codes, &code, &Secret::None));
             match (how.wants, &old) {
