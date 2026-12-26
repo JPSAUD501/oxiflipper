@@ -26,6 +26,9 @@ const READ_CARD: Both = Both("Read a card", "Ler cartão");
 const SAVED_ONES: Both = Both("Saved ones", "Os salvos");
 const NEW: Both = Both("New", "Novo");
 const UNLOCK: Both = Both("Unlock", "Destravar");
+const UNSAVED: Both = Both("Unsaved", "Não salvo");
+const SAVE_FIRST: Both = Both("Save it first?", "Salvar antes?");
+const IS_NOT_SAVED: Both = Both("It is not saved", "Ele não está salvo");
 
 const LOADING: Both = Both("Loading", "Carregando");
 const TYPE: Both = Both("Type", "Tipo");
@@ -266,6 +269,7 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         Screen::Opening | Screen::Editing { .. } => {
             to.view("opening", &View::new(Name(name), Content::Loading(sight.say(common::OPENING))));
         }
+        Screen::Keeping => to.view("keeping", &View::new(Name(name), Content::Loading(sight.say(LOADING)))),
         Screen::Making(new) | Screen::Storing { new, .. } => {
             to.view("making", &View::new(new.label(), Content::Loading(sight.say(LOADING))));
         }
@@ -402,16 +406,20 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
     match place {
         Place::Home(selected) => {
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                let Some(row) = Home::ALL.get(at) else { return };
+                let Some(row) = area.homes().get(at) else { return };
                 let (words, icon) = match row {
                     Home::Read => (READ_CARD, Icon::Read),
                     Home::Saved => (SAVED_ONES, Icon::Folder),
                     Home::New => (NEW, Icon::Plus),
                     Home::Unlock => (UNLOCK, Icon::Lock),
+                    Home::Waiting => (UNSAVED, Icon::Card),
                 };
-                show(Row::new(sight.say(words), open).icon(icon));
+                // A card with a file only has to be written there.
+                let writes = *row == Home::Waiting && area.hand.path().is_some();
+                let action = if writes { Action::press(sight.say(SAVE)).commits() } else { open };
+                show(Row::new(sight.say(words), action).icon(icon));
             };
-            let content = Content::List(list(Home::ALL.len(), selected, &row));
+            let content = Content::List(list(area.homes().len(), selected, &row));
             to.view("home", &View::new(sight.say(Nfc::CARD.title), content));
         }
         Place::Kinds { of_card, row: selected } => {
@@ -477,6 +485,12 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
             let question =
                 Question { icon: Icon::Turn, thing: Name(name), words: "", by: "", answers: &answers, selected };
             to.view("undo", &View::new(sight.say(UNDO_CHANGES), Content::Question(question)));
+        }
+        Place::Losing(_, selected) => {
+            let answers = [Action::press(sight.say(SAVE)), Action::press(sight.say(GO_ON)).commits()];
+            let words = sight.say(IS_NOT_SAVED);
+            let question = Question { icon: Icon::Card, thing: Name(name), words, by: "", answers: &answers, selected };
+            to.view("losing", &View::new(sight.say(SAVE_FIRST), Content::Question(question)));
         }
         Place::Unlocks(selected) => Doors::Unlock.show(sight.menu(), selected, to, language),
         Place::Open(selected) => {

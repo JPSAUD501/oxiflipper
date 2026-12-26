@@ -305,6 +305,8 @@ pub struct InHand {
     pub was_stopped: bool,
     /// A reader wrote to it, or the person changed its number, and the old one is still there.
     pub is_changed: bool,
+    /// Its file does not have the last change.
+    pub is_unkept: bool,
     pub has: Has,
     pub known: Known,
     /// How many bytes it has, as far as this version reads them.
@@ -372,12 +374,18 @@ impl InHand {
             total: 0,
             was_stopped: false,
             is_changed: false,
+            is_unkept: false,
             has: Has::default(),
             known: Known::default(),
             memory: 0,
             path: None,
             revision: 0,
         }
+    }
+
+    /// Whether something of it is nowhere but here.
+    pub const fn is_unsaved(&self) -> bool {
+        self.path.is_none() || self.is_unkept
     }
 
     pub const fn is_whole(&self) -> bool {

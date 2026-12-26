@@ -11,7 +11,7 @@ use crate::{
     card::{InHand, New, Number, Uid, stem},
     facts::Style,
     work::{
-        Copied, Data, Edit, Entry, Level, Lines, LogWindow, Part, Place as Where, Risk, Secret, There, Unlocked, Window,
+        Copied, Data, Edit, Entry, Level, Lines, LogWindow, Part, Place as Where, Risk, Secret, There, Unlocked, Wants, Window,
     },
 };
 
@@ -51,6 +51,18 @@ impl Hand {
     }
 }
 
+/// What the person was about to do with a card in hand that is nowhere else.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Then {
+    /// This row of the first screen.
+    Home(usize),
+    ReadAgain,
+    /// The same card as another kind, by its row.
+    OtherKind(usize),
+    /// Another tag, opened in the same way.
+    Another(Wants),
+}
+
 /// A screen that Back can lead to again. What is on it is made anew, but for the row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Place {
@@ -75,6 +87,8 @@ pub(crate) enum Place {
     Data(Data),
     Log,
     Undo(usize),
+    /// Whether to save the card before this, which would be the end of it.
+    Losing(Then, usize),
     Numbers(usize),
     Add(usize),
     CopyReady,
@@ -228,6 +242,8 @@ pub(crate) enum Screen {
         problem: Option<ProblemCode>,
     },
     Opening,
+    /// The file gets what it did not get before.
+    Keeping,
     Making(New),
     /// A program makes a file.
     Storing {
@@ -349,6 +365,7 @@ impl Screen {
             Self::Reading { .. }
             | Self::Saved { .. }
             | Self::Opening
+            | Self::Keeping
             | Self::Making(_)
             | Self::Storing { .. }
             | Self::Editing { .. }

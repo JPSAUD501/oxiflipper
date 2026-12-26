@@ -373,7 +373,88 @@ fn only_the_tag_that_was_there_at_ok_becomes_the_copy() {
 }
 
 #[test]
-fn the_password_of_a_figure_opens_its_tag() {
+fn a_card_that_nobody_saved_waits_and_nothing_takes_its_place_without_a_question() {
+    let room = Room::new();
+    room.put(tag(3));
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    stage.wait(3000);
+    stage.press(Key::Back);
+    stage.is_on("nfc.home", "Unsaved");
+    stage.press(Key::Ok);
+    stage.wait(100);
+    stage.is_on("nfc.found", "NTAG213");
+    room.put(tag(5));
+    stage.choose("More");
+    stage.choose("Read again");
+    stage.is_on("nfc.losing", "Save");
+    stage.press(Key::Back);
+    stage.wait(3000);
+    stage.is_on("nfc.more", "");
+    stage.choose("Read again");
+    stage.choose("Save");
+    stage.is_on("nfc.name", "");
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    let [name] = &room.device.card.names("nfc")[..] else { panic!("one card was saved") };
+    assert_eq!(room.saved(&format!("nfc/{name}")).map(|card| pages(&card)), Some(pages(&tag(3))));
+}
+
+#[test]
+fn what_a_reader_wrote_is_kept_once_the_sd_card_is_back() {
+    let room = Room::new();
+    room.put(tag(3));
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    stage.wait(3000);
+    stage.choose("Save");
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    stage.is_on("nfc.ready", "");
+    room.device.near.take_away();
+    stage.press(Key::Ok);
+    stage.wait(500);
+    stage.lose_card();
+    room.device.near.visit(a::Reader::new(Writing::new(Box::leak(Box::new(tag(9))), None)));
+    stage.wait(3000);
+    assert!(!room.device.near.is_acting());
+    stage.is_on("sdcard.missing", "");
+    stage.put_card_in();
+    stage.wait(1000);
+    stage.press(Key::Ok);
+    stage.wait(1000);
+    stage.is_on("nfc.use", "wrote");
+    let names = room.device.card.names("nfc");
+    let changes = names.iter().find(|name| name.ends_with(".shd")).expect("the change has a file");
+    assert_eq!(room.saved(&format!("nfc/{changes}")).map(|card| pages(&card)), Some(pages(&tag(9))));
+}
+
+#[test]
+fn what_a_password_opens_goes_to_the_file_of_the_card() {
+    let room = Room::new();
+    room.put(figure());
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    stage.wait(3000);
+    stage.choose("Save");
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    stage.is_on("nfc.ready", "");
+    stage.press(Key::Down);
+    stage.press(Key::Ok);
+    stage.choose("Get the rest");
+    stage.choose("Amiibo");
+    stage.is_on("nfc.open.ready", "");
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    stage.is_on("nfc.open.over", "All of it");
+    let names = room.device.card.names("nfc");
+    let [whole, part] = [".shd", ".nfc"].map(|end| {
+        let name = names.iter().find(|name| name.ends_with(end)).expect("both are there");
+        room.saved(&format!("nfc/{name}")).expect("it opens")
+    });
+    assert!(whole.is_whole() && !part.is_whole());
+}
+
+/// Its last pages are closed, and the password is made from its number.
+fn figure() -> Card {
     let mut figure = tag(3);
     let uid = figure.identity.uid.bytes().try_into().expect("they have seven");
     let settings = figure.model().settings().expect("it has some");
@@ -381,8 +462,13 @@ fn the_password_of_a_figure_opens_its_tag() {
     figure.set(settings + 1, [0x80, 5, 0, 0]);
     figure.set(settings + 2, password::amiibo(&uid));
     figure.set(settings + 3, [0x80, 0x80, 0, 0]);
+    figure
+}
+
+#[test]
+fn the_password_of_a_figure_opens_its_tag() {
     let room = Room::new();
-    room.put(figure);
+    room.put(figure());
     let mut stage = Stage::new(&room, "nfc.unlock.list", None);
     stage.wait(1000);
     stage.choose("Amiibo");

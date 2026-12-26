@@ -17,7 +17,7 @@ use crate::{
     Classic, Copied, Data, Fact, Hand, InHand, Kind, Level, Lines, LogWindow, Method, Nfc, Note, Numbers, Opens, Part,
     Risk, Row, Secret, Style, There, Uid, Unlocked, Value, Wants, What, Where, Window,
     card::{Has, Secrets},
-    screen::{Place, Purpose, Rows, SaveLog, Screen, Undoing},
+    screen::{Place, Purpose, Rows, SaveLog, Screen, Then, Undoing},
 };
 
 const FIGURE: &str = "/ext/nfc/Raposa.nfc";
@@ -95,6 +95,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let details = || Screen::Details { scroll: Scroll::default() };
 
     give("", nothing(Screen::At(Place::Home(0))));
+    give("waiting", of(&tag, Screen::At(Place::Home(4))));
+    give("", of(&tag, Screen::At(Place::Losing(Then::ReadAgain, 0))));
     for (words, hearing) in [("", Hearing::Nothing), ("something", Hearing::Something), ("begins", Hearing::Begins)] {
         give(words, nothing(Screen::Read { hearing }));
     }

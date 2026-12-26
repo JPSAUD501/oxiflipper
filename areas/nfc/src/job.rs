@@ -196,6 +196,7 @@ async fn go<N: Near>(
         }
         Work::Read { ways, goes_on, .. } => {
             held.log = Log::default();
+            held.is_unkept &= *goes_on;
             let classic = air.read(*ways, *goes_on, &mut held.dump).await?;
             if let Some(mut card) = said::sum(&mut held.dump) {
                 if let Some(classic) = classic {
@@ -240,6 +241,13 @@ async fn go<N: Near>(
                 return Ok(());
             }
             file::write(&mut files, path.as_str(), &mut held.dump).await?;
+            held.is_unkept = false;
+            air.say(Found::Saved { path, revision: file::revision(&mut held.dump) }).await;
+        }
+        Work::Keep { path } => {
+            permit?;
+            file::keep(&mut files, path, held).await?;
+            let path = path.clone();
             air.say(Found::Saved { path, revision: file::revision(&mut held.dump) }).await;
         }
         Work::Store { path, new, uid, is_numbered } => {
@@ -278,6 +286,7 @@ async fn go<N: Near>(
                 }
                 return Err(trouble);
             }
+            held.is_unkept &= path.is_none();
             if let Some(card) = said::sum(&mut held.dump) {
                 let revision = if path.is_some() { file::revision(&mut held.dump) } else { 0 };
                 let card = InHand { is_changed: path.is_some(), revision, ..card };
@@ -292,6 +301,7 @@ async fn go<N: Near>(
                 take_any(!*takes, &mut held.dump);
                 return Err(trouble);
             }
+            held.is_unkept &= path.is_none();
         }
         Work::Undo { path, revision } => {
             if *revision != 0 {
@@ -339,7 +349,7 @@ async fn go<N: Near>(
         }
         Work::Prepare { method, of } => {
             if *of == Wants::Ntag {
-                held.log = Log::default();
+                (held.log, held.is_unkept) = (Log::default(), false);
                 let _ = air.read(As::Ultralight, false, &mut held.dump).await?;
                 if let Some(card) = said::sum(&mut held.dump) {
                     show(&air, &mut files, held, card).await;
@@ -348,13 +358,23 @@ async fn go<N: Near>(
             let found = unlock::prepare(*method, *of, &mut held.dump)?;
             air.say(found).await;
         }
-        Work::Unlock { secret, risk, of } => {
+        Work::Unlock { secret, risk, of, path } => {
             permit?;
+            held.is_unkept &= path.is_some();
+            let before = file::sum(&mut held.dump);
             let mut chance = [0; 16];
             random.fill(&mut chance);
             let unlocked = unlock::unlock(&mut air, *secret, *risk, *of, chance, &mut held.dump).await?;
+            let is_changed = path.is_some() && file::sum(&mut held.dump) != before;
+            if let Some(path) = path
+                && is_changed
+            {
+                // It is open all the same. The screens say what is not saved, and offer to do it again.
+                let _ = file::keep(&mut files, path, held).await;
+            }
             if let Some(card) = said::sum(&mut held.dump) {
-                show(&air, &mut files, held, card).await;
+                let revision = if path.is_some() { file::revision(&mut held.dump) } else { 0 };
+                show(&air, &mut files, held, InHand { is_changed, revision, ..card }).await;
             }
             air.say(Found::Unlocked(unlocked)).await;
         }
@@ -372,7 +392,7 @@ async fn go<N: Near>(
 /// Says which card is in hand, with what somebody knows of it.
 async fn show<N: Near>(air: &Air<'_, N>, files: &mut Files<'_>, held: &mut Held, card: InHand) {
     let known = names::known(files, &mut held.dump, air.clock).await;
-    air.say(Found::Card(InHand { known, ..card })).await;
+    air.say(Found::Card(InHand { known, is_unkept: held.is_unkept, ..card })).await;
 }
 
 /// The rows from this one on, as many as a screen keeps, and how many there are.
@@ -393,7 +413,7 @@ async fn list<N: Near>(air: &Air<'_, N>, held: &mut Held, level: Level, first: u
 
 fn make(new: New, chance: [u8; 6], held: &mut Held) {
     use oxiflipper_nfc::a::{Identity, Uid};
-    held.log = Log::default();
+    (held.log, held.is_unkept) = (Log::default(), false);
     held.dump = match new {
         New::Ultralight(model, is_large) => {
             let mut card = oxiflipper_ultralight::Card::new();

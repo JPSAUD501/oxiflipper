@@ -29,6 +29,8 @@ pub struct Held {
     pub(crate) log: Log,
     /// The pages of the other tag that the last copy left as they were.
     pub(crate) stayed: Stayed,
+    /// The card has something that its file did not get, because the SD card was in the way.
+    pub(crate) is_unkept: bool,
 }
 
 /// A card, as it was read, opened or made.

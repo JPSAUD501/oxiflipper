@@ -69,7 +69,7 @@ pub(super) async fn free(files: &mut Files<'_>, first: u8, name: impl Fn(u8) -> 
 
 /// Reads a card into the memory, with what was changed of it.
 pub(super) async fn open(files: &mut Files<'_>, path: &Line, held: &mut Held) -> Result<InHand, Trouble> {
-    held.log = Log::default();
+    (held.log, held.is_unkept) = (Log::default(), false);
     let mut changed = None;
     if let Some(changes) = changes_of(path.as_str()) {
         changed = match read(files, changes.as_str(), &mut held.dump).await {
@@ -292,6 +292,14 @@ pub(super) async fn write(files: &mut Files<'_>, path: &str, dump: &mut Dump) ->
 pub(super) async fn write_change(files: &mut Files<'_>, path: &Line, dump: &mut Dump) -> Result<(), Trouble> {
     let changes = changes_of(path.as_str());
     write(files, changes.as_ref().unwrap_or(path).as_str(), dump).await
+}
+
+/// The same for what is in hand, which goes on being unkept when the SD card does not take it.
+pub(super) async fn keep(files: &mut Files<'_>, path: &Line, held: &mut Held) -> Result<(), Trouble> {
+    held.is_unkept = true;
+    write_change(files, path, &mut held.dump).await?;
+    held.is_unkept = false;
+    Ok(())
 }
 
 /// A number that is another one when anything changed that a file keeps. FNV-1a, which needs no table.

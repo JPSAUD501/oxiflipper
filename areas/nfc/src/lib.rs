@@ -35,7 +35,7 @@ pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
 pub use job::{Ports, work};
 pub use known::{About, Known, Missing};
-use screen::{Hand, Place, Purpose, Rows, SaveLog, Screen, Undoing, Way};
+use screen::{Hand, Place, Purpose, Rows, SaveLog, Screen, Then, Undoing, Way};
 pub use work::{
     As, Copied, Data, Edit, Entry as Row, Found, Level, Lines, LogWindow, Method, Note, Opens, Part, Place as Where,
     Risk, Secret, Source, There, Told as Facts, Unlocked, Wants, Window, Work,
@@ -52,10 +52,12 @@ enum Home {
     Saved,
     New,
     Unlock,
+    /// The card in hand, for as long as it is nowhere else.
+    Waiting,
 }
 
 impl Home {
-    const ALL: [Self; 4] = [Self::Read, Self::Saved, Self::New, Self::Unlock];
+    const ALL: [Self; 5] = [Self::Read, Self::Saved, Self::New, Self::Unlock, Self::Waiting];
 }
 
 /// The rows of [`Place::Inside`] that a card can have.
@@ -172,10 +174,81 @@ impl Nfc {
         Change::Opened.into()
     }
 
+    /// A card that is nowhere else is not lost by it: the first screen shows that it waits, and only there Back leaves.
     fn back(&mut self) -> Step {
-        let Some(place) = self.way.pop() else { return Step::Leave };
+        let is_home = matches!(self.screen, Screen::At(Place::Home(_)));
+        let place = match self.way.pop() {
+            Some(Place::Home(_)) | None if self.is_waiting() && !is_home => Place::Home(Home::ALL.len() - 1),
+            Some(place) => place,
+            None => return Step::Leave,
+        };
         self.enter(place);
         Change::Returned.into()
+    }
+
+    /// Whether the card in hand has something that no file has. One of a program is not here, and nor is a tag that was only
+    /// read to be opened.
+    fn is_waiting(&self) -> bool {
+        let is_own = self.asked.as_ref().is_some_and(Asked::is_its_own);
+        let is_wanted = self.wants == Wants::Hand || matches!(&self.screen, Screen::Unlocked(how) if how.is_open());
+        let hand = self.hand.card();
+        !is_own && is_wanted && hand.is_some_and(|hand| hand.kind.is_supported() && hand.is_unsaved())
+    }
+
+    fn homes(&self) -> &'static [Home] {
+        const ALL: &[Home] = &Home::ALL;
+        if self.is_waiting() { ALL } else { &ALL[..ALL.len() - 1] }
+    }
+
+    /// Does something that ends the card in hand, or asks first when it is nowhere else.
+    fn go_on(&mut self, then: Then) -> Step {
+        if !self.is_waiting() {
+            return self.go_on_without(then);
+        }
+        if let Then::Another(_) = then {
+            self.wants = Wants::Hand;
+            self.way.cut(Place::is_of_thing);
+            self.way.push(Place::Found(0));
+        }
+        self.go(Place::Losing(then, 0))
+    }
+
+    fn go_on_without(&mut self, then: Then) -> Step {
+        match then {
+            Then::Home(row) => match Home::ALL.get(row) {
+                Some(Home::Read) | None => self.read(As::Best),
+                Some(Home::Saved) => pick_card(),
+                Some(Home::New) => self.go(Place::Add(0)),
+                Some(Home::Unlock) => self.go(Place::Unlocks(0)),
+                Some(Home::Waiting) => Change::Stay.into(),
+            },
+            Then::ReadAgain => {
+                self.way.cut(Place::is_of_thing);
+                self.ways = As::Best;
+                self.turn(Place::Read)
+            }
+            Then::OtherKind(row) => {
+                let Some((_, ways)) = view::kinds(self.hand.card().map(|hand| hand.kind)).get(row) else {
+                    return Change::Stay.into();
+                };
+                self.way.cut(|place| place == Place::Read || place.is_of_thing());
+                self.ways = *ways;
+                self.turn(Place::Read)
+            }
+            Then::Another(wants) => {
+                // The one that was opened is not that one.
+                if self.hand.path().is_none() {
+                    self.hand = Hand::Nothing;
+                }
+                self.wants = wants;
+                self.turn(Place::OpenReady)
+            }
+        }
+    }
+
+    /// The card that waits is on again, or its file gets the rest of it.
+    fn see_waiting(&mut self) -> Step {
+        if self.hand.path().is_some() { self.open_screen(Screen::Keeping) } else { self.go(Place::Found(0)) }
     }
 
     /// The card is gone, and so are its screens.
@@ -213,8 +286,9 @@ impl Nfc {
     /// What was read or made, with nothing but the first screens under it.
     fn found(&mut self, card: InHand) -> Step {
         let is_supported = card.kind.is_supported();
-        (self.hand, self.frames) = (Hand::Card(card), 0);
-        self.way.cut(Place::is_of_thing);
+        (self.hand, self.frames, self.wants) = (Hand::Card(card), 0, Wants::Hand);
+        // Back is for this card, and does not read the next one in its place.
+        self.way.cut(|place| place == Place::Read || place.is_of_thing());
         self.turn_screen(if is_supported { Screen::At(Place::Found(0)) } else { Screen::NotYet })
     }
 
@@ -244,6 +318,12 @@ impl Nfc {
             }
             None => self.back(),
         }
+    }
+
+    /// The tag that was opened, which is the card in hand from now on.
+    fn see_opened(&mut self) -> Step {
+        self.wants = Wants::Hand;
+        self.first_screen()
     }
 
     fn thing(&self) -> Option<Thing> {
@@ -374,11 +454,7 @@ impl Nfc {
                 };
             }
             Chosen::Details => return self.go(Place::Details),
-            Chosen::ReadAgain => {
-                self.way.cut(Place::is_of_thing);
-                self.ways = As::Best;
-                return self.turn(Place::Read);
-            }
+            Chosen::ReadAgain => return self.go_on(Then::ReadAgain),
             _ => self.thing(),
         }) else {
             return Change::Stay.into();
@@ -433,17 +509,24 @@ impl Nfc {
     fn touch_ok(&mut self, place: Place, around: &mut Around<'_, '_, NoOptions>) -> Step {
         match place {
             Place::Home(row) => match Home::ALL.get(row) {
-                Some(Home::Read) | None => self.read(As::Best),
-                Some(Home::Saved) => pick_card(),
-                Some(Home::New) => self.go(Place::Add(0)),
-                Some(Home::Unlock) => self.go(Place::Unlocks(0)),
+                Some(Home::Waiting) => self.see_waiting(),
+                _ => self.go_on(Then::Home(row)),
             },
-            Place::Kinds { of_card, row } => {
-                let kind = if of_card { self.hand.card().map(|hand| hand.kind) } else { None };
-                let Some((_, ways)) = view::kinds(kind).get(row) else { return Change::Stay.into() };
-                let ways = *ways;
-                self.way.cut(|place| place == Place::Read || of_card && place.is_of_thing());
-                self.ways = ways;
+            Place::Losing(_, 0) if self.hand.path().is_some() => self.turn_screen(Screen::Keeping),
+            Place::Losing(_, 0) => self.turn(Place::Naming),
+            Place::Losing(then, _) => {
+                if let Some(place) = self.way.pop() {
+                    self.enter(place);
+                }
+                let step = self.go_on_without(then);
+                self.hand = Hand::Nothing;
+                step
+            }
+            Place::Kinds { of_card: true, row } => self.go_on(Then::OtherKind(row)),
+            Place::Kinds { of_card: false, row } => {
+                let Some((_, ways)) = view::kinds(None).get(row) else { return Change::Stay.into() };
+                self.way.cut(|place| place == Place::Read);
+                self.ways = *ways;
                 self.turn(Place::Read)
             }
             Place::Found(0) => self.go(Place::Naming),
@@ -514,7 +597,8 @@ impl Nfc {
     fn select(&self, place: Place, touch: Touch, around: &Around<'_, '_, NoOptions>) -> Option<Place> {
         let menu = |menu| self.hand.card().map_or(0, |hand| Menus::of(hand, menu).count());
         Some(match place {
-            Place::Home(row) => Place::Home(step(row, Home::ALL.len(), touch)),
+            Place::Home(row) => Place::Home(step(row, self.homes().len(), touch)),
+            Place::Losing(then, row) => Place::Losing(then, step(row, 2, touch)),
             Place::Kinds { of_card, row } => {
                 let kind = if of_card { self.hand.card().map(|hand| hand.kind) } else { None };
                 Place::Kinds { of_card, row: leap(row, view::kinds(kind).len(), touch) }
@@ -634,7 +718,7 @@ impl Nfc {
             }
             Screen::Unlocked(Unlocked::Wrong) => self.type_password(Purpose::Open),
             Screen::Unlocked(Unlocked::NoPassword | Unlocked::Another) => Change::Stay.into(),
-            Screen::Unlocked(_) => self.first_screen(),
+            Screen::Unlocked(_) => self.see_opened(),
             Screen::Failed { .. } => {
                 self.way.cut(|place| place == Place::Read);
                 self.turn(Place::Read)
@@ -659,11 +743,8 @@ impl Nfc {
             Screen::Copying { over: Some(Copied::Password), .. } => self.type_password(Purpose::Copy),
             Screen::Copying { over: Some(Copied::Partly(_)), .. } => self.turn(Place::Part(Part::Stayed)),
             Screen::Unlocked(Unlocked::All { .. } | Unlocked::Some { .. } | Unlocked::Shown(_)) => {
-                // Another tag, by the same way. The one that was opened is not that one.
-                if self.hand.path().is_none() {
-                    self.hand = Hand::Nothing;
-                }
-                self.turn(Place::OpenReady)
+                let wants = self.wants;
+                self.go_on(Then::Another(wants))
             }
             Screen::Failed { details: details @ None, .. } => {
                 *details = Some(Scroll::default());
@@ -690,7 +771,7 @@ impl Nfc {
         match work {
             Work::Open { path, .. } => {
                 card.path = Some(path.clone());
-                self.hand = Hand::Card(card);
+                (self.hand, self.wants) = (Hand::Card(card), Wants::Hand);
                 self.saved_one()
             }
             // It is what somebody named, and what goes on with it is next.
@@ -710,7 +791,7 @@ impl Nfc {
             Work::Make { new } => {
                 self.draft = Some(Numbers::of(&card));
                 let is_only_numbers = matches!(new, New::A { .. });
-                self.hand = Hand::Card(card);
+                (self.hand, self.wants) = (Hand::Card(card), Wants::Hand);
                 if is_only_numbers { self.turn(Place::Numbers(0)) } else { self.turn(Place::Found(0)) }
             }
             Work::Change { path, .. } => {
@@ -731,8 +812,9 @@ impl Nfc {
                 self.hand = Hand::Card(card);
                 Change::Progress.into()
             }
-            Work::Unlock { .. } => {
-                card.path = self.hand.path().cloned();
+            Work::Unlock { path, .. } => {
+                card.path = path.clone();
+                card.is_changed |= path.is_some() && self.hand.card().is_some_and(|hand| hand.is_changed);
                 self.hand = Hand::Card(card);
                 Change::Stay.into()
             }
@@ -798,8 +880,10 @@ impl Nfc {
                 }
                 Change::Stay.into()
             }
-            (Work::Bytes { .. } | Work::CopyTo { .. } | Work::Edit { .. }, Told::Over(Ending::Failed(code)))
-                if !matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) =>
+            (
+                Work::Bytes { .. } | Work::CopyTo { .. } | Work::Edit { .. } | Work::Keep { .. },
+                Told::Over(Ending::Failed(code)),
+            ) if !matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) =>
             {
                 self.fail(Broken::Outside(code))
             }
@@ -823,12 +907,12 @@ impl Nfc {
                 }
                 Change::Progress.into()
             }
-            (Work::Use { .. }, Told::Found(Found::Wrote)) => {
+            (Work::Use { .. }, Told::Found(Found::Wrote { is_kept })) => {
                 if let Some(hand) = self.hand.card_mut() {
-                    hand.is_changed = true;
+                    (hand.is_changed, hand.is_unkept) = (true, !is_kept);
                 }
                 if let Screen::Use { wrote, .. } = &mut self.screen {
-                    *wrote = true;
+                    *wrote = is_kept;
                 }
                 Change::Progress.into()
             }
@@ -844,10 +928,15 @@ impl Nfc {
                 *saving = None;
                 naming.is_taken(number).into()
             }
-            (Work::Save { .. } | Work::Store { .. }, Told::Found(Found::Saved { path, revision })) => {
+            (
+                Work::Save { .. } | Work::Store { .. } | Work::Keep { .. },
+                Told::Found(Found::Saved { path, revision }),
+            ) => {
                 let name = name_of(&path);
                 if let Some(hand) = self.hand.card_mut() {
-                    (hand.path, hand.is_changed, hand.revision) = (Some(path), false, revision);
+                    (hand.path, hand.is_unkept, hand.revision) = (Some(path), false, revision);
+                    // Only that one goes next to the file, and not into it.
+                    hand.is_changed = matches!(work, Work::Keep { .. });
                 }
                 self.turn_screen(Screen::Saved { name, problem: None })
             }
@@ -869,6 +958,7 @@ impl Nfc {
                     Ending::Done => {
                         if let Some(hand) = self.hand.card_mut() {
                             hand.is_changed |= hand.path.is_some();
+                            hand.is_unkept = false;
                         }
                         Change::Keys.into()
                     }
@@ -1043,7 +1133,7 @@ impl Area for Nfc {
             To::Screen(At { entry, about, row }) => {
                 let row = row.unwrap_or(0);
                 match entry {
-                    "" => Place::Home(row.min(Home::ALL.len() - 1)),
+                    "" => Place::Home(row.min(area.homes().len() - 1)),
                     "read" => Place::Read,
                     "kind" => Place::Kinds { of_card: false, row: 0 },
                     "add" => Place::Add(row.min(New::ALL.len() - 1)),
@@ -1182,6 +1272,7 @@ impl Area for Nfc {
                     *is_over = true;
                     Change::Moved.into()
                 }
+                Screen::Unlocked(how) if how.is_open() && self.hand.path().is_none() => self.see_opened(),
                 _ => self.back(),
             };
         }
@@ -1267,6 +1358,7 @@ impl Area for Nfc {
                 let facts = self.asked.as_ref().and_then(Asked::facts_from);
                 Work::Open { path: self.hand.path()?.clone(), facts }
             }
+            Screen::Keeping => Work::Keep { path: self.hand.path()?.clone() },
             Screen::Making(new) => Work::Make { new: *new },
             Screen::Storing { path, new, uid, is_numbered } => {
                 Work::Store { path: path.clone(), new: *new, uid: *uid, is_numbered: *is_numbered }
@@ -1314,7 +1406,10 @@ impl Area for Nfc {
             Screen::Copying { to, over: None, .. } => Work::Copy { to: to.uid, password: self.password },
             Screen::Listening { .. } => Work::Listen,
             Screen::OpenReady { is_asking: true, .. } => Work::Prepare { method: self.method, of: self.wants },
-            Screen::Unlocking { secret, risk, .. } => Work::Unlock { secret: *secret, risk: *risk, of: self.wants },
+            Screen::Unlocking { secret, risk, .. } => {
+                let path = self.hand.path().filter(|_| self.wants == Wants::Hand).cloned();
+                Work::Unlock { secret: *secret, risk: *risk, of: self.wants, path }
+            }
             _ => return None,
         })
     }
@@ -1403,14 +1498,13 @@ impl Area for Nfc {
     /// A card that was read or made is nowhere else, and nor is what somebody types, or a password that a reader said. What
     /// a program said itself, it still has.
     fn is_unsaved(&self) -> bool {
-        let is_own = self.asked.as_ref().is_some_and(Asked::is_its_own);
         let hand = self.hand.card();
         match &self.screen {
             Screen::Naming { naming, .. } if naming.is_typing() => true,
             Screen::Password { .. } | Screen::Bytes { .. } => true,
             Screen::Numbers { .. } if self.draft != hand.map(Numbers::of) => true,
             Screen::OpenReady { .. } | Screen::Unlocking { .. } if matches!(self.method, Method::Reader(_)) => true,
-            _ => !is_own && hand.is_some_and(|hand| hand.path.is_none()),
+            _ => self.is_waiting(),
         }
     }
 

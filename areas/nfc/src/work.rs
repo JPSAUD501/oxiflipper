@@ -337,6 +337,10 @@ pub enum Work {
     Save {
         name: Line,
     },
+    /// Writes what the file of the card in hand did not get.
+    Keep {
+        path: Line,
+    },
     Make {
         new: New,
     },
@@ -414,6 +418,8 @@ pub enum Work {
         secret: Secret,
         risk: Risk,
         of: Wants,
+        /// Of the card in hand, whose file gets what was closed.
+        path: Option<Line>,
     },
     /// The device is the tag until its own reader says the password.
     Listen,
@@ -436,7 +442,11 @@ impl oxiflipper_ui::Work for Work {
             | Self::TakeAny { path: None, .. } => Effect::Reads,
             Self::Read { .. } | Self::Look | Self::Prepare { .. } => Effect::Listens,
             Self::Save { .. } | Self::Store { .. } | Self::SaveLog { .. } => Effect::Changes,
-            Self::Change { .. } | Self::Edit { .. } | Self::TakeAny { .. } | Self::Undo { .. } => Effect::Replaces,
+            Self::Change { .. }
+            | Self::Edit { .. }
+            | Self::TakeAny { .. }
+            | Self::Undo { .. }
+            | Self::Keep { .. } => Effect::Replaces,
             Self::Use { .. } | Self::Listen => Effect::Sends,
             Self::Copy { .. } | Self::CopyTo { .. } | Self::Unlock { .. } => Effect::WritesTag,
         }
@@ -450,6 +460,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Use { .. } => "nfc.use",
             Self::Names { .. } => "nfc.names",
             Self::Save { .. } | Self::Store { .. } => "nfc.save",
+            Self::Keep { .. } => "nfc.keep",
             Self::Make { .. } => "nfc.make",
             Self::Change { .. } | Self::Edit { .. } | Self::TakeAny { .. } => "nfc.edit",
             Self::Kinds => "nfc.kinds",
@@ -516,6 +527,13 @@ pub enum Unlocked {
     Another,
 }
 
+impl Unlocked {
+    /// Whether the card in hand is open now, at least a part of it.
+    pub(crate) const fn is_open(&self) -> bool {
+        matches!(self, Self::All { .. } | Self::Some { .. } | Self::Shown(_) | Self::Already)
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the texts in")]
 pub enum Found {
@@ -530,8 +548,10 @@ pub enum Found {
     Place(Place),
     /// Whether a reader said something, and how many frames there were.
     Spoke(u32),
-    /// What it wrote is kept.
-    Wrote,
+    /// It wrote, and whether the file of the card has that too.
+    Wrote {
+        is_kept: bool,
+    },
     Free(Free),
     /// Something has the name already, and this number makes it free. Nothing was saved.
     Taken(u8),

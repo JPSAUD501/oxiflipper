@@ -114,6 +114,13 @@ pub(super) async fn be_it<N: Near>(
     seed: u64,
     say: (Language, Option<u64>),
 ) -> Result<(), Trouble> {
+    // What a reader wrote the last time may be nowhere but here. Without an SD card it goes on being so.
+    if let Some(path) = path
+        && held.is_unkept
+        && file::keep(files, path, held).await.is_ok()
+    {
+        air.say(Found::Wrote { is_kept: true }).await;
+    }
     let mut before = file::sum(&mut held.dump);
     loop {
         let Held { dump, log, .. } = &mut *held;
@@ -174,10 +181,12 @@ pub(super) async fn be_it<N: Near>(
         let now = file::sum(dump);
         if now != before {
             before = now;
-            if let Some(path) = path {
-                file::write_change(files, path, dump).await?;
-            }
-            air.say(Found::Wrote).await;
+            let kept = match path {
+                Some(path) => file::keep(files, path, held).await,
+                None => Ok(()),
+            };
+            air.say(Found::Wrote { is_kept: kept.is_ok() }).await;
+            kept?;
         }
         match end {
             End::Quiet if say.1.is_some_and(|until| air.clock.now() >= until) => return Ok(()),
