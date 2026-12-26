@@ -5,11 +5,15 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod unkept;
+
 use oxiflipper_design::{Action, Content, Detail, Icon, Key, List, Message, Picture, Row, Touch, View, step};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, Change, Entry, Language, NoOptions, NoWork, Shown, Sight, Spot, Step, To,
     words::{self, LANGUAGE, common},
 };
+
+pub use unkept::UNKEPT;
 
 const SETTINGS: Both = Both("Settings", "Ajustes");
 const ABOUT: Both = Both("About", "Sobre");
@@ -46,7 +50,7 @@ impl Area for Settings {
         entries: &[Entry { name: "language", words: LANGUAGE }, Entry { name: "about", words: ABOUT }],
         files: &[],
         operations: &[],
-        guests: &[],
+        guests: &[&UNKEPT],
     };
     type Options = NoOptions;
     type Work = NoWork;

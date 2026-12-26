@@ -140,19 +140,19 @@ struct Report {
     region: AtomicU32,
     /// How often the shell could not keep something.
     unkept: AtomicU32,
-    /// The text of the settings, as it counts now.
+    /// The settings as the store has them, as they count now.
     length: AtomicU32,
-    text: [AtomicU8; MOST],
+    kept: [AtomicU8; MOST],
 }
 
 static REPORT: Report = Report {
-    mark: *b"oxi settings 1\0\0",
+    mark: *b"oxi settings 2\0\0",
     millis: AtomicU32::new(0),
     regions: AtomicU32::new(0),
     region: AtomicU32::new(0),
     unkept: AtomicU32::new(0),
     length: AtomicU32::new(0),
-    text: [const { AtomicU8::new(0) }; MOST],
+    kept: [const { AtomicU8::new(0) }; MOST],
 };
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
@@ -289,7 +289,7 @@ async fn run(shell: &'static mut Shell<Areas>, choices: &'static Choices, store:
         }
         let mut length = 0;
         store.show(NAME, &mut |part| {
-            REPORT.text[length..].iter().zip(part).for_each(|(place, byte)| place.store(*byte, Relaxed));
+            REPORT.kept[length..].iter().zip(part).for_each(|(place, byte)| place.store(*byte, Relaxed));
             length += part.len();
         });
         REPORT.length.store(length as u32, Relaxed);

@@ -119,7 +119,8 @@ impl Guest for Comes {
     }
 }
 
-const GUESTS: Guests = Guests { unreadable: &Comes(Rank::Notice), asks: &Comes(Rank::Question) };
+static NOTICE: Comes = Comes(Rank::Notice);
+const GUESTS: Guests = Guests { unreadable: &NOTICE, asks: &Comes(Rank::Question), unkept: &NOTICE };
 
 /// A device that is on. What it has in its store is there again after [`Room::restart`].
 struct Room {
@@ -157,7 +158,7 @@ impl Room {
     }
 
     fn turn(&self) {
-        self.choices.turn(&mut self.shell.borrow_mut(), &self.device.store, Some(&GUESTS)).expect("there is room");
+        let _ = self.choices.turn(&mut self.shell.borrow_mut(), &self.device.store, Some(&GUESTS));
     }
 
     fn wait(&self, milliseconds: u32) {
@@ -247,8 +248,8 @@ impl Room {
         self.device.card.file(path)
     }
 
-    fn kept(&self) -> String {
-        String::from_utf8(self.device.store.get(NAME).unwrap_or_default()).expect("text")
+    fn kept(&self) -> Vec<u8> {
+        self.device.store.get(NAME).unwrap_or_default()
     }
 }
 
@@ -493,7 +494,7 @@ fn a_locked_device_takes_nothing_until_it_is_open() {
     room.wait(1000);
     tasks.settle();
     assert!(!tasks.is_over(reading));
-    assert_eq!((room.is("display.dark"), room.kept()), ("off".to_owned(), String::new()));
+    assert_eq!((room.is("display.dark"), room.kept()), ("off".to_owned(), Vec::new()));
 
     room.press(Key::Back, 500);
     assert!(!room.shell.borrow().is_locked());
@@ -533,6 +534,65 @@ fn after_a_reset_nothing_old_comes_back() {
     let room = room.restart();
     room.read(Why::Card);
     assert_eq!((room.is("display.dark"), room.asks().len()), ("off".to_owned(), 0));
+}
+
+/// What was kept before the settings had a form of their own.
+#[test]
+fn a_text_from_before_is_still_read() {
+    let old = "Filetype: Oxiflipper settings\nVersion: 1\nold_settings: 0badcafe\nremote_file: 00000000\n\
+               display.dark: on\nspeaker.volume: 35\nlock.after: 10min\n\
+               computer.name: Sofa: remote\nnobody.knows: it";
+    let device = Device::new();
+    device.store.put(NAME, old);
+    let room = Room::with(device);
+    let is_as_it_was = |room: &Room| {
+        let names = ["display.dark", "speaker.volume", "lock.after", "computer.name"];
+        assert_eq!(names.map(|name| room.is(name)), ["on", "35", "10min", "Sofa: remote"]);
+    };
+    is_as_it_was(&room);
+    room.choose("display.dark", "off");
+    room.choose("display.dark", "on");
+    assert!(room.kept().len() < 80, "it is not a text any more");
+    let room = room.restart();
+    is_as_it_was(&room);
+    // A card was taken over already, so nothing of this one comes.
+    card_of_momentum(&room);
+    room.device.store.put(NAME, old.replace("0badcafe", "00000000"));
+    let room = room.restart();
+    room.read(Why::Card);
+    assert_eq!(room.is("files.order"), "folders_first");
+    room.device.store.put(NAME, format!("{old}\nasks: lock.usb on"));
+    assert_eq!(room.restart().asks(), ["lock.usb on"]);
+}
+
+#[test]
+fn what_has_no_room_yet_is_kept_a_moment_later() {
+    let room = Room::new();
+    room.device.store.set_busy(true);
+    room.choose("speaker.volume", "35");
+    assert_eq!(room.kept(), []);
+    room.device.store.set_busy(false);
+    room.wait(10);
+    assert_eq!(room.restart().is("speaker.volume"), "35");
+}
+
+#[test]
+fn a_store_that_fails_says_so_once() {
+    let room = Room::new();
+    let has_visit = |room: &Room| room.shell.borrow_mut().look(0).name() == "test.comes";
+    room.wait(3000);
+    assert!(!has_visit(&room));
+    room.device.store.set_failing(true);
+    room.choose("speaker.volume", "35");
+    assert!(has_visit(&room));
+    room.press(Key::Back, 50);
+    room.choose("speaker.volume", "40");
+    assert!(!has_visit(&room), "it was said");
+    room.device.store.set_failing(false);
+    room.wait(100);
+    room.device.store.set_failing(true);
+    room.wait(3000);
+    assert!(has_visit(&room), "it is another time");
 }
 
 #[test]

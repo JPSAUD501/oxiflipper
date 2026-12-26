@@ -35,7 +35,7 @@ sys.path.insert(0, str(ROOT / "scripts/emulator"))
 import boot  # noqa: E402
 
 RECORDED = ROOT / "crates/golden/recorded/old-settings"
-MARK = b"oxi settings 1\0\0"
+MARK = b"oxi settings 2\0\0"
 PATIENCE = 60  # seconds
 REMOTE = "apps_data/hid_ble/.bt_hid.cfg"
 DAMAGED = ".int/.desktop.settings"
@@ -55,8 +55,46 @@ CHOSEN = {
 }
 
 
+# The names of what a card can bring, and of the choices in it. The store has only their numbers.
+NAMES = [line.split(": ")[0] for line in CHOSEN] + ["old_settings", "remote_file", "computer.name", "display.light"]
+CHOICES = ["by_name", "folders_first", "none", "folder", "short", "whole"]
+
+
 class Bad(Exception):
     pass
+
+
+def number(name: str) -> bytes:
+    """What crates/choices/src/form.rs makes of a name: three bytes of its FNV-1a."""
+    total = 0x811C9DC5
+    for byte in name.encode():
+        total = (total ^ byte) * 0x01000193 & 0xFFFFFFFF
+    return total.to_bytes(4, "little")[:3]
+
+
+def lines(kept: bytes) -> frozenset[str]:
+    """The records of the settings, each as a line."""
+    if not kept:
+        return frozenset()
+    if kept[0] != 2:
+        raise Bad(f"The settings have another form: {kept.hex()}")
+    names = {number(name): name for name in NAMES}
+    choices = {number(name): name for name in CHOICES}
+    found, at = [], 1
+    while at < len(kept):
+        name, tag = kept[at : at + 3], kept[at + 3]
+        length = tag if tag < 0x80 else tag & 0x0F
+        value = kept[at + 4 : at + 4 + length]
+        said = {
+            0x80: lambda _: "off",
+            0x90: lambda _: "on",
+            0xA0: lambda value: str(int.from_bytes(value, "little", signed=True)),
+            0xB0: lambda value: choices.get(value, value.hex()),
+            0xC0: lambda value: f"#{value.hex().upper()}",
+        }.get(tag & 0xF0, bytes.decode)
+        found.append(f"{names.get(name, name.hex())}: {said(value)}")
+        at += 4 + length
+    return frozenset(found)
 
 
 class Report(NamedTuple):
@@ -110,8 +148,7 @@ class Device(boot.Flipper):
         if at < 0:
             return None
         *numbers, length = struct.unpack_from("<5I", ram, at + len(MARK))
-        text = ram[at + len(MARK) + 20 :][:length].decode()
-        return Report(*numbers, frozenset(text.splitlines()))
+        return Report(*numbers, lines(ram[at + len(MARK) + 20 :][:length]))
 
     def until(self, what: str, is_right: Callable[[Report], bool]) -> Report:
         end = time.monotonic() + PATIENCE

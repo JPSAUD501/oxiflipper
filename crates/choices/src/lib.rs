@@ -3,13 +3,14 @@
 //! What the person chose, and where it is: the shell has it, the store of the device keeps it, and a card can bring it
 //! from Momentum.
 //!
-//! - All settings are one text in the store, with a line for each that is not as on a new device.
+//! - All settings are one value in the store, with a [record](form) for each that is not as on a new device.
 //! - The files of Momentum's own settings are taken over once, and never written. What the person chose here stays, and
 //!   what is as on a new device with Momentum was no choice.
 //! - Two files are of both firmwares, so each reads what the other writes: the options of BadUSB and the name of the
 //!   remote. When only one side changed since they were the same, that side counts. When both did, it is the choice that
 //!   was made here.
 //! - What only the person may change is never taken from a card without a yes, because anybody can write a file.
+//! - All settings of all areas have room there: [`longest`] counts it from the settings themselves.
 //!
 //! [`Choices`] stands between the task that has the shell, which calls [`Choices::turn`], and the one that has the files,
 //! which calls [`Choices::read`].
@@ -18,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 mod card;
+mod form;
 mod kept;
 mod old;
 mod shared;
@@ -37,7 +39,7 @@ use kept::Kept;
 use shared::Shared;
 
 pub use card::{Said, Why};
-pub use kept::{AFTER_RESET, NAME};
+pub use kept::{AFTER_RESET, NAME, longest};
 pub use shared::Which;
 
 /// The screens for what a card leaves to say. The area that has them gives them.
@@ -48,6 +50,9 @@ pub struct Guests {
     /// Whether the settings count that only the person may change. It is about their names, with a space between two, and
     /// its number is how many there are.
     pub asks: &'static dyn Guest,
+    /// The device could not keep something, whatever it was: the settings, the passcode or who paired. It counts until the
+    /// device turns off. That is said once, and again only after everything was kept.
+    pub unkept: &'static dyn Guest,
 }
 
 /// There is one, for the tasks of one executor.
@@ -60,7 +65,7 @@ pub struct Choices {
     why: Cell<Option<Why>>,
     /// More can still come from the card.
     is_reading: Cell<bool>,
-    /// The text in the store is not what counts any more, whatever the shell says.
+    /// What is in the store does not count any more, whatever the shell says.
     is_stale: Cell<bool>,
     unreadable: Cell<Option<&'static str>>,
     visits: Cell<Visits>,
@@ -71,6 +76,9 @@ pub struct Choices {
 struct Visits {
     unreadable: Option<u32>,
     asks: Option<u32>,
+    unkept: Option<u32>,
+    /// It was said that something is not kept.
+    is_failing: bool,
     /// Nobody answered, so it only comes again after the next start.
     was_left: bool,
 }
@@ -99,13 +107,15 @@ enum Offer {
     Written(Shared),
 }
 
+impl Visits {
+    const NONE: Self = Self { unreadable: None, asks: None, unkept: None, is_failing: false, was_left: false };
+}
+
 impl Choices {
     /// With what the store knows of the files of a card. So nobody reads a card for it before that.
     pub fn new(store: &dyn Store) -> Self {
-        let mut kept = Kept::new();
-        kept::show(store, &mut |field| kept.take(field));
         Self {
-            kept: RefCell::new(kept),
+            kept: RefCell::new(kept::read(store)),
             desk: RefCell::new(Desk::Free),
             shell: WakerSlot::new(),
             card: WakerSlot::new(),
@@ -113,13 +123,14 @@ impl Choices {
             is_reading: Cell::new(false),
             is_stale: Cell::new(false),
             unreadable: Cell::new(None),
-            visits: Cell::new(Visits { unreadable: None, asks: None, was_left: false }),
+            visits: Cell::new(Visits::NONE),
         }
     }
 
     /// Gives the shell what the store has. It is for the start, before [`Shell::start_up`].
     pub fn bring_back<A: App>(shell: &mut Shell<A>, store: &dyn Store) {
-        kept::show(store, &mut |field| shell.bring_back(field));
+        kept::bring_back(shell, store);
+        shell.settings_are_kept(shell.settings_in_short());
     }
 
     /// Waits until a card has something for the shell, which then needs a [`turn`](Self::turn). On a locked device that is
@@ -134,24 +145,25 @@ impl Choices {
 
     /// Takes what a card has, and keeps what changed. It is for each time that the shell did something.
     ///
-    /// A locked device takes nothing, because who puts the card in may not be who can open it. When the store has no room,
-    /// what was there before stays, and the next change tries it again.
+    /// A locked device takes nothing, because who puts the card in may not be who can open it. With [`Unkept::NotYet`] the
+    /// next turn tries it again, so whoever turns the device off takes one more after the store has written.
     pub fn turn<A: App>(&self, shell: &mut Shell<A>, store: &dyn Store, guests: Option<&Guests>) -> Result<(), Unkept> {
         if !shell.is_locked() {
             self.answer_card(shell);
             if let Some(guests) = guests {
-                self.visit(shell, guests);
+                self.visit(shell, store, guests);
             }
         }
         let changed = shell.has_settings_to_keep();
-        if !self.is_stale.replace(false) && changed.is_none() {
+        if !self.is_stale.get() && changed.is_none() {
             return Ok(());
         }
-        let result = kept::keep(store, &self.kept.borrow(), &|at| shell.setting_to_keep(at));
-        if let Some(changed) = changed {
-            // Also when there was no room, or each turn would try it again.
-            shell.settings_are_kept(changed);
+        let result = kept::keep(store, &self.kept.borrow(), shell);
+        self.is_stale.set(result == Err(Unkept::NotYet));
+        if self.is_stale.get() {
+            return result;
         }
+        shell.settings_are_kept(changed.unwrap_or_else(|| shell.settings_in_short()));
         let is_news = Which::ALL.into_iter().any(|which| {
             let last = self.kept.borrow().shared(which);
             let is_other = |ours: Shared| last.map_or(ours != Shared::first(which), |last| last != ours.in_short());
@@ -241,17 +253,21 @@ impl Choices {
             }
             self.visits.set(visits);
         } else {
-            set(shell, name, value);
+            shell.bring_back(name, value);
         }
         self.is_stale.set(true);
     }
 
-    fn visit<A: App>(&self, shell: &mut Shell<A>, guests: &Guests) {
+    fn visit<A: App>(&self, shell: &mut Shell<A>, store: &dyn Store, guests: &Guests) {
         let mut visits = self.visits.get();
-        let numbers = [visits.unreadable, visits.asks];
+        let numbers = [visits.unreadable, visits.asks, visits.unkept];
         while let Some((number, reply)) = shell.reply(|number| numbers.contains(&Some(number))) {
             if visits.asks.take_if(|mine| *mine == number).is_none() {
-                visits.unreadable = None;
+                visits.unreadable.take_if(|mine| *mine == number);
+                if visits.unkept.take_if(|mine| *mine == number).is_some() {
+                    // On a locked device nobody read it.
+                    visits.is_failing = reply != Reply::Locked;
+                }
                 continue;
             }
             match reply {
@@ -269,6 +285,13 @@ impl Choices {
         {
             visits.unreadable = Some(number);
             self.unreadable.set(None);
+        }
+        if !store.is_failing() {
+            visits.is_failing = false;
+        } else if !visits.is_failing
+            && let Ok(number) = shell.come(Arrival::new(guests.unkept))
+        {
+            (visits.unkept, visits.is_failing) = (Some(number), true);
         }
         let is_time = visits.asks.is_none() && !visits.was_left && !self.is_reading.get();
         if is_time && self.kept.borrow().asks().next().is_some() {
@@ -294,14 +317,9 @@ impl Choices {
 
     fn answer<A: App>(&self, shell: &mut Shell<A>, is_yes: bool) {
         if is_yes {
-            self.kept.borrow().asks().for_each(|(name, value)| set(shell, name, value));
+            self.kept.borrow().asks().for_each(|(name, value)| shell.bring_back(name, value));
         }
         self.kept.borrow_mut().forget_asks();
         self.is_stale.set(true);
     }
-}
-
-/// Changes one as whoever kept it does, because the person chose it.
-fn set<A: App>(shell: &mut Shell<A>, name: &str, value: &str) {
-    kept::field(name, value, &mut |field| shell.bring_back(field));
 }

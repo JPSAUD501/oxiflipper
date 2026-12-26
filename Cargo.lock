@@ -2091,11 +2091,13 @@ dependencies = [
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
  "oxiflipper-catalog",
+ "oxiflipper-choices",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-gallery",
  "oxiflipper-golden",
  "oxiflipper-infrared",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-ui",
@@ -3506,7 +3508,6 @@ name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
- "oxiflipper-files",
  "oxiflipper-protocol",
 ]
 
