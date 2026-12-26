@@ -28,7 +28,7 @@ pub struct Store {
 
 impl Store {
     pub const fn new(arena: &'static Arena) -> Self {
-        let shelves = Shelves::new(arena, &made::MANIFEST);
+        let shelves = Shelves(modules::Store::new(arena, &made::MANIFEST));
         Self { arena, shelves, is_on_card: Cell::new(false), loads: Cell::new(0) }
     }
 

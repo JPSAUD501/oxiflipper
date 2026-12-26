@@ -67,7 +67,6 @@ mod made {
     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
 }
 
-use arena::Arena;
 use board::Board;
 use cage::Seat;
 use header::{modules, serial::Which};
@@ -162,7 +161,7 @@ async fn begin(parts: Parts) {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
     }
     tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, shared.bluetooth)));
-    let shelves = shelves();
+    let shelves = Shelves::start(&made::MANIFEST);
     tasks.spawn(defmt::unwrap!(platform::rooms::run(shelves, keeper)));
     let slot = platform::rooms::Slot::new(keeper);
     let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys, shelves, slot };
@@ -179,13 +178,6 @@ fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Kee
 #[inline(never)]
 fn the_store(shared: &'static Shared) -> &'static Store {
     defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)))
-}
-
-/// As with the card.
-#[inline(never)]
-fn shelves() -> &'static Shelves {
-    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    defmt::unwrap!(cortex_m::singleton!(: Shelves = Shelves::new(arena, &made::MANIFEST)))
 }
 
 /// What the person chose in either firmware, as far as it is kept with the date.

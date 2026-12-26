@@ -49,8 +49,11 @@ pub enum Code<A: Area> {
 }
 
 impl Shelves {
-    pub const fn new(arena: &'static Arena, manifest: &'static Manifest) -> Self {
-        Self(Store::new(arena, manifest))
+    /// Takes the arena, so there is one of them. Apart from who asks, which would keep the room for it on the stack.
+    #[inline(never)]
+    pub fn start(manifest: &'static Manifest) -> &'static Self {
+        let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+        defmt::unwrap!(cortex_m::singleton!(: Shelves = Shelves(Store::new(arena, manifest))))
     }
 
     /// For the shell: something came, or does not come, and why.

@@ -15,7 +15,7 @@ use core::{
 
 use cortex_m::asm;
 use defmt_rtt as _;
-use embassy_executor::{InterruptExecutor, SendSpawner};
+use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, peripherals::PC10};
 use embassy_time::{Instant, Timer};
 use oxiflipper_card::Seen;
@@ -65,12 +65,16 @@ mod keys;
 #[allow(dead_code, reason = "this needs only some of it")]
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
 #[path = "../src/platform"]
 mod platform {
     pub mod condition;
+    pub mod rooms;
 }
 #[path = "../src/power.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
@@ -114,7 +118,13 @@ mod usb;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;
 
+mod made {
+    #![allow(dead_code, reason = "nothing here opens a part")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
 use board::Board;
+use rooms::Shelves;
 use shared::Shared;
 
 /// Each job has so many files of its own.
@@ -185,34 +195,52 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    let (tasks, wires) = start();
-    tasks.spawn(defmt::unwrap!(interface::run(wires)));
+    start();
     loop {
         asm::wfi();
     }
 }
 
+struct Parts {
+    shared: &'static Shared,
+    keeper: &'static card::Keeper,
+    display: display::Wires,
+    panel: oxiflipper_parts::identity::Panel,
+    keys: keys::Wires,
+}
+
 /// What this takes of the stack is free again after it, as in the firmware.
 #[inline(never)]
-fn start() -> (SendSpawner, interface::Wires) {
+fn start() {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
+    let keeper: &card::Keeper =
+        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
+    let parts = Parts { shared, keeper, display: board.display, panel: board.identity.panel, keys: board.keys };
     interrupt::LCD.set_priority(interrupts::TASKS);
-    let tasks = EXECUTOR.start(interrupt::LCD);
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+}
+
+/// The first task, which starts the others: what they share is only made for one executor.
+#[embassy_executor::task]
+async fn begin(parts: Parts) {
+    // SAFETY: this is a task, so who asks is its executor.
+    let tasks = unsafe { Spawner::for_current_executor() }.await;
+    let Parts { shared, keeper, display, panel, keys } = parts;
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     // Not Bluetooth and the modules on the header: the files here take their room, and what they leave is for the stack.
-    let panel = board.identity.panel;
-    let wires = interface::Wires { display: board.display, panel, bus: &shared.display_and_card, keys: board.keys };
+    let shelves = Shelves::start(&made::MANIFEST);
+    tasks.spawn(defmt::unwrap!(platform::rooms::run(shelves, keeper)));
+    let slot = platform::rooms::Slot::new(keeper);
+    let wires = interface::Wires { display, panel, bus: &shared.display_and_card, keys, shelves, slot };
+    tasks.spawn(defmt::unwrap!(interface::run(wires)));
 
     tasks.spawn(defmt::unwrap!(count(keeper)));
     tasks.spawn(defmt::unwrap!(go_through(keeper, shared)));
-    (tasks, wires)
 }
 
 #[embassy_executor::task]

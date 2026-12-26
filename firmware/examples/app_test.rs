@@ -49,6 +49,7 @@ use oxiflipper_services::record::{self, Cause, Last};
 use oxiflipper_tetris::Tetris;
 
 #[path = "../src/arena.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod arena;
 #[path = "../src/cage.rs"]
 mod cage;

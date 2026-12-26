@@ -72,6 +72,8 @@ mod interrupts;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/platform"]
@@ -116,12 +118,16 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
-use arena::Arena;
+mod made {
+    #![allow(dead_code, reason = "nothing here opens a part")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
 use platform::{
     condition,
     notices::{Guests, Notices},
 };
-use rooms::Rooms;
+use rooms::{Rooms, Shelves};
 use shared::Shared;
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
@@ -304,10 +310,9 @@ fn device() -> Device {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System<Rooms>>> = MaybeUninit::uninit()));
-    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let guests = Guests { low: &LOW, empty: &EMPTY, alarm: &ALARM };
     Device {
-        shell: Shell::new_in(place, || System::new(Rooms(arena)), settings),
+        shell: Shell::new_in(place, || System::new(Rooms(Shelves::start(&made::MANIFEST))), settings),
         notices: Notices::new(guests),
         on: "",
         pen: Pen(report),

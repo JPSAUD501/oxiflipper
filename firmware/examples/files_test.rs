@@ -68,6 +68,9 @@ mod keys;
 #[allow(dead_code, reason = "this needs only some of it")]
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
@@ -75,6 +78,7 @@ mod log;
 mod platform {
     pub mod card;
     pub mod condition;
+    pub mod rooms;
 }
 #[path = "../src/ports"]
 mod ports {
@@ -123,7 +127,13 @@ mod usb;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;
 
+mod made {
+    #![allow(dead_code, reason = "nothing here opens a part")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
 use board::Board;
+use rooms::Shelves;
 use shared::Shared;
 
 const HEARD: usize = 128;
@@ -226,7 +236,10 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { front, listening, asked, beacon, guest, device } =
         platform::card::start(tasks, keeper, &ports::clock::Ticking);
-    let wires = interface::Wires { display, panel, bus: &shared.display_and_card, keys };
+    let shelves = Shelves::start(&made::MANIFEST);
+    tasks.spawn(defmt::unwrap!(platform::rooms::run(shelves, keeper)));
+    let slot = platform::rooms::Slot::new(keeper);
+    let wires = interface::Wires { display, panel, bus: &shared.display_and_card, keys, shelves, slot };
     tasks.spawn(defmt::unwrap!(interface::run(wires)));
 
     for heard in &REPORT.heard {
