@@ -67,6 +67,11 @@ impl Fingers {
         self.keys.up(key)
     }
 
+    /// Since when a finger is on what was this key as it went down, whatever became of what it said.
+    pub fn down_since(&self, meant: Key) -> Option<u32> {
+        self.contacts.iter().flatten().find(|contact| contact.meant == meant).map(|contact| contact.since)
+    }
+
     /// Whatever became of what it said.
     pub const fn is_down(&self, key: Key) -> bool {
         self.contacts[key as usize].is_some()

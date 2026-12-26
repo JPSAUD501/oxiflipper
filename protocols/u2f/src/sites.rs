@@ -64,7 +64,7 @@ const SITES: &[(&str, &str)] = &[
     ("webauthn.me", "webauthn.me"),
 ];
 
-/// One of the sites that a person knows.
+/// One of the sites that a person knows. One domain has several names, and is the first of its places in the list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Known(u8);
 
@@ -97,8 +97,8 @@ impl Site {
         if is("ssh:") {
             return Self::Ssh;
         }
-        let found = SITES.iter().position(|(name, _)| is(name));
-        found.map_or(Self::Unknown(*application), |at| Self::Web(Known(at as u8)))
+        let found = SITES.iter().find(|(name, _)| is(name)).and_then(|(_, domain)| Known::new(domain));
+        found.map_or(Self::Unknown(*application), Self::Web)
     }
 }
 

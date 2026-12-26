@@ -16,7 +16,7 @@ use oxiflipper_ui::{
     Shell, Shown, Sight, Spot, Stays, Step, Target, Thing, To, Told, Wish, options, words::common,
 };
 
-use super::platform::Platform;
+use oxiflipper_pretend::Small;
 
 oxiflipper_ui::areas! {
     first front: Front = super::stand_in::front::Front;
@@ -140,13 +140,7 @@ pub mod things {
 
     impl Default for Things {
         fn default() -> Self {
-            Self {
-                folder: Line::default(),
-                row: 0,
-                name: Line::of("Casa"),
-                does: None,
-                heard: Line::default(),
-            }
+            Self { folder: Line::default(), row: 0, name: Line::of("Casa"), does: None, heard: Line::default() }
         }
     }
 
@@ -454,7 +448,9 @@ pub mod script {
     pub enum Script {
         #[default]
         Runs,
-        Asks { selected: usize },
+        Asks {
+            selected: usize,
+        },
         Sends,
     }
 
@@ -558,12 +554,14 @@ pub mod script {
     }
 }
 
-/// What it opens for goes out for as long as OK is down.
+/// What it has goes out for as long as OK is down, also when that was before it opened.
 pub mod gate {
     use super::*;
 
     #[derive(Default, Stays)]
-    pub struct Gate;
+    pub struct Gate {
+        is_sending: bool,
+    }
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
     pub struct Send;
@@ -590,19 +588,30 @@ pub mod gate {
         type Held = ();
 
         fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
-            matches!(to, To::Use(_)).then_some(())
+            self.is_sending = matches!(to, To::Use(_));
+            matches!(to, To::Use(_) | To::File(_)).then_some(())
         }
 
         fn nature(&self) -> Nature {
-            Nature { says: Says::SendingWhileHeld, ..Nature::STILL }
+            let says = if self.is_sending { Says::SendingWhileHeld } else { Says::Nothing };
+            Nature { says, ..Nature::STILL }
         }
 
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
-            to.view("sends", &View::new("Gate", message("Sends")));
+            let action = Some(Action::hold("Send").sends());
+            let name = if self.is_sending { "sends" } else { "" };
+            to.view(name, &View { action, ..View::new("Gate", message("Sends")) });
         }
 
-        fn touch(&mut self, _: Touch, _: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
-            Change::Stay.into()
+        fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
+            match touch {
+                _ if is_ok => {
+                    self.is_sending = true;
+                    Change::Moved.into()
+                }
+                Touch::Press(Key::Back) => Step::Leave,
+                _ => Change::Stay.into(),
+            }
         }
 
         fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
@@ -610,7 +619,7 @@ pub mod gate {
         }
 
         fn work(&self) -> Option<Send> {
-            Some(Send)
+            self.is_sending.then_some(Send)
         }
 
         fn is_unsaved(&self) -> bool {
@@ -618,7 +627,7 @@ pub mod gate {
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-            give("", Self);
+            give("", Self::default());
         }
     }
 }
@@ -1090,6 +1099,10 @@ pub mod tape {
             Self::code(self.part()).touch(self, touch, is_ok, around)
         }
 
+        fn retreat(&mut self) -> bool {
+            core::mem::take(&mut self.is_playing)
+        }
+
         fn is_unsaved(&self) -> bool {
             self.length > 0
         }
@@ -1222,16 +1235,16 @@ impl Guest for Comes {
 }
 
 pub struct Device {
-    pub shell: Shell<System<Platform>>,
-    pub platform: Platform,
+    pub shell: Shell<System<Small>>,
+    pub memory: Small,
     pub now: u32,
 }
 
 impl Device {
     pub fn new() -> Self {
-        let platform = Platform::default();
-        let shell = Shell::new(System::new(platform.clone()), Settings::default());
-        let mut device = Self { shell, platform, now: 0 };
+        let memory = Small::default();
+        let shell = Shell::new(System::new(memory.clone()), Settings::default());
+        let mut device = Self { shell, memory, now: 0 };
         device.wait(1000);
         device
     }
@@ -1271,6 +1284,9 @@ impl Device {
         for _ in 0..milliseconds / 10 {
             self.now += 10;
             self.shell.tick(self.now);
+            if let Some(how) = self.memory.news(self.now) {
+                self.shell.arrived(how);
+            }
             self.shell.picture();
         }
     }

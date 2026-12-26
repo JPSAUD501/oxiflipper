@@ -3,6 +3,8 @@
 //! Whose each thing is that goes on, and the one way in which a program loses all of it. Nobody works it out from who
 //! acted last: a command and a job have it with them, and what goes on by itself has it with the area where it does.
 
+use oxiflipper_protocol::oxi::ProblemCode;
+
 use super::{App, Change, DEEPEST, End, Says, Shell};
 use crate::work::{By, Place, is_same, needs_permit};
 
@@ -93,6 +95,7 @@ impl<A: App> Shell<A> {
     pub(super) fn is_acting(&self) -> bool {
         self.acted.is_some()
             || self.is_beside_acting()
+            || self.opens_for_program()
             || self.pending.as_ref().is_some_and(|pending| pending.by == By::Agent)
             || !self.is_covered() && self.asker() == Some(By::Agent) && self.goes_on_by_itself()
             || self
@@ -135,6 +138,9 @@ impl<A: App> Shell<A> {
     pub(super) fn take_from_program(&mut self) {
         self.pending = None;
         self.take_sides_from_program();
+        if self.opens_for_program() {
+            self.gives_up(ProblemCode::StoppedByPerson);
+        }
         self.askers.forget_program();
         if let Some(given) = self.given.as_mut().filter(|given| given.by == By::Agent) {
             given.is_wanted = false;
