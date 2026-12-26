@@ -53,6 +53,7 @@ oxiflipper-sandbox = { path = "crates/sandbox" }
 oxiflipper-scenery = { path = "crates/scenery" }
 oxiflipper-second-core = { path = "crates/second-core" }
 oxiflipper-services = { path = "crates/services" }
+oxiflipper-shortcuts = { path = "crates/shortcuts" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-sketch = { path = "crates/sketch" }
 oxiflipper-speaker = { path = "crates/speaker" }
