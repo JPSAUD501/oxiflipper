@@ -93,7 +93,7 @@ pub mod bluetooth {
     pub const APPEARANCE: u16 = 0x03C1;
     pub const REPORT_MAP: [u8; 139] = super::report_map(1);
 
-    pub(crate) const SERVICE_NUMBER: u16 = 0x1812;
+    pub(crate) const SERVICE_NUMBER: Uuid = Uuid::Short(0x1812);
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     pub enum Part {
@@ -129,7 +129,7 @@ pub mod bluetooth {
         const LAMPS: Characteristic =
             report(ReportReference::Output(1), P::READ.and(P::WRITE).and(P::WRITE_WITHOUT_RESPONSE), 1);
         Service::new(
-            Uuid::Short(SERVICE_NUMBER),
+            SERVICE_NUMBER,
             &[
                 (Part::Protocol, part(0x2A4E, P::READ.and(P::WRITE_WITHOUT_RESPONSE), 1)),
                 (Part::Keyboard, input(1, 8)),

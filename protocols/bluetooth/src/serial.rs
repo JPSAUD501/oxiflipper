@@ -43,13 +43,12 @@ pub fn profile(address: Address, name: &str, case: Option<Case>) -> Profile {
     Profile {
         address,
         name: Name::new(if name.is_empty() { "Flipper" } else { name }),
-        service: 0x3080
-            | match case {
-                None => 0,
-                Some(Case::Black) => 1,
-                Some(Case::White) => 2,
-                Some(Case::Transparent) => 3,
-            },
+        service: Uuid::Short(match case {
+            None => 0x3080,
+            Some(Case::Black) => 0x3081,
+            Some(Case::White) => 0x3082,
+            Some(Case::Transparent) => 0x3083,
+        }),
         // Upstream's own. Bluetooth has given this number to nothing.
         appearance: 0x8600,
         pairing: Pairing::ShowCode,

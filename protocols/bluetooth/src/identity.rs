@@ -22,6 +22,8 @@ pub enum AddressKind {
 }
 
 impl<const N: usize> Name<N> {
+    /// In bytes.
+    pub const LONGEST: usize = N;
     pub const EMPTY: Self = Self { bytes: [0; N], length: 0 };
 
     /// As much of the text as there is room for, up to a whole letter.

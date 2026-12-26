@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod apps;
+
 use oxiflipper_bluetooth::{Pairings, PairingsFault, RootKeys};
 use oxiflipper_files::SAVED_HEADER;
 use oxiflipper_ports::{Card, Files, Folder, Path, Store, Unkept};
@@ -50,6 +52,10 @@ pub enum Trouble {
     Unreadable(Book),
     /// The device has no room to keep who paired.
     Unkept(Book),
+    /// The same, of an app.
+    UnkeptOfApp,
+    /// The device could not write that an app forgets who paired with it, so that app still knows them.
+    NotForgottenByApp,
 }
 
 /// A file on the card.
@@ -239,7 +245,7 @@ impl<'p> Shelf<'p> {
         let mut from = 0;
         loop {
             let mut piece = [0; PIECE];
-            let length = read(store, book, from, &mut piece);
+            let length = read(store, book.name(), from, &mut piece);
             if length == 0 {
                 break;
             }
@@ -256,12 +262,13 @@ impl<'p> Shelf<'p> {
         Ok(())
     }
 
-    /// Takes every book from the device and from the card, and the files of the apps that Momentum has. Each begins again
+    /// Takes every book from the device and from the card, the pairings of apps, and the files that those of Momentum have. Each begins again
     /// when it is opened.
     pub async fn clear(&mut self, has_card: bool) -> Result<(), Unkept> {
         for book in Book::ALL {
             self.store.keep(book.name(), &mut |_| 0)?;
         }
+        self.store.keep(Self::APPS, &mut |_| 0)?;
         if has_card {
             let books = Book::ALL.into_iter().flat_map(|book| [Some(book.path()), book.old_path()]).flatten();
             for path in books.chain(OF_APPS) {
@@ -343,9 +350,9 @@ fn keys_of(sheet: &Sheet) -> RootKeys {
 }
 
 /// Copies what the store has from this place on, and says how much.
-fn read(store: &dyn Store, book: Book, from: usize, into: &mut [u8]) -> usize {
+fn read(store: &dyn Store, name: &str, from: usize, into: &mut [u8]) -> usize {
     let (mut at, mut length) = (0, 0);
-    store.show(book.name(), &mut |piece| {
+    store.show(name, &mut |piece| {
         let new = piece.get((from + length).saturating_sub(at)..).unwrap_or_default();
         let room = into.get_mut(length..).unwrap_or_default();
         length += room.iter_mut().zip(new).map(|(to, from)| *to = *from).count();

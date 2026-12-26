@@ -6,6 +6,9 @@ use oxiflipper_parts::identity::Case;
 
 use crate::{About, Book, Role};
 
+/// The folder of an app in `apps_data`.
+pub type AppFolder = Name<64>;
+
 /// Who wants what of Bluetooth, and what it should be then. There is one radio, and it is one thing at a time.
 ///
 /// Somebody who took it comes first. Then the phones, for as long as the person lets them, so they come back by
@@ -46,6 +49,28 @@ pub enum Use {
     Keyboard { book: Book, profile: Profile },
     /// For the tests of the radio.
     Tests,
+    App(AppUse),
+}
+
+/// What an app is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AppUse {
+    /// By which its pairings are kept apart from those of all others.
+    pub folder: AppFolder,
+    pub what: AppRole,
+    pub profile: Profile,
+    /// Each time that it takes the radio is a new role, also when it says the same: its services may be others.
+    turn: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AppRole {
+    /// A keyboard, a mouse and the keys of a player.
+    Controls,
+    /// The serial port of Momentum.
+    Serial,
+    /// What its [`Layout`](crate::Layout) says.
+    Own,
 }
 
 /// The number of one time that somebody took the radio. Who comes later has another, so an old one can do no harm.
@@ -109,7 +134,7 @@ impl Table {
     /// Gives the radio to `who`, which is the name that a person reads. Who has it already gets it again, for the same or
     /// for something else. It is only taken from another when `takes_over` says so, which is for what the person opens: a
     /// program never pushes aside what the person does.
-    pub fn take(&mut self, who: &str, what: Use, takes_over: bool) -> Result<Claim, Taken> {
+    pub fn take(&mut self, who: &str, mut what: Use, takes_over: bool) -> Result<Claim, Taken> {
         let who = Text::of(who);
         if self.is_closed {
             return Err(Taken::Closed);
@@ -122,6 +147,9 @@ impl Table {
         }
         self.claims = self.claims.wrapping_add(1);
         let claim = Claim(self.claims);
+        if let Use::App(app) = &mut what {
+            app.turn = self.claims;
+        }
         self.holder = Some(Holder { claim, who, what });
         Ok(claim)
     }
@@ -139,8 +167,17 @@ impl Table {
         self.holder.take_if(|holder| holder.who == who).is_some()
     }
 
+    /// Whatever an app is, it is not any more. For what the firmware does to the pairings, which an app may not outlive.
+    pub fn end_app(&mut self) {
+        self.holder.take_if(|holder| matches!(holder.what, Use::App(_)));
+    }
+
     pub fn claim(&self) -> Option<Claim> {
         self.holder.as_ref().map(|holder| holder.claim)
+    }
+
+    pub const fn is_closed(&self) -> bool {
+        self.is_closed
     }
 
     /// The one that should go out now.
@@ -175,31 +212,52 @@ impl Table {
     }
 }
 
+impl AppUse {
+    pub const fn new(folder: AppFolder, what: AppRole, profile: Profile) -> Self {
+        Self { folder, what, profile, turn: 0 }
+    }
+}
+
 impl Wish {
+    /// Whose pairings it needs, when they are those of an app.
+    pub const fn app(&self) -> Option<&AppUse> {
+        match self {
+            Self::Held(Use::App(app)) if app.profile.keeps_devices => Some(app),
+            _ => None,
+        }
+    }
+
     /// The pairings that it needs before it begins.
     pub const fn book(&self) -> Option<Book> {
         match self {
             Self::Phones(_) => Some(Book::Phones),
             Self::Held(Use::Keyboard { book, .. }) => Some(*book),
-            Self::Nothing | Self::Beacon | Self::Held(Use::Tests) => None,
+            Self::Nothing | Self::Beacon | Self::Held(Use::Tests | Use::App(_)) => None,
         }
     }
 
     /// Whether what pairs meanwhile is known from then on.
     pub const fn keeps_devices(&self) -> bool {
         match self {
-            Self::Phones(profile) | Self::Held(Use::Keyboard { profile, .. }) => profile.keeps_devices,
+            Self::Phones(profile)
+            | Self::Held(Use::Keyboard { profile, .. } | Use::App(AppUse { profile, .. })) => profile.keeps_devices,
             Self::Nothing | Self::Beacon | Self::Held(Use::Tests) => false,
         }
     }
 
-    /// `room` is how many bytes of a phone can wait until they are read.
+    /// `room` is how many bytes of a phone can wait until they are read. An app gets half of it, because where a packet ends
+    /// waits with it.
     pub const fn role(&self, about: About, room: u16) -> Option<Role> {
         Some(match *self {
             Self::Nothing => return None,
             Self::Beacon | Self::Held(Use::Tests) => Role::Alone,
             Self::Phones(profile) => Role::Phone { profile, about, room },
             Self::Held(Use::Keyboard { profile, .. }) => Role::Keyboard { profile, about },
+            Self::Held(Use::App(AppUse { what, profile, .. })) => match what {
+                AppRole::Controls => Role::Keyboard { profile, about },
+                AppRole::Serial => Role::Serial { profile, about, room: room / 2 },
+                AppRole::Own => Role::Own { profile },
+            },
         })
     }
 }

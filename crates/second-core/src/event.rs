@@ -54,6 +54,8 @@ pub(crate) enum Event<'e> {
     Written {
         place: u16,
         offset: u16,
+        /// More of the same is to come.
+        goes_on: bool,
         bytes: &'e [u8],
     },
     GotTheMessage,
@@ -160,10 +162,14 @@ impl<'e> Event<'e> {
             0x0800 => Self::PaceAnswered { is_accepted: packet.word()? == 0 },
             0x0C01 => {
                 let place = packet.word()?;
-                // The highest bit says that more of the same is to come.
-                let offset = packet.word()? & 0x7FFF;
+                let offset = packet.word()?;
                 let length = usize::from(packet.word()?);
-                Self::Written { place, offset, bytes: packet.0.get(..length)? }
+                Self::Written {
+                    place,
+                    offset: offset & 0x7FFF,
+                    goes_on: offset & 0x8000 != 0,
+                    bytes: packet.0.get(..length)?,
+                }
             }
             0x0C03 => Self::PacketAgreed { bytes: packet.word()? },
             0x0C17 => Self::GotTheMessage,

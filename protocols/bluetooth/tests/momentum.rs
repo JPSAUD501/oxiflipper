@@ -57,7 +57,8 @@ fn authentication(profile: &Profile) -> [String; 2] {
 }
 
 fn seen(profile: &Profile, pace: Pace) -> String {
-    let (service, name) = (hex(&profile.service.to_le_bytes()), profile.name.as_str());
+    let Uuid::Short(service) = profile.service else { panic!("upstream's are short") };
+    let (service, name) = (hex(&service.to_le_bytes()), profile.name.as_str());
     format!("seen every {} to {}, services 02{service}, name {name}", pace.least, pace.most)
 }
 

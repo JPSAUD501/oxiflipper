@@ -114,7 +114,7 @@ impl ReportReference {
 
 impl Characteristic {
     /// Itself and its value, what turns its messages on, and what says which report it is.
-    const fn places(&self) -> u8 {
+    pub const fn places(&self) -> u8 {
         2 + self.properties.can_tell() as u8 + self.report.is_some() as u8
     }
 }

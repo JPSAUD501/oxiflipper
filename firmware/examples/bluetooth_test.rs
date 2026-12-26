@@ -120,6 +120,8 @@ struct Report {
     /// And as `.bt_hid.keys` of the remote.
     remote: Record<{ Pairings::LONGEST }>,
     known: Record<512>,
+    /// No app pairs here, and all that paired are forgotten there too.
+    apps: Record<1>,
 }
 
 /// What is kept under a name, for as long as this runs.
@@ -148,6 +150,7 @@ static REPORT: Report = Report {
     phones: Record::new(),
     remote: Record::new(),
     known: Record::new(),
+    apps: Record::new(),
 };
 
 impl<const MOST: usize> Record<MOST> {
@@ -169,6 +172,7 @@ impl Kept {
             "bluetooth.phones" => Some(REPORT.phones.parts()),
             "bluetooth.remote" => Some(REPORT.remote.parts()),
             "bluetooth.known" => Some(REPORT.known.parts()),
+            Shelf::APPS => Some(REPORT.apps.parts()),
             _ => None,
         }
     }
@@ -378,7 +382,7 @@ async fn person(keys: Keys, parts: &'static Parts, roles: &'static Roles) {
                     let mut pressed = Keyboard::default();
                     pressed.keys.press(Key::A);
                     for keyboard in [pressed, Keyboard::default()] {
-                        bluetooth.reports.send(Pressed::Keyboard(keyboard)).await;
+                        bluetooth.report(Pressed::Keyboard(keyboard)).await;
                     }
                 }
                 _ => {

@@ -24,7 +24,8 @@ use embassy_time::{Duration, Timer, with_timeout};
 use oxiflipper_bluetooth::{Beacon, RootKeys};
 use oxiflipper_ports::{LinkTrouble, Silent};
 use oxiflipper_second_core::{
-    About, BeaconOf, Book, Claim, Device, Known as Paired, Me, Role, Roster, Shelf, Table, Taken, Trouble, Use, Wish,
+    About, AppFolder, AppUse, BeaconOf, Book, Claim, Device, Known as Paired, Layout, Me, Role, Roster, Shelf, Table,
+    Taken, Trouble, Use, Wish,
 };
 use oxiflipper_storage::Stamp;
 
@@ -64,6 +65,8 @@ struct Now {
     /// The number in the roster of who has a session.
     here: Option<u32>,
     errand: Errand,
+    /// The app whose pairings go before anything else begins.
+    forgets: Option<AppFolder>,
     trouble: Option<Trouble>,
 }
 
@@ -113,6 +116,7 @@ impl Roles {
             roster: Roster::new(),
             here: None,
             errand: Errand::Nothing,
+            forgets: None,
             trouble: None,
         };
         Self {
@@ -158,7 +162,12 @@ impl Roles {
 
     /// Goes out until it is taken back with none, beside whatever else there is.
     pub fn set_beacon(&self, of: BeaconOf, beacon: Option<Beacon>) {
-        self.change(|now| now.table.set_beacon(of, beacon));
+        self.change(|now| {
+            let before = now.table.beacon();
+            now.table.set_beacon(of, beacon);
+            // What was said of the one before does not count for this one.
+            now.is_beacon_refused &= now.table.beacon() == before;
+        });
     }
 
     /// Why the beacon of this one does not go out, or would not.
@@ -167,6 +176,7 @@ impl Roles {
             return Some(Silent::NoStack);
         }
         self.look(|now| match of {
+            _ if now.table.is_closed() => Some(Silent::InUse),
             BeaconOf::Find if now.table.has_app_beacon() => Some(Silent::InUse),
             BeaconOf::Find | BeaconOf::App => now.is_beacon_refused.then_some(Silent::CannotDoIt),
         })
@@ -184,6 +194,25 @@ impl Roles {
         let claim = self.change(|now| now.table.take(who, what, takes_over))?;
         self.wake();
         Ok(Hold { roles: self, claim })
+    }
+
+    /// [`Roles::take`] for the app that the person has open and that a key of theirs began, so it takes over. `layout` is
+    /// what is in it when it is something of its own.
+    pub fn take_for_app(&self, who: &str, app: AppUse, layout: &Layout) -> Result<Hold<'_>, Taken> {
+        self.bluetooth.set_layout(layout);
+        self.take(who, Use::App(app), true)
+    }
+
+    /// Forgets who paired with this app, and with no other, before anything begins that was not on yet. False while that
+    /// of another app is still to be done.
+    pub fn forget_app(&self, folder: AppFolder) -> bool {
+        let forgets = self.change(|now| *now.forgets.get_or_insert(folder));
+        forgets == folder
+    }
+
+    /// Whether somebody has it, for something else than the phones.
+    pub fn is_taken(&self) -> bool {
+        self.look(|now| now.table.claim().is_some())
     }
 
     /// Takes the radio from who has this name. False when it is not the one that has it.
@@ -323,6 +352,11 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
             self.answer(which, result).await;
             return;
         }
+        if let Some(folder) = roles.look(|now| now.forgets) {
+            self.forget_app(&folder).await;
+            roles.look(|now| now.forgets = None);
+            return;
+        }
         if roles.look(|now| mem::take(&mut now.is_new_card)) {
             self.meet_the_card().await;
         }
@@ -357,7 +391,7 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
             Either4::First(()) | Either4::Second(_) => {}
             Either4::Third(()) => roles.look(|now| now.is_beacon_refused = true),
             Either4::Fourth(sheet) => {
-                self.keep(self.on.book().filter(|_| self.on.keeps_devices()), sheet).await;
+                self.keep_what_paired(self.on, sheet).await;
                 self.wants_list = true;
             }
         }
@@ -368,7 +402,11 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
             return;
         }
         let Some(role) = wish.role(self.roles.about, ROOM as u16) else { return };
-        let Some(keys) = self.open(wish.book()).await else {
+        let keys = match wish.app() {
+            Some(app) => self.open_app(&app.folder).await,
+            None => self.open(wish.book()).await,
+        };
+        let Some(keys) = keys else {
             Timer::after(AGAIN_AFTER).await;
             return;
         };
@@ -382,12 +420,13 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
     /// Ends the role, and keeps what changed last. False when there is no Bluetooth.
     async fn rest(&mut self) -> bool {
         let was = mem::replace(&mut self.on, Wish::Nothing);
+        self.roles.look(|now| now.given = None);
         if !self.giver.rest().await {
             return false;
         }
         let (sheet, is_new) = self.giver.sheet().await;
         if is_new {
-            self.keep(was.book().filter(|_| was.keeps_devices()), sheet).await;
+            self.keep_what_paired(was, sheet).await;
         }
         true
     }
@@ -416,6 +455,41 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
         self.say(trouble);
         self.write(book).await;
         Some(keys)
+    }
+
+    async fn open_app(&mut self, folder: &AppFolder) -> Option<RootKeys> {
+        let has_card = self.roles.look(|now| now.has_card);
+        let (mut known, _) = self.giver.sheet().await;
+        let sheet = known.sheet()?;
+        if let Some(keys) = self.shelf.open_app(folder, has_card, sheet).await {
+            return Some(keys);
+        }
+        let keys = self.root_keys().await?;
+        self.shelf.begin_app(keys, sheet);
+        Some(keys)
+    }
+
+    async fn forget_app(&mut self, folder: &AppFolder) {
+        // A phone that is here for something else stays.
+        if self.on.app().is_some_and(|app| app.folder == *folder) {
+            self.rest().await;
+        }
+        let has_card = self.roles.look(|now| now.has_card);
+        if self.shelf.forget_app(folder, has_card).await.is_err() {
+            self.say(Some(Trouble::NotForgottenByApp));
+        }
+    }
+
+    /// Keeps the pairings of a role that has some, wherever they are kept.
+    async fn keep_what_paired(&mut self, role: Wish, mut known: Known) {
+        let Some(app) = role.app() else {
+            return self.keep(role.book().filter(|_| role.keeps_devices()), known).await;
+        };
+        if let Some(sheet) = known.sheet()
+            && self.shelf.keep_app(&app.folder, sheet).is_err()
+        {
+            self.say(Some(Trouble::UnkeptOfApp));
+        }
     }
 
     /// None when there are no random numbers. Keys that somebody could guess protect nobody, so the role waits.
@@ -509,6 +583,8 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
     }
 
     async fn forget(&mut self, which: Which) -> Result<(), LinkTrouble> {
+        // It would begin again by itself, and an app has to know when what it is ends.
+        self.roles.look(|now| now.table.end_app());
         let number = match which {
             Which::One(number) => number,
             Which::All => {

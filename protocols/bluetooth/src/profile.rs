@@ -2,7 +2,7 @@
 
 use core::ops::RangeInclusive;
 
-use crate::{Address, Name, Pace};
+use crate::{Address, Name, Pace, Uuid};
 
 /// How a new device proves that it is the one that the person holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,7 +22,7 @@ pub struct Profile {
     pub address: Address,
     pub name: Name<19>,
     /// The number of the service in the signal, by which another device finds this one before it connects.
-    pub service: u16,
+    pub service: Uuid,
     /// What it looks like, for the picture that a phone shows.
     pub appearance: u16,
     pub pairing: Pairing,

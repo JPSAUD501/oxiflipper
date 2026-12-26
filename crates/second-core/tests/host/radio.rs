@@ -159,7 +159,11 @@ impl Radio {
                 let _everybody = words.word();
                 let _service = words.word();
                 let name = &self.names[&words.word()];
-                let kind = if words.byte() == 2 { ", then an indication" } else { "" };
+                let kind = match words.byte() {
+                    0 => "",
+                    1 => ", then it is told",
+                    _ => ", then an indication",
+                };
                 let (length, offset) = (words.word(), words.word());
                 let line = format!("value {name}, {} bytes at {offset} of {length}{kind}", words.counted().len());
                 line
@@ -168,12 +172,17 @@ impl Radio {
                 assert_eq!(words.byte(), 0);
                 let (least, most) = (words.word(), words.word());
                 assert_eq!(words.some(2), [0, 0]);
-                let name = &words.counted()[1..];
+                let name = words.counted().get(1..).unwrap_or_default();
                 let services = hex(words.counted());
                 format!(
                     "seen every {least} to {most}, services {services}, name {}",
                     str::from_utf8(name).expect("text")
                 )
+            }
+            0x2009 => {
+                let answer = words.counted();
+                assert_eq!((usize::from(answer[0]), answer[1]), (answer.len() - 1, 0x09), "a whole name");
+                format!("answers with the name {}", str::from_utf8(&answer[2..]).expect("text"))
             }
             0xFC81 => "not seen".to_owned(),
             0xFCB0 => {
@@ -245,6 +254,12 @@ pub fn paired(status: u8) -> Vec<u8> {
 }
 
 pub fn written(place: u16, bytes: &[u8]) -> Vec<u8> {
+    written_at(place, 0, false, bytes)
+}
+
+/// A piece of what was written.
+pub fn written_at(place: u16, offset: u16, goes_on: bool, bytes: &[u8]) -> Vec<u8> {
+    let offset = offset | u16::from(goes_on) << 15;
     let length = bytes.len() as u16;
-    of_st(0x0C01, &[&(place + 1).to_le_bytes()[..], &[0, 0], &length.to_le_bytes(), bytes].concat())
+    of_st(0x0C01, &[&(place + 1).to_le_bytes()[..], &offset.to_le_bytes(), &length.to_le_bytes(), bytes].concat())
 }
