@@ -2362,6 +2362,7 @@ dependencies = [
  "oxiflipper-tetris",
  "oxiflipper-turns",
  "oxiflipper-type4",
+ "oxiflipper-typist",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-usb",
@@ -2980,6 +2981,7 @@ dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-hid",
  "oxiflipper-nfc",
  "oxiflipper-services",
  "oxiflipper-signal",
@@ -3469,6 +3471,20 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-nfc",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-typist"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-hid",
+ "oxiflipper-ports",
 ]
 
 [[package]]

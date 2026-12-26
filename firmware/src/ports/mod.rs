@@ -10,6 +10,7 @@ pub mod clock;
 pub mod ear;
 pub mod emitter;
 pub mod files;
+pub mod keyboard;
 pub mod links;
 pub mod log;
 pub mod machine;

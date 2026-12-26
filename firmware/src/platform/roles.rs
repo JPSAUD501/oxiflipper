@@ -186,6 +186,11 @@ impl Roles {
         Ok(Hold { roles: self, claim })
     }
 
+    /// Whether somebody has it, for something else than the phones.
+    pub fn is_taken(&self) -> bool {
+        self.look(|now| now.table.claim().is_some())
+    }
+
     /// Takes the radio from who has this name. False when it is not the one that has it.
     pub fn free(&self, who: &str) -> bool {
         let is_the_one = self.change(|now| now.table.free(who));
