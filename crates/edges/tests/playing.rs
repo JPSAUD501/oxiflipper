@@ -2,7 +2,7 @@
 
 //! What is played, against a timer that does with the entries what the manual of the chip says.
 
-use oxiflipper_edges::{Beat, Bursts, Entry, PER_MICRO, Plan, Progress, Queue, Tick, Waves, Width};
+use oxiflipper_edges::{Beat, Bursts, Entry, Left, PER_MICRO, Plan, Progress, Queue, Tick, Waves, Width};
 use oxiflipper_infrared::{Decoder, Found, SILENCE};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
 use proptest::prelude::*;
@@ -158,6 +158,34 @@ proptest! {
             play(Bursts::new(beat, Level::Low), &pulses, || steps.next().unwrap_or(1), burst(beat));
         prop_assert_eq!(end, Progress::Over);
         prop_assert!(furthest(&played, &joined(&pulses, PER_MICRO.into())) <= u64::from(beat.period / 2));
+    }
+
+    #[test]
+    fn what_is_left_is_known_however_long_a_reader_with_another_clock_listens(
+        entries in prop::collection::vec(1_u64..100_000, 1..500),
+        gaps in prop::collection::vec(1_u64..200_000, 1..20),
+        // In thousandths.
+        faster in -5_i64..=5,
+    ) {
+        let all: u64 = entries.iter().sum();
+        let longest_gap = gaps.iter().copied().max().unwrap_or(0);
+        let mut left = Left::new(0);
+        entries.iter().for_each(|entry| left.wrote(*entry));
+        let start = 1 << 40;
+        left.start(start);
+        let (mut now, mut ends_at, mut entries) = (start, 0, entries.iter().peekable());
+        for gap in gaps.iter().cycle() {
+            now += gap;
+            let played = (now - start) * 1000_u64.strict_add_signed(faster) / 1000;
+            if played >= all {
+                break;
+            }
+            left.follow(now, core::iter::from_fn(|| {
+                entries.next_if(|entry| ends_at + **entry <= played).inspect(|entry| ends_at += **entry).copied()
+            }));
+            // Off by the time between two looks, and by what the clocks differ in one entry. It never adds up.
+            prop_assert!(left.until_over().abs_diff(all - played) <= longest_gap + 100_000 / 100);
+        }
     }
 
     #[test]

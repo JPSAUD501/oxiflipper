@@ -55,6 +55,7 @@ oxiflipper-services = { path = "crates/services" }
 oxiflipper-shortcuts = { path = "crates/shortcuts" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-sketch = { path = "crates/sketch" }
+oxiflipper-speaker = { path = "crates/speaker" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-table = { path = "crates/table" }

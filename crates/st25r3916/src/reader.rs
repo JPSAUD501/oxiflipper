@@ -65,7 +65,7 @@ impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
     async fn turn_off(&mut self, off: Cycles) -> Result<(), Fault> {
         let radio = &mut *self.job.0;
         self.technology = None;
-        radio.rest()?;
+        radio.bus.rest()?;
         let until = radio.line.now().plus(off);
         radio.line.wait(until).await;
         Ok(())

@@ -4,45 +4,62 @@
 //!
 //! ```text
 //! Radio (asleep) --tune--> Tuned (silent) --receive--> Receiving
-//!                                         --send-----> Sending, or a packet that is gone
+//!       ^                     ^           --send-----> Sending
+//!       |                     '-----stop------------------'
+//!       '------------off, or a step that failed-----------'
 //! ```
 //!
-//! Each arrow gives a value, and dropping it goes back: from the air to silence, and from silence to sleep. So a job that
-//! is dropped at any `await` leaves nothing on, and no code has to remember to stop. To send takes the [`Rules`] of the
-//! person's device each time, so nothing can go on the air without asking them.
+//! Each state owns the chip, and a step takes one and gives the next. So whoever uses the chip for longer than a function
+//! keeps a value and nothing that points into another. Any state but the first puts the chip to sleep when it is dropped,
+//! so a job that is dropped anywhere leaves nothing on, and no code has to remember to stop. A step that fails does the
+//! same, and gives the [`Radio`] back with its reason.
+//!
+//! To send takes the [`Rules`] of the person's device and its [`Airtime`] each time, so nothing can go on the air without
+//! asking them, and nothing is on the air without being counted.
+//!
+//! Whoever is asked for one thing after another, by somebody who does not know these states, keeps a [`Tuner`], which goes
+//! from any of them to any other.
 //!
 //! What a job does with the data pin is not here. Pulses belong to a timer, and the timer to whoever holds the pin.
 //!
-//! # Why transfers block and waits do not
+//! # Why steps block and packets do not
 //!
-//! A transfer is one to nine bytes, and up to 64 for a packet: from 2 to 80 us on the bus. Going through the executor
-//! would cost about as much, for each of the thirty or so that tuning takes. And a value that is dropped cannot wait, so
-//! the blocking way has to be there in any case. What takes long is the chip itself, up to a millisecond to calibrate and
-//! any time at all for a packet, and those are awaited. So the bus is [`embedded_hal::spi::SpiBus`], which Embassy has
-//! for both of its modes, and the time is [`embedded_hal_async::delay::DelayNs`].
+//! A step writes registers and waits for the chip to calibrate: from one to three milliseconds, far less than a frame.
+//! Whoever asks for a frequency gets the next one, or the reason why not, as an answer and not as something to wait for,
+//! and a chip that is dropped has to be stopped without waiting in any case. A chip that does not get there is given up
+//! after two milliseconds, and a module that is gone costs two more to put to rest. A packet comes when it comes, so that
+//! is awaited, and so is one that goes.
 //!
-//! It is the bus and not a `SpiDevice`, because the chip says that it woke up on the data line of the bus, between being
-//! selected and the first bit, and a `SpiDevice` cannot look at it there.
+//! So the bus is [`embedded_hal::spi::SpiBus`], which Embassy has for both of its modes. It is the bus and not a
+//! `SpiDevice`, because the chip says that it woke up on the data line of the bus, between being selected and the first
+//! bit, and a `SpiDevice` cannot look at it there.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod airtime;
 mod chip;
 mod frequency;
 mod preset;
 mod radio;
+mod region;
 mod registers;
 mod rules;
+mod tuner;
 
+pub use airtime::Airtime;
 pub use chip::{Board, Front, Wiring};
 pub use embedded_hal::spi::{ErrorKind, MODE_0 as BUS_MODE};
 pub use frequency::{Frequency, Path};
 pub use preset::{Direct, Packets, Preset, Problem};
 pub use radio::{
-    DataPin, Identity, LONGEST_PACKET, Payload, Pull, Radio, Received, Receiving, Sending, Strength, Trouble, Tuned,
+    DataPin, Failed, Identity, LONGEST_PACKET, Payload, Pull, Radio, Received, Receiving, Sending, Strength, Trouble,
+    Tuned,
 };
+pub use region::Region;
 pub use registers::{Register, Registers};
 pub use rules::{Band, Place, Range, Refusal, Rules};
+pub use tuner::{Station, Tuner};
 
 /// In hertz. The data sheet allows 9 MHz for a byte or two, and this when more go in a row without a pause (table 22).
 /// Upstream runs the bus at 8 MHz.

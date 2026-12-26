@@ -30,7 +30,12 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
+#[expect(dead_code, reason = "the shell does not apply the settings yet")]
+mod platform;
+#[expect(dead_code, reason = "no job has them yet")]
+mod ports;
 mod power;
+mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
 mod restart;
@@ -49,6 +54,7 @@ mod trial;
 mod turns;
 #[expect(dead_code, reason = "no command line, script, security key or disk yet")]
 mod usb;
+mod voice;
 mod watch;
 
 use board::Board;
@@ -81,6 +87,7 @@ fn main() -> ! {
 #[inline(never)]
 fn start() -> (SCB, SendSpawner, interface::Wires) {
     let mut board = Board::take();
+    radios::rest(&mut *defmt::unwrap!(board.shared.bench.try_take()));
     crash::protect(&mut board.memory_protection);
     crash::look_back();
     calendar::start(board.services.clock, board.services.saved);
