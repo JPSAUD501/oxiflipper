@@ -14,8 +14,8 @@ mod tabs;
 mod work;
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Cue, Details, Icon, Key, Line, Message, Name, Picture, Progress, Scroll, Signal, Touch, View,
-    brand::MARK,
+    Action, Canvas, Content, Cue, Details, Icon, Key, Line, Message, Name, Picture, Progress, Scroll, Signal, Touch,
+    View, brand::MARK,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, List, find, label};

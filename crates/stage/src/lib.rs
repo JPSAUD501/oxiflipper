@@ -102,6 +102,8 @@ impl<A: App> Stage<A> {
         };
         let mut settings = Settings::new(spoken, turn);
         settings.lock.after = LockAfter::Never;
+        // What a key does by itself is not what an app is tried for.
+        settings.vibration.ticks = false;
         // Not at zero, because no app may count on it.
         let now = u32::MAX - 3_000;
         let host = Host::new(World::new(slot, body, CLOCK, now, language, turn), file);

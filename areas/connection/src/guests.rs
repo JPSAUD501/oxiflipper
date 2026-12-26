@@ -5,8 +5,7 @@
 //! screen.
 
 use oxiflipper_design::{
-    Cue,
-    Action, Content, Icon, Label, Message, Name, Picture, Question, Signal, Text, View,
+    Action, Content, Cue, Icon, Label, Message, Name, Picture, Question, Signal, Text, View,
     system::{Prompt, Who},
 };
 use oxiflipper_ports::LinkWay;

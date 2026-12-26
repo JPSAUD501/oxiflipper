@@ -97,9 +97,14 @@ impl Cue {
         const BRIEF: Light = Light::Once(&[400]);
         const GOOD: Light = Light::Once(&[600]);
         let (color, light, vibration): (_, _, Rhythm) = match self {
-            Self::Open | Self::Back | Self::Choice | Self::SwitchedOn | Self::SwitchedOff | Self::Typed | Self::Loud | Self::TurnsOff => {
-                (Color::White, NONE, &[])
-            }
+            Self::Open
+            | Self::Back
+            | Self::Choice
+            | Self::SwitchedOn
+            | Self::SwitchedOff
+            | Self::Typed
+            | Self::Loud
+            | Self::TurnsOff => (Color::White, NONE, &[]),
             Self::End | Self::Held | Self::CardOut | Self::CableIn | Self::Charging => (Color::White, NONE, &[TICK]),
             Self::Wrong => (Color::Red, BRIEF, &[TICK, 60, TICK]),
             Self::CardIn => (Color::Green, BRIEF, &[SHORT]),
@@ -139,9 +144,9 @@ impl Cue {
             Self::Charging => const { &[note(DEEP, 60), note(LOW, 60), note(HOME, 150).fades(20)] },
             Self::Paired => const { &[note(HOME, 60), note(HIGH, 60), note(HOME, 60), note(TOP, 160).fades(20)] },
             Self::LevelUp => const { &[note(LOW, 80), note(HOME, 80), note(HIGH, 80), note(TOP, 300).fades(10)] },
-            Self::Start => const {
-                &[note(LOW, 90).loud(80).fades(60), Tone::rest(LANDS - 90), note(HOME, 320).loud(80).fades(10)]
-            },
+            Self::Start => {
+                const { &[note(LOW, 90).loud(80).fades(60), Tone::rest(LANDS - 90), note(HOME, 320).loud(80).fades(10)] }
+            }
             Self::TurnsOff => const { &[note(HOME, 90), note(LOW, 90), note(DEEP, 220).loud(90).fades(10)] },
         }
     }

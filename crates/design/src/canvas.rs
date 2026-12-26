@@ -233,12 +233,12 @@ impl<'f> Canvas<'f> {
         self.frame.finish_name(digest(0, name));
     }
 
-    /// Whether it did before, on another screen of the same thing.
     /// Where the keys are on this picture, for how they feel.
     pub(crate) const fn feels(&mut self) -> &mut Feel {
         self.frame.feels()
     }
 
+    /// Whether it did before, on another screen of the same thing.
     pub(crate) fn is_name_read(&self, name: &str) -> bool {
         self.moment.reads_all || self.moment.names_read.has(digest(0, name))
     }

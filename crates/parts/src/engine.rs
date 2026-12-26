@@ -89,7 +89,7 @@ impl Program {
     pub fn bytes(&self, engine: u8) -> ([u8; 1 + 2 * SLOTS], usize) {
         let mut bytes = [0; _];
         bytes[0] = 0x10 + 0x20 * engine;
-        for (place, command) in bytes[1..].chunks_exact_mut(2).zip(self.commands) {
+        for (place, command) in bytes[1..].as_chunks_mut::<2>().0.iter_mut().zip(self.commands) {
             place.copy_from_slice(&command.to_be_bytes());
         }
         (bytes, 1 + 2 * self.count)
@@ -256,15 +256,21 @@ mod tests {
         /// In ticks, which is 50 ms: what a ramp of two commands cannot say exactly.
         const LATE: usize = 102;
         for (light, color) in all() {
-            for peak in mix(color).into_iter().flat_map(|part| [10, 45, 100].map(|percent| part as u32 * percent / 100)) {
+            for peak in mix(color).into_iter().flat_map(|part| [10, 45, 100].map(|percent| part as u32 * percent / 100))
+            {
                 let program = Program::of(light, peak as u8);
                 let seen = run(program.unwrap_or_else(|| panic!("{light:?} is too long at {peak}")), 1);
                 for (age, wanted) in (0..light.length()).map(|age| (age, u32::from(light.level(age)) * peak / 255)) {
                     let tick = (age * TICKS / 1000) as usize;
                     let last = seen.last().copied().unwrap_or(0);
-                    let near = (tick.saturating_sub(LATE)..=tick + LATE).map(|at| seen.get(at).copied().unwrap_or(last));
+                    let near =
+                        (tick.saturating_sub(LATE)..=tick + LATE).map(|at| seen.get(at).copied().unwrap_or(last));
                     let is_near = near.clone().any(|level| u32::from(level).abs_diff(wanted) <= 3);
-                    assert!(is_near, "{light:?} at {peak} after {age} ms: {wanted}, not {near:?}", near = near.collect::<Vec<_>>());
+                    assert!(
+                        is_near,
+                        "{light:?} at {peak} after {age} ms: {wanted}, not {near:?}",
+                        near = near.collect::<Vec<_>>()
+                    );
                 }
             }
         }

@@ -82,7 +82,6 @@ pub fn hush() {
     NEXT.signal(NOTHING);
 }
 
-
 /// One short push, to feel that the device turns off. What it sounds like came before, while the picture closed.
 pub fn say_goodbye() {
     NEXT.signal(Part { vibration: &[SHORT], ..NOTHING });

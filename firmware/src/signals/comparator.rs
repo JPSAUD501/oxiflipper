@@ -55,7 +55,11 @@ impl<'b> Ear<'b> {
         // The reference has to get there first, which takes up to 200 us.
         Timer::after_millis(1).await;
         let input = Input { channel: 3, high: Level::High, filter: Filter::None, remap: COMPARATOR_1 };
-        Listener { recorder: Recorder::new(timer, dma, Flex::new(pin), input, SILENCE), _comparator: comparator, _still: still }
+        Listener {
+            recorder: Recorder::new(timer, dma, Flex::new(pin), input, SILENCE),
+            _comparator: comparator,
+            _still: still,
+        }
     }
 }
 

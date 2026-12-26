@@ -545,7 +545,8 @@ impl Keyboard {
             Place::Command(at) => 256 + at,
             Place::Field => 512 + self.cursor,
         };
-        *canvas.feels() = Feel { at: Some(feel::Place { at, of: 0 }), typed: Some(self.text.count()), ..Feel::default() };
+        *canvas.feels() =
+            Feel { at: Some(feel::Place { at, of: 0 }), typed: Some(self.text.count()), ..Feel::default() };
         let mut hint = self.held(words.all);
         if let Some(Held::Clear(all)) = &hint {
             canvas.aim(self.text());

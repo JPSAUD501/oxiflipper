@@ -165,7 +165,7 @@ options! {
         /// In percent.
         pub volume: Number<0, 100, 5> = Number::near(100) => words::VOLUME,
         /// A soft one for each key. Off at first: they come hundreds of times in a day.
-        pub keys: bool = false => Both("Keys sound", "Teclas soam"),
+        pub keys: bool = false => Both("Clicks", "Cliques"),
     }
 }
 

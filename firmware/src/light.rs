@@ -214,7 +214,8 @@ impl Lamp {
             return Ok(());
         }
         let from = self.level(Instant::now());
-        let peaks = |color| light::mix(color).map(|color| (u16::from(color) * u16::from(strength.min(100)) / 100) as u8);
+        let peaks =
+            |color| light::mix(color).map(|color| (u16::from(color) * u16::from(strength.min(100)) / 100) as u8);
         let programs = match glow {
             Glow::Still(_) => None,
             Glow::Dark => (from != [0; 3]).then(|| from.map(|level| Program::fade(level, GOES_OUT))),

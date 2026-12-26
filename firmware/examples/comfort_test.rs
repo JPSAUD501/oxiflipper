@@ -203,8 +203,7 @@ fn dimmer() -> Comfort {
 
 async fn see(shared: &Shared, found: &mut Findings) {
     apply(&Comfort::default());
-    let green =
-        Pattern { color: Color::Green, light: Light::Steady, vibration: &[], tones: &[], insists: false };
+    let green = Pattern { color: Color::Green, light: Light::Steady, vibration: &[], tones: &[], insists: false };
     let wish = light::Wish { says: Some(glow::Saying::of(&green, 0)), is_display_lit: true, is_calling: false };
     light::wish(wish);
     Timer::after(SETTLED).await;
