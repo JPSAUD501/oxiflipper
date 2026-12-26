@@ -6,7 +6,6 @@ use oxiflipper_storage::Stamp;
 
 use crate::{Book, Device};
 
-const NAME: &str = "bluetooth.known";
 const VERSION: u8 = 1;
 /// The book, the kind and the bytes of the address, and the time.
 const ENTRY: usize = 1 + 1 + 6 + 7;
@@ -34,15 +33,20 @@ pub struct Known {
 }
 
 impl Roster {
+    /// What it is kept under in the store.
+    pub const NAME: &str = "bluetooth.known";
+    /// The most bytes that are kept.
+    pub const LONGEST: usize = 1 + MOST * ENTRY;
+
     pub const fn new() -> Self {
         Self { known: [None; MOST], numbers: 0 }
     }
 
     /// What was kept.
     pub fn read(store: &dyn Store) -> Self {
-        let mut bytes = [0; 1 + MOST * ENTRY];
+        let mut bytes = [0; Self::LONGEST];
         let mut length = 0;
-        store.show(NAME, &mut |piece| {
+        store.show(Self::NAME, &mut |piece| {
             let room = bytes.get_mut(length..).unwrap_or_default();
             length += room.iter_mut().zip(piece).map(|(to, from)| *to = *from).count();
         });
@@ -59,12 +63,12 @@ impl Roster {
     pub fn keep(&self, store: &dyn Store) -> Result<(), Unkept> {
         let bytes = || [VERSION].into_iter().chain(self.iter().flat_map(entry));
         let (mut left, mut is_the_same) = (bytes(), true);
-        store.show(NAME, &mut |piece| is_the_same &= piece.iter().all(|byte| left.next() == Some(*byte)));
+        store.show(Self::NAME, &mut |piece| is_the_same &= piece.iter().all(|byte| left.next() == Some(*byte)));
         if is_the_same && left.next().is_none() {
             return Ok(());
         }
         let mut bytes = bytes();
-        store.keep(NAME, &mut |room| room.iter_mut().zip(&mut bytes).map(|(to, from)| *to = from).count())
+        store.keep(Self::NAME, &mut |room| room.iter_mut().zip(&mut bytes).map(|(to, from)| *to = from).count())
     }
 
     /// From the one that was let in first.

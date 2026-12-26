@@ -42,7 +42,7 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 
 **A path cannot leave its folder.** A `Path` is made of the folder of the area, which is a constant, and of a rest that is checked: no `..`, nothing empty, and nothing that is too long.
 
-**Settings are not on the card.** `Settings` keeps them in a store of the device, so that taking the card out changes nothing about how it behaves. That store is not written yet.
+**Settings are not on the card.** `Settings` keeps them in a store of the device, so that taking the card out changes nothing about how it behaves. That store is [in the flash](update.md#the-store), and no setting is kept there yet.
 
 ## What it costs in RAM
 

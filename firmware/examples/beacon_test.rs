@@ -11,14 +11,14 @@
 //! - Left: an app opens and has a beacon of its own, or closes.
 //! - Up: phones find the device, or not any more.
 //! - Down: a remote takes the radio, or gives it back.
-//! - Back: starts again. What was kept is in the memory, so it is gone with the power.
+//! - Back: starts again, when what was changed is in the flash.
 
 #![no_std]
 #![no_main]
 
 use core::{
     hint::black_box,
-    sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
 
 use cortex_m::{asm, peripheral::SCB};
@@ -33,7 +33,7 @@ use embassy_stm32::{
 use embassy_time::{Duration, Ticker};
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Name, Pace, Power, information};
 use oxiflipper_hid::BluetoothIdentity;
-use oxiflipper_ports::{Beacons, Desk, LastingYes, Permit, Silent, Store, Unkept};
+use oxiflipper_ports::{Beacons, Desk, LastingYes, Permit, Silent};
 use oxiflipper_second_core::{About, Book, Me, Shelf, Use};
 use oxiflipper_storage::Stamp;
 use panic_probe as _;
@@ -49,19 +49,28 @@ mod bluetooth;
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
+#[path = "../src/flash.rs"]
+#[expect(dead_code, reason = "only the store writes it here")]
+mod flash;
 #[path = "../src/held.rs"]
 #[expect(dead_code, reason = "nobody asks who holds it here")]
 mod held;
+#[path = "../src/log.rs"]
+#[expect(dead_code, reason = "nobody reads the log here")]
+mod log;
+#[path = "../src/ports"]
+mod ports {
+    #[expect(dead_code, reason = "it has a trial of its own")]
+    pub mod store;
+}
 #[path = "../src/random.rs"]
 mod random;
 #[expect(dead_code, reason = "it does not try all that there is")]
 #[path = "../src/platform/roles.rs"]
 mod roles;
 #[path = "../src/second_core.rs"]
-#[expect(dead_code, reason = "nobody writes the flash here")]
 mod second_core;
 #[path = "../src/semaphore.rs"]
-#[expect(dead_code, reason = "nobody writes the flash here")]
 mod semaphore;
 /// This one never sleeps deeply.
 mod sleep {
@@ -85,6 +94,8 @@ mod platform {
 use beacon::Finder;
 use beacons::OfGuest;
 use bluetooth::{Bluetooth, State};
+use flash::Flash;
+use ports::store::{self, Store};
 use random::Random;
 use roles::Roles;
 use second_core::SecondCore;
@@ -124,55 +135,17 @@ mod state {
     pub const BROKEN: u32 = 6;
 }
 
-/// What outlives a restart, and is anything after the power came.
-struct Kept {
-    starts: AtomicU32,
-    length: AtomicU32,
-    beacon: [AtomicU8; 64],
-}
+/// How often it started. It outlives a restart, and is anything after the power came.
+#[unsafe(link_section = ".uninit.starts")]
+static STARTS: AtomicU32 = AtomicU32::new(0);
 
-#[unsafe(link_section = ".uninit.kept")]
-static KEPT: Kept =
-    Kept { starts: AtomicU32::new(0), length: AtomicU32::new(0), beacon: [const { AtomicU8::new(0) }; 64] };
-
-impl Kept {
-    /// Only our own restart leaves something here that counts. So nothing goes out by what the memory had by chance.
-    fn look_back(&self) {
-        let is_our_restart = RCC.csr().read().sftrstf();
-        RCC.csr().modify(|w| w.set_rmvf(true));
-        RCC.csr().modify(|w| w.set_rmvf(false));
-        if !is_our_restart {
-            self.starts.store(0, Relaxed);
-            self.length.store(0, Relaxed);
-        }
-        REPORT.starts.store(self.starts.fetch_add(1, Relaxed) + 1, Relaxed);
-    }
-}
-
-/// It keeps the beacon. Whoever pairs is only known until the restart, which changes nothing here.
-impl Store for Kept {
-    fn show(&self, name: &str, text: &mut dyn FnMut(&[u8])) {
-        if name != "bluetooth.beacon" {
-            return;
-        }
-        let mut bytes = [0; 64];
-        bytes.iter_mut().zip(&self.beacon).for_each(|(to, from)| *to = from.load(Relaxed));
-        text(bytes.get(..self.length.load(Relaxed) as usize).unwrap_or_default());
-    }
-
-    fn keep(&self, name: &str, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Unkept> {
-        if name != "bluetooth.beacon" {
-            return Err(Unkept);
-        }
-        let mut bytes = [0; 64];
-        let mut length = 0;
-        while let new @ 1.. = fill(bytes.get_mut(length..).filter(|room| !room.is_empty()).ok_or(Unkept)?) {
-            length += new;
-        }
-        self.beacon.iter().zip(bytes).for_each(|(to, from)| to.store(from, Relaxed));
-        self.length.store(length as u32, Relaxed);
-        Ok(())
-    }
+fn count_the_start() {
+    let is_our_restart = RCC.csr().read().sftrstf();
+    RCC.csr().modify(|w| w.set_rmvf(true));
+    RCC.csr().modify(|w| w.set_rmvf(false));
+    let starts = if is_our_restart { STARTS.load(Relaxed) + 1 } else { 1 };
+    STARTS.store(starts, Relaxed);
+    REPORT.starts.store(starts, Relaxed);
 }
 
 /// Somebody pressed a key for it, just now.
@@ -184,6 +157,7 @@ struct Parts {
     second_core: SecondCore,
     random: Random,
     bluetooth: Bluetooth,
+    flash: Flash,
 }
 
 struct Keys {
@@ -207,13 +181,14 @@ fn LCD() {
 fn main() -> ! {
     // Nothing here reads it whole, and the compiler would take it apart and leave out the mark.
     black_box(&REPORT);
-    KEPT.look_back();
+    count_the_start();
     let (p, _) = clock::start();
     time::start(p.LPTIM1, |_| {});
     let parts: &Parts = defmt::unwrap!(cortex_m::singleton!(: Parts = Parts {
         second_core: SecondCore::new(),
         random: Random::new(p.RNG),
         bluetooth: Bluetooth::new(),
+        flash: Flash::new(p.FLASH),
     }));
     let keys = Keys {
         up: Input::new(p.PB10, Pull::Up),
@@ -229,7 +204,7 @@ fn main() -> ! {
     spawner.spawn(defmt::unwrap!(bluetooth::run(p.IPCC, &parts.second_core, &parts.random, &parts.bluetooth)));
     let roles: &Roles =
         defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(&parts.bluetooth, &parts.random, about(), me())));
-    spawner.spawn(defmt::unwrap!(begin(keys, &parts.bluetooth, roles)));
+    spawner.spawn(defmt::unwrap!(begin(keys, parts, roles)));
     loop {
         asm::wfi();
     }
@@ -237,26 +212,28 @@ fn main() -> ! {
 
 /// What only one executor can have.
 #[embassy_executor::task]
-async fn begin(keys: Keys, bluetooth: &'static Bluetooth, roles: &'static Roles) {
+async fn begin(keys: Keys, parts: &'static Parts, roles: &'static Roles) {
     // SAFETY: this is a task of that executor, and all of them are there until the power goes.
     let spawner = unsafe { Spawner::for_current_executor().await };
-    spawner.spawn(defmt::unwrap!(own(bluetooth, roles)));
-    spawner.spawn(defmt::unwrap!(watch(bluetooth)));
-    spawner.spawn(defmt::unwrap!(person(keys, roles)));
+    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&parts.flash, &parts.second_core)));
+    spawner.spawn(defmt::unwrap!(store::run(store)));
+    spawner.spawn(defmt::unwrap!(own(&parts.bluetooth, roles, store)));
+    spawner.spawn(defmt::unwrap!(watch(&parts.bluetooth)));
+    spawner.spawn(defmt::unwrap!(person(keys, roles, store)));
 }
 
 #[embassy_executor::task]
-async fn own(bluetooth: &'static Bluetooth, roles: &'static Roles) {
+async fn own(bluetooth: &'static Bluetooth, roles: &'static Roles, store: &'static Store) {
     // Nobody says that there is a card, so nothing is asked here.
     let desk = Desk::new();
     let giver = defmt::unwrap!(bluetooth.giver());
-    roles.run(giver, Shelf::new(&KEPT, &desk), || Stamp::EARLIEST).await
+    roles.run(giver, Shelf::new(store, &desk), || Stamp::EARLIEST).await
 }
 
 /// Carries out what the keys ask for.
 #[embassy_executor::task]
-async fn person(keys: Keys, roles: &'static Roles) {
-    let finder = Finder::new(roles, &KEPT);
+async fn person(keys: Keys, roles: &'static Roles, store: &'static Store) {
+    let finder = Finder::new(roles, store);
     let port: &dyn Beacons = &finder;
     let yes = LastingYes::from_permit(&Pressed);
     let (mut app, mut remote) = (None, None);
@@ -310,6 +287,7 @@ async fn person(keys: Keys, roles: &'static Roles) {
             remote = if remote.is_some() { None } else { roles.take("Remote", what, true).ok() };
         }
         if back {
+            defmt::assert!(store.all_written(Duration::from_secs(10)).await);
             SCB::sys_reset();
         }
     }

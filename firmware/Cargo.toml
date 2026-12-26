@@ -37,6 +37,7 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-kept.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
@@ -74,6 +75,9 @@ oxiflipper-tetris = { path = "../apps/tetris" }
 oxiflipper-type4 = { path = "../protocols/type4" }
 oxiflipper-ultralight = { path = "../protocols/ultralight" }
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
+
+[build-dependencies]
+oxiflipper-rescue.workspace = true
 
 [lints]
 workspace = true

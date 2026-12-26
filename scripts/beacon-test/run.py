@@ -48,8 +48,8 @@ REPORT = struct.Struct("<5I")
 class Flipper(Trial):
     """The example, on a device that is made for it and goes with it. The phone lives by the clock on the wall."""
 
-    def __init__(self, firmware: Path, emulator: Path, stack: str = "1.20.0"):
-        super().__init__(firmware, emulator, "--radio-stack", stack, counts=False)
+    def __init__(self, firmware: Path, emulator: Path, stack: str = "1.20.0", flash: bytes | None = None):
+        super().__init__(firmware, emulator, "--radio-stack", stack, counts=False, flash=flash)
         self.held = True
 
     def check(self, what: str, is_so: bool, seen: object = "") -> None:
@@ -148,11 +148,17 @@ def person(flipper: Flipper) -> None:
     flipper.expect("the person turns it off", lambda now, core: not goes_out(core) and not now.is_left_on)
     flipper.restart()
     flipper.stays("and it stays off", lambda now, core: not goes_out(core) and not now.is_left_on)
+    flipper.press("ok")
+    flipper.stays("the person leaves it on", lambda now, core: goes_out(core) and now.is_left_on)
 
 
 def without_bluetooth(flipper: Flipper) -> None:
     flipper.press("ok")
     flipper.expect("with no Bluetooth it says so", lambda now, core: now.silent == NO_STACK and not goes_out(core))
+
+
+def after_the_battery(flipper: Flipper) -> None:
+    flipper.expect("it comes back after the battery was out", lambda now, core: goes_out(core) and now.is_left_on)
 
 
 def main() -> int:
@@ -165,16 +171,18 @@ def main() -> int:
     sys.path.insert(0, str(given.emulator.absolute() / "scripts"))
     import fe_ble
 
-    held = True
-    for trial, stack in ((person, "1.20.0"), (without_bluetooth, "none")):
+    held, flash = True, None
+    for trial, stack in ((person, "1.20.0"), (after_the_battery, "1.20.0"), (without_bluetooth, "none")):
         print(trial.__name__, flush=True)
+        left = flash if trial is after_the_battery else None
         try:
-            with Flipper(given.firmware.absolute(), given.emulator.absolute(), stack) as flipper:
+            with Flipper(given.firmware.absolute(), given.emulator.absolute(), stack, left) as flipper:
                 try:
                     trial(flipper)
                 except (fe_ble.LinkError, fe_ble.PairingFailed, TimeoutError, EOFError) as failure:
                     flipper.check("it goes on to the end", False, repr(failure))
                 held &= flipper.held
+                flash = flipper.off()
         except NoEmulator as failure:
             print(failure, file=sys.stderr)
             return 4

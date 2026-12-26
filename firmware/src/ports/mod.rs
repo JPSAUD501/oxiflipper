@@ -13,3 +13,4 @@ pub mod log;
 pub mod near;
 pub mod person;
 pub mod random;
+pub mod store;

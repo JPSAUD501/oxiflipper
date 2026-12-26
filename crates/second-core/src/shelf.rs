@@ -65,8 +65,6 @@ enum Found {
     TooLong(Path<'static>),
 }
 
-/// The sums of the files that were written.
-const WRITTEN: &str = "bluetooth.card";
 /// How much of a file is in memory at once, when it is not the sheet.
 const PIECE: usize = 128;
 
@@ -94,7 +92,8 @@ const fn at(folder: Folder, name: &'static str) -> Path<'static> {
 impl Book {
     pub const ALL: [Self; 3] = [Self::Phones, Self::Remote, Self::Scripts];
 
-    const fn name(self) -> &'static str {
+    /// What it is kept under in the store, with up to [`Pairings::LONGEST`] bytes.
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Phones => "bluetooth.phones",
             Self::Remote => "bluetooth.remote",
@@ -124,10 +123,15 @@ impl Book {
 }
 
 impl<'p> Shelf<'p> {
+    /// What the sums of the files that were written are kept under in the store.
+    pub const SUMS: &'static str = "bluetooth.card";
+    /// And the most bytes of them.
+    pub const LONGEST: usize = size_of::<Written>() * Book::ALL.len();
+
     pub fn new(store: &'p dyn Store, card: &'p dyn Card) -> Self {
-        let mut bytes = [0; 8 * Book::ALL.len()];
+        let mut bytes = [0; Self::LONGEST];
         let mut length = 0;
-        store.show(WRITTEN, &mut |piece| {
+        store.show(Self::SUMS, &mut |piece| {
             let room = bytes.get_mut(length..).unwrap_or_default();
             length += room.iter_mut().zip(piece).map(|(to, from)| *to = *from).count();
         });
@@ -314,7 +318,7 @@ impl<'p> Shelf<'p> {
         let words =
             self.written.iter().flat_map(|written| written.map_or([0; 2], |Written { file, here }| [file, here]));
         let mut bytes = words.flat_map(u32::to_le_bytes);
-        self.store.keep(WRITTEN, &mut |room| room.iter_mut().zip(&mut bytes).map(|(to, from)| *to = from).count())
+        self.store.keep(Self::SUMS, &mut |room| room.iter_mut().zip(&mut bytes).map(|(to, from)| *to = from).count())
     }
 }
 

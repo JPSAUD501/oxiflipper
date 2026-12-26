@@ -99,8 +99,9 @@ class Flipper(Program):
         return phones, remote
 
     def give_file(self, data: bytes) -> None:
-        """Leaves the pairings of another firmware where ours looks for them."""
+        """Leaves the pairings of another firmware for ours, which puts them in its store."""
         at, _ = self.memory()
+        at += 2 * (LONGEST_FILE + 4)
         path = Path(self.scratch.name) / "gdb"
         self.ask(f'gdbserver "unix:{path},server=on,wait=off"')
         with socket.socket(socket.AF_UNIX) as debugger:
@@ -118,6 +119,7 @@ class Flipper(Program):
                 debugger.sendall(b"+")
         self.ask("gdbserver none")
         self.ask("cont")
+        self.wait(lambda _: self.file() == data)
 
     def second_core(self) -> dict:
         """What the model says of itself."""

@@ -3,7 +3,6 @@
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, LONGEST, Pace, Power};
 use oxiflipper_ports::{Store, Unkept};
 
-const NAME: &str = "bluetooth.beacon";
 const VERSION: u8 = 1;
 /// The version, the kind and the bytes of the address, the pace, and the power. The data comes after them.
 const START: usize = 1 + 1 + 6 + 4 + 1;
@@ -17,11 +16,16 @@ pub struct LeftOn {
 }
 
 impl LeftOn {
+    /// What it is kept under in the store.
+    pub const NAME: &str = "bluetooth.beacon";
+    /// The most bytes that are kept.
+    pub const LONGEST: usize = START + LONGEST;
+
     /// After a start, with what was kept.
     pub fn read(store: &dyn Store) -> Self {
-        let mut bytes = [0; START + LONGEST];
+        let mut bytes = [0; Self::LONGEST];
         let mut length = 0;
-        store.show(NAME, &mut |piece| {
+        store.show(Self::NAME, &mut |piece| {
             let room = bytes.get_mut(length..).unwrap_or_default();
             length += room.iter_mut().zip(piece).map(|(to, from)| *to = *from).count();
         });
@@ -54,7 +58,7 @@ impl LeftOn {
             return Ok(());
         }
         let mut bytes = next.iter().flat_map(bytes);
-        store.keep(NAME, &mut |room| room.iter_mut().zip(&mut bytes).map(|(to, from)| *to = from).count())?;
+        store.keep(Self::NAME, &mut |room| room.iter_mut().zip(&mut bytes).map(|(to, from)| *to = from).count())?;
         self.kept = next;
         Ok(())
     }
