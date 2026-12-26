@@ -2443,6 +2443,7 @@ dependencies = [
  "embassy-time-queue-utils",
  "embedded-hal 1.0.0",
  "heapless",
+ "oxiflipper-app-nfc",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-calls",
