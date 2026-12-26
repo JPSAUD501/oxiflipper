@@ -27,6 +27,9 @@ pub const CARDS: Both = TABS[3].words;
 pub const MORE: Both = TABS[4].words;
 /// Why a row is there that was not there yesterday.
 const NOT_SAVED_YET: Both = Both("Not saved yet", "Falta salvar");
+/// What is not there any more does not open.
+const SEE: Both = Both("See", "Ver");
+const LIST_FAILED: Both = Both("The list did not open", "A lista não abriu");
 const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 const MARK_ONE: Both = Both("Mark one in its details", "Marque um nos detalhes dele");
 const READ_ONE: Both = Both("Read one, or use one of ours", "Leia um, ou use um dos nossos");
@@ -349,7 +352,7 @@ impl Home {
                 (Content::Message(message), None)
             }
             Instead::Failed => {
-                let failed = message(Picture::Icon(Icon::Warning), common::FAILED, Both("", ""));
+                let failed = message(Picture::Icon(Icon::Warning), LIST_FAILED, Both("", ""));
                 (Content::Message(failed), press(common::TRY_AGAIN))
             }
             Instead::Loading => (Content::Loading(sight.say(common::OPENING)), None),
@@ -365,7 +368,7 @@ impl Home {
         let name = label(target, sight.language());
         let open = Action::press(sight.say(common::OPEN));
         if !is_there {
-            return show(Row::new(name, open).icon(Icon::Warning));
+            return show(Row::new(name, Action::press(sight.say(SEE))).icon(Icon::Warning));
         }
         let row = match target {
             Target::Action(action) => match Does::find(action.as_str()) {

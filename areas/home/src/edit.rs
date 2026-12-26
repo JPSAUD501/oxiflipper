@@ -18,7 +18,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Home, REMOVE, Screen, Under, Why, page_of,
+    Again, Home, REMOVE, Screen, Under, Why, page_of,
     rows::{Entry, Source},
     tabs::{self, Tab},
 };
@@ -638,7 +638,7 @@ impl Home {
     }
 
     /// Puts it where it was wanted, and goes to its row.
-    fn takes(&mut self, target: Option<Target>, around: &mut Around<'_, '_, NoOptions>) -> Step {
+    pub(crate) fn takes(&mut self, target: Option<Target>, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let (What::List(list), Some(target)) = (self.editor.what, &target) else {
             if let Some(arrow) = self.editor.arrow() {
                 around.home().arrows.set(arrow, target);
@@ -652,7 +652,7 @@ impl Home {
         let is_new = rows.count() > had;
         match added {
             Err(ProblemCode::Full) => self.fail(target.clone(), Why::Full),
-            Err(code) => self.not_saved(target.clone(), code, around),
+            Err(code) => self.not_saved(target.clone(), code, Again::Takes, around),
             Ok(row) => {
                 let index = Self::shown_row(list, row, around);
                 self.editor.row = index + 1;
@@ -675,7 +675,13 @@ impl Home {
     }
 
     /// The person put it down here. What is not shown on this device keeps its place beside its neighbor.
-    fn drops(&mut self, target: &Target, from: usize, at: usize, around: &mut Around<'_, '_, NoOptions>) -> Step {
+    pub(crate) fn drops(
+        &mut self,
+        target: &Target,
+        from: usize,
+        at: usize,
+        around: &mut Around<'_, '_, NoOptions>,
+    ) -> Step {
         let What::List(list) = self.editor.what else { return Change::Stay.into() };
         let Some(there) = self.rows.get(at).map(|entry| entry.target.clone()) else { return Change::Stay.into() };
         let rows = Self::list_of(list, around);
@@ -684,7 +690,7 @@ impl Home {
             _ => Err(ProblemCode::NotFound),
         };
         if let Err(code) = moved {
-            return self.not_saved(target.clone(), code, around);
+            return self.not_saved(target.clone(), code, Again::Drops { from, at }, around);
         }
         self.rows.shift(from, at);
         self.editor.row = at + 1;
@@ -692,7 +698,7 @@ impl Home {
         Change::Returned.into()
     }
 
-    fn resets(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
+    pub(crate) fn resets(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
         match self.editor.what {
             What::Arrows => around.home().arrows.reset(),
             What::List(list) => {
@@ -700,7 +706,7 @@ impl Home {
                     let title = Line::of(self.editor.what.title().of(around.settings().language));
                     return match CardTrouble::of(code) {
                         Some(trouble) => Step::Card(trouble.titled(Title::Theirs(title))),
-                        None => self.fail(Target::Place(Text::of(TABS[4].name)), Why::NotSaved),
+                        None => self.fail(Target::Place(Text::of(TABS[4].name)), Why::NotSaved(code, Again::Resets)),
                     };
                 }
                 self.rows = Default::default();

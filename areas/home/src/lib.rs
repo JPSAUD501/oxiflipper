@@ -61,12 +61,18 @@ const NOT_THERE: Both = Both("It is not there any more", "Não está mais lá");
 const MOVED: Both = Both("Moved or deleted", "Mudou ou foi apagado");
 const REMOVE: Both = Both("Remove", "Tirar");
 const REMOVED: Both = Both("Removed", "Tirado");
+const ONLY_THE_ROW: Both = Both("Only off the list", "Só saiu da lista");
+const FILES: Both = Both("Files", "Arquivos");
 const UNDO: Both = Both("Undo", "Desfazer");
 const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
 const NOT_MADE: Both = Both("It was not made to open here", "Não foi feito para abrir aqui");
 const NOT_SAVED: Both = Both("Not saved", "Não salvou");
-const IS_FULL: Both = Both("It is full", "Está cheio");
+const STILL_SAVING: Both = Both("The card is still saving", "O cartão ainda está salvando");
+const LIST_CHANGED: Both = Both("The list changed meanwhile", "A lista mudou nesse meio tempo");
+const FAVORITES_FULL: Both = Both("Favorites are full", "Favoritos cheios");
+const MENU_FULL: Both = Both("The menu is full", "Menu cheio");
 const TAKE_ONE_OUT: Both = Both("Take one out first", "Tire um antes");
+const CHOOSE: Both = Both("Choose", "Escolher");
 const ON_THE_CARD: Both = Both("It is on the card. Put it in", "Ele fica no cartão. Coloque-o");
 const SETTINGS: Both = Both("Settings", "Ajustes");
 const ALL_POINTS: Both = Both("All points", "Todos");
@@ -77,6 +83,8 @@ const GO_UP: Both = Both("Go up", "Subir");
 
 /// How long the picture of a new level stands, in milliseconds.
 const CELEBRATES: u32 = 3_000;
+/// How long it can be taken back that something left a list, in milliseconds.
+const CAN_UNDO: u32 = 4_000;
 
 const ALARM_PAGE: &str = "settings.alarms";
 const CLOCK_PAGE: &str = "settings.clock";
@@ -175,8 +183,19 @@ enum Why {
     TooMany,
     NotHere,
     /// The list could not be changed.
-    NotSaved,
+    NotSaved(ProblemCode, Again),
+    /// The list that is being put together.
     Full,
+}
+
+/// What did not reach a list, to do it once more.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Again {
+    Removes { list: List },
+    PutsBack { list: List, row: usize },
+    Takes,
+    Drops { from: usize, at: usize },
+    Resets,
 }
 
 impl Home {
@@ -208,6 +227,7 @@ impl Home {
             Screen::Dolphin | Screen::Arrows => Under::Dolphin,
             Screen::Edit(_) => Under::Editor,
             Screen::Menu { style } => Under::Menu(style),
+            Screen::Problem { from, .. } | Screen::Gone { from, .. } | Screen::Removed { from, .. } => from,
             _ => Under::Tabs,
         }
     }
@@ -263,10 +283,27 @@ impl Home {
     }
 
     /// The list could not be changed.
-    fn not_saved(&mut self, target: Target, code: ProblemCode, around: &Around<'_, '_, NoOptions>) -> Step {
+    fn not_saved(
+        &mut self,
+        target: Target,
+        code: ProblemCode,
+        again: Again,
+        around: &Around<'_, '_, NoOptions>,
+    ) -> Step {
         match CardTrouble::of(code) {
             Some(trouble) => trouble_with(&target, trouble, around.settings().language),
-            None => self.fail(target, Why::NotSaved),
+            None => self.fail(target, Why::NotSaved(code, again)),
+        }
+    }
+
+    fn does_again(&mut self, target: Target, again: Again, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let under = self.under();
+        match again {
+            Again::Removes { list } => self.remove(under, list, target, around),
+            Again::PutsBack { list, row } => self.put_back(under, list, target, row, around),
+            Again::Takes => self.takes(Some(target), around),
+            Again::Drops { from, at } => self.drops(&target, from, at, around),
+            Again::Resets => self.resets(around),
         }
     }
 
@@ -367,7 +404,7 @@ impl Home {
         match removed {
             Ok(Some(row)) => self.goes(Screen::Removed { from, list, target, row }),
             Ok(None) => self.back_to(from),
-            Err(code) => self.not_saved(target, code, around),
+            Err(code) => self.not_saved(target, code, Again::Removes { list }, around),
         }
     }
 
@@ -383,7 +420,7 @@ impl Home {
         self.rows.read_again();
         match added {
             Ok(_) => self.back_to(from),
-            Err(code) => self.not_saved(target, code, around),
+            Err(code) => self.not_saved(target, code, Again::PutsBack { list, row }, around),
         }
     }
 
@@ -432,16 +469,28 @@ impl Home {
     }
 
     fn show_problem(&self, target: &Target, why: Why, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let (icon, heading, body) = match why {
-            Why::TooMany => (Icon::Warning, DOES_NOT_OPEN, common::TOO_MANY),
-            Why::NotHere => (Icon::Warning, DOES_NOT_OPEN, NOT_MADE),
-            Why::NotSaved => (Icon::Warning, NOT_SAVED, common::TRY_AGAIN),
-            Why::Full => (Icon::Warning, IS_FULL, TAKE_ONE_OUT),
+        let (heading, body, does) = match why {
+            Why::TooMany => (DOES_NOT_OPEN, common::TOO_MANY, None),
+            Why::NotHere => (DOES_NOT_OPEN, NOT_MADE, None),
+            Why::NotSaved(ProblemCode::Busy, _) => (NOT_SAVED, STILL_SAVING, Some(common::TRY_AGAIN)),
+            Why::NotSaved(..) => (NOT_SAVED, LIST_CHANGED, Some(common::TRY_AGAIN)),
+            Why::Full if self.editor.what == What::List(List::Menu) => (MENU_FULL, TAKE_ONE_OUT, Some(CHOOSE)),
+            Why::Full => (FAVORITES_FULL, TAKE_ONE_OUT, Some(CHOOSE)),
         };
         let (heading, body) = (sight.say(heading), sight.say(body));
-        let message = Message { picture: Picture::Icon(icon), heading, body, progress: None };
-        to.view("problem", &View::new(label(target, sight.language()), Content::Message(message)));
+        let message = Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None };
+        let action = does.map(|words| Action::press(sight.say(words)));
+        to.view(
+            "problem",
+            &View { action, ..View::new(label(target, sight.language()), Content::Message(message)) },
+        );
     }
+}
+
+/// Where a file or a folder was. Most of the time it was moved, and is not far.
+fn folder_of(target: &Target) -> Option<Line> {
+    let (Target::Thing(path) | Target::File(path) | Target::Folder(path)) = target else { return None };
+    path.as_str().rsplit_once('/').map(|(folder, _)| Line::of(folder))
 }
 
 /// The page that an action opens, which this device may not have.
@@ -578,7 +627,9 @@ impl Area for Home {
             Screen::Level { .. } => {
                 Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(CELEBRATES)), ..Nature::STILL }
             }
-            Screen::Removed { .. } => Nature { says: Says::Signal(Signal::Done), ..Nature::STILL },
+            Screen::Removed { .. } => {
+                Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(CAN_UNDO)), ..Nature::STILL }
+            }
             Screen::Problem { .. } => Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL },
             _ => Nature::STILL,
         }
@@ -604,10 +655,11 @@ impl Area for Home {
             Screen::Gone { target, .. } => {
                 let content = message(Picture::Icon(Icon::Warning), NOT_THERE, MOVED);
                 let action = press(REMOVE).map(Action::commits);
-                to.view("gone", &View { action, ..View::new(label(target, sight.language()), content) });
+                let right = folder_of(target).filter(|_| sight.has("files")).and_then(|_| press(FILES));
+                to.view("gone", &View { action, right, ..View::new(label(target, sight.language()), content) });
             }
             Screen::Removed { target, .. } => {
-                let content = message(Picture::Icon(Icon::Check), REMOVED, Both("", ""));
+                let content = message(Picture::Icon(Icon::Check), REMOVED, ONLY_THE_ROW);
                 to.view(
                     "removed",
                     &View { action: press(UNDO), ..View::new(label(target, sight.language()), content) },
@@ -671,6 +723,19 @@ impl Area for Home {
                 let (from, list, target) = (*from, *list, target.clone());
                 self.remove(from, list, target, around)
             }
+            Screen::Gone { target, .. } if touch == Touch::Press(Key::Right) && around.has("files") => {
+                let Some(folder) = folder_of(target) else { return Change::Stay.into() };
+                self.led = Some(Target::Folder(folder.clone()));
+                Step::Go(Route::Spot(Spot::new("files").about(folder)))
+            }
+            Screen::Problem { target, why: Why::NotSaved(_, again), .. } if is_ok => {
+                let (target, again) = (target.clone(), *again);
+                self.does_again(target, again, around)
+            }
+            Screen::Problem { why: Why::Full, .. } if is_ok => {
+                self.screen = Screen::Edit(Page::Rows);
+                Change::Opened.into()
+            }
             Screen::Removed { from, list, target, row } if is_ok => {
                 let (from, list, target, row) = (*from, *list, target.clone(), *row);
                 self.put_back(from, list, target, row, around)
@@ -711,6 +776,7 @@ impl Area for Home {
                 self.screen = Screen::Passport { from, shows_all: false };
                 Change::Returned.into()
             }
+            Screen::Removed { from, .. } => self.back_to(from),
             Screen::Dolphin => {
                 self.stage.end_news();
                 Change::Keys.into()
@@ -887,8 +953,12 @@ impl Area for Home {
         give("", Self::on(Screen::Gone { from, list: List::Favorites, target: gone() }));
         give("", Self::on(Screen::Removed { from, list: List::Favorites, target: gone(), row: 0 }));
         edit::scenes(give);
-        let whys =
-            [("too-many", Why::TooMany), ("not-here", Why::NotHere), ("not-saved", Why::NotSaved), ("full", Why::Full)];
+        let whys = [
+            ("too-many", Why::TooMany),
+            ("not-here", Why::NotHere),
+            ("not-saved", Why::NotSaved(ProblemCode::Busy, Again::Takes)),
+            ("full", Why::Full),
+        ];
         for (words, why) in whys {
             give(words, Self::on(Screen::Problem { from, target: gone(), why }));
         }
