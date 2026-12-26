@@ -101,6 +101,8 @@ pub const GRIP: Both = Both("Grip", "Posição");
 pub const LANGUAGE: Both = Both("Language", "Idioma");
 
 pub(crate) const QUICK: Both = Both("Shortcuts", "Atalhos");
+/// [`common::TOO_MANY`] where there is only room for a title.
+pub(crate) const SAVE_FIRST: Both = Both("Save first", "Salve antes");
 pub(crate) const LOCK: Both = Both("Lock", "Bloquear");
 pub(crate) const TURN: Both = Both("Turn", "Girar tela");
 pub(crate) const SOUND: Both = Both("Sound", "Som");
