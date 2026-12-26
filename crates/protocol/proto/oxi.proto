@@ -347,6 +347,8 @@ message Problem {
     DAMAGED = 26;
     // The file says that it is only for reading.
     PROTECTED = 27;
+    // A setting of the person keeps the device silent. Only they change it.
+    SILENT = 28;
   }
   enum Retry {
     // Asking again brings the same answer.

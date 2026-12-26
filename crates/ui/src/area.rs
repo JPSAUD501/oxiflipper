@@ -16,7 +16,7 @@ use crate::{
     condition::Condition,
     dolphin::Deed,
     favorites::{Favorites, Target},
-    guests::Guest,
+    guests::{Arrival, Guest},
     options::{NoOptions, Options},
     sdcard::{CardTrouble, SdCard},
     settings::Settings,
@@ -571,6 +571,12 @@ pub trait Area: Sized {
     /// The last thing that such a work found, for the program.
     fn gave(_: &Self::Found) -> JobFound<'_> {
         JobFound::Unknown
+    }
+
+    /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when the area is not open: that it
+    /// went off by itself, and why.
+    fn unheard(_: &Self::Found) -> Option<Arrival> {
+        None
     }
 
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
