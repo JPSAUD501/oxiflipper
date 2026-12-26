@@ -34,6 +34,8 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 
 **Nobody waits for the card without an answer.** Beside `serve`, `refuse_late` tells whoever waited three seconds, a starting point, that the card is in use. The one who saves goes on and hears nothing of it. The device does not ask the person what to close: the job ends with a reason that can be tried again. Two things are not late. A job that has the card itself is only slow. A card that is being prepared, with its free space counted, is waited for, since the screen says that it is being read. When the device starts, a question waits until the slot was looked at, or it would hear that there is no card.
 
+**A file that somebody holds is nobody else's.** A disk of the computer is a file of the card, and two who write to it at once would break what is in it. So [`Storage::hold`](../../crates/storage/src/file.rs) takes a file for one user, and every other call that would read, change, move or delete it, from whatever desk, gets `InUse`. There is one hold for the whole card, and it is where all calls go through, so no job has to ask first. It is over when the one who holds it drops it, and with the card.
+
 **A desk is of one user, not of one job.** There are six: for the screen that is on, for what listens beside it, for an operation without a screen, for the beacon, for the app or script that is open, and for what the device keeps for itself. The firmware lends the way to the files from a desk to one job at a time, by a `&mut`, because a desk with two questions would mix them up.
 
 **A change of the card is heard once.** The shell, the link and whatever shows how the card is each have a `Listener` of the [`Keeper`](../../crates/card/src/lib.rs). It first says how the card is, and then each change, in words that all of them share. Who did not listen for a while hears only what is true by then.
@@ -54,7 +56,7 @@ Measured with the compiler for the chip, `-Zprint-type-sizes`, on the three jobs
 | The task that runs any of them, with the runner's part. Only the largest counts | 2,536 |
 | The runner, with room for four facts | 160 |
 | A desk of the card, of which the firmware has six | 752 |
-| The storage, and beside it the task that answers the desks | 3,320 and 4,064 |
+| The storage, and beside it the task that answers the desks | 3,388 and 4,064 |
 
 The lengths of a raw signal, 4,112 bytes for the 1,024 that a file can have, are not of the job. They stay with the area, because the next job saves or sends them.
 
@@ -64,4 +66,4 @@ The lengths of a raw signal, 4,112 bytes for the 1,024 that a file can have, are
 
 `crates/pretend` has a card with a real file system that can be pulled out, a clock that a test moves, pulses that are given and collected, and faults to plant. A job is stopped there after each step that it takes, in each way that it can be stopped. After every one, nothing may be sending or listening, and the remote on the card has to be the old one or the new one, whole.
 
-[`files-test`](../../scripts/files-test/run.py) runs the desks of the firmware in the emulator: five jobs that ask without a pause, a save that takes five seconds, and a card that is pulled out in the middle.
+[`files-test`](../../scripts/files-test/run.py) runs the desks of the firmware in the emulator: five jobs that ask without a pause, a save that takes five seconds, and a card that is pulled out in the middle. [`disk.py`](../../scripts/usb-test/disk.py) gives a file of the card to a computer there, while another desk wants it in every way that there is, and ends that with an eject, with Back, with the cable and with the card.
