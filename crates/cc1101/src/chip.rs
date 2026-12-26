@@ -25,8 +25,8 @@ const READY_STEPS: u32 = 200;
 const STEP: u32 = 50;
 const STEPS: u32 = 40;
 /// From a signal to rest takes a microsecond or two. A preset that lowers the power step by step can need 7/8 of a
-/// symbol more, which is 1.5 ms at the slowest rate.
-const HALT_STEPS: u32 = 200;
+/// symbol more, which is 1.5 ms at the slowest rate. Each step also has 32 bits on the bus, 5 us or more.
+const HALT_STEPS: u32 = 110;
 
 /// The kinds of pins and bus that a board has. It is one type and not four parameters, so that whoever passes a radio
 /// around names one thing.
@@ -249,7 +249,7 @@ impl<B: Board> Chip<B> {
         }
     }
 
-    /// Ends any signal, in either direction.
+    /// Ends any signal, in either direction. A chip that does not stop is reset, so that nobody waits for it twice.
     pub fn halt(&mut self) -> Result<(), Trouble> {
         let stopped = self.order(Strobe::Idle);
         // Ours goes back also when nobody answers. After that a module that is gone is not asked again.
@@ -262,6 +262,8 @@ impl<B: Board> Chip<B> {
             }
             self.pause(READY_STEP);
         }
+        self.order(Strobe::Reset)?;
+        self.write(Register::Iocfg2, theirs)?;
         Err(Trouble::Stuck)
     }
 
@@ -270,11 +272,11 @@ impl<B: Board> Chip<B> {
         self.is_awake = false;
         match self.halt() {
             Err(Trouble::Absent) => return Err(Trouble::Absent),
+            Err(Trouble::Stuck) | Ok(()) => {}
             Err(_) => {
                 self.order(Strobe::Reset)?;
                 self.face(Doing::Nothing)?;
             }
-            Ok(()) => {}
         }
         self.write(Register::Iocfg0, pin::OPEN)?;
         self.order(Strobe::Sleep)

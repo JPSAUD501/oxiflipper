@@ -9,7 +9,7 @@ use core::{convert::Infallible, marker::PhantomData};
 use cortex_m::asm;
 use embassy_stm32::{
     Peri,
-    gpio::Output,
+    gpio::{self, Output},
     mode::Blocking,
     pac,
     peripherals::{PA5, PB4, PB5, SPI1},
@@ -52,6 +52,8 @@ impl<'b> Wires<'b> {
         let mut config = spi::Config::default();
         config.mode = mode;
         config.frequency = frequency;
+        // Without it the line goes anywhere when no chip answers, and a missing CC1101 could look ready.
+        config.input_pull = gpio::Pull::Up;
         Bus(Spi::new_blocking(self.spi, self.clock, self.output, self.input, config))
     }
 }
