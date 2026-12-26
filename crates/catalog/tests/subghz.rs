@@ -513,15 +513,8 @@ fn a_program_hears_a_remote_saves_it_and_sends_it() {
     assert_eq!(*work, Work::Keep { path: Line::of(GATE), from });
     port.end(Ending::Failed(ProblemCode::NotFound));
     port.wait(3_000);
-    let send = SubghzSend {
-        protocol: "Princeton",
-        bits,
-        key: &key,
-        frequency: 433_920_000,
-        modulation: "",
-        pulse,
-        times: 3,
-    };
+    let send =
+        SubghzSend { protocol: "Princeton", bits, key: &key, frequency: 433_920_000, modulation: "", pulse, times: 3 };
     port.ask(&Request::SubghzSend(send)).expect("it sends");
     assert_eq!(port.air.sent, [(How::Times(3), By::Agent)]);
     port.air.sent.clear();

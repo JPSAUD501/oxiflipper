@@ -21,8 +21,8 @@ use super::sky::Watcher;
 use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, secret, teach, update};
 use crate::edit::can_count;
 use crate::{
-    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Origin, Recording, Repeats, Sending, Setting, What, Work,
-    WhenFull, Where, Which, heard::Rows,
+    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Origin, Recording, Repeats, Sending, Setting,
+    What, WhenFull, Where, Which, Work, heard::Rows,
 };
 
 /// How often the radio is asked how loud it is, in milliseconds.
@@ -137,12 +137,7 @@ impl<'a> Tuner<'a> {
 }
 
 /// The modulation of what is heard with this from now on, for a [`Moment`].
-async fn hold(
-    preset: &Preset,
-    files: &mut Files<'_>,
-    held: &mut Held,
-    tell: &Tell<'_, Found>,
-) -> Option<Modulation> {
+async fn hold(preset: &Preset, files: &mut Files<'_>, held: &mut Held, tell: &Tell<'_, Found>) -> Option<Modulation> {
     while let Some(gone) = held.make_room(preset) {
         tell.fact(Found::Forgotten(gone)).await;
         let _ = log::forget(files, held, gone).await;
@@ -460,12 +455,7 @@ impl<'p> Draft<'p> {
         }))
     }
 
-    async fn begin(
-        path: &'p str,
-        seconds: Option<u32>,
-        radio: &Tuned,
-        files: &mut Files<'_>,
-    ) -> Result<Self, Trouble> {
+    async fn begin(path: &'p str, seconds: Option<u32>, radio: &Tuned, files: &mut Files<'_>) -> Result<Self, Trouble> {
         // One that nobody gave a name is not lost.
         if path == crate::DRAFT
             && let Ok(old) = files.stat(place(path)?).await

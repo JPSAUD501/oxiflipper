@@ -9,8 +9,8 @@ use oxiflipper_design::{
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, words::common};
 
 use crate::{
-    About, Chosen, FromCard, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, Samples, Screen, Sky, Subghz, What, heard,
-    make::NEW, record::seconds, words,
+    About, Chosen, FromCard, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, Samples, Screen, Sky, Subghz, What,
+    heard, make::NEW, record::seconds, words,
 };
 
 const FULL: Both = Both("List is full", "Lista cheia");

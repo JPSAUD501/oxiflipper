@@ -13,8 +13,8 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Step, words::common};
 
 use crate::{
-    About, Brand, Chosen, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, STAY, Screen,
-    Sending, Sent, Setting, Sheet, Subghz, Wants, What, Which, Work,
+    About, Brand, Chosen, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, STAY,
+    Screen, Sending, Sent, Setting, Sheet, Subghz, Wants, What, Which, Work,
     finder::NOTHING_YET,
     lessons::{Course, Does, Ear, Lesson, Task, Whose},
     make::{CHOOSE, KEYS_ARE_THERE, NO_KEYS, NOT_ON_CARD},
@@ -357,7 +357,9 @@ impl Subghz {
             (Does::Sends(..), sent) => {
                 let content = match sent {
                     Sent::Done => Content::Message(message(icon(Icon::Check), words::SENT, task.body)),
-                    Sent::Now(_) | Sent::ToItsEnd => Content::Invite(message(Picture::Emitting(Icon::Gate), words::SENDING, task.body)),
+                    Sent::Now(_) | Sent::ToItsEnd => {
+                        Content::Invite(message(Picture::Emitting(Icon::Gate), words::SENDING, task.body))
+                    }
                     Sent::Nothing => Content::Invite(message(icon(Icon::Gate), task.heading, task.body)),
                 };
                 (content, Some(Action::at_once(sight.say(common::SEND)).sends()))

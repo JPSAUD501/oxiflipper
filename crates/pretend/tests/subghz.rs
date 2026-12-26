@@ -8,9 +8,9 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
-    Changes, Chosen, Counter, Finding, Found, Given, Hearing, Held, How, Kind, Learning as Lesson, ListEdit, Listening, Model,
-    Modulation, Numbers, Opened, Origin, Recording, Repeating, Repeats, Sending, Serial, Setting, Tables, Tools, Wants,
-    Watching, What, WhenFull, Where, Which, Work, work,
+    Changes, Chosen, Counter, Finding, Found, Given, Hearing, Held, How, Kind, Learning as Lesson, ListEdit, Listening,
+    Model, Modulation, Numbers, Opened, Origin, Recording, Repeating, Repeats, Sending, Serial, Setting, Tables, Tools,
+    Wants, Watching, What, WhenFull, Where, Which, Work, work,
 };
 use oxiflipper_design::Line;
 use oxiflipper_ports::{self as ports, Antenna, Band, Barred, Desk, Files, Limits, Region, SerialPins, Slot, serve};
@@ -24,8 +24,12 @@ use oxiflipper_subghz::{
 };
 use oxiflipper_ui::Language;
 
-const SETTING: Setting =
-    Setting { frequency: 433_420_000, modulation: Chosen::Ours(Modulation::Am650), antenna: Antenna::Inside, has_sound: false };
+const SETTING: Setting = Setting {
+    frequency: 433_420_000,
+    modulation: Chosen::Ours(Modulation::Am650),
+    antenna: Antenna::Inside,
+    has_sound: false,
+};
 const LISTENING: Listening = Listening {
     setting: SETTING,
     hop: None,
@@ -399,7 +403,8 @@ fn a_modulation_of_the_person_goes_with_what_is_heard_with_it() {
     let own = |name: &str, data: &str| {
         format!("Custom_preset_name: {name}\nCustom_preset_module: CC1101\nCustom_preset_data: {data}\n")
     };
-    let text = format!("{HEAD}{}{}{}{}", own("AM650", &wide), own("Torn", "02 0D 03"), own("Wide", &wide), own("Slow", LONG));
+    let text =
+        format!("{HEAD}{}{}{}{}", own("AM650", &wide), own("Torn", "02 0D 03"), own("Wide", &wide), own("Slow", LONG));
     let room = Room::new();
     room.device.card.put("subghz/assets/setting_user", text.as_bytes());
     let mut stage = Stage::new(&room);
@@ -416,7 +421,8 @@ fn a_modulation_of_the_person_goes_with_what_is_heard_with_it() {
     let found = stage.stop(Why::Person);
     let [Found::Heard(gate)] = &found[..] else { panic!("{found:?}") };
     assert_eq!(stage.does(save(What::Heard(gate.at), "Gate")).0, Ok(()));
-    let has_it = |file: Vec<u8>| String::from_utf8(file).expect("it is text").contains(&format!("Custom_preset_data: {wide}\n"));
+    let has_it =
+        |file: Vec<u8>| String::from_utf8(file).expect("it is text").contains(&format!("Custom_preset_data: {wide}\n"));
     assert!(has_it(stage.file("subghz/Gate.sub")));
 
     // Also after the device was off, and out of a recording.

@@ -3,7 +3,8 @@
 use oxiflipper_signal::{Decoder as _, Pulse};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
-    BinRaw, Code, Debounce, Extra, Maker, Name, Pace, Preset, Protocol, Radio, Receiver, Registers, Secret, Selection, Strength,
+    BinRaw, Code, Debounce, Extra, Maker, Name, Pace, Preset, Protocol, Radio, Receiver, Registers, Secret, Selection,
+    Strength,
 };
 
 use crate::{Found, Heard, Modulation, Of, Repeats, WhenFull, Where, heard::Rows};

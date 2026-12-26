@@ -6,10 +6,10 @@ use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Progress, V
 use oxiflipper_ports::Limits;
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SignalSendResult, SubghzBand, SubghzCreate, SubghzCreateResult,
-    SubghzDecodeResult, SubghzEdit, SubghzEditResult, SubghzEncryptResult, SubghzFactsResult, SubghzFindResult, SubghzFound,
-    SubghzFrequenciesResult, SubghzKindsResult, SubghzLesson, SubghzListenResult, SubghzMakerKinds, SubghzMakers,
-    SubghzPlace, SubghzRecordResult, SubghzRegionResult, SubghzRepeatResult, SubghzSave, SubghzSend, SubghzSendResult, SubghzKeepResult, SubghzSignal,
-    SubghzStatusResult, SubghzStepsResult,
+    SubghzDecodeResult, SubghzEdit, SubghzEditResult, SubghzEncryptResult, SubghzFactsResult, SubghzFindResult,
+    SubghzFound, SubghzFrequenciesResult, SubghzKeepResult, SubghzKindsResult, SubghzLesson, SubghzListenResult,
+    SubghzMakerKinds, SubghzMakers, SubghzPlace, SubghzRecordResult, SubghzRegionResult, SubghzRepeatResult,
+    SubghzSave, SubghzSend, SubghzSendResult, SubghzSignal, SubghzStatusResult, SubghzStepsResult,
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
@@ -18,9 +18,9 @@ use oxiflipper_subghz::{
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
 
 use crate::{
-    Brand, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module, Numbers, Of, Origin, Opened,
-    Options, Place, Problem, Repeats, STAY, Screen, Sheet, Sky, Strongest, Subghz, What, WhenFull, Where, Which, Why,
-    Work,
+    Brand, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module,
+    Numbers, Of, Opened, Options, Origin, Place, Problem, Repeats, STAY, Screen, Sheet, Sky, Strongest, Subghz, What,
+    WhenFull, Where, Which, Why, Work,
     finder::{self, Find},
     job::said_seed,
     lessons::{Course, Lesson, Task},
@@ -134,8 +134,7 @@ impl Subghz {
             Request::SubghzKeep(request) => {
                 let which = u8::try_from(request.which).unwrap_or(u8::MAX);
                 let mut area = new(Asked::Keep { which }, request.path)?;
-                let asks_to_listen =
-                    request.frequency != 0 || !request.modulation.is_empty() || request.takes_unknown;
+                let asks_to_listen = request.frequency != 0 || !request.modulation.is_empty() || request.takes_unknown;
                 if request.from.is_empty() {
                     if which != 0 {
                         return Err(ProblemCode::Invalid);
@@ -381,7 +380,9 @@ impl Subghz {
             Asked::Record { .. } | Asked::Keep { .. } if why.is_some_and(|why| !matches!(why, Why::Fault(_))) => {
                 Problem::radio(why)
             }
-            Asked::Record { .. } | Asked::Keep { .. } | Asked::Save | Asked::Encrypt { .. } => Problem::file(words::NOT_SAVED, code),
+            Asked::Record { .. } | Asked::Keep { .. } | Asked::Save | Asked::Encrypt { .. } => {
+                Problem::file(words::NOT_SAVED, code)
+            }
             Asked::Create { .. } => Problem::making(words::NOT_SAVED, why, code),
             Asked::Edit => Problem::making(words::NOTHING_CHANGED, why, code),
             Asked::Frequencies(_) => Problem::file(words::NOTHING_CHANGED, code),
@@ -629,7 +630,9 @@ impl Subghz {
                 Asked::Keep { .. } if matches!(self.sheet, Sheet::Tape(_)) => {
                     Content::Loading(sight.say(common::OPENING))
                 }
-                Asked::Listen | Asked::Keep { .. } => message(Picture::Receiving(Icon::Radio), sight.say(LISTENING), None),
+                Asked::Listen | Asked::Keep { .. } => {
+                    message(Picture::Receiving(Icon::Radio), sight.say(LISTENING), None)
+                }
                 Asked::Find => message(Picture::Receiving(Icon::Globe), sight.say(finder::PRESS_CLOSE), None),
                 Asked::Record { .. } => {
                     let progress = Some(Progress::Known(self.samples.percent));

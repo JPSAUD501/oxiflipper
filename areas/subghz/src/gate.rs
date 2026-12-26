@@ -101,9 +101,7 @@ impl Subghz {
         let is_sending = sent.is_going();
         let moves = self.how_it_moves(sight.options.counter_step, sight);
         let (picture, heading, body) = match sent {
-            _ if is_sending && is_recording => {
-                (Picture::Emitting(icon), words::SENDING, sight.say(HOLD_TO_REPEAT))
-            }
+            _ if is_sending && is_recording => (Picture::Emitting(icon), words::SENDING, sight.say(HOLD_TO_REPEAT)),
             Sent::Now(_) | Sent::ToItsEnd => (Picture::Emitting(icon), words::SENDING, sight.say(LET_GO)),
             Sent::Done => (Picture::Icon(Icon::Check), words::SENT, ""),
             Sent::Nothing => {

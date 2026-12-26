@@ -62,8 +62,8 @@ pub use held::{Hearing, Held, Kept, Moment};
 pub use job::{Tools, work};
 use lessons::Does;
 pub use options::{
-    Chosen, CounterStep, Each, FindAbove, Gps, GpsPins, Hertz, Loud, Modulation, Module, ModulePin, Options, Repeats, TellBy,
-    WhenFull,
+    Chosen, CounterStep, Each, FindAbove, Gps, GpsPins, Hertz, Loud, Modulation, Module, ModulePin, Options, Repeats,
+    TellBy, WhenFull,
 };
 pub use recipes::{Brand, Given, Model, Numbers, Part, Recipe};
 use record::Samples;
@@ -73,8 +73,8 @@ use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
 pub use work::{
     Changes, Counter, Fault, Finding, Found, Heard, How, Inside, Kind, Learning, List, ListEdit, Listening, Lists,
-    Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Tables, Wants, Watching, What, Where,
-    Which, Work, Wrong,
+    Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Tables, Wants, Watching, What,
+    Where, Which, Work, Wrong,
 };
 
 /// Where `.sub` files are, here and in Momentum.
@@ -740,10 +740,11 @@ impl Area for Subghz {
             (Sent::Nothing, Screen::Teach(stage)) if stage.hears() => Says::Signal(Signal::Working),
             (_, Screen::Teach(stage)) if stage.hears() => Says::Signal(Signal::Done),
             // Also while it waits, because it sends without another key.
-            (_, Screen::Repeater { is_on: true }
-                | Screen::Asked(Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat)) => {
-                Says::Signal(Signal::Sending)
-            }
+            (
+                _,
+                Screen::Repeater { is_on: true }
+                | Screen::Asked(Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat),
+            ) => Says::Signal(Signal::Sending),
             (_, Screen::Asked(_)) => Says::Signal(Signal::Working),
             (_, Screen::Found | Screen::Recorded | Screen::Saved | Screen::Made(_) | Screen::Done(_)) => {
                 Says::Signal(Signal::Done)
