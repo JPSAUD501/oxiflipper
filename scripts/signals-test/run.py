@@ -162,8 +162,8 @@ class Signals(Trial):
             raise Stuck(f"the program stopped: {fault}")
 
     def touch(self, key: str) -> None:
-        """For longer than the longest page keeps the keys waiting, or nobody sees it."""
-        self.ask(f"sendkey {'ret' if key == 'ok' else key} 80")
+        # OK is not pressed again, so it is held for longer than the longest page keeps the keys waiting.
+        self.ask("sendkey ret 80" if key == "ok" else f"sendkey {key} 30")
 
     def pass_time(self, millis: int) -> Report:
         """With some keys that no trial wants."""
