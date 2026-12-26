@@ -146,9 +146,8 @@ impl Settings {
             ),
             Entry::Layout => choice(words.keyboard, words.layouts[self.layout as usize]),
             Entry::Delay => {
-                let mark = if language == Language::Portuguese { ',' } else { '.' };
                 let (whole, tenth) = (self.delay / 1000, self.delay % 1000 / 100);
-                choice(words.wait, Line::from_format(format_args!("{whole}{mark}{tenth} s")).as_str());
+                choice(words.wait, language.number(format_args!("{whole}.{tenth} s")).as_str());
             }
             Entry::Profile => choice(words.profile, Line::from_format(format_args!("{}", self.profile)).as_str()),
             Entry::SetPin => {

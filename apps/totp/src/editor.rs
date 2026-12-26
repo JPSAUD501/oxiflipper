@@ -74,6 +74,9 @@ impl Letters {
 }
 
 impl Draft {
+    /// The row with the secret.
+    pub const SECRET: usize = 1;
+
     pub fn of(index: usize, account: &Account) -> Self {
         Self { index: Some(index), account: account.clone(), ..Self::default() }
     }

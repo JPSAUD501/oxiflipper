@@ -94,6 +94,8 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "a long name and eight digits", card: MANY, steps: &[LEFT, LEFT, LEFT] },
     Scene { name: "no name", card: MANY, steps: &[LEFT, LEFT] },
     Scene { name: "a secret that is none", card: MANY, steps: &[LEFT] },
+    Scene { name: "a secret for it", card: MANY, steps: &[LEFT, OK] },
+    Scene { name: "what else there is for it", card: MANY, steps: &[LEFT, DOWN] },
     Scene { name: "what to do with an account", card: MANY, steps: &[OK] },
     Scene { name: "what to do with one that counts", card: MANY, steps: &[RIGHT, OK, DOWN, DOWN] },
     Scene { name: "another place for it", card: MANY, steps: &[OK, DOWN, DOWN, DOWN, RIGHT, RIGHT] },
