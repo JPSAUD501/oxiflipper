@@ -367,12 +367,12 @@ STEPS: dict[str, Callable[[Flipper], None]] = {
 }
 
 
-def main() -> int:
+def trials(steps: dict[str, Callable[[Flipper], None]], help: str | None) -> int:
     if len(sys.argv) != 2:
-        print(__doc__, file=sys.stderr)
+        print(help, file=sys.stderr)
         return 2
     held = True
-    for name, step in STEPS.items():
+    for name, step in steps.items():
         with Flipper(Path(sys.argv[1])) as flipper:
             try:
                 step(flipper)
@@ -384,4 +384,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(trials(STEPS, __doc__))

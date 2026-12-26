@@ -29,9 +29,9 @@ mod card_reader;
 mod device;
 mod disk;
 mod hid;
-mod login_desk;
 mod keyboard;
 mod line;
+mod login_desk;
 mod security_key;
 mod serial;
 mod users;
@@ -46,9 +46,9 @@ pub use embassy_usb::{
     },
     driver::Driver,
 };
-pub use login_desk::LoginDesk;
 pub use keyboard::{Keyboard, KeyboardState, Unsent};
 pub use line::Line;
+pub use login_desk::LoginDesk;
 pub use security_key::{SecurityKey, SecurityKeyState};
 pub use serial::{Reader, Serial, SerialState, Signals, Visit, Wanted, Writer};
 pub use users::{By, Claim, Guest, Look, Part, Plug, State, User, Users, Who};

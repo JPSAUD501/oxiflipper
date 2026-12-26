@@ -12,7 +12,7 @@ use embassy_futures::{
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_hid::{Buttons, Key, Keyboard as Keys, Lamps, Mouse, Name, Report, UsbIdentity, usb};
 use oxiflipper_usb::{
-    AsyncBlockDevice, CardReader, Device, Disk, Ended, GAP, Gone, LoginDesk, Keyboard, LineCoding, ParityType, READER,
+    AsyncBlockDevice, CardReader, Device, Disk, Ended, GAP, Gone, Keyboard, LineCoding, LoginDesk, ParityType, READER,
     Room, SecurityKey, Serial, SmartCard, StopBits, Unsent,
 };
 
