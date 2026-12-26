@@ -65,7 +65,7 @@ pub trait Served {
     /// What a master told it, or wakes the one who asked when it does.
     fn poll_told(&mut self, cx: &mut Context<'_>) -> Poll<Heard>;
 
-    /// See [`Master::poll_lost`].
+    /// See [`Master::poll_lost`]. Another task may ask it than the one that asks [`poll_told`](Self::poll_told).
     fn poll_lost(&mut self, cx: &mut Context<'_>) -> Poll<By>;
 }
 
