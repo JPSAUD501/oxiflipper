@@ -21,14 +21,14 @@ use crate::{
 
 pub(crate) const USB: Both = Both("USB", "USB");
 pub(crate) const CARD: Both = Both("Smart card", "Smart card");
-const LOOKING: Both = Both("Looking", "Olhando");
+const LOOKING: Both = Both("Looking at the cable", "Vendo o cabo");
 
 const ROLES: [(Both, Role); 5] = [
-    (Both("1 port", "1 porta"), Role::OnePort),
-    (Both("2 ports", "2 portas"), Role::TwoPorts),
+    (Both("1 serial port", "1 porta serial"), Role::OnePort),
+    (Both("2 serial ports", "2 portas seriais"), Role::TwoPorts),
     (Both("Keyboard", "Teclado"), Role::Keyboard),
-    (Both("Other ID", "Outro ID"), Role::OtherId),
-    (Both("Login key", "Login"), Role::LoginKey),
+    (Both("Another ID", "Outro ID"), Role::OtherId),
+    (Both("Login key", "Chave de login"), Role::LoginKey),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,8 +37,8 @@ enum UsbRow {
     Connected,
     StartAgain,
     Role(usize),
-    Card,
     Mouse,
+    Card,
 }
 
 pub(crate) struct Usb {
@@ -77,11 +77,11 @@ impl Usb {
             0 => UsbRow::Now,
             1 => UsbRow::Connected,
             2 => UsbRow::StartAgain,
-            at => match at - 3 {
-                role if role < ROLES.len() => UsbRow::Role(role),
-                role if role == ROLES.len() => UsbRow::Card,
-                _ => UsbRow::Mouse,
-            },
+            at @ 3..=5 => UsbRow::Role(at - 3),
+            // Beside the keyboard, as on a desk.
+            6 => UsbRow::Mouse,
+            at @ 7..=8 => UsbRow::Role(at - 4),
+            _ => UsbRow::Card,
         }
     }
 
@@ -141,8 +141,8 @@ impl Page for Usb {
         };
         let state = match look {
             Look { has_cable: false, .. } => Both("No cable", "Sem cabo"),
-            Look { is_seen: true, .. } => Both("Seen", "Visto"),
-            _ => Both("Not seen", "Não visto"),
+            Look { is_seen: true, .. } => Both("Sees it", "Está vendo"),
+            _ => Both("Does not see it", "Não vê"),
         };
         let now = self.now();
         let has_role = self.plug.is_some() || look.role.is_some();
@@ -150,13 +150,13 @@ impl Page for Usb {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             show(match Self::row_at(at) {
                 UsbRow::Now => {
-                    Row::fact(sight.say(Both("Now", "Agora")), "").detail(Detail::News(sight.say(state).into()))
+                    Row::fact(sight.say(Both("Computer", "Computador")), "").detail(Detail::News(sight.say(state).into()))
                 }
                 UsbRow::Connected => {
                     let change = Action::press(sight.say(common::CHANGE)).commits();
                     Row::new(sight.say(Both("Connected", "Conectado")), change).detail(Detail::Switch(now.is_connected))
                 }
-                UsbRow::StartAgain => Row::of(Action::press(sight.say(Both("Start again", "Reiniciar"))).commits()),
+                UsbRow::StartAgain => Row::of(Action::press(sight.say(Both("Plug in again", "Reconectar"))).commits()),
                 UsbRow::Role(at) => {
                     let is_it = has_role && ROLES[at].1 == now.role;
                     Row::new(sight.say(ROLES[at].0), using).detail(Detail::Chosen(is_it))
@@ -463,7 +463,7 @@ pub(crate) fn scenes(give: &mut Give<'_>) {
     give("no-cable", Place::Usb, usb(1, Some(look(false, false)), None, None));
     let plug = Some(Plug { role: Role::Keyboard, is_connected: true, starts: 0 });
     give("changed", Place::Usb, usb(5, Some(Look { role: Some(Role::Keyboard), ..look(true, true) }), plug, None));
-    give("smart-card", Place::Usb, usb(8, Some(look(true, true)), None, None));
+    give("smart-card", Place::Usb, usb(9, Some(look(true, true)), None, None));
     let user = Holder::of("Flipper Lab");
     let has_user = Look { user: Some(user.clone()), ..look(true, true) };
     give("", Place::Usb, usb(4, Some(has_user), None, Some((user.clone(), UsbRow::Role(1), 0))));

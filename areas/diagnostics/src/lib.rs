@@ -99,6 +99,14 @@ macro_rules! places {
                 }
             }
 
+            /// What its screen is about.
+            const fn title(self) -> Both {
+                match self {
+                    Self::Start => TITLE,
+                    $(Self::$place => $words,)*
+                }
+            }
+
             /// As others know it.
             const fn whole_name(self) -> &'static str {
                 match self {
@@ -188,7 +196,7 @@ places! {
     Nfc = "nfc" fields::NFC, from Radios 4, Nfc = |_, _, _: &_| Nfc::new();
     Infrared = "infrared" infrared::SIGNALS, from Radios 5, Signals = |_, _, _: &_| Signals::new();
     Usb = "usb" usb::USB, from Start 8, Usb = |row, _, _: &_| Usb::new(row);
-    Card = "usb.card" usb::CARD, from Usb 8, SmartCard = |_, _, _: &_| SmartCard::new(Slot::Empty);
+    Card = "usb.card" usb::CARD, from Usb 9, SmartCard = |_, _, _: &_| SmartCard::new(Slot::Empty);
 }
 
 /// Where the person is.
@@ -205,20 +213,26 @@ pub struct Diagnostics {
     problem: Option<ProblemCode>,
 }
 
-const FAILED: Both = Both("It did not work", "Não funcionou");
-const NOT_HERE: Both = Both("Not on this Flipper yet", "Este Flipper ainda não tem isso");
-const IN_USE: Both = Both("Something else uses it", "Outra coisa está usando");
-const CANNOT: Both = Both("This device cannot do it", "Este aparelho não faz isso");
-const NO_ANSWER: Both = Both("It does not answer", "Não responde");
 const GOT_IT: Both = Both("Got it", "Entendi");
 
-fn why(code: ProblemCode) -> Both {
+/// What happened, and what to do about it.
+const fn why(code: ProblemCode) -> (Both, Both) {
     match code {
-        ProblemCode::NotFound => NOT_HERE,
-        ProblemCode::Busy => IN_USE,
-        ProblemCode::TooManyOpen => common::TOO_MANY,
-        ProblemCode::Unsupported => CANNOT,
-        _ => NO_ANSWER,
+        ProblemCode::NotFound => {
+            (Both("Not in this version", "Não nesta versão"), Both("It comes in a later one", "Vem em uma próxima"))
+        }
+        ProblemCode::Busy => (
+            Both("Something else uses it", "Outra coisa está usando"),
+            Both("Close it and try again", "Feche e tente de novo"),
+        ),
+        ProblemCode::TooManyOpen => (Both("It does not open", "Não abre"), common::TOO_MANY),
+        ProblemCode::Unsupported => {
+            (Both("This device cannot do it", "Este aparelho não faz isso"), Both("", ""))
+        }
+        _ => (
+            Both("It does not answer", "Não responde"),
+            Both("Turn the Flipper off and on", "Desligue e ligue o Flipper"),
+        ),
     }
 }
 
@@ -268,6 +282,12 @@ impl Diagnostics {
     /// What the page wants, when it was not done yet.
     fn what(&self) -> Option<What> {
         self.screen.page().what().filter(|_| !self.is_over && self.problem.is_none())
+    }
+
+    /// Whether OK on a problem looks once more. What a person started is off by then, and only its own key starts it.
+    fn can_try_again(&self) -> bool {
+        let is_worth_it = !matches!(self.problem, None | Some(ProblemCode::NotFound | ProblemCode::Unsupported));
+        is_worth_it && self.is_over
     }
 
     /// Lets the page do something, and begins what it wants after that, when that is another thing.
@@ -328,10 +348,11 @@ impl Area for Diagnostics {
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let Some(code) = self.problem else { return self.screen.page().show(to, sight) };
-        let said = page::icon(Icon::Warning, sight.say(FAILED), sight.say(why(code)));
-        let action = Some(oxiflipper_design::Action::press(sight.say(GOT_IT)));
+        let (heading, body) = why(code);
+        let said = page::icon(Icon::Warning, sight.say(heading), sight.say(body));
+        let action = self.can_try_again().then(|| oxiflipper_design::Action::press(sight.say(common::TRY_AGAIN)));
         let content = oxiflipper_design::Content::Message(said);
-        to.view("problem", &View { action, ..View::new(sight.say(TITLE), content) });
+        to.view("problem", &View { action, ..View::new(sight.say(self.place.title()), content) });
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
@@ -341,6 +362,10 @@ impl Area for Diagnostics {
                 return Change::Stay.into();
             }
             self.problem = None;
+            if is_ok {
+                (self.is_over, self.limit) = (false, None);
+                return Change::Returned.into();
+            }
             // There is nothing to see on a screen that only shows what could not be read.
             return if self.is_over { self.back(around) } else { Change::Returned.into() };
         }
@@ -425,11 +450,16 @@ impl Area for Diagnostics {
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        let mut give = |words, place, screen, problem| {
-            give(words, Self { place, root: place, screen, limit: None, is_over: false, problem });
+        let mut give = |words, place, screen, problem: Option<ProblemCode>| {
+            give(words, Self { place, root: place, screen, limit: None, is_over: problem.is_some(), problem });
         };
-        for (words, code) in [("", ProblemCode::Failed), ("not-here", ProblemCode::NotFound)] {
-            give(words, Place::Start, Screen::Start(start::Start::new(0)), Some(code));
+        for (words, code) in [
+            ("", ProblemCode::Failed),
+            ("in-use", ProblemCode::Busy),
+            ("not-here", ProblemCode::NotFound),
+            ("cannot", ProblemCode::Unsupported),
+        ] {
+            give(words, Place::Battery, Screen::Battery(Battery::new()), Some(code));
         }
         let mut give = |words, place, screen| give(words, place, screen, None);
         start::scenes(&mut give);
