@@ -178,6 +178,11 @@ pub trait App {
         None
     }
 
+    /// Whether anything that is open would be lost with the device. See [`Area::is_unsaved`](crate::Area::is_unsaved).
+    fn is_unsaved(&self) -> bool {
+        false
+    }
+
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
     /// because the screen may be gone after that.
     fn found(&self) -> JobFound<'_> {

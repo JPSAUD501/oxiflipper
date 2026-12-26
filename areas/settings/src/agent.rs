@@ -8,7 +8,7 @@ use core::fmt::Write as _;
 use oxiflipper_design::Text;
 use oxiflipper_ports::machine::{CardFacts, CardIs, Charging, Power, Speeds};
 use oxiflipper_protocol::oxi::{
-    self, AlarmListResult, AlarmSave, BatteryReadResult, BatteryReadResultState, CardFormatResult, CardMeasureResult,
+    self, AlarmAnswerAnswer, AlarmAnswerResult, AlarmListResult, AlarmSave, BatteryReadResult, BatteryReadResultState, CardFormatResult, CardMeasureResult,
     CardMeasureResultSpeed, CardReadResult, CardReadResultState, CardReleaseResult, CardUseResult, JobFound, Operation,
     ProblemCode, Reply, Request, SettingCounts, SettingsGetResult, SettingsGetResultKind, SettingsListResult,
     SettingsListResultListed, SettingsSet, SettingsSetResult,
@@ -21,7 +21,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Does, Screen, Settings, Topic, Work,
+    Does, Ringer, Screen, Settings, Topic, Work,
     rows::{Item, Page},
     say,
 };
@@ -175,12 +175,12 @@ const LISTED: usize = 6;
 type Key = Text<48>;
 type Value = Text<LONGEST>;
 
-/// Answers what a program asks about the settings and the alarms, whatever screen is on. `give` gets the answer once,
+/// Answers what a program asks about the settings and the alarms, and turns the device off for one, whatever screen is on. `give` gets the answer once,
 /// or nobody gets one and the reason comes back. `now` is for when an alarm rings.
 ///
 /// The settings of every area are in it, because the shell has them all.
 pub fn answer<A: App>(
-    shell: &mut Shell<A>,
+    (shell, ringer): (&mut Shell<A>, &mut Ringer),
     request: &Request<'_>,
     now: Stamp,
     give: &mut dyn FnMut(Reply<'_>),
@@ -218,6 +218,15 @@ pub fn answer<A: App>(
             let alarm = alarms.remove(at).ok_or(ProblemCode::NotFound)?;
             keep(shell, &alarms)?;
             give(Reply::AlarmDelete(as_message(at, alarm, write_days(alarm.days).as_str(), now)));
+        }
+        Request::AlarmAnswer(asked) => {
+            let rings_in = ringer.answer(shell, asked.answer == AlarmAnswerAnswer::Later, now)?;
+            give(Reply::AlarmAnswer(AlarmAnswerResult { rings_in }));
+        }
+        // The answer goes out while the display still says goodbye.
+        Request::DeviceOff => {
+            shell.turn_off_for_program()?;
+            give(Reply::DeviceOff);
         }
         _ => return Err(ProblemCode::Unsupported),
     }
@@ -361,10 +370,16 @@ fn keep<A: App>(shell: &mut Shell<A>, alarms: &Alarms) -> Result<(), ProblemCode
         kept
     };
     let before = kept(&shell.settings.alarms);
+    let mut is_changed = false;
     for ((key, after), (_, before)) in kept(alarms).iter().zip(&before) {
         if after != before {
             set(shell, Key::from_format(format_args!("{ALARMS}.{key}")).as_str(), Some(after.as_str()))?;
+            is_changed = true;
         }
+    }
+    if is_changed {
+        // One that only went to another place is still put off.
+        shell.settings.alarms = *alarms;
     }
     Ok(())
 }

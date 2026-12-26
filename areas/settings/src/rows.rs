@@ -588,8 +588,9 @@ impl Rows<'_> {
             Item::Open(Page::Name) => open(NAME).detail(Detail::Text(Name(self.name()).into())),
             Item::Open(Page::Alarms) => {
                 let next = say::next_alarm(self.alarms, now);
-                text =
-                    next.map_or(Short::of(say(NONE)), |alarm| say::time(alarm.hour(), alarm.minute(), &settings.clock));
+                text = next.map(say::rings_at).map_or(Short::of(say(NONE)), |(hour, minute)| {
+                    say::time(hour, minute, &settings.clock)
+                });
                 open(Page::Alarms.title()).detail(Detail::Text(text.as_str().into()))
             }
             // Held upright its whole name has no room.
@@ -630,8 +631,17 @@ impl Rows<'_> {
             Item::Alarm(at) => {
                 let Some(alarm) = self.alarms.get(at) else { return };
                 text = say::time(alarm.hour(), alarm.minute(), &settings.clock);
-                let when = if alarm.is_on { say::repeats(alarm.days).0 } else { OFF };
-                Row::new(text.as_str(), press(common::OPEN)).detail(Detail::Text(say(when).into()))
+                let again;
+                let when = match alarm.again() {
+                    Some((hour, minute)) => {
+                        let time = say::time(hour, minute, &settings.clock);
+                        again = short!("{} {}", say(Both("Rings", "Toca")), time.as_str());
+                        again.as_str()
+                    }
+                    None => say(if alarm.is_on { say::repeats(alarm.days).0 } else { OFF }),
+                };
+                let row = Row::new(text.as_str(), press(common::OPEN)).detail(Detail::Text(when.into()));
+                return self.finish(item, row, show);
             }
             // At the foot its whole name has no room.
             Item::NewAlarm => Row::new(say(NEW_ALARM), press(Both("Create", "Criar"))),

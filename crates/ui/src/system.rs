@@ -687,6 +687,10 @@ impl<R: Registry> App for System<R> {
         Some(&mut self.options)
     }
 
+    fn is_unsaved(&self) -> bool {
+        self.rooms.iter().flatten().any(|(_, here)| here.is_unsaved())
+    }
+
     fn found(&self) -> JobFound<'_> {
         self.top().found()
     }

@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use oxiflipper_area_home as home;
 use oxiflipper_area_settings as settings;
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Fit, HOLD, Key, Turn};
@@ -15,13 +16,13 @@ use oxiflipper_ports::{
 };
 use oxiflipper_pretend::{Clock, Machine, Tasks};
 use oxiflipper_protocol::oxi::{
-    AlarmDelete, AlarmSave, CardFormat, JobFound, Operation, ProblemCode, Reply, Request, ScreenContent, SettingsGet,
+    AlarmAnswer, AlarmAnswerAnswer, AlarmDelete, AlarmSave, CardFormat, JobFound, Operation, ProblemCode, Reply, Request, ScreenContent, SettingsGet,
     SettingsList, SettingsSet,
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
     Code, Ending, Language, Order, Reply as Said, Settings, Told, Tries, Yes,
-    settings::{Alarm, Alarms, DateOrder, Hours, OwnName},
+    settings::{Alarm, Alarms, DateOrder, Days, Hours, LockAfter, OwnName},
 };
 
 mod device;
@@ -36,6 +37,7 @@ const PASSCODE: [Key; 4] = [Key::Up, Key::Up, Key::Left, Key::Ok];
 struct Port {
     device: Device,
     world: World,
+    ringer: settings::Ringer,
 }
 
 struct World {
@@ -122,7 +124,8 @@ impl Port {
     }
 
     fn held(turn: Turn, language: Language) -> Self {
-        Self { device: Device::new(System::default(), turn, language), world: World::new() }
+        let ringer = settings::Ringer::new(&home::ALARM);
+        Self { device: Device::new(System::default(), turn, language), world: World::new(), ringer }
     }
 
     fn wait(&mut self, milliseconds: u32) {
@@ -133,6 +136,33 @@ impl Port {
         for key in keys {
             self.device.press_for(*key, 50, &mut |device| self.world.run(device));
         }
+    }
+
+    /// The clock goes on for so many seconds, and the alarms hear of it.
+    fn live(&mut self, seconds: u32) {
+        let Self { device, world, ringer } = self;
+        for _ in 0..seconds {
+            for _ in 0..5 {
+                device.now += 200;
+                device.shell.tick(device.now);
+                ringer.tick(&mut device.shell, world.clock.date());
+            }
+            world.clock.set_date(a_second_after(world.clock.date()));
+        }
+    }
+
+    fn set_clock(&mut self, hour: u8, minute: u8) {
+        self.world.clock.set_date(Stamp { hour, minute, second: 0, ..self.world.clock.date() });
+    }
+
+    fn add_alarm(&mut self, hour: u8, minute: u8, days: Days) {
+        let mut alarm = Alarm::at(hour, minute).expect("it exists");
+        alarm.days = days;
+        self.device.shell.settings.alarms.put(None, alarm).expect("there is room");
+    }
+
+    fn is_ringing(&mut self) -> bool {
+        self.device.screen() == "home.alarm"
     }
 
     /// Opens a page, and gives the person the time to see it.
@@ -181,9 +211,109 @@ impl Port {
     fn answer(&mut self, request: &Request<'_>) -> Result<String, ProblemCode> {
         let mut given = String::new();
         let now = self.world.clock.date();
-        settings::answer(&mut self.device.shell, request, now, &mut |reply| given = format!("{reply:?}"))?;
+        let shell = (&mut self.device.shell, &mut self.ringer);
+        settings::answer(shell, request, now, &mut |reply| given = format!("{reply:?}"))?;
         Ok(given)
     }
+}
+
+fn a_second_after(now: Stamp) -> Stamp {
+    match now {
+        Stamp { second: 0..59, .. } => Stamp { second: now.second + 1, ..now },
+        Stamp { minute: 0..59, .. } => Stamp { minute: now.minute + 1, second: 0, ..now },
+        Stamp { hour: 0..23, .. } => Stamp { hour: now.hour + 1, minute: 0, second: 0, ..now },
+        _ => Stamp { day: now.day + 1, hour: 0, minute: 0, second: 0, ..now },
+    }
+}
+
+/// A pause goes over midnight here, which is another day.
+#[test]
+fn an_alarm_is_put_off_and_then_stopped() {
+    let mut port = Port::new();
+    port.device.shell.settings.lock.after = LockAfter::Never;
+    port.set_clock(23, 54);
+    port.add_alarm(23, 55, Days::NONE);
+    port.live(59);
+    assert!(!port.is_ringing());
+    port.live(2);
+    assert!(port.is_ringing());
+    port.press(&[Key::Back]);
+    port.live(1);
+    port.open("settings.alarms");
+    assert_eq!(port.row(), ("23:55".to_owned(), "Rings 00:04".to_owned()));
+    port.live(9 * 60 - 5);
+    assert!(!port.is_ringing());
+    port.live(10);
+    assert!(port.is_ringing(), "it was only put off");
+    port.press(&[Key::Ok]);
+    port.live(1);
+    assert!(!port.is_ringing());
+    let alarm = port.device.shell.settings.alarms.get(0).expect("it stays in the list");
+    assert!(!alarm.is_on && alarm.again().is_none(), "it rings only once: {alarm:?}");
+}
+
+#[test]
+fn an_alarm_rings_on_its_days_and_gives_up() {
+    let mut port = Port::new();
+    // It is a Friday.
+    port.set_clock(6, 59);
+    port.add_alarm(7, 0, Days::WEEKEND);
+    port.add_alarm(7, 1, Days::WEEK);
+    port.live(61);
+    assert!(!port.is_ringing());
+    port.live(60);
+    assert!(port.is_ringing());
+    port.press(&[Key::Up]);
+    port.live(30);
+    assert!(!port.is_ringing(), "it rang in this minute already");
+    port.world.clock.set_date(Stamp { day: 26, hour: 7, minute: 0, ..NOW });
+    port.live(9 * 60 + 50);
+    assert!(port.is_ringing());
+    port.live(20);
+    assert!(!port.is_ringing(), "nobody is there");
+    assert!(port.device.shell.settings.alarms.iter().all(|alarm| alarm.is_on));
+}
+
+#[test]
+fn a_program_answers_the_alarm() {
+    let mut port = Port::new();
+    let answer = |answer| Request::AlarmAnswer(AlarmAnswer { answer });
+    assert_eq!(port.answer(&answer(AlarmAnswerAnswer::Stop)), Err(ProblemCode::NotFound));
+    port.add_alarm(6, 0, Days::EVERY);
+    port.add_alarm(14, 32, Days::EVERY);
+    port.live(1);
+    assert!(port.is_ringing());
+    assert!(port.answer(&answer(AlarmAnswerAnswer::Later)).expect("it rings").contains("rings_in: 9"));
+    assert!(!port.is_ringing());
+    // The one that was put off goes to the place of the other, and the clock goes an hour on. Neither makes it forget.
+    assert!(port.answer(&Request::AlarmDelete(AlarmDelete { number: 1 })).is_ok());
+    port.set_clock(15, 32);
+    port.live(1);
+    let list = port.answer(&Request::AlarmList).expect("it can always be read");
+    assert!(list.contains("minute: 32") && list.contains("rings_in: 9"), "{list}");
+    port.live(9 * 60);
+    assert!(port.is_ringing());
+    assert!(port.answer(&answer(AlarmAnswerAnswer::Stop)).expect("it rings").contains("rings_in: 0"));
+    port.live(10 * 60);
+    assert!(!port.is_ringing());
+}
+
+/// A program does not end what the person does with it.
+#[test]
+fn a_program_turns_the_device_off() {
+    let mut port = Port::new();
+    assert_eq!(port.answer(&Request::DeviceOff), Err(ProblemCode::Unsupported));
+    port.device.shell.has.turn_off = true;
+    port.world.machine.set_hanging(true);
+    port.open("settings.card.speed");
+    port.press(&[Key::Ok]);
+    assert_eq!(port.answer(&Request::DeviceOff), Err(ProblemCode::Busy));
+    port.press(&[Key::Back]);
+    // That Back also stopped the program that had opened the page.
+    port.wait(oxiflipper_ui::REFUSED_FOR);
+    assert_eq!(port.answer(&Request::DeviceOff).err(), None);
+    port.wait(5_000);
+    assert!(port.device.shell.is_off());
 }
 
 #[test]
@@ -439,7 +569,7 @@ fn a_program_gets_every_setting_once() {
             listed.extend(list.settings.iter().map(|setting| setting.key.to_owned()));
             next = list.next;
         };
-        settings::answer(&mut port.device.shell, &request, NOW, give).expect("it can always be read");
+        settings::answer((&mut port.device.shell, &mut port.ringer), &request, NOW, give).expect("it can always be read");
         if next == 0 {
             break;
         }

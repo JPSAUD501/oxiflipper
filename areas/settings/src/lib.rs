@@ -22,6 +22,7 @@ use oxiflipper_ui::{
 mod agent;
 mod guests;
 mod passcode;
+mod ringer;
 mod rows;
 mod say;
 mod show;
@@ -29,6 +30,7 @@ mod work;
 
 use agent::Wanted;
 pub use agent::answer;
+pub use ringer::Ringer;
 use passcode::{After, Asking, Given};
 use rows::{ABOUT, BATTERY, DELETE_ALL, FORMAT, Item, NAME, Note, Page, RESET, SPEED, Seen, TURN_OFF};
 use say::short;
@@ -418,7 +420,7 @@ impl Settings {
                     rows::change_new_names(settings, steps);
                     Change::Moved.into()
                 }
-                Item::AlarmOn => self.change_alarm(settings, |alarm| alarm.is_on = !alarm.is_on),
+                Item::AlarmOn => self.change_alarm(settings, |alarm| *alarm = alarm.turned()),
                 Item::On(day) => self.change_alarm(settings, |alarm| alarm.days = alarm.days.turned(day)),
                 Item::Repeats => {
                     const ALL: [Days; 4] = [Days::NONE, Days::EVERY, Days::WEEK, Days::WEEKEND];
@@ -1061,6 +1063,9 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", known(list(Page::Date)));
     give("", with_alarms(list(Page::Alarms)));
     give("empty", list(Page::Alarms));
+    let mut put_off = made_up_alarms();
+    put_off.put(Some(0), Alarm::FIRST.put_off(Some(7 * 60 + 9)));
+    give("put-off", Settings { alarms: put_off, ..on(Page::Alarms, Item::Alarm(0)) });
     give("last", with_alarms(on(Page::Alarms, Item::NewAlarm)));
     give("", with_alarms(list(Page::Alarm)));
     give("repeats", with_alarms(on(Page::Alarm, Item::Repeats)));
