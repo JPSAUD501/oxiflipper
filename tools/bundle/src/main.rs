@@ -72,6 +72,18 @@ fn main() -> Result<()> {
         println!("{name:10} {:7}", program.bytes.len());
     }
 
+    let mut folders = BTreeMap::<&str, (usize, usize)>::new();
+    for (path, bytes) in &resources {
+        let (count, size) = folders.entry(path.rsplit_once('/').map_or("", |(folder, _)| folder)).or_default();
+        *count += 1;
+        *size += bytes.len();
+    }
+    for (folder, (count, size)) in &folders {
+        println!("{folder:24} {count:4} files {size:8}");
+    }
+    let size: usize = resources.values().map(Vec::len).sum();
+    println!("{:24} {:4} files {size:8}", "on the card", resources.len());
+
     let version = env!("CARGO_PKG_VERSION");
     let parts = Parts {
         info: format!("Oxiflipper {version}"),

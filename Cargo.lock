@@ -3156,8 +3156,23 @@ dependencies = [
 name = "oxiflipper-libraries"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-rfid",
+ "oxiflipper-bundle",
+ "oxiflipper-catalog",
+ "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-infrared",
+ "oxiflipper-known-cards",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
