@@ -5,7 +5,7 @@
 
 use core::{
     alloc::Layout,
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ops::Range,
     ptr::{self, NonNull},
     sync::atomic::{AtomicBool, Ordering},
@@ -25,6 +25,8 @@ unsafe extern "C" {
 pub struct Arena {
     start: NonNull<u8>,
     shelf: RefCell<Shelf<MOST>>,
+    /// The least that was free.
+    least: Cell<usize>,
 }
 
 /// A piece of the arena, and nobody else's until it is dropped.
@@ -41,18 +43,37 @@ impl Arena {
         // It is no part of the program, so the compiler knows of nothing that is there.
         let start = NonNull::new(ptr::with_exposed_provenance_mut(start))?;
         let is_first = !IS_TAKEN.swap(true, Ordering::Relaxed);
-        is_first.then(|| Self { start, shelf: RefCell::new(Shelf::new(start.addr().get()..end)) })
+        let (shelf, least) = (Shelf::new(start.addr().get()..end), Cell::new(end - start.addr().get()));
+        is_first.then(|| Self { start, shelf: RefCell::new(shelf), least })
     }
 
     /// None when there is no gap for it.
     pub fn block(&self, layout: Layout) -> Option<Block<'_>> {
         let range = self.shelf.borrow_mut().take(layout.size(), layout.align())?;
+        self.least.set(self.least.get().min(self.free()));
         Some(Block { arena: self, range })
     }
 
     /// In bytes, all together.
     pub fn free(&self) -> usize {
         self.shelf.borrow().free()
+    }
+
+    #[allow(dead_code, reason = "an app does not ask")]
+    pub fn size(&self) -> usize {
+        self.shelf.borrow().size()
+    }
+
+    /// The least that was free since the start, in bytes.
+    #[allow(dead_code, reason = "an app does not ask")]
+    pub fn least_free(&self) -> usize {
+        self.least.get()
+    }
+
+    /// What is free in one place, one after the other.
+    #[allow(dead_code, reason = "an app does not ask")]
+    pub fn gap(&self, number: usize) -> Option<Range<usize>> {
+        self.shelf.borrow().gaps().nth(number)
     }
 }
 

@@ -12,6 +12,8 @@ pub mod card;
 #[expect(dead_code, reason = "the shell does not apply the settings yet")]
 pub mod comfort;
 pub mod condition;
+#[expect(dead_code, reason = "whoever starts the tasks does not run it yet")]
+pub mod console;
 pub mod ending;
 #[expect(dead_code, reason = "the area with their screens is not here yet")]
 pub mod notices;

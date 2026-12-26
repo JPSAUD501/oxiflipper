@@ -224,8 +224,9 @@ async fn begin(parts: Parts) {
     let Parts { shared, keeper, identity, mailbox } = parts;
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let machine: &Machine =
-        defmt::unwrap!(cortex_m::singleton!(: Machine = Machine::new(identity, keeper, &shared.bluetooth, arena)));
+    let machine: &Machine = defmt::unwrap!(
+        cortex_m::singleton!(: Machine = Machine::new(identity, store, keeper, &shared.bluetooth, arena))
+    );
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));

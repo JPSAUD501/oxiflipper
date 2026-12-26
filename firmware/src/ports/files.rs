@@ -2,7 +2,13 @@
 
 use core::mem::MaybeUninit;
 
-use oxiflipper_ports::{Card, Desk};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use oxiflipper_card::{Files, State};
+use oxiflipper_ports::{Card, Clock, Desk};
+use oxiflipper_storage::Error;
+
+use super::clock::Ticking;
+use crate::card::{Keeper, Socket};
 
 /// Who may ask for files at the same time. Whatever else wants some asks at the desk of one of these, when that is free.
 pub struct Desks {
@@ -44,4 +50,20 @@ pub fn desks() -> (Desks, All) {
     let all: All = places.each_mut().map(|place| &*place.write(Desk::new()));
     let [front, listening, asked, beacon, guest, device] = all.map(OwnDesk);
     (Desks { front, listening, asked, beacon, guest, device }, all)
+}
+
+/// The card, for who does not ask at a desk. Who saves a file has it until that is whole, and nobody waits for that without
+/// an answer: it is in use then. A card that is being prepared is waited for.
+pub async fn turn(keeper: &'static Keeper) -> Result<Files<'static, CriticalSectionRawMutex, Socket>, Error> {
+    /// As long as anybody waits at a desk, in milliseconds.
+    const PATIENCE: u64 = 3_000;
+    let clock: &dyn Clock = &Ticking;
+    loop {
+        if let Some(files) = clock.within(PATIENCE, || keeper.files()).await {
+            return Ok(files);
+        }
+        if keeper.state() != State::Starting {
+            return Err(Error::InUse);
+        }
+    }
 }

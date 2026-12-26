@@ -86,6 +86,11 @@ impl Store {
         half::<P>() - HEAD
     }
 
+    /// What there is of [`Store::room`] for more, without what was replaced: its bytes go when room is needed.
+    pub async fn free<P: Pages>(&self, pages: &P) -> usize {
+        Self::room::<P>().saturating_sub(self.live(pages, None).await)
+    }
+
     /// Looks at what is there. What another firmware left in the pages is no store, and is only taken for room.
     pub fn open<P: Pages>(pages: &P) -> Self {
         let halves = [0, half::<P>()].map(|start| Half::number_at(pages, start).map(|number| (number, start)));

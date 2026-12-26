@@ -5,8 +5,10 @@
 pub mod backlight;
 pub mod battery;
 pub mod beacons;
+pub mod built;
 pub mod cipher;
 pub mod clock;
+pub mod device;
 pub mod ear;
 pub mod emitter;
 pub mod files;
