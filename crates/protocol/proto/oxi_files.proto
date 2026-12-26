@@ -3,8 +3,8 @@
 // What can be done with the files of the SD card that the messages of every Flipper cannot say. To read, write, list and
 // rename one file has those.
 //
-// A path begins with "/ext", which is the SD card, and "/any" is another name for that. The person sees each of these go
-// on, and Back stops it.
+// A path begins with "/ext", which is the SD card, and "/any" is another name for that. "/int" is the folder "/ext/.int",
+// as in Momentum, and an answer has it under that name. The person sees each of these go on, and Back stops it.
 //
 // In all of these a disk image, which is a file with a name that ends in ".img", is a folder too, and a path goes on inside
 // of it: "/ext/old.img/notes.txt". It has no trash, and nothing goes from one image right into another. DAMAGED is for one

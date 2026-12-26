@@ -246,18 +246,19 @@ fn levels(folder: &str) -> usize {
     folder.matches('/').count().saturating_sub(1)
 }
 
-/// A path that a program gave: its other name for the card is the same card.
+/// The names of the storages for a program, and where each is on the card. Momentum moved what was in the memory of the
+/// device to a folder too, and gives that one the old name.
+const STORAGES: [(&str, &str); 3] = [(CARD, CARD), ("/any", CARD), ("/int", "/ext/.int")];
+
+/// Where on the card a path is that a program gave.
 fn on_card(path: &str) -> Result<Line, ProblemCode> {
     let path = path.trim_end_matches('/');
-    let path = match path.strip_prefix("/any") {
-        Some(rest) => Line::from_format(format_args!("{CARD}{rest}")),
-        None => Line::whole(path).ok_or(ProblemCode::Invalid)?,
-    };
-    match path.as_str().strip_prefix(CARD) {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => Ok(path),
-        _ if path.as_str().starts_with("/int") => Err(ProblemCode::Unsupported),
-        _ => Err(ProblemCode::Invalid),
-    }
+    let of = |(name, place)| Some((place, path.strip_prefix(name)?));
+    let (place, rest): (&str, &str) = STORAGES.into_iter().find_map(of).ok_or(ProblemCode::Invalid)?;
+    let whole = Line::from_format(format_args!("{place}{rest}"));
+    let is_whole = whole.as_str().len() == place.len() + rest.len();
+    let is_inside = rest.is_empty() || rest.starts_with('/');
+    (is_whole && is_inside).then_some(whole).ok_or(ProblemCode::Invalid)
 }
 
 /// On the name, before its ending.
@@ -317,7 +318,9 @@ impl Files {
     fn shows(&self, kind: Kind) -> Show {
         let files = match (kind, &self.why) {
             // An image is a folder too, but there is none in another one.
-            (Kind::Place(_), _) if image_of(self.path.as_str()).is_none() && split_image(self.folder.as_str()).is_none() => {
+            (Kind::Place(_), _)
+                if image_of(self.path.as_str()).is_none() && split_image(self.folder.as_str()).is_none() =>
+            {
                 Kinds::new(&[names::IMAGE]).unwrap_or_default()
             }
             (Kind::Place(_), _) => Kinds::none(),
@@ -395,7 +398,7 @@ impl Files {
             _ => Of::File { opens, is_archive: archive_end(self.path.as_str()).is_some() },
         };
         // The other areas know nothing of what is in an image.
-        Menu::new(of, Some(is_favorite).filter(|_| image_of(self.path.as_str()).is_none()))
+        Menu::new(of, image_of(self.path.as_str()).is_none().then_some(is_favorite))
     }
 
     /// Whether an area, or a mod, is there for it.

@@ -53,7 +53,6 @@ impl Room {
     }
 }
 
-
 fn thing<'a>(path: &'a str, parts: &'a [&'a str], bytes: u64) -> Put<'a> {
     Put { path, parts, who: &Who::Person, when: NOW, bytes, favorite: Some(3) }
 }
@@ -192,7 +191,16 @@ fn an_archive_is_there_whole_or_not_at_all() {
     let room = Room::new(&[("a.tar", &tar), ("half.tar", &half), ("out.tar", &out), ("no.tar", b"nothing")]);
     let unpack = |archive: &str, to: &str| {
         let (stop, mut space) = (Stop::new(), Box::new(Workspace::new()));
-        room.run(async |files| unpack(Between::One(files), archive, to, &mut space, Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) }).await)
+        room.run(async |files| {
+            unpack(
+                Between::One(files),
+                archive,
+                to,
+                &mut space,
+                Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) },
+            )
+            .await
+        })
     };
     assert_eq!(unpack("/ext/a.tar", "/ext/new"), Ok((End::Whole, 2)));
     assert_eq!(room.device.card.file("new/a/one.txt").as_deref(), Some(&[7; 600][..]));
@@ -216,7 +224,16 @@ fn the_packed_archives_of_momentum_open_and_damaged_ones_leave_nothing() {
     let mut space = Box::new(Workspace::new());
     let mut unpack = |archive: &str, to: &str| {
         let stop = Stop::new();
-        room.run(async |files| unpack(Between::One(files), archive, to, &mut space, Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) }).await)
+        room.run(async |files| {
+            unpack(
+                Between::One(files),
+                archive,
+                to,
+                &mut space,
+                Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) },
+            )
+            .await
+        })
     };
     for (at, name) in ["a.TAR.GZ", "a.tgz", "a.ths"].into_iter().enumerate() {
         assert_eq!(unpack(&format!("/ext/{name}"), &format!("/ext/{at}")), Ok((End::Whole, 5)), "{name}");
@@ -238,12 +255,24 @@ fn what_was_packed_comes_out_as_it_was() {
     let room = Room::new(&files);
     let (stop, mut space) = (Stop::new(), Box::new(Workspace::new()));
     let pack = |from: &str, to: &str| {
-        room.run(async |files| pack(Between::One(files), from, to, Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) }).await)
+        room.run(async |files| {
+            pack(Between::One(files), from, to, Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) })
+                .await
+        })
     };
     assert_eq!(pack("/ext", "/ext/all.tar"), Ok(End::Whole));
     assert_eq!(pack("/ext/notes/one.txt", "/ext/one.tar"), Ok(End::Whole));
     let mut unpack = |archive: &str, to: &str| {
-        room.run(async |files| unpack(Between::One(files), archive, to, &mut space, Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) }).await)
+        room.run(async |files| {
+            unpack(
+                Between::One(files),
+                archive,
+                to,
+                &mut space,
+                Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) },
+            )
+            .await
+        })
     };
     assert_eq!(unpack("/ext/all.tar", "/ext/new"), Ok((End::Whole, 3)));
     assert_eq!(unpack("/ext/one.tar", "/ext/one"), Ok((End::Whole, 1)));
@@ -304,7 +333,16 @@ fn a_copy_that_is_stopped_leaves_nothing() {
                 stop.stop();
             }
         };
-        room.run(async |files| copy(Between::One(files), "/ext/nfc", "/ext/new", &[], Watch { stop: stop, each: &mut each, has_begun: &Cell::new(false) }).await)
+        room.run(async |files| {
+            copy(
+                Between::One(files),
+                "/ext/nfc",
+                "/ext/new",
+                &[],
+                Watch { stop, each: &mut each, has_begun: &Cell::new(false) },
+            )
+            .await
+        })
     };
     assert_eq!(copied(&stop, 20_000), Ok(End::Stopped));
     assert_eq!(room.names(""), ["nfc", "other"]);

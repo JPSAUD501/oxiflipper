@@ -329,8 +329,11 @@ impl Files {
                     ProblemCode::NotFound => press(common::CLOSE),
                     _ => press(common::TRY_AGAIN).map(Action::commits),
                 };
-                let content =
-                    message(Picture::Icon(Icon::Warning), sight.say(task.failed()), sight.say(task.why(code, self.writes_in_image())));
+                let content = message(
+                    Picture::Icon(Icon::Warning),
+                    sight.say(task.failed()),
+                    sight.say(task.why(code, self.writes_in_image())),
+                );
                 View { action, ..View::new(title, content) }
             }
         };

@@ -65,13 +65,7 @@ type Done = Result<(), Cut>;
 impl Worker<'_> {
     /// What changes something on the card is only done with a permit. There is one [`Workspace`] on the device, and it is
     /// lent for as long as this takes, because a packed archive needs it.
-    pub async fn run(
-        &self,
-        work: &Work,
-        held: &mut Held,
-        permit: Option<&Permit>,
-        space: &mut Workspace,
-    ) -> Ending {
+    pub async fn run(&self, work: &Work, held: &mut Held, permit: Option<&Permit>, space: &mut Workspace) -> Ending {
         match self.begin(work, held, permit, space).await {
             Ok(()) => Ending::Done,
             Err(Cut::Stopped) => Ending::Stopped,
@@ -79,13 +73,7 @@ impl Worker<'_> {
         }
     }
 
-    async fn begin(
-        &self,
-        work: &Work,
-        held: &mut Held,
-        permit: Option<&Permit>,
-        space: &mut Workspace,
-    ) -> Done {
+    async fn begin(&self, work: &Work, held: &mut Held, permit: Option<&Permit>, space: &mut Workspace) -> Done {
         if permit.is_none() && work.effect() > Effect::Listens {
             return Err(Cut::Failed(ProblemCode::Refused));
         }
@@ -657,8 +645,7 @@ impl<'a> On<'a> {
         // An image has none.
         let has_no_trash = self.image.is_some() || is_in(path, trash::FOLDER);
         // A folder is only measured when it is to go there, so that the question comes at once.
-        let fits_trash =
-            !has_no_trash && (is_folder || size < SMALL || size <= trash::room(self.space().await?.total));
+        let fits_trash = !has_no_trash && (is_folder || size < SMALL || size <= trash::room(self.space().await?.total));
         self.tell.fact(Found::Weighed { is_folder, has_something, fits_trash }).await;
         Ok(())
     }
@@ -769,7 +756,7 @@ impl<'a> On<'a> {
     }
 
     async fn to_trash(
-        &self,
+        self,
         files: &mut Files<'_>,
         path: &str,
         parts: Parts,

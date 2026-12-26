@@ -44,7 +44,10 @@ pub struct Watch<'a> {
 pub enum Between<'a, 'f> {
     One(&'a mut Files<'f>),
     /// The card, and a disk image that is on it.
-    Two { from: &'a mut Files<'f>, to: &'a mut Files<'f> },
+    Two {
+        from: &'a mut Files<'f>,
+        to: &'a mut Files<'f>,
+    },
 }
 
 impl<'f> Between<'_, 'f> {
@@ -79,12 +82,7 @@ pub async fn copy(
     tidy(files.to(), end).await
 }
 
-async fn copy_beside(
-    files: &mut Between<'_, '_>,
-    from: &str,
-    parts: &[&str],
-    mut job: Job<'_>,
-) -> Result<End, Error> {
+async fn copy_beside(files: &mut Between<'_, '_>, from: &str, parts: &[&str], mut job: Job<'_>) -> Result<End, Error> {
     let folder = split(from).0.len();
     for (at, part) in family(from, parts).enumerate() {
         let part = part.ok_or(Error::BadName)?;

@@ -84,8 +84,7 @@ impl World {
                 let tell = running.tell();
                 let worker = Worker { card: &desk, clock, stop: running.stop(), tell: &tell };
                 let mut space = Box::new(Workspace::new());
-                ending
-                    .set(running.run(clock, || worker.run(work, held, order.permit.as_ref(), &mut space)).await);
+                ending.set(running.run(clock, || worker.run(work, held, order.permit.as_ref(), &mut space)).await);
             });
             tasks.add(async {
                 loop {
@@ -321,6 +320,44 @@ fn a_card_that_is_pulled_out_is_asked_for_and_the_list_is_there_when_it_is_back(
     assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "TV.ir"));
 }
 
+#[test]
+fn a_folder_shows_as_the_options_say() {
+    let mut port = Port::new(&[(".int/level", b"1"), ("notes/b/deep.txt", b"b"), ("notes/a.txt", b"a")]);
+    let rows = |port: &mut Port| port.device.rows().into_iter().map(|(words, _)| words).collect::<Vec<_>>();
+    // From the folder to the options and back, with these keys there.
+    let change = |port: &mut Port, words, times| {
+        port.choose("More");
+        port.choose("Options");
+        port.choose(words);
+        (1..times).for_each(|_| port.press(Key::Ok));
+        port.press(Key::Back);
+        while port.screen() != "files.list" {
+            port.press(Key::Back);
+        }
+    };
+    let title = |port: &mut Port| {
+        port.device.shell.look(0).lend(|screen| screen.title.map(|title| title.text.to_owned())).unwrap_or_default()
+    };
+    assert_eq!(rows(&mut port), ["notes", "More"]);
+    change(&mut port, "Hidden", 1);
+    assert_eq!(rows(&mut port), [".int", "notes", "More"]);
+    port.choose(".int");
+    assert_eq!(rows(&mut port), ["level", "More"]);
+    port.press(Key::Back);
+
+    port.choose("notes");
+    assert_eq!(
+        (title(&mut port).as_str(), rows(&mut port)),
+        ("notes", ["b", "a.txt", "More"].map(String::from).into())
+    );
+    change(&mut port, "Order", 1);
+    assert_eq!(rows(&mut port), ["a.txt", "b", "More"]);
+    for shown in ["/e/notes", "/ext/notes", "Files"] {
+        change(&mut port, "Path", 1);
+        assert_eq!(title(&mut port), shown);
+    }
+}
+
 /// The blocks of a disk image.
 #[derive(Clone)]
 struct Disk(Rc<RefCell<Vec<Block>>>);
@@ -403,9 +440,7 @@ fn a_disk_image_is_a_folder_that_things_go_into_and_out_of() {
     port.choose("Put here");
     port.wait(1500);
     assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casa.nfc"));
-    let file = |port: &Port| {
-        Disk::file_in(&port.world.hardware.card.file("Old.img").expect("the image"), "Casa.nfc")
-    };
+    let file = |port: &Port| Disk::file_in(&port.world.hardware.card.file("Old.img").expect("the image"), "Casa.nfc");
     assert_eq!((file(&port).as_deref(), port.names("nfc")), (Some(&b"card"[..]), vec!["LEIAME.TXT".to_owned()]));
 
     // There is no trash in it.
@@ -506,7 +541,7 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
 
 #[test]
 fn a_program_deletes_with_a_way_back_and_hears_its_number() {
-    let mut port = Port::new(&[("nfc/Casa.nfc", b"card")]);
+    let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), (".int/nfc/Casa.nfc", b"old")]);
     let mut delete = |path| {
         let number = port.world.jobs + 1;
         let request = Request::FileDelete(FileDelete { path, for_good: false });
@@ -522,6 +557,7 @@ fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     };
     let id = delete("/ext/nfc/Casa.nfc").expect("it is there").expect("it went");
     assert_eq!(delete("/ext"), Err(ProblemCode::Protected));
-    assert!(port.names("nfc").is_empty());
+    assert!(delete("/int/nfc/Casa.nfc").is_ok_and(|number| number.is_some()));
+    assert!(port.names("nfc").is_empty() && port.names(".int/nfc").is_empty());
     assert!(port.names(".trash").contains(&id.to_string()));
 }
