@@ -255,7 +255,6 @@ fn the_dolphin_plays_from_the_card_and_goes_on_where_it_stood() {
     device.shell.sd_card(SdCard::Missing);
     assert!(device.shell.order(|_| Some(3)).is_none());
     device.shell.sd_card(ready);
-    let (_, new) = play(device.next(|_| Some(3)))
-.expect("there is a card");
+    let (_, new) = play(device.next(|_| Some(3))).expect("there is a card");
     assert_eq!(new.goes_on, None);
 }

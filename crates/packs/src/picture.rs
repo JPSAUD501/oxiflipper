@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use crate::Flaw;
+use oxiflipper_stays::Stays;
 
 /// How many dots a picture has. It is never empty, and never larger than the display.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

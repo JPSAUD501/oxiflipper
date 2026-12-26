@@ -1036,7 +1036,9 @@ impl Area for Ibutton {
                 self.screen = Screen::Stopped { done: *done, total: *total };
                 Change::Opened.into()
             }
-            Screen::CopyReady { .. } | Screen::Copying | Screen::Stopped { .. } | Screen::Ended { .. } => self.leave_copy(),
+            Screen::CopyReady { .. } | Screen::Copying | Screen::Stopped { .. } | Screen::Ended { .. } => {
+                self.leave_copy()
+            }
             _ => self.back(around.settings().language),
         }
     }

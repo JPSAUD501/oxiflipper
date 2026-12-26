@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::fmt;
 use core::str;
+use oxiflipper_stays::Stays;
 
 /// A text of up to `ROOM` bytes.
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]

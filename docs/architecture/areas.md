@@ -110,7 +110,7 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 
 ## Where an open area is
 
-**The platform gives the memory, and each area says how much.** [`Memory`](../../crates/ui/src/memory.rs) gives a place for one value of a type, as large as that type, and code. There is no limit that is the same for all, so a small area pays nothing for a large one. An open area has two places: its room, with the area and the works that somebody has a ticket of, and what its works hold. On the device both are in the [arena](modules.md#memory), and on a computer they are on the heap. The largest room is 8,600 bytes for the files, and the smallest one of 1,376 is for the settings (measured with the compiler for the chip, December 2026).
+**The platform gives the memory, and each area says how much.** [`Memory`](../../crates/ui/src/memory.rs) gives a place for one value of a type, as large as that type, and code. There is no limit that is the same for all, so a small area pays nothing for a large one. An open area has two places: its room, with the area and the works that somebody has a ticket of, and what its works hold. On the device both are in the [arena](modules.md#memory), and on a computer they are on the heap. The largest room is that of the first screen, 10,900 bytes with the picture of the dolphin in it, and the smallest one of 500 is for the login (measured with the compiler for the chip, December 2026).
 
 **Code and state are apart.** What an area does is a [`Door`](../../crates/ui/src/door.rs), which has no state and works on the area in the room. So the code of a part can go and another can come, and what the person did stays where it is. It is the same whether the code is in flash or came from the card.
 
@@ -137,12 +137,13 @@ Whoever still has an area of before brings it over with this table, with `needs`
 
 ## Parts
 
-An area that is large is cut in groups of scenes, and each is a part: reading keys and copying them. [`areas/ibutton`](../../areas/ibutton/src/copying.rs) has two.
+An area whose code does not fit in a part is cut in groups of scenes, and each is a part. [`areas/badusb`](../../areas/badusb/src/one.rs) has two: the list of scripts with the options and the keyboards, and one script from its text to its last letter. An area that fits is not cut, because each cut is a wait for the card, and what both parts lead to is on it twice.
 
 - **`PARTS`** is how many, `part()` says which one has the screen that is on, and `code()` gives the door of each where all of the code is in the program. The first part is the one of `Whole`. Each other one is a type of its own with the trait `Door`.
 - **To go to a scene of another part** is to put that scene in the area, as to any other. The code changes, the room does not, so what was read in one is there in the other.
 - **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes.
-- **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. The errands that the area does and the kind of tag that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
+- **Cut where a person pauses.** Reading a script and typing it are in one part, so the key that says yes to it waits for nothing. A script that is paused goes on after the list was open, because where it stopped is in the area and in its `Held`.
+- **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. An operation that names a file goes to the part of that file, unless it has a line of its own. The errands that the area does and the kind of tag that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
 
 What is never in a part is what answers while no area is open: the guests of the card, the switches of `lasting`, and `does`. `areas/parts` is where parts are repaired.
 

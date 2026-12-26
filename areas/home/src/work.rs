@@ -86,7 +86,6 @@ impl oxiflipper_ui::Work for Work {
     fn needs(&self) -> Needs {
         match self {
             Self::Rows { .. } | Self::Files { .. } | Self::Things | Self::Record | Self::Play(_) => Needs::NOTHING,
-
         }
     }
 

@@ -6,9 +6,7 @@ use oxiflipper_design::{
     Action, Content, Icon, Journey, Key as Button, Line, Message, Name, Picture, Progress, Touch, View,
 };
 use oxiflipper_ibutton::{Key, Model, Rom};
-use oxiflipper_protocol::oxi::{
-    JobFound, ProblemCode, TagCopy, TagCopyPart, TagCopyResult, TagCopyResultEnd,
-};
+use oxiflipper_protocol::oxi::{JobFound, ProblemCode, TagCopy, TagCopyPart, TagCopyResult, TagCopyResultEnd};
 use oxiflipper_ui::{Change, Ending, Shown, Sight, Step, Told, words::common};
 
 use crate::{

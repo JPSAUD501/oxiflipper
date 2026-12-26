@@ -224,7 +224,7 @@ impl<C: Contact> Bench<'_, C> {
                 let key = self.load(what, opening, tell).await?;
                 pins::be(self.contact, self.clock, self.shelf, key, *seconds, permit, tell).await?;
             }
-            // [`Bench::run`] does them, which nothing stops halfway.
+            // [`Bench::run`] does them: they look at the stop themselves.
             Work::Copy { .. } | Work::CopyMemory { .. } => return Err(ProblemCode::Unsupported.into()),
             Work::Kinds => {}
         }

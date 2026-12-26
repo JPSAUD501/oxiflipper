@@ -445,6 +445,8 @@ impl Area for Badusb {
         (Lead::File(".txt"), 1),
         (Lead::Operation(Operation::BadusbCheck), 1),
         (Lead::Operation(Operation::BadusbType), 1),
+        // It names a file as well, and is work of the first part.
+        (Lead::Operation(Operation::BadusbAssign), 0),
     ];
     type Options = Options;
     type Work = Work;
@@ -500,7 +502,9 @@ impl Area for Badusb {
                 self.script.is_for_keyboard = true;
                 Screen::Opening
             }
-            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => return self.open_file(path, around.options),
+            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => {
+                return self.open_file(path, around.options);
+            }
             To::Screen(_) | To::Use(_) | To::Errand(_) => return None,
         };
         Some(())
@@ -652,10 +656,7 @@ impl Area for Badusb {
                     Ending::Failed(code) => Some(code),
                     Ending::Stopped => return Change::Stay.into(),
                 };
-                if let (
-                    Work::Move | Work::Assign { .. } | Work::Layouts,
-                    Some(code),
-                ) = (work, code)
+                if let (Work::Move | Work::Assign { .. } | Work::Layouts, Some(code)) = (work, code)
                     && let Some(trouble) = CardTrouble::of(code)
                 {
                     return Step::Card(trouble);

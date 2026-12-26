@@ -86,8 +86,8 @@ pub async fn work(
     done.unwrap_or(Ok(()))
 }
 
-/// What is done with one script, for the part that has it. What a script types goes out only with the permit of that work. `changes` gives
-/// what the work is by now, once, when the shell wants another value of it while it goes on.
+/// What is done with one script, for the part that has it. What a script types goes out only with the permit of that
+/// work. `changes` gives what the work is by now, once, when the shell wants another value of it while it goes on.
 pub async fn work_script(
     work: &Work,
     permit: Option<&impl Permit>,

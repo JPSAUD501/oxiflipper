@@ -4,7 +4,6 @@
 //! is apart from [`List`](crate::List) and from every [`Content`](crate::Content): draw it on a
 //! [`Content::Drawing`](crate::Content::Drawing).
 
-use oxiflipper_stays::Stays;
 use crate::{
     Drawing, Icon,
     action::Action,
@@ -17,6 +16,7 @@ use crate::{
     status::{Battery, Gauge, Status},
     steps::toward,
 };
+use oxiflipper_stays::Stays;
 
 /// How the menu looks. They have the names that the person knows them by.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

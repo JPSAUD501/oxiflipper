@@ -15,9 +15,9 @@
 mod act;
 mod play;
 
-use oxiflipper_stays::Stays;
 use oxiflipper_design::Text;
 use oxiflipper_packs::{Bubble, Conditions, Entry, LONGEST_PACK_NAME, Pace, Size, Stood};
+use oxiflipper_stays::Stays;
 
 pub use act::{Act, balloon, balloon_size};
 pub use play::{Bench, Tools, play};

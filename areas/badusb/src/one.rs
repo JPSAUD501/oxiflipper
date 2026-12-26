@@ -405,13 +405,7 @@ impl Door<Badusb> for OneScript {
         }
     }
 
-    fn heard(
-        &self,
-        area: &mut Badusb,
-        work: &Work,
-        told: Told<Found>,
-        around: &mut Around<'_, '_, Options>,
-    ) -> Step {
+    fn heard(&self, area: &mut Badusb, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
         match told {
             Told::Found(found) => area.found_out_of_script(found),
             Told::Progress { done, .. } => {
@@ -473,4 +467,3 @@ impl Door<Badusb> for OneScript {
         area.found()
     }
 }
-

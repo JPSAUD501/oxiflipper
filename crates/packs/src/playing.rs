@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_files::Place;
+use oxiflipper_stays::Stays;
 
 use crate::{Animation, Bubble};
 

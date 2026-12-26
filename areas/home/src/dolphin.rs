@@ -2,12 +2,11 @@
 
 //! The dolphin of the home screen: the animations of the card, what it has to say, and how it goes up a level.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_animations::{Act, Piece, Play, balloon, balloon_size};
 use oxiflipper_design::{Action, Align, Area, Canvas, Content, Ink, LINE, Text, View, Weight, brand::MARK};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
-use oxiflipper_ui::{Around, Both, NoOptions, SdCard, Shown, Sight, settings::NextOne};
+use oxiflipper_ui::{Around, Both, NoOptions, SdCard, Shown, Sight, Stays, settings::NextOne};
 
 use crate::{CELEBRATES, DOLPHIN, say_level};
 
