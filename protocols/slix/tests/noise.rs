@@ -193,6 +193,42 @@ fn a_search_can_ask_for_blocks() {
     assert_eq!(pages, [0, 0, 36, 1, 2, 3, 37, 1, 2, 3, 38, 1, 2, 3, 39, 1, 2, 3]);
 }
 
+/// What the reader makes of the tag, and what the tag has.
+fn read(uid: [u8; 8], harm: impl FnMut(&Frame) -> Harm) -> (Tag, Slix, Tag, Slix) {
+    let (mut card, mut slix) = (tag(uid, 20), Slix::new());
+    slix.has_eas = true;
+    if uid == SLIX2 {
+        slix.signature = Some([7; 32]);
+        (slix.pointer, slix.condition) = (18, Condition(2));
+    }
+    let theirs = (card.clone(), slix.clone());
+    let mut chip = chip(&mut card, &mut slix);
+    let (mut card, mut slix) = (Tag::new(), Slix::new());
+    talk(Reader::new(Reading::new(&mut card, &mut slix)), &mut chip, harm);
+    (card, slix, theirs.0, theirs.1)
+}
+
+#[test]
+fn what_was_lost_is_not_what_a_tag_does_not_have() {
+    // Information, signature and the gate.
+    for command in [0xAB, 0xBD, 0xA5] {
+        for harm in [Harm::Break, Harm::Lose] {
+            let (mut is_next, mut left) = (false, if harm == Harm::Lose { 3 } else { 100 });
+            let (_, slix, _, theirs) = read(SLIX2, |frame| {
+                let is_answer = core::mem::replace(&mut is_next, frame.bytes().get(1) == Some(&command));
+                if !is_answer || left == 0 {
+                    return Harm::None;
+                }
+                left -= 1;
+                harm
+            });
+            // Silence is believed only from a tag that is still there and was asked again.
+            assert_eq!(slix.has_lost, harm == Harm::Break, "{command:02X} {harm:?}");
+            assert!(slix.has_lost || slix == theirs, "{command:02X} {harm:?}");
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
@@ -221,6 +257,28 @@ proptest! {
             prop_assert!(!ours.is_read || theirs.0.block(at).is_some_and(|block| block.data == ours.data));
         }
         prop_assert!(slix.signature.is_none() || slix.signature == theirs.1.signature);
+    }
+
+    /// The harms are fewer than the times that a question is asked: nobody can tell a tag that is silent from one of which
+    /// every answer is lost.
+    #[test]
+    fn a_loss_is_no_answer(
+        which in 0..4_usize,
+        harms in prop::collection::vec((0..60_usize, harm()), 0..6),
+        leaves in prop::option::of(0..60_usize),
+    ) {
+        let mut at = 0;
+        let (card, slix, their_card, their_slix) = read([SLIX, SLIX_S, SLIX_L, SLIX2][which], |_| {
+            at += 1;
+            if leaves.is_some_and(|leaves| at > leaves) {
+                return Harm::Lose;
+            }
+            harms.iter().find(|(place, _)| *place == at).map_or(Harm::None, |(_, harm)| *harm)
+        });
+        if card.uid == their_card.uid {
+            prop_assert!(slix.has_lost || slix == their_slix);
+            prop_assert!(!card.is_whole() || card == their_card);
+        }
     }
 
     /// Whatever is in the field, a tag neither stops nor says anything longer than a frame.

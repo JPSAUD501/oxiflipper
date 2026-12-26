@@ -83,6 +83,8 @@ pub struct Slix {
     /// Whether the gate of a shop rings.
     pub has_eas: bool,
     pub is_eas_locked: bool,
+    /// Something of this was asked of the tag, and its answer got lost. What is here for it is as it was at first.
+    pub has_lost: bool,
 }
 
 /// Which part of the memory needs which password. The bits are those of the command and of the file.
@@ -169,6 +171,7 @@ impl Slix {
             is_condition_locked: false,
             has_eas: false,
             is_eas_locked: false,
+            has_lost: false,
         }
     }
 
