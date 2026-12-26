@@ -102,7 +102,7 @@ It writes the path of the package to `.fupdate` in the root of the card, puts th
 
 **The port only starts the updater with a `Permit`,** which the yes on the device makes. [`ports/update.rs`](../../firmware/src/ports/update.rs) lends the 37 KB to unpack an archive from the arena while a package is read, and says so when they are not free. The word for the updater is written after the last picture, and the device ends as it always does.
 
-**The person is told once how it ended,** by whichever of the two firmwares starts then. The updater writes `update/.last` anew each time, and a line `Told: yes` is added to it when the person has seen it. When the power went between the yes and the updater, there is no word of the updater: `.fupdate` still waits and `update/.asked` says that it was asked for here. Then the firmware writes itself that it failed, takes `.fupdate` away and tells that. So no update waits that nobody remembers.
+**The person is told once how it ended,** by whichever of the two firmwares starts then. The updater writes `update/.last` anew each time, before the note in the journal after which the new firmware can start, and a line `Told: yes` is added to it when the person has seen it. When the power went between the yes and the updater, there is no word of the updater: `.fupdate` still waits and `update/.asked` says that it was asked for here. Then the firmware writes itself that it failed, takes `.fupdate` away and tells that. So no update waits that nobody remembers.
 
 **A firmware has all of itself in the flash today.** Once some of its parts are on the card, [`Parts`](../../crates/packages/src/install.rs) gets a second value, and what is weighed and told has to say something about them.
 

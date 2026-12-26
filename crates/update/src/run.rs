@@ -48,13 +48,11 @@ pub fn run<B: Blocks, F: Flash>(
     let mut end = finish(files.mount())
         .map_err(|error| Step::Package.problem(Reason::reading(error)))
         .and_then(|_| install(files, flash, &mut journal, device, myself, work, &mut package, &mut thrown, tell));
+    let mut without_files = None;
     if let (Err(problem), State::Files(path)) = (end, *journal.state()) {
         // Only the files are missing. A card that is gone can come back, and then this goes on. One that is there would
         // fail at every start.
-        if finish(files.mount()).is_ok() {
-            _ = finish(remove(files, POINTER));
-            _ = journal.note(flash, State::Trying(path));
-        }
+        without_files = finish(files.mount()).is_ok().then_some(path);
         end = Ok(End::Ours(Some(problem)));
     }
     // The update does not fail because nobody can be told how it went.
@@ -63,7 +61,13 @@ pub fn run<B: Blocks, F: Flash>(
     let asked = asked.as_ref().and_then(|path| path.rfind('/').map(|end| &path[..=end])).unwrap_or_default();
     let (name, folder) =
         package.as_ref().map_or(("", asked), |checked: &Checked| (&*checked.package.info, &*checked.folder));
-    _ = remember(files, name, folder, &end, thrown);
+    if end != Ok(End::Ours(None)) {
+        _ = remember(files, name, folder, &end, thrown);
+    }
+    if let Some(path) = without_files {
+        _ = finish(remove(files, POINTER));
+        _ = journal.note(flash, State::Trying(path));
+    }
     _ = finish(files.unmount());
     end
 }
@@ -126,6 +130,9 @@ fn install<B: Blocks, F: Flash>(
         let archive = checked.path(&checked.package.resources).map_err(|reason| Step::Files.problem(reason))?;
         *thrown = put(files, &archive, work, tell)?;
     }
+    // All that is written on the card comes before the last note. After that the new firmware starts, also when the power
+    // goes now, and it has to find how it came.
+    _ = remember(files, &checked.package.info, &checked.folder, &Ok(End::Ours(None)), *thrown);
     _ = finish(remove(files, POINTER));
     // A package with files alone leaves the firmware as it was, which said long ago that it works.
     note(journal, flash, if checked.image.is_some() { State::Trying(path) } else { State::Settled })?;

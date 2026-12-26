@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::task::{Context, Poll};
 
-use common::{Boot, Flipper, ours, package, package_of_another, theirs};
+use common::{Boot, Chip as Flash, Cut, Flipper, ours, package, package_of_another, theirs};
 use oxiflipper_packages::{
     Agreed, Last, OnCard, Outcome, Place, Ports, RadioStack, Stayed, Weighed, Yes, hand_over, told, untold, weigh,
 };
@@ -21,7 +21,7 @@ use oxiflipper_ports::{
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_rescue::{PAGE, POINTER, Page};
 use oxiflipper_storage::{Fault, Storage};
-use oxiflipper_update::{Part, Problem, Reason, Step, Workspace};
+use oxiflipper_update::{LAST, Part, Problem, Reason, Step, Workspace};
 
 /// It ends when it is told to install, and nothing else here asks it for anything.
 #[derive(Default)]
@@ -59,7 +59,8 @@ const UNSIGNED: Agreed = Agreed { other_options: false, unsigned: true };
 impl Room {
     fn new(flash: &[u8]) -> Self {
         let device = Device::new();
-        let flipper = Flipper { card: device.card.clone(), ..Flipper::new(flash) };
+        let (chip, card) = (Flash::new(flash, &device.card), device.card.clone());
+        let flipper = Flipper { chip, card, ..Flipper::new(flash) };
         Self { device, machine: Pretend::default(), flipper, desk: Desk::new() }
     }
 
@@ -265,4 +266,27 @@ fn a_cut_while_it_is_handed_over_leaves_the_firmware_and_is_told() {
         writes += 1;
     }
     assert!(writes > 5 && were_told > 0, "{writes} writes, told {were_told} times");
+}
+
+#[test]
+fn how_it_ended_is_written_before_the_new_firmware_can_start() {
+    let files = package(Some(&ours(3, 2 * PAGE)), &[("apps/snake.txt", "new")]).files();
+    let update = |cut_after: Option<usize>| {
+        let mut flipper = Flipper::new(&ours(2, 2 * PAGE));
+        flipper.put("new", &files);
+        flipper.ask("new");
+        if let Some(writes) = cut_after {
+            flipper.chip.cut_after(writes, Cut::Before);
+        }
+        _ = flipper.update();
+        flipper
+    };
+    // The last write is the note that the firmware is whole, and nothing on the card may still have to follow it.
+    let writes = update(None).chip.power.writes;
+    let mut flipper = update(Some(writes - 1));
+    assert!(flipper.chip.was_cut());
+    let last = flipper.card.file(LAST).expect("a word of the updater");
+    let last = String::from_utf8_lossy(&last);
+    assert!(last.contains("Result: done"), "{last}");
+    assert_eq!(flipper.boot(), Boot::Updater);
 }

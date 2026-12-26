@@ -799,6 +799,9 @@ class Port(Walk):
                 flipper.press_until("ok", lambda: any(line.startswith("asks") for line in flipper.says()))
                 time.sleep(part * 0.6)
                 flipper.off()
+                # A firmware can already have started and told it before the battery was out.
+                there = tool("mdir", "-b", "-a", "-i", self.used, "::update")
+                was_told = b"/.last" in there and "Told" in self.last()
                 flipper.on()
                 line = flipper.until_it_says("ready")[1]
                 is_new = self.has(flipper, self.new)
@@ -807,8 +810,8 @@ class Port(Walk):
                 good = "done of update/new, nothing" if is_new else "failed of update/new, unknown"
                 if line not in ("nothing to tell", f"told {good} was wrong, asked from 0.1.0"):
                     raise Wrong(line)
-                if is_new and line == "nothing to tell":
-                    raise Wrong("Nobody told that there is a new firmware.")
+                if is_new and was_told != (line == "nothing to tell"):
+                    raise Wrong(f"It was {'' if was_told else 'not '}told before, and now it says: {line}")
                 ways[" ".join(line.split()[:2])] += 1
                 flipper.off()
                 if b".fupdate" in tool("mdir", "-b", "-i", self.used, "::"):
