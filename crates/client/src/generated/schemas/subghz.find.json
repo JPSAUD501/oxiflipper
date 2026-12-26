@@ -1,0 +1,87 @@
+{
+  "name": "subghz.find",
+  "description": "Finds the frequency of a remote. Ask the person to hold its key down, close to the Flipper. The frequency is what \"subghz.listen\" takes to hear what the remote says.",
+  "effect": "LISTENS",
+  "longestMs": 130000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For how long, up to 120. 0 for 30."
+      },
+      "weakest": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How weak a signal may be and still count, in dBm under zero: 80 is -80 dBm. 0 for what the person has set, and else from 60 to 97."
+      },
+      "presses": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Goes on until so many presses were found, up to 20, for more than one remote or key. Between two of them the person lets go for a second. 0 for one."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "frequency": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of the last one, in hertz. 0 when nothing was strong enough."
+      },
+      "strength": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How strong it was, in dBm under zero."
+      },
+      "found": {
+        "type": "array",
+        "maxItems": 4,
+        "items": {
+          "type": "object",
+          "properties": {
+            "frequency": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "In hertz."
+            },
+            "strength": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "How strong the last press was, in dBm under zero."
+            },
+            "times": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "How many presses were there."
+            }
+          },
+          "required": [
+            "frequency",
+            "strength",
+            "times"
+          ]
+        },
+        "description": "Each frequency that a press was found at, the last one first."
+      }
+    },
+    "required": [
+      "frequency",
+      "strength",
+      "found"
+    ]
+  }
+}

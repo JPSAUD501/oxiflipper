@@ -23,7 +23,7 @@ use oxiflipper_files::{Error, Line, Part, Reader, Writer};
 use oxiflipper_signal::{Decoder, Encoder, Pulse, Source};
 use oxiflipper_subghz::{
     BinRaw, BinRawFinder, Cipher, Code, Debounce, Gate, History, Hopper, Key, LastSettings, LastSettingsReader, New,
-    Player, Press, Protocol, RawReader, Receiver, Recorder, Recording, Remote, Search, SecretReader, Secrets,
+    Player, Press, Protocol, RawReader, Receiver, Recorder, Recording, Remote, Sealer, Search, SecretReader, Secrets,
     Selection, Sender, Settings, SettingsReader, Signal, Strength, SubReader, WhenFull,
 };
 
@@ -64,6 +64,10 @@ struct Chip;
 
 impl Cipher for Chip {
     fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        black_box(block)
+    }
+
+    fn encrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
         black_box(block)
     }
 }
@@ -126,6 +130,9 @@ fn keys(file: &[u8], code: &Code) {
         }
     });
     black_box(reader.missing());
+    let (table, mut sealer) = (Secrets::Table([0; 32]), Sealer::new([0; 16]));
+    write(sealer.header(&table));
+    black_box(sealer.seal(&table, &mut Chip).as_bytes());
     let (code, secret) = search.finish();
     code.facts(&secret, |fact| {
         black_box(fact);

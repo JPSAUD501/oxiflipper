@@ -2019,6 +2019,15 @@ dependencies = [
 name = "oxiflipper-area-rfid"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-rfid",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-tags",
  "oxiflipper-ui",
 ]
 
@@ -2047,6 +2056,7 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-gps",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
@@ -2268,6 +2278,7 @@ dependencies = [
  "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-rescue",
+ "oxiflipper-rfid",
  "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-storage",
@@ -3159,6 +3170,7 @@ dependencies = [
  "oxiflipper-link",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-rfid",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
@@ -3523,6 +3535,16 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-kit",
+]
+
+[[package]]
+name = "oxiflipper-tags"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
 ]
 
 [[package]]

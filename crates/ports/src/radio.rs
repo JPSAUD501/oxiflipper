@@ -20,13 +20,17 @@ pub trait Radio {
     /// What hears the pulses on the frequency that it was tuned to, and what says meanwhile how loud it is there.
     fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter);
 
+    /// Whether a radio outside answers now. It gives the module power for as long as somebody asks.
+    fn has_module(&mut self) -> bool;
+
     /// What sends pulses on that frequency. Its carrier is the frequency, for the whole of each wave.
     fn emitter(&mut self) -> &mut dyn Emitter;
 }
 
 pub trait Meter {
-    /// In tenths of a dBm. It only means something while the radio listens.
-    fn strength(&mut self) -> i16;
+    /// In tenths of a dBm. It only means something while the radio listens, and there is none once the module outside
+    /// does not answer any more.
+    fn strength(&mut self) -> Option<i16>;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

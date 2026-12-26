@@ -165,6 +165,11 @@ impl<const FREQUENCIES: usize, const PRESETS: usize> Settings<FREQUENCIES, PRESE
         FIRST.into_iter().chain(own.chain(LAST).map(|(name, registers)| (name, Preset::Custom(*registers))))
     }
 
+    /// Takes out a preset of the person that was read, for whoever has no room for all of them.
+    pub fn take_preset(&mut self) -> Option<(Name, Registers)> {
+        self.presets.items.iter_mut().find_map(Option::take)
+    }
+
     fn listed(&self) -> impl Iterator<Item = u32> {
         with_standard(&STANDARD, self.has_standard.unwrap_or(true), &self.frequencies)
     }

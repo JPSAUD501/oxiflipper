@@ -260,7 +260,7 @@ pub(crate) enum Screen {
         is_saving: bool,
     },
     Dial {
-        dial: Dial,
+        dial: Dial<'static>,
         at: usize,
     },
     Bytes {

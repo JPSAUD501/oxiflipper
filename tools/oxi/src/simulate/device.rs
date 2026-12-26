@@ -369,7 +369,7 @@ impl Flipper {
     fn ask(&mut self, job: u32, who: &str, asks: Asks) {
         let operation = Request::ConnectionForget(asks.request()).operation().map_or("", |operation| operation.name());
         self.notices.push(Notice::Started { job, operation });
-        let arrival = connection::question(&asks.request(), who, &People::new(&mut self.link));
+        let arrival = connection::question(&asks.request(), who, &People::new(&mut self.link, self.now));
         match arrival.and_then(|arrival| self.shell.come(arrival)) {
             Ok(guest) => self.asks = Some(Asks { guest, ..asks }),
             Err(code) => self.has_asked(job, End::Failed(code)),
@@ -386,7 +386,7 @@ impl Flipper {
                     Ok(order) => {
                         let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
                         let Work::Connection(work) = &order.work else { unreachable!("it asked for that") };
-                        let ending = People::new(&mut self.link).work(work, permit);
+                        let ending = People::new(&mut self.link, self.now).work(work, permit);
                         self.shell.tell(order.number, Told::Over(ending));
                         match ending {
                             Ending::Done => End::Done,
@@ -429,7 +429,7 @@ impl Flipper {
 
     fn answer(&mut self) {
         while let Some((ticket, answer)) = self.answers.front() {
-            if answer.say(&mut self.link, *ticket) == Err(NotSaid::Full) {
+            if answer.say(&mut self.link, *ticket, self.now) == Err(NotSaid::Full) {
                 return;
             }
             self.answers.pop_front();
@@ -552,7 +552,7 @@ impl Answer {
         Self { status: Status::Ok, content, has_more: false }
     }
 
-    fn say(&self, link: &mut Link<SESSIONS>, ticket: Ticket) -> Result<(), NotSaid> {
+    fn say(&self, link: &mut Link<SESSIONS>, ticket: Ticket, now: u64) -> Result<(), NotSaid> {
         let mut files = Vec::new();
         let content = match &self.content {
             Content::Nothing => Said::Empty,
@@ -590,7 +590,7 @@ impl Answer {
                 let image = ScreenImageResult { revision: *revision, turn, picture: &picture.dots };
                 return link.reply(ticket, Reply::ScreenImage(image));
             }
-            Content::People(first) => return People::new(link).list(ticket, *first),
+            Content::People(first) => return People::new(link, now).list(ticket, *first),
             Content::Unsupported => {
                 let (code, retry) = (ProblemCode::Unsupported, ProblemRetry::Never);
                 return link.reply(ticket, Reply::Problem(Problem { code, retry, ..Problem::default() }));

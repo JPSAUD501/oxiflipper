@@ -28,6 +28,7 @@ mod card;
 mod clock;
 mod coil;
 mod computer;
+mod gps;
 mod header;
 mod keyboard;
 mod links;
@@ -42,6 +43,7 @@ pub use card::Card;
 pub use clock::Clock;
 pub use coil::{Coil, Write};
 pub use computer::{Computer, Told};
+pub use gps::Gps;
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
 pub use links::Links;
@@ -61,6 +63,7 @@ pub struct Device {
     pub computer: Computer,
     pub keyboard: Keyboard,
     pub radio: Radio,
+    pub gps: Gps,
     pub store: Store,
     pub random: Random,
     pub person: Person,
@@ -84,6 +87,7 @@ impl Device {
             computer: Computer::new(clock.clone()),
             keyboard: Keyboard::new(clock.clone()),
             radio: Radio::new(clock.clone()),
+            gps: Gps::default(),
             store: Store::new(),
             random: Random::new(),
             person: Person::new(),

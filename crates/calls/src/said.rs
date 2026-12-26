@@ -160,4 +160,6 @@ crosses_as!(Signal {
     7 => ByteOut,
     8 => ByteIn,
     9 => ByteBroken,
+    10 => DoneQuietly,
+    11 => DoneInLight,
 });
