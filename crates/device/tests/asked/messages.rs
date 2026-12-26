@@ -68,7 +68,7 @@ impl Desk {
                 }
             }
             let work = self.messages.work(&self.link, &mut self.device, &mut self.files);
-            if run_within(&mut self.polls, work) == Some(false) {
+            if run_within(&mut self.polls, work).is_some_and(|round| !round.goes_on) {
                 return;
             }
         }

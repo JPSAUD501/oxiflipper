@@ -72,6 +72,22 @@ pub trait World {
 
     /// Everything that was said in this session was taken, and it is over.
     fn close(&mut self, session: SessionId);
+
+    /// Whoever types commands at the cable, which is no session. Nobody knows who that is.
+    fn typist(&self) -> Typist;
+
+    /// What the person said about them.
+    fn allow_typist(&mut self, is_allowed: bool);
+
+    fn stop_typist(&mut self);
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Typist {
+    /// They wait for a yes, until [`World::allow_typist`] was heard.
+    pub asks: bool,
+    /// One of their commands does more than read.
+    pub acts: bool,
 }
 
 /// What came of an old message.
@@ -93,6 +109,8 @@ pub struct Programs<A: App> {
     wish: Option<Wish>,
     /// A job that begins as soon as somebody asks what to do.
     next: Option<Order<A::Work>>,
+    /// The question about the [`Typist`]. It has no number any more once it was answered.
+    typed: Option<Option<u32>>,
     /// What the person hears next, when the display has room for it.
     news: Option<(News, Program)>,
     /// When the display was last told that a program acts.
@@ -178,6 +196,7 @@ impl<A: App> Programs<A> {
             asking: None,
             wish: None,
             next: None,
+            typed: None,
             news: None,
             told_at: None,
             revision: 0,
@@ -196,19 +215,26 @@ impl<A: App> Programs<A> {
     ) -> bool {
         link.set_locked(shell.is_locked());
         self.follow(now, link, shell, world);
+        self.ask_about_typist(shell, world.typist().asks);
         self.ask(link, shell, world);
         let mut goes_on = false;
         for place in 0..N {
             goes_on |= self.answer(place, link, shell, world);
         }
         shell.give_keys(|key, r#type| link.key(key, r#type) != Err(NotSaid::Full));
-        self.show(now, link, shell);
+        self.show(now, link, shell, world.typist().acts);
         goes_on
     }
 
-    /// The person pressed Back. It stops the program that acts, with all that it has, and gives who that was. For the shell
-    /// it is a key like any other, which knows by itself whether it is spent.
-    pub fn back<const N: usize>(&mut self, now: u64, link: &mut Link<'_, N>, shell: &mut Shell<A>) -> Option<Who> {
+    /// The person pressed Back. It stops whoever acts, with all that they have, and gives the program that this was. For the
+    /// shell it is a key like any other, which knows by itself whether it is spent.
+    pub fn back<const N: usize>(
+        &mut self,
+        now: u64,
+        link: &mut Link<'_, N>,
+        shell: &mut Shell<A>,
+        world: &mut impl World,
+    ) -> Option<Who> {
         let mut stopped = None;
         // An alarm, or the lock, can be over the display that a program has, and then Back is for that.
         if !shell.is_over_lent() {
@@ -217,6 +243,11 @@ impl<A: App> Programs<A> {
                 // It may have done something that no screen knows of, such as writing a file.
                 shell.acts();
                 stopped = acting;
+            }
+            if world.typist().acts {
+                world.stop_typist();
+                shell.acts();
+                self.news = Some((News::Stopped, Program::end_of("")));
             }
         }
         shell.down(Key::Back, now as u32);
@@ -372,6 +403,19 @@ impl<A: App> Programs<A> {
         }
     }
 
+    fn ask_about_typist(&mut self, shell: &mut Shell<A>, asks: bool) {
+        match self.typed {
+            None if asks => self.typed = Coming::Old.arrival().and_then(|arrival| shell.come(arrival).ok()).map(Some),
+            Some(shown) if !asks => {
+                if let Some(shown) = shown {
+                    shell.withdraw(shown);
+                }
+                self.typed = None;
+            }
+            _ => {}
+        }
+    }
+
     /// Asks the person, and tells what they said.
     fn ask<const N: usize>(&mut self, link: &mut Link<'_, N>, shell: &mut Shell<A>, world: &mut impl World) {
         if let Some(asking) = self.asking.as_mut().filter(|asking| asking.shown.is_none()) {
@@ -393,7 +437,21 @@ impl<A: App> Programs<A> {
         }
         let shown = self.asking.as_ref().and_then(|asking| asking.shown);
         let wished = self.wish.as_ref().map(|wish| wish.shown);
-        while let Some((number, said)) = shell.reply(|number| shown == Some(number) || wished == Some(number)) {
+        let typed = self.typed.flatten();
+        while let Some((number, said)) = shell.reply(|number| [shown, wished, typed].contains(&Some(number))) {
+            if typed == Some(number) {
+                self.typed = Some(None);
+                match said {
+                    Said::Yes(_) => {
+                        world.allow_typist(true);
+                        self.news = Some((News::Allowed, Program::end_of("")));
+                    }
+                    Said::No => world.allow_typist(false),
+                    // They hear by themselves that nobody answered.
+                    Said::NotAnswered | Said::Locked | Said::NotDone(_) => {}
+                }
+                continue;
+            }
             if wished != Some(number) {
                 if let Some(asking) = &mut self.asking {
                     match said {
@@ -478,9 +536,9 @@ impl<A: App> Programs<A> {
     }
 
     /// Shows who is there, and sends the picture to whoever mirrors it.
-    fn show<const N: usize>(&mut self, now: u64, link: &mut Link<'_, N>, shell: &mut Shell<A>) {
+    fn show<const N: usize>(&mut self, now: u64, link: &mut Link<'_, N>, shell: &mut Shell<A>, is_typed: bool) {
         // The display says that a program acts for as long as Back stops one.
-        if link.acting().is_none() {
+        if link.acting().is_none() && !is_typed {
             self.told_at = None;
         } else if self.told_at.is_none_or(|at| now >= at + SAYS_AGAIN) {
             self.told_at = Some(now);

@@ -10,8 +10,7 @@ use embassy_stm32::{
 };
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
-    mutex::{Mutex, MutexGuard},
-    signal::Signal,
+    mutex::Mutex,
 };
 use embassy_time::Timer;
 use oxiflipper_design::{Frame, HEIGHT, WIDTH};
@@ -70,20 +69,15 @@ static WANTED: CriticalSectionMutex<Wanted> = CriticalSectionMutex::new(Wanted {
 /// The bytes that the display has.
 pub type Picture = [u8; WIDTH * HEIGHT / 8];
 
-/// What was drawn last, for a program that shows it too. Nobody waits while they have it.
+/// What was drawn last, for a program that shows it too.
 static PICTURE: Mutex<CriticalSectionRawMutex, Picture> = Mutex::new([0; _]);
-static DRAWN: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-/// Waits for a picture after the last one that this told of.
+/// The last picture, without waiting. It gives nothing while somebody else has it.
 #[allow(dead_code, reason = "only a program sees it")]
-pub async fn drawn() {
-    DRAWN.wait().await;
-}
-
-/// The last picture. Never wait for anything else while you have it.
-#[allow(dead_code, reason = "only a program sees it")]
-pub async fn picture() -> MutexGuard<'static, CriticalSectionRawMutex, Picture> {
-    PICTURE.lock().await
+pub fn look(give: impl FnOnce(&Picture)) {
+    if let Ok(picture) = PICTURE.try_lock() {
+        give(&picture);
+    }
 }
 
 /// More is darker. It counts from the next picture on, or from [`Display::adjust`].
@@ -129,7 +123,6 @@ impl Display {
                 *kept = *strip;
             }
         }
-        DRAWN.signal(());
         self.catch_up(&mut turn)?.draw(frame)
     }
 

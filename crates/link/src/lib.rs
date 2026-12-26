@@ -837,6 +837,12 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         }
     }
 
+    /// How the program in this session calls itself, or how it did when the person let it in. None when it never said it.
+    pub fn program(&self, session: SessionId) -> Option<Program> {
+        let index = self.state.sessions.iter().position(|open| open.is(session))?;
+        Some(self.state.who(index).program).filter(|program| !program.is_empty())
+    }
+
     /// The way by which the program with this place in [`Link::pairings`] is connected, if it is.
     pub fn way_of(&self, pairing: usize) -> Option<ActorWay> {
         let is_it =

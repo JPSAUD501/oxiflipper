@@ -15,7 +15,7 @@ use oxiflipper_client::{
 use oxiflipper_design::{HOLD, Key, Text, Turn};
 use oxiflipper_link::{Area as Part, Areas as Can, Link, Manners, PICTURE, SessionId, Ticket, Token};
 use oxiflipper_ports::{Deed, LinkTrouble, Links, Peer, Permit, Stack, StackVersion, Which};
-use oxiflipper_programs::{Known, Programs, Taken, World};
+use oxiflipper_programs::{Known, Programs, Taken, Typist, World};
 use oxiflipper_protocol::{
     gui::InputKey,
     oxi::{ActorWay, StatusResult},
@@ -46,6 +46,7 @@ struct Desk {
     /// The source of chance does not answer yet.
     is_deaf: Cell<bool>,
     secrets: u8,
+    typist: Typist,
 }
 
 impl World for Desk {
@@ -82,6 +83,18 @@ impl World for Desk {
     }
 
     fn close(&mut self, _: SessionId) {}
+
+    fn typist(&self) -> Typist {
+        self.typist
+    }
+
+    fn allow_typist(&mut self, is_allowed: bool) {
+        self.typist = Typist { asks: false, acts: is_allowed };
+    }
+
+    fn stop_typist(&mut self) {
+        self.typist.acts = false;
+    }
 }
 
 impl Links for Desk {
@@ -218,7 +231,7 @@ impl Flipper {
 
     fn down(&mut self, key: Key) {
         if key == Key::Back {
-            self.programs.back(self.now, &mut self.link, &mut self.shell);
+            self.programs.back(self.now, &mut self.link, &mut self.shell, &mut self.desk);
         } else {
             self.shell.down(key, self.now as u32);
         }
@@ -396,4 +409,17 @@ fn a_program_that_reads_nothing_keeps_nobody_else_waiting() {
     flipper.wait(100);
     let again = flipper.connect();
     assert_eq!(problem(&flipper.ask(again, 1, "file.copy", copy())).0, "NOT_PAIRED");
+}
+
+#[test]
+fn whoever_types_is_asked_about_once_and_back_stops_them_too() {
+    let mut flipper = Flipper::new();
+    flipper.desk.typist.asks = true;
+    flipper.wait(100);
+    flipper.wait(1_000);
+    flipper.press(Key::Ok);
+    assert_eq!(flipper.desk.typist, Typist { asks: false, acts: true });
+    flipper.wait(2_000);
+    flipper.press(Key::Back);
+    assert!(!flipper.desk.typist.acts);
 }

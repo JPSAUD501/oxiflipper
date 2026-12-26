@@ -19,6 +19,8 @@ pub struct Known {
     all: [Option<One>; MOST_PAIRINGS],
     /// The last number that one got.
     last: u32,
+    /// Whether whoever cannot say who it is may act at the cable, and whether it is there.
+    cable: Option<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -39,7 +41,7 @@ impl Known {
 
     /// What was kept. Without that, or with something else, nobody was let in.
     pub fn read(kept: Option<&[u8]>) -> Self {
-        let mut known = Self { all: [None; MOST_PAIRINGS], last: CABLE };
+        let mut known = Self { all: [None; MOST_PAIRINGS], last: CABLE, cable: None };
         let kept = kept.filter(|kept| kept.len() == Self::LONGEST).unwrap_or_default();
         for (place, bytes) in known.all.iter_mut().zip(kept.as_chunks::<ONE>().0) {
             if let Some((pairing, seen)) = one(bytes) {
@@ -59,6 +61,7 @@ impl Known {
     /// in another hour than the one that is kept, as a program can come many times in a day.
     pub fn follow<const N: usize>(&mut self, link: &Link<'_, N>, now: Stamp) -> bool {
         let mut has_changed = false;
+        self.cable = link.is_allowed(ActorWay::Usb).then(|| link.is_connected(ActorWay::Usb));
         for (place, (known, pairing)) in self.all.iter_mut().zip(link.pairings()).enumerate() {
             let Some(pairing) = *pairing else {
                 has_changed |= known.take().is_some();
@@ -110,17 +113,15 @@ impl Known {
     }
 
     /// Whoever is at the cable and cannot say who it is, once the person allowed it.
-    pub fn at_the_cable<const N: usize>(link: &Link<'_, N>, now: Stamp) -> Option<Peer> {
-        let is_here = link.is_connected(ActorWay::Usb);
-        let peer = Peer {
+    pub fn at_the_cable(&self, now: Stamp) -> Option<Peer> {
+        self.cable.map(|is_here| Peer {
             id: CABLE,
             name: Text::default(),
             kind: PeerKind::Computer,
             way: LinkWay::Cable,
             is_here,
             seen: now,
-        };
-        link.is_allowed(ActorWay::Usb).then_some(peer)
+        })
     }
 
     /// Ends what lets this one in, or all of them. False when there is no such one.

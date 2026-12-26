@@ -48,6 +48,7 @@ oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true
+oxiflipper-programs.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-sandbox.workspace = true
@@ -65,6 +66,10 @@ oxiflipper-usb.workspace = true
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
 heapless = "0.9.4"
+oxiflipper-app.workspace = true
+oxiflipper-area-connection = { path = "../areas/connection" }
+oxiflipper-area-files = { path = "../areas/files" }
+oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }

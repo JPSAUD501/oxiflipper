@@ -134,6 +134,15 @@ enum Asked {
     },
 }
 
+/// How one call of [`Messages::work`] went.
+#[derive(Clone, Copy, Default)]
+pub struct Round {
+    /// There is more to do at once.
+    pub goes_on: bool,
+    /// Something was taken out of the link or said into it, so the others who have the link can go on.
+    pub has_moved: bool,
+}
+
 impl<const SESSIONS: usize> Default for Messages<SESSIONS> {
     fn default() -> Self {
         Self::new()
@@ -178,15 +187,15 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
         )
     }
 
-    /// Does a short piece for each program, and answers. Call it again while it is true, and then after the next thing
-    /// that goes into the link or out of it.
+    /// Does a short piece for each program, and answers. Call it again while it goes on, and then after the next thing that
+    /// goes into the link or out of it.
     pub async fn work<D: Device, C: Card>(
         &mut self,
         link: &RefCell<Link<'_, SESSIONS>>,
         device: &mut D,
         card: &mut C,
-    ) -> bool {
-        let mut goes_on = false;
+    ) -> Round {
+        let mut round = Round::default();
         for (index, slot) in self.slots.iter_mut().enumerate() {
             slot.job.take_if(|(ticket, _)| !link.borrow().waits_for(*ticket));
             if slot.has_hidden && !matches!(slot.job, Some((_, Job::Write { .. }))) {
@@ -196,9 +205,10 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
                     slot.has_hidden = false;
                 }
             }
+            round.has_moved |= link.borrow().kept(index).is_some();
             hear(index, slot, &mut self.other, &mut self.room, link, device, card).await;
             let Some((ticket, job)) = &mut slot.job else { continue };
-            let mut way = Way { link, ticket: *ticket, is_full: false };
+            let mut way = Way { link, ticket: *ticket, is_full: false, has_moved: false };
             let is_over = match step(job, &mut slot.path, &mut self.room, &mut way, device, card).await {
                 Ok(is_over) => is_over,
                 Err(failure) => {
@@ -206,12 +216,13 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
                     false
                 }
             };
-            goes_on |= !is_over && !way.is_full && !matches!(job, Job::Write { .. });
+            round.has_moved |= way.has_moved;
+            round.goes_on |= !is_over && !way.is_full && !matches!(job, Job::Write { .. });
             if is_over {
                 slot.job = None;
             }
         }
-        goes_on
+        round
     }
 }
 
@@ -330,6 +341,7 @@ struct Way<'l, 'r, const LINKED: usize> {
     link: &'l RefCell<Link<'r, LINKED>>,
     ticket: Ticket,
     is_full: bool,
+    has_moved: bool,
 }
 
 impl<const LINKED: usize> Way<'_, '_, LINKED> {
@@ -337,7 +349,13 @@ impl<const LINKED: usize> Way<'_, '_, LINKED> {
     /// and the link says so soon.
     fn say(&mut self, status: CommandStatus, content: SaidMainContent<'_>, has_more: bool) -> bool {
         self.is_full = self.link.borrow_mut().say(self.ticket, status, content, has_more) == Err(NotSaid::Full);
+        self.has_moved |= !self.is_full;
         !self.is_full
+    }
+
+    fn go_on(&mut self) {
+        self.link.borrow_mut().go_on(self.ticket);
+        self.has_moved = true;
     }
 }
 
@@ -361,7 +379,7 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
         }
         Job::Write { now, .. } => {
             if core::mem::replace(now, Writing::Waits) == Writing::Added {
-                way.link.borrow_mut().go_on(way.ticket);
+                way.go_on();
             }
         }
         Job::Facts { about, at, asked } => {
