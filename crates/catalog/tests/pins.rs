@@ -213,7 +213,7 @@ impl World<'_> {
             }
         } else if let Some(order) = self.next.take() {
             self.start(order);
-        } else if let Some(order) = device.shell.order(|_| Some(self.jobs + 1)) {
+        } else if let Some(order) = device.order(|_| Some(self.jobs + 1)) {
             self.jobs = order.number;
             self.start(order);
         }
@@ -242,7 +242,7 @@ fn a_pin_does_what_the_keys_say_and_is_let_go() {
     stage.press(&[Key::Back]);
     assert_eq!((header.pins.drives(Pin::A7), stage.device.screen().as_str()), (None, "pins.pin"));
     stage.press(&[Key::Back]);
-    assert_eq!(stage.device.screen(), "home.dolphin");
+    assert_eq!(stage.device.screen(), "home.favorites");
 }
 
 #[test]
@@ -503,7 +503,7 @@ fn a_program_that_asks_for_nonsense_gets_nothing() {
     let lines = oxiflipper_protocol::oxi::SerialOpenLines::Pins1615;
     let open = SerialOpen { port: SerialOpenPort::Pins1516, lines, ..SerialOpen::default() };
     assert_eq!(stage.ask(&Request::SerialOpen(open)), Err(ProblemCode::Invalid));
-    assert_eq!(stage.device.screen(), "home.dolphin");
+    assert_eq!(stage.device.screen(), "home.favorites");
 }
 
 /// An adapter that a program opened is as the program wants it, and the settings of the person stay.

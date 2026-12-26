@@ -59,9 +59,9 @@ impl Asking {
         Self { stage, steps: [Key::Ok; Code::LONGEST], given: 0, wrong: None, wait: 0 }
     }
 
-    /// Whoever left in the middle of a wait begins it again, or leaving would be the way around it.
-    pub fn current(after: After, settings: &Device) -> Self {
-        let wait = Code::wait_after(settings.wrong_codes);
+    /// The wait is the same wherever the passcode is asked for, so leaving is no way around it.
+    pub fn current(after: After, settings: &Device, now: u32) -> Self {
+        let wait = settings.tries.wait(now);
         Self { wait, ..Self::new(Stage::Current(after)) }
     }
 
@@ -91,7 +91,7 @@ impl Asking {
         }
     }
 
-    pub fn touch(&mut self, touch: Touch, settings: &mut Device) -> Given {
+    pub fn touch(&mut self, touch: Touch, now: u32, settings: &mut Device) -> Given {
         // A slow OK is a step like any other.
         let (Touch::Press(key) | Touch::Hold(key @ Key::Ok)) = touch else { return Given::Going };
         if self.wait > 0 || key == Key::Back {
@@ -108,13 +108,11 @@ impl Asking {
         let given = &self.steps[..length];
         match &self.stage {
             Stage::Current(after) => {
-                if settings.code.is_some_and(|code| code.is(given)) {
-                    settings.wrong_codes = 0;
+                if settings.code.is_some_and(|code| settings.tries.give(&code, given, now)) {
                     return Given::Right(*after);
                 }
-                settings.wrong_codes = settings.wrong_codes.saturating_add(1);
                 self.wrong = Some(WRONG);
-                self.wait = Code::wait_after(settings.wrong_codes);
+                self.wait = settings.tries.wait(now);
             }
             Stage::New { .. } => match Code::new(given) {
                 Some(first) => *self = Self::new(Stage::Again(first)),

@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// What the person sees first, and what is the same over every screen: their favorites, their menu, what the arrows open,
+// the lock, the dolphin, the notices, and the app that is open.
+//
+// The passcode is never here, and neither is an answer to a question of the firmware. What opens a way in while the device
+// is locked, "lock.usb", "lock.bluetooth", "lock.erase_after_ten" and "lock.at_start", only the person changes.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+message Shortcut {
+  // What a favorite, a row of the menu or an arrow holds.
+  enum Kind {
+    // An arrow that opens nothing.
+    NOTHING = 0;
+    // Something saved, by its path: a remote, a card, a signal.
+    THING = 1;
+    // An app of the card, by its id or its path.
+    MOD = 2;
+    // Any other file, by its path.
+    FILE = 3;
+    FOLDER = 4;
+    // A screen, by its name: "infrared.learn".
+    PLACE = 5;
+    // Something that is done at once: "lock", "lock_keys", "dark_display", "turn_off".
+    ACTION = 6;
+  }
+
+  // Its place in the list, from 0. It is good for the `revision` that came with it.
+  uint32 id = 1;
+  Shortcut.Kind kind = 2;
+  string to = 3 [(size) = {bytes: 255}];
+  // What the person reads. It can come from a file, so it is data and never something to do.
+  string name = 4 [(size) = {bytes: 48}];
+  // Its file is gone, or this device has no such screen.
+  bool is_gone = 5;
+  // A held OK sends it, or uses it as a card.
+  bool can_send = 6;
+}
+
+// Lists the favorites, a few at a time.
+message FavoritesList {
+  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  // How many to leave out: `next` of the answer before.
+  uint32 after = 1;
+}
+
+message ShortcutList {
+  // It changes with the list. Whoever moves or removes says which one they read.
+  uint32 revision = 1;
+  repeated Shortcut entries = 2 [(size) = {items: 3}];
+  // Give it as `after` to read on. 0 when there are no more.
+  uint32 next = 3;
+}
+
+// Adds something to the favorites. What is there already stays where it is, and comes back as it is.
+message FavoritesAdd {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  Shortcut.Kind kind = 1;
+  string to = 2 [(size) = {bytes: 255, is_target: true}];
+  // Its place from 1 on. 0 puts it last.
+  uint32 at = 3;
+}
+
+// Puts a favorite in another place.
+message FavoritesMove {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  uint32 id = 1;
+  uint32 to_id = 2;
+  uint32 revision = 3 [(size) = {is_required: true}];
+}
+
+message ShortcutChanged {
+  uint32 revision = 1;
+  // Where it was, to put it back.
+  uint32 id = 2;
+}
+
+// Takes something out of the favorites. Its file stays.
+message FavoritesRemove {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  uint32 id = 1;
+  uint32 revision = 2 [(size) = {is_required: true}];
+}
+
+// Lists the rows of the menu "More", a few at a time.
+message MenuList {
+  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  // How many to leave out: `next` of the answer before.
+  uint32 after = 1;
+}
+
+// Adds a row to the menu. What is there already stays where it is, and comes back as it is.
+message MenuAdd {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  Shortcut.Kind kind = 1;
+  string to = 2 [(size) = {bytes: 255, is_target: true}];
+  // Its place from 1 on. 0 puts it last.
+  uint32 at = 3;
+}
+
+// Puts a row of the menu in another place.
+message MenuMove {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  uint32 id = 1;
+  uint32 to_id = 2;
+  uint32 revision = 3 [(size) = {is_required: true}];
+}
+
+// Takes a row out of the menu. What it opened stays.
+message MenuRemove {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  uint32 id = 1;
+  uint32 revision = 2 [(size) = {is_required: true}];
+}
+
+// Gives the menu the rows that it came with.
+message MenuReset {
+  option (operation) = {effect: REPLACES, tool: FILES_REPLACE, is_planned: true};
+  uint32 revision = 1 [(size) = {is_required: true}];
+}
+
+message MenuResetResult {
+  uint32 revision = 1;
+  // Where the menu of before is, to take from it what is missed.
+  string path = 2 [(size) = {bytes: 64}];
+}
+
+message Arrow {
+  // One of the four arrows, on the screen of the dolphin.
+  enum Key {
+    UP = 0;
+    DOWN = 1;
+    RIGHT = 2;
+    LEFT = 3;
+  }
+
+  Arrow.Key key = 1;
+  // What it opens when it is held, and not when it is pressed.
+  bool is_held = 2;
+  Shortcut.Kind kind = 3;
+  string to = 4 [(size) = {bytes: 64}];
+}
+
+// Lists what each arrow opens on the screen of the dolphin, pressed and held.
+message ArrowsList {
+  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+}
+
+message ArrowsListResult {
+  repeated Arrow arrows = 1 [(size) = {items: 8}];
+}
+
+// Says what an arrow opens. NOTHING empties it.
+message ArrowsSet {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  Arrow.Key key = 1;
+  bool is_held = 2;
+  Shortcut.Kind kind = 3;
+  string to = 4 [(size) = {bytes: 64}];
+}
+
+// Gives each arrow what it came with.
+message ArrowsReset {
+  option (operation) = {effect: REPLACES, tool: FILES_REPLACE, is_planned: true};
+}
+
+// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is
+// an operation of its own.
+message HomeOpen {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  Shortcut.Kind kind = 1;
+  string to = 2 [(size) = {bytes: 255, is_target: true}];
+}
+
+message HomeOpenResult {
+  // The screen that is on, such as "infrared.remote". "screen.look" says what is there.
+  string screen = 1 [(size) = {bytes: 32}];
+}
+
+message App {
+  enum Kind {
+    // Any of them.
+    ANY = 0;
+    // An app of the card that is no game.
+    TOOL = 1;
+    GAME = 2;
+    SCRIPT = 3;
+    // A screen of the firmware.
+    BUILT_IN = 4;
+    SETTINGS = 5;
+  }
+
+  string id = 1 [(size) = {bytes: 32}];
+  string name = 2 [(size) = {bytes: 40}];
+  string version = 3 [(size) = {bytes: 16}];
+  // Empty for what is in the firmware.
+  string path = 4 [(size) = {bytes: 128}];
+  App.Kind kind = 5;
+  // Why it does not open here: "too_old". Empty when it does.
+  string refusal = 6 [(size) = {bytes: 16}];
+}
+
+// Lists what can be opened, those of the card too, a few at a time.
+message AppList {
+  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  // Only those with this in their name. Empty for all.
+  string query = 1 [(size) = {bytes: 32}];
+  App.Kind of = 2;
+  // How many to leave out: `next` of the answer before.
+  uint32 after = 3;
+}
+
+message AppListResult {
+  repeated App apps = 1 [(size) = {items: 4}];
+  // Give it as `after` to read on. 0 when there are no more.
+  uint32 next = 2;
+}
+
+// Finds an app by its id or its name. The names that other firmwares gave work too: "Bad USB" finds the scripts.
+message AppFind {
+  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  string name = 1 [(size) = {bytes: 40, is_required: true}];
+}
+
+// Opens an app, and ends with it. What it then does it does for real.
+message AppStart {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 86400000, tool: RUN, is_planned: true};
+  // Its id or its name.
+  string name = 1 [(size) = {bytes: 40, is_target: true}];
+  // What it gets to begin with, such as the path of a file.
+  string text = 2 [(size) = {bytes: 255}];
+  // Closes the one that is open first, cleanly. Without this the answer is BUSY.
+  bool replace = 3;
+  // It may be one that nobody we know signed. Without this such an app is UNSUPPORTED.
+  bool may_be_unsigned = 4;
+}
+
+message AppStartResult {
+  // Why it did not open, or closed by itself: "too_old", "stopped". Empty when it ended well.
+  string refusal = 1 [(size) = {bytes: 16}];
+}
+
+// Says which app is open.
+message AppStatus {
+  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+}
+
+message AppStatusResult {
+  enum State {
+    // None is open.
+    NONE = 0;
+    LOADING = 1;
+    RUNNING = 2;
+    // It still has the memory.
+    PAUSED = 3;
+    // It waits for the person to allow what `asks_for` says. Only a key of the device does that.
+    ASKING = 4;
+  }
+  State state = 1;
+  string id = 2 [(size) = {bytes: 32}];
+  string name = 3 [(size) = {bytes: 40}];
+  uint32 since_ms = 4;
+  // Such as "keyboard".
+  string asks_for = 5 [(size) = {bytes: 16}];
+}
+
+// Closes the app that is open.
+message AppExit {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+}
+
+message AppExitResult {
+  // It did not answer in two seconds, so the firmware ended it.
+  bool is_ended = 1;
+}
+
+// Tells the app that is open something that only it understands.
+message AppSignal {
+  option (operation) = {effect: CHANGES, is_planned: true};
+  uint32 signal = 1;
+  uint32 value = 2;
+}
+
+message AppSignalResult {
+  uint32 answer = 1;
+}
+
+// Says how the lock is.
+message LockRead {
+  option (operation) = {effect: OPEN, tool: STATUS, is_planned: true};
+}
+
+message LockState {
+  bool is_locked = 1;
+  bool has_passcode = 2;
+  // After wrong passcodes: how long nobody can try again.
+  uint32 wait_seconds = 3;
+}
+
+// Locks the device. Without a passcode only the keys can be locked, and anything else is INVALID.
+message LockNow {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  // Holding Back opens it, and no passcode is asked for.
+  bool keys_only = 1;
+  bool turn_off = 2;
+}
+
+// Opens the lock. It is refused with LOCKED, unless the person lets this way work while the device is locked.
+message LockOpen {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+}
+
+message Dolphin {
+  enum Mood {
+    HAPPY = 0;
+    CALM = 1;
+    ANGRY = 2;
+  }
+  // The points of today. No group gives more than 69 a day.
+  message Today {
+    uint32 radio = 1;
+    uint32 rfid = 2;
+    uint32 nfc = 3;
+    uint32 infrared = 4;
+    uint32 contact_key = 5;
+    uint32 script = 6;
+    uint32 other = 7;
+  }
+  uint32 level = 1;
+  uint32 points = 2;
+  // Of this level, and how many it takes. Both are 0 on the last one.
+  uint32 points_of_level = 3;
+  uint32 level_takes = 4;
+  // From 0 to 14.
+  uint32 anger = 5;
+  Mood mood = 6;
+  // It has the points for the next level, and waits for "dolphin.go_up" or a key.
+  bool is_ready = 7;
+  Today today = 8;
+}
+
+// Says how the dolphin is, which grows with what the person does.
+message DolphinRead {
+  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+}
+
+// Changes one thing about the dolphin.
+message DolphinSet {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+  enum What {
+    LEVEL = 0;
+    POINTS = 1;
+    ANGER = 2;
+  }
+  What what = 1;
+  uint32 number = 2;
+}
+
+// Goes up to the next level, when the dolphin has the points for it.
+message DolphinGoUp {
+  option (operation) = {effect: CHANGES, tool: HOME_CHANGE, is_planned: true};
+}
+
+// Lists the notices that wait for the person. Only a key of the device answers them.
+message NoticeList {
+  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+}
+
+message NoticeListResult {
+  message Waiting {
+    // The name of its screen, such as "notice.crash".
+    string name = 1 [(size) = {bytes: 32}];
+    uint32 since_ms = 2;
+  }
+  repeated Waiting notices = 1 [(size) = {items: 4}];
+}
+
+message Crash {
+  // From 1, the last one first.
+  uint32 number = 1;
+  // When it was, by the clock of the device: "2026-12-25 14:32".
+  string date = 2 [(size) = {bytes: 20}];
+  string path = 3 [(size) = {bytes: 64}];
+}
+
+// Lists the records of the problems that made the device start again.
+message CrashList {
+  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  // How many to leave out: `next` of the answer before.
+  uint32 after = 1;
+}
+
+message CrashListResult {
+  repeated Crash crashes = 1 [(size) = {items: 6}];
+  // Give it as `after` to read on. 0 when there are no more.
+  uint32 next = 2;
+}
+
+// Reads one of those records. The file at `path` has it as text.
+message CrashRead {
+  option (operation) = {effect: READS, tool: HOME_READ, is_planned: true};
+  uint32 number = 1 [(size) = {is_required: true}];
+}
+
+message CrashReadResult {
+  message Fact {
+    // Such as "Reason" and "Stack left".
+    string name = 1 [(size) = {bytes: 32}];
+    string value = 2 [(size) = {bytes: 72}];
+  }
+  Crash crash = 1;
+  repeated Fact facts = 2 [(size) = {items: 8}];
+}
+
+// Puts one of those records in the trash.
+message CrashDelete {
+  option (operation) = {effect: REPLACES, tool: FILES_REPLACE, is_planned: true};
+  uint32 number = 1 [(size) = {is_required: true}];
+}
+
+message CrashDeleteResult {
+  // Its number in the trash.
+  uint32 trash = 1;
+}

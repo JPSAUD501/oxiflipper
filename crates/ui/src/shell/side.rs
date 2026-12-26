@@ -3,13 +3,13 @@
 //! What goes on beside the screen, and how the card is. There is one place for each [`Beside`], so nothing can go on there
 //! that the person does not see and that Back or a row of the quick panel does not end.
 
-use oxiflipper_design::{Mark, Signal};
+use oxiflipper_design::Signal;
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
 
 use super::{App, Does, Scene, Shell};
 use crate::{
     app::{Change, Says},
-    beside::{Beside, Goes, Marks},
+    beside::{Beside, Goes},
     sdcard::SdCard,
     work::{By, Order, Permit, Place, Told, Work, is_same, needs_permit},
 };
@@ -317,16 +317,5 @@ impl<A: App> Shell<A> {
         if self.wants(number) {
             self.app.lacks(bytes);
         }
-    }
-
-    /// Of the status line of the panel and of the lock.
-    pub(super) fn all_marks(&self) -> Marks {
-        let card = match self.card {
-            Some(SdCard::Missing | SdCard::Bad(_)) => Some(Mark::NoCard),
-            Some(SdCard::Reading) => Some(Mark::Reading),
-            None | Some(SdCard::Ready { .. }) => None,
-        };
-        let silent = (self.settings.sound == Some(false)).then_some(Mark::Silent);
-        Marks::of(self.goes()).add(card).add(silent)
     }
 }

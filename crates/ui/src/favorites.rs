@@ -233,11 +233,33 @@ impl Favorites {
     /// All that is in the file, in its order, as it is read or read again. More than there is room for stays in the file and
     /// has no row.
     pub fn fill(&mut self, all: impl Iterator<Item = Target>) {
-        *self = Self { is_there: true, ..Self::default() };
-        for (target, place) in all.zip(&mut self.ids) {
+        self.read_again();
+        all.for_each(|target| self.bring(&target));
+        self.is_read();
+    }
+
+    /// The same for whoever reads the file piece by piece: it is read again from its start. Nothing can be changed until
+    /// it is all there.
+    pub fn read_again(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The next row of the file.
+    pub fn bring(&mut self, target: &Target) {
+        if let Some(place) = self.ids.get_mut(self.count) {
             *place = target.id();
             self.count += 1;
         }
+    }
+
+    /// That was all.
+    pub fn is_read(&mut self) {
+        self.is_there = true;
+    }
+
+    /// Whether the file was read, so that there is something to change.
+    pub const fn is_there(&self) -> bool {
+        self.is_there
     }
 
     /// The card is out, or another one is in.

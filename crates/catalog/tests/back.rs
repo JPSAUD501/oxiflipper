@@ -384,7 +384,7 @@ impl Play {
         self.turns(By::Agent);
         let done = match self.random.below(9) {
             0 => self.shell.open(SCENE, None),
-            1 => self.shell.open(self.random.one(&["infrared.learn", "infrared", "settings", "home.menu"]), None),
+            1 => self.shell.open(self.random.one(&["infrared.learn", "infrared", "settings", "home.more"]), None),
             2 => self.shell.open("", Some("/ext/infrared/TV.ir")),
             3 | 4 => self.send(),
             5 => {
@@ -508,7 +508,8 @@ impl Play {
             if self.shell.app().nature().says == Says::Critical {
                 return;
             }
-            if before.starts_with("home.dolphin") {
+            // Nothing is under these two: the way ends on one, and a device that is new begins on the other.
+            if ["home.dolphin", "home.start.language"].iter().any(|end| before.starts_with(end)) {
                 return;
             }
             let picture = self.shell.draw();

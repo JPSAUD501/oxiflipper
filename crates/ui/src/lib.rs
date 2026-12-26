@@ -9,13 +9,17 @@
 
 mod app;
 mod area;
+mod arrows;
 mod beside;
+mod condition;
+mod dolphin;
 mod favorites;
 mod fingers;
 mod guards;
 mod guests;
 mod lock;
 mod look;
+mod opening;
 pub mod options;
 mod sdcard;
 pub mod settings;
@@ -31,16 +35,20 @@ pub use area::{
     Answer, Area, Around, At, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step, Thing,
     Title, To,
 };
-pub use beside::{Beside, Goes};
+pub use arrows::{Arrow, Arrows, AtHome};
+pub use beside::{Beside, Goes, Marks};
+pub use condition::{Condition, Date, Half};
+pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use favorites::{Edit, Favorites, Target};
 pub use guests::{Arrival, Guest, Rank, Reply, Yes};
-pub use lock::Code;
+pub use lock::{Code, Tries};
 pub use look::Look;
+pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
 pub use sdcard::{BadCard, CardProblem, CardTrouble, SdCard, card_code};
 pub use settings::Settings;
-pub use shell::{Condition, Has, Lets, REFUSED_FOR, Shell, Unchanged};
-pub use shown::Shown;
+pub use shell::{Has, Lets, REFUSED_FOR, Shell, Unchanged};
+pub use shown::{Known, Shown};
 #[doc(hidden)]
 pub use system::is_name;
 pub use system::{LARGEST_AREA, LARGEST_HELD, OPEN, Registry, Screens, System, With};

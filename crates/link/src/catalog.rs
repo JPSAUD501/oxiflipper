@@ -56,6 +56,8 @@ pub enum Area {
     /// What is inside, and a test for each part of the device.
     Diagnostics,
     Look,
+    /// What the person has at hand: favorites, the menu, the arrows, the dolphin and the notices.
+    Home,
 }
 
 /// The areas that this device has.
@@ -231,6 +233,33 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::TrashRestore(_)
         | Request::TrashEmpty(_) => Area::Files,
         Request::LookThemes(_) | Request::LookCheck(_) | Request::LookUse(_) => Area::Look,
+        Request::FavoritesList(_)
+        | Request::FavoritesAdd(_)
+        | Request::FavoritesMove(_)
+        | Request::FavoritesRemove(_)
+        | Request::MenuList(_)
+        | Request::MenuAdd(_)
+        | Request::MenuMove(_)
+        | Request::MenuRemove(_)
+        | Request::MenuReset(_)
+        | Request::ArrowsList
+        | Request::ArrowsSet(_)
+        | Request::ArrowsReset
+        | Request::HomeOpen(_)
+        | Request::DolphinRead
+        | Request::DolphinSet(_)
+        | Request::DolphinGoUp
+        | Request::NoticeList
+        | Request::CrashList(_)
+        | Request::CrashRead(_)
+        | Request::CrashDelete(_) => Area::Home,
+        Request::AppList(_)
+        | Request::AppFind(_)
+        | Request::AppStart(_)
+        | Request::AppStatus
+        | Request::AppExit
+        | Request::AppSignal(_) => Area::Apps,
+        Request::LockRead | Request::LockNow(_) | Request::LockOpen => Area::Lock,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

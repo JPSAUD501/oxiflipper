@@ -1758,6 +1758,11 @@ name = "oxiflipper-area-home"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-shortcuts",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1967,6 +1972,7 @@ dependencies = [
  "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-rescue",
+ "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-u2f",
@@ -2358,6 +2364,18 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-shortcuts"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
 ]
 
 [[package]]

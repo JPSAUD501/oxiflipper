@@ -155,7 +155,7 @@ impl World<'_> {
                     }
                 }
             }
-            let next = device.shell.order(|_| {
+            let next = device.order(|_| {
                 let is_free = room.jobs.front().is_none();
                 *jobs += u32::from(is_free);
                 is_free.then_some(*jobs)

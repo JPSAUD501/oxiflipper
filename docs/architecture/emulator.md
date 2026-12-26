@@ -8,12 +8,12 @@ Our firmware runs whole, as the ELF that `cargo firmware` makes, on a computer t
 scripts/emulator/setup.sh       # fetches, patches and builds it, once
 cargo firmware --locked
 scripts/emulator/boot.py target/thumbv7em-none-eabihf/release/oxiflipper \
-  expect:docs/screens/home/dolphin.landscape.en.png press:ok shot:/tmp/menu.png show
+  press:right shot:/tmp/remotes.png show
 ```
 
 [`boot.py`](../../scripts/emulator/boot.py) lists its steps and what each exit code means at its top. The two things to know:
 
-- **`expect` takes the pictures of `cargo screens`.** The display of the emulator has to be the same dot for dot, so a picture we already keep is also the test of the firmware that draws it. Where the device shows what no picture knows, such as its battery, give the screen as text, with a `?` for those dots. Expect the home before the first key: the display comes on before the firmware listens to a long press.
+- **`expect` takes the pictures of `cargo screens`.** The display of the emulator has to be the same dot for dot, so a picture we already keep is also the test of the firmware that draws it. Where the device shows what no picture knows, such as its battery and the clock of the first screen, give the screen as text, with a `?` for those dots. Expect the home before the first key: the display comes on before the firmware listens to a long press.
 - **A crash is an answer.** It ends with 1, and nothing else does: a wrong call, an emulator that stopped and a mistake in the script have codes of their own. It names the function and the line where the chip stopped. After a panic that is always the panic handler. Which line panicked, and why, is in the log, and reading that takes an ELF and `defmt-print` in the `PATH` (`cargo install --locked defmt-print`).
 
 It also boots a release of Momentum, an update package as it is downloaded, and ends with 1 when that crashes too: Momentum halts, or starts again and shows a message. The next key wipes that message and the only trace of the crash, so `boot.py` looks for it before each key. A script that presses keys through `flipperemu` has to do the same. That is the way to ask whether a failure is ours or the emulator's, and to see how upstream behaves without a device. For more than keys and the screen, such as cards, radio signals, a serial port or GDB, call `flipperemu` in the emulator's folder. Its README is long and exact.

@@ -18,6 +18,7 @@
 //    80 connection     180 badusb           280 tags
 //   100 `problem`      200 scripts          300 signals
 //       and `job`                           320 diagnostics
+//                                           340 home
 syntax = "proto3";
 package oxi;
 
@@ -29,6 +30,7 @@ import "oxi_debug.proto";
 import "oxi_device.proto";
 import "oxi_files.proto";
 import "oxi_find.proto";
+import "oxi_home.proto";
 import "oxi_login.proto";
 import "oxi_look.proto";
 import "oxi_options.proto";
@@ -143,6 +145,35 @@ message Request {
     UsbLook usb_look = 333;
     UsbSet usb_set = 334;
     CardFollow card_follow = 335;
+    FavoritesList favorites_list = 340;
+    FavoritesAdd favorites_add = 341;
+    FavoritesMove favorites_move = 342;
+    FavoritesRemove favorites_remove = 343;
+    MenuList menu_list = 344;
+    MenuAdd menu_add = 345;
+    MenuMove menu_move = 346;
+    MenuRemove menu_remove = 347;
+    MenuReset menu_reset = 348;
+    ArrowsList arrows_list = 349;
+    ArrowsSet arrows_set = 350;
+    ArrowsReset arrows_reset = 351;
+    HomeOpen home_open = 352;
+    AppList app_list = 353;
+    AppFind app_find = 354;
+    AppStart app_start = 355;
+    AppStatus app_status = 356;
+    AppExit app_exit = 357;
+    AppSignal app_signal = 358;
+    LockRead lock_read = 359;
+    LockNow lock_now = 360;
+    LockOpen lock_open = 361;
+    DolphinRead dolphin_read = 362;
+    DolphinSet dolphin_set = 363;
+    DolphinGoUp dolphin_go_up = 364;
+    NoticeList notice_list = 365;
+    CrashList crash_list = 366;
+    CrashRead crash_read = 367;
+    CrashDelete crash_delete = 368;
   }
 }
 
@@ -177,6 +208,34 @@ message Reply {
     Alarm alarm_delete = 265;
     AlarmAnswerResult alarm_answer = 266;
     DeviceOffResult device_off = 267;
+    ShortcutList favorites_list = 340;
+    Shortcut favorites_add = 341;
+    ShortcutChanged favorites_move = 342;
+    ShortcutChanged favorites_remove = 343;
+    ShortcutList menu_list = 344;
+    Shortcut menu_add = 345;
+    ShortcutChanged menu_move = 346;
+    ShortcutChanged menu_remove = 347;
+    MenuResetResult menu_reset = 348;
+    ArrowsListResult arrows_list = 349;
+    Arrow arrows_set = 350;
+    ArrowsListResult arrows_reset = 351;
+    HomeOpenResult home_open = 352;
+    AppListResult app_list = 353;
+    App app_find = 354;
+    AppStatusResult app_status = 356;
+    AppExitResult app_exit = 357;
+    AppSignalResult app_signal = 358;
+    LockState lock_read = 359;
+    LockState lock_now = 360;
+    LockState lock_open = 361;
+    Dolphin dolphin_read = 362;
+    Dolphin dolphin_set = 363;
+    Dolphin dolphin_go_up = 364;
+    NoticeListResult notice_list = 365;
+    CrashListResult crash_list = 366;
+    CrashReadResult crash_read = 367;
+    CrashDeleteResult crash_delete = 368;
 
     Problem problem = 100;
     Job job = 101;
@@ -404,6 +463,7 @@ message Job {
       UsbLookResult usb_look = 333;
       UsbSetResult usb_set = 334;
       CardFollowResult card_follow = 335;
+      AppStartResult app_start = 355;
     }
   }
 
@@ -445,6 +505,33 @@ message Event {
   message CardChanged {
     bool has_card = 1;
   }
+  message AppChanged {
+    string id = 1 [(size) = {bytes: 32}];
+    AppStatusResult.State state = 2;
+  }
+  message NoticeChanged {
+    // The name of its screen, such as "notice.crash".
+    string name = 1 [(size) = {bytes: 32}];
+    bool is_there = 2;
+  }
+  message BatteryChanged {
+    uint32 percent = 1;
+    bool is_charging = 2;
+  }
+  // The favorites, the menu or the arrows are other ones.
+  message HomeChanged {
+    enum List {
+      FAVORITES = 0;
+      MENU = 1;
+      ARROWS = 2;
+    }
+    List list = 1;
+    uint32 revision = 2;
+  }
+  message DolphinChanged {
+    uint32 level = 1;
+    bool is_ready = 2;
+  }
 
   // It only goes up, until the device starts again. A gap is fine: what something newer made useless is left out.
   uint32 number = 1;
@@ -456,6 +543,11 @@ message Event {
     Job job = 5;
     LockChanged lock = 6;
     CardChanged card = 7;
+    AppChanged app = 340;
+    NoticeChanged notice = 341;
+    BatteryChanged battery = 342;
+    HomeChanged home = 343;
+    DolphinChanged dolphin = 344;
   }
 }
 

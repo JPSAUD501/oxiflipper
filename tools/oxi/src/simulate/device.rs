@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Key, Line, Turn};
+use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
     Ticket,
@@ -404,7 +404,7 @@ fn shell() -> Shell<System> {
     let mut settings = Settings { sound: Some(false), ..Settings::default() };
     settings.lock.after = LockAfter::Never;
     let mut shell = Shell::new(System::default(), settings);
-    shell.condition = Some(Condition { time: Line::from_format(format_args!("12:00")), battery: 87, charging: false });
+    shell.condition = Some(Condition { time: Text::of("12:00"), battery: Some(87), ..Condition::default() });
     shell
 }
 

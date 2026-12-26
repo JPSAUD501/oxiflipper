@@ -104,31 +104,9 @@ options! {
 
 options! {
     pub struct Dolphin on "settings.dolphin" {
-        /// All it ever had. The level comes of them.
-        pub points: Number<0, 9999> = Number::near(0) => Both("Points", "Pontos"),
-        pub anger: Number<0, 14> = Number::near(0) => Both("Anger", "Raiva"),
+        /// With nothing done for so long.
         pub angrier_after: AngrierAfter = AngrierAfter::Hours6 => Both("Angrier after", "Mais bravo após"),
         pub always_happy: bool = false => Both("Always happy", "Sempre feliz"),
-    }
-}
-
-impl Dolphin {
-    pub const LEVELS: usize = 30;
-    /// The points of each level after the first, as in Momentum.
-    const FROM: [i32; Self::LEVELS - 1] = [
-        100, 200, 300, 450, 600, 750, 950, 1150, 1350, 1600, 1850, 2100, 2400, 2700, 3000, 3350, 3700, 4050, 4450,
-        4850, 5250, 5700, 6150, 6600, 7100, 7600, 8100, 8650, 9999,
-    ];
-
-    /// From 1.
-    pub fn level(&self) -> usize {
-        1 + Self::FROM.iter().filter(|from| **from <= self.points.get()).count()
-    }
-
-    /// With the first points of that level, so that no new one waits.
-    pub fn go_to_level(&mut self, level: usize) {
-        let from = level.clamp(1, Self::LEVELS).checked_sub(2).map_or(0, |at| Self::FROM[at]);
-        self.points = Number::near(from);
     }
 }
 
@@ -136,6 +114,10 @@ options! {
     pub struct Home on "settings.home" {
         /// Where the device starts, and where Back ends.
         pub opens_on: OpensOn = OpensOn::Favorites => Both("Opens on", "Abre em"),
+        /// How far the first start came. At its end it never comes back by itself.
+        pub start: Number<0, 5> = Number::near(0) => Both("First start", "Primeiro início"),
+        /// The person was told what the arrows do on the screen of the dolphin.
+        pub knows_arrows: bool = false => Both("Arrows explained", "Setas explicadas"),
     }
 }
 
@@ -266,6 +248,23 @@ choices! {
     OpensOn {
         Favorites = "favorites" Both("Favorites", "Favoritos"),
         Dolphin = "dolphin" Both("Dolphin", "Golfinho"),
+    }
+}
+
+impl AngrierAfter {
+    pub const fn seconds(self) -> Option<u32> {
+        Some(match self {
+            Self::Minutes30 => 30 * 60,
+            Self::Hour => 3600,
+            Self::Hours2 => 2 * 3600,
+            Self::Hours4 => 4 * 3600,
+            Self::Hours6 => 6 * 3600,
+            Self::Hours8 => 8 * 3600,
+            Self::Hours12 => 12 * 3600,
+            Self::Hours24 => 24 * 3600,
+            Self::Hours48 => 48 * 3600,
+            Self::Never => return None,
+        })
     }
 }
 

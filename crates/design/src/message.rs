@@ -260,7 +260,7 @@ impl Message<'_> {
             let left = place.x;
             let place = place.center(width, height);
             beside.width -= 2;
-            if lines(beside.width) * LINE <= area.height {
+            if height <= area.height && lines(beside.width) * LINE <= area.height {
                 // Close to the words, a wave would look like a bracket around them.
                 let x = if self.picture.waves(room) > 0 { left + self.picture.waves(room) } else { place.x };
                 self.picture.draw(canvas, x, place.y, room);

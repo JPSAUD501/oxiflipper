@@ -20,8 +20,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    Code, Ending, Language, Order, Reply as Said, Settings, Told, Yes,
-    options::Number,
+    Code, Ending, Language, Order, Reply as Said, Settings, Told, Tries, Yes,
     settings::{Alarm, Alarms, DateOrder, Hours, OwnName},
 };
 
@@ -91,7 +90,7 @@ impl World {
                     self.jobs += 1;
                     Some(self.jobs)
                 };
-                let Some(order) = device.shell.order(begin) else { return };
+                let Some(order) = device.order(begin) else { return };
                 self.begin(order);
                 self.tasks.settle();
                 continue;
@@ -303,7 +302,8 @@ fn a_passcode_is_given_twice_and_wrong_ones_make_the_person_wait() {
     port.go_to("Remove");
     port.press(&[Key::Ok]);
     let mut wrong = 0;
-    while Code::wait_after(port.device.shell.settings.wrong_codes) == 0 {
+    let wait = |port: &Port| port.device.shell.settings.tries.wait(port.device.now);
+    while wait(&port) == 0 {
         port.press(&[Key::Down; 4]);
         wrong += 1;
         assert!(wrong < 20, "there is no wait");
@@ -312,10 +312,10 @@ fn a_passcode_is_given_twice_and_wrong_ones_make_the_person_wait() {
     port.press(&[Key::Back, Key::Ok]);
     port.press(&PASSCODE);
     assert!(port.has_passcode());
-    port.wait(Code::wait_after(port.device.shell.settings.wrong_codes) + 100);
+    port.wait(wait(&port) + 100);
     port.press(&PASSCODE);
     assert!(port.device.shell.settings.code.is_none());
-    assert_eq!(port.device.shell.settings.wrong_codes, 0);
+    assert_eq!(port.device.shell.settings.tries, Tries::default());
 }
 
 #[test]
@@ -492,7 +492,7 @@ fn every_row_can_be_read_whatever_was_chosen() {
                 let chosen: &mut Settings = &mut port.device.shell.settings;
                 (chosen.clock.hours, chosen.clock.date) = (Hours::H12, DateOrder::YearFirst);
                 chosen.code = Code::new(&PASSCODE);
-                chosen.dolphin.points = Number::near(9_999);
+                port.device.shell.home.dolphin.set_points(9_999);
                 chosen.dolphin.always_happy = true;
                 chosen.identity.name = OwnName::new("Wwwwwwww").unwrap_or_default();
                 (0..Alarms::MOST)

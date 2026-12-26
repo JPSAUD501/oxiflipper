@@ -2115,6 +2115,680 @@ impl FindNetwork {
         }
     }
 }
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Shortcut {
+    /// Its place in the list, from 0. It is good for the `revision` that came with it.
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(enumeration = "shortcut::Kind", tag = "2")]
+    pub kind: i32,
+    #[prost(string, tag = "3")]
+    pub to: ::prost::alloc::string::String,
+    /// What the person reads. It can come from a file, so it is data and never something to do.
+    #[prost(string, tag = "4")]
+    pub name: ::prost::alloc::string::String,
+    /// Its file is gone, or this device has no such screen.
+    #[prost(bool, tag = "5")]
+    pub is_gone: bool,
+    /// A held OK sends it, or uses it as a card.
+    #[prost(bool, tag = "6")]
+    pub can_send: bool,
+}
+/// Nested message and enum types in `Shortcut`.
+pub mod shortcut {
+    /// What a favorite, a row of the menu or an arrow holds.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Kind {
+        /// An arrow that opens nothing.
+        Nothing = 0,
+        /// Something saved, by its path: a remote, a card, a signal.
+        Thing = 1,
+        /// An app of the card, by its id or its path.
+        Mod = 2,
+        /// Any other file, by its path.
+        File = 3,
+        Folder = 4,
+        /// A screen, by its name: "infrared.learn".
+        Place = 5,
+        /// Something that is done at once: "lock", "lock_keys", "dark_display", "turn_off".
+        Action = 6,
+    }
+    impl Kind {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nothing => "NOTHING",
+                Self::Thing => "THING",
+                Self::Mod => "MOD",
+                Self::File => "FILE",
+                Self::Folder => "FOLDER",
+                Self::Place => "PLACE",
+                Self::Action => "ACTION",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOTHING" => Some(Self::Nothing),
+                "THING" => Some(Self::Thing),
+                "MOD" => Some(Self::Mod),
+                "FILE" => Some(Self::File),
+                "FOLDER" => Some(Self::Folder),
+                "PLACE" => Some(Self::Place),
+                "ACTION" => Some(Self::Action),
+                _ => None,
+            }
+        }
+    }
+}
+/// Lists the favorites, a few at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FavoritesList {
+    /// How many to leave out: `next` of the answer before.
+    #[prost(uint32, tag = "1")]
+    pub after: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ShortcutList {
+    /// It changes with the list. Whoever moves or removes says which one they read.
+    #[prost(uint32, tag = "1")]
+    pub revision: u32,
+    #[prost(message, repeated, tag = "2")]
+    pub entries: ::prost::alloc::vec::Vec<Shortcut>,
+    /// Give it as `after` to read on. 0 when there are no more.
+    #[prost(uint32, tag = "3")]
+    pub next: u32,
+}
+/// Adds something to the favorites. What is there already stays where it is, and comes back as it is.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FavoritesAdd {
+    #[prost(enumeration = "shortcut::Kind", tag = "1")]
+    pub kind: i32,
+    #[prost(string, tag = "2")]
+    pub to: ::prost::alloc::string::String,
+    /// Its place from 1 on. 0 puts it last.
+    #[prost(uint32, tag = "3")]
+    pub at: u32,
+}
+/// Puts a favorite in another place.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FavoritesMove {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(uint32, tag = "2")]
+    pub to_id: u32,
+    #[prost(uint32, tag = "3")]
+    pub revision: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ShortcutChanged {
+    #[prost(uint32, tag = "1")]
+    pub revision: u32,
+    /// Where it was, to put it back.
+    #[prost(uint32, tag = "2")]
+    pub id: u32,
+}
+/// Takes something out of the favorites. Its file stays.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FavoritesRemove {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(uint32, tag = "2")]
+    pub revision: u32,
+}
+/// Lists the rows of the menu "More", a few at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MenuList {
+    /// How many to leave out: `next` of the answer before.
+    #[prost(uint32, tag = "1")]
+    pub after: u32,
+}
+/// Adds a row to the menu. What is there already stays where it is, and comes back as it is.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MenuAdd {
+    #[prost(enumeration = "shortcut::Kind", tag = "1")]
+    pub kind: i32,
+    #[prost(string, tag = "2")]
+    pub to: ::prost::alloc::string::String,
+    /// Its place from 1 on. 0 puts it last.
+    #[prost(uint32, tag = "3")]
+    pub at: u32,
+}
+/// Puts a row of the menu in another place.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MenuMove {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(uint32, tag = "2")]
+    pub to_id: u32,
+    #[prost(uint32, tag = "3")]
+    pub revision: u32,
+}
+/// Takes a row out of the menu. What it opened stays.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MenuRemove {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(uint32, tag = "2")]
+    pub revision: u32,
+}
+/// Gives the menu the rows that it came with.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MenuReset {
+    #[prost(uint32, tag = "1")]
+    pub revision: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MenuResetResult {
+    #[prost(uint32, tag = "1")]
+    pub revision: u32,
+    /// Where the menu of before is, to take from it what is missed.
+    #[prost(string, tag = "2")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Arrow {
+    #[prost(enumeration = "arrow::Key", tag = "1")]
+    pub key: i32,
+    /// What it opens when it is held, and not when it is pressed.
+    #[prost(bool, tag = "2")]
+    pub is_held: bool,
+    #[prost(enumeration = "shortcut::Kind", tag = "3")]
+    pub kind: i32,
+    #[prost(string, tag = "4")]
+    pub to: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `Arrow`.
+pub mod arrow {
+    /// One of the four arrows, on the screen of the dolphin.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Key {
+        Up = 0,
+        Down = 1,
+        Right = 2,
+        Left = 3,
+    }
+    impl Key {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Up => "UP",
+                Self::Down => "DOWN",
+                Self::Right => "RIGHT",
+                Self::Left => "LEFT",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "UP" => Some(Self::Up),
+                "DOWN" => Some(Self::Down),
+                "RIGHT" => Some(Self::Right),
+                "LEFT" => Some(Self::Left),
+                _ => None,
+            }
+        }
+    }
+}
+/// Lists what each arrow opens on the screen of the dolphin, pressed and held.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ArrowsList {}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ArrowsListResult {
+    #[prost(message, repeated, tag = "1")]
+    pub arrows: ::prost::alloc::vec::Vec<Arrow>,
+}
+/// Says what an arrow opens. NOTHING empties it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ArrowsSet {
+    #[prost(enumeration = "arrow::Key", tag = "1")]
+    pub key: i32,
+    #[prost(bool, tag = "2")]
+    pub is_held: bool,
+    #[prost(enumeration = "shortcut::Kind", tag = "3")]
+    pub kind: i32,
+    #[prost(string, tag = "4")]
+    pub to: ::prost::alloc::string::String,
+}
+/// Gives each arrow what it came with.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ArrowsReset {}
+/// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is
+/// an operation of its own.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HomeOpen {
+    #[prost(enumeration = "shortcut::Kind", tag = "1")]
+    pub kind: i32,
+    #[prost(string, tag = "2")]
+    pub to: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HomeOpenResult {
+    /// The screen that is on, such as "infrared.remote". "screen.look" says what is there.
+    #[prost(string, tag = "1")]
+    pub screen: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct App {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub version: ::prost::alloc::string::String,
+    /// Empty for what is in the firmware.
+    #[prost(string, tag = "4")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(enumeration = "app::Kind", tag = "5")]
+    pub kind: i32,
+    /// Why it does not open here: "too_old". Empty when it does.
+    #[prost(string, tag = "6")]
+    pub refusal: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `App`.
+pub mod app {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Kind {
+        /// Any of them.
+        Any = 0,
+        /// An app of the card that is no game.
+        Tool = 1,
+        Game = 2,
+        Script = 3,
+        /// A screen of the firmware.
+        BuiltIn = 4,
+        Settings = 5,
+    }
+    impl Kind {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Any => "ANY",
+                Self::Tool => "TOOL",
+                Self::Game => "GAME",
+                Self::Script => "SCRIPT",
+                Self::BuiltIn => "BUILT_IN",
+                Self::Settings => "SETTINGS",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "ANY" => Some(Self::Any),
+                "TOOL" => Some(Self::Tool),
+                "GAME" => Some(Self::Game),
+                "SCRIPT" => Some(Self::Script),
+                "BUILT_IN" => Some(Self::BuiltIn),
+                "SETTINGS" => Some(Self::Settings),
+                _ => None,
+            }
+        }
+    }
+}
+/// Lists what can be opened, those of the card too, a few at a time.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppList {
+    /// Only those with this in their name. Empty for all.
+    #[prost(string, tag = "1")]
+    pub query: ::prost::alloc::string::String,
+    #[prost(enumeration = "app::Kind", tag = "2")]
+    pub of: i32,
+    /// How many to leave out: `next` of the answer before.
+    #[prost(uint32, tag = "3")]
+    pub after: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AppListResult {
+    #[prost(message, repeated, tag = "1")]
+    pub apps: ::prost::alloc::vec::Vec<App>,
+    /// Give it as `after` to read on. 0 when there are no more.
+    #[prost(uint32, tag = "2")]
+    pub next: u32,
+}
+/// Finds an app by its id or its name. The names that other firmwares gave work too: "Bad USB" finds the scripts.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppFind {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+}
+/// Opens an app, and ends with it. What it then does it does for real.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppStart {
+    /// Its id or its name.
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// What it gets to begin with, such as the path of a file.
+    #[prost(string, tag = "2")]
+    pub text: ::prost::alloc::string::String,
+    /// Closes the one that is open first, cleanly. Without this the answer is BUSY.
+    #[prost(bool, tag = "3")]
+    pub replace: bool,
+    /// It may be one that nobody we know signed. Without this such an app is UNSUPPORTED.
+    #[prost(bool, tag = "4")]
+    pub may_be_unsigned: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppStartResult {
+    /// Why it did not open, or closed by itself: "too_old", "stopped". Empty when it ended well.
+    #[prost(string, tag = "1")]
+    pub refusal: ::prost::alloc::string::String,
+}
+/// Says which app is open.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppStatus {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppStatusResult {
+    #[prost(enumeration = "app_status_result::State", tag = "1")]
+    pub state: i32,
+    #[prost(string, tag = "2")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "4")]
+    pub since_ms: u32,
+    /// Such as "keyboard".
+    #[prost(string, tag = "5")]
+    pub asks_for: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `AppStatusResult`.
+pub mod app_status_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum State {
+        /// None is open.
+        None = 0,
+        Loading = 1,
+        Running = 2,
+        /// It still has the memory.
+        Paused = 3,
+        /// It waits for the person to allow what `asks_for` says. Only a key of the device does that.
+        Asking = 4,
+    }
+    impl State {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Loading => "LOADING",
+                Self::Running => "RUNNING",
+                Self::Paused => "PAUSED",
+                Self::Asking => "ASKING",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "LOADING" => Some(Self::Loading),
+                "RUNNING" => Some(Self::Running),
+                "PAUSED" => Some(Self::Paused),
+                "ASKING" => Some(Self::Asking),
+                _ => None,
+            }
+        }
+    }
+}
+/// Closes the app that is open.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppExit {}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppExitResult {
+    /// It did not answer in two seconds, so the firmware ended it.
+    #[prost(bool, tag = "1")]
+    pub is_ended: bool,
+}
+/// Tells the app that is open something that only it understands.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppSignal {
+    #[prost(uint32, tag = "1")]
+    pub signal: u32,
+    #[prost(uint32, tag = "2")]
+    pub value: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppSignalResult {
+    #[prost(uint32, tag = "1")]
+    pub answer: u32,
+}
+/// Says how the lock is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LockRead {}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LockState {
+    #[prost(bool, tag = "1")]
+    pub is_locked: bool,
+    #[prost(bool, tag = "2")]
+    pub has_passcode: bool,
+    /// After wrong passcodes: how long nobody can try again.
+    #[prost(uint32, tag = "3")]
+    pub wait_seconds: u32,
+}
+/// Locks the device. Without a passcode only the keys can be locked, and anything else is INVALID.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LockNow {
+    /// Holding Back opens it, and no passcode is asked for.
+    #[prost(bool, tag = "1")]
+    pub keys_only: bool,
+    #[prost(bool, tag = "2")]
+    pub turn_off: bool,
+}
+/// Opens the lock. It is refused with LOCKED, unless the person lets this way work while the device is locked.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LockOpen {}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Dolphin {
+    #[prost(uint32, tag = "1")]
+    pub level: u32,
+    #[prost(uint32, tag = "2")]
+    pub points: u32,
+    /// Of this level, and how many it takes. Both are 0 on the last one.
+    #[prost(uint32, tag = "3")]
+    pub points_of_level: u32,
+    #[prost(uint32, tag = "4")]
+    pub level_takes: u32,
+    /// From 0 to 14.
+    #[prost(uint32, tag = "5")]
+    pub anger: u32,
+    #[prost(enumeration = "dolphin::Mood", tag = "6")]
+    pub mood: i32,
+    /// It has the points for the next level, and waits for "dolphin.go_up" or a key.
+    #[prost(bool, tag = "7")]
+    pub is_ready: bool,
+    #[prost(message, optional, tag = "8")]
+    pub today: ::core::option::Option<dolphin::Today>,
+}
+/// Nested message and enum types in `Dolphin`.
+pub mod dolphin {
+    /// The points of today. No group gives more than 69 a day.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Today {
+        #[prost(uint32, tag = "1")]
+        pub radio: u32,
+        #[prost(uint32, tag = "2")]
+        pub rfid: u32,
+        #[prost(uint32, tag = "3")]
+        pub nfc: u32,
+        #[prost(uint32, tag = "4")]
+        pub infrared: u32,
+        #[prost(uint32, tag = "5")]
+        pub contact_key: u32,
+        #[prost(uint32, tag = "6")]
+        pub script: u32,
+        #[prost(uint32, tag = "7")]
+        pub other: u32,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Mood {
+        Happy = 0,
+        Calm = 1,
+        Angry = 2,
+    }
+    impl Mood {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Happy => "HAPPY",
+                Self::Calm => "CALM",
+                Self::Angry => "ANGRY",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "HAPPY" => Some(Self::Happy),
+                "CALM" => Some(Self::Calm),
+                "ANGRY" => Some(Self::Angry),
+                _ => None,
+            }
+        }
+    }
+}
+/// Says how the dolphin is, which grows with what the person does.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DolphinRead {}
+/// Changes one thing about the dolphin.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DolphinSet {
+    #[prost(enumeration = "dolphin_set::What", tag = "1")]
+    pub what: i32,
+    #[prost(uint32, tag = "2")]
+    pub number: u32,
+}
+/// Nested message and enum types in `DolphinSet`.
+pub mod dolphin_set {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum What {
+        Level = 0,
+        Points = 1,
+        Anger = 2,
+    }
+    impl What {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Level => "LEVEL",
+                Self::Points => "POINTS",
+                Self::Anger => "ANGER",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "LEVEL" => Some(Self::Level),
+                "POINTS" => Some(Self::Points),
+                "ANGER" => Some(Self::Anger),
+                _ => None,
+            }
+        }
+    }
+}
+/// Goes up to the next level, when the dolphin has the points for it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DolphinGoUp {}
+/// Lists the notices that wait for the person. Only a key of the device answers them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NoticeList {}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NoticeListResult {
+    #[prost(message, repeated, tag = "1")]
+    pub notices: ::prost::alloc::vec::Vec<notice_list_result::Waiting>,
+}
+/// Nested message and enum types in `NoticeListResult`.
+pub mod notice_list_result {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Waiting {
+        /// The name of its screen, such as "notice.crash".
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        #[prost(uint32, tag = "2")]
+        pub since_ms: u32,
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Crash {
+    /// From 1, the last one first.
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+    /// When it was, by the clock of the device: "2026-12-25 14:32".
+    #[prost(string, tag = "2")]
+    pub date: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub path: ::prost::alloc::string::String,
+}
+/// Lists the records of the problems that made the device start again.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CrashList {
+    /// How many to leave out: `next` of the answer before.
+    #[prost(uint32, tag = "1")]
+    pub after: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CrashListResult {
+    #[prost(message, repeated, tag = "1")]
+    pub crashes: ::prost::alloc::vec::Vec<Crash>,
+    /// Give it as `after` to read on. 0 when there are no more.
+    #[prost(uint32, tag = "2")]
+    pub next: u32,
+}
+/// Reads one of those records. The file at `path` has it as text.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CrashRead {
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CrashReadResult {
+    #[prost(message, optional, tag = "1")]
+    pub crash: ::core::option::Option<Crash>,
+    #[prost(message, repeated, tag = "2")]
+    pub facts: ::prost::alloc::vec::Vec<crash_read_result::Fact>,
+}
+/// Nested message and enum types in `CrashReadResult`.
+pub mod crash_read_result {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Fact {
+        /// Such as "Reason" and "Stack left".
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub value: ::prost::alloc::string::String,
+    }
+}
+/// Puts one of those records in the trash.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CrashDelete {
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CrashDeleteResult {
+    /// Its number in the trash.
+    #[prost(uint32, tag = "1")]
+    pub trash: u32,
+}
 /// Says what the login key does right now: whether a computer is there, which site waits for the person and what is wrong
 /// with the key. Only the person says yes to a site, with a key of the Flipper.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -3619,7 +4293,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -3811,6 +4485,64 @@ pub mod request {
         UsbSet(super::UsbSet),
         #[prost(message, tag = "335")]
         CardFollow(super::CardFollow),
+        #[prost(message, tag = "340")]
+        FavoritesList(super::FavoritesList),
+        #[prost(message, tag = "341")]
+        FavoritesAdd(super::FavoritesAdd),
+        #[prost(message, tag = "342")]
+        FavoritesMove(super::FavoritesMove),
+        #[prost(message, tag = "343")]
+        FavoritesRemove(super::FavoritesRemove),
+        #[prost(message, tag = "344")]
+        MenuList(super::MenuList),
+        #[prost(message, tag = "345")]
+        MenuAdd(super::MenuAdd),
+        #[prost(message, tag = "346")]
+        MenuMove(super::MenuMove),
+        #[prost(message, tag = "347")]
+        MenuRemove(super::MenuRemove),
+        #[prost(message, tag = "348")]
+        MenuReset(super::MenuReset),
+        #[prost(message, tag = "349")]
+        ArrowsList(super::ArrowsList),
+        #[prost(message, tag = "350")]
+        ArrowsSet(super::ArrowsSet),
+        #[prost(message, tag = "351")]
+        ArrowsReset(super::ArrowsReset),
+        #[prost(message, tag = "352")]
+        HomeOpen(super::HomeOpen),
+        #[prost(message, tag = "353")]
+        AppList(super::AppList),
+        #[prost(message, tag = "354")]
+        AppFind(super::AppFind),
+        #[prost(message, tag = "355")]
+        AppStart(super::AppStart),
+        #[prost(message, tag = "356")]
+        AppStatus(super::AppStatus),
+        #[prost(message, tag = "357")]
+        AppExit(super::AppExit),
+        #[prost(message, tag = "358")]
+        AppSignal(super::AppSignal),
+        #[prost(message, tag = "359")]
+        LockRead(super::LockRead),
+        #[prost(message, tag = "360")]
+        LockNow(super::LockNow),
+        #[prost(message, tag = "361")]
+        LockOpen(super::LockOpen),
+        #[prost(message, tag = "362")]
+        DolphinRead(super::DolphinRead),
+        #[prost(message, tag = "363")]
+        DolphinSet(super::DolphinSet),
+        #[prost(message, tag = "364")]
+        DolphinGoUp(super::DolphinGoUp),
+        #[prost(message, tag = "365")]
+        NoticeList(super::NoticeList),
+        #[prost(message, tag = "366")]
+        CrashList(super::CrashList),
+        #[prost(message, tag = "367")]
+        CrashRead(super::CrashRead),
+        #[prost(message, tag = "368")]
+        CrashDelete(super::CrashDelete),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -3818,7 +4550,7 @@ pub mod request {
 pub struct Reply {
     #[prost(
         oneof = "reply::Result",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 80, 81, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 100, 101"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 80, 81, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 100, 101"
     )]
     pub result: ::core::option::Option<reply::Result>,
 }
@@ -3882,6 +4614,62 @@ pub mod reply {
         AlarmAnswer(super::AlarmAnswerResult),
         #[prost(message, tag = "267")]
         DeviceOff(super::DeviceOffResult),
+        #[prost(message, tag = "340")]
+        FavoritesList(super::ShortcutList),
+        #[prost(message, tag = "341")]
+        FavoritesAdd(super::Shortcut),
+        #[prost(message, tag = "342")]
+        FavoritesMove(super::ShortcutChanged),
+        #[prost(message, tag = "343")]
+        FavoritesRemove(super::ShortcutChanged),
+        #[prost(message, tag = "344")]
+        MenuList(super::ShortcutList),
+        #[prost(message, tag = "345")]
+        MenuAdd(super::Shortcut),
+        #[prost(message, tag = "346")]
+        MenuMove(super::ShortcutChanged),
+        #[prost(message, tag = "347")]
+        MenuRemove(super::ShortcutChanged),
+        #[prost(message, tag = "348")]
+        MenuReset(super::MenuResetResult),
+        #[prost(message, tag = "349")]
+        ArrowsList(super::ArrowsListResult),
+        #[prost(message, tag = "350")]
+        ArrowsSet(super::Arrow),
+        #[prost(message, tag = "351")]
+        ArrowsReset(super::ArrowsListResult),
+        #[prost(message, tag = "352")]
+        HomeOpen(super::HomeOpenResult),
+        #[prost(message, tag = "353")]
+        AppList(super::AppListResult),
+        #[prost(message, tag = "354")]
+        AppFind(super::App),
+        #[prost(message, tag = "356")]
+        AppStatus(super::AppStatusResult),
+        #[prost(message, tag = "357")]
+        AppExit(super::AppExitResult),
+        #[prost(message, tag = "358")]
+        AppSignal(super::AppSignalResult),
+        #[prost(message, tag = "359")]
+        LockRead(super::LockState),
+        #[prost(message, tag = "360")]
+        LockNow(super::LockState),
+        #[prost(message, tag = "361")]
+        LockOpen(super::LockState),
+        #[prost(message, tag = "362")]
+        DolphinRead(super::Dolphin),
+        #[prost(message, tag = "363")]
+        DolphinSet(super::Dolphin),
+        #[prost(message, tag = "364")]
+        DolphinGoUp(super::Dolphin),
+        #[prost(message, tag = "365")]
+        NoticeList(super::NoticeListResult),
+        #[prost(message, tag = "366")]
+        CrashList(super::CrashListResult),
+        #[prost(message, tag = "367")]
+        CrashRead(super::CrashReadResult),
+        #[prost(message, tag = "368")]
+        CrashDelete(super::CrashDeleteResult),
         #[prost(message, tag = "100")]
         Problem(super::Problem),
         #[prost(message, tag = "101")]
@@ -4209,7 +4997,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -4345,6 +5133,8 @@ pub mod job {
             UsbSet(super::super::UsbSetResult),
             #[prost(message, tag = "335")]
             CardFollow(super::super::CardFollowResult),
+            #[prost(message, tag = "355")]
+            AppStart(super::super::AppStartResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -4407,7 +5197,7 @@ pub struct Event {
     /// There was more before this one, and it is gone. Read the state again.
     #[prost(bool, tag = "3")]
     pub is_after_loss: bool,
-    #[prost(oneof = "event::What", tags = "4, 5, 6, 7")]
+    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344")]
     pub what: ::core::option::Option<event::What>,
 }
 /// Nested message and enum types in `Event`.
@@ -4427,6 +5217,75 @@ pub mod event {
         #[prost(bool, tag = "1")]
         pub has_card: bool,
     }
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct AppChanged {
+        #[prost(string, tag = "1")]
+        pub id: ::prost::alloc::string::String,
+        #[prost(enumeration = "super::app_status_result::State", tag = "2")]
+        pub state: i32,
+    }
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct NoticeChanged {
+        /// The name of its screen, such as "notice.crash".
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        #[prost(bool, tag = "2")]
+        pub is_there: bool,
+    }
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct BatteryChanged {
+        #[prost(uint32, tag = "1")]
+        pub percent: u32,
+        #[prost(bool, tag = "2")]
+        pub is_charging: bool,
+    }
+    /// The favorites, the menu or the arrows are other ones.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct HomeChanged {
+        #[prost(enumeration = "home_changed::List", tag = "1")]
+        pub list: i32,
+        #[prost(uint32, tag = "2")]
+        pub revision: u32,
+    }
+    /// Nested message and enum types in `HomeChanged`.
+    pub mod home_changed {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+        #[repr(i32)]
+        pub enum List {
+            Favorites = 0,
+            Menu = 1,
+            Arrows = 2,
+        }
+        impl List {
+            /// String value of the enum field names used in the ProtoBuf definition.
+            ///
+            /// The values are not transformed in any way and thus are considered stable
+            /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+            pub fn as_str_name(&self) -> &'static str {
+                match self {
+                    Self::Favorites => "FAVORITES",
+                    Self::Menu => "MENU",
+                    Self::Arrows => "ARROWS",
+                }
+            }
+            /// Creates an enum from field names used in the ProtoBuf definition.
+            pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+                match value {
+                    "FAVORITES" => Some(Self::Favorites),
+                    "MENU" => Some(Self::Menu),
+                    "ARROWS" => Some(Self::Arrows),
+                    _ => None,
+                }
+            }
+        }
+    }
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct DolphinChanged {
+        #[prost(uint32, tag = "1")]
+        pub level: u32,
+        #[prost(bool, tag = "2")]
+        pub is_ready: bool,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum What {
         #[prost(message, tag = "4")]
@@ -4437,6 +5296,16 @@ pub mod event {
         Lock(LockChanged),
         #[prost(message, tag = "7")]
         Card(CardChanged),
+        #[prost(message, tag = "340")]
+        App(AppChanged),
+        #[prost(message, tag = "341")]
+        Notice(NoticeChanged),
+        #[prost(message, tag = "342")]
+        Battery(BatteryChanged),
+        #[prost(message, tag = "343")]
+        Home(HomeChanged),
+        #[prost(message, tag = "344")]
+        Dolphin(DolphinChanged),
     }
 }
 /// Sends each event as it happens, from the one after a number.

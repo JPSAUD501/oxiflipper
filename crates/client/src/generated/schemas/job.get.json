@@ -2285,6 +2285,19 @@
               "count",
               "exchanges"
             ]
+          },
+          "app_start": {
+            "type": "object",
+            "properties": {
+              "refusal": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "Why it did not open, or closed by itself: \"too_old\", \"stopped\". Empty when it ended well."
+              }
+            },
+            "required": [
+              "refusal"
+            ]
           }
         },
         "description": "What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with \"job.get\"."

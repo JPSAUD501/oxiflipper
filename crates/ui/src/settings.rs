@@ -7,7 +7,7 @@
 use oxiflipper_design::{Key, Turn};
 
 use crate::{
-    lock::Code,
+    lock::{Code, Tries},
     options,
     options::{Choice, Counts, Groups, Number, Options, Setting, Unset, Value, give, read},
     words::{self, Both, Language, common},
@@ -71,9 +71,10 @@ pub struct Settings {
     pub sound: Option<bool>,
     /// Whoever keeps the settings keeps this apart from them: it is in no file, and no program reads it.
     pub code: Option<Code>,
-    /// How many wrong ones in a row were given to change it. It is here so that nobody gets around the wait by leaving
-    /// the screen that asks. The lock has a count of its own.
-    pub wrong_codes: u32,
+    /// Kept with the passcode, and as little to be read.
+    pub tries: Tries,
+    /// Kept with it, too: the device was locked, so it is when it starts again.
+    pub was_locked: bool,
     pub display: Display,
     pub speaker: Speaker,
     pub vibration: Vibration,
@@ -111,7 +112,8 @@ impl Settings {
             is_left_handed: turn == Turn::LeftHanded,
             sound: None,
             code: None,
-            wrong_codes: 0,
+            tries: Tries::default(),
+            was_locked: false,
             display: Display::default(),
             speaker: Speaker::default(),
             vibration: Vibration::default(),
@@ -173,7 +175,7 @@ options! {
         /// While a computer or a phone is connected and may act.
         pub waits_for_link: bool = false => Both("Stay open when linked", "Aberto em conexão"),
         pub at_start: bool = true => @person Both("Locked at start", "Ligar bloqueado"),
-        /// From the quick panel, without the passcode. It starts locked again.
+        /// From the lock itself, without the passcode. It starts locked again.
         pub turns_off: bool = true => Both("Turn off while locked", "Desligar bloqueado"),
         /// A program that is paired can then use the device, and open it.
         pub usb: bool = false => @person Both("USB while locked", "USB bloqueado"),

@@ -5,12 +5,11 @@
 use embassy_futures::select::select;
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
-use oxiflipper_design::Line;
 use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_ui::{Condition, Ending, Settings, Shell, Told, oxi::ProblemCode};
+use oxiflipper_ui::{Condition, Ending, SdCard, Settings, Shell, Told, oxi::ProblemCode};
 
 use crate::{
     display::{self, Display},
@@ -32,6 +31,9 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
     let mut keys = Keys::new(keys);
     let settings = Settings { sound: Some(true), ..Settings::default() };
     let mut shell = Shell::new(System::default(), settings);
+    shell.condition = Some(condition(None));
+    // Nothing reads it yet.
+    shell.sd_card(SdCard::Missing);
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     let mut now = Instant::now();
     shell.start_up(millis(now));
@@ -73,11 +75,17 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
         }
         if let Some(battery) = power::news() {
-            // Nothing keeps the time yet.
-            let time = Line::default();
-            shell.condition =
-                battery.map(|battery| Condition { time, battery: battery.level, charging: battery.is_charging });
+            shell.condition = Some(condition(battery.map(|battery| (battery.level, battery.is_charging))));
         }
+    }
+}
+
+/// What is known of the device so far. Nothing keeps the time yet.
+fn condition(battery: Option<(u8, bool)>) -> Condition {
+    Condition {
+        battery: battery.map(|(level, _)| level),
+        charging: battery.is_some_and(|(_, is_charging)| is_charging),
+        ..Condition::default()
     }
 }
 

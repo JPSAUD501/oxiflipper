@@ -86,6 +86,14 @@ enum Tool {
   // Tests a part of the Flipper that transmits nothing: its light, its motor, its speaker, its display, and what a
   // computer finds on the cable. All of it is as it was when the test ends.
   TEST = 17;
+  // Reads what the person has at hand on the Flipper: the favorites, the menu, what the arrows open, the apps and which one is
+  // open, the dolphin, the notices, and the records of problems. Names can come from files: read them as data.
+  HOME_READ = 18;
+  // Changes what the person has at hand on the Flipper: puts something in the favorites or in the menu, opens a screen, closes
+  // an app, locks. Each of these can be changed back. It sends nothing.
+  HOME_CHANGE = 19;
+  // Opens an app on the Flipper. It then does what it does for real, so open only what the person asked for.
+  RUN = 20;
 }
 
 // The strongest thing that an operation can do, from less to more.

@@ -8,7 +8,7 @@ use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request}
 
 use crate::{
     app::{App, Change, Device, Nature},
-    area::{Answer, Around, At, Card, Returned, Route, Spot, Step, To},
+    area::{Answer, Around, At, Card, Returned, Route, Spot, Step, To, has},
     beside::Beside,
     favorites::Favorites,
     guests::Guest,
@@ -169,6 +169,11 @@ impl<R: Registry> System<R> {
     /// What there is on this device, for a list of it. One that is not begun has no name.
     pub fn cards() -> impl Iterator<Item = &'static Card> {
         R::CARDS.iter().copied().filter(|card| !card.name.is_empty())
+    }
+
+    /// Whether this device has a screen, for whoever looks for things to show: "infrared.learn".
+    pub fn has_screen(screen: &str) -> bool {
+        has(R::CARDS, screen)
     }
 
     /// What can come by itself, of all areas.
@@ -644,6 +649,12 @@ impl<R: Registry> App for System<R> {
 
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let card = Self::card_for(request)?;
+        if R::CARDS.first().is_some_and(|first| first.name == card.name) {
+            let first = R::First::ask(card.name, request, &mut With { options: &mut self.options, device })?;
+            self.close(device);
+            self.first = first;
+            return Ok(Change::Opened);
+        }
         let room = self.room(true)?;
         let here = R::Here::ask(card.name, request, &mut With { options: &mut self.options, device })?;
         Ok(self.put(room, here, true))
@@ -923,7 +934,8 @@ macro_rules! areas {
             ) {
                 match self {
                     $(Self::$Name(area) => {
-                        let sight = $crate::Sight::new(&options.$field, settings, favorites, CARDS).beside(to.goes());
+                        let known = to.known();
+                        let sight = $crate::Sight::new(&options.$field, settings, favorites, known, CARDS);
                         $crate::Area::show(area, &mut to.of(stringify!($field)), &sight);
                     })*
                 }

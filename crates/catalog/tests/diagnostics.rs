@@ -381,7 +381,7 @@ impl World {
                 continue;
             }
             let number = self.count + 1;
-            let Some(order) = device.shell.order(|_| Some(number)) else { return };
+            let Some(order) = device.order(|_| Some(number)) else { return };
             let Work::Diagnostics(work) = order.work else { panic!("nothing else has any work") };
             self.start(number, work, order.permit);
         }
@@ -489,7 +489,7 @@ fn back_stops_it_and_then_leaves() {
         desktop.press(&[Key::Back]);
         assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![Did::Rest], name));
         desktop.press(&[Key::Back]);
-        assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![], "home.dolphin"), "{name}");
+        assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![], "home.favorites"), "{name}");
     }
 }
 

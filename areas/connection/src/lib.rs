@@ -167,7 +167,10 @@ impl Area for Connection {
 
     fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match &mut self.0 {
-            Screen::Links(links) => links.stop().into(),
+            Screen::Links(links) => {
+                let next = links.stop();
+                self.follow(next)
+            }
             Screen::InUse(_) | Screen::Forget(_) | Screen::Radio(_) => Step::Leave,
             // Whoever looks for the rows gave up before all of them were there.
             Screen::Record(record) => {

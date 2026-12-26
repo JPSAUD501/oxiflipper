@@ -63,8 +63,6 @@ impl Beside {
 pub struct Goes([bool; Beside::ALL.len()]);
 
 impl Goes {
-    pub(crate) const NONE: Self = Self([false; _]);
-
     pub(crate) fn of(is_on: impl Fn(Beside) -> bool) -> Self {
         Self(Beside::ALL.map(is_on))
     }
@@ -74,36 +72,35 @@ impl Goes {
     }
 }
 
-/// The marks of a status line, the ones that matter most first.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Marks {
-    all: [Option<Mark>; MOST],
+/// The marks of a status line, those that matter most first.
+#[derive(Clone, Copy)]
+pub struct Marks {
+    marks: [Mark; Mark::ALL.len()],
+    count: usize,
 }
 
-/// Each of those that go on, one for the card and one for the sound.
-const MOST: usize = 6;
+impl Default for Marks {
+    fn default() -> Self {
+        Self { marks: Mark::ALL, count: 0 }
+    }
+}
 
 impl Marks {
-    pub fn add(mut self, mark: Option<Mark>) -> Self {
-        if let Some(free) = self.all.iter_mut().find(|place| place.is_none()) {
-            *free = mark;
+    pub(crate) fn add(mut self, mark: Option<Mark>) -> Self {
+        // Each is there once at most.
+        if let Some((mark, place)) = mark.zip(self.marks.get_mut(self.count)) {
+            *place = mark;
+            self.count += 1;
         }
         self
     }
 
-    pub fn of(goes: Goes) -> Self {
+    pub(crate) fn goes(self, goes: Goes) -> Self {
         let on = Beside::ALL.into_iter().filter(|beside| goes.is_on(*beside));
-        on.fold(Self::default(), |marks, beside| marks.add(beside.mark()))
+        on.fold(self, |marks, beside| marks.add(beside.mark()))
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.all[0].is_none()
-    }
-
-    /// For as long as they are on the display.
-    pub fn lend<T>(&self, to: impl FnOnce(&[Mark]) -> T) -> T {
-        let mut marks = [Mark::Silent; MOST];
-        let count = self.all.iter().flatten().zip(&mut marks).map(|(mark, place)| *place = *mark).count();
-        to(&marks[..count])
+    pub fn all(&self) -> &[Mark] {
+        &self.marks[..self.count]
     }
 }

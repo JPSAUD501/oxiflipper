@@ -29,6 +29,7 @@ device-lint = [
     "--package=oxiflipper-rescue",
     "--package=oxiflipper-rfid",
     "--package=oxiflipper-script",
+    "--package=oxiflipper-shortcuts",
     "--package=oxiflipper-signal",
     "--package=oxiflipper-st25r3916",
     "--package=oxiflipper-storage",

@@ -6,9 +6,9 @@
 use oxiflipper_design::{Action, Detail, Name, Row, Text};
 use oxiflipper_ports::machine::CardIs;
 use oxiflipper_ui::{
-    Both, By, Groups, Language, Settings as Device, Sight, Target,
+    Both, By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Target,
     options::{Kind, LONGEST, NoOptions, Setting},
-    settings::{Alarms, DateOrder, Dolphin, Hours, NamesBy},
+    settings::{Alarms, DateOrder, Hours, NamesBy},
     words::{LANGUAGE, card, common},
 };
 
@@ -122,6 +122,7 @@ pub(crate) enum Item {
     Steps(usize),
     Level,
     Points,
+    Anger,
 }
 
 /// Names of settings that more than one place here asks for.
@@ -130,7 +131,6 @@ pub(crate) const LOCK_BLUETOOTH: &str = "lock.bluetooth";
 pub(crate) const ERASE_AFTER_TEN: &str = "lock.erase_after_ten";
 const CONTRAST: &str = "display.contrast";
 const KEYS_VIBRATE: &str = "vibration.keys";
-const ANGER: &str = "dolphin.anger";
 const ANGRIER_AFTER: &str = "dolphin.angrier_after";
 const LOCK_SECONDS: &str = "lock_shows.seconds";
 const DATE_ORDER: &str = "clock.date";
@@ -361,13 +361,9 @@ impl Page {
                 Item::Set("line.frame"),
                 Item::Set("line.dark_band"),
             ],
-            Self::Dolphin => &[
-                Item::Level,
-                Item::Points,
-                Item::Set(ANGER),
-                Item::Set(ANGRIER_AFTER),
-                Item::Set("dolphin.always_happy"),
-            ],
+            Self::Dolphin => {
+                &[Item::Level, Item::Points, Item::Anger, Item::Set(ANGRIER_AFTER), Item::Set("dolphin.always_happy")]
+            }
             Self::Sound => &[
                 Item::Set("device.sound"),
                 Item::Set(KEYS_VIBRATE),
@@ -500,14 +496,6 @@ fn number(name: &str, now: i32, language: Language) -> Short {
         CONTRAST if now > 0 => short!("+{now}"),
         CONTRAST => short!("0"),
         KEYS_VIBRATE if now > 0 => short!("{now} {} 9", Both("of", "de").of(language)),
-        ANGER => {
-            let mood = match now {
-                0..=4 => Both("happy", "feliz"),
-                5..=9 => Both("calm", "calmo"),
-                _ => Both("angry", "bravo"),
-            };
-            short!("{now}, {}", mood.of(language))
-        }
         _ if now == 0 => Short::of(OFF.of(language)),
         _ => short!("{now}%"),
     }
@@ -726,13 +714,25 @@ impl Rows<'_> {
                 if count == oxiflipper_ui::Code::SHORTEST { row.detail(weak) } else { row }
             }
             Item::Level => {
-                text = short!("{}", settings.dolphin.level());
+                text = short!("{}", self.sight.home().dolphin.level());
                 let row = Row::fact(say(Both("Level", "Nível")), "");
                 row.detail(Detail::Choice(text.as_str().into()))
             }
             Item::Points => {
-                text = short!("{}", settings.dolphin.points.get());
+                text = short!("{}", self.sight.home().dolphin.points());
                 open(POINTS).detail(Detail::Text(text.as_str().into()))
+            }
+            Item::Anger => {
+                let dolphin = &self.sight.home().dolphin;
+                let mood = match dolphin.mood() {
+                    Mood::Happy => Both("happy", "feliz"),
+                    Mood::Calm => Both("calm", "calmo"),
+                    Mood::Angry => Both("angry", "bravo"),
+                };
+                text = short!("{}, {}", dolphin.anger(), say(mood));
+                let is_idle = settings.dolphin.always_happy;
+                let row = Row::fact(say(Both("Anger", "Raiva")), if is_idle { text.as_str() } else { "" });
+                if is_idle { row } else { row.detail(Detail::Choice(text.as_str().into())) }
             }
         };
         self.finish(item, row, show);
@@ -783,7 +783,7 @@ impl Rows<'_> {
 pub(crate) fn is_idle(settings: &Device, name: &str) -> bool {
     match name {
         LOCK_SECONDS => !settings.lock_shows.time,
-        ANGER | ANGRIER_AFTER => settings.dolphin.always_happy,
+        ANGRIER_AFTER => settings.dolphin.always_happy,
         _ => false,
     }
 }
@@ -797,6 +797,11 @@ pub(crate) fn name<'a>(settings: &'a Device, known: &'a Known) -> &'a str {
 }
 
 pub(crate) fn change_level(dolphin: &mut Dolphin, steps: i32) {
-    let level = dolphin.level() as i32 + steps;
-    dolphin.go_to_level(level.clamp(1, Dolphin::LEVELS as i32) as usize);
+    let level = i32::from(dolphin.level()) + steps;
+    dolphin.set_level(level.clamp(1, Dolphin::LEVELS.into()) as u8);
+}
+
+pub(crate) fn change_anger(dolphin: &mut Dolphin, steps: i32) {
+    let anger = i32::from(dolphin.anger()) + steps;
+    dolphin.set_anger(anger.clamp(0, Dolphin::ANGRIEST.into()) as u8);
 }

@@ -242,13 +242,17 @@ impl Links {
         Change::Opened
     }
 
-    /// The person did not wait for the end of it, so nobody knows who is still there.
-    pub fn stop(&mut self) -> Change {
-        if let Page::Forgetting { at } = self.page {
-            self.is_alone = false;
-            self.page = Page::Opening(Goal::Row(at.map_or(0, |at| at + 1)));
+    pub fn stop(&mut self) -> Next {
+        match self.page {
+            Page::Opening(_) => return Next::Leaves,
+            // The person did not wait for the end of it, so nobody knows who is still there.
+            Page::Forgetting { at } => {
+                self.is_alone = false;
+                self.page = Page::Opening(Goal::Row(at.map_or(0, |at| at + 1)));
+            }
+            _ => {}
         }
-        Change::Returned
+        Next::Here(Change::Returned)
     }
 
     pub fn touch(&mut self, touch: Touch, is_ok: bool, is_back: bool, settings: &mut Settings) -> Next {

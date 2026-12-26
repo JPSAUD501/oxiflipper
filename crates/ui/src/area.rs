@@ -6,18 +6,21 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::{Icon, Label, Line, Name, Text, Touch};
+use oxiflipper_design::{Icon, Label, Line, Name, Status, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
     app::{Change, Device, Nature, Wish},
-    beside::{Beside, Goes},
+    arrows::AtHome,
+    beside::{Beside, Marks},
+    condition::Condition,
+    dolphin::Deed,
     favorites::{Favorites, Target},
     guests::Guest,
     options::{NoOptions, Options},
     sdcard::{CardTrouble, SdCard},
     settings::Settings,
-    shown::Shown,
+    shown::{Known, Shown},
     words::{Both, Language},
     work::{NoWork, Told, Work},
 };
@@ -244,6 +247,33 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.favorites
     }
 
+    /// The rows of the main menu, the arrows and the dolphin.
+    pub const fn home(&mut self) -> &mut AtHome {
+        self.device.home
+    }
+
+    /// There is none while nobody knows how the device is.
+    pub const fn condition(&self) -> Option<&Condition> {
+        self.device.condition
+    }
+
+    /// There is none while nobody said how it is.
+    pub const fn card(&self) -> Option<SdCard> {
+        self.device.card
+    }
+
+    /// The person did this, or a program for them. Whoever does it says so once it was done, and not when it begins. What
+    /// it is worth is for the dolphin to know.
+    pub fn did(&mut self, deed: Deed) {
+        let clock = self.device.condition.map_or(0, |condition| condition.clock);
+        self.device.home.dolphin.did(deed, clock);
+    }
+
+    /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
+    }
+
     /// What the device does over every screen, once this touch is over.
     pub const fn asks(&mut self, wish: Wish) {
         self.device.asks(wish);
@@ -270,11 +300,6 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
     }
-
-    /// Whether this device has a screen of this name, for a row that opens it.
-    pub fn has(&self, screen: &str) -> bool {
-        has(self.cards, screen)
-    }
 }
 
 /// What an area has at hand when it is shown.
@@ -282,8 +307,8 @@ pub struct Sight<'a, O> {
     pub options: &'a O,
     pub settings: &'a Settings,
     pub favorites: &'a Favorites,
+    known: Known<'a>,
     cards: &'static [&'static Card],
-    goes: Goes,
 }
 
 impl<'a, O> Sight<'a, O> {
@@ -291,19 +316,48 @@ impl<'a, O> Sight<'a, O> {
         options: &'a O,
         settings: &'a Settings,
         favorites: &'a Favorites,
+        known: Known<'a>,
         cards: &'static [&'static Card],
     ) -> Self {
-        Self { options, settings, favorites, cards, goes: Goes::NONE }
-    }
-
-    #[doc(hidden)]
-    pub const fn beside(self, goes: Goes) -> Self {
-        Self { goes, ..self }
+        Self { options, settings, favorites, known, cards }
     }
 
     /// Whether this goes on now, whoever began it.
     pub const fn is_on(&self, beside: Beside) -> bool {
-        self.goes.is_on(beside)
+        self.known.goes.is_on(beside)
+    }
+
+    /// There is none while nobody knows how the device is.
+    pub const fn condition(&self) -> Option<&'a Condition> {
+        self.known.condition
+    }
+
+    /// There is none while nobody said how it is.
+    pub const fn card(&self) -> Option<SdCard> {
+        self.known.card
+    }
+
+    /// The marks of the line at the top, for [`Sight::status`].
+    pub fn marks(&self) -> Marks {
+        self.known.marks(self.settings)
+    }
+
+    /// The line at the top, for a screen that wants more in it than the marks, which are on all of them.
+    pub fn status<'m>(&self, marks: &'m Marks) -> Option<Status<'m>>
+    where
+        'a: 'm,
+    {
+        self.known.status(self.settings, marks)
+    }
+
+    /// The rows of the main menu, the arrows and the dolphin.
+    pub const fn home(&self) -> &'a AtHome {
+        self.known.home
+    }
+
+    /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
     }
 
     /// In the language of the person.
@@ -319,21 +373,16 @@ impl<'a, O> Sight<'a, O> {
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
     }
+}
 
-    /// The same as [`Around::has`].
-    pub fn has(&self, screen: &str) -> bool {
-        has(self.cards, screen)
-    }
+pub(crate) fn has(cards: &[&Card], screen: &str) -> bool {
+    let (area, entry) = screen.split_once('.').unwrap_or((screen, ""));
+    let has_entry = |card: &Card| entry.is_empty() || card.entries.iter().any(|one| one.name == entry);
+    cards.iter().any(|card| card.name == area && has_entry(card))
 }
 
 fn menu(cards: &'static [&'static Card]) -> impl Iterator<Item = &'static Card> + Clone {
     cards.iter().copied().filter(|card| card.is_in_menu)
-}
-
-fn has(cards: &[&Card], screen: &str) -> bool {
-    let (area, entry) = screen.split_once('.').unwrap_or((screen, ""));
-    let card = cards.iter().find(|card| card.name == area);
-    card.is_some_and(|card| entry.is_empty() || card.entries.iter().any(|other| other.name == entry))
 }
 
 /// What came of a touch, the time or a work.

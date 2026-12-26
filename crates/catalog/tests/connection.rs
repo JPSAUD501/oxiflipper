@@ -118,7 +118,7 @@ impl World {
                 self.jobs += 1;
                 Some(self.jobs)
             };
-            let Some(order) = self.going.take().or_else(|| device.shell.order(begin)) else { return };
+            let Some(order) = self.going.take().or_else(|| device.order(begin)) else { return };
             let Work::Connection(work) = &order.work else { panic!("nothing else has any work") };
             let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
             let mut found = Vec::new();
@@ -248,7 +248,7 @@ fn a_program_forgets_only_with_the_yes_of_the_person() {
         ("connection.forgotten", JobFound::ConnectionForget)
     );
     port.wait(1500);
-    assert_eq!(port.device.screen(), "home.dolphin");
+    assert_eq!(port.device.screen(), "home.favorites");
 
     // Its number may be of another one by now.
     let other = ConnectionForget { thing: 8, name: "Pixel", all: false };
@@ -302,7 +302,7 @@ fn after_a_program_is_stopped_the_way_to_forget_it_is_one_key() {
         port.wait(500);
         assert_eq!((port.device.screen().as_str(), port.device.selected().as_str()), (screen, selected));
         port.press(&[Key::Back]);
-        assert_eq!(port.device.screen(), "home.dolphin");
+        assert_eq!(port.device.screen(), "home.favorites");
     }
 }
 

@@ -1,95 +1,713 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The first screen of the device, and the menu. Until there are favorites to open on, it is the name of the firmware and
-//! the way to the areas.
+//! The first screens of the device: the five tabs with the things of the person, the dolphin behind them with its eight
+//! arrows, the clock, the passport, and what comes the first time that the device is on.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_design::{Action, Content, Detail, Icon, Key, List, Message, Picture, Row, Touch, View, step, within};
+mod guests;
+mod record;
+mod rows;
+mod start;
+mod tabs;
+mod work;
+
+use oxiflipper_design::{
+    Action, Canvas, Content, Details, Icon, Key, Line, Message, Name, Picture, Progress, Scroll, Signal, Touch, View,
+    brand::MARK,
+};
+use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_shortcuts::{Action as Does, List, find, label};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, Change, Entry, NoOptions, NoWork, Route, Shown, Sight, Step, To, words::common,
+    Area, Around, Arrow, At, Both, Card, CardProblem, CardTrouble, Change, End, Ending, Entry, Language, Mood, Nature,
+    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Step, Target, Title, To, Told, Wish,
+    settings::OpensOn,
+    words::{card, common},
 };
 
-const TAGLINE: Both = Both("Just starting", "Só começando");
-const MENU: Both = Both("Menu", "Menu");
+use guests::GOT_IT;
+use record::Record;
+use rows::Rows;
+use start::Start;
+use tabs::Tab;
 
-#[derive(Default)]
-pub struct Home(Screen);
+pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, NO_POWER, Notice, OTHER_VERSION, crash};
+pub use record::Fact;
+pub use work::{Edge, Found, Shelf, Work, run};
 
-#[derive(Clone, Copy, Default)]
-enum Screen {
-    #[default]
+const HOME: Both = Both("Home", "Início");
+const DOLPHIN: Both = Both("Dolphin", "Golfinho");
+const YOUR_DOLPHIN: Both = Both("Your dolphin", "Seu golfinho");
+const ARROWS_OPEN: Both = Both("The arrows open things", "As setas abrem coisas");
+const CHOOSE_THEM: Both = Both("Choose them in Settings, Home", "Escolha em Ajustes, Início");
+const CLOCK: Both = Both("Clock", "Relógio");
+const ALARMS: Both = Both("Alarm", "Alarme");
+const NOT_SET: Both = Both("Not set yet", "Ainda sem hora");
+const SET_IT: Both = Both("Set it", "Acertar");
+const LOCK: Both = Both("Lock", "Bloquear");
+const NO_PASSCODE: Both = Both("No passcode yet", "Ainda sem código");
+const HOLDING_OPENS: Both = Both("Without one, holding Back opens it", "Sem ele, segurar Voltar abre");
+const CHOOSE_ONE: Both = Both("Choose one", "Criar um");
+const LOCK_NOW: Both = Both("Lock now", "Bloquear já");
+const NOT_THERE: Both = Both("It is not there any more", "Não está mais lá");
+const MOVED: Both = Both("Moved or deleted", "Mudou ou foi apagado");
+const REMOVE: Both = Both("Remove", "Tirar");
+const REMOVED: Both = Both("Removed", "Tirado");
+const UNDO: Both = Both("Undo", "Desfazer");
+const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
+const NOT_MADE: Both = Both("It was not made to open here", "Não foi feito para abrir aqui");
+const NOT_SAVED: Both = Both("Not saved", "Não salvou");
+const ON_THE_CARD: Both = Both("It is on the card. Put it in", "Ele fica no cartão. Coloque-o");
+const SETTINGS: Both = Both("Settings", "Ajustes");
+const ALL_POINTS: Both = Both("All points", "Todos");
+const THIS_LEVEL: Both = Both("This level", "Este nível");
+const LAST_LEVEL: Both = Both("The last level", "O último nível");
+const NEW_LEVEL: Both = Both("A new level", "Nível novo");
+const GO_UP: Both = Both("Go up", "Subir");
+
+/// How long the picture of a new level stands, in milliseconds.
+const CELEBRATES: u32 = 3_000;
+
+const ALARM_PAGE: &str = "settings.clock";
+const PASSCODE_PAGE: &str = "settings.lock.passcode";
+const DOLPHIN_PAGE: &str = "settings.dolphin";
+const TURN_OFF_PAGE: &str = "settings.battery.off";
+
+pub struct Home {
+    screen: Screen,
+    tab: Tab,
+    /// Of each tab, so that each is as the person left it.
+    selected: [usize; Tab::ALL.len()],
+    /// Of the tab that is on.
+    rows: Rows,
+    record: Record,
+    /// What the person opened from here, until it is known whether it opened.
+    led: Option<Target>,
+}
+
+impl Default for Home {
+    fn default() -> Self {
+        Self::on(Screen::First)
+    }
+}
+
+/// Where a screen was opened, and where Back goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Under {
+    Tabs,
     Dolphin,
-    Menu {
-        selected: usize,
+}
+
+#[allow(clippy::large_enum_variant, reason = "there is one of it, and no heap to put the path in")]
+enum Screen {
+    /// The one that the person chose, which is known once the settings are back.
+    First,
+    Tabs,
+    Dolphin,
+    /// What the arrows do there, once.
+    Arrows,
+    Clock {
+        from: Under,
     },
+    Passport {
+        from: Under,
+        shows_all: bool,
+    },
+    Level {
+        from: Under,
+    },
+    /// The lock was asked for with a passcode that nobody chose.
+    NoPasscode {
+        from: Under,
+    },
+    Gone {
+        list: List,
+        target: Target,
+    },
+    Removed {
+        list: List,
+        target: Target,
+        row: usize,
+    },
+    Problem {
+        from: Under,
+        /// What did not open, by its name. It is ours for a place.
+        target: Target,
+        why: Why,
+    },
+    Start(Start),
+    /// What is known of the problem that made the device start again.
+    Record {
+        is_read: bool,
+        scroll: Scroll,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Why {
+    TooMany,
+    NotHere,
+    /// The list could not be changed.
+    NotSaved,
+}
+
+impl Home {
+    fn on(screen: Screen) -> Self {
+        Self {
+            screen,
+            tab: Tab::Favorites,
+            selected: [0; Tab::ALL.len()],
+            rows: Rows::default(),
+            record: Record::default(),
+            led: None,
+        }
+    }
+
+    fn at(tab: Tab, row: usize) -> Self {
+        let mut home = Self { tab, ..Self::on(Screen::Tabs) };
+        home.selected[tab as usize] = row;
+        home
+    }
+
+    const fn under(&self) -> Under {
+        match self.screen {
+            Screen::Dolphin | Screen::Arrows => Under::Dolphin,
+            _ => Under::Tabs,
+        }
+    }
+
+    /// Somewhere else, whose rows are not known yet.
+    fn go_to(&mut self, tab: Tab) {
+        if self.tab != tab {
+            (self.tab, self.rows) = (tab, Rows::default());
+        }
+        self.screen = Screen::Tabs;
+    }
+
+    fn goes(&mut self, screen: Screen) -> Step {
+        self.screen = screen;
+        Change::Opened.into()
+    }
+
+    fn back_to(&mut self, from: Under) -> Step {
+        self.screen = match from {
+            Under::Tabs => Screen::Tabs,
+            Under::Dolphin => Screen::Dolphin,
+        };
+        Change::Returned.into()
+    }
+
+    /// To the end of the way. The first time it says what is new there.
+    fn end_of_way(&mut self, around: &Around<'_, '_, NoOptions>) {
+        self.screen = if around.settings().home.knows_arrows { Screen::Dolphin } else { Screen::Arrows };
+    }
+
+    /// The first screen, once it is known which one that is.
+    fn begin(&mut self, around: &Around<'_, '_, NoOptions>) {
+        if matches!(self.screen, Screen::First) {
+            match around.settings().home.opens_on {
+                OpensOn::Favorites => self.screen = Screen::Tabs,
+                OpensOn::Dolphin => self.end_of_way(around),
+            }
+        }
+    }
+
+    fn fail(&mut self, target: Target, why: Why) -> Step {
+        let from = self.under();
+        self.goes(Screen::Problem { from, target, why })
+    }
+
+    /// The list could not be changed.
+    fn not_saved(&mut self, target: Target, code: ProblemCode, around: &Around<'_, '_, NoOptions>) -> Step {
+        match CardTrouble::of(code) {
+            Some(trouble) => trouble_with(&target, trouble, around.settings().language),
+            None => self.fail(target, Why::NotSaved),
+        }
+    }
+
+    /// Opens what a favorite, a row of the menu or an arrow leads to.
+    fn lead(&mut self, target: &Target, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let is_out = around.card() == Some(SdCard::Missing);
+        let route = match target {
+            Target::Action(name) => return self.act(name.as_str(), target, around),
+            Target::Place(name) => match (Tab::find(name.as_str()), find(name.as_str())) {
+                (Some(tab), _) => {
+                    self.go_to(tab);
+                    return Change::Opened.into();
+                }
+                (None, Some(place)) if around.has(place.screen) => Route::to(place.screen),
+                _ => return self.fail(target.clone(), Why::NotHere),
+            },
+            _ if is_out => return trouble_with(target, CardProblem::Unusable.into(), around.settings().language),
+            Target::Thing(path) | Target::File(path) => Route::File(path.clone()),
+            Target::Folder(path) => Route::Spot(Spot::new("files").about(path.clone())),
+            Target::Mod(name) => Route::Spot(Spot::new("mods").about(Line::of(name.as_str()))),
+        };
+        self.led = Some(target.clone());
+        Step::Go(route)
+    }
+
+    fn act(&mut self, name: &str, target: &Target, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let from = self.under();
+        let page = match Does::find(name) {
+            None => return self.fail(target.clone(), Why::NotHere),
+            Some(Does::Clock) => return self.goes(Screen::Clock { from }),
+            Some(Does::Dolphin) => return self.goes(Screen::Passport { from, shows_all: false }),
+            Some(Does::Lock) if around.settings().code.is_none() => return self.goes(Screen::NoPasscode { from }),
+            Some(Does::DarkDisplay) => {
+                let display = &mut around.change_device().display;
+                display.dark = !display.dark;
+                return Change::Moved.into();
+            }
+            Some(Does::ThisFlipper) => "settings.about",
+            Some(Does::TurnOff) => TURN_OFF_PAGE,
+            Some(Does::DeleteAll) => "settings.wipe",
+            Some(does @ (Does::Shortcuts | Does::Lock | Does::LockKeys | Does::LockAndTurnOff)) => {
+                around.asks(match does {
+                    Does::Shortcuts => Wish::Panel,
+                    Does::Lock => Wish::Lock,
+                    Does::LockAndTurnOff => Wish::LockAndTurnOff,
+                    _ => Wish::LockKeys,
+                });
+                return Change::Stay.into();
+            }
+        };
+        if around.has(page) {
+            self.led = Some(target.clone());
+            Step::Go(Route::to(page))
+        } else {
+            self.fail(target.clone(), Why::NotHere)
+        }
+    }
+
+    fn touch_dolphin(&mut self, touch: Touch, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let (key, is_held) = match touch {
+            Touch::Press(Key::Ok) => {
+                self.screen = Screen::Tabs;
+                return Change::Opened.into();
+            }
+            Touch::Press(key) => (key, false),
+            Touch::Hold(key) => (key, true),
+            Touch::Repeat(_) | Touch::Release(_) => return Change::Stay.into(),
+        };
+        if (key, is_held) == (Key::Right, false) && around.home().dolphin.is_ready() {
+            return self.goes(Screen::Passport { from: Under::Dolphin, shows_all: false });
+        }
+        match around.home().arrows.get(Arrow { key, is_held }).cloned() {
+            Some(target) => self.lead(&target, around),
+            None => Change::Stay.into(),
+        }
+    }
+
+    fn remove(&mut self, list: List, target: Target, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let home = match list {
+            List::Favorites => around.favorites(),
+            List::Menu => &mut around.home().menu,
+        };
+        let removed = home.remove(&target);
+        self.rows.read_again();
+        match removed {
+            Ok(Some(row)) => self.goes(Screen::Removed { list, target, row }),
+            Ok(None) => self.back_to(Under::Tabs),
+            Err(code) => self.not_saved(target, code, around),
+        }
+    }
+
+    fn put_back(&mut self, list: List, target: Target, row: usize, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let home = match list {
+            List::Favorites => around.favorites(),
+            List::Menu => &mut around.home().menu,
+        };
+        let added = home.add(target.clone(), Some(row));
+        self.rows.read_again();
+        match added {
+            Ok(_) => self.back_to(Under::Tabs),
+            Err(code) => self.not_saved(target, code, around),
+        }
+    }
+
+    fn show_clock(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let has_page = sight.has(ALARM_PAGE);
+        let action = |words| has_page.then(|| Action::press(sight.say(words)));
+        let Some(condition) = sight.condition().filter(|condition| !condition.time.as_str().is_empty()) else {
+            let message =
+                Message { picture: Picture::Icon(Icon::Clock), heading: sight.say(NOT_SET), body: "", progress: None };
+            let view = View::new(sight.say(CLOCK), Content::Message(message));
+            return to.view("clock", &View { action: action(SET_IT), ..view });
+        };
+        let date = condition.date.map(|date| date.say(sight.language()));
+        let heading = date.as_ref().map_or("", |date| date.as_str());
+        let picture = Picture::Number(condition.time.as_str());
+        let message = Message { picture, heading, body: condition.half(), progress: None };
+        let view = View::new(sight.say(CLOCK), Content::Message(message));
+        to.view("clock", &View { action: action(ALARMS), ..view });
+    }
+
+    fn show_passport(&self, shows_all: bool, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let dolphin = &sight.home().dolphin;
+        let language = sight.language();
+        let level = say_level(language, dolphin.level());
+        let is_ready = dolphin.is_ready();
+        let (body, percent) = match dolphin.progress() {
+            _ if shows_all => (say_all(language, dolphin.points()), None),
+            None => (Line::of(sight.say(LAST_LEVEL)), None),
+            Some((now, all)) => (say_points(language, dolphin.mood(), now, all), Some((now * 100 / all.max(1)) as u8)),
+        };
+        let is_out = sight.card() == Some(SdCard::Missing);
+        let message = Message {
+            picture: Picture::Large(&MARK),
+            heading: if is_ready { sight.say(NEW_LEVEL) } else { level.as_str() },
+            body: if is_out && !shows_all { sight.say(card::MISSING) } else { body.as_str() },
+            progress: percent.filter(|_| !is_out).map(Progress::Known),
+        };
+        let name = sight.condition().map(|condition| condition.name.as_str()).filter(|name| !name.is_empty());
+        let does = match (is_ready, shows_all) {
+            (true, _) => GO_UP,
+            (false, true) => THIS_LEVEL,
+            (false, false) => ALL_POINTS,
+        };
+        let more = sight.has(DOLPHIN_PAGE).then(|| sight.say(SETTINGS));
+        let view = View::new(Name(name.unwrap_or("Oxiflipper")), Content::Message(message));
+        to.view("passport", &View { action: Some(Action::press(sight.say(does))), more, ..view });
+    }
+
+    fn show_problem(&self, target: &Target, why: Why, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let (icon, heading, body) = match why {
+            Why::TooMany => (Icon::Warning, DOES_NOT_OPEN, common::TOO_MANY),
+            Why::NotHere => (Icon::Warning, DOES_NOT_OPEN, NOT_MADE),
+            Why::NotSaved => (Icon::Warning, NOT_SAVED, common::TRY_AGAIN),
+        };
+        let (heading, body) = (sight.say(heading), sight.say(body));
+        let message = Message { picture: Picture::Icon(icon), heading, body, progress: None };
+        to.view("problem", &View::new(label(target, sight.language()), Content::Message(message)));
+    }
+}
+
+/// The thing is there, and the card that has it is not. The person is where they were once it is back.
+fn trouble_with(target: &Target, trouble: CardTrouble, language: Language) -> Step {
+    let name = Line::of(label(target, language).text());
+    Step::Card(trouble.titled(Title::Theirs(name)).saying(ON_THE_CARD))
+}
+
+fn say_level(language: Language, level: u8) -> Line {
+    match language {
+        Language::English => Line::from_format(format_args!("Level {level}")),
+        Language::Portuguese => Line::from_format(format_args!("Nível {level}")),
+    }
+}
+
+fn say_all(language: Language, points: u32) -> Line {
+    match language {
+        Language::English => Line::from_format(format_args!("{points} points in all")),
+        Language::Portuguese => Line::from_format(format_args!("{points} pontos ao todo")),
+    }
+}
+
+fn say_points(language: Language, mood: Mood, now: u32, all: u32) -> Line {
+    match (language, mood) {
+        (Language::English, Mood::Happy) => Line::from_format(format_args!("Happy. {now} of {all} points")),
+        (Language::English, Mood::Calm) => Line::from_format(format_args!("Calm. {now} of {all} points")),
+        (Language::English, Mood::Angry) => Line::from_format(format_args!("Angry. {now} of {all} points")),
+        (Language::Portuguese, Mood::Happy) => Line::from_format(format_args!("Feliz. {now} de {all} pontos")),
+        (Language::Portuguese, Mood::Calm) => Line::from_format(format_args!("Tranquilo. {now} de {all} pontos")),
+        (Language::Portuguese, Mood::Angry) => Line::from_format(format_args!("Bravo. {now} de {all} pontos")),
+    }
 }
 
 impl Area for Home {
     const CARD: Card = Card {
         name: "home",
-        title: Both("Home", "Início"),
+        title: HOME,
         icon: Icon::House,
         is_in_menu: false,
-        entries: &[Entry { name: "menu", words: MENU }],
+        entries: &[
+            Entry { name: "read", words: tabs::READ },
+            Entry { name: "favorites", words: tabs::FAVORITES },
+            Entry { name: "remotes", words: tabs::REMOTES },
+            Entry { name: "cards", words: tabs::CARDS },
+            Entry { name: "more", words: tabs::MORE },
+            Entry { name: "dolphin", words: DOLPHIN },
+            Entry { name: "clock", words: CLOCK },
+            Entry { name: "passport", words: DOLPHIN },
+            Entry { name: "start.language", words: start::INTRO },
+        ],
         files: &[],
         operations: &[],
-        guests: &[],
+        guests: &[&BATTERY_LOW, &BATTERY_EMPTY, &CRASH, &NO_POWER, &ALARM, &OTHER_VERSION, &NO_KEYS],
     };
     type Options = NoOptions;
-    type Work = NoWork;
-    type Found = NoWork;
+    type Work = Work;
+    type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-        match to {
-            To::Screen(At { entry: "", .. }) => Some(Self::default()),
-            To::Screen(At { entry: "menu", row, .. }) => Some(Self(Screen::Menu { selected: row.unwrap_or(0) })),
-            To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(_) => None,
+    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+        let To::Screen(At { entry, row, .. }) = to else { return None };
+        let from = Under::Tabs;
+        let mut home = match entry {
+            "" => Self::default(),
+            "dolphin" => Self::on(Screen::Dolphin),
+            "clock" => Self::on(Screen::Clock { from }),
+            "passport" => Self::on(Screen::Passport { from, shows_all: false }),
+            "record" => Self::on(Screen::Record { is_read: false, scroll: Scroll::default() }),
+            "start" => Self::on(Screen::Start(Start::go_on(around))),
+            "start.language" => Self::on(Screen::Start(Start::again(around))),
+            tab => Self::at(Tab::ALL.into_iter().find(|one| one.name() == tab)?, row.unwrap_or(0)),
+        };
+        home.begin(around);
+        Some(home)
+    }
+
+    fn nature(&self) -> Nature {
+        match &self.screen {
+            Screen::Clock { .. } => Nature { is_awaited: true, ..Nature::STILL },
+            Screen::Level { .. } => {
+                Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(CELEBRATES)), ..Nature::STILL }
+            }
+            Screen::Removed { .. } => Nature { says: Says::Signal(Signal::Done), ..Nature::STILL },
+            Screen::Problem { .. } => Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL },
+            _ => Nature::STILL,
         }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        match self.0 {
-            Screen::Dolphin => {
-                let body = sight.say(TAGLINE);
-                let message = Message { picture: Picture::Dolphin, heading: "Oxiflipper", body, progress: None };
-                let action = Some(Action::press(sight.say(MENU)));
-                to.view("dolphin", &View { action, ..View::new("", Content::Message(message)) });
+        let message = |picture, heading, body| {
+            let (heading, body) = (sight.say(heading), sight.say(body));
+            Content::Message(Message { picture, heading, body, progress: None })
+        };
+        let press = |words| Some(Action::press(sight.say(words)));
+        let is_first_dolphin = sight.settings.home.opens_on == OpensOn::Dolphin;
+        match &self.screen {
+            Screen::First if is_first_dolphin && !sight.settings.home.knows_arrows => show_arrows(to, sight),
+            Screen::First if is_first_dolphin => show_dolphin(to, sight),
+            Screen::First | Screen::Tabs => self.show_tabs(to, sight),
+            Screen::Dolphin => show_dolphin(to, sight),
+            Screen::Arrows => show_arrows(to, sight),
+            Screen::Clock { .. } => self.show_clock(to, sight),
+            Screen::Passport { shows_all, .. } => self.show_passport(*shows_all, to, sight),
+            Screen::Level { .. } => {
+                let level = say_level(sight.language(), sight.home().dolphin.level());
+                let message = Message { picture: Picture::Dolphin, heading: level.as_str(), body: "", progress: None };
+                to.view("level", &View::new("", Content::Message(message)));
             }
-            Screen::Menu { selected } => {
-                let open = Action::press(sight.say(common::OPEN));
-                let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    if let Some(card) = sight.menu().nth(at) {
-                        show(Row::new(sight.say(card.title), open).icon(card.icon).detail(Detail::More));
-                    }
+            Screen::NoPasscode { .. } => {
+                let content = message(Picture::Icon(Icon::Lock), NO_PASSCODE, HOLDING_OPENS);
+                let has_page = sight.has(PASSCODE_PAGE);
+                let (action, right) =
+                    if has_page { (press(CHOOSE_ONE), press(LOCK_NOW)) } else { (press(LOCK_NOW), None) };
+                to.view("lock.none", &View { action, right, ..View::new(sight.say(LOCK), content) });
+            }
+            Screen::Gone { target, .. } => {
+                let content = message(Picture::Icon(Icon::Warning), NOT_THERE, MOVED);
+                let action = press(REMOVE).map(Action::commits);
+                to.view("gone", &View { action, ..View::new(label(target, sight.language()), content) });
+            }
+            Screen::Removed { target, .. } => {
+                let content = message(Picture::Icon(Icon::Check), REMOVED, Both("", ""));
+                to.view(
+                    "removed",
+                    &View { action: press(UNDO), ..View::new(label(target, sight.language()), content) },
+                );
+            }
+            Screen::Problem { target, why, .. } => self.show_problem(target, *why, to, sight),
+            Screen::Start(start) => start.show(to, sight),
+            Screen::Record { is_read, scroll } => {
+                let (facts, count) = self.record.facts(sight.language());
+                let content = match (is_read, count) {
+                    (false, _) => Content::Loading(sight.say(common::OPENING)),
+                    (true, 0) => message(Picture::Icon(Icon::Warning), NOT_THERE, MOVED),
+                    (true, count) => Content::Details(Details { facts: &facts[..count], scroll }),
                 };
-                let list = List { count: sight.menu().count(), selected, row: &row, empty: None };
-                to.view("menu", &View::new(sight.say(MENU), Content::List(list)));
+                to.view("record", &View::new(sight.say(common::DETAILS), content));
             }
         }
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        let count = around.menu().count();
-        match self.0 {
-            Screen::Dolphin if is_ok => {
-                self.0 = Screen::Menu { selected: 0 };
-                Change::Opened.into()
+        self.begin(around);
+        let is_back = touch == Touch::Press(Key::Back);
+        match &mut self.screen {
+            Screen::First | Screen::Tabs => self.touch_tabs(touch, is_ok, around),
+            Screen::Dolphin => self.touch_dolphin(touch, around),
+            Screen::Arrows if is_ok || is_back => {
+                around.change_device().home.knows_arrows = true;
+                self.goes(Screen::Dolphin)
             }
-            Screen::Dolphin => Change::Stay.into(),
-            Screen::Menu { selected } if is_ok => {
-                let card = around.menu().nth(within(selected, count));
-                card.map_or(Change::Stay.into(), |card| Step::Go(Route::to(card.name)))
+            Screen::Clock { .. } if is_ok => Step::Go(Route::to(ALARM_PAGE)),
+            Screen::Passport { from, shows_all } if is_ok => {
+                let from = *from;
+                if around.home().dolphin.go_up() {
+                    return self.goes(Screen::Level { from });
+                }
+                *shows_all = !*shows_all;
+                Change::Moved.into()
             }
-            Screen::Menu { .. } if touch == Touch::Press(Key::Back) => {
-                self.0 = Screen::Dolphin;
+            Screen::Passport { .. } if touch == Touch::Press(Key::Down) && around.has(DOLPHIN_PAGE) => {
+                Step::Go(Route::to(DOLPHIN_PAGE))
+            }
+            // Any key ends it.
+            Screen::Level { from } if matches!(touch, Touch::Press(_)) => {
+                let from = *from;
+                self.screen = Screen::Passport { from, shows_all: false };
                 Change::Returned.into()
             }
-            Screen::Menu { selected } => {
-                self.0 = Screen::Menu { selected: step(selected, count, touch) };
+            Screen::NoPasscode { .. } if is_ok && around.has(PASSCODE_PAGE) => Step::Go(Route::to(PASSCODE_PAGE)),
+            Screen::NoPasscode { from } if is_ok || touch == Touch::Press(Key::Right) && around.has(PASSCODE_PAGE) => {
+                let from = *from;
+                around.asks(Wish::LockKeys);
+                self.back_to(from)
+            }
+            Screen::Gone { list, target } if is_ok => {
+                let (list, target) = (*list, target.clone());
+                self.remove(list, target, around)
+            }
+            Screen::Removed { list, target, row } if is_ok => {
+                let (list, target, row) = (*list, target.clone(), *row);
+                self.put_back(list, target, row, around)
+            }
+            Screen::Start(start) => match start.touch(touch, is_ok, around) {
+                start::Next::Stays(change) => change.into(),
+                start::Next::Goes(screen) => Step::Go(Route::to(screen)),
+                start::Next::IsOver => {
+                    *self = Self::default();
+                    self.begin(around);
+                    Change::Opened.into()
+                }
+            },
+            Screen::Clock { from }
+            | Screen::Passport { from, .. }
+            | Screen::NoPasscode { from }
+            | Screen::Problem { from, .. }
+                if is_back =>
+            {
+                let from = *from;
+                self.back_to(from)
+            }
+            Screen::Gone { .. } | Screen::Removed { .. } | Screen::Record { .. } if is_back => {
+                self.back_to(Under::Tabs)
+            }
+            Screen::Record { scroll, .. } => {
+                scroll.touch(touch);
+                Change::Stay.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn end(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.begin(around);
+        match self.screen {
+            Screen::Level { from } => {
+                self.screen = Screen::Passport { from, shows_all: false };
+                Change::Returned.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.rows.read_again();
+        if let Screen::Start(start) = &mut self.screen {
+            start.looks_again();
+        }
+        Change::Moved.into()
+    }
+
+    /// The work ended and nothing else says why, so it is tried again later.
+    fn stop(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        match &mut self.screen {
+            Screen::Record { is_read, .. } => *is_read = true,
+            Screen::Start(start) => start.knows_nothing(true, around),
+            _ => self.rows.is_over(Some(ProblemCode::Failed)),
+        }
+        Change::Moved.into()
+    }
+
+    fn work(&self) -> Option<Work> {
+        match &self.screen {
+            Screen::First | Screen::Tabs => {
+                self.tab.source().and_then(|source| self.rows.work(source, self.selected()))
+            }
+            Screen::Start(start) if start.wants_things() => Some(Work::Things),
+            Screen::Record { is_read: false, .. } => Some(Work::Record),
+            _ => None,
+        }
+    }
+
+    fn begins(&mut self, work: &Work) {
+        if matches!(work, Work::Rows { .. } | Work::Files { .. }) {
+            self.rows.begins(work);
+        }
+    }
+
+    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.begin(around);
+        let is_of_tabs = matches!(work, Work::Rows { .. } | Work::Files { .. });
+        match told {
+            Told::Found(Found::Row { index, target, is_there }) if is_of_tabs => {
+                let is_other = self.rows.put(rows::Entry { index, target, is_there });
+                // What OK acts on is another thing now.
+                if is_other && index == self.selected() { Change::Moved.into() } else { Change::Stay.into() }
+            }
+            Told::Found(Found::Count(count)) if is_of_tabs => {
+                let had = self.rows.count.replace(count);
+                self.rows.is_read(count);
+                let selected = &mut self.selected[self.tab as usize];
+                *selected = (*selected).min(count.saturating_sub(1));
+                if had == Some(count) { Change::Stay.into() } else { Change::Moved.into() }
+            }
+            Told::Found(Found::Things(has_some)) => {
+                if let Screen::Start(start) = &mut self.screen {
+                    start.knows(has_some);
+                }
                 Change::Moved.into()
+            }
+            Told::Found(Found::Fact(fact, value)) => {
+                self.record.put(fact, value);
+                Change::Stay.into()
+            }
+            Told::Over(ending) if is_of_tabs => {
+                let had = self.rows.problem;
+                self.rows.is_over(match ending {
+                    Ending::Done => None,
+                    Ending::Stopped => Some(ProblemCode::Failed),
+                    Ending::Failed(code) => Some(code),
+                });
+                if self.rows.problem == had { Change::Stay.into() } else { Change::Moved.into() }
+            }
+            Told::Over(ending) => {
+                match &mut self.screen {
+                    Screen::Record { is_read, .. } => *is_read = true,
+                    Screen::Start(start) if ending != Ending::Done => {
+                        start.knows_nothing(ending != Ending::Failed(ProblemCode::NoCard), around);
+                    }
+                    _ => {}
+                }
+                Change::Moved.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn returned(&mut self, with: Returned<'_>, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.begin(around);
+        self.rows.read_again();
+        let target = self.led.take();
+        match (with, target) {
+            (Returned::NotOpened(ProblemCode::TooManyOpen), Some(target)) => self.fail(target, Why::TooMany),
+            (Returned::NotOpened(_), Some(target)) => self.fail(target, Why::NotHere),
+            _ => {
+                if let Screen::Start(start) = &mut self.screen {
+                    start.goes_on(around);
+                }
+                // It was chosen for this.
+                if let Screen::NoPasscode { from } = self.screen
+                    && around.settings().code.is_some()
+                {
+                    around.asks(Wish::Lock);
+                    return self.back_to(from);
+                }
+                Change::Returned.into()
             }
         }
     }
@@ -99,7 +717,46 @@ impl Area for Home {
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        give("", Self::default());
-        give("", Self(Screen::Menu { selected: 0 }));
+        tabs::scenes(give);
+        let from = Under::Tabs;
+        let gone = || Target::Thing(Line::of("/ext/subghz/Garagem.sub"));
+        give("", Self::on(Screen::Dolphin));
+        give("", Self::on(Screen::Arrows));
+        give("", Self::on(Screen::Clock { from }));
+        give("", Self::on(Screen::Passport { from, shows_all: false }));
+        give("all-points", Self::on(Screen::Passport { from, shows_all: true }));
+        give("", Self::on(Screen::Level { from }));
+        give("", Self::on(Screen::NoPasscode { from }));
+        give("", Self::on(Screen::Gone { list: List::Favorites, target: gone() }));
+        give("", Self::on(Screen::Removed { list: List::Favorites, target: gone(), row: 0 }));
+        for (words, why) in [("too-many", Why::TooMany), ("not-here", Why::NotHere), ("not-saved", Why::NotSaved)] {
+            give(words, Self::on(Screen::Problem { from, target: gone(), why }));
+        }
+        Start::scenes(&mut |start| give("", Self::on(Screen::Start(start))));
+        let read = || Screen::Record { is_read: true, scroll: Scroll::default() };
+        give("", Self { record: Record::made_up(), ..Self::on(read()) });
+        give("nothing-kept", Self::on(read()));
     }
+}
+
+/// Its picture, and nothing to read. What the arrows do is for the person to know, who chose it.
+fn show_dolphin(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    let marks = sight.marks();
+    let status = sight.status(&marks);
+    let draw = |canvas: &mut Canvas<'_>| {
+        canvas.hold_arrows();
+        let place = canvas.area().center(MARK.width(), MARK.height());
+        canvas.draw(&MARK, place.x, place.y);
+        if let Some(status) = &status {
+            status.draw_over(canvas);
+        }
+    };
+    to.view("dolphin", &View { status, ..View::new(sight.say(DOLPHIN), Content::Drawing(&draw)) });
+}
+
+fn show_arrows(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    let (heading, body) = (sight.say(ARROWS_OPEN), sight.say(CHOOSE_THEM));
+    let invite = Content::Invite(Message { picture: Picture::Dolphin, heading, body, progress: None });
+    let action = Some(Action::press(sight.say(GOT_IT)));
+    to.view("arrows", &View { action, ..View::new(sight.say(YOUR_DOLPHIN), invite) });
 }

@@ -15,7 +15,6 @@ use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
     Area, At, Both, Card, Change, Code, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route, Says,
     Settings as Device, Shown, Sight, Spot, Step, To, Told, Wish,
-    options::Number,
     settings::{Alarm, Alarms, DateOrder, Days, OwnName},
     words::{LANGUAGE, card, common},
 };
@@ -369,8 +368,13 @@ impl Settings {
                 rows::change(settings, name, steps);
                 return moved;
             }
+            Item::Anger if settings.dolphin.always_happy => return None,
+            Item::Anger => {
+                rows::change_anger(&mut around.home().dolphin, steps);
+                return moved;
+            }
             Item::Level => {
-                rows::change_level(&mut settings.dolphin, steps);
+                rows::change_level(&mut around.home().dolphin, steps);
                 return moved;
             }
             _ => {}
@@ -492,13 +496,15 @@ impl Settings {
                 return self.open_page(Page::Passcode, around.settings());
             }
             Item::Passcode => return self.open(Screen::Guide(top())),
-            Item::NewPasscode => return self.open(Screen::Code(Asking::current(After::New, around.settings()))),
+            Item::NewPasscode => {
+                return self.open(Screen::Code(Asking::current(After::New, around.settings(), around.now)));
+            }
             Item::RemovePasscode => {
-                return self.open(Screen::Code(Asking::current(After::Remove, around.settings())));
+                return self.open(Screen::Code(Asking::current(After::Remove, around.settings(), around.now)));
             }
             Item::Steps(length) => return self.open(Screen::Code(Asking::chosen(length))),
             Item::Points => {
-                let dial = Dial::new(short!("{:04}", around.settings().dolphin.points.get()).as_str());
+                let dial = Dial::new(short!("{:04}", around.home().dolphin.points()).as_str());
                 return self.open(Screen::Points(dial));
             }
             Item::Set(_)
@@ -513,7 +519,8 @@ impl Settings {
             | Item::NoCard
             | Item::ReadingCard
             | Item::NewNames
-            | Item::Level => return Change::Stay.into(),
+            | Item::Level
+            | Item::Anger => return Change::Stay.into(),
         }
         Change::Moved.into()
     }
@@ -617,7 +624,7 @@ impl Settings {
             Screen::Points(dial) => {
                 if is_ok {
                     let points = dial.text().parse().unwrap_or(0);
-                    around.change_device().dolphin.points = Number::near(points);
+                    around.home().dolphin.set_points(points);
                     return self.back(around.settings());
                 }
                 if !is_step {
@@ -666,7 +673,7 @@ impl Settings {
             Screen::Trouble(Does::Format, _) if is_ok => self.open(Screen::Asks(Asks::Format, 0)),
             Screen::Trouble(Does::Measure, _) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
             Screen::Saved if is_ok => self.back(around.settings()),
-            Screen::Code(asking) => match asking.touch(touch, around.change_device()) {
+            Screen::Code(asking) => match asking.touch(touch, around.now, around.change_device()) {
                 Given::Going => Change::Moved.into(),
                 Given::Right(After::New) => self.open_page(Page::Length, around.settings()),
                 Given::Right(After::Remove) => {
@@ -1139,14 +1146,14 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", list(Page::Length));
     give("weak", on(Page::Length, Item::Steps(Code::SHORTEST)));
     give("", list(Page::Passcode));
-    give("", Settings::new(Screen::Code(Asking::current(After::New, &Device::default()))));
+    give("", Settings::new(Screen::Code(Asking::current(After::New, &Device::default(), 0))));
     give("", Settings::new(Screen::Code(Asking::chosen(6))));
     give("", Settings::new(Screen::Saved));
     give("", Settings::new(Screen::Removed));
 
     give("", list(Page::Line));
     give("", list(Page::Dolphin));
-    give("anger", on(Page::Dolphin, Item::Set("dolphin.anger")));
+    give("anger", on(Page::Dolphin, Item::Anger));
     give("", Settings::new(Screen::Points(Dial::new("0120"))));
 
     give("", on(Page::Language, Item::Language(Language::English)));

@@ -178,7 +178,7 @@ impl Port {
     fn run(&mut self) {
         loop {
             let Some(order) = self.going.take().filter(|order| self.device.shell.wants(order.number)).or_else(|| {
-                self.device.shell.order(|_| {
+                self.device.order(|_| {
                     self.jobs += 1;
                     Some(self.jobs)
                 })

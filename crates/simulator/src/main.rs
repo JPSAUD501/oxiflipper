@@ -5,8 +5,8 @@
 use std::{env, error::Error, fs, path::Path};
 
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Fit, HOLD, Key, Turn};
-use oxiflipper_ui::{Beside, Language, SdCard, Settings, Shell};
+use oxiflipper_design::{Fit, HOLD, Key, Line, Text, Turn};
+use oxiflipper_ui::{Beside, Code, Condition, Date, Has, Language, Problem, Reason, SdCard, Settings, Shell, Tries};
 
 mod apps;
 mod brand;
@@ -38,14 +38,17 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
         for (turn, held) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {
             let shell = |system| {
                 let settings = Settings::new(language, turn);
-                Shell::of_scene(system, settings)
+                let mut shell = Shell::of_scene(system, settings);
+                shell.condition = Some(condition());
+                shell
             };
-            let save = |mut shell: Shell<System>, area: Option<&str>, words: &str| {
-                // The dolphin draws itself first, and what takes a while says so.
-                (0..50).for_each(|step| shell.tick(shell_time(step)));
+            let save = |Hand { mut shell, now }: Hand, area: Option<&str>, words: &str| {
+                // The dolphin draws itself first, what takes a while says so, and a question takes OK by then. It is a tick
+                // each hundredth of a second.
+                (1..=89).for_each(|step| shell.tick(now + 10 * step));
                 let look = shell.look(0);
                 let (own, screen) = look.name().split_once('.').unwrap_or((look.name(), "first"));
-                let (area, screen) = area.map_or((own, screen), |area| (area, own));
+                let (area, screen) = area.map_or((own, screen), |area| (area, look.name()));
                 let dash = if words.is_empty() { "" } else { "-" };
                 let name = format!("{area}/{screen}{dash}{words}.{held}.{suffix}");
                 let frame = shell.draw();
@@ -55,48 +58,154 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
             let mut result = Ok(());
             System::scenes(&mut |words, system| {
                 if result.is_ok() {
-                    result = save(shell(system), None, words);
+                    result = save(Hand { shell: shell(system), now: 0 }, None, words);
                 }
             });
             result?;
             for guest in System::guests() {
                 let mut shell = shell(System::default());
                 shell.come(guest.scene()).map_err(|problem| format!("a guest has no room: {problem:?}"))?;
-                save(shell, None, "")?;
+                save(Hand { shell, now: 0 }, None, "")?;
             }
 
             // What the device shows by itself is the same over every area.
-            let mut quick = shell(System::default());
-            quick.down(Key::Back, 0);
-            quick.tick(HOLD);
-            quick.up(Key::Back, HOLD);
-            save(quick, Some("shell"), "")?;
-            let on = || {
-                let mut shell = shell(System::default());
-                shell.was_on(Beside::Beacon);
-                shell.sd_card(SdCard::Missing);
-                shell
-            };
-            save(on(), Some("shell"), "while-others-find-it")?;
-            let mut quick = on();
-            quick.down(Key::Back, 0);
-            quick.tick(HOLD);
-            quick.up(Key::Back, HOLD);
-            save(quick, Some("shell"), "while-others-find-it")?;
-            let mut lock = shell(System::default());
-            lock.lock();
-            save(lock, Some("shell"), "")?;
-            let mut acting = shell(System::default());
-            acting
-                .press_key(0, Key::Ok, false)
-                .map_err(|problem| format!("an agent cannot press OK on the first screen: {problem:?}"))?;
-            save(acting, Some("shell"), "while-an-agent-acts")?;
+            for (words, area, pose) in POSES {
+                let mut hand = Hand { shell: shell(System::default()), now: 0 };
+                pose(&mut hand);
+                save(hand, area.then_some("shell"), words)?;
+            }
         }
     }
     Ok(())
 }
 
-/// A tick each hundredth of a second, for half a second.
-const fn shell_time(step: u32) -> u32 {
-    HOLD + 10 * step
+/// What the device shows by itself, over whatever is there: what is special about it, whether it is of no area, and how to
+/// get to it.
+type Pose = (&'static str, bool, fn(&mut Hand));
+
+const POSES: [Pose; 16] = [
+    ("", true, |hand| {
+        hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
+        hand.shell.settings.sound = Some(true);
+        hand.press(Key::Back, HOLD);
+    }),
+    ("while-others-find-it", true, |hand| hand.is_found()),
+    ("while-others-find-it", true, |hand| {
+        hand.is_found();
+        hand.press(Key::Back, HOLD);
+    }),
+    ("", true, |hand| hand.shell.lock()),
+    ("", true, |hand| {
+        hand.lock_with_code();
+        hand.press(Key::Back, TAP);
+        CODE[..2].iter().for_each(|key| hand.press(*key, TAP));
+    }),
+    ("a-wrong-one", true, |hand| {
+        hand.lock_with_code();
+        hand.press(Key::Back, TAP);
+        CODE.iter().for_each(|_| hand.press(Key::Down, TAP));
+    }),
+    ("", true, |hand| {
+        hand.shell.has.turn_off = true;
+        hand.shell.settings.sound = Some(true);
+        hand.lock_with_code();
+        hand.press(Key::Back, HOLD);
+    }),
+    ("", true, |hand| {
+        hand.shell.settings.lock.erase_after_ten = true;
+        hand.shell.settings.tries = Tries::kept(9, 0, 0);
+        hand.lock_with_code();
+        hand.press(Key::Back, TAP);
+        CODE.iter().for_each(|_| hand.press(Key::Down, TAP));
+        hand.shell.has_erased(40);
+    }),
+    ("", true, |hand| {
+        hand.shell.settings.code = Code::new(&CODE);
+        hand.shell.ask_to_forget(0);
+    }),
+    ("", true, |hand| hand.shell.opens(Line::of(MOD))),
+    ("", true, |hand| hand.shell.did_not_open(Line::of(MOD), problem(Reason::TooOld))),
+    ("nothing-to-do", true, |hand| hand.shell.did_not_open(Line::of(MOD), problem(Reason::TooBig))),
+    ("", true, |hand| {
+        hand.shell.did_not_open(Line::of(MOD), problem(Reason::TooOld));
+        // Nobody read it yet.
+        hand.wait(1000);
+        hand.press(Key::Down, TAP);
+    }),
+    ("a-new-level", false, |hand| {
+        let dolphin = &mut hand.shell.home.dolphin;
+        dolphin.set_level(7);
+        // The last one of this level.
+        let left = dolphin.progress().map_or(0, |(now, all)| all - now);
+        dolphin.set_points(dolphin.points() + left);
+        _ = hand.shell.open("home.passport", None);
+        // Until nothing says that a program opened it.
+        hand.wait(5000);
+    }),
+    ("", true, |hand| {
+        hand.shell.has.turn_off = true;
+        if let Some(condition) = &mut hand.shell.condition {
+            condition.has_cable = true;
+        }
+        // The last row of the panel.
+        hand.press(Key::Back, HOLD);
+        hand.press(Key::Up, TAP);
+        hand.press(Key::Ok, HOLD);
+        hand.wait(2000);
+    }),
+    ("while-an-agent-acts", true, |hand| _ = hand.shell.open("home.more", None)),
+];
+
+const CODE: [Key; 4] = [Key::Up, Key::Right, Key::Ok, Key::Left];
+const MOD: &str = "Snake";
+/// How long a key is down for a press.
+const TAP: u32 = 50;
+
+fn problem(reason: Reason) -> Problem {
+    let path = Line::of("/ext/apps/Games/snake.fap");
+    Problem { made_for: Text::of("1.2"), this_has: Text::of("2.0"), ..Problem::new(reason, path) }
+}
+
+/// Whoever holds the device, for as long as it takes to get there.
+struct Hand {
+    shell: Shell<System>,
+    now: u32,
+}
+
+impl Hand {
+    /// As the person sees the key.
+    fn press(&mut self, key: Key, milliseconds: u32) {
+        let key = self.shell.settings.turn.pressed(key);
+        self.shell.down(key, self.now);
+        self.wait(milliseconds);
+        self.shell.up(key, self.now);
+        self.wait(TAP);
+    }
+
+    fn wait(&mut self, milliseconds: u32) {
+        self.now += milliseconds;
+        self.shell.tick(self.now);
+    }
+
+    /// The beacon goes on, and there is no card.
+    fn is_found(&mut self) {
+        self.shell.was_on(Beside::Beacon);
+        self.shell.sd_card(SdCard::Missing);
+    }
+
+    fn lock_with_code(&mut self) {
+        self.shell.settings.code = Code::new(&CODE);
+        self.shell.lock();
+    }
+}
+
+/// An afternoon that the pictures show.
+fn condition() -> Condition {
+    Condition {
+        time: Text::of("14:32"),
+        date: Some(Date { weekday: 5, day: 25, month: 12 }),
+        battery: Some(78),
+        name: Text::of("Tucano"),
+        ..Condition::default()
+    }
 }
