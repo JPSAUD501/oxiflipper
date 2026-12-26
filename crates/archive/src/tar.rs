@@ -194,14 +194,14 @@ fn number(bytes: &[u8]) -> Result<u64, Damaged> {
 /// What comes in an archive before a file, or in the place of a folder, which has no size. After the file comes its
 /// [`filling`], and after the last one [`END`].
 ///
-/// None is a name of more than 100 bytes. There is a place for longer ones, and Momentum does not look there: it would
-/// unpack the file under half of its name (**Read** in its `microtar.c`).
+/// None is a name of 100 bytes or more. There is a place for longer ones, and Momentum does not look there: it would
+/// unpack the file under half of its name (**Read** in its `microtar.c`). Of one with 100 it loses the last.
 pub fn header(name: &str, size: Option<u64>) -> Option<[u8; BLOCK]> {
     let mut head = [0; BLOCK];
     let mut put = |at: usize, room: usize, bytes: &[u8]| {
         head[at..at + room].get_mut(..bytes.len()).map(|place| place.copy_from_slice(bytes))
     };
-    put(0, 100, name.as_bytes())?;
+    put(0, 99, name.as_bytes())?;
     put(100, 8, if size.is_some() { b"0000644\0" } else { b"0000755\0" })?;
     put(108, 8, b"0000000\0")?;
     put(116, 8, b"0000000\0")?;
