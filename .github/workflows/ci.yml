@@ -43,6 +43,8 @@ jobs:
           cargo protocol
           git add --intent-to-add .
           git diff --exit-code --stat
+      - name: The theme is one that the device plays
+        run: cargo oxi theme check target/themes/Oxi
       - uses: actions/upload-artifact@v7
         with:
           name: firmware-elf

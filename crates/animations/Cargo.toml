@@ -16,6 +16,8 @@ oxiflipper-ports.workspace = true
 oxiflipper-storage.workspace = true
 
 [dev-dependencies]
+oxiflipper-dolphin = { path = "../../tools/dolphin" }
+oxiflipper-packs = { path = "../packs", features = ["make"] }
 oxiflipper-protocol.workspace = true
 oxiflipper-pretend = { path = "../pretend" }
 

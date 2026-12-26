@@ -65,7 +65,8 @@ pub struct Info {
     pub modified: Stamp,
 }
 
-/// Where a list goes on. It holds until the folder changes. After that, some files can come twice or not at all.
+/// Where a file is in its folder. A list goes on from there, until the folder changes: after that, some files can come twice
+/// or not at all. [`Storage::open_from`] looks there first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Place(u32);
 
@@ -401,9 +402,14 @@ impl<B: Blocks> Storage<B> {
 
     /// The file or folder at a path.
     pub(crate) async fn at(&mut self, shape: &Shape, path: &str) -> Result<Found, Error> {
+        self.at_from(shape, path, Place::START).await
+    }
+
+    /// The same, for one that is likely to be after this place of its folder.
+    pub(crate) async fn at_from(&mut self, shape: &Shape, path: &str, from: Place) -> Result<Found, Error> {
         let (folder, name) = names::split(path).ok_or(Error::IsAFolder)?;
         let folder = self.folder(shape, folder, None).await?;
-        self.find(shape, folder, name).await?.ok_or(Error::NotFound)
+        self.find_from(shape, folder, name, from.0).await?.ok_or(Error::NotFound)
     }
 
     pub async fn stat(&mut self, path: &str) -> Result<Info, Error> {

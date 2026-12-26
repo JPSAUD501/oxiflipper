@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A theme as whoever draws one has it: a folder for each animation, with its pictures as PNG and a text file that says how
-//! they play, and the list of all of them. `oxi theme pack` makes what goes to the card from it.
+//! The theme as it goes to the card: the list of the animations, and each of them in a file or in a folder.
 
-use std::{fmt::Write as _, fs, io, path::Path};
+use std::{collections::BTreeMap, fmt::Write as _};
+
+use oxiflipper_packs::{FILM, make};
 
 use crate::{
     picture::Picture,
@@ -12,6 +13,18 @@ use crate::{
 
 pub const WIDTH: i32 = 128;
 pub const HEIGHT: i32 = 64;
+
+/// Its folder in `asset_packs` on the card.
+pub const NAME: &str = "Oxi";
+
+/// How an animation is on the card. docs/architecture/packs.md says what each is good for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Form {
+    /// One file, which only this firmware reads.
+    Films,
+    /// A folder with a file for each picture, as Momentum has it.
+    Folders,
+}
 
 pub struct Animation {
     pub name: &'static str,
@@ -22,7 +35,7 @@ pub struct Animation {
     /// How often it comes, next to the others.
     pub weight: u8,
     pub per_second: u8,
-    /// It goes round by itself. A picture that is there twice is one file.
+    /// It goes round by itself. A picture that comes twice is there once.
     pub passive: Vec<Picture>,
     /// It plays once when a key is pressed.
     pub active: Vec<Picture>,
@@ -112,15 +125,6 @@ impl Animation {
             STAYS.next_multiple_of(self.passive.len() / usize::from(self.per_second))
         )
     }
-
-    fn save(&self, folder: &Path) -> io::Result<()> {
-        fs::create_dir_all(folder)?;
-        let (pictures, order) = self.pictures();
-        for (number, picture) in pictures.iter().enumerate() {
-            picture.save(&folder.join(format!("frame_{number}.png")))?;
-        }
-        fs::write(folder.join("meta.txt"), self.text(&order))
-    }
 }
 
 /// The dolphin at rest, over the water. The waves may be anywhere on their way.
@@ -134,21 +138,33 @@ fn is_home(picture: &Picture, home: &Picture) -> bool {
     picture.places().filter(|(_, y)| *y < SEA - 1).all(|(x, y)| picture.is_dark(x, y) == home.is_dark(x, y))
 }
 
-/// Writes all of them in the place of what is there.
-pub fn save(animations: &[Animation], folder: &Path) -> io::Result<()> {
-    let folder = folder.join("Anims");
-    if folder.exists() {
-        fs::remove_dir_all(&folder)?;
-    }
+/// All files of the theme, by their paths from its folder on. None when something is wrong with an animation.
+pub fn files(animations: &[Animation], form: Form) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut files = BTreeMap::new();
     let mut list = String::from("Filetype: Flipper Animation Manifest\nVersion: 1\n");
     for animation in animations {
+        animation.check()?;
         let Animation { name, anger, level, weight, .. } = animation;
         let _ = write!(
             list,
             "\nName: {name}\nMin butthurt: {}\nMax butthurt: {}\nMin level: {}\nMax level: {}\nWeight: {weight}\n",
             anger[0], anger[1], level[0], level[1]
         );
-        animation.save(&folder.join(name))?;
+        let (pictures, order) = animation.pictures();
+        let pictures: Vec<_> = pictures.into_iter().map(|picture| make::picture(&picture.rows())).collect();
+        let text = animation.text(&order);
+        match form {
+            Form::Films => {
+                let film = make::film(&text, &pictures, None).map_err(|flaw| format!("{name}: {flaw:?}"))?;
+                files.insert(format!("Anims/{name}{FILM}"), film);
+            }
+            Form::Folders => {
+                files.insert(format!("Anims/{name}/meta.txt"), text.into_bytes());
+                let pictures = pictures.into_iter().enumerate();
+                files.extend(pictures.map(|(at, picture)| (format!("Anims/{name}/frame_{at}.bm"), picture)));
+            }
+        }
     }
-    fs::write(folder.join("manifest.txt"), list)
+    files.insert("Anims/manifest.txt".into(), list.into_bytes());
+    Ok(files)
 }

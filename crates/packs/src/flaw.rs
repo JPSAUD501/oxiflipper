@@ -11,4 +11,6 @@ pub enum Flaw {
     Empty,
     /// It is a file of another kind, or of a version that is not known.
     OtherKind,
+    /// Its bytes are not those that were written.
+    Damaged,
 }

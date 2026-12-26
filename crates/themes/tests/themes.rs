@@ -7,6 +7,7 @@ mod common;
 use std::fs;
 
 use common::Folder;
+use oxiflipper_packs::{Cut, Film, make};
 use oxiflipper_themes::{Kind, Plan, Report, State, Theme, find};
 
 const META: &str = "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 9\nHeight: 2\nPassive frames: 2\nActive frames: 1\n\
@@ -108,6 +109,32 @@ fn each_problem_names_the_file_that_the_person_has() {
     assert!(line.says.contains("line 10"), "{}", line.says);
     assert_eq!((report.letters, report.icons), (1, 1));
     assert!(report.is_stopped());
+}
+
+/// An animation in one file is made already, so it goes on as it is.
+#[test]
+fn a_film_is_looked_at_as_the_device_does() {
+    let folder = Folder::new("films");
+    put_animation(&folder, "Rain/Anims/Wave");
+    folder.put("Rain/Anims/manifest.txt", list(&["Wave"]).as_bytes());
+    let packed = theme(&folder, "Rain").pack().expect("it can be read");
+    let pictures: Vec<_> = (0..3).map(|at| packed.files[&format!("Anims/Wave/frame_{at}.bm")].bytes.clone()).collect();
+    let film = make::film(META, &pictures, None).expect("it fits");
+    let mut damaged = film.clone();
+    damaged[Film::BYTES + 3 * Cut::BYTES] ^= 1;
+
+    let folder = Folder::new("films-made");
+    folder.put("Rain/Anims/manifest.txt", list(&["Wave", "Torn"]).as_bytes());
+    folder.put("Rain/Anims/Wave.film", &film);
+    folder.put("Rain/Anims/Torn.film", &damaged);
+    folder.put("Rain/Anims/Other.film", &film);
+    let packed = theme(&folder, "Rain").pack().expect("it can be read");
+    assert_eq!(packed.files["Anims/Wave.film"].bytes, film);
+    let report = packed.look();
+    assert_eq!((report.animations, said(&report, Kind::Wrong)), (1, vec!["Anims/Torn.film"]));
+    assert_eq!(said(&report, Kind::Note), ["Anims/Other.film"]);
+    let preview = packed.preview(usize::MAX).expect("it can be drawn").expect("there is something");
+    assert_eq!(preview.rows, ["Wave"]);
 }
 
 /// Momentum's packer goes by the names alone, so there the tenth picture is the second one.

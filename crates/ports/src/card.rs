@@ -28,7 +28,7 @@ pub trait Card {
 
 /// What is asked of the card. [`Files`] says what each of them is for.
 pub enum Ask<'a> {
-    Open(Path<'a>),
+    Open { path: Path<'a>, from: Place },
     Create(Path<'a>),
     Stat(Path<'a>),
     List { folder: Path<'a>, from: Place, each: &'a mut dyn FnMut(Listed<'_>) -> ControlFlow<()> },

@@ -11,6 +11,7 @@ What is written here was **read** in Momentum and compared with its own code on 
   Anims/manifest.txt           which animations there are, and for whom
   Anims/ANIMATION/meta.txt     how one plays, and what the dolphin says
   Anims/ANIMATION/frame_0.bm   its pictures
+  Anims/ANIMATION.film         all of an animation in one file, which is ours
   Icons/GROUP/ICON.bmx         an icon
   Icons/GROUP/ICON/meta        an icon that moves
   Icons/GROUP/ICON/frame_00.bm its pictures
@@ -24,6 +25,42 @@ What is written here was **read** in Momentum and compared with its own code on 
 - **The pictures of an animation are `frame_0.bm`, and those of an icon `frame_00.bm`.** Momentum's document has the first for both, and its packer makes the right ones. So a pack made by hand can have the other, and [`Frame`](../../crates/packs/src/folder.rs) can name both.
 - **There is no file for an icon called `.icon`.** The nearest thing is the folder of an icon that moves, whose `meta` has the width, the height, the pictures in a second and how many there are.
 - **Slides** (`hdgr`) are several pictures in one file, for a person to go through. The firmware shows them after an update.
+
+## A film
+
+A folder of Momentum has a file for each picture. Our theme has 3,595 of them, and on a card with clusters of 32 KB each takes one: about 115 MB for 1 MB of pictures. So an animation can also be one file, a film. The list names it as it names a folder, and both can be in one pack. A folder is played as it is and is never turned into a film. When both have the same name the film plays. [`film.rs`](../../crates/packs/src/film.rs) reads and writes it, and its numbers have the low byte first:
+
+| Bytes | What |
+| --- | --- |
+| 0 to 3 | `OXFM` |
+| 4 | version, 1. A reader refuses any other |
+| 5, 6 | width and height of the upright pictures, up to 64 by 128, or 0 and 0 when it has none |
+| 7 | 0 |
+| 8 to 15 | where the text is |
+| 16 to 19 | length of the whole file |
+| 20, 21 | how many pictures, 1 to 256 |
+| 22, 23 | sum of the bytes before |
+| from 24 on | where each picture is, and then where each upright one is |
+| | the pictures, each as in a `.bm`, one behind the other |
+| the end | the text, as in `meta.txt` |
+
+"Where" is eight bytes: the place in the file in four, the length in two and the sum in two. The sum is a CRC-16 with the polynomial `0x1021`, from `0xffff`. So any picture is found in one step, a film that was cut short is known by its length, and a damaged picture by its own sum. A pack that has a damaged film says so when it is prepared, and that animation does not play.
+
+- **Upright pictures are the same steps for a display that stands,** as many as the others and in the same order, so one text is enough. None has them yet, and `Play` shows the others.
+- **One film for each animation, and not one for the theme.** An update writes what changed, and a change to one story is one file of about 35 KB and not 1 MB. Damage takes one animation and not all. For 29 files the clusters cost about 0.6 MB more than one file would.
+- **Each picture is whole.** Kept as what differs from the one before, with a whole one at least every eighth, ours would take 604 to 725 KB and not 977, and the longest way to a picture would be 2.7 KB and not 0.5 KB. A step would not cost the card less, because a whole one is already in one block or two. It would save a third of a megabyte, and a damaged picture would take others with it.
+
+What the card is asked for, in blocks of 512 bytes, for the 144 steps of our largest animation on a card of the simulator with clusters of 32 KB ([the test](../../crates/animations/tests/play.rs)):
+
+| | Most for one step | All steps |
+| --- | --- | --- |
+| Film | 2 | 80 |
+| Folder, each file looked for from the start | 20 | 1,832 |
+| Folder, looked for from the last file on | 18 | 815 |
+
+The last row is how a folder plays now. The files of one that was copied in the order of the letters have 1, 10, 100, 101 and then 11, so a step may still go through much of the folder.
+
+How fast that can be depends on the card. The specification lets it take 100 ms for a read. If every read took that long, a film would go up to 5 pictures in a second at its worst step and 17 on average, and a folder one picture in 1.8 seconds at its worst step. With 1 ms for a read, which is **assumed**, a film holds 500 and a folder 55. The next picture is read as soon as the one before it shows, so a slow read is seen only when it takes longer than a step.
 
 ## Read in pieces
 
@@ -45,6 +82,7 @@ Animations are not in it, only how many can play. They are read from their own f
 - **So what is transparent in a PNG takes the color that the file has under it,** which is most often black. An icon drawn on nothing comes out as a black box in both, and here that is said.
 - **The check is that of the device.** The program runs the same code on a card that it makes up, and says the answer about the file that the person drew, not about the one that was packed.
 - **What is too large is packed all the same,** because Momentum may show it, and the check says that this device will not.
+- **It makes folders and no films,** so a theme made with it plays on a Flipper with Momentum too. A film in the folder goes on as it is, and is checked.
 - **What would never be used is named.** An animation that is not in `manifest.txt` is one, and is left out.
 - **A folder that `oxi` did not make stays,** and so does one that was changed since, until the person says `--over`. A hidden file, `.oxi-packed`, has what was made. The old theme goes only when the new one is whole. The folder that is read is never written, whatever is asked.
 - **The preview is the home screen of our own shell,** with the pictures of each animation. Letters and icons stand below it by themselves, because no screen draws with them yet.
@@ -59,7 +97,7 @@ Where Momentum's packer goes wrong, ours does not follow:
 
 ## The one that is ours
 
-`cargo bundle --files FILES` packs every theme of [`themes`](../../themes) into the package, beside `FILES`. There is one, `Oxi`, with [our own dolphin](../design/brand.md#the-dolphin-that-moves), and `cargo dolphin` draws it. It is in the list as any other, and it also plays by itself on a card that has no original animations. It never goes to `/ext/dolphin`, because those files belong to the other firmware, which reads them too.
+`Oxi` has [our own dolphin](../design/brand.md#the-dolphin-that-moves). It is made from code each time and is not in git: `cargo bundle --files FILES` draws it and puts it into the package as films, beside `FILES`, and `cargo dolphin` writes the same to `target/themes/Oxi`. `cargo dolphin momentum FOLDER` writes it as folders, for a Flipper with Momentum. An update from a version that had it as folders takes those files away, as [any that the new version does not have](update.md). It is in the list as any other, and it also plays by itself on a card that has no original animations. It never goes to `/ext/dolphin`, because those files belong to the other firmware, which reads them too.
 
 ## What is too large, or damaged
 
@@ -69,6 +107,7 @@ A pack comes from anywhere. What is wrong hides nothing else, and always has an 
 | --- | --- | --- |
 | Picture | 128 by 64 | `TooLarge`: ours stays, or the animation that says that something is wrong |
 | Picture that ends early | | `CutShort`. Bytes after the last dot do not matter |
+| Film that is not as it was written | | `Damaged`: the animation does not play |
 | Pictures of one animation, icon or file | numbers from 0 to 255 | an error |
 | Steps of an animation, both parts | 255 | an error, and the animation does not play |
 | Bubbles | 20 sets, of any number of bubbles | the first 20 count |

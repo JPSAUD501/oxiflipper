@@ -15,6 +15,7 @@ const SCALE: i32 = 2;
 const AIR: i32 = 10;
 
 /// A picture, the step at which it comes, and how many steps it stays.
+#[derive(Clone, Copy)]
 struct Shown<'a> {
     picture: &'a Picture,
     step: usize,
@@ -38,26 +39,41 @@ pub fn save(animation: &Animation, folder: &Path) -> io::Result<()> {
     for (part, steps) in [("", &animation.passive), (".key", &animation.active)] {
         for (page, shown) in shown(steps).chunks(COLUMNS * ROWS).enumerate() {
             let name = |kind: &str| folder.join(format!("{}{part}.{page}{kind}.png", animation.name));
-            sheet(shown, COLUMNS).save(&name(""))?;
+            sheet(shown, COLUMNS, SCALE).save(&name(""))?;
             let upright: Vec<Picture> = shown.iter().map(|one| half(one.picture)).collect();
             let upright: Vec<_> = shown.iter().zip(&upright).map(|(one, picture)| Shown { picture, ..*one }).collect();
-            sheet(&upright, 2 * COLUMNS).save(&name(".upright"))?;
+            sheet(&upright, 2 * COLUMNS, SCALE).save(&name(".upright"))?;
         }
     }
     Ok(())
 }
 
-fn sheet(shown: &[Shown<'_>], columns: usize) -> Picture {
+/// A few of the pictures in their own size, which is what the repository has of an animation: eight from all along the part
+/// that goes round, and four of what a key does.
+pub fn small(animation: &Animation) -> io::Result<Vec<u8>> {
+    let mut few = Vec::new();
+    for (steps, count) in [(&animation.passive, 8), (&animation.active, 4)] {
+        let shown = shown(steps);
+        // The first and the last are at rest in every animation.
+        let last = shown.len().saturating_sub(1);
+        few.extend((1..=count).filter_map(|at| shown.get(at * last / (count + 1)).copied()));
+    }
+    let mut file = Vec::new();
+    sheet(&few, 4, 1).write(&mut file)?;
+    Ok(file)
+}
+
+fn sheet(shown: &[Shown<'_>], columns: usize, scale: i32) -> Picture {
     let (width, height) = shown.first().map_or((WIDTH, HEIGHT), |one| (one.picture.width, one.picture.height));
-    let (across, down) = (width * SCALE + 4, height * SCALE + AIR);
+    let (across, down) = (width * scale + 4, height * scale + AIR);
     let mut sheet = Picture::new(across * columns as i32, down * shown.len().div_ceil(columns) as i32);
     for (row, line) in (0..).zip(shown.chunks(columns)) {
         for (column, one) in (0..).zip(line) {
             let (left, top) = (column * across, row * down);
-            enlarge(&mut sheet, one.picture, (left, top), SCALE);
-            let under = top + height * SCALE;
-            sheet.fill(left, under, width * SCALE, 1, Ink::Dark);
-            sheet.fill(left + width * SCALE, top, 1, height * SCALE + 1, Ink::Dark);
+            enlarge(&mut sheet, one.picture, (left, top), scale);
+            let under = top + height * scale;
+            sheet.fill(left, under, width * scale, 1, Ink::Dark);
+            sheet.fill(left + width * scale, top, 1, height * scale + 1, Ink::Dark);
             for (digit, letter) in (0..).zip(one.step.to_string().bytes()) {
                 number(&mut sheet, letter - b'0', left + 2 + 4 * digit, under + 3);
             }

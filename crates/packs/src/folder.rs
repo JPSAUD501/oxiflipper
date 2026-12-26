@@ -18,6 +18,9 @@ pub const OLD_FOLDER: &str = "/ext/dolphin_custom";
 /// In bytes. In Momentum it is 31, and a longer one is in its list and cannot be found when it is chosen.
 pub const LONGEST_PACK_NAME: usize = 64;
 
+/// How the name of a file with a whole animation ends.
+pub const FILM: &str = ".film";
+
 /// Where the animations come from. They are those of the pack when it has a [`Path::Manifest`], and else the ones that come
 /// with the firmware, all of them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,6 +61,12 @@ pub enum Path<'a> {
         home: Home<'a>,
         name: &'a str,
         frame: Frame,
+    },
+    /// All of an animation in one file, in the place of its folder: see [`Film`](crate::Film). The format is ours, and it
+    /// wins over a folder with the same name.
+    Film {
+        home: Home<'a>,
+        name: &'a str,
     },
 }
 
@@ -110,6 +119,7 @@ impl fmt::Display for Path<'_> {
             Self::Manifest(home) => write!(f, "{home}/manifest.txt"),
             Self::Animation { home, name } => write!(f, "{home}/{name}/meta.txt"),
             Self::AnimationPicture { home, name, frame } => write!(f, "{home}/{name}/{frame}"),
+            Self::Film { home, name } => write!(f, "{home}/{name}{FILM}"),
         }
     }
 }

@@ -296,6 +296,23 @@ fn a_list_goes_on_where_it_stopped() {
 }
 
 #[test]
+fn a_file_is_found_from_any_place_of_its_folder() {
+    for (name, image) in cards() {
+        let (_, mut files) = mounted(image);
+        let whole = text(3, 7000);
+        for from in 0..40 {
+            let mut file = run(files.open_from("/dir/keep too.txt", Place::at(from))).unwrap();
+            let mut bytes = vec![0; whole.len()];
+            assert_eq!(run(files.read(&mut file, 0, &mut bytes)), Ok(whole.len()), "{name} from {from}");
+            assert_eq!(bytes, whole, "{name} from {from}");
+            let again = run(files.open_from("/dir/keep too.txt", file.place())).unwrap();
+            assert_eq!(again.place(), file.place(), "{name} from {from}");
+            assert_eq!(run(files.open_from("/dir/none.txt", Place::at(from))).err(), Some(Error::NotFound));
+        }
+    }
+}
+
+#[test]
 fn makes_every_change() {
     for (name, image) in cards() {
         for change in CHANGES {

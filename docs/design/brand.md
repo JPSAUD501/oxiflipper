@@ -40,18 +40,18 @@ The same animal as in the mark: a dark back, a light belly, a round eye and a sh
 `cargo dolphin` draws both places where it lives:
 
 - **In the firmware,** as pieces: one body, three tails, two fins, a few eyes and five pictures of a leap. [`ours.rs`](../../crates/animations/src/ours.rs) puts them together, for a card without animations and for what is wrong.
-- **In [`themes/Oxi`](../../themes/Oxi),** as the PNG and the text files that makers of themes use. Each animation is a small story without words, with a beginning, a turn and an end, and a short scene for a key. They are in [`stories`](../../tools/dolphin/src/stories.rs) by where they happen: at the surface, under it, at night, and in a bad mood. Some are there from the first level, more come as the dolphin grows, and three are for when nobody was there for long.
+- **In the theme `Oxi` for the card,** which is [made from the code](../architecture/packs.md#the-one-that-is-ours) and not kept in git. Each animation is a small story without words, with a beginning, a turn and an end, and a short scene for a key. They are in [`stories`](../../tools/dolphin/src/stories.rs) by where they happen: at the surface, under it, at night, and in a bad mood. Some are there from the first level, more come as the dolphin grows, and three are for when nobody was there for long.
 
 How a story is made:
 
 - **It begins and ends at home:** the dolphin at rest over the water, in the one place that [`stage.rs`](../../tools/dolphin/src/stage.rs) names, which is also where the firmware's own one rests. One animation goes over into the next there, without a jump. `cargo dolphin` refuses one that does not.
 - **It gets under water and into the night in front of the person.** It dives and the view follows. The night comes over the sky, and the day after it. Nothing is cut.
-- **What is quick has a picture for each step, up to 12 in a second. What is slow has half of them,** and water alone moves less often. A pose that has to be read is held. A picture that is the same as another one is one file.
+- **What is quick has a picture for each step, up to 12 in a second. What is slow has half of them,** and water alone moves less often. A pose that has to be read is held. A picture that is the same as another one is kept once.
 - **The top right corner is left to the status line.**
-- **A story has 254 steps at most,** because upstream counts them in one byte. All of them together are 1 MB of files. Upstream loads the pictures of one animation into memory at once, and the largest one is 49 KB.
+- **A story has 254 steps at most,** because upstream counts them in one byte. All of them together are 1 MB. Upstream loads the pictures of one animation into memory at once, and the largest one is 49 KB.
 - **At night only its outline is light,** so that it stays a dark dolphin.
 
-To judge one, `cargo dolphin sheets FOLDER` puts its pictures side by side, also as they are when the display is upright, at half the size. `cargo dolphin films FOLDER` plays it at its true speed.
+A small sheet of each story is in [`dolphin`](dolphin), and shows in a pull request what a change did to it. To judge one, `cargo dolphin sheets FOLDER` puts all its pictures side by side, also as they are when the display is upright, at half the size. `cargo dolphin films FOLDER` plays it at its true speed.
 
 ## Colors
 

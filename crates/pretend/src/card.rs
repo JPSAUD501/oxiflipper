@@ -22,6 +22,8 @@ struct Inside {
     /// A block that it can no longer read or write.
     broken: Option<u32>,
     written: usize,
+    /// How many times somebody read, however many blocks that was.
+    reads: usize,
 }
 
 impl Card {
@@ -45,6 +47,7 @@ impl Card {
             left: None,
             broken: None,
             written: 0,
+            reads: 0,
         })));
         run(Storage::new(card.clone()).format("PRETEND", 0x0f11_99e5, &mut |_| {})).expect("a card of this size");
         card
@@ -79,6 +82,12 @@ impl Card {
     /// How many blocks were written until now.
     pub fn written(&self) -> usize {
         self.0.borrow().written
+    }
+
+    /// How many times somebody read until now, however many blocks each time. A real card has to look for the place each
+    /// time, and that is what takes long.
+    pub fn read(&self) -> usize {
+        self.0.borrow().reads
     }
 
     /// What a computer finds in a file when this card is put into it now. None when there is no such file.
@@ -193,6 +202,7 @@ impl Blocks for Card {
     }
 
     async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+        self.0.borrow_mut().reads += 1;
         for (number, block) in (first..).zip(into) {
             Pause::default().await;
             let inside = self.0.borrow();

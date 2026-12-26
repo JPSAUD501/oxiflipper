@@ -5,12 +5,13 @@
 
 use core::{array, ops::ControlFlow};
 
+use oxiflipper_animations::Reel;
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_files::Place as TextPlace;
 use oxiflipper_packs::{
-    AnimationReader, BUILT_IN, Entry, Font, Frame, Letters, ManifestReader, Moving, Picture, PictureReader, Size,
-    Spelling, icon_names, is_name,
+    Animation, AnimationReader, BUILT_IN, Entry, FILM, Font, Frame, Held, Letters, ManifestReader, Moving, Picture,
+    PictureReader, Size, Spelling, icon_names, is_name,
 };
 use oxiflipper_ports::{Files, Folder, Path};
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -134,6 +135,8 @@ enum Thing<'a> {
     /// The list of the animations.
     Manifest,
     Animation,
+    /// An animation that is one file.
+    Film,
     /// A file of one of the two before.
     Part,
     /// It is not of a theme, so nobody looks at it.
@@ -162,6 +165,7 @@ impl<'a> Thing<'a> {
             }
             ([Some(top @ "Icons"), Some(_), Some(_), None, _], true) => Self::Moving(&path[top.len() + 1..]),
             ([Some("Anims"), Some("manifest.txt"), None, ..], false) => Self::Manifest,
+            ([Some("Anims"), Some(file), None, ..], false) if file.ends_with(FILM) => Self::Film,
             ([Some("Anims"), Some(_), None, ..], true) => Self::Animation,
             ([Some("Anims"), Some(_), Some(_), None, _], false)
             | ([Some("Icons"), Some(_), Some(_), Some(_), None], false) => Self::Part,
@@ -394,6 +398,11 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
                         self.summary.animations = self.summary.animations.saturating_add(1);
                     }
                 }
+                Thing::Film => {
+                    if self.film(path).await? {
+                        self.summary.animations = self.summary.animations.saturating_add(1);
+                    }
+                }
                 Thing::Manifest => {
                     has_manifest = true;
                     self.manifest(path).await?;
@@ -431,6 +440,14 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
         match self.files.open(Path::named(path)?).await {
             Ok(file) => Ok(Some(file)),
             Err(Error::NotFound) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn is_there(&mut self, path: &str) -> Result<bool, Error> {
+        match self.files.stat(Path::named(path)?).await {
+            Ok(_) => Ok(true),
+            Err(Error::NotFound | Error::BadName) => Ok(false),
             Err(error) => Err(error),
         }
     }
@@ -595,12 +612,42 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
             self.is_wrong(path, Why::Damaged).await;
         }
         let Some(animation) = animation else { return Ok(false) };
-        let steps = usize::from(animation.passive()) + usize::from(animation.active());
         let mut is_whole = true;
-        for number in (0..=u8::MAX).filter(|number| (0..steps).any(|step| animation.picture(step) == *number)) {
+        for number in pictures(&animation) {
             is_whole &= self.frame(folder, number, Spelling::Short, animation.size, None).await?.is_some();
         }
         Ok(is_whole)
+    }
+
+    /// The same for one that is one file. Every picture that it plays is read, both ways that the display is held.
+    async fn film(&mut self, path: &str) -> Result<bool, Error> {
+        let why = match Reel::open(self.files, Path::named(path)?).await? {
+            Ok(mut reel) => self.reel(&mut reel).await?,
+            Err(flaw) => Some(flaw.into()),
+        };
+        if let Some(why) = why {
+            self.is_wrong(path, why).await;
+        }
+        Ok(why.is_none())
+    }
+
+    async fn reel(&mut self, reel: &mut Reel) -> Result<Option<Why>, Error> {
+        let mut reader = AnimationReader::new();
+        let mut is_damaged = false;
+        let is_whole = reel.text(self.files, |part| is_damaged |= reader.read(part).is_err()).await?;
+        is_damaged |= !is_whole || reader.unfinished().is_some();
+        let Some(animation) = reader.finish().ok().filter(|_| !is_damaged) else { return Ok(Some(Why::Damaged)) };
+        let (rows, piece) = self.bench.bytes.split_at_mut(Size::MOST_BYTES);
+        let ways = [Some((Held::Landscape, animation.size)), reel.film.upright().map(|size| (Held::Portrait, size))];
+        for (held, size) in ways.into_iter().flatten() {
+            for number in pictures(&animation) {
+                let picture = (held, number, size);
+                if let Err(flaw) = reel.picture(self.files, picture, rows, &mut piece[..Bench::PIECE]).await? {
+                    return Ok(Some(flaw.into()));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// The list of the animations: whether each entry can be read, and whether what it names is there.
@@ -625,10 +672,9 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
             from = next;
             let folder = path.strip_suffix("/manifest.txt").unwrap_or_default();
             let animation = Line::from_format(format_args!("{folder}/{}", name.as_str()));
-            match self.files.stat(Path::named(animation.as_str())?).await {
-                Ok(_) => {}
-                Err(Error::NotFound | Error::BadName) => self.is_wrong(animation.as_str(), Why::Missing).await,
-                Err(error) => return Err(error),
+            let film = Line::from_format(format_args!("{folder}/{}{FILM}", name.as_str()));
+            if !self.is_there(film.as_str()).await? && !self.is_there(animation.as_str()).await? {
+                self.is_wrong(animation.as_str(), Why::Missing).await;
             }
         }
         if is_damaged || reader.finish().is_some() {
@@ -636,6 +682,12 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
         }
         Ok(())
     }
+}
+
+/// The numbers of the pictures that its steps show, each once.
+fn pictures(animation: &Animation) -> impl Iterator<Item = u8> {
+    let steps = usize::from(animation.passive()) + usize::from(animation.active());
+    (0..=u8::MAX).filter(move |number| (0..steps).any(|step| animation.picture(step) == *number))
 }
 
 /// Themes were in another folder in the first versions of Momentum. Each comes to where they are now, unless there is one

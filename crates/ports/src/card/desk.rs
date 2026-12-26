@@ -48,7 +48,7 @@ struct Paper {
 /// A question, with nothing borrowed.
 enum Wish {
     Nothing,
-    Open,
+    Open(Place),
     Create,
     Stat,
     List(Place),
@@ -221,7 +221,7 @@ impl Paper {
         self.paths = [0; 2];
         self.length = 0;
         self.wish = match ask {
-            Ask::Open(path) => self.about([*path], Wish::Open),
+            Ask::Open { path, from } => self.about([*path], Wish::Open(*from)),
             Ask::Create(path) => self.about([*path], Wish::Create),
             Ask::Stat(path) => self.about([*path], Wish::Stat),
             Ask::List { folder, from, .. } => self.about([*folder], Wish::List(*from)),
@@ -290,7 +290,7 @@ impl Paper {
         let (path, rest) = self.bytes.split_at_mut(first);
         let path = str::from_utf8(path).map_err(|_| Error::BadName)?;
         match &mut self.wish {
-            Wish::Open => return storage.open(path).await.map(Answer::File),
+            Wish::Open(from) => return storage.open_from(path, *from).await.map(Answer::File),
             Wish::Create => return storage.create(path).await.map(Answer::File),
             Wish::Stat => return storage.stat(path).await.map(Answer::Info),
             Wish::List(from) => {

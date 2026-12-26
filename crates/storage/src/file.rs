@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    Error, Storage,
+    Error, Place, Storage,
     blocks::{BLOCK, Blocks},
     entry::{ENTRY, Found, NewSet, Span, lasting, raw},
     names,
@@ -32,6 +32,7 @@ pub struct File {
     pub(crate) size: u64,
     pub(crate) valid: u64,
     is_read_only: bool,
+    place: Place,
     at: Cursor,
 }
 
@@ -43,7 +44,7 @@ pub(crate) struct Cursor {
 }
 
 impl File {
-    fn of(found: &Found, mark: u32, shape: &Shape, changes: u32) -> Result<Self, Error> {
+    fn of(found: &Found, mark: u32, shape: &Shape, changes: u32, place: Place) -> Result<Self, Error> {
         Ok(Self {
             span: found.span,
             mark,
@@ -53,6 +54,7 @@ impl File {
             size: found.size(),
             valid: found.valid(),
             is_read_only: found.is_read_only(),
+            place,
             at: Cursor::default(),
         })
     }
@@ -60,6 +62,11 @@ impl File {
     /// In bytes, as of the last call that used it.
     pub fn size(&self) -> u64 {
         self.size
+    }
+
+    /// Where its folder had it when it was opened, for [`Storage::open_from`].
+    pub fn place(&self) -> Place {
+        self.place
     }
 }
 
@@ -98,20 +105,28 @@ impl<'a> Bytes<'a> {
 
 impl<B: Blocks> Storage<B> {
     pub async fn open(&mut self, path: &str) -> Result<File, Error> {
+        self.open_from(path, Place::START).await
+    }
+
+    /// Opens a file that is likely to come after this place of its folder, and finds it wherever it is. Whoever opens the
+    /// files of a large folder one after the other gives the [`File::place`] of the last one, so that nobody goes through
+    /// all that came before it again.
+    pub async fn open_from(&mut self, path: &str, from: Place) -> Result<File, Error> {
         let shape = self.begin_to_read().await?;
-        match self.open_inside(&shape, path).await {
+        match self.open_inside(&shape, path, from).await {
             Ok(file) => Ok(file),
             Err(error) => self.failed(error),
         }
     }
 
-    async fn open_inside(&mut self, shape: &Shape, path: &str) -> Result<File, Error> {
-        let found = self.at(shape, path).await?;
+    async fn open_inside(&mut self, shape: &Shape, path: &str, from: Place) -> Result<File, Error> {
+        let found = self.at_from(shape, path, from).await?;
         if found.is_folder() {
             return Err(Error::IsAFolder);
         }
+        let place = Place::at(found.index);
         let (found, mark) = self.found_at(shape, found.span).await?;
-        File::of(&found, mark, shape, self.changes)
+        File::of(&found, mark, shape, self.changes, place)
     }
 
     /// What some entries have now, and the sum of what lasts in them.
@@ -165,7 +180,7 @@ impl<B: Blocks> Storage<B> {
         if mark != file.mark || found.is_folder() {
             return Err(Error::Changed);
         }
-        *file = File::of(&found, mark, shape, self.changes)?;
+        *file = File::of(&found, mark, shape, self.changes, file.place)?;
         Ok(())
     }
 

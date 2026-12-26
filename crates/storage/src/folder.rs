@@ -315,8 +315,24 @@ impl<B: Blocks> Storage<B> {
     }
 
     pub(crate) async fn find(&mut self, shape: &Shape, folder: Folder, name: &str) -> Result<Option<Found>, Error> {
-        let mut walk = self.walk(shape, folder, 0).await?;
-        self.find_with(shape, &mut walk, name, None).await
+        self.find_from(shape, folder, name, 0).await
+    }
+
+    /// Looks from the entry with this number on first, and then from the start.
+    pub(crate) async fn find_from(
+        &mut self,
+        shape: &Shape,
+        folder: Folder,
+        name: &str,
+        from: u32,
+    ) -> Result<Option<Found>, Error> {
+        let mut walk = self.walk(shape, folder, from).await?;
+        let mut found = self.find_with(shape, &mut walk, name, None).await?;
+        if found.is_none() && from > 0 {
+            walk = self.walk(shape, folder, 0).await?;
+            found = self.find_with(shape, &mut walk, name, None).await?;
+        }
+        Ok(found)
     }
 
     async fn find_with(

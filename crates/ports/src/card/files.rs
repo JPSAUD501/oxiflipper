@@ -30,7 +30,13 @@ impl<'p> Files<'p> {
 
     /// Nothing stays open, so there is no call to close a file.
     pub async fn open(&mut self, path: Path<'_>) -> Result<File, Error> {
-        match self.ask(Ask::Open(path)).await? {
+        self.open_from(path, Place::START).await
+    }
+
+    /// Opens a file that is likely to come after this place of its folder, such as the next one of many. `from` is the
+    /// [`File::place`] of the last one. The file is found wherever it is.
+    pub async fn open_from(&mut self, path: Path<'_>, from: Place) -> Result<File, Error> {
+        match self.ask(Ask::Open { path, from }).await? {
             Answer::File(file) => Ok(file),
             _ => Err(MIXED_UP),
         }

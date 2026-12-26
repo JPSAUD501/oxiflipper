@@ -4,15 +4,15 @@ use core::{future::poll_fn, mem, ops::ControlFlow, task::Poll};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
-use oxiflipper_files::Place;
+use oxiflipper_files::{Part, Place};
 use oxiflipper_packs::{
-    AnimationReader, Bubble, BubbleReader, Entry, Frame, Home, ManifestReader, Path, PictureReader, Playing, Size,
-    Span, Spelling, Tally, Turn,
+    AnimationReader, Bubble, BubbleReader, Entry, Frame, Held, Home, ManifestReader, Path, PictureReader, Playing,
+    Size, Span, Spelling, Tally, Turn,
 };
 use oxiflipper_ports::{Clock, Files, Path as OnCard, Random};
-use oxiflipper_storage::{Error, File};
+use oxiflipper_storage::{Error, File, Place as InFolder};
 
-use crate::{Name, Piece, Play};
+use crate::{Name, Piece, Play, Reel};
 
 /// How long the dolphin of the firmware stands in for an animation that cannot be read, before another one is tried.
 const STANDS: u32 = 60_000;
@@ -112,6 +112,28 @@ impl Source {
     }
 }
 
+/// Where the animation that plays is on the card. Both have its text in a file that stays open.
+enum Roll<'a> {
+    Film(Reel),
+    Folder {
+        home: Home<'a>,
+        name: &'a str,
+        text: File,
+        /// Where the last picture was, because the next one most often comes after it.
+        last: InFolder,
+        spelling: Spelling,
+    },
+}
+
+impl Roll<'_> {
+    fn text(&mut self) -> &mut File {
+        match self {
+            Self::Film(reel) => &mut reel.file,
+            Self::Folder { text, .. } => text,
+        }
+    }
+}
+
 impl Picked {
     fn new(entry: &Entry<'_>, from: Source) -> Self {
         Self { name: Name::of(entry.name), butthurt: entry.butthurt, level: entry.level, from }
@@ -167,12 +189,26 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
     }
 
     async fn open(&mut self, path: Path<'_>) -> Result<Option<File>, Error> {
-        let path = Line::from_format(format_args!("{path}"));
-        let opened = match OnCard::named(path.as_str()) {
-            Ok(path) => self.tools.files.open(path).await,
+        open_from(self.tools.files, path, InFolder::START).await
+    }
+
+    /// The film with this name when there is one, and else the folder.
+    async fn roll<'n>(&mut self, home: Home<'n>, name: &'n str) -> Result<Option<Roll<'n>>, Error> {
+        let film = Line::from_format(format_args!("{}", Path::Film { home, name }));
+        let opened = match OnCard::named(film.as_str()) {
+            Ok(path) => Reel::open(self.tools.files, path).await,
             Err(error) => Err(error),
         };
-        opened.map(Some).or_else(none_of)
+        match none_or(opened)? {
+            Some(reel) => Ok(reel.ok().map(Roll::Film)),
+            None => Ok(self.open(Path::Animation { home, name }).await?.map(|text| Roll::Folder {
+                home,
+                name,
+                text,
+                last: InFolder::START,
+                spelling: Spelling::Short,
+            })),
+        }
     }
 
     /// The list of the theme when it has one, and else the original one, and else that of ours. Says which.
@@ -204,10 +240,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             // What is wrong hides nothing else, and was said when the theme was prepared.
             _ => ControlFlow::Continue(()),
         });
-        match reading.await {
-            Ok(flow) => Ok(flow.break_value()),
-            Err(error) => none_of(error),
-        }
+        Ok(none_or(reading.await)?.and_then(ControlFlow::break_value))
     }
 
     /// The one with this name when it still may play, or one by chance. The animations that Momentum has inside its firmware
@@ -239,15 +272,22 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
     async fn perform(&mut self, picked: &Picked, stood: Option<oxiflipper_packs::Stood>) -> Result<bool, Error> {
         let theme = self.play.theme.clone();
         let (home, name) = (picked.from.home(theme.as_str()), picked.name.as_str());
-        let Some(mut meta) = self.open(Path::Animation { home, name }).await? else { return Ok(false) };
+        let Some(mut roll) = self.roll(home, name).await? else { return Ok(false) };
         let mut reader = AnimationReader::new();
-        let reading = self.tools.files.read_text(&mut meta, Place::START, |part| {
-            // A bubble that is wrong is left out.
-            let _ = reader.read(&part);
-            ControlFlow::<()>::Continue(())
-        });
-        if let Err(error) = reading.await {
-            return none_of::<()>(error).map(|_| false);
+        // A bubble that is wrong is left out.
+        let mut each = |part: &Part<'_>| _ = reader.read(part);
+        let read = match &mut roll {
+            Roll::Film(reel) => reel.text(self.tools.files, each).await,
+            Roll::Folder { text, .. } => {
+                let each = |part: Part<'_>| {
+                    each(&part);
+                    ControlFlow::<()>::Continue(())
+                };
+                self.tools.files.read_text(text, Place::START, each).await.map(|_| true)
+            }
+        };
+        if none_or(read)? != Some(true) {
+            return Ok(false);
         }
         let Ok(animation) = reader.finish() else { return Ok(false) };
         let size = animation.size;
@@ -256,7 +296,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             playing.stand(stood, self.chance()[0], self.now());
         }
         self.says(Piece::Begins(picked.name.clone())).await;
-        let mut bubble = self.bubble(&mut meta, playing.bubbles()).await?;
+        let mut bubble = self.bubble(roll.text(), playing.bubbles()).await?;
         self.says(Piece::Bubble(bubble)).await;
 
         // The numbers of the two pictures that the screen has. An animation that goes between two is read once.
@@ -265,7 +305,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             let number = Some(playing.picture());
             let is_other = shown != number;
             if is_other && next != number {
-                if !self.picture(home, name, playing.picture(), size).await? {
+                if !self.picture(&mut roll, playing.picture(), size).await? {
                     return Ok(false);
                 }
                 next = number;
@@ -277,7 +317,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             }
             let coming = playing.next_picture();
             if ![shown, next].contains(&Some(coming)) {
-                if !self.picture(home, name, coming, size).await? {
+                if !self.picture(&mut roll, coming, size).await? {
                     return Ok(false);
                 }
                 next = Some(coming);
@@ -300,9 +340,9 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             };
             let before = bubble;
             match (turn, bubble) {
-                (Turn::Part, _) => bubble = self.bubble(&mut meta, playing.bubbles()).await?,
+                (Turn::Part, _) => bubble = self.bubble(roll.text(), playing.bubbles()).await?,
                 (_, Some(old)) if playing.is_over(&old) => {
-                    bubble = self.bubble(&mut meta, Some(old.next)).await?.filter(|new| new.slot == old.slot);
+                    bubble = self.bubble(roll.text(), Some(old.next)).await?.filter(|new| new.slot == old.slot);
                 }
                 _ => {}
             }
@@ -336,34 +376,32 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         let reading = self.tools.files.read_text(meta, place, |part| {
             reader.read(&part).ok().flatten().map_or(ControlFlow::Continue(()), ControlFlow::Break)
         });
-        match reading.await {
-            Ok(flow) => Ok(flow.break_value()),
-            Err(error) => none_of(error),
-        }
+        Ok(none_or(reading.await)?.and_then(ControlFlow::break_value))
     }
 
     /// Reads a picture and gives it to the screen, as the next one. Says whether it is there and whole.
-    async fn picture(&mut self, home: Home<'_>, name: &str, number: u8, size: Size) -> Result<bool, Error> {
-        let path = |spelling| Path::AnimationPicture { home, name, frame: Frame { number, spelling } };
-        let mut opened = self.open(path(Spelling::Short)).await?;
-        if opened.is_none() {
-            opened = self.open(path(Spelling::TwoDigits)).await?;
-        }
-        let Some(mut file) = opened else { return Ok(false) };
-        let Bench { picture, piece } = &mut *self.tools.bench;
-        let Ok(mut reader) = PictureReader::new(size, picture) else { return Ok(false) };
-        let mut at = 0;
-        loop {
-            let count = match self.tools.files.read(&mut file, at, piece).await {
-                Ok(count) => count,
-                Err(error) => return none_of::<()>(error).map(|_| false),
-            };
-            if count == 0 || !reader.read(&piece[..count]) {
-                break;
+    async fn picture(&mut self, roll: &mut Roll<'_>, number: u8, size: Size) -> Result<bool, Error> {
+        let Tools { files, bench: Bench { picture, piece }, .. } = &mut self.tools;
+        let is_whole = match roll {
+            // Only drawings in landscape are played yet. Upright, the screen shows them at half the size.
+            Roll::Film(reel) => {
+                let read = reel.picture(files, (Held::Landscape, number, size), picture, piece).await;
+                none_or(read)?.is_some_and(|read| read.is_ok())
             }
-            at += count as u64;
-        }
-        if reader.finish().is_err() {
+            Roll::Folder { home, name, last, spelling, .. } => {
+                let path = |spelling| Path::AnimationPicture { home: *home, name, frame: Frame { number, spelling } };
+                let mut opened = open_from(files, path(*spelling), *last).await?;
+                if opened.is_none() {
+                    let other = if *spelling == Spelling::Short { Spelling::TwoDigits } else { Spelling::Short };
+                    opened = open_from(files, path(other), *last).await?;
+                    *spelling = other;
+                }
+                let Some(mut file) = opened else { return Ok(false) };
+                *last = file.place();
+                none_or(one_file(files, &mut file, size, picture, piece).await)?.unwrap_or(false)
+            }
+        };
+        if !is_whole {
             return Ok(false);
         }
         self.says(Piece::Size(size)).await;
@@ -377,7 +415,38 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
     }
 }
 
+async fn open_from(files: &mut Files<'_>, path: Path<'_>, from: InFolder) -> Result<Option<File>, Error> {
+    let path = Line::from_format(format_args!("{path}"));
+    none_or(match OnCard::named(path.as_str()) {
+        Ok(path) => files.open_from(path, from).await,
+        Err(error) => Err(error),
+    })
+}
+
+/// Reads a picture that has a file for itself. Says whether it is whole.
+async fn one_file(
+    files: &mut Files<'_>,
+    file: &mut File,
+    size: Size,
+    picture: &mut [u8],
+    piece: &mut [u8],
+) -> Result<bool, Error> {
+    let Ok(mut reader) = PictureReader::new(size, picture) else { return Ok(false) };
+    let mut at = 0;
+    loop {
+        let count = files.read(file, at, piece).await?;
+        if count == 0 || !reader.read(&piece[..count]) {
+            return Ok(reader.finish().is_ok());
+        }
+        at += count as u64;
+    }
+}
+
 /// Only a card that is gone ends the work. A file that cannot be read is the same as none.
-fn none_of<T>(error: Error) -> Result<Option<T>, Error> {
-    if error == Error::Gone { Err(error) } else { Ok(None) }
+fn none_or<T>(read: Result<T, Error>) -> Result<Option<T>, Error> {
+    match read {
+        Ok(read) => Ok(Some(read)),
+        Err(Error::Gone) => Err(Error::Gone),
+        Err(_) => Ok(None),
+    }
 }

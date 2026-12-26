@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# What a computer makes for the device. It needs a heap.
+make = []
+
 [dependencies]
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
@@ -14,6 +18,7 @@ oxiflipper-files.workspace = true
 [dev-dependencies]
 oxiflipper-golden.workspace = true
 oxiflipper-oracle.workspace = true
+oxiflipper-packs = { path = ".", features = ["make"] }
 proptest.workspace = true
 serde = "1.0"
 serde_json = "1.0"

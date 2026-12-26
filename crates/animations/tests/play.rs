@@ -7,9 +7,10 @@ use std::cell::RefCell;
 use oxiflipper_animations::{Act, Bench, Paused, Piece, Play, Tools, play};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_design::{Canvas, Frame, Moment, Text, Turn};
-use oxiflipper_packs::{Conditions, Pace, Stay};
+use oxiflipper_dolphin::theme::{self, Form};
+use oxiflipper_packs::{Conditions, Pace, Stay, make};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
-use oxiflipper_pretend::{Device, Tasks};
+use oxiflipper_pretend::{Card, Device, Tasks};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_storage::{Error, Storage};
 
@@ -47,6 +48,14 @@ impl Room {
             let file = [&[0], &rows[..]].concat();
             self.device.card.put(&format!("{folder}/{name}/frame_{number}.bm"), &file);
         }
+    }
+
+    /// The same animation that is there as a folder, as one file.
+    fn film(&self, folder: &str, name: &str) -> Vec<u8> {
+        let file = |file: String| self.device.card.file(&format!("{folder}/{name}/{file}"));
+        let text = String::from_utf8(file("meta.txt".into()).expect("it was put there")).expect("a text");
+        let pictures: Vec<_> = (0..=255).map_while(|number| file(format!("frame_{number}.bm"))).collect();
+        make::film(&text, &pictures, None).expect("it fits")
     }
 
     fn list(&self, folder: &str, names: &[&str]) {
@@ -236,4 +245,63 @@ fn another_one_comes_when_it_is_time() {
     assert!(room.jobs.change(1, slow));
     tasks.settle();
     assert_eq!(room.seen().0, first);
+}
+
+#[test]
+fn a_film_plays_as_its_folder_does_and_a_damaged_one_does_not() {
+    let drawn = Room::new();
+    drawn.put("dolphin", "Walk", "0 1 2", (2, 1), HELLO);
+    let film = drawn.film("dolphin", "Walk");
+    let damaged = |at: usize| {
+        let mut film = film.clone();
+        film[at] ^= 1;
+        film
+    };
+    // The last byte of the pictures is in the one that a key shows, and the text comes after it.
+    let text = film.len() - drawn.device.card.file("dolphin/Walk/meta.txt").expect("it is there").len();
+    for (film, plays) in [(film.clone(), true), (damaged(text - 1), false), (damaged(film.len() - 1), false)] {
+        let room = Room::new();
+        room.device.card.put("dolphin/Walk.film", &film);
+        room.list("dolphin", &["Walk"]);
+        let mut tasks = all_of(&room);
+        room.start(1, wanted());
+        tasks.settle();
+        tasks.run_for(&room.device.clock, 500);
+        assert!(room.jobs.change(1, Play { pressed: 1, ..wanted() }));
+        tasks.settle();
+        let shows = if plays { (Some(2), Some("Hi\nthere".to_owned())) } else { (None, None) };
+        assert_eq!(room.seen(), shows);
+    }
+}
+
+/// The animation of ours with the most pictures, on a card of 4 GB, which has clusters of 32 KB. How often a card is asked
+/// for each step says how many pictures in a second it can keep up with.
+#[test]
+fn the_next_picture_costs_a_card_little() {
+    let animations = oxiflipper_dolphin::draw(&["Jellyfish"]);
+    let steps = animations[0].passive.len();
+    // The most for one step, and all of them.
+    let played = |form| {
+        let mut room = Room::new();
+        room.device.card = Card::with_blocks(8 << 20);
+        for (path, bytes) in theme::files(&animations, form).expect("a theme") {
+            room.device.card.put(&format!("asset_packs/{}/{path}", theme::NAME), &bytes);
+        }
+        let mut tasks = all_of(&room);
+        let conditions = Conditions { shows_all: true, ..wanted().conditions };
+        room.start(1, Play { conditions, ..wanted() });
+        tasks.settle();
+        let (before, mut most) = (room.device.card.read(), 0);
+        for _ in 0..steps {
+            let before = room.device.card.read();
+            tasks.run_for(&room.device.clock, 1000 / u64::from(animations[0].per_second));
+            most = most.max(room.device.card.read() - before);
+        }
+        assert!(room.act.borrow().has_picture());
+        (most, room.device.card.read() - before)
+    };
+    let (most, all) = played(Form::Films);
+    assert!(most <= 2 && all <= steps, "a film: {most} at once, and {all} for {steps} steps");
+    let (most, all) = played(Form::Folders);
+    assert!(most <= 18 && all <= 6 * steps, "a folder: {most} at once, and {all} for {steps} steps");
 }

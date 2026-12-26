@@ -13,11 +13,17 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "make")]
+extern crate alloc;
+
 mod animation;
 mod choice;
+mod film;
 mod flaw;
 mod folder;
 mod font;
+#[cfg(feature = "make")]
+pub mod make;
 mod manifest;
 mod notice;
 mod picture;
@@ -27,8 +33,9 @@ mod text;
 
 pub use animation::{Animation, AnimationReader, Bubble, BubbleReader, Tail};
 pub use choice::{Conditions, Draw, Tally};
+pub use film::{Cut, Film, Held, Sum};
 pub use flaw::Flaw;
-pub use folder::{Frame, Home, LONGEST_PACK_NAME, OLD_FOLDER, PACKS, Path, Spelling, is_name, order};
+pub use folder::{FILM, Frame, Home, LONGEST_PACK_NAME, OLD_FOLDER, PACKS, Path, Spelling, is_name, order};
 pub use font::{Font, Glyph};
 pub use manifest::{BUILT_IN, Entry, ManifestReader, Span};
 pub use notice::{Card, Notice, Notices};

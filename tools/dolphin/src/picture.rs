@@ -3,7 +3,11 @@
 //! A picture of dots, and the shapes that are drawn on it. Places are in dots, from the upper left corner on, and a shape
 //! may be anywhere between them.
 
-use std::{fs::File, io::BufWriter, path::Path};
+use std::{
+    fs::File,
+    io::{BufWriter, Write},
+    path::Path,
+};
 
 pub type Point = (f32, f32);
 
@@ -138,13 +142,22 @@ impl Picture {
         other
     }
 
-    /// Black on white, as the makers of themes have it.
+    /// Black on white.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let mut encoder = png::Encoder::new(BufWriter::new(File::create(path)?), self.width as u32, self.height as u32);
+        self.write(BufWriter::new(File::create(path)?))
+    }
+
+    pub fn write(&self, to: impl Write) -> std::io::Result<()> {
+        let mut encoder = png::Encoder::new(to, self.width as u32, self.height as u32);
         encoder.set_color(png::ColorType::Grayscale);
         encoder.set_depth(png::BitDepth::One);
         encoder.write_header()?.write_image_data(&self.bits())?;
         Ok(())
+    }
+
+    /// As the device has it on the card: the first dot of a row is the lowest bit, and 1 is dark.
+    pub fn rows(&self) -> Vec<u8> {
+        self.bits().into_iter().map(|byte| !byte.reverse_bits()).collect()
     }
 
     /// Row by row, eight dots in a byte, and 1 for a light one.

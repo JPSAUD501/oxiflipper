@@ -82,6 +82,15 @@ impl Size {
         }
     }
 
+    /// For a display that is held upright.
+    pub(crate) fn upright(width: u8, height: u8) -> Result<Self, Flaw> {
+        match (width, height) {
+            (0, _) | (_, 0) => Err(Flaw::Empty),
+            (1..=64, 1..=128) => Ok(Self { width, height }),
+            _ => Err(Flaw::TooLarge),
+        }
+    }
+
     /// Takes the first [`OF_ICON`](Self::OF_ICON) bytes of the file, or as many as there are.
     pub fn of_icon(start: &[u8]) -> Result<Self, Flaw> {
         let [width, height] = numbers(start)?;

@@ -21,7 +21,7 @@ pub enum Why {
     WrongSize,
     Missing,
     NotAFont,
-    /// A text file with something in it that makes no sense.
+    /// A text file with something in it that makes no sense, or a file that is not as it was written.
     Damaged,
 }
 
@@ -31,7 +31,7 @@ impl From<Flaw> for Why {
             Flaw::TooLarge => Self::TooBig,
             Flaw::CutShort => Self::CutShort,
             Flaw::Empty => Self::WrongSize,
-            Flaw::OtherKind => Self::Damaged,
+            Flaw::OtherKind | Flaw::Damaged => Self::Damaged,
         }
     }
 }

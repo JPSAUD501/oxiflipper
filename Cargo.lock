@@ -1659,6 +1659,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
+ "oxiflipper-dolphin",
  "oxiflipper-files",
  "oxiflipper-packs",
  "oxiflipper-ports",
@@ -1830,6 +1831,7 @@ dependencies = [
 name = "oxiflipper-area-look"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-animations",
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
@@ -1964,8 +1966,8 @@ version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.9.1",
  "object",
+ "oxiflipper-dolphin",
  "oxiflipper-rescue",
- "oxiflipper-themes",
  "oxiflipper-update",
 ]
 
@@ -2062,6 +2064,7 @@ version = "0.1.0"
 name = "oxiflipper-dolphin"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-packs",
  "png",
 ]
 
@@ -2329,6 +2332,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-oracle",
+ "oxiflipper-packs",
  "proptest",
  "serde",
  "serde_json",

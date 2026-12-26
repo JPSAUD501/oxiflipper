@@ -6,6 +6,7 @@
 //! - [`play`] does it: it picks an animation, reads its pictures ahead and knows when each is due.
 //! - [`Act`] is what the screen has of it: the picture that shows, the next one, and what the dolphin says. It hears of
 //!   both in a [`Piece`] at a time.
+//! - [`Reel`] is an animation that is one file, as those of our theme are. A theme of Momentum has a folder for each.
 //! - [`Ours`] is the dolphin of the firmware, for when nothing plays.
 //!
 //! What the files say and which animation may play is in `oxiflipper-packs`.
@@ -16,6 +17,7 @@
 mod act;
 mod ours;
 mod play;
+mod reel;
 
 use oxiflipper_design::Text;
 use oxiflipper_packs::{Bubble, Conditions, Entry, LONGEST_PACK_NAME, Pace, Size, Stood};
@@ -23,8 +25,9 @@ use oxiflipper_packs::{Bubble, Conditions, Entry, LONGEST_PACK_NAME, Pace, Size,
 pub use act::{Act, balloon, balloon_size};
 pub use ours::Ours;
 pub use play::{Bench, Tools, play};
+pub use reel::Reel;
 
-/// The name of an animation, which is its folder.
+/// The name of an animation, which is that of its folder or its file.
 pub type Name = Text<{ Entry::LONGEST_NAME }>;
 
 /// What is to play. With any other one the same work goes on, so none of its numbers starts it again.

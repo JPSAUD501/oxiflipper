@@ -7,7 +7,7 @@ use std::convert::Infallible;
 
 use oxiflipper_area_look::{Found, Why};
 use oxiflipper_files::{Error, Fault, Part, parts};
-use oxiflipper_packs::{Animation, AnimationReader, Font, ManifestReader, Size};
+use oxiflipper_packs::{Animation, AnimationReader, FILM, Font, ManifestReader, Size};
 
 use crate::Packed;
 
@@ -20,6 +20,8 @@ pub fn explain(packed: &Packed, path: &str, why: Why) -> (String, String) {
     let is_text = own.ends_with(".txt");
     let says = match why {
         _ if is_text => text(own, &file.bytes),
+        Why::CutShort if own.ends_with(FILM) => "a part of it is missing at its end. Copy it again".into(),
+        _ if own.ends_with(FILM) => "it is not as it was made. Copy it again".into(),
         Why::TooBig if own.ends_with(".u8f") => tall(&file.bytes),
         Why::TooBig => large(own, &file.bytes),
         Why::CutShort if own.ends_with(".u8f") => "it ends in the middle of a letter. Make it again".into(),

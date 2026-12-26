@@ -11,7 +11,7 @@ use std::{
 };
 
 use oxiflipper_files::parts;
-use oxiflipper_packs::{AnimationReader, Entry, Letters, Size, is_name};
+use oxiflipper_packs::{AnimationReader, Entry, FILM, Letters, Size, is_name};
 
 use crate::{
     Error, Kind, letters,
@@ -218,12 +218,22 @@ impl Packing<'_> {
                 self.says(Kind::Wrong, LIST, format!("\"{name}\" cannot be the name of an animation"));
                 continue;
             }
+            // One that is a whole file is made already, and only by whoever has its pictures.
+            let film = format!("{name}{FILM}");
+            if files.contains(&film) {
+                let from = format!("Anims/{film}");
+                let bytes = self.read(&from)?;
+                self.add(from.clone(), &from, bytes);
+                continue;
+            }
             self.animation(&format!("Anims/{name}"))?;
         }
-        for folder in folders {
-            if !names.iter().any(|name| name.split('/').next() == Some(&folder)) {
+        let films = files.iter().filter(|name| name.ends_with(FILM));
+        for animation in folders.iter().chain(films) {
+            let name = animation.strip_suffix(FILM).unwrap_or(animation);
+            if !names.iter().any(|listed| listed.split('/').next() == Some(name)) {
                 const WHY: &str = "manifest.txt does not name it, so it would never play, and it is not packed";
-                self.says(Kind::Note, &format!("Anims/{folder}"), WHY);
+                self.says(Kind::Note, &format!("Anims/{animation}"), WHY);
             }
         }
         Ok(())
