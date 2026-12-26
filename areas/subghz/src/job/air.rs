@@ -848,9 +848,11 @@ pub async fn send(
     let carrier = Carrier { frequency: tuned.frequency, duty: 1_000_000 };
     let mut sender = Sender::new(radio.emitter(), permit, stop);
     let (sent, now) = (Cell::new(0), Cell::new(how.how));
-    // Asked when a whole one went out.
+    let is_recording = matches!(signal, Out::Recording(..));
+    let least = if how.how == How::Held && !is_recording { least } else { 1 };
+    // Asked when a whole one went out, and for the first time after the least that has to.
     let goes_on = || {
-        sent.set(sent.get() + 1);
+        sent.set(sent.get().max(least - 1) + 1);
         if let Some(Work::Send(next)) = change() {
             now.set(next.how);
         }
@@ -859,7 +861,6 @@ pub async fn send(
             How::Times(times) => sent.get() < times,
         }
     };
-    let least = if how.how == How::Held { least } else { 1 };
     let end = match signal {
         Out::Code(code) => whole(&mut sender, carrier, code, least, goes_on).await,
         Out::Bits => whole(&mut sender, carrier, bits.play(), least, goes_on).await,
