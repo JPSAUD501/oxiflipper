@@ -14,6 +14,9 @@ const TYPE_IT: Both = Both("Type it", "Digitar");
 const SAVED: Both = Both("Saved", "Salvo");
 const IN_CARDS: Both = Both("It is in Cards", "Está em Cartões");
 const NOT_SAVED: Both = Both("Not saved", "Não salvou");
+const ANOTHER_NAME: Both = Both("New name", "Outro nome");
+const LONG_NAME: Both = Both("The name is too long", "O nome é longo");
+const NOT_TAKEN: Both = Both("The SD card did not take it", "O cartão SD não aceitou");
 
 /// The words of a keyboard. `taken` is why a text cannot be used as it is.
 pub const fn commands(language: Language, save: Both, taken: Both) -> Commands<'static> {
@@ -39,16 +42,17 @@ pub struct Wanted {
 pub type Free = [u8; Wanted::COUNT];
 
 impl Wanted {
-    pub const COUNT: usize = 4;
+    pub const COUNT: usize = 5;
     /// The type with a number, which is what most cards are saved as in a hurry.
-    const KIND: usize = 3;
+    const KIND: usize = 4;
 
     /// Without a number.
     pub fn base(&self, row: usize) -> &str {
         match row {
-            0 => Both("Office", "Escritório").of(self.language),
-            1 => Both("School", "Escola").of(self.language),
-            2 => self.sort.say(Both("Building", "Prédio"), Both("Gate", "Portão")).of(self.language),
+            0 => Both("Gate", "Portão").of(self.language),
+            1 => Both("Building", "Prédio").of(self.language),
+            2 => Both("Office", "Escritório").of(self.language),
+            3 => Both("School", "Escola").of(self.language),
             _ => self.kind.as_str(),
         }
     }
@@ -97,6 +101,13 @@ impl Naming {
         Self { selected: selected.min(Self::ROWS - 1), keyboard, ..Self::default() }
     }
 
+    /// With this name on the keyboard, for one that [cannot be used](needs_another).
+    pub fn typing(name: &str) -> Self {
+        let keyboard = Keyboard::new(Alphabet::File, LONGEST);
+        let keyboard = keyboard.clone().with_text(name).unwrap_or(keyboard);
+        Self { selected: Self::ROWS - 1, keyboard: Some(keyboard), ..Self::default() }
+    }
+
     pub fn is_typing(&self) -> bool {
         self.keyboard.is_some()
     }
@@ -136,10 +147,11 @@ impl Naming {
                 return show(Row::new(TYPE_IT.of(language), open).icon(Icon::Pencil));
             };
             let icon = match at {
-                0 => Icon::Computer,
-                1 => Icon::Folder,
-                2 if wanted.sort == Sort::Key => Icon::Gate,
-                2 => Icon::House,
+                0 => Icon::Gate,
+                1 => Icon::House,
+                2 => Icon::Badge,
+                3 => Icon::Door,
+                _ if wanted.sort == Sort::Key => Icon::Contact,
                 _ => Icon::Card,
             };
             show(Row::new(Name(wanted.name(at, *number).as_str()), save).icon(icon));
@@ -177,12 +189,26 @@ impl Naming {
     }
 }
 
-/// It is on the card, or why it is not. OK tries again with the same name.
+/// Whether the name is why it was not saved. Then the same one again would only fail again.
+pub const fn needs_another(problem: ProblemCode) -> bool {
+    matches!(problem, ProblemCode::Exists | ProblemCode::TooLong)
+}
+
+/// It is on the card, or why it is not. OK tries again with the same name, or leads to [another](needs_another).
 pub fn show_saved(name: &str, problem: Option<ProblemCode>, to: &mut Shown<'_>, language: Language) {
     let (icon, heading, body, action) = match problem {
         None => (Icon::Check, SAVED, IN_CARDS, None),
         Some(code) => {
-            (Icon::Warning, NOT_SAVED, why(code), Some(Action::press(common::TRY_AGAIN.of(language)).commits()))
+            let body = match code {
+                ProblemCode::Exists => why(code),
+                ProblemCode::TooLong => LONG_NAME,
+                _ => NOT_TAKEN,
+            };
+            let action = match needs_another(code) {
+                true => Action::press(ANOTHER_NAME.of(language)),
+                false => Action::press(common::TRY_AGAIN.of(language)).commits(),
+            };
+            (Icon::Warning, NOT_SAVED, body, Some(action))
         }
     };
     let message = Message {

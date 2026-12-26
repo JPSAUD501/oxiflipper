@@ -10,7 +10,7 @@ const DAMAGED: Both = Both("Damaged", "Com defeito");
 const TYPE: Both = Both("Unknown type", "Tipo desconhecido");
 const VERSION: Both = Both("Made by a newer version", "De uma versão mais nova");
 const NOT_A_CARD: Both = Both("Not a card file", "Não é de cartão");
-const GONE: Both = Both("It is not there any more", "Não está mais lá");
+const GONE: Both = Both("It was deleted or moved", "Foi apagado ou movido");
 const NOT_YET: Both = Both("Not in this version yet", "Ainda não nesta versão");
 const IN_USE: Both = Both("Name in use", "Nome em uso");
 

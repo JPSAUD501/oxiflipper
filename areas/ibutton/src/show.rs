@@ -34,7 +34,7 @@ impl Does {
 }
 
 /// What goes with the names that are proposed.
-const PLACES: [Icon; NAMES] = [Icon::Badge, Icon::Door, Icon::House, Icon::Gate, Icon::Key];
+const PLACES: [Icon; NAMES] = [Icon::Gate, Icon::House, Icon::Badge, Icon::Door, Icon::Key];
 
 pub(crate) const fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Message<'a> {
     Message { picture, heading, body, progress: None }
@@ -48,7 +48,23 @@ pub(crate) const fn check<'a>(heading: &'a str, body: &'a str) -> Message<'a> {
     message(Picture::Icon(Icon::Check), heading, body)
 }
 
-/// Why something was not saved, or did not open.
+/// Whether the name is why it was not saved. Then the same one again would only fail again.
+pub(crate) const fn needs_another(code: ProblemCode) -> bool {
+    matches!(code, ProblemCode::Exists | ProblemCode::TooLong)
+}
+
+/// Why something was not saved.
+const fn why_not_saved(code: ProblemCode) -> Both {
+    match code {
+        ProblemCode::TooLong => w::LONG_NAME,
+        ProblemCode::NotFound | ProblemCode::Changed | ProblemCode::Exists | ProblemCode::TooManyOpen => why(code),
+        // Another screen came over it, and the card has nothing to do with that.
+        ProblemCode::Stopped => w::NOTHING,
+        _ => w::NOT_TAKEN,
+    }
+}
+
+/// Why something did not open, or was changed by somebody else.
 const fn why(code: ProblemCode) -> Both {
     match code {
         ProblemCode::NotFound => w::GONE,
@@ -156,7 +172,7 @@ impl Ibutton {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let number = numbers.and_then(|numbers| numbers.get(at).copied());
                     let (Some(number), Some(key), Some(icon)) = (number, self.key(), PLACES.get(at)) else {
-                        return give(Row::of(Action::press(sight.say(w::TYPE_IT))).icon(Icon::Keyboard));
+                        return give(Row::of(Action::press(sight.say(w::TYPE_IT))).icon(Icon::Pencil));
                     };
                     let name = w::proposed(at, key.protocol(), number, language);
                     give(Row::new(name.as_str(), Action::press(sight.say(w::SAVE)).commits()).icon(*icon));
@@ -181,11 +197,14 @@ impl Ibutton {
                 to.view("saved", &View::new(title, Content::Message(check(sight.say(w::SAVED), body))));
             }
             Screen::NotSaved { why: code, keep } => {
-                let content = Content::Message(warning(sight.say(w::NOT_SAVED), sight.say(why(*code))));
-                let again = Action::press(sight.say(common::TRY_AGAIN));
+                let content = Content::Message(warning(sight.say(w::NOT_SAVED), sight.say(why_not_saved(*code))));
+                let again = match needs_another(*code) {
+                    true => Action::press(sight.say(w::ANOTHER_NAME)),
+                    false => Action::press(sight.say(common::TRY_AGAIN)),
+                };
                 // To write again to what somebody else changed would only fail again.
                 let is_hopeless = matches!((code, keep), (ProblemCode::Changed, Some(Keep::Edit { .. })));
-                let action = (!is_hopeless).then_some(if keep.is_some() { again.commits() } else { again });
+                let action = (!is_hopeless).then_some(if keep.is_some() && !needs_another(*code) { again.commits() } else { again });
                 to.view("not-saved", &View { action, ..View::new(title, content) });
             }
             Screen::Opening { .. } => {

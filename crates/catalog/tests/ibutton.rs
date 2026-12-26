@@ -336,7 +336,7 @@ const ON_CARD: &str = "ibutton/Gate.ibtn";
 
 #[test]
 fn a_key_is_read_saved_and_used_at_a_reader() {
-    use Button::{Back, Down, Ok};
+    use Button::{Back, Ok};
     let room = Room::new();
     room.device.card.put(ON_CARD, FILE.as_bytes());
     let mut port = Port::new(&room);
@@ -346,7 +346,7 @@ fn a_key_is_read_saved_and_used_at_a_reader() {
     assert_eq!(port.screen(), "ibutton.found");
 
     // There is a gate already, so this is the second one.
-    port.press(&[Ok, Down, Down, Down, Ok]);
+    port.press(&[Ok, Ok]);
     assert_eq!(port.screen(), "ibutton.saved");
     assert_eq!(port.file("ibutton/Gate 2.ibtn"), FILE);
     port.wait(1500);
@@ -378,7 +378,7 @@ fn a_key_with_a_wrong_check_is_only_kept_when_the_person_wants_it() {
     port.wait(800);
     assert_eq!(port.screen(), "ibutton.unsure");
     port.press(&[Button::Down, Button::Ok, Button::Ok]);
-    assert_eq!(port.file("ibutton/Office.ibtn"), FILE.replace("22\n", "23\n"));
+    assert_eq!(port.file("ibutton/Gate.ibtn"), FILE.replace("22\n", "23\n"));
 }
 
 #[test]

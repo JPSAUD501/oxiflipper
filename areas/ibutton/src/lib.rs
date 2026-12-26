@@ -529,6 +529,11 @@ impl Ibutton {
                 _ => Screen::Naming { keyboard: Keyboard::new(Alphabet::File, LONGEST) },
             },
             Screen::NotSaved { keep: None, .. } => Self::names(language),
+            Screen::NotSaved { why, keep: Some(Keep::New { path, .. }) } if show::needs_another(*why) => {
+                let keyboard = Keyboard::new(Alphabet::File, LONGEST);
+                let name = Subject::saved(path.clone()).title();
+                Screen::Naming { keyboard: keyboard.clone().with_text(name.as_str()).unwrap_or(keyboard) }
+            }
             Screen::NotSaved { keep: Some(keep), .. } => Self::keeping(keep.clone()),
             Screen::Details { .. } if self.path().is_some() => Screen::Menu { selected: 0 },
             Screen::Details { .. } => Self::names(language),

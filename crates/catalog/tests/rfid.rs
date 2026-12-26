@@ -288,7 +288,7 @@ fn a_card_is_read_from_the_coil_and_saved_to_a_file() {
     port.wait(800);
     assert_eq!(port.screen(), "rfid.saved", "{}", port.screen());
     port.wait(1500);
-    let file = port.file("lfrfid/Office.rfid").expect("the card is on the SD card");
+    let file = port.file("lfrfid/Gate.rfid").expect("the card is on the SD card");
     assert!(file.contains("Key type: EM4100"), "{file}");
     assert!(file.contains("Data: 12 34 56 78 9A"), "{file}");
 }
@@ -314,7 +314,7 @@ fn a_card_that_was_read_waits_for_the_sd_card_and_is_saved_then() {
     assert_eq!(port.screen(), "rfid.name");
     port.press(&[Key::Ok]);
     port.wait(800);
-    assert!(port.has("lfrfid/Office.rfid"), "{}", port.screen());
+    assert!(port.has("lfrfid/Gate.rfid"), "{}", port.screen());
 }
 
 #[test]

@@ -25,7 +25,7 @@ pub use copy::{Chip, Copied, Copying, Ready, There, it_is};
 pub use facts::Facts;
 pub use lists::{Door, Doors};
 pub use menu::{Chosen, Extra, Menu, Menus};
-pub use name::{Free, Naming, Pressed, Wanted, commands, show_saved};
+pub use name::{Free, Naming, Pressed, Wanted, commands, needs_another, show_saved};
 pub use read::{Hearing, Reading, Way, show_ways};
 pub use tag::{Sort, Tag};
 pub use using::{Reader, show_found, show_ready, show_use};

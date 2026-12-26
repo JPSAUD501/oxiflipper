@@ -17,7 +17,7 @@ use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagCop
 use oxiflipper_rfid::{Card as Badge, t5577};
 use oxiflipper_tags::{
     Broken, Chosen, Copied, Copying, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Ready, Tag, There, Wanted,
-    Wrong,
+    Wrong, needs_another,
 };
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Door, End, Ending, Entry, Errand, Kinds, Language, Lead,
@@ -648,6 +648,11 @@ impl Area for Rfid {
                 Screen::Ways { selected } => {
                     self.listen = view::WAYS.get(*selected).map_or(Listen::Turns, |(_, listen)| *listen);
                     self.back()
+                }
+                Screen::Saved { name, problem: Some(code) } if needs_another(*code) => {
+                    let naming = Naming::typing(name.as_str());
+                    self.screen = Screen::Naming { naming, is_known: false, saving: None };
+                    Change::Opened.into()
                 }
                 Screen::Saved { name, problem: Some(_) } => {
                     let saving = Some(name.clone());

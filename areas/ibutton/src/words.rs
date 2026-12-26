@@ -44,7 +44,7 @@ pub(crate) const DELETE: Both = Both("Delete", "Apagar");
 pub(crate) const SAVE_AS: Both = Both("Save as", "Salvar como");
 /// The names that are proposed for a new key, before that of its kind.
 const PLACES: [Both; NAMES - 1] =
-    [Both("Office", "Escritório"), Both("School", "Escola"), Both("Building", "Prédio"), Both("Gate", "Portão")];
+    [Both("Gate", "Portão"), Both("Building", "Prédio"), Both("Office", "Escritório"), Both("School", "Escola")];
 pub(crate) const TYPE_IT: Both = Both("Type it", "Digitar");
 pub(crate) const NAME: Both = Both("Name", "Nome");
 pub(crate) const SAVING: Both = Both("Saving", "Salvando");
@@ -53,6 +53,9 @@ pub(crate) const IN_CARDS: Both = Both("It is in Cards", "Está em Cartões");
 pub(crate) const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 pub(crate) const CHANGED: Both = Both("It changed. Open it again", "Mudou. Abra de novo");
 pub(crate) const IN_USE: Both = Both("Name in use", "Nome em uso");
+pub(crate) const LONG_NAME: Both = Both("The name is too long", "O nome é longo");
+pub(crate) const ANOTHER_NAME: Both = Both("New name", "Outro nome");
+pub(crate) const NOT_TAKEN: Both = Both("The SD card did not take it", "O cartão SD não aceitou");
 pub(crate) const SPACE: Both = Both("Space", "Espaço");
 pub(crate) const ALL: Both = Both("All", "Tudo");
 pub(crate) const NEXT: Both = Both("Next", "Próximo");
@@ -112,7 +115,7 @@ pub(crate) const DAMAGED: Both = Both("Damaged", "Com defeito");
 pub(crate) const UNKNOWN_TYPE: Both = Both("Unknown type", "Tipo desconhecido");
 const NEWER: Both = Both("Made by a newer version", "De uma versão mais nova");
 const NO_CARD_FILE: Both = Both("Not a card file", "Não é de cartão");
-pub(crate) const GONE: Both = Both("It is not there any more", "Não está mais lá");
+pub(crate) const GONE: Both = Both("It was deleted or moved", "Foi apagado ou movido");
 pub(crate) const NOTHING: Both = Both("", "");
 
 /// As it is written on a key, or what people call one that has no name of its own.

@@ -51,11 +51,12 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     give("", read(Screen::At(Place::More(0))));
     let naming = |row| Screen::Naming { naming: Naming::on_row(row), is_known: true, saving: None };
     give("", read(naming(0)));
-    give("type", read(naming(3)));
-    give("", read(naming(5)));
+    give("type", read(naming(4)));
+    give("", read(naming(6)));
     let name = Line::of("Escritório");
     give("", read(Screen::Saved { name: name.clone(), problem: None }));
-    give("failed", read(Screen::Saved { name, problem: Some(ProblemCode::Failed) }));
+    give("failed", read(Screen::Saved { name: name.clone(), problem: Some(ProblemCode::Failed) }));
+    give("in-use", read(Screen::Saved { name, problem: Some(ProblemCode::Exists) }));
 
     give("", saved(Screen::At(Place::Ready)));
     let long = InHand { path: Some(Line::of(LONG)), ..office.clone() };

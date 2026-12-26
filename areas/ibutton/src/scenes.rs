@@ -128,7 +128,7 @@ fn kept(give: Give<'_>) {
 
     let names = |selected, numbers| Screen::Names { selected, numbers, language: Language::English };
     give("", new(ds1990(), names(0, Some([1, 1, 1, 1, 1]))));
-    give("numbers", new(ds1990(), names(3, Some([2, 1, 1, 12, 4]))));
+    give("numbers", new(ds1990(), names(3, Some([12, 2, 1, 1, 4]))));
     give("reading", new(ds1990(), names(0, None)));
     let keyboard = || Keyboard::new(Alphabet::File, LONGEST);
     give("", new(ds1990(), Screen::Naming { keyboard: keyboard() }));
@@ -141,6 +141,7 @@ fn kept(give: Give<'_>) {
     give("again", saved(GATE, ds1990(), Screen::Saved { is_new: false }));
     let not = |why| new(ds1990(), Screen::NotSaved { why, keep: Some(keep()) });
     give("", not(ProblemCode::Failed));
+    give("in-use", not(ProblemCode::Exists));
     let edit = Keep::Edit { edit: Edit::Number { bytes: Piece::NOTHING, as_typed: true }, line: None };
     give("changed", saved(GATE, ds1996(), Screen::NotSaved { why: ProblemCode::Changed, keep: Some(edit) }));
 }
