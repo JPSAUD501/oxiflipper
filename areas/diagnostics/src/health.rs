@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Action, Content, Details, Fact, Icon, Scroll, Text, Touch, View};
 use oxiflipper_ports::bench::{Inside, Task};
-use oxiflipper_ui::{Around, Both, Change, Language, Shown, Sight};
+use oxiflipper_ui::{Around, Both, Change, Language, Route, Shown, Sight};
 
 use crate::{
     Give, Options, Place, Screen, What,
@@ -87,7 +87,8 @@ impl Page for Problems {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, Options>) -> Then {
         if is_ok && self.health.is_some_and(|health| health.tight.is_some()) {
-            return Then::To(Place::Tasks);
+            // Back comes here again, and not to where the tasks usually are.
+            return Then::Go(Route::to(Place::Tasks.whole_name()));
         }
         self.scroll.touch(touch);
         STAY
