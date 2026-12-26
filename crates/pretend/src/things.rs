@@ -96,7 +96,7 @@ impl Random {
 }
 
 impl ports::Random for Random {
-    fn fill(&self, bytes: &mut [u8]) {
+    fn fill(&self, bytes: &mut [u8]) -> Result<(), ports::NoneLeft> {
         for bytes in bytes.chunks_mut(8) {
             // SplitMix64, by Sebastiano Vigna.
             self.0.set(self.0.get().wrapping_add(0x9e37_79b9_7f4a_7c15));
@@ -106,6 +106,7 @@ impl ports::Random for Random {
             number ^= number >> 31;
             bytes.copy_from_slice(&number.to_le_bytes()[..bytes.len()]);
         }
+        Ok(())
     }
 }
 

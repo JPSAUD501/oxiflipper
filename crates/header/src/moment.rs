@@ -12,12 +12,17 @@ const TICKS: u128 = 32_768;
 const BEATS: u128 = 64_000_000;
 
 impl Moment {
-    /// How many microseconds passed since that one. The beats say exactly, and the ticks how often they went round.
+    /// How many microseconds passed since that one.
     pub const fn since(self, earlier: Self) -> u64 {
+        self.beats_since(earlier) / 64
+    }
+
+    /// The same in beats, which say it exactly. The ticks say how often they went round.
+    pub const fn beats_since(self, earlier: Self) -> u64 {
         let about = (self.ticks.saturating_sub(earlier.ticks) as u128 * BEATS / TICKS) as u64;
         let beats = self.beats.wrapping_sub(earlier.beats) as u64;
         // The round that is the nearest to what the ticks say.
         let rounds = (about + (1 << 31)).saturating_sub(beats) >> 32;
-        ((rounds << 32) + beats) / 64
+        (rounds << 32) + beats
     }
 }
