@@ -86,7 +86,7 @@ export declare function remove(path: string): Promise<boolean>;
 /** A folder with everything in it. What the script did not make itself goes to the trash. */
 export declare function rmrf(path: string): Promise<boolean>;
 export declare function rename(from: string, to: string): Promise<boolean>;
-/** Gives false when something is at `to`. */
+/** Gives false when something else is at `to`, and leaves that as it was. */
 export declare function copy(from: string, to: string): Promise<boolean>;
 
 /** @param filesystem `/ext` for the card */

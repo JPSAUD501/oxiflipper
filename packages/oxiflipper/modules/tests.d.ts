@@ -1,4 +1,4 @@
-/** Checks that end the script when they fail. Only in test builds of the firmware, and on a computer. */
+/** A check that fails throws, which ends a script that does not catch it. */
 
 export * as default from "./tests.js";
 

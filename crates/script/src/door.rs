@@ -12,6 +12,7 @@ use crate::machine::Machine;
 use crate::memory::{Root, Shape, WORD};
 use crate::number;
 use crate::object::Walked;
+use crate::text::Letters;
 use crate::value::{Kind, Tag, Value};
 
 /// The members of a module or of an object. They are part of the program, so a script pays no memory for them.
@@ -145,6 +146,11 @@ pub trait Values {
     fn new_text(&mut self, text: &[u8]) -> Result<Value, Fault>;
     /// An `ArrayBuffer` with these bytes.
     fn new_buffer(&mut self, bytes: &[u8]) -> Result<Value, Fault>;
+    /// A text or an `ArrayBuffer` of so many zeros, for one that is too long to have at hand: [`Self::fill`] puts its bytes
+    /// in, a part at a time. A text needs two of them at least, and nobody gets to see it before it has them all.
+    fn new_space(&mut self, is_text: bool, bytes: usize) -> Result<Value, Fault>;
+    /// Writes from this byte of it on. What comes after its end is left out.
+    fn fill(&mut self, space: Value, from: usize, bytes: &[u8]);
     fn new_object(&mut self) -> Result<Object, Fault>;
     fn new_list(&mut self) -> Result<List, Fault>;
     fn append(&mut self, list: List, value: Value) -> Result<(), Fault>;
@@ -465,6 +471,23 @@ impl Values for Machine<'_> {
             }
             Ok(buffer)
         })
+    }
+
+    fn new_space(&mut self, is_text: bool, bytes: usize) -> Result<Value, Fault> {
+        self.make(|machine| match is_text {
+            true => machine.new_letters(Letters::Ascii, bytes).map(Value::block),
+            false => machine.new_buffer(bytes),
+        })
+    }
+
+    fn fill(&mut self, space: Value, from: usize, bytes: &[u8]) {
+        let Some(block) = space.as_block() else { return };
+        let length = self.memory.bytes(block).len();
+        let count = bytes.len().min(length.saturating_sub(from));
+        self.memory.write(self.memory.span(block).start + from, bytes.get(..count).unwrap_or_default());
+        if from + count == length && self.memory.shape(block) == Shape::Text {
+            self.memory.set_letters(block, Letters::of(self.memory.bytes(block)));
+        }
     }
 
     fn new_object(&mut self) -> Result<Object, Fault> {
