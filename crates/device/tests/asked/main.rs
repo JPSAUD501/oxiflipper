@@ -2,6 +2,7 @@
 
 //! What programs get when they ask, on a card in memory.
 
+mod areas;
 #[path = "../../../storage/tests/files/card.rs"]
 #[allow(dead_code, reason = "the tests of the files use the rest")]
 mod card;
