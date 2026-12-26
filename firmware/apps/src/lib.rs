@@ -9,10 +9,12 @@
 use core::{arch::asm, cell::UnsafeCell, mem::MaybeUninit, panic::PanicInfo};
 
 use oxiflipper_calls::{Call, DESK, Firmware, TooMuch, Writer};
-use oxiflipper_kit::{App, Origin};
+use oxiflipper_kit::Origin;
 
 #[doc(hidden)]
 pub use oxiflipper_calls::{Inside, Written};
+#[doc(hidden)]
+pub use oxiflipper_kit::App;
 
 /// Memory that only the app and the firmware know, and never both at a time.
 #[doc(hidden)]
@@ -26,6 +28,10 @@ impl<T> Own<T> {
     #[expect(clippy::new_without_default, reason = "it is only for a static")]
     pub const fn new() -> Self {
         Self(UnsafeCell::new(MaybeUninit::uninit()))
+    }
+
+    pub const fn zeros() -> Self {
+        Self(UnsafeCell::new(MaybeUninit::zeroed()))
     }
 }
 
@@ -58,14 +64,20 @@ fn call(call: Call, length: usize) -> usize {
 
 /// All that a program does. `length` is that of the first message.
 #[doc(hidden)]
-pub fn run<A: App>(length: usize, inside: &'static Own<Inside<A>>) -> ! {
+pub fn run<A: App, const ROOM: usize>(
+    length: usize,
+    inside: &'static Own<Inside<A>>,
+    room: &'static Own<[u8; ROOM]>,
+) -> ! {
     // SAFETY: this is called once, when the program begins, so nobody else has either. The desk has a message, or zeros, and
     // both are bytes.
     let (inside, desk) = unsafe { ((*inside.0.get()).write(Inside::new()), (*DESK_MEMORY.0.get()).assume_init_mut()) };
+    // SAFETY: the same holds for the room, which has zeros.
+    let room = unsafe { (*room.0.get()).assume_init_mut() };
     let mut outside = Outside { desk };
     let mut length = length;
     loop {
-        length = match inside.answer(length, &mut outside) {
+        length = match inside.answer(length, room, &mut outside) {
             Ok(said) => call(Call::Next, said),
             Err(TooMuch) => fail("its screen is too much", None),
         };
@@ -149,7 +161,8 @@ macro_rules! app {
 
         extern "C" fn run(length: usize) -> ! {
             static INSIDE: $crate::Own<$crate::Inside<$app>> = $crate::Own::new();
-            $crate::run(length, &INSIDE)
+            static ROOM: $crate::Own<[u8; <$app as $crate::App>::ROOM]> = $crate::Own::zeros();
+            $crate::run(length, &INSIDE, &ROOM)
         }
 
         #[panic_handler]

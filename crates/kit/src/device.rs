@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{Icon, Message, Picture, Rgb};
 
-use crate::{Both, Language};
+use crate::{Block, Both, Crypt, Language, NoKey};
 
 /// What an app does with the device besides the screen and the speaker.
 ///
@@ -42,6 +42,22 @@ pub trait Device {
     /// Tells the dolphin what the person did here, once it is done. What that is worth, and how often on one day, only
     /// the dolphin knows. That the app was opened it knows by itself. It counts while something covers the screen too.
     fn did(&mut self, deed: Deed);
+
+    /// A key that only this app gets, and only on this device, and the same one each time. What is locked with it can be
+    /// read by nobody who has the card alone. It is wiped by whoever asked for it, as a password is. When the device is
+    /// set up anew there is another one.
+    fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
+        Err(NoKey::Silent)
+    }
+
+    /// Works on these blocks with a key inside the chip that nobody can read: AES-256, each block mixed with the one before
+    /// (CBC), and the first with `start`. It is for the files of an app that made such a key in Momentum. Nothing here
+    /// makes one, because it can never be undone. The slot is one of [`SLOTS`](crate::SLOTS). After an error all of the
+    /// blocks are 0.
+    fn use_slot(&mut self, _slot: u8, _crypt: Crypt, _start: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        blocks.fill(Block::default());
+        Err(NoKey::Silent)
+    }
 }
 
 /// How many times on and off one [`Device::vibrate`] takes, both counted.

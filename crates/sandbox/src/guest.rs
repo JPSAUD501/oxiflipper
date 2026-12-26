@@ -3,12 +3,12 @@
 use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
-    Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader, Request,
+    BLOCKS, Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader, Request,
     Said, Tune, Writer, put_entry, put_reply, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Scroll, Signal, Turn, View};
 use oxiflipper_kit::{
-    Battery, Clock, Device, Entry, Language, NOTES, Note, SAMPLES, STROKES, Sound, Stroke, Trouble, Units,
+    Battery, Block, Clock, Device, Entry, Language, NOTES, NoKey, Note, SAMPLES, SLOTS, STROKES, Sound, Stroke, Trouble, Units,
     bluetooth::Name,
 };
 
@@ -16,6 +16,7 @@ use crate::{
     cage::{Cage, Left},
     fault::Fault,
     files::{Files, Piece, Pieces},
+    secrets::Slots,
 };
 
 /// How long an app sleeps at least, in milliseconds. The display does not show more pictures than that.
@@ -154,7 +155,7 @@ pub struct Guest<'s, C, F, S, D> {
     screen: &'s Screen,
 }
 
-impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
+impl<'s, C: Cage, F: Files, S: Sound, D: Device + Slots> Guest<'s, C, F, S, D> {
     /// The first thing to tell it is [`Event::Open`]. The screen is for this app from here on.
     ///
     /// Whoever has the speaker knows what is on the display, so `sound` takes nothing while something else is. The same is
@@ -252,6 +253,8 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
                     let length = if let Some(heard) = hear(&mut self.sound, request) {
                         heard.answer(&mut self.cage)
                     } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {
+                        length
+                    } else if let Some(length) = crypt(&mut self.cage, &mut self.device, request).await? {
                         length
                     } else {
                         act(&mut self.cage, &mut self.files, request).await?
@@ -365,9 +368,32 @@ fn serve(cage: &mut impl Cage, device: &mut impl Device, request: Request<'_>) -
             let given = device.random_bytes(bytes);
             return Some(with_reply(cage, |to| to.put(given.ok().map(|()| &*bytes))));
         }
+        Request::OwnKey => {
+            let key = device.own_key();
+            return Some(with_reply(cage, |to| {
+                to.put(key.err());
+                to.put(key.unwrap_or_default());
+            }));
+        }
         _ => return None,
     }
     Some(answer(cage, Ok(())))
+}
+
+/// The same for the keys inside the chip, which take a while.
+async fn crypt(cage: &mut impl Cage, slots: &mut impl Slots, request: Request<'_>) -> Result<Option<usize>, End> {
+    let Request::UseSlot { slot, crypt, start, blocks } = request else { return Ok(None) };
+    let mut room = [Block::default(); BLOCKS];
+    let (whole, rest) = blocks.as_chunks();
+    let room = room.get_mut(..whole.len()).filter(|_| rest.is_empty()).ok_or(End::Nonsense)?;
+    room.copy_from_slice(whole);
+    let done = if SLOTS.contains(&slot) { slots.work(slot, crypt, &start, room).await } else { Err(NoKey::Empty) };
+    Ok(Some(with_reply(cage, |to| {
+        to.put(done.err());
+        if done.is_ok() {
+            to.raw(room.as_flattened());
+        }
+    })))
 }
 
 /// Does what the app asked for, and says how long the answer is that is on the desk now.
@@ -412,7 +438,7 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             }
             saved
         }
-        // Only `Asked` waits for the first two, and `hear` and `serve` took the others.
+        // Only `Asked` waits for the first two, and `hear`, `serve` and `crypt` took the others.
         Request::Piece(_)
         | Request::Keep
         | Request::Play(_)
@@ -424,7 +450,9 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::Vibrate(_)
         | Request::Backlight(_)
         | Request::RandomBytes { .. }
-        | Request::Tell(_) => return Err(End::Nonsense.into()),
+        | Request::Tell(_)
+        | Request::OwnKey
+        | Request::UseSlot { .. } => return Err(End::Nonsense.into()),
         Request::Size { name } => {
             let size = files.size(name).await;
             if let Ok(size) = size {

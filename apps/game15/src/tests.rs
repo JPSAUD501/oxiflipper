@@ -41,6 +41,7 @@ impl Played {
                 sound: &mut Silence,
                 device: &mut Still,
                 hardware: &mut NoHardware,
+                room: &mut [],
             },
         )
     }
@@ -105,6 +106,7 @@ impl Played {
             sound: &mut Silence,
             device: &mut Still,
             hardware: &mut NoHardware,
+            room: &mut [],
         };
         let app = Game15::open(None, &mut with);
         let mut played = Self { app, slot, random, steps: 0, felt: Vec::new(), waiting: Vec::new(), slides: None };

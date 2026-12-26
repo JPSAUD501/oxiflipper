@@ -303,6 +303,7 @@ mod tests {
             sound: &mut Silence,
             device: &mut Still,
             hardware: &mut NoHardware,
+            room: &mut [],
         };
         let mut app = MultiDice::open(None, &mut with);
         app.score = Score([score::MOST, 999]);

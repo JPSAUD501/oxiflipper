@@ -9,7 +9,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
+    About, App, Battery, Both, Change, Clock, Crypt, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
     Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
     Units, With, hid,
 };
@@ -307,6 +307,9 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Vibrate(Beats::new(&[300, 50])),
         Request::Backlight(Some(40)),
         Request::RandomBytes { most: 256 },
+        Request::OwnKey,
+        Request::UseSlot { slot: 12, crypt: Crypt::Encrypt, start: [1; 16], blocks: &[2; 16] },
+        Request::UseSlot { slot: 100, crypt: Crypt::Decrypt, start: [1; 16], blocks: &[2; 32] },
     ];
     let kinds = [Kind::SubGhz, Kind::Rfid, Kind::Nfc, Kind::Infrared, Kind::ContactKey];
     let with_kind = [
@@ -386,7 +389,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["e927bf0d", "60353132", "df50ab35", "ba388f5a", "69a84cce"],
+        ["e927bf0d", "d9d53566", "df50ab35", "ba388f5a", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }

@@ -8,12 +8,12 @@ use embassy_futures::select::select;
 use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
 use oxiflipper_design::{Signal, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
+    self as kit, Battery, Block, Clock, Crypt, DateTime, Deed, Glow, Hours, Language, NoKey, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
     Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, Now, Screen};
+use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, Now, Screen, Slots};
 use oxiflipper_storage::Storage;
 
 /// One thing that the app does when it gets its turn. It sees the answer to the one before on the desk.
@@ -177,6 +177,18 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+
+    fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
+        Ok([7; 32])
+    }
+}
+
+/// It has a key in slot 12, which changes each byte by one.
+impl Slots for Mute {
+    async fn work(&mut self, slot: u8, _: Crypt, _: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        blocks.as_flattened_mut().iter_mut().for_each(|byte| *byte += 1);
+        if slot == 12 { Ok(()) } else { Err(NoKey::Empty) }
+    }
 }
 
 struct Room {
@@ -630,4 +642,29 @@ fn an_app_gives_strokes_and_its_screen_stays() {
         assert_eq!(screen.wakes(), Some(9000));
         assert_eq!(guest.strokes(NOW, 9, &mut into).await, Err(End::Nonsense), "more than it was asked for");
     });
+}
+
+#[test]
+fn a_key_of_the_chip_is_used_only_where_it_is_an_apps() {
+    let room = Room::new();
+    let use_slot = |slot| asks(Request::UseSlot { slot, crypt: Crypt::Encrypt, start: [0; 16], blocks: &[1; 32] });
+    let sees = |answer: Vec<u8>, mut then: Step| -> Step {
+        Box::new(move |desk, length| {
+            assert_eq!(desk[..length], answer);
+            then(desk, length)
+        })
+    };
+    let steps = vec![
+        asks(Request::OwnKey),
+        sees([&[0, 0][..], &[7; 32]].concat(), use_slot(12)),
+        sees([&[0, 0][..], &[2; 32]].concat(), use_slot(11)),
+        // Nothing of the blocks comes back.
+        sees(vec![0, 1, 0], use_slot(13)),
+        sees(vec![0, 1, 0], says(Did::Stay, None)),
+    ];
+    assert_eq!(room.play(steps), Ok(()));
+    let half = asks(Request::UseSlot { slot: 12, crypt: Crypt::Encrypt, start: [0; 16], blocks: &[1; 17] });
+    assert_eq!(room.play(vec![half]), Err(End::Nonsense));
+    let many = asks(Request::UseSlot { slot: 12, crypt: Crypt::Encrypt, start: [0; 16], blocks: &[1; 17 * 16] });
+    assert_eq!(room.play(vec![many]), Err(End::Nonsense));
 }

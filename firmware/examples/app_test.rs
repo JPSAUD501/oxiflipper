@@ -24,12 +24,12 @@ use oxiflipper_calls::{Answer, Did, Event, LONGEST_CARD};
 use oxiflipper_counter::Counter;
 use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Touch, Turn, View};
 use oxiflipper_kit::{
-    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, NoHardware,
-    NoRandom, Note, Order, Over, Random, Rgb, Sound, Trouble, Units, With, bluetooth::Name,
+    self as kit, Answer as Known, App, Battery, Block, Clock, Crypt, DateTime, Deed, Entry, Files, Glow, Hours, Language, NoHardware,
+    NoKey, NoRandom, Note, Order, Over, Random, Rgb, Sound, Trouble, Units, With, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
-use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, load};
+use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, Slots, load};
 use oxiflipper_tetris::Tetris;
 use panic_probe as _;
 
@@ -255,7 +255,7 @@ fn with<'a>(
     hardware: &'a mut NoHardware,
 ) -> With<'a> {
     let Now { language, units, turn, clock, battery, .. } = at(now);
-    With { now, language, units, name: NAME, turn, clock, battery, random, files, sound, device, hardware }
+    With { now, language, units, name: NAME, turn, clock, battery, random, files, sound, device, hardware, room: &mut [] }
 }
 
 fn picture(screen: &Screen) -> Frame {
@@ -442,6 +442,12 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+}
+
+impl Slots for Mute {
+    async fn work(&mut self, _: u8, _: Crypt, _: &Block, _: &mut [Block]) -> Result<(), NoKey> {
+        Err(NoKey::Empty)
+    }
 }
 
 /// A folder with one file, that takes whatever is saved and keeps none of it.
