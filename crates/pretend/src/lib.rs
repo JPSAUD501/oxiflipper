@@ -25,12 +25,14 @@
 mod air;
 mod card;
 mod clock;
+mod disk;
 mod tasks;
 mod things;
 
 pub use air::{Ear, Emitter, Play};
 pub use card::Card;
 pub use clock::Clock;
+pub use disk::Disk;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Battery, Person, Random, Said, Store};
 
@@ -45,6 +47,7 @@ pub struct Device {
     pub random: Random,
     pub person: Person,
     pub battery: Battery,
+    pub disk: Disk,
 }
 
 impl Device {
@@ -58,6 +61,7 @@ impl Device {
             random: Random::new(),
             person: Person::new(),
             battery: Battery::new(),
+            disk: Disk::new(),
             clock,
         }
     }

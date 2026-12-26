@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::ops::ControlFlow;
+use core::{num::NonZeroU32, ops::ControlFlow};
 
 use crate::{
     Error, Name, Stamp,
@@ -8,7 +8,7 @@ use crate::{
     cache::Cache,
     entry::{
         ARCHIVE, BITMAP, CARD_LABEL, CASES, ENTRY, ERASED, FOLDER, Found, HIDDEN, LABEL, NewSet, READ_ONLY, Raw,
-        SYSTEM, asleep, raw,
+        SYSTEM, Span, asleep, raw,
     },
     folder::{Folder, set_exfat_place, set_fat_place},
     names::{self, PLAN, from_code_page, to_code_page},
@@ -39,9 +39,18 @@ pub struct Storage<B> {
     pub(crate) note: Result<u32, Error>,
     /// Moves on when a change is done or given up, so that an open file knows when to look again.
     pub(crate) changes: u32,
+    /// The file that one user has for itself.
+    pub(crate) held: Option<Held>,
+    /// How many times one was held, which tells the user from another one.
+    pub(crate) holds: u32,
     /// The name of the entry that was read last.
     pub(crate) name: [u16; names::LONGEST_NAME + 1],
     pub(crate) now: Stamp,
+}
+
+pub(crate) struct Held {
+    pub hold: NonZeroU32,
+    pub span: Span,
 }
 
 /// What FAT32 itself says about how many clusters are free. It has to go before the next change.
@@ -125,6 +134,8 @@ impl<B: Blocks> Storage<B> {
             is_full: false,
             note: Err(Error::NotFound),
             changes: 0,
+            held: None,
+            holds: 0,
             name: [0; names::LONGEST_NAME + 1],
             now: Stamp::EARLIEST,
         }
@@ -133,6 +144,11 @@ impl<B: Blocks> Storage<B> {
     /// The card itself, for what is not about files. Whoever writes to it unmounts before, and mounts again after.
     pub fn card(&mut self) -> &mut B {
         &mut self.card
+    }
+
+    /// Whether somebody [holds](Self::hold) a file.
+    pub fn is_held(&self) -> bool {
+        self.held.is_some()
     }
 
     /// The date that files get from now on.
@@ -241,6 +257,7 @@ impl<B: Blocks> Storage<B> {
         (self.loose, self.freeing) = (Loose::NOTHING, Freeing::NOTHING);
         (self.free, self.count, self.near) = (None, Count::Hidden, 0);
         (self.is_full, self.note) = (false, Err(Error::NotFound));
+        self.held = None;
         self.changes = self.changes.wrapping_add(1);
     }
 
@@ -499,6 +516,7 @@ impl<B: Blocks> Storage<B> {
 
     async fn delete_inside(&mut self, shape: &Shape, path: &str) -> Result<(), Error> {
         let found = self.at(shape, path).await?;
+        self.check_free(&found.span)?;
         if found.is_read_only() {
             return Err(Error::Protected);
         }
@@ -532,6 +550,7 @@ impl<B: Blocks> Storage<B> {
         names::check(name)?;
         let from_folder = self.folder(shape, from_folder, None).await?;
         let found = self.find(shape, from_folder, from_name).await?.ok_or(Error::NotFound)?;
+        self.check_free(&found.span)?;
         let mut folder = self.folder(shape, to_folder, Some(found.span)).await?;
         let chain = found.chain(shape)?;
         let mut over = None;
@@ -539,6 +558,7 @@ impl<B: Blocks> Storage<B> {
             over = self.find(shape, folder, name).await?.filter(|over| over.span != found.span);
         }
         if let Some(over) = over {
+            self.check_free(&over.span)?;
             if over.is_folder() || found.is_folder() {
                 return Err(Error::IsAFolder);
             }

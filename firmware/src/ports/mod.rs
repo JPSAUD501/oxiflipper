@@ -5,8 +5,12 @@
 pub mod backlight;
 pub mod battery;
 pub mod beacons;
+#[expect(dead_code, reason = "nobody starts it yet")]
+pub mod card_reader;
 pub mod cipher;
 pub mod clock;
+#[expect(dead_code, reason = "nobody starts it yet")]
+pub mod disk;
 pub mod ear;
 pub mod emitter;
 pub mod files;

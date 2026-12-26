@@ -57,6 +57,8 @@ enum Wish {
     Read { file: File, at: u64 },
     Write { file: File, at: u64 },
     Shorten { file: File, size: u64 },
+    Lengthen { file: File, size: u64 },
+    LayImage { file: File, serial: u32, done: u32 },
     MakeFolder,
     Delete,
     Rename,
@@ -247,6 +249,8 @@ impl Paper {
                 Wish::Append
             }
             Ask::Shorten { file, size } => Wish::Shorten { file: file.clone(), size: *size },
+            Ask::Lengthen { file, size } => Wish::Lengthen { file: file.clone(), size: *size },
+            Ask::LayImage { file, serial, done } => Wish::LayImage { file: file.clone(), serial: *serial, done: *done },
             Ask::Copy { file, range } => Wish::Copy { file: file.clone(), range: range.clone() },
             Ask::Finish => Wish::Finish,
             Ask::Mount => Wish::Mount,
@@ -275,6 +279,8 @@ impl Paper {
             }
             (_, Ask::Write { file, .. }, Wish::Write { file: now, .. })
             | (_, Ask::Shorten { file, .. }, Wish::Shorten { file: now, .. })
+            | (_, Ask::Lengthen { file, .. }, Wish::Lengthen { file: now, .. })
+            | (_, Ask::LayImage { file, .. }, Wish::LayImage { file: now, .. })
             | (_, Ask::Copy { file, .. }, Wish::Copy { file: now, .. }) => file.clone_from(now),
             (Answer::Next(_), Ask::List { each, .. }, _) => {
                 let mut entries = self.bytes.get(self.paths[0]..self.length).unwrap_or_default();
@@ -326,6 +332,10 @@ impl Paper {
                 }
             }
             Wish::Shorten { file, size } => storage.shorten(file, *size).await?,
+            Wish::Lengthen { file, size } => storage.lengthen(file, *size).await?,
+            Wish::LayImage { file, serial, done } => {
+                return storage.lay_image(file, *serial, *done).await.map(Answer::Laid);
+            }
             Wish::MakeFolder => storage.make_folder(path).await?,
             Wish::Delete => storage.delete(path).await?,
             wish @ (Wish::Rename | Wish::Replace) => {
