@@ -65,6 +65,8 @@ struct Room {
     jobs: Runner<Work, Found, 4>,
     desks: [Desk; 2],
     result: Cell<Option<Result<(), ProblemCode>>>,
+    /// The part whose code does the next work, when that is not the one of [`part_of`].
+    part: Cell<Option<u8>>,
 }
 
 struct Stage<'r> {
@@ -75,7 +77,13 @@ struct Stage<'r> {
 
 impl Room {
     fn new() -> Self {
-        Self { device: Device::new(), jobs: Runner::new(), desks: [Desk::new(), Desk::new()], result: Cell::new(None) }
+        Self {
+            device: Device::new(),
+            jobs: Runner::new(),
+            desks: [Desk::new(), Desk::new()],
+            result: Cell::new(None),
+            part: Cell::new(None),
+        }
     }
 
     async fn work(&self) {
@@ -96,11 +104,18 @@ impl Room {
                 language: Language::English,
                 change: &|| changes.take(),
             };
-            let (part, stop, tell) = (part_of(&asked), running.stop(), running.tell::<Found>());
+            let part = self.part.take().unwrap_or_else(|| part_of(&asked));
+            let (stop, tell) = (running.stop(), running.tell::<Found>());
             self.result
                 .set(running.run(&self.device.clock, || work(part, &asked, tools, &mut held, stop, &tell)).await);
         }
     }
+}
+
+/// One whose screens open over the list, and that listens meanwhile.
+fn part_over_the_list() -> u8 {
+    let settle = Work::Settle { saves_all: false };
+    (0..Subghz::PARTS).find(|part| does(*part, &LISTEN) && !does(*part, &settle)).expect("there is one")
 }
 
 /// The part of the area that does it. For a program that is one of the last, with more to say.
@@ -527,6 +542,41 @@ fn what_was_heard_is_still_there_for_the_next_time_with_its_place_and_its_name()
     stage.stop(Why::Person);
     drop(stage);
     assert_eq!(Stage::new(&room).does(Work::Recall).1.len(), 2);
+}
+
+#[test]
+fn what_is_heard_over_the_list_comes_to_the_card_when_the_list_is_back() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    stage.start(LISTEN);
+    stage.give(&pressed(&remote(7)));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(heard)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!(stage.does(save(What::Heard(heard.at), "Gate")).0, Ok(()));
+
+    // Nobody knows its name yet.
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    room.part.set(Some(part_over_the_list()));
+    stage.start(LISTEN);
+    stage.give(&pressed(&remote(8)));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(heard)] = &found[..] else { panic!("{found:?}") };
+    let named = Found::Named { at: heard.at, name: Line::of("Gate") };
+    assert_eq!(stage.does(Work::Settle { saves_all: false }), (Ok(()), vec![named]));
+
+    room.part.set(Some(part_over_the_list()));
+    stage.start(LISTEN);
+    let pace = Extra::Pace(Pace { pulse: 350, guard: Some(30) });
+    stage.give(&pressed(&Code::new(Protocol::Princeton, 24, 0x12_3456).expect("it fits").with(pace)));
+    stage.stop(Why::Person);
+    // To listen again does the same.
+    stage.start(LISTEN);
+    stage.stop(Why::Person);
+    drop(stage);
+    let (_, found) = Stage::new(&room).does(Work::Recall);
+    let [Found::Heard(gate), Found::Heard(bell)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((gate.is_saved, bell.protocol, bell.is_saved), (true, Some(Protocol::Princeton), false));
 }
 
 #[test]

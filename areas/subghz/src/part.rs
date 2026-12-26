@@ -73,6 +73,7 @@ pub(crate) enum Group {
     SendsFile,
     SavesHeard,
     SavesDraft,
+    Decodes,
     Learns,
     LooksForCopies,
 }
@@ -203,6 +204,7 @@ impl Subghz {
                 About::Heard => Group::SavesHeard,
                 About::File | About::Draft => Group::SavesDraft,
             }),
+            Screen::Decode { is_on: true } => needs.and(Group::Decodes),
             // What it hears is for the remote that is open, so that comes first.
             Screen::Teach(stage) if !self.opens() => match stage.does() {
                 Does::Hears(_) => return needs.and(Group::Learns),
@@ -271,7 +273,7 @@ parts! {
     Tells 5 [Details OpensHeard OpensFile Listening]
     Sets 6 [Options Frequency Radio Lists Listening]
     Records 7 [Record Frequency Recording]
-    LooksInside 8 [Inside Recorded OpensFile Listening]
+    LooksInside 8 [Inside Decodes Recorded OpensFile Listening]
     Opens 9 [Gate Saved OpensFile SendsFile]
     Counts 10 [Counter OpensFile]
     Makes 11 [New Names]
@@ -659,7 +661,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 Some(Work::Change { path: area.path.clone(), to: to.into() })
             }
             Screen::ChangingLists(edit) if const { has::<C>(Group::Lists) } => Some(Work::ChangeLists(edit)),
-            Screen::Decode { is_on: true } if const { has::<C>(Group::Inside) } => {
+            Screen::Decode { is_on: true } if const { has::<C>(Group::Decodes) } => {
                 Some(Work::Decode { what: area.decoded(), opens: None })
             }
             Screen::Folder if const { has::<C>(Group::Saved) } && area.sheet.folder().is_none() => {
@@ -720,7 +722,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.rows.forget_all(Of::Repeated);
                 (area.sent, area.repeats_now) = (0, false);
             }
-            Work::Decode { .. } if const { any::<C>(&[Group::Inside, Group::ToDecode]) } => {
+            Work::Decode { .. } if const { any::<C>(&[Group::Decodes, Group::ToDecode]) } => {
                 area.rows.forget_all(Of::Recording)
             }
             Work::List { .. } if const { has::<C>(Group::Saved) } => area.sheet = Sheet::Folder(Folder::default()),
