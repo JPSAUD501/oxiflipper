@@ -2202,6 +2202,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "object",
  "oxiflipper-rescue",
+ "oxiflipper-themes",
  "oxiflipper-update",
 ]
 
@@ -2419,6 +2420,13 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-storage",
  "prost",
+]
+
+[[package]]
+name = "oxiflipper-dolphin"
+version = "0.1.0"
+dependencies = [
+ "png",
 ]
 
 [[package]]

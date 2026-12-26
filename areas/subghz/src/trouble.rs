@@ -165,6 +165,8 @@ impl Subghz {
                 self.sheet.set_lists(Lists::NONE);
             }
             _ if self.is_old && self.facts().is_some() => self.is_old = false,
+            // The screens under this one would only ask for the same thing again.
+            _ if self.about().is_some() && self.facts().is_none() => return self.leave_thing(),
             _ => return self.leave(),
         }
         Change::Returned.into()

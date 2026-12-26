@@ -41,6 +41,7 @@ jobs:
           cargo screens
           cargo gallery
           cargo brand
+          cargo dolphin
           cargo protocol
           git add --intent-to-add .
           git diff --exit-code --stat

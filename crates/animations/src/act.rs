@@ -18,6 +18,7 @@ pub struct Act {
     speaks: bool,
     /// The one that plays, and where it is.
     plays: Option<Paused>,
+    lacks_files: bool,
 }
 
 impl Default for Act {
@@ -38,6 +39,7 @@ impl Act {
             bubble: None,
             speaks: false,
             plays: None,
+            lacks_files: false,
         }
     }
 
@@ -45,9 +47,11 @@ impl Act {
     pub fn hear(&mut self, piece: Piece) -> bool {
         let next = 1 - self.shown;
         match piece {
-            Piece::Begins(name) => self.plays = Some(Paused { name, stood: Stood::default() }),
-            Piece::Stands => {
-                *self = Self::new();
+            Piece::Begins(name) => {
+                (self.plays, self.lacks_files) = (Some(Paused { name, stood: Stood::default() }), false);
+            }
+            Piece::Stands { has_list } => {
+                *self = Self { lacks_files: !has_list, ..Self::new() };
                 return true;
             }
             Piece::Size(size) => self.sizes[next] = Some(size),
@@ -82,6 +86,11 @@ impl Act {
         self.picture().is_some()
     }
 
+    /// Nothing plays, because there is no list of animations on the card.
+    pub fn lacks_files(&self) -> bool {
+        self.lacks_files
+    }
+
     /// What the dolphin says now.
     pub fn says(&self) -> Option<&str> {
         self.bubble.as_ref().filter(|_| self.speaks).map(|bubble| bubble.text.as_str())
@@ -113,12 +122,15 @@ impl Act {
     }
 }
 
-/// A dot is dark when half of the four that it stands for are.
+/// A dot is as most of the four that it stands for. With two of each it is what the picture has less of, so that a line as
+/// thin as a dot stays: a dark one by day, and a light one by night.
 fn half(canvas: &mut Canvas<'_>, picture: &Drawing<'_>, x: i32, y: i32) {
+    let is_night = 2 * picture.dots().count() as i32 > picture.width() * picture.height();
+    let least = if is_night { 3 } else { 2 };
     for row in 0..picture.height() / 2 {
         for column in 0..picture.width() / 2 {
             let is_dark = |(dx, dy): &(i32, i32)| picture.is_dark(2 * column + dx, 2 * row + dy);
-            if [(0, 0), (1, 0), (0, 1), (1, 1)].iter().filter(|dot| is_dark(dot)).count() >= 2 {
+            if [(0, 0), (1, 0), (0, 1), (1, 1)].iter().filter(|dot| is_dark(dot)).count() >= least {
                 canvas.dot(x + column, y + row, Ink::Dark);
             }
         }

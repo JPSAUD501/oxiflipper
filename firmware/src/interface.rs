@@ -171,6 +171,7 @@ async fn only_if<T>(counts: bool, future: impl Future<Output = T>) -> T {
 fn condition(clock: &Clock, battery: Option<(Reading, Use)>) -> Condition {
     let mut condition = Condition {
         battery: battery.map(|(battery, _)| battery.level),
+        battery_health: battery.map(|(battery, _)| battery.health),
         charging: matches!(battery, Some((_, Use::Charging))),
         has_cable: battery.is_some_and(|(_, does)| does != Use::Feeds),
         ..Condition::default()

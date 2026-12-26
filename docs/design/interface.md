@@ -313,7 +313,7 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 - **It never delays a key.** What a key does is there on the next frame, whatever was moving. A result that shows its check for a moment can be left before it is written.
 - **What is done a hundred times a day does not move.** Going through a list, from tab to tab, into a screen and back, or into the quick panel is one frame.
 - **It says something.** Waves say which way a signal goes, the sea says how far, and the fin says that it did not hang. Nothing is there only to be pretty, except the dolphin in the moments that are its own.
-- **It ends.** Nothing goes on moving on a screen that waits for the person, except a name too long for it.
+- **It ends.** Nothing goes on moving on a screen that waits for the person, except a name too long for it, and the dolphin on the screen of its own.
 
 ## What belongs to the firmware
 
@@ -333,7 +333,7 @@ If the person chose it, ten wrong passcodes in a row delete everything. The lock
 
 It leaps when the device starts and along an update, and it is on the lock, at the first start, where a list is still empty, and at the end of a long job. Never beside a list, a failure or a question.
 
-It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far.
+It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. There it plays what is on the card, and without that it is glad about a key, rests, and sleeps before the light goes off. When something is wrong, the thing itself swims beside it, and it says what it is in two or three words. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far.
 
 ## Words
 

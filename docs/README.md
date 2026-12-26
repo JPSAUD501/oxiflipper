@@ -17,4 +17,4 @@ Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what t
 - [Interface](design/interface.md): how a screen looks, behaves and speaks.
 - [Brand](design/brand.md): the name, the mark, the colors.
 
-`screens/` is drawn by `cargo screens`, `design/gallery/` by `cargo gallery`, and `../assets/brand/` by `cargo brand`. Change the code, not the files.
+`screens/` is drawn by `cargo screens`, `design/gallery/` by `cargo gallery`, `../assets/brand/` by `cargo brand`, and `../themes/Oxi` by `cargo dolphin`. Change the code, not the files.
