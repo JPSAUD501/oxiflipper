@@ -33,7 +33,8 @@ pub struct Ports<'p> {
 pub struct Asker<'p> {
     /// None for what only reads.
     pub permit: Option<&'p dyn Permit>,
-    pub is_program: bool,
+    /// The name of the program that asked. There is none when the person did it.
+    pub program: Option<&'p str>,
 }
 
 /// Whether an update has to wait for a cable.

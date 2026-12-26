@@ -14,6 +14,7 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
 use oxiflipper_design::Key;
 use oxiflipper_parts::{
+    gauge::is_tired,
     identity::Panel,
     keys::{Contacts, Pace},
 };
@@ -173,6 +174,7 @@ fn condition(clock: &Clock, battery: Option<(Reading, Use)>) -> Condition {
         battery: battery.map(|(battery, _)| battery.level),
         charging: matches!(battery, Some((_, Use::Charging))),
         has_cable: battery.is_some_and(|(_, does)| does != Use::Feeds),
+        is_battery_tired: battery.is_some_and(|(battery, _)| is_tired(battery.health.into())),
         ..Condition::default()
     };
     let now = calendar::now();

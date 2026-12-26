@@ -279,7 +279,7 @@ pub fn icon(target: &Target) -> Icon {
     match target {
         Target::Thing(path) | Target::File(path) => Kind::of(path.as_str()).map_or(Icon::File, |kind| kind.icon),
         Target::Folder(_) => Icon::Folder,
-        Target::Mod(_) => Icon::Mod,
+        Target::Mod(_) => Icon::App,
         Target::Place(name) => find(name.as_str()).map_or(Icon::Warning, |place| place.icon),
         Target::Action(name) => Action::find(name.as_str()).map_or(Icon::Warning, Action::icon),
     }

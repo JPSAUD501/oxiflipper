@@ -11,7 +11,7 @@ use oxiflipper_ports::{Card, Clock, Files, Path, Slot, Stop};
 use oxiflipper_protocol::oxi::{Effect, OnTaken, ProblemCode};
 use oxiflipper_storage::{Error, Info, Place, Space};
 use oxiflipper_trash::{self as trash, Between, End, Kept, Measured, Put, Seen, Walk, Watch, Who, split};
-use oxiflipper_ui::{By, Ending, Permit, Work as _, card_code};
+use oxiflipper_ui::{Ending, Permit, Work as _, card_code};
 use oxiflipper_update::Workspace;
 
 use crate::{
@@ -781,11 +781,7 @@ impl<'a> On<'a> {
         }
         let bytes = self.measure(files, path, parts).await?.bytes;
         let room = trash::room(self.space().await?.total);
-        let who = match permit.by() {
-            By::Person => Who::Person,
-            // The permit does not say its name.
-            By::Agent => Who::Program(Text::default()),
-        };
+        let who = permit.program().map_or(Who::Person, |name| Who::Program(name.clone()));
         let thing = Put { path, parts, who: &who, when: self.clock.date(), bytes, favorite };
         match trash::put(files, thing, room).await {
             // The trash cannot take this one, whatever is done.

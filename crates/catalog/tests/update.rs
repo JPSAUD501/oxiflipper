@@ -28,7 +28,7 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_rescue::PAGE;
 use oxiflipper_storage::Storage;
 use oxiflipper_trash::{Who, read, restore};
-use oxiflipper_ui::{By, Ending, Language, Order, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, Order, Told, Work as _};
 use oxiflipper_update::Workspace;
 
 #[path = "../../update/tests/common/mod.rs"]
@@ -61,11 +61,11 @@ async fn worker(room: &Room) {
     loop {
         let (running, Order { work, permit, .. }) = room.jobs.next().await;
         let Work::Update(work) = work else { panic!("nothing else has any work") };
-        let is_program = permit.as_ref().is_some_and(|permit| permit.by() == By::Agent);
+        let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
         let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
         let ports = Ports { card: &room.desks[0], clock, battery, machine, parts: &room.parts };
         let (stop, tell) = (running.stop(), running.tell());
-        let asker = Asker { permit, is_program };
+        let asker = Asker { permit, program };
         room.ending.set(running.run(clock, || update::work(&work, ports, asker, &mut space, stop, &tell)).await);
     }
 }

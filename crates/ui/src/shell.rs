@@ -32,7 +32,7 @@ use crate::{
     settings::{Lock, Settings},
     shown::{Eye, Known, Painter, Seen, Shown},
     words::{self, common},
-    work::{By, Order, Permit, Place, Told, Work, is_same, needs_permit},
+    work::{By, Order, Permit, Place, Program, Told, Work, is_same, needs_permit},
 };
 
 mod agent;
@@ -191,6 +191,8 @@ pub struct Shell<A: App> {
     askers: Askers,
     /// When a program last did something.
     acted: Option<u32>,
+    /// The one that did.
+    program: Program,
     /// When the person stopped a program with Back. None does anything for [`REFUSED_FOR`] after that.
     refused: Option<u32>,
     /// The number of the screen as programs know it, and what it said then, in short.
@@ -318,6 +320,7 @@ impl<A: App> Shell<A> {
             given: None,
             askers: Askers::NONE,
             acted: None,
+            program: Program::default(),
             refused: None,
             revision: 0,
             said: None,
@@ -911,7 +914,7 @@ impl<A: App> Shell<A> {
         self.is_stale = true;
         let place = self.app.place();
         self.given = Some(Given { number, work: work.clone(), place, by, is_command, done: 0, is_wanted: true });
-        let permit = needs_permit(&work).then(|| Permit::new(by, work.effect()));
+        let permit = needs_permit(&work).then(|| Permit::new(by, work.effect(), &self.program));
         Order { number, work, by, permit, place, beside: None }
     }
 
@@ -928,7 +931,7 @@ impl<A: App> Shell<A> {
         let work = self.app.work()?;
         let given = self.given.as_mut().filter(|given| !given.is_command && given.work != work)?;
         given.work = work.clone();
-        let permit = needs_permit(&work).then(|| Permit::new(given.by, work.effect()));
+        let permit = needs_permit(&work).then(|| Permit::new(given.by, work.effect(), &self.program));
         Some(Order { number, work, by: given.by, permit, place: given.place, beside: None })
     }
 

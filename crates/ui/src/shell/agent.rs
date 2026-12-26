@@ -14,7 +14,7 @@ use crate::{
     app::{App, Change, Device, Says},
     guests::Yes,
     look::{Finder, Look, Reader, Way},
-    work::{By, Order, Place, Work as _},
+    work::{By, Order, Place, Program, Work as _},
 };
 
 /// How a program presses OK.
@@ -27,6 +27,12 @@ enum Press {
 }
 
 impl<A: App> Shell<A> {
+    /// Whose the next thing is that the shell is asked for here. Whoever has the link says it before each one, and what
+    /// that begins has the name in its [`Permit`](crate::Permit).
+    pub fn acts_for(&mut self, program: &str) {
+        self.program = Program::of(program);
+    }
+
     /// The screen as data, with the rows from this one on.
     pub fn look(&mut self, first: usize) -> Look {
         let mut look = Look::new(self.revision(), self.says(), self.is_locked());

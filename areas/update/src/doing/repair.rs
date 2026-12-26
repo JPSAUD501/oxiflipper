@@ -37,7 +37,7 @@ async fn begin(
 ) -> Result<(), ProblemCode> {
     let count = |done, total| tell.progress(done, total);
     let card = &mut OnCard::new(ports.card, Some(&count));
-    let mut trash = Trash::new(asker.is_program.then_some(""), Some(ports.clock.date()));
+    let mut trash = Trash::new(asker.program, Some(ports.clock.date()));
     let mut walk = Walk::START;
     let archive = loop {
         let place = walk.next(card).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;

@@ -54,7 +54,7 @@ pub use system::is_name;
 pub use system::{LARGEST_AREA, LARGEST_HELD, OPEN, Registry, Screens, System, With};
 pub use window::Window;
 pub use words::{Both, Language};
-pub use work::{By, Ending, NoWork, Order, Permit, Place, Rooms, Told, Work};
+pub use work::{By, Ending, NoWork, Order, Permit, Place, Program, Rooms, Told, Work};
 /// What [`areas!`] says of the design and of the protocol, so that a registry needs neither.
 #[doc(hidden)]
 pub use {oxiflipper_design::Touch, oxiflipper_protocol::oxi};

@@ -30,6 +30,7 @@ mod progress;
 mod run;
 mod settings;
 mod tar;
+mod there;
 mod trash;
 mod unpack;
 
@@ -45,5 +46,6 @@ pub use problem::{Part, Problem, Reason, Step};
 pub use run::{End, LAST, PICTURES, UNTOLD, has_firmware, run};
 pub use settings::{BACKUP, SETTINGS, restore_settings, save_settings};
 pub use tar::{Event, Tar, header};
+pub use there::has_files;
 pub use trash::Trash;
 pub use unpack::{Damaged, Desk, Unpacker, Workspace};

@@ -22,7 +22,7 @@ use oxiflipper_pretend::{Device as Pretend, Parts, Tasks};
 use oxiflipper_protocol::oxi::{JobFound, PartsListResult, PartsRepair, Request};
 use oxiflipper_rescue::PAGE;
 use oxiflipper_storage::{Fault, Storage};
-use oxiflipper_ui::{By, Ending, Language, Order, SdCard, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, Order, SdCard, Told, Work as _};
 
 #[path = "../../update/tests/common/mod.rs"]
 mod common;
@@ -53,11 +53,11 @@ async fn worker(room: &Room) {
         let (running, Order { work, permit, .. }) = room.jobs.next().await;
         // The area that opens at the end has work too, and it is not what this is about.
         let Work::Parts(work) = work else { return };
-        let is_program = permit.as_ref().is_some_and(|permit| permit.by() == By::Agent);
+        let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
         let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
         let ports = Ports { card: &room.desks[0], clock, battery, machine, parts: &[] };
         let (stop, tell) = (running.stop(), running.tell());
-        let asker = Asker { permit, is_program };
+        let asker = Asker { permit, program };
         room.ending.set(running.run(clock, || parts::work(&work, ports, parts, asker, stop, &tell)).await);
     }
 }

@@ -5,16 +5,22 @@
 
 use core::ops::Range;
 
-use oxiflipper_design::{About, Icon, Key, Launch, Launcher, Style, Text, Touch, Turn, within};
+use oxiflipper_design::{About, Icon, Key, Launch, Launcher, Name, Style, Text, Touch, Turn, within};
+use oxiflipper_ports::mods::{Dots, picture};
 use oxiflipper_shortcuts::{Action as Does, List, TABS, icon, label};
 use oxiflipper_ui::{
     Around, Beside, Both, Change, Language, NoOptions, Shown, Sight, Step, Target, settings::Menu, words::common,
 };
 
 use crate::{
-    Home, Screen, TURN_OFF_PAGE, Under, say_level,
+    Home, Screen, TURN_OFF_PAGE, Under,
+    rows::{Entry, Its},
+    say_level,
     tabs::{EMPTY, Tab, held_wish},
 };
+
+/// Four of its stones, for the pictures of the documentation.
+const TETRIS: Dots = [0xE0, 0, 0xA0, 0, 0xFC, 0x01, 0x24, 0x01, 0xFC, 0x01, 0, 0, 0xFF, 0x01, 0x49, 0x01, 0xFF, 0x01];
 
 const MENU: Both = Both("Menu", "Menu");
 const ON: Both = Both("On", "Sim");
@@ -131,11 +137,14 @@ impl Home {
             Place::Row(row) => match self.of_menu(row, &has) {
                 Some((target, is_there)) => {
                     let icon = if is_there { icon(&target) } else { Icon::Warning };
-                    let launch = Launch::new(label(&target, language), icon);
-                    show(match short(&target, language) {
-                        Some(short) => launch.short(short),
-                        None => launch,
-                    });
+                    let its = self.its(row);
+                    let name = its.map_or_else(|| label(&target, language), |its| Name(its.name.as_str()).into());
+                    let launch = Launch::new(name, icon);
+                    let launch = short(&target, language).map_or(launch, |short| launch.short(short));
+                    match picture(its.and_then(|its| its.icon.as_ref())) {
+                        Some(picture) => show(launch.picture(&picture)),
+                        None => show(launch),
+                    }
                 }
                 None => show(Launch::new("…", Icon::All).unknown()),
             },
@@ -234,6 +243,22 @@ impl Home {
             let mut home = Self::at(Tab::More, 0);
             home.open_menu(style);
             home.on_menu = 3;
+            give(words, home);
+        }
+        // The first one brought a picture, and the second one did not.
+        for (words, style) in [("mods-in-list", Style::List), ("mods-in-dsi", Style::Dsi), ("mods-in-ps4", Style::Ps4)]
+        {
+            let mut home = Self::at(Tab::More, 0);
+            home.open_menu(style);
+            let mods = [("tetris", "Tetris"), ("counter", "Counter")].into_iter().zip([Some(TETRIS), None]);
+            home.rows.put(Entry::new(0, Target::Place(Text::of("files")), true));
+            for (index, ((id, name), icon)) in (1..).zip(mods) {
+                home.rows.put(Entry::new(index, Target::Mod(Text::of(id)), true));
+                home.rows.put_its(index, Its { name: Text::of(name), icon });
+            }
+            home.rows.put(Entry::new(3, Target::Place(Text::of("mods")), true));
+            home.rows.is_read(4);
+            home.on_menu = PLACES.len() + 1;
             give(words, home);
         }
     }

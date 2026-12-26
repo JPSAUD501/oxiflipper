@@ -18,6 +18,7 @@ use crate::{
 };
 
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the paths in")]
 pub enum Work {
     /// Which groups have a mod: [`Found::Folder`], and [`Found::Count`] at the end.
     Groups,
@@ -32,6 +33,8 @@ pub enum Work {
     /// [`Found::Asks`] or [`Found::Refused`] says why.
     Open {
         what: What,
+        /// One of the person's, to open with it.
+        file: Option<Line>,
         how: How,
     },
     Allow {
@@ -175,8 +178,8 @@ impl Work {
                 let about = mods.about(what.which()).await?;
                 tell(Told::Found(Found::About(about)));
             }
-            Self::Open { what, how } => {
-                let found = match open(mods, what, *how, tell).await {
+            Self::Open { what, file, how } => {
+                let found = match open(mods, what, file.as_ref().map(Line::as_str), *how, tell).await {
                     Ok(None) => return Ok(()),
                     Ok(Some(asks)) => Found::Asks(asks),
                     Err(Trouble::NotFound) => Found::Refused(Refusal::Gone),
@@ -206,6 +209,7 @@ impl Work {
 async fn open(
     mods: &mut Mods<'_>,
     what: &What,
+    file: Option<&str>,
     how: How,
     tell: &mut dyn FnMut(Told<Found>),
 ) -> Result<Option<Asks>, Trouble> {
@@ -221,7 +225,7 @@ async fn open(
         How::Asking if transmits => return Ok(Some(Asks::ToTransmit)),
         How::Asking | How::Told => {}
     }
-    match mods.open(&key).await {
+    match mods.open(&key, file).await {
         Err(Trouble::Unsigned) => Ok(Some(Asks::ToTrust)),
         ended => ended.map(|()| None),
     }

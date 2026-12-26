@@ -46,6 +46,7 @@ use tabs::Tab;
 
 pub use agent::{Known, Lists, answer, read};
 pub use crashes::name_at as crash_name;
+pub use dolphin::SAYS_FOR;
 pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, Notice, OTHER_VERSION, crash};
 pub use news::{Changed, News};
 pub use record::Fact;
@@ -91,6 +92,7 @@ const HOUR: u32 = 3_600_000;
 const ALARM_PAGE: &str = "settings.clock";
 const PASSCODE_PAGE: &str = "settings.lock.passcode";
 const DOLPHIN_PAGE: &str = "settings.dolphin";
+const REPAIR_PAGE: &str = "update.repair";
 const TURN_OFF_PAGE: &str = "settings.battery.off";
 
 pub struct Home {
@@ -360,6 +362,10 @@ impl Home {
 
     fn touch_dolphin(&mut self, touch: Touch, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let (key, is_held) = match touch {
+            Touch::Press(Key::Ok) if self.stage.lacks_files(around.condition()) && around.has(REPAIR_PAGE) => {
+                self.stage.press();
+                return Step::Go(Route::to(REPAIR_PAGE));
+            }
             Touch::Press(Key::Ok) => {
                 match menu::style(around.settings().look.menu) {
                     Some(style) => self.open_menu(style),
@@ -857,7 +863,7 @@ impl Area for Home {
         let is_of_tabs = matches!(work, Work::Rows { .. } | Work::Files { .. });
         match told {
             Told::Found(Found::Row { index, target, is_there }) if is_of_tabs => {
-                let is_other = self.rows.put(rows::Entry { index, target, is_there });
+                let is_other = self.rows.put(rows::Entry::new(index, target, is_there));
                 let selected = match &self.screen {
                     Screen::Edit(page) => self.edited(page).map(|(_, row)| row),
                     Screen::Menu { .. } => self.row_on_menu(&|screen| around.has(screen)),
@@ -865,6 +871,10 @@ impl Area for Home {
                 };
                 // What OK acts on is another thing now.
                 if is_other && Some(index) == selected { Change::Moved.into() } else { Change::Stay.into() }
+            }
+            Told::Found(Found::Its { index, its }) => {
+                self.rows.put_its(index, its);
+                Change::Stay.into()
             }
             Told::Found(Found::Count(count)) if is_of_tabs => {
                 let had = self.rows.count.replace(count);

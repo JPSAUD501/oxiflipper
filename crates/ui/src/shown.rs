@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Battery, Canvas, Content, Gauge, Launcher, Mark, Progress, Status, Turn, View,
+    Battery, Canvas, Content, Gauge, Label, Launcher, Mark, Progress, Status, Turn, View,
     system::{Lock, Passcode, Prompt},
 };
 
@@ -85,7 +85,17 @@ pub(crate) enum Seen<'a> {
     Prompt(&'a Prompt<'a>),
     Lock(&'a Lock<'a>),
     Passcode(&'a Passcode<'a>),
-    Launcher { title: &'a str, launcher: &'a Launcher<'a>, turn: Turn },
+    Launcher {
+        title: &'a str,
+        launcher: &'a Launcher<'a>,
+        turn: Turn,
+    },
+    /// A picture with words in it, which nobody could read from the picture.
+    Speaking {
+        view: &'a View<'a>,
+        words: Label<'a>,
+        passes: bool,
+    },
 }
 
 /// Whoever looks at it.
@@ -125,6 +135,12 @@ impl<'a> Shown<'a> {
     /// it looks like, and the title is for that one.
     pub fn launcher(&mut self, name: &'static str, title: &str, launcher: &Launcher<'_>, turn: Turn) {
         self.eye.see(self.area, name, Seen::Launcher { title, launcher, turn });
+    }
+
+    /// A picture of its own that says something, such as the dolphin with its bubble. `passes` is for words that come and
+    /// go by themselves, so that they make no other screen for a program that reads it.
+    pub fn speaking(&mut self, name: &'static str, view: &View<'_>, words: Label<'_>, passes: bool) {
+        self.eye.see(self.area, name, Seen::Speaking { view, words, passes });
     }
 
     pub fn prompt(&mut self, name: &'static str, prompt: &Prompt<'_>) {
@@ -180,7 +196,7 @@ impl Painter<'_, '_> {
 impl Eye for Painter<'_, '_> {
     fn see(&mut self, _: &'static str, _: &'static str, seen: Seen<'_>) {
         match seen {
-            Seen::View(view) => self.view(view),
+            Seen::View(view) | Seen::Speaking { view, .. } => self.view(view),
             Seen::Prompt(prompt) => prompt.draw(self.canvas),
             Seen::Lock(lock) => lock.draw(self.canvas),
             Seen::Passcode(passcode) => passcode.draw(self.canvas),

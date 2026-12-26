@@ -7,6 +7,7 @@ use oxiflipper_design::{
     Action, Content, Detail, Drawing, Icon, Key, Line, List as Rows, Message, Name, Picture, Question, Row, Text,
     Touch, View, drawing, leap, step,
 };
+use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{
     Action as Does, Kind, List, MENU, PAGES, Place, REMOTES, TABS, TECHNICAL, TOOLS, first_menu, icon, label, places,
@@ -451,12 +452,18 @@ impl Home {
         sight: &Sight<'_, NoOptions>,
         show: &mut dyn FnMut(Row<'_>),
     ) {
-        let Some(Entry { target, is_there, .. }) = self.rows.get(at) else { return show(Row::fact("…", "")) };
-        let name = label(target, sight.language());
-        show(match action {
-            Some(action) => Row::new(name, action).icon(if *is_there { icon(target) } else { Icon::Warning }),
-            None => Row::fact(name, "").icon(icon(target)),
-        });
+        let Some(entry) = self.rows.get(at) else { return show(Row::fact("…", "")) };
+        let (target, its) = (&entry.target(), entry.its());
+        let name = its.map_or_else(|| label(target, sight.language()), |its| Name(its.name.as_str()).into());
+        let is_there = entry.is_there || action.is_none();
+        let row = match action {
+            Some(action) => Row::new(name, action),
+            None => Row::fact(name, ""),
+        };
+        match picture(its.and_then(|its| its.icon.as_ref())).filter(|_| is_there) {
+            Some(picture) => show(row.picture(&picture)),
+            None => show(row.icon(if is_there { icon(target) } else { Icon::Warning })),
+        }
     }
 
     /// Why there are no rows. Nothing in it is that they are on their way.
@@ -582,7 +589,7 @@ impl Home {
             Page::Kinds(0)
         } else {
             let Some(entry) = self.rows.get(row - 1) else { return Change::Stay.into() };
-            Page::Item { target: entry.target.clone(), selected: 0 }
+            Page::Item { target: entry.target(), selected: 0 }
         };
         self.goes(Screen::Edit(page))
     }
@@ -657,7 +664,7 @@ impl Home {
                 let index = Self::shown_row(list, row, around);
                 self.editor.row = index + 1;
                 if is_new {
-                    self.rows.add(Entry { index, target: target.clone(), is_there: true });
+                    self.rows.add(Entry::new(index, target.clone(), true));
                 }
                 self.screen = Screen::Edit(Page::Rows);
                 Change::Returned.into()
@@ -677,7 +684,7 @@ impl Home {
     /// The person put it down here. What is not shown on this device keeps its place beside its neighbor.
     fn drops(&mut self, target: &Target, from: usize, at: usize, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let What::List(list) = self.editor.what else { return Change::Stay.into() };
-        let Some(there) = self.rows.get(at).map(|entry| entry.target.clone()) else { return Change::Stay.into() };
+        let Some(there) = self.rows.get(at).map(|entry| entry.target()) else { return Change::Stay.into() };
         let rows = Self::list_of(list, around);
         let moved = match (rows.row(target), rows.row(&there)) {
             (Some(from), Some(to)) => rows.shift(from, to),
@@ -721,7 +728,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
         home.editor.row = row;
         let mut count = 0;
         for target in targets {
-            home.rows.put(Entry { index: count, target, is_there: true });
+            home.rows.put(Entry::new(count, target, true));
             count += 1;
         }
         home.rows.is_read(count);

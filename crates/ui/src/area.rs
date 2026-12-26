@@ -35,7 +35,8 @@ pub struct Card {
     pub is_in_menu: bool,
     /// What can be done with it without going through its screens: a shortcut, a script and a program open these by name.
     pub entries: &'static [Entry],
-    /// The ends of the names of the files that it opens: ".ir".
+    /// The ends of the names of the files that it opens: ".ir". One area has [`Kinds::ANY`] beside its own: it finds out
+    /// by itself who opens what no other area does, or says [`Step::NotOpened`].
     pub files: &'static [&'static str],
     /// What a program can ask of it by name. Two areas may have the same one, each for its own files.
     pub operations: &'static [Operation],
@@ -55,6 +56,11 @@ impl Card {
     /// Whether it opens this file.
     pub fn opens(&self, path: &str) -> bool {
         self.files.iter().any(|end| ends_with(path, end))
+    }
+
+    /// Whether it is asked for the files that no area opens.
+    pub fn finds_who_opens(&self) -> bool {
+        self.files.contains(&Kinds::ANY)
     }
 }
 
@@ -414,6 +420,8 @@ pub enum Step {
     Leave,
     /// The same, with what came of the [`Errand`] that it was opened for.
     Give(Answer),
+    /// It cannot be what it was opened for after all, and whoever opened it hears [`Returned::NotOpened`].
+    NotOpened(ProblemCode),
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch, because nothing opens over what the person sees by itself.
     Go(Route),

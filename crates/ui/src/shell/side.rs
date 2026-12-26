@@ -71,7 +71,7 @@ impl<A: App> Shell<A> {
         self.is_stale = true;
         let runs = Runs { number: Some(number), work: work.clone(), place, by, is_wanted: true, is_stopped: false };
         self.sides[beside as usize].runs = Some(runs);
-        let permit = needs_permit(&work).then(|| Permit::new(by, work.effect()));
+        let permit = needs_permit(&work).then(|| Permit::new(by, work.effect(), &self.program));
         Order { number, work, by, permit, place, beside: Some(beside) }
     }
 
@@ -133,7 +133,7 @@ impl<A: App> Shell<A> {
         let is_other = |runs: &Runs<_>| runs.work != work || by.is_some_and(|by| by != runs.by);
         let runs = self.sides[beside as usize].runs.as_mut().filter(|runs| is_other(runs))?;
         (runs.work, runs.by) = (work.clone(), by.unwrap_or(runs.by));
-        let permit = needs_permit(&work).then(|| Permit::new(runs.by, work.effect()));
+        let permit = needs_permit(&work).then(|| Permit::new(runs.by, work.effect(), &self.program));
         Some(Order { number, work, by: runs.by, permit, place, beside: Some(beside) })
     }
 
