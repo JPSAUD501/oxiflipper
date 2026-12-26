@@ -28,7 +28,6 @@ pub struct Share {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-    /// Or somebody just asked for them, and the charger was not looked at since.
     Off,
     FromCable,
     FromBattery,
@@ -73,25 +72,17 @@ impl FiveVolts {
     /// The person's switch, which stays as it is until somebody turns it or there is a fault.
     pub const fn switch(&mut self, is_on: bool) {
         if is_on {
-            self.ask();
+            self.wake_up();
         }
         self.is_on = is_on;
         self.tries = 0;
     }
 
     pub const fn share(&mut self) -> Share {
-        self.ask();
+        self.wake_up();
         self.shares += 1;
         self.tries = 0;
         Share { faults: self.faults }
-    }
-
-    /// How it went for somebody before says nothing to the first one that wants them now, so nobody knows until the next
-    /// look. Only while the battery still makes them they have to be stopped, if this one changes its mind.
-    const fn ask(&mut self) {
-        if !self.is_wanted() && !matches!(self.state, State::FromBattery) {
-            self.state = State::Off;
-        }
     }
 
     pub const fn give_back(&mut self, share: Share) {
@@ -100,7 +91,19 @@ impl FiveVolts {
         }
     }
 
-    const fn is_wanted(&self) -> bool {
+    /// Nobody looked while nobody wanted them, so what was seen last says nothing any more.
+    const fn wake_up(&mut self) {
+        if self.is_done() {
+            self.state = State::Off;
+        }
+    }
+
+    /// Whether the person's switch is on.
+    pub const fn is_on(&self) -> bool {
+        self.is_on
+    }
+
+    pub const fn is_wanted(&self) -> bool {
         self.is_on || self.shares > 0
     }
 

@@ -65,5 +65,5 @@ And if they do not:
 Then, in this order:
 
 1. **Hold a key of the remote for a minute** and press Up and Down on the Flipper meanwhile. Pulses goes up all the time, and the display goes on. Nothing is lost.
-2. **Sub-GHz and RFID** use the same way with other channels: 2 and 1 for the chip, and 4 and 3 for the comparator (`OR1.TI4_RMP` = 01, 28.4.22). Each needs a look of its own.
+2. **Sub-GHz and RFID** use the same way with other channels: 2 and 1 for the chip, and 4 and 3 for the comparator (`OR1.TI4_RMP` = 01, 28.4.22). Each needs a look of its own. A CC1101 on the header comes in through that comparator too, from B2 (`INPSEL` = 01). If RFID is heard and a module is not, that number is wrong.
 3. **The light, only when the person says so.** The tenth trial sends at 10, 38 and 56 kHz and at 1 MHz, one signal for each press of OK. An oscilloscope on a photodiode, or a second Flipper that reads raw, has to see the lengths that `made` in [`run.py`](../../scripts/signals-test/run.py) says, each edge within half a wave. After each one, and when Back or Right cuts it, the light is off.

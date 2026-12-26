@@ -17,9 +17,10 @@ use embassy_stm32::{
 };
 use embassy_sync::waitqueue::AtomicWaker;
 use embassy_time::Timer;
-use oxiflipper_header::{Factory, Scale};
+use oxiflipper_header::{Factory, Parts, Scale};
 
-use super::{Claim, Header, Loose, Parts, Refusal, until};
+use super::{Claim, Header, Loose, Refusal, until};
+use crate::{held::Held, sleep};
 
 /// What it can look at that is no pin.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,6 +37,7 @@ pub enum Inside {
 pub struct Converter<'h> {
     scale: Scale,
     _claim: Claim<'h>,
+    _awake: Held,
 }
 
 static DONE: AtomicWaker = AtomicWaker::new();
@@ -48,9 +50,9 @@ fn ADC1() {
 }
 
 impl<'h> Converter<'h> {
-    pub async fn new(header: &'h Header<'_>, scale: Scale) -> Result<Self, Refusal> {
+    pub async fn new(header: &Header<'h>, scale: Scale) -> Result<Self, Refusal> {
         // From here on, dropping it puts everything back.
-        let converter = Self { scale, _claim: header.claim(Parts::CONVERTER)? };
+        let converter = Self { scale, _claim: header.claim(Parts::CONVERTER)?, _awake: sleep::stay_awake() };
 
         let (voltage, trim) = match scale {
             Scale::Fine => (Vrs::Vref0, factory::TRIM_FINE),

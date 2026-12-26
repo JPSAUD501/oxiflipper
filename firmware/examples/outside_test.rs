@@ -102,13 +102,14 @@ mod watch;
 
 use bench::Bench;
 use board::Board;
+use header::owner::{Ask, Loan};
 use keys::Keys;
 use radios::{
-    outside::{Outside, Parts, Problem, Select, open},
+    outside::{Outside, Problem, Select, Socket, open},
     subghz::{Wires, airtime, inside, region},
 };
 use report::Findings;
-use shared::{HeaderPins, Shared, Supply};
+use shared::{Shared, Supply};
 use signals::{
     Dma, Rings,
     subghz::{Air, Standby},
@@ -156,33 +157,25 @@ type Memory = [[AtomicU32; 64]; 2];
 /// What a job with a module has.
 struct Job<'t> {
     bench: Turn<'t, Bench>,
-    pins: Turn<'t, HeaderPins>,
+    pins: Socket<'static>,
     supply: Turn<'t, Supply>,
+    loan: Loan,
 }
 
 impl<'t> Job<'t> {
-    async fn new(shared: &'t Shared) -> Self {
-        Self { bench: shared.bench.take().await, pins: shared.header.take().await, supply: shared.supply.take().await }
+    async fn new(shared: &'t Shared, select: Select) -> Self {
+        let bench = shared.bench.take().await;
+        let wish = defmt::unwrap!(Ask::new("trial", select.pins()).lend().ok());
+        let loan = defmt::unwrap!(wish.await.ok());
+        let pins = defmt::unwrap!(Socket::of(&loan, select).ok());
+        Self { bench, pins, supply: shared.supply.take().await, loan }
     }
 }
 
 /// By their fields, because B2 and the timer go to somebody else.
 macro_rules! module {
-    ($bench:expr, $pins:expr, $supply:expr, $select:expr) => {
-        open(
-            Parts {
-                spi: $bench.spi.reborrow(),
-                a7: $pins.a7.reborrow(),
-                a6: $pins.a6.reborrow(),
-                a4: $pins.a4.reborrow(),
-                b3: $pins.b3.reborrow(),
-                c3: $pins.c3.reborrow(),
-                supply: &mut *$supply,
-            },
-            $pins.b2.reborrow(),
-            $select,
-        )
-        .await
+    ($bench:expr, $pins:expr, $supply:expr) => {
+        open($bench.spi.reborrow(), &mut $pins.wires, $pins.data.pin(), &mut *$supply).await
     };
 }
 
@@ -306,9 +299,9 @@ fn problem(failed: Failed<Outside<'_>>) -> Problem {
 }
 
 async fn look(shared: &Shared, select: Select) -> Result<Identity, Problem> {
-    let Job { mut bench, mut pins, mut supply } = Job::new(shared).await;
-    let (bench, pins, supply) = (&mut *bench, &mut *pins, &mut *supply);
-    let (_radio, identity) = module!(bench, pins, supply, select)?;
+    let Job { mut bench, mut pins, mut supply, loan: _loan } = Job::new(shared, select).await;
+    let (bench, pins, supply) = (&mut *bench, &mut pins, &mut *supply);
+    let (_radio, identity) = module!(bench, pins, supply)?;
     Ok(identity)
 }
 
@@ -318,9 +311,9 @@ async fn hear(
     rings: &mut Rings<'_>,
     found: &mut Findings,
 ) -> Result<[i32; 7], Problem> {
-    let Job { mut bench, mut pins, mut supply } = Job::new(shared).await;
-    let (bench, pins, supply) = (&mut *bench, &mut *pins, &mut *supply);
-    let (radio, _) = module!(bench, pins, supply, select)?;
+    let Job { mut bench, mut pins, mut supply, loan: _loan } = Job::new(shared, select).await;
+    let (bench, pins, supply) = (&mut *bench, &mut pins, &mut *supply);
+    let (radio, _) = module!(bench, pins, supply)?;
     let tuned = radio.tune(&Preset::AM650, at(REMOTE)).map_err(problem)?;
     let mut receiving = tuned.receive().map_err(problem)?;
     let dma = Dma {
@@ -329,7 +322,7 @@ async fn hear(
         rings: rings.reborrow(),
     };
     let comparator = bench.rfid_comparator.reborrow();
-    let mut air = Air::on_header(bench.timer_2.reborrow(), dma, comparator, pins.b2.reborrow()).await;
+    let mut air = Air::on_header(bench.timer_2.reborrow(), dma, comparator, pins.data.pin()).await;
     found.is("it waits for a signal", true);
     let mut heard = [0; 7];
     let mut count = 0;
@@ -349,9 +342,9 @@ async fn hear(
 
 /// Listens until the module is gone.
 async fn lose(shared: &Shared, select: Select, found: &mut Findings) -> Problem {
-    let Job { mut bench, mut pins, mut supply } = Job::new(shared).await;
-    let (bench, pins, supply) = (&mut *bench, &mut *pins, &mut *supply);
-    let radio = match module!(bench, pins, supply, select) {
+    let Job { mut bench, mut pins, mut supply, loan: _loan } = Job::new(shared, select).await;
+    let (bench, pins, supply) = (&mut *bench, &mut pins, &mut *supply);
+    let radio = match module!(bench, pins, supply) {
         Ok((radio, _)) => radio,
         Err(problem) => return problem,
     };
@@ -373,9 +366,9 @@ async fn lose(shared: &Shared, select: Select, found: &mut Findings) -> Problem 
 async fn select_listen(shared: &Shared, how: Select) {
     select(look(shared, how), Timer::after_micros(100)).await;
     let listen = async {
-        let Job { mut bench, mut pins, mut supply } = Job::new(shared).await;
-        let (bench, pins, supply) = (&mut *bench, &mut *pins, &mut *supply);
-        if let Ok((radio, _)) = module!(bench, pins, supply, how) {
+        let Job { mut bench, mut pins, mut supply, loan: _loan } = Job::new(shared, how).await;
+        let (bench, pins, supply) = (&mut *bench, &mut pins, &mut *supply);
+        if let Ok((radio, _)) = module!(bench, pins, supply) {
             let _receiving = radio.tune(&Preset::AM650, at(REMOTE)).and_then(|tuned| tuned.receive());
             core::future::pending::<()>().await;
         }
@@ -405,15 +398,15 @@ async fn send(
     then: Then,
     found: &mut Findings,
 ) -> Result<(), Problem> {
-    let Job { mut bench, mut pins, mut supply } = Job::new(shared).await;
-    let (bench, pins, supply) = (&mut *bench, &mut *pins, &mut *supply);
-    let (radio, _) = module!(bench, pins, supply, select)?;
+    let Job { mut bench, mut pins, mut supply, loan: _loan } = Job::new(shared, select).await;
+    let (bench, pins, supply) = (&mut *bench, &mut pins, &mut *supply);
+    let (radio, _) = module!(bench, pins, supply)?;
     let dma = Dma {
         first: bench.dma2_channel_1.reborrow(),
         second: bench.dma2_channel_2.reborrow(),
         rings: rings.reborrow(),
     };
-    let standby = Standby::on_header(bench.timer_2.reborrow(), dma, pins.b2.reborrow());
+    let standby = Standby::on_header(bench.timer_2.reborrow(), dma, pins.data.pin());
     let sending = radio.tune(&Preset::AM650, at(hertz)).and_then(|tuned| tuned.send(rules, airtime));
     let mut sender = standby.start(sending.map_err(problem)?);
     let mut pulses = (1..=10).map(|step| Pulse::new(if step % 2 == 1 { Level::High } else { Level::Low }, step * 100));

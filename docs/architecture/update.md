@@ -8,7 +8,9 @@ How a firmware takes the place of another one, and what the device does when tha
 | --- | --- | --- |
 | 0 to 5, 24 KB | The **resident part**. It runs first, every time, and starts the firmware, the updater of the card or the recovery | Only an installation that comes from another firmware |
 | 6 and 7 | The **journal**: what was being done to the firmware | The resident part and the updater |
-| 8 to 214, 828 KB | The firmware | The updater |
+| 8 to 205, 792 KB | The firmware | The updater |
+| 206 to 210, 20 KB | The letters and icons that the person chose | Nobody yet |
+| 211 to 214, 16 KB | What has to outlive a restart and an update, such as settings and pairings | Nobody yet |
 | 215 and up | ST's radio stack, and what ST keeps there | Nobody here |
 
 **The resident part is why an update cannot leave the device without a way on.** Momentum's firmware fills all of its 860 KB and writes over itself from RAM, so a loss of power on the way leaves nothing that starts, and a computer has to help. Ours costs 32 KB, and as long as it is there the device goes on by itself. An update of ours never erases it, so what is wrong in it stays wrong until somebody installs all of the flash. That is the reason to keep it small and to put nothing in it that can wait.

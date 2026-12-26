@@ -69,7 +69,6 @@ fn a_fault_says_why_and_waits_for_somebody_to_ask_again() {
         assert_eq!(device.look(), State::Failed(why));
         assert!(device.five.is_done() && !device.charger.feeds);
         let _after = device.five.share();
-        assert_eq!(device.five.state(), State::Off, "the old answer is not for this one");
         assert_eq!(device.look(), State::FromBattery);
         device.five.give_back(before);
         assert_eq!(device.look(), State::FromBattery, "one from before the fault turned them off for another");

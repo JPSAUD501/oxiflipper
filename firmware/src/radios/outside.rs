@@ -2,61 +2,104 @@
 
 //! A CC1101 on the header. [`open`] gives a [`Radio`] with the same states as the one inside, that takes the same rules of
 //! the country and the same time on the air. What it is powered with goes with it, so nobody has to remember to turn that
-//! off: whatever state it is dropped in, the chip is put to sleep and every pin is let go.
+//! off: whatever state it is dropped in, the chip is put to sleep and nothing drives the pins any more.
 //!
-//! The data pin, B2, is not part of it, because it is needed by [`Air`](crate::signals::subghz::Air) and
-//! [`Standby`](crate::signals::subghz::Standby) while the chip listens or sends.
+//! A job asks the owner of the header for [`Select::pins`]. It asks without the 5 V, because [`open`] turns them on: a loan with them
+//! is lost when they fail, and a module that lives on the 3.3 V works all the same. While it has the module it also waits for
+//! [`Loan::lost`](crate::header::owner::Loan::lost), and drops everything here when that comes.
 
 #![expect(dead_code, reason = "no port uses it yet")]
 
-use core::convert::Infallible;
+use core::{convert::Infallible, future::poll_fn};
 
 use embassy_stm32::{
     Peri,
-    gpio::{Flex, Level, Output, Pull, Speed},
+    gpio::{Level, Output, Speed},
     pac,
     peripherals::{PA4, PA6, PA7, PB2, PB3, PC3, SPI1},
     spi,
 };
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use embedded_hal::{
     digital::{self, InputPin},
     spi::{ErrorType, SpiBus},
 };
 use oxiflipper_cc1101::{Board, Front, Identity, Radio, Trouble, Wiring};
-use oxiflipper_header::{State, Why};
+use oxiflipper_header::{Parts, Pin, State, Why};
 
 use super::{
     spi::{Bus, Pause},
     subghz::Data,
 };
 use crate::{
-    header::five_volts::{self, Feed},
+    header::{
+        Header, Lent, Refusal,
+        five_volts::{self, Feed},
+    },
     held::Held,
     power,
     shared::Supply,
 };
 
-/// What a module is on, for as long as one job has the bench and the header.
-pub struct Parts<'b> {
-    pub spi: Peri<'b, SPI1>,
-    pub a7: Peri<'b, PA7>,
-    pub a6: Peri<'b, PA6>,
-    pub a4: Peri<'b, PA4>,
-    pub b3: Peri<'b, PB3>,
-    pub c3: Peri<'b, PC3>,
-    /// A module can live on the 3.3 V of pin 9, and nobody may turn them off meanwhile.
-    pub supply: &'b mut Supply,
-}
-
 /// How the module is wired. The rest is the same for all of them: its bus on pins 2, 3 and 5, and its data on 6.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Select {
     /// The usual way. The amplifier of an E07 is on pin 7, with its lights, and is on while the chip sends. It counts for the
-    /// power that a band allows, so whoever says that there is one makes the chip send with less.
+    /// power that a band allows, so whoever says that there is one makes the chip send with less. Without one, pin 7 is
+    /// somebody else's.
     Pin4 { has_amplifier: bool },
     /// Another module is on the same bus and has pin 4, which stays high so that it keeps quiet.
     Pin7,
+}
+
+impl Select {
+    /// What to ask the owner of the header for. The rest of what a job needs is on the bench.
+    pub const fn pins(self) -> Parts {
+        let always = Parts::pins([Pin::A7, Pin::A6, Pin::A4, Pin::B3, Pin::B2]);
+        match self {
+            Self::Pin4 { has_amplifier: false } => always,
+            Self::Pin4 { has_amplifier: true } | Self::Pin7 => always.and(Parts::pin(Pin::C3)),
+        }
+    }
+}
+
+/// All that a module is on. The two are apart, because the pin of the signal goes to [`Air`](crate::signals::subghz::Air) and
+/// [`Standby`](crate::signals::subghz::Standby) while the [`Radio`] has the wires.
+pub struct Socket<'h> {
+    pub wires: Wires<'h>,
+    pub data: Lent<'h, PB2>,
+}
+
+pub struct Wires<'h> {
+    a7: Lent<'h, PA7>,
+    a6: Lent<'h, PA6>,
+    b3: Lent<'h, PB3>,
+    a4: Lent<'h, PA4>,
+    pin_7: Seventh<'h>,
+}
+
+enum Seventh<'h> {
+    SomebodyElses,
+    Amplifier(Lent<'h, PC3>),
+    Select(Lent<'h, PC3>),
+}
+
+impl<'h> Socket<'h> {
+    /// Out of a loan of [`Select::pins`].
+    pub fn of(header: &Header<'h>, select: Select) -> Result<Self, Refusal> {
+        let wires = Wires {
+            a7: header.lend()?,
+            a6: header.lend()?,
+            b3: header.lend()?,
+            a4: header.lend()?,
+            pin_7: match select {
+                Select::Pin4 { has_amplifier: false } => Seventh::SomebodyElses,
+                Select::Pin4 { has_amplifier: true } => Seventh::Amplifier(header.lend()?),
+                Select::Pin7 => Seventh::Select(header.lend()?),
+            },
+        };
+        Ok(Self { wires, data: header.lend()? })
+    }
 }
 
 /// Why there is no module to work with, or none any more.
@@ -90,29 +133,31 @@ const PAUSE: Duration = Duration::from_millis(5);
 ///
 /// A module that lives on the 3.3 V is found too, also when the 5 V fail: that only matters when nobody answers. With no
 /// module it takes as long as the 5 V do and [`STARTS_WITHIN`] more. Dropped halfway, it leaves nothing on.
+///
+/// Nobody may turn the 3.3 V off meanwhile, so it takes the turn with them too.
 pub async fn open<'b>(
-    parts: Parts<'b>,
+    spi: Peri<'b, SPI1>,
+    wires: &'b mut Wires<'_>,
     data: Peri<'_, PB2>,
-    select: Select,
+    supply: &'b mut Supply,
 ) -> Result<(Radio<Outside<'b>>, Identity), Problem> {
     const SPEED: Speed = Speed::Low;
-    let Parts { spi, a7, a6, a4, b3, c3, supply } = parts;
-    let (select, amplifier, quiet) = match select {
-        Select::Pin4 { has_amplifier } => {
-            (Output::new(a4, Level::High, SPEED), has_amplifier.then(|| Output::new(c3, Level::Low, SPEED)), None)
-        }
-        Select::Pin7 => (Output::new(c3, Level::High, SPEED), None, Some(Output::new(a4, Level::High, SPEED))),
+    let pin_4 = Output::new(wires.a4.pin(), Level::High, SPEED);
+    let (select, amplifier, quiet) = match &mut wires.pin_7 {
+        Seventh::SomebodyElses => (pin_4, None, None),
+        Seventh::Amplifier(pin) => (pin_4, Some(Output::new(pin.pin(), Level::Low, SPEED)), None),
+        Seventh::Select(pin) => (Output::new(pin.pin(), Level::High, SPEED), None, Some(pin_4)),
     };
-    let bus = Line { bus: Bus::on_header(spi, b3, a7, a6), _pulls: NoPulls, _quiet: quiet, _power: Power::new(supply) };
+    let bus = Bus::on_header(spi, wires.b3.pin(), wires.a7.pin(), wires.a6.pin());
+    let bus = Line { bus, _quiet: quiet, _power: Power::new(supply) };
     let wiring = Wiring { bus, select, ready: Ready, delay: Pause };
     let mut radio = Radio::new(wiring, Front::Header { amplifier });
 
     let mut data = Data::on_header(data);
-    let mut end = Instant::now() + PATIENCE;
-    while five_volts::state() == State::Off && Instant::now() < end {
-        Timer::after(PAUSE).await;
-    }
-    end = Instant::now() + STARTS_WITHIN;
+    let are_told = poll_fn(|context| five_volts::poll_state(context, |state| state != State::Off));
+    // Whether they are there or not, somebody may answer.
+    let _ = with_timeout(PATIENCE, are_told).await;
+    let end = Instant::now() + STARTS_WITHIN;
     loop {
         match radio.check(&mut data) {
             Ok(identity) => return Ok((radio, identity)),
@@ -135,7 +180,6 @@ impl<'b> Board for Outside<'b> {
 /// The bus, and all that has to be there for somebody to answer on it. They go in this order.
 pub struct Line<'b> {
     bus: Bus<'b>,
-    _pulls: NoPulls,
     _quiet: Option<Output<'b>>,
     _power: Power<'b>,
 }
@@ -151,18 +195,6 @@ struct Power<'b> {
 impl<'b> Power<'b> {
     fn new(supply: &'b mut Supply) -> Self {
         Self { _five_volts: Feed::new(), _no_charging: power::pause_charging(), _three_volts: supply }
-    }
-}
-
-/// Embassy leaves the pulls of A6 and of the clock when it lets go of the bus.
-struct NoPulls;
-
-impl Drop for NoPulls {
-    fn drop(&mut self) {
-        // SAFETY: the bus had both pins, and is gone by now. The turn with them is not.
-        let (input, clock) = unsafe { (PA6::steal(), PB3::steal()) };
-        Flex::new(input).set_as_input(Pull::None);
-        Flex::new(clock).set_as_input(Pull::None);
     }
 }
 

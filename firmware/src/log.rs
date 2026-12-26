@@ -5,25 +5,31 @@
 
 use core::{
     fmt::Arguments,
+    future::poll_fn,
     sync::atomic::{AtomicU8, Ordering::Relaxed},
+    task::Poll,
 };
 
-use embassy_sync::{
-    blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
-    signal::Signal,
-};
+use embassy_sync::{blocking_mutex::CriticalSectionMutex, waitqueue::MultiWakerRegistration};
 use embassy_time::Instant;
 use oxiflipper_services::{
     Text,
     log::{LONGEST, Level, Line, Log, Read, Reader},
 };
 
-/// About sixty lines.
-const SIZE: usize = 4096;
+/// About thirty lines.
+const SIZE: usize = 2048;
+/// How many can wait for a line: two serial ports, a console on the cable and one over Bluetooth, a program and a screen.
+/// One more would only wake the others too often.
+const WAITING: usize = 6;
 
-static LOG: CriticalSectionMutex<Log<SIZE>> = CriticalSectionMutex::new(Log::new());
+struct Kept {
+    lines: Log<SIZE>,
+    waiting: MultiWakerRegistration<WAITING>,
+}
 
-static NEW: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static LOG: CriticalSectionMutex<Kept> =
+    CriticalSectionMutex::new(Kept { lines: Log::new(), waiting: MultiWakerRegistration::new() });
 
 /// The most that gets in, as a [`Level`].
 static MOST: AtomicU8 = AtomicU8::new(Level::Info as u8);
@@ -47,23 +53,34 @@ pub fn push(level: Level, tag: &str, text: Arguments<'_>) {
     }
     let text = Text::<LONGEST>::from_format(text);
     let line = Line { level, time: Instant::now().as_millis() as u32, tag, text: text.as_str() };
-    LOG.lock(|log| log.push(line));
-    NEW.signal(());
+    LOG.lock(|log| {
+        log.lines.push(line);
+        log.waiting.wake();
+    });
     // Not by the levels of defmt, which are chosen when the firmware is built.
     defmt::println!("[{=char}][{=str}] {=str}", level.letter(), tag, text.as_str());
 }
 
 /// Where one that starts now reads from, which is the oldest line.
 pub fn reader() -> Reader {
-    LOG.lock(|log| log.reader())
+    LOG.lock(|log| log.lines.reader())
 }
 
 /// The next line for whoever shows or sends them, in `room`.
 pub fn read<'l>(reader: &mut Reader, room: &'l mut [u8; LONGEST]) -> Option<Read<'l>> {
-    LOG.lock(|log| log.read(reader, room))
+    LOG.lock(|log| log.lines.read(reader, room))
 }
 
-/// Waits until there is a line since the last time that this ended. One at a time can.
-pub async fn more() {
-    NEW.wait().await;
+/// Waits until there is something that this one did not read yet.
+pub async fn more(reader: &Reader) {
+    poll_fn(|context| {
+        LOG.lock(|log| {
+            if log.lines.has_more(reader) {
+                return Poll::Ready(());
+            }
+            log.waiting.register(context.waker());
+            Poll::Pending
+        })
+    })
+    .await;
 }
