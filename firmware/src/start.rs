@@ -103,7 +103,7 @@ async fn begin(parts: Parts) {
     for port in Which::ALL {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
     }
-    tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, &shared.bluetooth)));
+    tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, shared.bluetooth)));
 
     // And one for each owner of what the drivers are for.
     let Outside { cable, arena } = outside();
@@ -111,6 +111,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(platform::plugged::run(cable)));
     let Owners { store, pool, cipher, foreman } = owners(shared);
     tasks.spawn(defmt::unwrap!(ports::store::run(store)));
+    tasks.spawn(defmt::unwrap!(platform::ending::run(store, keeper, shared)));
     tasks.spawn(defmt::unwrap!(ports::random::run(pool, &shared.random)));
     tasks.spawn(defmt::unwrap!(ports::cipher::run(cipher, &shared.secrets, &shared.second_core)));
     let desks = platform::card::start(tasks, keeper, &ports::clock::Ticking);

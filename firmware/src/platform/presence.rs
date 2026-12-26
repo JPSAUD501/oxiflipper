@@ -35,7 +35,7 @@ pub fn roles(shared: &'static Shared, identity: &Identity) -> &'static Roles {
     // The apps want four words, and the build knows neither its commit nor its day.
     let software = information::software_revision("00000000", env!("CARGO_PKG_VERSION"), "0", "01-01-1970");
     let about = About { software, protocol: Name::new(PROTOCOL) };
-    defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(&shared.bluetooth, &shared.random, about, me)))
+    defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(shared.bluetooth, &shared.random, about, me)))
 }
 
 pub fn start(

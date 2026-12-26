@@ -302,7 +302,7 @@ async fn prepare(keeper: &card::Keeper) -> Result<(), Error> {
                 place.store(speed.bytes_per_second, Relaxed);
             }
         };
-        keeper.measure(&mut tell).await?;
+        keeper.measure(&mut [0; 1024], &mut tell).await?;
     }
     Ok(())
 }

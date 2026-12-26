@@ -4,7 +4,7 @@ use core::ops::ControlFlow;
 
 use crate::{
     Error, Name, Stamp,
-    blocks::{BLOCK, Blocks},
+    blocks::{BLOCK, Block, Blocks},
     cache::Cache,
     entry::{
         ARCHIVE, BITMAP, CARD_LABEL, CASES, ENTRY, ERASED, FOLDER, Found, HIDDEN, LABEL, NewSet, READ_ONLY, Raw,
@@ -39,6 +39,9 @@ pub struct Storage<B> {
     pub(crate) note: Result<u32, Error>,
     /// Moves on when a change is done or given up, so that an open file knows when to look again.
     pub(crate) changes: u32,
+    /// The end of the file that is being saved, which does not fill a block yet. One is saved at a time, and here nobody who
+    /// waits for that has to hold it.
+    pub(crate) begun: Block,
     /// The name of the entry that was read last.
     pub(crate) name: [u16; names::LONGEST_NAME + 1],
     pub(crate) now: Stamp,
@@ -125,6 +128,7 @@ impl<B: Blocks> Storage<B> {
             is_full: false,
             note: Err(Error::NotFound),
             changes: 0,
+            begun: [0; BLOCK],
             name: [0; names::LONGEST_NAME + 1],
             now: Stamp::EARLIEST,
         }

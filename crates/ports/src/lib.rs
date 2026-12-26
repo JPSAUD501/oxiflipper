@@ -25,6 +25,7 @@ mod emitter;
 mod header;
 mod links;
 pub mod log;
+pub mod machine;
 mod near;
 mod person;
 mod random;

@@ -10,6 +10,7 @@ pub mod card;
 pub mod chosen;
 pub mod comfort;
 pub mod condition;
+pub mod ending;
 pub mod jobs;
 #[expect(dead_code, reason = "the area with their screens is not here yet")]
 pub mod notices;

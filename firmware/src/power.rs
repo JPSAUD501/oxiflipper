@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The battery and its charger, the 5 V of the header, and turning off. The rules are in `crates/services`.
+//! The battery and its charger, the 5 V of the header, and the cut at the end. The rules are in `crates/services`, and
+//! what comes before the cut in `platform/ending.rs`.
 
 use core::{
-    future::{pending, poll_fn},
+    future::poll_fn,
     sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
     task::Poll,
 };
@@ -76,7 +77,10 @@ static CHOICE: CriticalSectionMutex<Choice> =
     CriticalSectionMutex::new(Choice { limit: Limit::NONE, charge_up_to: MOST_CHARGE, off_after: None });
 static ANSWER: Signal<CriticalSectionRawMutex, Answer> = Signal::new();
 static NO_CHARGING: Count = Count::new();
-static IS_ENDING: AtomicBool = AtomicBool::new(false);
+/// The device should turn off.
+static OFF: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// The charger was told to cut the battery off.
+static IS_CUT: AtomicBool = AtomicBool::new(false);
 /// When a key was last pressed, in seconds since the start.
 static USED: AtomicU32 = AtomicU32::new(0);
 /// Somebody wants something, so the next look comes at once.
@@ -151,15 +155,19 @@ pub fn used() {
     USED.store(Instant::now().as_secs() as u32, Relaxed);
 }
 
-/// Turns the device off. While a cable feeds it, that is when the cable leaves.
+/// Asks to turn the device off. `platform/ending.rs` hears it, and calls [`cut`] when all else rests.
 pub fn turn_off() {
-    IS_ENDING.store(true, Relaxed);
-    ASKED.signal(());
+    OFF.signal(());
 }
 
-/// Whether it turns off, whoever asked for that.
-pub fn is_ending() -> bool {
-    IS_ENDING.load(Relaxed)
+/// Waits until somebody asked for that: the person, a battery that is empty, or the time that nobody used the device.
+pub async fn wants_off() {
+    OFF.wait().await;
+}
+
+/// Whether the battery is cut off, so that only a cable keeps the device on.
+pub fn is_cut() -> bool {
+    IS_CUT.load(Relaxed)
 }
 
 /// How often to try to start each part, as upstream does. After that something is broken.
@@ -177,8 +185,8 @@ pub async fn run(bus: &'static Bus) {
     keeper.look(bus).await;
     keeper.has_gauge = start_gauge(bus).await;
     loop {
-        if is_ending() {
-            end(bus).await;
+        if is_cut() {
+            return;
         }
         keeper.look(bus).await;
         // The charger stops the 5 V by itself at a fault, so a look at them is only how soon the person hears of it. How
@@ -354,10 +362,10 @@ impl Keeper {
     }
 }
 
-/// The last thing that runs. Only a cable keeps the device going after this, until the interface sees a key and starts it
-/// again.
-async fn end(bus: &Bus) {
-    log::say!(Level::Info, "power", "turns off");
+/// Cuts the battery off. Only a cable keeps the device going after this, until the interface sees a key and starts it
+/// again. It does not wait for [`run`], which may be teaching the gauge for seconds.
+pub async fn cut(bus: &Bus) {
+    IS_CUT.store(true, Relaxed);
     calendar::turn_on_with_the_alarm();
     light::turn_off();
     feedback::say_goodbye();
@@ -369,5 +377,4 @@ async fn end(bus: &Bus) {
         log::say!(Level::Error, "power", "the charger does not turn off: {error:?}");
         Timer::after_secs(1).await;
     }
-    pending().await
 }

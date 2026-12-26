@@ -16,6 +16,8 @@ pub mod given;
 pub mod links;
 pub mod log;
 #[expect(dead_code, reason = "no area that is open has work")]
+pub mod machine;
+#[expect(dead_code, reason = "no area that is open has work")]
 pub mod near;
 #[expect(dead_code, reason = "no area that is open has work")]
 pub mod person;

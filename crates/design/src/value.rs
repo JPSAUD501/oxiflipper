@@ -71,6 +71,7 @@ impl Value<'_> {
         self.facts.iter().map(|fact| fact.height_as(Packing::Airy, width)).sum()
     }
 
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         self.draw_parts(canvas);
         // Left and Right cannot change two things at once.
@@ -422,6 +423,7 @@ pub struct Dialing<'a> {
 }
 
 impl Dialing<'_> {
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         if !self.unit.is_empty() && !self.dial.words.is_empty() {
             canvas.worsen(Fit::Broken);
@@ -745,6 +747,7 @@ impl<'a> Details<'a> {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_exact: bool) {
         let (width, height) = (canvas.width() - 3, canvas.height());
         let lines = Known { facts: self.facts, width, is_exact };
@@ -811,6 +814,7 @@ pub struct Marks {
 }
 
 impl Graph<'_> {
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let mut area = canvas.area();
         let number = if canvas.is_portrait() { area.take_top(36) } else { area.take_left(62) };

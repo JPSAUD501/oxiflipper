@@ -73,7 +73,7 @@ The updater notes in the journal that the firmware is not whole, writes page aft
 - **Reading such a page can stop the core** with an error that cannot be masked. Both programs listen for it and take the page as unread.
 - **A package with files alone** notes that they come next, so a cut goes on there as well. When they cannot be put in at all, the firmware starts without them, because it is whole.
 
-**A new firmware is on trial.** It says after 5 s that it works, in a word beside the clock ([`trial.rs`](../../firmware/src/trial.rs)). One that was started three times and never said so leads to the recovery. The word does not need power to be safe: without a battery the trial begins again.
+**A new firmware is on trial.** It says that it works 5 s after its first picture, in a word beside the clock ([`trial.rs`](../../firmware/src/trial.rs)). The [store](#the-store) was opened by then. A missing or broken card does not count against it. One that was started three times and never said so leads to the recovery. The word does not need power to be safe: without a battery the trial begins again.
 
 ## Files
 

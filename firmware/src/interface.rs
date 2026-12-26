@@ -19,7 +19,8 @@ use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_services::{battery::Notice, kept::Boot};
+use oxiflipper_rescue::Mode;
+use oxiflipper_services::battery::Notice;
 use oxiflipper_ui::Shell;
 
 use crate::{
@@ -41,15 +42,9 @@ use crate::{
     power,
     restart::restart,
     shared::DisplayAndCard,
-    trial,
+    trial::Trial,
     turns::Turns,
 };
-
-/// How long a new firmware has to show screens and hear keys before it counts as one that works.
-const TRIAL: Duration = Duration::from_secs(5);
-/// How long the device waits for what is not written yet before it ends. By then something hangs, and that must not keep
-/// it on.
-const WRITTEN_WITHIN: Duration = Duration::from_millis(3500);
 
 /// Who hears of what the person does.
 pub struct Around {
@@ -84,7 +79,7 @@ pub async fn run(
     // When the keys were read last.
     let mut now = Instant::now();
     shell.start_up(millis(now));
-    let mut trial = Some(now + TRIAL);
+    let mut trial = Trial::default();
     let mut turn = pin!(bus.take());
     loop {
         foreman.round(shell, areas::needs);
@@ -125,6 +120,7 @@ pub async fn run(
             if let Some(picture) = shell.picture() {
                 yield_now().await;
                 defmt::unwrap!(display.show(mine, picture));
+                trial.shows(Instant::now());
             } else {
                 defmt::unwrap!(display.adjust(mine));
             }
@@ -138,10 +134,7 @@ pub async fn run(
         }
 
         now = Instant::now();
-        if trial.is_some_and(|end| now > end) {
-            trial = None;
-            trial::passed();
-        }
+        trial.goes_on(now);
 
         let mut touch = contacts.read(keys.closed());
         if let Some((_, is_down)) = touch {
@@ -169,7 +162,7 @@ pub async fn run(
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
-        shell.condition = Some(condition::now());
+        look_at_the_device(shell);
         let power = power::known();
         let has = (power.is_low, power.empty != Notice::None);
         if has.0 && !had.0 || has.1 && !had.1 {
@@ -177,20 +170,18 @@ pub async fn run(
         }
         had = has;
         if shell.is_off() {
-            // Nobody wants the job any more, and what it held still can be written.
+            // Nobody wants the job any more, and what was chosen last is written on the way out.
             foreman.round(shell, areas::needs);
             chosen.look(shell);
-            store.all_written(WRITTEN_WITHIN).await;
             power::turn_off();
         }
-        if power::is_ending() {
-            // Only a cable keeps the device going after that. Then a key turns it on again.
+        if power::is_cut() {
+            // A key turns it on again.
             while keys.closed() != 0 {
                 Timer::after_millis(20).await;
             }
             keys.close().await;
-            store.all_written(WRITTEN_WITHIN).await;
-            restart(Boot::Firmware);
+            restart(Mode::Normal);
         }
     }
 }
@@ -199,9 +190,15 @@ pub async fn run(
 #[inline(never)]
 fn shell(store: &Store) -> &'static mut Shell<App> {
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<App>> = MaybeUninit::uninit()));
-    let shell = Shell::new_in(place, App::default(), chosen::first(store));
+    let shell = Shell::new_in(place, App::default, chosen::first(store));
     (shell.has.volume, shell.has.light, shell.has.turn_off) = (true, true, true);
     shell
+}
+
+/// Apart, because the text of the time is made in there.
+#[inline(never)]
+fn look_at_the_device(shell: &mut Shell<App>) {
+    shell.condition = Some(condition::now());
 }
 
 /// What does not count is never done.

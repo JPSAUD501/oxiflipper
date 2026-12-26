@@ -465,6 +465,7 @@ impl Typewriter {
         })
     }
 
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, words: &TypewriterWords<'_>) {
         let (room, portrait) = (canvas.area(), canvas.is_portrait());
         let (_, count) = self.columns();

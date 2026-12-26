@@ -70,6 +70,7 @@ impl<'a> Page<'a> {
     }
 
     /// `is_exact` is for what OK runs: then no two texts look the same.
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_exact: bool) {
         let mut area = canvas.area();
         if canvas.is_portrait() && !self.state.is_empty() {
