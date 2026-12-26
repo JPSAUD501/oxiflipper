@@ -251,6 +251,18 @@ The Flipper is one thing at a time to a computer: one or two serial ports, a key
 - **The block needs its 48 MHz,** so there can be no deep sleep while a computer sees a role (**Read** in upstream). A role holds `sleep::stay_awake` for as long as it is there. Without a cable there is no role, not even the command line.
 - **A computer that resets the bus and then never asks what is there** gets the device anew after 2.5 s, as upstream does.
 
+## The keyboard
+
+A script and a remote type on the same keyboard, by the cable or by Bluetooth. [`oxiflipper-typist`](../../crates/typist/src/lib.rs) decides who has it and builds on a computer, and [`ports/keyboard.rs`](../../firmware/src/ports/keyboard.rs) gets the cable and the radio for it from their owners.
+
+- **There is one keyboard at a time.** A script comes first. A remote that is open meanwhile says that its way is in use, and goes on by itself after the script. Only the person's own script takes the keyboard from a remote that is in use.
+- **No key stays down.** A computer that comes, or comes back, first hears that nothing is pressed, because it may have missed that before. A job that ends lets go, however it ended, and so does a keyboard that has to leave the cable. By Bluetooth a keyboard that is taken away just leaves, and a computer lets go of the keys of one that left (**Assumed**, for all systems).
+- **A script goes on when its report is on its way.** At the cable that is when the computer took the one before it, and by Bluetooth when the second core has it. Nothing waits in a line, so a script knows where it was when the computer went away. One or two of the last reports can still be lost then, because no computer says what it read.
+- **A script never goes on by itself after somebody else had its way,** because the rest of its text would land anywhere. A remote does, half a second after the way is free.
+- **A remote that leaves the way open takes the cable** when a computer is there that no program talks to, and Bluetooth if not. While nobody is there by Bluetooth, it looks every half a second whether a computer came to the cable.
+
+**[`run.py`](../../scripts/keyboard-test/run.py) tests it** in the [emulator](emulator.md), with a computer that the script plays on both ways.
+
 ## The NFC chip
 
 The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](../../crates/st25r3916/src/lib.rs). It asks the board for the SPI, the interrupt line with the moment of its rise, and both lines as plain wires. **Read** in its data sheet, DS12484 revision 8, unless it says otherwise:

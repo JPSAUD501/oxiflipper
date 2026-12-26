@@ -302,7 +302,9 @@ impl World {
     fn presses(&mut self, down: Down) {
         let typist = self.typist.clone();
         let mut job = Task::new(async move {
-            for report in [Report::Keyboard(down.keyboard), Report::Mouse(Mouse { buttons: down.buttons, ..Mouse::default() })] {
+            for report in
+                [Report::Keyboard(down.keyboard), Report::Mouse(Mouse { buttons: down.buttons, ..Mouse::default() })]
+            {
                 poll_fn(|cx| Computer::poll_send(&*typist, cx, report)).await.unwrap();
             }
         });
@@ -400,11 +402,8 @@ fn a_job_that_is_dropped_in_the_middle_lets_go_after_its_last_report() {
         assert_eq!(world.finish(&mut typing), None);
         world.cable.change(|line| line.is_stuck = false);
         assert_eq!(world.finish(&mut typing), Some(Ok(())));
-        let (pressed, up) = if media {
-            (Report::Media(down), Report::Media(Slots::default()))
-        } else {
-            (key(Key::A), nothing())
-        };
+        let (pressed, up) =
+            if media { (Report::Media(down), Report::Media(Slots::default())) } else { (key(Key::A), nothing()) };
         let heard = world.heard(Way::Cable);
         assert_eq!(heard.first(), Some(&pressed));
         assert!(heard[1..heard.len() - 1].contains(&up), "{heard:?}");
@@ -432,7 +431,11 @@ fn a_remote_keeps_its_keys_down_from_one_job_to_the_next() {
     assert_eq!(world.typist.down(), down);
     world.heard(Way::Bluetooth);
 
-    drop(Remote::new(&*world.typist, &Role { way: None, name: Name::EMPTY, identity: Identity::Common }, Asker::Person));
+    drop(Remote::new(
+        &*world.typist,
+        &Role { way: None, name: Name::EMPTY, identity: Identity::Common },
+        Asker::Person,
+    ));
     world.settle();
     world.wait(49);
     assert_eq!(world.heard(Way::Bluetooth), []);

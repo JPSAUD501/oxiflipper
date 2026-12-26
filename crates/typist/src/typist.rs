@@ -58,6 +58,11 @@ impl<W> Typist<W> {
         self.inner.borrow_mut().desk.set_badusb(identity);
     }
 
+    /// For what the ways need once the keyboard is where it stays.
+    pub fn change_ways<T>(&self, change: impl FnOnce(&mut W) -> T) -> T {
+        change(&mut self.inner.borrow_mut().ways)
+    }
+
     /// For whoever plays the turns: which one it is now, if the keyboard is on a way.
     pub fn turn(&self) -> Option<(u32, What)> {
         let desk = &self.inner.borrow().desk;

@@ -65,7 +65,7 @@ struct Remote {
     rested: Option<u64>,
 }
 
-/// The one report that is on its way to the wire. It is there until the wire took it.
+/// The one report that is on its way to the wire. It is there until the wire took it, or until another computer came.
 struct Place {
     turn: u32,
     report: Report,
@@ -470,7 +470,6 @@ impl Desk {
     }
 
     pub fn departed(&mut self, turn: u32) {
-        self.sent(turn);
         if turn == self.turn {
             self.forget_the_computer();
         }
