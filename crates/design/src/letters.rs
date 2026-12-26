@@ -301,17 +301,73 @@ const fn is_break(letter: char) -> bool {
     matches!(letter, ' ' | '_' | '-' | '/')
 }
 
-/// What comes after a number, as one thing with it.
-const UNITS: [&str; 32] = [
-    "%", "A", "B", "GB", "GHz", "Hz", "KB", "MB", "MHz", "V", "baud", "bits", "bpm", "bytes", "cm", "dB", "dBm", "g",
-    "h", "kB", "kHz", "m", "mA", "min", "mm", "ms", "mV", "s", "us", "°", "°C", "°F",
-];
-
-/// The months as a date has them, in both languages.
-const MONTHS: [&str; 24] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "jan", "fev", "mar", "abr",
-    "mai", "jun", "jul", "ago", "set", "out", "nov", "dez",
-];
+/// Whether a unit or a month in either language comes next, which are one thing with the number before them.
+fn is_unit_or_month(after: impl Iterator<Item = char>) -> bool {
+    let (mut word, mut count) = ([0; 5], 0);
+    for letter in after.take_while(|letter| letter.is_alphanumeric() || matches!(letter, '%' | '°')) {
+        let (Some(place), Ok(letter)) = (word.get_mut(count), u8::try_from(letter)) else { return false };
+        *place = letter;
+        count += 1;
+    }
+    matches!(
+        &word[..count],
+        b"%" | b"A"
+            | b"B"
+            | b"GB"
+            | b"GHz"
+            | b"Hz"
+            | b"KB"
+            | b"MB"
+            | b"MHz"
+            | b"V"
+            | b"baud"
+            | b"bits"
+            | b"bpm"
+            | b"bytes"
+            | b"cm"
+            | b"dB"
+            | b"dBm"
+            | b"g"
+            | b"h"
+            | b"kB"
+            | b"kHz"
+            | b"m"
+            | b"mA"
+            | b"min"
+            | b"mm"
+            | b"ms"
+            | b"mV"
+            | b"s"
+            | b"us"
+            | b"\xB0"
+            | b"\xB0C"
+            | b"\xB0F"
+            | b"Jan"
+            | b"Feb"
+            | b"Mar"
+            | b"Apr"
+            | b"May"
+            | b"Jun"
+            | b"Jul"
+            | b"Aug"
+            | b"Sep"
+            | b"Oct"
+            | b"Nov"
+            | b"Dec"
+            | b"jan"
+            | b"fev"
+            | b"mar"
+            | b"abr"
+            | b"mai"
+            | b"jun"
+            | b"jul"
+            | b"ago"
+            | b"set"
+            | b"out"
+            | b"nov"
+            | b"dez"
+    )
+}
 
 /// Whether this place is inside of something that is read as one: a date, "25/12/2026" or "25 Dec 2026", or a number and
 /// its unit, "433.92 MHz".
@@ -322,13 +378,9 @@ fn is_inside(text: &str, at: usize) -> bool {
 
 /// The same for a text in pieces, with the letter before this place and those after it.
 pub(crate) fn is_between<I: Iterator<Item = char>>(before: char, at: char, after: impl Fn() -> I) -> bool {
-    let is_next = |word: &&str| {
-        let mut after = after();
-        word.chars().all(|letter| after.next() == Some(letter)) && !after.next().is_some_and(char::is_alphanumeric)
-    };
     match at {
         '-' | '/' => before.is_ascii_digit() && after().next().is_some_and(|next| next.is_ascii_digit()),
-        ' ' if before.is_ascii_digit() => UNITS.iter().chain(&MONTHS).any(is_next),
+        ' ' if before.is_ascii_digit() => is_unit_or_month(after()),
         // The year after its month.
         ' ' if before.is_ascii_alphabetic() => {
             after().take(2).eq("20".chars()) && after().take_while(char::is_ascii_digit).count() == 4

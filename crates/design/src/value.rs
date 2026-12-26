@@ -715,6 +715,8 @@ struct Known<'a> {
     width: i32,
     is_exact: bool,
     portrait: bool,
+    /// Of the value that was asked for last, because its lines come one after the other.
+    weight: Cell<Option<(usize, Weight)>>,
 }
 
 impl Lines for Known<'_> {
@@ -733,7 +735,7 @@ impl Lines for Known<'_> {
             let has_lines = is_under && (self.is_exact || first < fact.value.len());
             return (ROW + self.air(), if has_lines { Some((of + 1, first)) } else { following() });
         }
-        (LINE, self.cut(fact, start).next.map(|next| (of, start + next)).or_else(following))
+        (LINE, self.cut(of / 2, fact, start).next.map(|next| (of, start + next)).or_else(following))
     }
 }
 
@@ -757,9 +759,18 @@ impl Known<'_> {
         Exactly { room: self.room(), further: 0, weight, has_ends: false }
     }
 
+    fn weight(&self, index: usize, fact: &Fact<'_>) -> Weight {
+        if let Some((_, weight)) = self.weight.get().filter(|(of, _)| *of == index) {
+            return weight;
+        }
+        let weight = whole_weight(fact.value, self.room());
+        self.weight.set(Some((index, weight)));
+        weight
+    }
+
     #[inline]
-    fn cut(&self, fact: &Fact<'_>, start: usize) -> Cut {
-        let (rest, weight) = (&fact.value[start..], whole_weight(fact.value, self.room()));
+    fn cut(&self, index: usize, fact: &Fact<'_>, start: usize) -> Cut {
+        let (rest, weight) = (&fact.value[start..], self.weight(index, fact));
         if self.is_exact { self.exactly(weight).cut(rest, start > 0) } else { cut_words(rest, self.room(), weight) }
     }
 
@@ -768,8 +779,8 @@ impl Known<'_> {
         if of.is_multiple_of(2) {
             return Details::draw_fact(canvas, fact, y + self.air(), self.width, self.is_exact);
         }
-        let (rest, cut) = (&fact.value[start..], self.cut(fact, start));
-        let weight = whole_weight(fact.value, self.room());
+        let (rest, cut) = (&fact.value[start..], self.cut(of / 2, fact, start));
+        let weight = self.weight(of / 2, fact);
         if self.is_exact {
             canvas.write_exactly(&ExactLine::cut(rest, cut, start > 0), self.start(), y + 1, weight);
         } else {
@@ -792,7 +803,8 @@ impl<'a> Details<'a> {
 
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_exact: bool) {
         let (width, height) = (canvas.width() - 3, canvas.height());
-        let lines = Known { facts: self.facts, width, is_exact, portrait: canvas.is_portrait() };
+        let lines =
+            Known { facts: self.facts, width, is_exact, portrait: canvas.is_portrait(), weight: Cell::new(None) };
         let Sight { first, from, furthest, count } = self.scroll.sight(&lines, height, true);
         // OK is about all of it, and not only what is in sight.
         aim_with_facts(canvas, self.facts);

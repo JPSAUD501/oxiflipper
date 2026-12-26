@@ -202,13 +202,13 @@ A picture is drawn in one go, and nothing else in the same task gets its turn be
 
 | | With what is mostly there | With the hardest texts |
 | --- | --- | --- |
-| Lists, menus and the launcher | 1.1 to 2.4 ms | 3.5 to 7.2 ms |
-| Messages, questions and what was found | 0.6 to 1.7 ms | 3.6 to 6.6 ms |
-| Pages and details to read | 1.1 to 2.2 ms | 4.6 to 7.7 ms |
-| Pages and details that OK runs or writes | 1.5 ms | 16.6 ms |
-| A number with facts, and a pad | 1.3 to 1.7 ms | 14.3 ms |
-| Words of several kinds in a bubble, and one along the edge | 2.7 ms | 16.4 ms |
-| Everything else | 0.1 to 2.9 ms | 0.1 to 8.0 ms |
+| Lists, menus and the launcher | 1.6 to 2.7 ms | 4.8 to 9.8 ms |
+| Messages, questions and what was found | 0.6 to 1.8 ms | 3.9 to 10.8 ms |
+| Pages and details to read | 1.2 to 2.2 ms | 4.7 to 12.7 ms |
+| Pages and details that OK runs or writes | 1.4 to 1.6 ms | 18.1 ms |
+| A number with facts, and a pad | 1.4 to 1.8 ms | 14.3 ms |
+| Words of several kinds in a bubble, and one along the edge | 2.7 ms | 17.9 ms |
+| Everything else | 0.1 to 2.9 ms | 0.1 to 13.6 ms |
 
 A shape as large as the picture takes from 0.4 ms for a box to 2.6 ms for a triangle, and ten of them together 11 ms.
 
