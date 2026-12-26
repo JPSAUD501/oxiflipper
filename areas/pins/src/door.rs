@@ -2,6 +2,8 @@
 
 //! A reader of doors, by its wires: the codes that come out of it when somebody shows it a card.
 
+use core::fmt::Write as _;
+
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Line, List, Name, Picture, Row, Scroll, Signal, Text, Touch, View,
     leap,
@@ -29,8 +31,6 @@ const CARD_NUMBER: Both = Both("Card number", "N. do cartão");
 
 /// How many codes stay.
 const MOST: usize = 64;
-/// The same code again in less than this is still the same card, in milliseconds.
-const AGAIN: u32 = 1000;
 
 /// What a reader said.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -133,13 +133,13 @@ pub(crate) struct Door {
     codes: [Code; MOST],
     count: usize,
     selected: usize,
-    /// When the last one came.
-    last: u32,
     is_on: bool,
     /// 5 V is on because of this.
     gives_power: bool,
     pub supply: Supply,
     details: Option<Scroll>,
+    /// The last codes, for a program.
+    pub all: Text<336>,
 }
 
 impl Door {
@@ -149,11 +149,11 @@ impl Door {
             codes: [Code::default(); MOST],
             count: 0,
             selected: 0,
-            last: 0,
             is_on: true,
             gives_power: false,
             supply: Supply::Off,
             details: None,
+            all: Text::default(),
         }
     }
 
@@ -170,12 +170,18 @@ impl Door {
         self.gives_power || self.supply == Supply::On
     }
 
-    fn hear(&mut self, code: Code, now: u32) -> Went {
-        let is_again = self.codes().last() == Some(&code) && now.wrapping_sub(self.last) < AGAIN;
-        self.last = now;
-        if is_again {
-            return Change::Stay.into();
+    /// Puts the last 16 codes in one text, such as `216611E/26 4B/8`.
+    pub fn say_all(&mut self) {
+        let mut all = Text::default();
+        let codes = self.codes();
+        for (at, code) in codes.iter().skip(codes.len().saturating_sub(16)).enumerate() {
+            let space = if at == 0 { "" } else { " " };
+            let _ = write!(all, "{space}{}/{}", code.hex().as_str(), code.bits);
         }
+        self.all = all;
+    }
+
+    fn hear(&mut self, code: Code) -> Went {
         let is_at_end = self.selected + 1 >= self.count;
         if self.count == MOST {
             self.codes.rotate_left(1);
@@ -329,9 +335,9 @@ impl Tool for Door {
         is_on.then_some(Does::HearDoor { gives_power: self.gives_power })
     }
 
-    fn heard(&mut self, does: &Does, told: Told<Found>, around: &mut Near<'_, '_>) -> Went {
+    fn heard(&mut self, does: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
         match told {
-            Told::Found(Found::Code(code)) => self.hear(code, around.now),
+            Told::Found(Found::Code(code)) => self.hear(code),
             Told::Found(Found::Supply(supply)) => {
                 let is_ours = matches!(does, Does::HearDoor { gives_power: true });
                 self.supply = if is_ours && supply == Supply::On { self.supply } else { supply };
@@ -368,6 +374,7 @@ impl Door {
         };
         give("", Self::new());
         give("power-on", Self { supply: Supply::On, ..Self::new() });
+        give("giving", Self { gives_power: true, ..Self::new() });
         give("stopped", Self { is_on: false, ..Self::new() });
         give("codes", with(2, true));
         give("codes-stopped", with(4, false));
