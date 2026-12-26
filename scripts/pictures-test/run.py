@@ -8,7 +8,7 @@
 EMULATOR is a folder where scripts/emulator/setup.sh built one. Each line has two times: with the words that a person mostly
 finds there, and with the hardest ones that we know. The numbers in brackets say which those were, by their places in the
 example. The emulator counts instructions, 16 ns for each, so they do not depend on how busy this computer is, and a real
-core takes longer. It ends with 0 when no picture takes more than 8 ms, or than what the example allows for the four kinds that
+core takes longer. It ends with 0 when no picture takes more than 8 ms, or than what the example allows for the few kinds that
 need more, 1 when one does, and 4 when the emulator did not run.
 """
 
