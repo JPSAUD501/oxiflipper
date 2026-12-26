@@ -1433,6 +1433,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ComputerClick(_)
             | Request::ComputerKeepAwake(_)
             | Request::MeetingPress(_)
+            | Request::ComputerRead
+            | Request::ComputerLeave
             | Request::TagFacts(_)
             | Request::TagSave(_)
             | Request::TagEdit(_)

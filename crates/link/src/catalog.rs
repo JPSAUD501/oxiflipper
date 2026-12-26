@@ -283,7 +283,9 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::ComputerPoint(_)
         | Request::ComputerClick(_)
         | Request::ComputerKeepAwake(_)
-        | Request::MeetingPress(_) => Area::Computer,
+        | Request::MeetingPress(_)
+        | Request::ComputerRead
+        | Request::ComputerLeave => Area::Computer,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

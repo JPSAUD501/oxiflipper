@@ -2212,6 +2212,8 @@ pub mod oxi {
         pub text: &'a str,
         /// Between two letters. 0 is as fast as most programs take it.
         pub gap_ms: u32,
+        /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+        pub layout: &'a str,
     }
 
     impl<'a> Read<'a> for ComputerType<'a> {
@@ -2219,6 +2221,7 @@ pub mod oxi {
             match number {
                 1 => self.text = value.text(255)?,
                 2 => self.gap_ms = value.uint32()?,
+                3 => self.layout = value.text(48)?,
                 _ => {}
             }
             Ok(())
@@ -2347,10 +2350,13 @@ pub mod oxi {
     /// Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ComputerKeepAwake {
-        /// How often. 0 is every 5 seconds.
+        /// How often, from 100. 0 is every 5 seconds.
         pub every_ms: u32,
         /// 0 is until it is stopped, for 12 hours at most.
         pub for_ms: u32,
+        /// Instead of `every_ms`: another time after each move, from the one to the other, and another way to go. They are from 100 to 1,800,000.
+        pub at_least_ms: u32,
+        pub at_most_ms: u32,
     }
 
     impl Read<'_> for ComputerKeepAwake {
@@ -2358,6 +2364,8 @@ pub mod oxi {
             match number {
                 1 => self.every_ms = value.uint32()?,
                 2 => self.for_ms = value.uint32()?,
+                3 => self.at_least_ms = value.uint32()?,
+                4 => self.at_most_ms = value.uint32()?,
                 _ => {}
             }
             Ok(())
@@ -2440,6 +2448,62 @@ pub mod oxi {
                 0 => Self::AsSet,
                 1 => Self::WindowsOrLinux,
                 2 => Self::Macos,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerReadResult<'a> {
+        pub state: ComputerReadResultState,
+        /// How it is connected, or how it waits.
+        pub way: ComputerConnectWay,
+        /// The name that has to be chosen in the Bluetooth of the computer or the phone.
+        pub name: &'a str,
+        /// Only while it is connected. By Bluetooth many computers never say these two.
+        pub num_lock: bool,
+        pub caps_lock: bool,
+        /// The program for meetings that the person chose, by the names of "meeting.press". Empty is none yet.
+        pub program: &'a str,
+        /// What the person says that the computer is.
+        pub system: MeetingPressSystem,
+    }
+
+    impl Write for ComputerReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+            to.number(2, self.way as u64);
+            to.text(3, self.name, 32);
+            to.number(4, u64::from(self.num_lock));
+            to.number(5, u64::from(self.caps_lock));
+            to.text(6, self.program, 32);
+            to.number(7, self.system as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ComputerReadResultState {
+        /// The device is no keyboard right now.
+        #[default]
+        Nothing = 0,
+        /// It waits for somebody who chooses it, or for the cable.
+        Waits = 1,
+        Connected = 2,
+        /// Something else in the device has the cable or the radio.
+        InUse = 3,
+        NoBluetooth = 4,
+    }
+
+    impl TryFrom<Value<'_>> for ComputerReadResultState {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::Waits,
+                2 => Self::Connected,
+                3 => Self::InUse,
+                4 => Self::NoBluetooth,
                 _ => return Err(Broken::Value),
             })
         }
@@ -7561,6 +7625,8 @@ pub mod oxi {
         ComputerClick(ComputerClick),
         ComputerKeepAwake(ComputerKeepAwake),
         MeetingPress(MeetingPress<'a>),
+        ComputerRead,
+        ComputerLeave,
         PinsLook,
         PinsSet(PinsSet<'a>),
         PinsPower(PinsPower),
@@ -7745,6 +7811,14 @@ pub mod oxi {
                 224 => Self::ComputerClick(value.message()?),
                 225 => Self::ComputerKeepAwake(value.message()?),
                 226 => Self::MeetingPress(value.message()?),
+                227 => {
+                    value.nothing()?;
+                    Self::ComputerRead
+                }
+                228 => {
+                    value.nothing()?;
+                    Self::ComputerLeave
+                }
                 240 => {
                     value.nothing()?;
                     Self::PinsLook
@@ -8585,6 +8659,8 @@ pub mod oxi {
         ComputerClick(ComputerClickResult),
         ComputerKeepAwake(ComputerKeepAwakeResult),
         MeetingPress,
+        ComputerRead(ComputerReadResult<'a>),
+        ComputerLeave,
         PinsLook(PinsLookResult<'a>),
         PinsSet(PinsSetResult),
         PinsPower(PinsPowerResult),
@@ -8678,6 +8754,8 @@ pub mod oxi {
                 Self::ComputerClick(message) => (224, message),
                 Self::ComputerKeepAwake(message) => (225, message),
                 Self::MeetingPress => (226, &Nothing),
+                Self::ComputerRead(message) => (227, message),
+                Self::ComputerLeave => (228, &Nothing),
                 Self::PinsLook(message) => (240, message),
                 Self::PinsSet(message) => (241, message),
                 Self::PinsPower(message) => (242, message),
@@ -8964,6 +9042,8 @@ pub mod oxi {
         ComputerClick,
         ComputerKeepAwake,
         MeetingPress,
+        ComputerRead,
+        ComputerLeave,
         PinsLook,
         PinsSet,
         PinsPower,
@@ -9113,6 +9193,8 @@ pub mod oxi {
                 Self::ComputerClick => "computer.click",
                 Self::ComputerKeepAwake => "computer.keep_awake",
                 Self::MeetingPress => "meeting.press",
+                Self::ComputerRead => "computer.read",
+                Self::ComputerLeave => "computer.leave",
                 Self::PinsLook => "pins.look",
                 Self::PinsSet => "pins.set",
                 Self::PinsPower => "pins.power",
@@ -9225,6 +9307,7 @@ pub mod oxi {
                 | Self::LoginRead
                 | Self::BadusbCheck
                 | Self::BadusbLayouts
+                | Self::ComputerRead
                 | Self::PinsLook
                 | Self::ModulesLook
                 | Self::SettingsList
@@ -9331,6 +9414,7 @@ pub mod oxi {
                 | Self::ComputerClick
                 | Self::ComputerKeepAwake
                 | Self::MeetingPress
+                | Self::ComputerLeave
                 | Self::PinsSet
                 | Self::PinsPower
                 | Self::SerialOpen
@@ -9386,6 +9470,8 @@ pub mod oxi {
                 Self::ComputerClick => Some(3600000),
                 Self::ComputerKeepAwake => Some(43200000),
                 Self::MeetingPress => Some(70000),
+                Self::ComputerRead => Some(5000),
+                Self::ComputerLeave => Some(10000),
                 Self::PinsLook => Some(5000),
                 Self::PinsSet => Some(3600000),
                 Self::PinsPower => Some(5000),
@@ -9507,6 +9593,8 @@ pub mod oxi {
                 Self::ComputerClick(_) => Operation::ComputerClick,
                 Self::ComputerKeepAwake(_) => Operation::ComputerKeepAwake,
                 Self::MeetingPress(_) => Operation::MeetingPress,
+                Self::ComputerRead => Operation::ComputerRead,
+                Self::ComputerLeave => Operation::ComputerLeave,
                 Self::PinsLook => Operation::PinsLook,
                 Self::PinsSet(_) => Operation::PinsSet,
                 Self::PinsPower(_) => Operation::PinsPower,
