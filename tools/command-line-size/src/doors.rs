@@ -105,7 +105,7 @@ mod infrared {
             fn protocol(&self, number: usize) -> Option<Protocol>;
             fn listen(&mut self, decodes: bool);
             fn heard(&mut self) -> Option<Signal>;
-            fn pulse(&self, number: usize) -> Option<u32>;
+            async fn pulse(&mut self) -> Option<u32>;
             fn clear(&mut self);
             fn add(&mut self, pulse: u32) -> bool;
             fn send_raw(&mut self, frequency: u32, duty: u8);
@@ -224,7 +224,7 @@ mod secrets {
 
 mod subghz {
     use oxiflipper_device::subghz::{
-        Decoded, FileTrouble, Keys, Listening, Loaded, NotEncrypted, Plain, Pulse, Radio, SimpleKey, SubGhz,
+        Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, SimpleKey, SubGhz,
     };
 
     use super::Chip;
@@ -235,7 +235,6 @@ mod subghz {
             fn name(&self) -> &str;
             async fn take(&mut self, radio: Radio) -> Radio;
             fn reaches(&self, radio: Radio, frequency: u32) -> bool;
-            fn may_send(&self, frequency: u32) -> bool;
             async fn stop(&mut self);
             async fn load_keys(&mut self) -> Keys;
             async fn listen(&mut self, radio: Radio, frequency: u32, for_what: Listening) -> u32;
@@ -249,7 +248,7 @@ mod subghz {
             async fn send_carrier(&mut self, frequency: u32) -> Option<u32>;
             fn is_sending(&self) -> bool;
             async fn load(&mut self, radio: Radio, path: &str, repeat: u32, into: &mut [u8]) -> Result<Loaded, FileTrouble>;
-            async fn start_chat(&mut self, radio: Radio, frequency: u32) -> bool;
+            async fn start_chat(&mut self, radio: Radio, frequency: u32) -> Result<(), NoChat>;
             fn say(&mut self, text: &[u8]) -> bool;
             fn hear(&mut self, into: &mut [u8]) -> usize;
             async fn encrypt(&mut self, what: Plain, from: &str, to: &str, iv: &[u8; 16]) -> Result<(), NotEncrypted>;
