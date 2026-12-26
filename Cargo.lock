@@ -2487,6 +2487,7 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
+ "oxiflipper-rfid",
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
  "oxiflipper-services",
@@ -3568,8 +3569,12 @@ name = "oxiflipper-st25r3916"
 version = "0.1.0"
 dependencies = [
  "embedded-hal 1.0.0",
+ "oxiflipper-felica",
  "oxiflipper-golden",
+ "oxiflipper-iso15693",
  "oxiflipper-nfc",
+ "oxiflipper-slix",
+ "oxiflipper-ultralight",
  "proptest",
 ]
 

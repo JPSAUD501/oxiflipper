@@ -1,0 +1,273 @@
+A module on the header is heard through a comparator, sends what TIM2 has written to pin 6, and can be pulled out.
+
+Momentum times both ways of a module with TIM17, so the model only looked there. Ours has TIM2 for them: DMA writes the
+levels to the port, and COMP1 has pin 6 (PB2) for its input 1 and gives its edges to TIM2. The model of the comparator took
+every signal for that of the antenna, whatever INPSEL said. Now input 1 is pin 6, high or low, with the exact time of an
+edge, and each write to port B goes to the module at the time of the update that made it.
+
+A module whose "fault" is absent let go of its SPI and still held pins 3 and 6. Now it lets go of all, so it can be pulled
+out while a firmware runs. "misuse" also says when both drive pin 6, and what is wrong with the clock of the header's SPI.
+It no longer asks a module for the antenna switch of the chip inside.
+
+The charger has "overload": pin 1 draws too much, so the 5 V from the battery break down each time that they are asked for.
+OTG_CONFIG goes back to 0 and BOOST_FAULT is told once, as the data sheet of the BQ25896 has it for a short circuit.
+
+Read, and not seen on a chip: that PB2 is an input of COMP1 is in the data sheet of the STM32WB55, and that it is number 1
+is from ST's own header. If it is another number, our firmware hears nothing from a module, and sends all the same.
+
+diff --git a/qemu/hw/arm/flipper/flipper.h b/qemu/hw/arm/flipper/flipper.h
+--- a/qemu/hw/arm/flipper/flipper.h
++++ b/qemu/hw/arm/flipper/flipper.h
+@@ -122,6 +122,7 @@ struct Bq25896State {
+     uint8_t ptr;
+     bool first;
+     bool vbus;                   /* USB cable "plugged" */
++    bool overload;               /* pin 1 draws more than it can give */
+     Bq27220State *gauge;
+     /* the battery was cut off with nothing on VBUS: the Flipper is off */
+     void (*power_off)(void *opaque);
+@@ -176,6 +177,7 @@ struct Cc1101State {
+     void (*wire)(void *opaque, int wire, int level);
+     void *wire_opaque;
+     int wired[2];                /* CC1101_SO and CC1101_GDO0, as last told */
++    int64_t gdo0_ns;             /* when the last edge on GDO0 was */
+     struct WB55SpiState *port;   /* SPI1, whose set-up is checked */
+     GString *misuse;
+     /* CSn, and the crystal */
+diff --git a/qemu/hw/arm/flipper/flipper_power.c b/qemu/hw/arm/flipper/flipper_power.c
+--- a/qemu/hw/arm/flipper/flipper_power.c
++++ b/qemu/hw/arm/flipper/flipper_power.c
+@@ -417,6 +417,10 @@ static int bq25896_send(I2CSlave *i2c, uint8_t data)
+             if (s->ptr == 0x09) {
+                 bq25896_batfet(s);
+             }
++            if (s->overload && !s->vbus && (s->regs[0x03] & 0x20)) {
++                s->regs[0x03] &= ~0x20;         /* OTG_CONFIG: it gave up */
++                s->regs[0x0C] |= 0x40;          /* BOOST_FAULT */
++            }
+         }
+     }
+     s->ptr++;
+@@ -428,6 +432,9 @@ static uint8_t bq25896_recv(I2CSlave *i2c)
+     Bq25896State *s = BQ25896(i2c);
+     uint8_t v = s->ptr < sizeof(s->regs) ? s->regs[s->ptr] : 0;
+ 
++    if (s->ptr == 0x0C) {
++        s->regs[0x0C] &= ~0x40;         /* told once */
++    }
+     s->ptr++;
+     return v;
+ }
+@@ -460,10 +467,25 @@ static void bq25896_set_usb(Object *obj, bool value, Error **errp)
+     bq25896_batfet(s);
+ }
+ 
++static bool bq25896_get_overload(Object *obj, Error **errp)
++{
++    return BQ25896(obj)->overload;
++}
++
++static void bq25896_set_overload(Object *obj, bool value, Error **errp)
++{
++    BQ25896(obj)->overload = value;
++}
++
+ /* qom-set /machine/charger usb true  - plug a USB charger in */
+ static void bq25896_init(Object *obj)
+ {
+     object_property_add_bool(obj, "usb", bq25896_get_usb, bq25896_set_usb);
++    object_property_add_bool(obj, "overload", bq25896_get_overload,
++                             bq25896_set_overload);
++    object_property_set_description(obj, "overload",
++        "What is on pin 1 draws too much from the battery's 5 V: they "
++        "break down each time that they are asked for");
+ }
+ 
+ /* (with whether there was power on VBUS: the cable is as it was saved) */
+diff --git a/qemu/hw/arm/flipper/flipper_rf.c b/qemu/hw/arm/flipper/flipper_rf.c
+--- a/qemu/hw/arm/flipper/flipper_rf.c
++++ b/qemu/hw/arm/flipper/flipper_rf.c
+@@ -231,6 +231,7 @@ static void cc1101_drive_gdo0(Cc1101State *s, bool level, int64_t when)
+         return;
+     }
+     s->gdo0_level = level;
++    s->gdo0_ns = when;
+     qemu_set_irq(s->gdo0, level);
+     if (s->tim) {
+         wb55_tim_input(s->tim, 1, level, when);
+@@ -1323,7 +1324,9 @@ static void cc1101_enter(Cc1101State *s, uint8_t state)
+         int at = cc1101_antenna(s);
+         uint32_t freq = cc1101_freq_hz(s);
+ 
+-        if (s->port && (freq < cc1101_paths[at].from || freq > cc1101_paths[at].to)) {
++        /* (a module on the header, which has no TIM2, has no such switch) */
++        if (s->port && s->tim &&
++            (freq < cc1101_paths[at].from || freq > cc1101_paths[at].to)) {
+             flipper_misuse(&s->misuse, "it sends at %u Hz with the antenna at "
+                            "\"%s\"", freq, cc1101_paths[at].name);
+         }
+diff --git a/qemu/hw/arm/flipper/flipper_zero.c b/qemu/hw/arm/flipper/flipper_zero.c
+--- a/qemu/hw/arm/flipper/flipper_zero.c
++++ b/qemu/hw/arm/flipper/flipper_zero.c
+@@ -751,14 +751,16 @@ static bool header_waits_fall(FlipperZeroState *s, int i)
+  * cs=4), wired as the firmwares' external-radio drivers have it: its chip
+  * select on pin 4 (PA4), its GDO0 on pin 6 (PB2).  GDO0 drives pin 6 as
+  * something the outside holds does, while the firmware does not drive the
+- * pin itself; a hold of the pin's own (`gpio 6 high`) comes first.
++ * pin itself; a hold of the pin's own (`gpio 6 high`) comes first.  The
++ * chip lets go of it while it sends, and a module that was taken out
++ * (its "fault" is absent) lets go of everything.
+  */
+ #define HDR_GDO0_PIN 6
+ 
+ static int header_hold(FlipperZeroState *s, int i)
+ {
+-    if (s->hdr_hold[i] == HDR_FREE && s->hdr_cc1101 &&
+-        header[i].number == HDR_GDO0_PIN) {
++    if (s->hdr_hold[i] == HDR_FREE && header[i].number == HDR_GDO0_PIN &&
++        s->hdr_cc1101 && s->hdr_cc1101->wired[CC1101_GDO0] >= 0) {
+         return s->hdr_gdo0 ? HDR_HIGH : HDR_LOW;
+     }
+     return s->hdr_hold[i];
+@@ -777,6 +779,34 @@ static void flipper_header_held(FlipperZeroState *s, int port)
+     }
+ }
+ 
++static char header_level(FlipperZeroState *s, int i);
++
++/*
++ * COMP1 with INPSEL at 1 looks at PB2, pin 6: that is how a timer can
++ * hear a module, because PB2 is no input of any.  Against VREFINT a pin
++ * is above or below as it is high or low.  At 0 it is the antenna's, which
++ * the devices of RFID and iButton tell it about.
++ */
++static bool header_comp(FlipperZeroState *s, int64_t when)
++{
++    if (extract32(s->soc.comp.csr[0], 7, 2) != 1) {
++        return false;
++    }
++    wb55_comp_input(&s->soc.comp, 0,
++                    header_level(s, header_index(HDR_GDO0_PIN)) == '1', when);
++    return true;
++}
++
++/* two that drive one wire: a short circuit through both */
++static void flipper_hdr_gdo0_check(FlipperZeroState *s)
++{
++    if (s->hdr_cc1101 && s->hdr_cc1101->wired[CC1101_GDO0] >= 0 &&
++        header_driven(s, header_index(HDR_GDO0_PIN))) {
++        flipper_misuse(&s->hdr_cc1101->misuse,
++                       "pin 6 was driven while the chip drives GDO0");
++    }
++}
++
+ /* the module's GDO0 changed: pin 6 follows it */
+ static void flipper_hdr_gdo0(void *opaque, int n, int level)
+ {
+@@ -786,6 +816,21 @@ static void flipper_hdr_gdo0(void *opaque, int n, int level)
+     s->hdr_gdo0 = level;
+     flipper_header_held(s, port);
+     flipper_header_look(s, port);
++    header_comp(s, s->hdr_cc1101->gdo0_ns);
++}
++
++/* pin 6 as the MCU has it, for the module while it sends */
++static void flipper_hdr_gdo0_in(FlipperZeroState *s, int64_t when)
++{
++    int i = header_index(HDR_GDO0_PIN);
++    int pull = extract32(header_port(s, i)->pupdr, 2 * header[i].pin, 2);
++
++    if (s->hdr_cc1101) {
++        flipper_hdr_gdo0_check(s);
++        cc1101_tx_data(s->hdr_cc1101, header_driven(s, i) ?
++                       extract32(header_port(s, i)->odr, header[i].pin, 1) :
++                       pull == 1, when);
++    }
+ }
+ 
+ /*
+@@ -988,9 +1033,7 @@ static bool header_spi_selected(SSIPeripheral *p)
+ static void flipper_hdr_cc1101_so(FlipperZeroState *s)
+ {
+     int i = header_index(HDR_SPI_MISO);
+-    bool low = s->hdr_cc1101 &&
+-               header_spi_selected(SSI_PERIPHERAL(s->hdr_cc1101)) &&
+-               cc1101_awake(s->hdr_cc1101);
++    bool low = s->hdr_cc1101 && s->hdr_cc1101->wired[CC1101_SO] == 0;
+ 
+     if (low == s->hdr_so_low) {
+         return;
+@@ -1010,9 +1053,24 @@ static void flipper_hdr_cc1101_so(FlipperZeroState *s)
+ 
+ static void flipper_hdr_cc1101_wire(void *opaque, int wire, int level)
+ {
++    FlipperZeroState *s = opaque;
++    int i = header_index(HDR_GDO0_PIN);
++
+     if (wire == CC1101_SO) {
+-        flipper_hdr_cc1101_so(opaque);
++        flipper_hdr_cc1101_so(s);
++        return;
++    }
++    if (level >= 0) {
++        s->hdr_gdo0 = level;
++        flipper_hdr_gdo0_check(s);
++    } else if (s->hdr_hold[i] == HDR_FREE) {
++        object_property_set_uint(OBJECT(header_port(s, i)),
++                                 "disconnected-pins", 1u << header[i].pin,
++                                 &error_abort);
+     }
++    flipper_header_held(s, header[i].port - 'A');
++    flipper_header_look(s, header[i].port - 'A');
++    header_comp(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+ }
+ 
+ /*
+@@ -1338,11 +1396,13 @@ static void flipper_machine_done(Notifier *n, void *data)
+             s->hdr_cc1101 = CC1101(p);
+             s->hdr_cc1101->wire = flipper_hdr_cc1101_wire;
+             s->hdr_cc1101->wire_opaque = s;
++            s->hdr_cc1101->port = &s->soc.spi[0];
+             qdev_connect_gpio_out_named(DEVICE(p), "gdo0", 0,
+                                         qemu_allocate_irq(flipper_hdr_gdo0,
+                                                           s, 0));
+             s->soc.tim17.update_hook = flipper_tim17_update;
+             s->soc.tim17.update_opaque = s;
++            cc1101_wires(s->hdr_cc1101);
+         }
+     }
+     flipper_header_spi_selects(s, -1);
+@@ -2232,6 +2292,9 @@ static void flipper_drive_pins(FlipperZeroState *s)
+      * pull over a reset: this one is the board's.) */
+     qemu_set_irq(soc_in(s, 'B', 0), 1);
+     cc1101_wires(s->cc1101);                /* SPI1 MISO: CHIP_RDYn; GDO0 */
++    if (s->hdr_cc1101) {
++        cc1101_wires(s->hdr_cc1101);        /* ... and the header's module's */
++    }
+     flipper_ir_idle(s->ir);                 /* IR receiver output idles high */
+     flipper_ibutton_reset(s->ibutton);      /* iButton line pulled up */
+     for (int b = 0; b < BTN_NUM; b++) {     /* buttons: as they are held */
+@@ -2302,6 +2365,13 @@ static void flipper_out_written(void *opaque, int port, hwaddr reg,
+     if (port == 0) {
+         flipper_gdo0_in(s, wb55_tim_now(&s->soc.tim2));
+     }
++    if (port == 1) {
++        /* TIM17's updates are told by themselves, at their own time */
++        if (!(s->soc.tim17.regs[0] & 1)) {
++            flipper_hdr_gdo0_in(s, wb55_tim_now(&s->soc.tim2));
++        }
++        header_comp(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
++    }
+     if (reg == 0x04 || reg == 0x0c) {
+         return;                         /* OTYPER, PUPDR: the header's only */
+     }
+@@ -2344,6 +2414,9 @@ static void flipper_comp_en(void *opaque, int n, bool en)
+ {
+     FlipperZeroState *s = opaque;
+ 
++    if (n == 0 && header_comp(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL))) {
++        return;                         /* pin 6, and not a reader's */
++    }
+     if (n == 0) {
+         flipper_ibutton_comp(s->ibutton, en);
+     }

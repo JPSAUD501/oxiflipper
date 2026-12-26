@@ -25,8 +25,8 @@ const READY_STEPS: u32 = 200;
 const STEP: u32 = 50;
 const STEPS: u32 = 40;
 /// From a signal to rest takes a microsecond or two. A preset that lowers the power step by step can need 7/8 of a
-/// symbol more, which is 1.5 ms at the slowest rate.
-const HALT_STEPS: u32 = 200;
+/// symbol more, which is 1.5 ms at the slowest rate. Each step also has 32 bits on the bus, 5 us or more.
+const HALT_STEPS: u32 = 110;
 
 /// The kinds of pins and bus that a board has. It is one type and not four parameters, so that whoever passes a radio
 /// around names one thing.
@@ -79,6 +79,12 @@ impl<B: Board> Drop for Chip<B> {
 
 fn drive(pin: &mut impl OutputPin<Error = Infallible>, high: bool) {
     let Ok(()) = pin.set_state(high.into());
+}
+
+/// For a register that has bits which are always low. With all of them high, nobody holds the line: the chip left after it
+/// said that it was ready.
+fn there(answer: u8) -> Result<u8, Trouble> {
+    if answer == 0xFF { Err(Trouble::Absent) } else { Ok(answer) }
 }
 
 impl<B: Board> Chip<B> {
@@ -164,7 +170,7 @@ impl<B: Board> Chip<B> {
     /// `None` while it changes: a look in the middle of a change can say anything (errata, "SPI Read Synchronization
     /// Issue").
     pub fn state(&mut self) -> Result<Option<State>, Trouble> {
-        let (first, second) = (self.status(Status::State)?, self.status(Status::State)?);
+        let (first, second) = (self.status(Status::State)?, there(self.status(Status::State)?)?);
         Ok(State::read(second).filter(|_| first == second))
     }
 
@@ -193,7 +199,12 @@ impl<B: Board> Chip<B> {
     /// Whether the last calibration found a way to hold the frequency (errata).
     pub fn holds(&mut self) -> Result<bool, Trouble> {
         const NOT_FOUND: u8 = 0x3F;
-        Ok(self.read(Register::Fscal1)? & NOT_FOUND != NOT_FOUND)
+        let found = there(self.read(Register::Fscal1)?)?;
+        Ok(found & NOT_FOUND != NOT_FOUND)
+    }
+
+    pub const fn has_amplifier(&self) -> bool {
+        matches!(self.front, Front::Header { amplifier: Some(_) })
     }
 
     pub fn write_power(&mut self, power: &[u8; 8]) -> Result<(), Trouble> {
@@ -249,7 +260,7 @@ impl<B: Board> Chip<B> {
         }
     }
 
-    /// Ends any signal, in either direction.
+    /// Ends any signal, in either direction. A chip that does not stop is reset, so that nobody waits for it twice.
     pub fn halt(&mut self) -> Result<(), Trouble> {
         let stopped = self.order(Strobe::Idle);
         // Ours goes back also when nobody answers. After that a module that is gone is not asked again.
@@ -262,6 +273,8 @@ impl<B: Board> Chip<B> {
             }
             self.pause(READY_STEP);
         }
+        self.order(Strobe::Reset)?;
+        self.write(Register::Iocfg2, theirs)?;
         Err(Trouble::Stuck)
     }
 
@@ -270,11 +283,11 @@ impl<B: Board> Chip<B> {
         self.is_awake = false;
         match self.halt() {
             Err(Trouble::Absent) => return Err(Trouble::Absent),
+            Err(Trouble::Stuck) | Ok(()) => {}
             Err(_) => {
                 self.order(Strobe::Reset)?;
                 self.face(Doing::Nothing)?;
             }
-            Ok(()) => {}
         }
         self.write(Register::Iocfg0, pin::OPEN)?;
         self.order(Strobe::Sleep)

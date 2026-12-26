@@ -11,24 +11,23 @@ use cortex_m::asm;
 use embassy_stm32::{
     Peri,
     gpio::{self, Flex, Output},
-    peripherals::PA1,
+    peripherals::{PA1, PB2},
 };
 use embassy_time::Instant;
 use oxiflipper_cc1101::{Airtime, DataPin, Front, Preset, Pull, Radio, Region, Wiring};
 use oxiflipper_parts::identity;
 use oxiflipper_services::{Text, log::Level};
 
-pub use super::spi::{Inside, Wires};
-use super::spi::{Pause, Ready};
+use super::spi::{Bus, Inside, Pause, Ready};
 use crate::log;
 
 /// The chip for as long as one job has the bench, whatever state it is in. It is at rest as soon as nobody has it.
 pub fn inside<'b>(
-    wires: Wires<'b>,
+    bus: Bus<'b>,
     select: &'b mut Output<'static>,
     antenna: &'b mut Output<'static>,
 ) -> Radio<Inside<'b>> {
-    let wiring = Wiring { bus: wires.for_subghz(), select, ready: Ready, delay: Pause };
+    let wiring = Wiring { bus, select, ready: Ready, delay: Pause };
     Radio::new(wiring, Front::Inside { switch: antenna })
 }
 
@@ -38,6 +37,18 @@ pub struct Data<'b>(Flex<'b>);
 impl<'b> Data<'b> {
     pub fn new(pin: Peri<'b, PA1>) -> Self {
         Self(Flex::new(pin))
+    }
+
+    /// Of a module on the header.
+    pub fn on_header(pin: Peri<'b, PB2>) -> Self {
+        Self(Flex::new(pin))
+    }
+}
+
+impl Drop for Data<'_> {
+    fn drop(&mut self) {
+        // Embassy leaves the pull, and on the header anything may be on the pin.
+        self.0.set_as_input(gpio::Pull::None);
     }
 }
 

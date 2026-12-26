@@ -21,7 +21,7 @@ use oxiflipper_whole::{End, Ending, Kind, Next, Parts, Wiped};
 use crate::{
     calendar,
     card::Keeper,
-    log,
+    light, log,
     ports::{clock::Ticking, store::Store},
     power, radios,
     restart::restart,
@@ -71,6 +71,9 @@ pub async fn run(store: &'static Store, keeper: &'static Keeper, shared: &'stati
     };
     let Either::First(next) = select(ENDING.run(&Ticking, &owners, late), listen).await else { return };
     log::say!(Level::Info, "end", "now {next:?}");
+    // A restart leaves the lights as they are, and an update would go on under them.
+    light::turn_off();
+    _ = with_timeout(Duration::from_millis(500), light::went_out()).await;
     match next {
         Next::Off if owners.is_quiet.get() => power::cut(&shared.bus).await,
         Next::Off => {

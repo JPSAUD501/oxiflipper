@@ -8,10 +8,10 @@ use embassy_stm32::{
     peripherals::{LPTIM2, TIM1},
     rcc,
 };
-use oxiflipper_header::{Beat, Pin, Pulses};
+use oxiflipper_header::{Beat, Parts, Pin, Pulses};
 
-use super::{Claim, Header, Parts, Refusal, Wire, wire};
-use crate::clock;
+use super::{Claim, Header, Refusal, Wire, wire};
+use crate::{clock, held::Held, sleep};
 
 /// The pin has its pulses until this is dropped.
 pub struct Beats<'h> {
@@ -19,15 +19,16 @@ pub struct Beats<'h> {
     pin: Pin,
     now: Pulses,
     _claim: Claim<'h>,
+    _awake: Held,
 }
 
 impl<'h> Beats<'h> {
     /// Up to [`Pulses::FASTEST`]. They start at the end of this, with a whole one.
-    pub fn new(header: &'h Header<'_>, pin: Pin, hertz: u32, percent: u8) -> Result<Self, Refusal> {
+    pub fn new(header: &Header<'h>, pin: Pin, hertz: u32, percent: u8) -> Result<Self, Refusal> {
         let now = pulses(pin, hertz, percent)?;
         let timer = if pin == Pin::A7 { Parts::TIMER_1 } else { Parts::LOW_POWER_TIMER_2 };
         let claim = header.claim(Parts::pin(pin).and(timer))?;
-        let mut beats = Self { wire: wire(pin), pin, now, _claim: claim };
+        let mut beats = Self { wire: wire(pin), pin, now, _claim: claim, _awake: sleep::stay_awake() };
         beats.start();
         Ok(beats)
     }

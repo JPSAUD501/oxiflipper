@@ -10,7 +10,8 @@
 //! Every wait can be dropped, because Back stops whatever goes on. What a job borrowed rests again when it drops it, and
 //! nothing here has to be closed by hand.
 //!
-//! All sides of a port run on one executor, so nothing here is made for two threads.
+//! All sides of a port run on one executor, so nothing here is made for two threads. The one thing that a driver takes out
+//! of there is the card in [`Near::act`], and that asks for [`Send`].
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -21,36 +22,55 @@ pub mod bench;
 mod card;
 mod cipher;
 mod clock;
+mod coil;
+pub mod contact;
 pub mod disk;
 mod ear;
 mod emitter;
+mod gps;
 mod header;
 mod links;
 pub mod log;
 pub mod machine;
 pub mod mods;
 mod near;
+mod packets;
 mod person;
+mod radio;
 mod random;
 mod reader;
+mod serial;
 mod settings;
 mod stop;
 mod waker;
+mod wires;
 
 pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, refuse_late, serve};
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::Clock;
+pub use coil::{Blanking, Coil, Loading, Reading};
+pub use contact::{Answering, Contact};
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Piece, Sender, Unsent};
-pub use header::{Drives, Fault, HeldPins, Holder, Modules, Pin, Pins, Power, Pull, Supply, Taken, Use};
+pub use gps::{Gps, Receiving, SerialPins};
+pub use header::{
+    Connected, Drives, Fault, HeldPins, Holder, ModuleEnd, Modules, Pin, PinSet, Pins, Power, Pull, Supply, Taken, Use,
+};
 pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};
+pub use packets::{Exchange, Gone, LONGEST_PACKET, Packet, Packets, Unheard};
 pub use person::{Battery, Charge, Person};
+pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use random::{NoneLeft, Pool, Random};
 pub use reader::{AtDoor, DoorCode, DoorReader};
+pub use serial::{
+    Bridge, BridgeNews, Bridging, Broken, ByteFormat, Computer, HeardByte, Parity, Passed, SerialBridge, SerialEar,
+    SerialLine, SerialListening, StopBits, Uart,
+};
 pub use settings::{Settings, Store, Stored, Unkept};
 pub use stop::{Stop, Stopped};
 pub use waker::WakerSlot;
+pub use wires::{Bus, NoAnswer, Wires};

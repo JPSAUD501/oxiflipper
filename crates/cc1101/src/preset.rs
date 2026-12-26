@@ -37,6 +37,8 @@ pub enum Problem {
     Address(u8),
     /// It asks the chip for packets, and a signal needs the data pin.
     Packets,
+    /// It has the signal go through the data pin, and a packet needs the memory of the chip.
+    Signal,
     /// A level that the data sheet forbids, 0x61 to 0x6F.
     Power(u8),
 }
@@ -77,25 +79,32 @@ impl Preset<Direct> {
     /// From a file: pairs of an address and a value, a pair whose address is 0, and the power. What comes after is left
     /// alone, as upstream does.
     pub fn read(bytes: &[u8]) -> Result<Self, Problem> {
-        let mut registers = START;
-        let mut rest = bytes;
-        loop {
-            rest = match *rest {
-                [0, _, ref rest @ ..] => {
-                    let power = *rest.first_chunk().ok_or(Problem::Short)?;
-                    return match (registers.get(Pktctrl0) & FORMAT, power.iter().find(|level| forbidden(**level))) {
-                        (_, Some(level)) => Err(Problem::Power(*level)),
-                        (SYNCHRONOUS | ASYNCHRONOUS, None) => Ok(Self::direct(registers, power)),
-                        _ => Err(Problem::Packets),
-                    };
-                }
-                [address, value, ref rest @ ..] => {
-                    registers = registers.with(Register::at(address).ok_or(Problem::Address(address))?, value);
-                    rest
-                }
-                _ => return Err(Problem::Short),
-            };
+        let (registers, power) = read(bytes)?;
+        match registers.get(Pktctrl0) & FORMAT {
+            SYNCHRONOUS | ASYNCHRONOUS => Ok(Self::direct(registers, power)),
+            _ => Err(Problem::Packets),
         }
+    }
+}
+
+fn read(bytes: &[u8]) -> Result<(Registers, [u8; 8]), Problem> {
+    let mut registers = START;
+    let mut rest = bytes;
+    loop {
+        rest = match *rest {
+            [0, _, ref rest @ ..] => {
+                let power: [u8; 8] = *rest.first_chunk().ok_or(Problem::Short)?;
+                return match power.iter().find(|level| forbidden(**level)) {
+                    Some(level) => Err(Problem::Power(*level)),
+                    None => Ok((registers, power)),
+                };
+            }
+            [address, value, ref rest @ ..] => {
+                registers = registers.with(Register::at(address).ok_or(Problem::Address(address))?, value);
+                rest
+            }
+            _ => return Err(Problem::Short),
+        };
     }
 }
 
@@ -112,6 +121,15 @@ impl Preset<Packets> {
             .with(Pktctrl1, registers.get(Pktctrl1) | APPEND)
             .with(Pktlen, LONGEST_PACKET as u8);
         Self { registers: wired(registers), power, mode: PhantomData }
+    }
+
+    /// From a file, as for a signal. How long a packet can be stays as it is here, whatever the file says.
+    pub fn read(bytes: &[u8]) -> Result<Self, Problem> {
+        let (registers, power) = read(bytes)?;
+        match registers.get(Pktctrl0) & FORMAT {
+            0 => Ok(Self::packets(registers, power)),
+            _ => Err(Problem::Signal),
+        }
     }
 }
 

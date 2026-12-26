@@ -15,6 +15,9 @@ const TO_MEMORY_F: u8 = 0xA8;
 const TO_SECOND_SPACE: u8 = 0xFB;
 const TO_TEST_REGISTERS: u8 = 0xFC;
 
+/// The top five bits of [`Register::Identity`]. The others are the revision.
+const IDENTITY: u8 = 0b00101;
+
 pub(crate) struct Bus<S>(S);
 
 /// What waits in the FIFO to be read.
@@ -25,6 +28,18 @@ pub(crate) struct Waiting {
     pub bits: usize,
     /// Something did not fit, or was not there in time.
     pub is_broken: bool,
+}
+
+impl Waiting {
+    fn new([low, high]: [u8; 2]) -> Self {
+        let bytes = usize::from(high >> 6) << 8 | usize::from(low);
+        let missing = match high >> 1 & 7 {
+            0 => 0,
+            last => 8 - usize::from(last),
+        };
+        let is_broken = high & (fifo::OVERFLOW | fifo::UNDERFLOW) != 0;
+        Self { bytes, bits: (bytes * 8).saturating_sub(missing), is_broken }
+    }
 }
 
 impl<S: SpiDevice> Bus<S> {
@@ -49,13 +64,26 @@ impl<S: SpiDevice> Bus<S> {
         Ok(values)
     }
 
+    /// Whether the chip is there. It says so in any state.
+    pub fn identify(&mut self) -> Result<(), Fault> {
+        let [identity] = self.read(Register::Identity)?;
+        if identity >> 3 == IDENTITY { Ok(()) } else { Err(Fault::WrongChip) }
+    }
+
     pub fn command(&mut self, command: Command) -> Result<(), Fault> {
         self.0.write(&[command as u8]).map_err(|_| Fault::Bus)
     }
 
-    /// What happened since the last time. The chip forgets it, and lets the line go.
-    pub fn interrupts(&mut self) -> Result<Interrupts, Fault> {
-        Ok(Interrupts(u32::from_le_bytes(self.read(Register::Interrupts)?)))
+    /// What happened since the last time. The chip forgets it, and lets the line go. The registers of the FIFO come right
+    /// after these, and a card has no time to ask for them on their own.
+    pub fn interrupts(&mut self) -> Result<(Interrupts, Waiting), Fault> {
+        let [a, b, c, d, low, high] = self.read(Register::Interrupts)?;
+        let happened = u32::from_le_bytes([a, b, c, d]);
+        // All of them at once is what a line says that nobody drives.
+        if happened == u32::MAX {
+            self.identify()?;
+        }
+        Ok((Interrupts(happened), Waiting::new([low, high])))
     }
 
     /// Only these pull the line. The others are still told together with one that does.
@@ -64,14 +92,7 @@ impl<S: SpiDevice> Bus<S> {
     }
 
     pub fn waiting(&mut self) -> Result<Waiting, Fault> {
-        let [low, high] = self.read(Register::FifoStatus)?;
-        let bytes = usize::from(high >> 6) << 8 | usize::from(low);
-        let missing = match high >> 1 & 7 {
-            0 => 0,
-            last => 8 - usize::from(last),
-        };
-        let is_broken = high & (fifo::OVERFLOW | fifo::UNDERFLOW) != 0;
-        Ok(Waiting { bytes, bits: (bytes * 8).saturating_sub(missing), is_broken })
+        self.read(Register::FifoStatus).map(Waiting::new)
     }
 
     pub fn load_fifo(&mut self, bytes: &[u8]) -> Result<(), Fault> {

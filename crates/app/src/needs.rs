@@ -21,7 +21,6 @@ enum Part {
     Speaker,
     Tim1,
     Tim2,
-    Tim17,
     LpTim2,
     Dma1Channel1,
     Dma1Channel5,
@@ -29,9 +28,6 @@ enum Part {
     Dma1Channel7,
     Dma2Channel1,
     Dma2Channel2,
-    Dma2Channel3,
-    Dma2Channel4,
-    Dma2Channel5,
     Dma2Channel6,
     Dma2Channel7,
     Spi1,
@@ -74,33 +70,14 @@ impl Needs {
     /// The iButton pin is on its antenna, and so is the one of the NFC interrupt.
     pub const RFID: Self = Self::of(&[Radio, Tim1, Tim2, Dma2Channel1, Dma2Channel2, IbuttonPin, NfcPin]);
     pub const IBUTTON: Self = Self(Self::RFID.0 | Self::of(&[Line14]).0);
-    pub const NFC: Self = Self::of(&[Radio, Tim1, Tim17, Spi1, Dma2Channel6, Dma2Channel7, NfcPin, Line2]);
-    /// To be a card of ISO 14443-3 A.
-    pub const NFC_CARD_A: Self = Self(Self::NFC.0 | Self::of(&[Tim2, Dma2Channel1, Dma2Channel4]).0);
-    /// To be a card of ISO 15693. It takes the timer of the speaker.
-    pub const NFC_CARD_V: Self =
-        Self(Self::NFC_CARD_A.0 | Self::of(&[Speaker, Dma2Channel2, Dma2Channel3, Dma2Channel5]).0);
+    pub const NFC: Self = Self::of(&[Radio, Spi1, NfcPin, Line2]);
+    /// To be a card, of whatever family.
+    pub const NFC_CARD: Self = Self(Self::NFC.0 | Self::of(&[Tim2, Dma2Channel1, Dma2Channel2]).0);
     pub const SUBGHZ: Self = Self::of(&[Radio, Tim2, Spi1, Dma2Channel1, Dma2Channel2, Dma2Channel6, Dma2Channel7]);
     /// While the person hears what the chip does.
     pub const SUBGHZ_ON_SPEAKER: Self = Self(Self::SUBGHZ.0 | Self::SPEAKER.0);
     /// With a CC1101 on the header. Its select is A4 or C3, and the other one can turn on an amplifier.
-    pub const SUBGHZ_OUTSIDE: Self = Self::of(&[
-        Radio,
-        Tim17,
-        Spi1,
-        Dma2Channel3,
-        Dma2Channel4,
-        Dma2Channel5,
-        Dma2Channel6,
-        Dma2Channel7,
-        A7,
-        A6,
-        A4,
-        B3,
-        B2,
-        C3,
-        Line2,
-    ]);
+    pub const SUBGHZ_OUTSIDE: Self = Self(Self::SUBGHZ.0 | Self::of(&[A7, A6, A4, B3, B2, C3]).0);
 
     /// The serial port on TX and RX, where a GPS and the expansion modules are.
     pub const SERIAL: Self = Self::of(&[Serial, Usart1, Dma1Channel5, Dma1Channel6, Tx, Rx]);

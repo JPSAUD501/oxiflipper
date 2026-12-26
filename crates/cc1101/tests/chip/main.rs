@@ -3,4 +3,6 @@
 mod airtime;
 mod jobs;
 mod momentum;
+mod power;
 mod pretend;
+mod tuner;

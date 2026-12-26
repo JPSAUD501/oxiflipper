@@ -6,8 +6,8 @@ use crate::v;
 
 /// An answer that the chip has no words for, as what it does to the reader's field.
 ///
-/// Each half of a bit is either silent or full of pulses. They are worked out while they are played, because the
-/// longest answer changes the line 260,000 times.
+/// Each half of a bit is either silent or full of pulses. Whoever plays it works them out meanwhile, because the longest
+/// answer changes the line 260,000 times.
 #[derive(Clone, Copy, Debug)]
 pub struct Load<'a> {
     frame: &'a Frame,
@@ -27,24 +27,26 @@ impl<'a> Load<'a> {
         Self { frame, coding }
     }
 
-    /// The moments at which the data line changes, counted from the start of the answer. The first one makes it high,
-    /// and the last one low.
-    pub fn edges(&self) -> impl Iterator<Item = Cycles> + use<'a> {
-        let (half, pulse) = match self.coding {
-            Coding::A => (64, 8),
-            Coding::V { is_fast: true } => (256, 16),
-            Coding::V { is_fast: false } => (1024, 16),
-        };
-        let load = *self;
-        (0..)
-            .map_while(move |at| load.half(at))
-            .enumerate()
-            .filter(|(_, is_loaded)| *is_loaded)
-            .flat_map(move |(at, _)| (0..half / pulse).map(move |edge| Cycles(at as u32 * half + edge * pulse)))
+    /// How long half a bit is.
+    pub const fn half_length(&self) -> Cycles {
+        match self.coding {
+            Coding::A => Cycles(64),
+            Coding::V { is_fast: true } => Cycles(256),
+            Coding::V { is_fast: false } => Cycles(1024),
+        }
     }
 
-    /// Whether this half of a bit has pulses. Nothing is after the last one.
-    fn half(&self, at: usize) -> Option<bool> {
+    /// How long the data line is high for a pulse, and low after it. A half with pulses begins with one, and has nothing
+    /// but whole ones.
+    pub const fn pulse(&self) -> Cycles {
+        match self.coding {
+            Coding::A => Cycles(8),
+            Coding::V { .. } => Cycles(16),
+        }
+    }
+
+    /// Whether this half of a bit has pulses. The first one has, and nothing is after the last one.
+    pub fn half(&self, at: usize) -> Option<bool> {
         let is_second = at % 2 == 1;
         match self.coding {
             Coding::A => Some(self.bit_a(at / 2)? != is_second),

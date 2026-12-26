@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! SPI1 as each of the two chips inside wants it. They share the wires and nothing else: the CC1101 has to be looked at
-//! between being selected and the first bit, so its driver has the bus and selects by itself, and the ST25R3916 gets
-//! whole transactions.
+//! SPI1 as each of the two chips inside wants it, and a CC1101 on the header. Those inside share the wires and nothing
+//! else: the CC1101 has to be looked at between being selected and the first bit, so its driver has the bus and selects by
+//! itself, and the ST25R3916 gets whole transactions. The one on the header has wires of its own.
 
-use core::{convert::Infallible, marker::PhantomData};
+use core::{cell::Cell, convert::Infallible, marker::PhantomData};
 
-use cortex_m::asm;
+use cortex_m::peripheral::DWT;
 use embassy_stm32::{
     Peri,
-    gpio::Output,
+    gpio::{AfType, Flex, Output, Pull},
     mode::Blocking,
     pac,
-    peripherals::{PA5, PB4, PB5, SPI1},
-    spi::{self, Spi, mode::Master},
+    peripherals::{PA5, PA6, PA7, PB3, PB4, PB5, SPI1},
+    spi::{self, MosiPin, SckPin, Spi, mode::Master},
     time::Hertz,
 };
 use embassy_time::{Duration, Timer};
@@ -49,38 +49,128 @@ impl<'b> Wires<'b> {
     fn open(mut self, mode: spi::Mode, frequency: Hertz) -> Bus<'b> {
         // Whoever had it before may have left it on.
         reset(&mut self.spi);
-        let mut config = spi::Config::default();
-        config.mode = mode;
-        config.frequency = frequency;
-        Bus(Spi::new_blocking(self.spi, self.clock, self.output, self.input, config))
+        let config = config(mode, frequency);
+        Bus::new(Spi::new_blocking(self.spi, self.clock, self.output, self.input, config), None)
+    }
+
+    /// For the CC1101 inside and one on the header, in this order. One job has both, and talks to one at a time.
+    #[expect(dead_code, reason = "no job uses the radio yet")]
+    pub fn for_both(mut self, header: HeaderWires<'b>) -> (Bus<'b>, Bus<'b>) {
+        let HeaderWires { clock, output, input } = header;
+        // As in `open`.
+        reset(&mut self.spi);
+        // SAFETY: both have the same settings, and each call of a bus ends what it began, so none finds the other at work.
+        let spi = unsafe { self.spi.clone_unchecked() };
+        let inside = Bus::shared(spi, self.clock, self.output, Flex::new(self.input));
+        let outside = Bus::shared(self.spi, clock, output, Flex::new(input));
+        (inside, outside)
     }
 }
 
-/// Embassy's, except that `flush` waits for the last edge of the clock, which a chip has to see before it is let go.
-pub struct Bus<'b>(Spi<'b, Blocking, Master>);
+pub struct HeaderWires<'b> {
+    pub clock: Peri<'b, PB3>,
+    pub output: Peri<'b, PA7>,
+    pub input: Peri<'b, PA6>,
+}
+
+/// Without it the line from the chip goes anywhere when no chip answers, and a missing CC1101 could look ready.
+const PULL: Pull = Pull::Up;
+
+fn config(mode: spi::Mode, frequency: Hertz) -> spi::Config {
+    let mut config = spi::Config::default();
+    config.mode = mode;
+    config.frequency = frequency;
+    config.input_pull = PULL;
+    config
+}
+
+/// The bytes go through the registers here. An answer of a card takes a dozen short transfers in 86 microseconds, and
+/// Embassy spends more on starting one than it takes on the wire.
+pub struct Bus<'b> {
+    /// It keeps the clock of the part and the pins.
+    _spi: Spi<'b, Blocking, Master>,
+    /// When another one shares SPI1. Two pins that lead into it at once would be mixed, so this one does only while its
+    /// chip is talked to.
+    input: Option<Flex<'b>>,
+}
+
+impl<'b> Bus<'b> {
+    fn new(spi: Spi<'b, Blocking, Master>, input: Option<Flex<'b>>) -> Self {
+        // Embassy only does it with the first transfer.
+        pac::SPI1.cr1().modify(|w| w.set_spe(true));
+        Self { _spi: spi, input }
+    }
+
+    fn shared(
+        spi: Peri<'b, SPI1>,
+        clock: Peri<'b, impl SckPin<SPI1>>,
+        output: Peri<'b, impl MosiPin<SPI1>>,
+        mut input: Flex<'b>,
+    ) -> Self {
+        input.set_as_input(PULL);
+        Self::new(Spi::new_blocking_txonly(spi, clock, output, config(spi::MODE_0, SUBGHZ)), Some(input))
+    }
+
+    /// Sends one byte for each that it takes in, without a gap in between. They are all in when it ends.
+    fn pass(&mut self, length: usize, next: impl Fn(usize) -> u8, mut take: impl FnMut(usize, u8)) {
+        /// What the part keeps until it is read.
+        const ROOM: usize = 4;
+        /// The same for both pins.
+        const SPI_1: u8 = 5;
+        if let Some(input) = &mut self.input {
+            input.set_as_af_unchecked(SPI_1, AfType::input(PULL));
+        }
+        let (mut sent, mut taken) = (0, 0);
+        while taken < length {
+            let state = pac::SPI1.sr().read();
+            if state.txe() && sent < length && sent - taken < ROOM {
+                pac::SPI1.dr8().write_value(next(sent));
+                sent += 1;
+            }
+            if state.rxne() {
+                take(taken, pac::SPI1.dr8().read());
+                taken += 1;
+            }
+        }
+        if let Some(input) = &mut self.input {
+            input.set_as_input(PULL);
+        }
+    }
+}
 
 impl ErrorType for Bus<'_> {
-    type Error = spi::Error;
+    type Error = Infallible;
 }
 
 impl SpiBus for Bus<'_> {
-    fn read(&mut self, bytes: &mut [u8]) -> Result<(), spi::Error> {
-        self.0.blocking_read(bytes)
+    fn read(&mut self, bytes: &mut [u8]) -> Result<(), Infallible> {
+        self.pass(bytes.len(), |_| 0, |at, byte| bytes[at] = byte);
+        Ok(())
     }
 
-    fn write(&mut self, bytes: &[u8]) -> Result<(), spi::Error> {
-        self.0.blocking_write(bytes)
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Infallible> {
+        self.pass(bytes.len(), |at| bytes[at], |_, _| {});
+        Ok(())
     }
 
-    fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), spi::Error> {
-        self.0.blocking_transfer(read, write)
+    fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), Infallible> {
+        let next = |at| write.get(at).copied().unwrap_or(0);
+        self.pass(read.len().max(write.len()), next, |at, byte| {
+            if let Some(room) = read.get_mut(at) {
+                *room = byte;
+            }
+        });
+        Ok(())
     }
 
-    fn transfer_in_place(&mut self, bytes: &mut [u8]) -> Result<(), spi::Error> {
-        self.0.blocking_transfer_in_place(bytes)
+    fn transfer_in_place(&mut self, bytes: &mut [u8]) -> Result<(), Infallible> {
+        let bytes = Cell::from_mut(bytes).as_slice_of_cells();
+        self.pass(bytes.len(), |at| bytes[at].get(), |at, byte| bytes[at].set(byte));
+        Ok(())
     }
 
-    fn flush(&mut self) -> Result<(), spi::Error> {
+    /// Waits for the last edge of the clock, which a chip has to see before it is let go.
+    fn flush(&mut self) -> Result<(), Infallible> {
         while pac::SPI1.sr().read().bsy() {}
         Ok(())
     }
@@ -93,11 +183,11 @@ pub struct Selected<'b> {
 }
 
 impl ErrorType for Selected<'_> {
-    type Error = spi::Error;
+    type Error = Infallible;
 }
 
 impl SpiDevice for Selected<'_> {
-    fn transaction(&mut self, operations: &mut [Operation<'_, u8>]) -> Result<(), spi::Error> {
+    fn transaction(&mut self, operations: &mut [Operation<'_, u8>]) -> Result<(), Infallible> {
         self.select.set_low();
         let done = operations.iter_mut().try_for_each(|operation| match operation {
             Operation::Read(bytes) => self.bus.read(bytes),
@@ -143,13 +233,17 @@ impl InputPin for Ready {
     }
 }
 
+/// By the cycle counter. The loop of `asm::delay` takes two or three times as long as it is asked to, and a driver that waits
+/// for a chip that is gone would keep all others waiting for that.
 pub struct Pause;
 
 impl DelayNs for Pause {
     fn delay_ns(&mut self, time: u32) {
         /// Of the core, in a microsecond.
         const BEATS: u64 = 64;
-        asm::delay((u64::from(time) * BEATS).div_ceil(1_000) as u32);
+        let start = DWT::cycle_count();
+        let beats = (u64::from(time) * BEATS).div_ceil(1_000) as u32;
+        while DWT::cycle_count().wrapping_sub(start) < beats {}
     }
 }
 

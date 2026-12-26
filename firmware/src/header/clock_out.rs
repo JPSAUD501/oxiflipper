@@ -9,22 +9,24 @@ use embassy_stm32::{
         rcc::vals::{Mcopre, Mcosel, Msirange},
     },
 };
-use oxiflipper_header::{Divider, Pin, Source};
+use oxiflipper_header::{Divider, Parts, Pin, Source};
 
-use super::{Claim, Header, Parts, Refusal, Wire, until, wire};
-use crate::clock;
+use super::{Claim, Header, Refusal, Wire, until, wire};
+use crate::{clock, held::Held, sleep};
 
-/// The pin has its clock until this is dropped. It stops in the deep sleep of the chip (Read in RM0434).
+/// The pin has its clock until this is dropped. It would stop in the deep sleep of the chip (Read in RM0434), so there is
+/// none meanwhile.
 pub struct ClockOut<'h> {
     wire: Wire,
     _claim: Claim<'h>,
+    _awake: Held,
 }
 
 impl<'h> ClockOut<'h> {
-    pub async fn new(header: &'h Header<'_>, source: Source, divider: Divider) -> Result<Self, Refusal> {
+    pub async fn new(header: &Header<'h>, source: Source, divider: Divider) -> Result<Self, Refusal> {
         let claim = header.claim(Parts::pin(Pin::Tx))?;
         // From here on, dropping it puts everything back.
-        let mut out = Self { wire: wire(Pin::Tx), _claim: claim };
+        let mut out = Self { wire: wire(Pin::Tx), _claim: claim, _awake: sleep::stay_awake() };
         out.change(source, divider).await?;
         out.wire.set_as_af_unchecked(0, AfType::output(OutputType::PushPull, Speed::VeryHigh));
         Ok(out)

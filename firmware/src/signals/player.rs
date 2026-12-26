@@ -2,10 +2,9 @@
 
 use core::{
     future::{Future, poll_fn},
-    mem,
     pin::Pin,
     sync::atomic::{
-        AtomicU32,
+        AtomicU16, AtomicU32,
         Ordering::{Relaxed, SeqCst},
         fence,
     },
@@ -20,11 +19,11 @@ use embassy_stm32::{
     },
 };
 use embassy_time::{Duration, Instant};
-use oxiflipper_edges::{Entry, Left, PER_MICRO, Plan, Progress, Queue};
+use oxiflipper_edges::{Entry, Left, PER_MICRO, Plan, Progress, Queue, Width};
 use oxiflipper_ports::{Late, Piece};
 use oxiflipper_signal::{Pulse, Source};
 
-use super::{Dma, Rings, wake_after};
+use super::{Dma, Rings, wake_after, write};
 use crate::interrupts::Interrupts;
 
 /// Why a signal ended before its last pulse. The pin is at rest by then.
@@ -69,18 +68,7 @@ pub(super) async fn play<S: Source>(
     source: &mut S,
     connect: impl FnMut(),
 ) -> Result<(), Stopped<S::Error>> {
-    let mut player = Player::new(feed, plan, connect);
-    let mut piece = Piece::new();
-    while !piece.is_last {
-        poll_fn(|cx| player.poll_left(cx, Piece::AHEAD)).await.map_err(|Late| Stopped::Late)?;
-        piece.fill(source).await.map_err(Stopped::Source)?;
-        let mut left = piece.pulses();
-        while !left.is_empty() {
-            let taken = poll_fn(|cx| player.poll_play(cx, left)).await.map_err(|Late| Stopped::Late)?;
-            left = left.get(taken..).unwrap_or_default();
-        }
-    }
-    poll_fn(|cx| player.poll_left(cx, 0)).await.map_err(|Late| Stopped::Late)
+    Player::new(feed, plan, connect).play(source).await
 }
 
 /// Plays what it is given, for as long as more comes in time.
@@ -97,7 +85,12 @@ pub(super) struct Player<'b, P, C> {
 impl<'b, P: Plan, C: Connect> Player<'b, P, C> {
     /// `connect` gives the pin to the timer, and takes it back when it is dropped.
     pub fn new(feed: Feed<'b>, plan: P, connect: C) -> Self {
-        Self { playing: Playing::new(feed, &plan), plan, pin: connect }
+        Self { playing: Playing::new(feed, &plan, Width::ThirtyTwo), plan, pin: connect }
+    }
+
+    /// The same for a plan whose numbers all fit in sixteen bits. The rings hold two entries in each place.
+    pub fn new_dense(feed: Feed<'b>, plan: P, connect: C) -> Self {
+        Self { playing: Playing::new(feed, &plan, Width::Sixteen), plan, pin: connect }
     }
 
     /// Takes the pulses that come next, as many as there is room for and at least one, or wakes the task when there is
@@ -106,10 +99,44 @@ impl<'b, P: Plan, C: Connect> Player<'b, P, C> {
         self.playing.poll_play(cx, &mut self.plan, &mut self.pin, pulses)
     }
 
+    /// The same for whoever gives all that it has. It takes no more than [`play`] would ask for, and then nothing until
+    /// that would ask again.
+    pub fn poll_feed(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
+        self.playing.poll_feed(cx, &mut self.plan, &mut self.pin, pulses)
+    }
+
+    /// How many steps the timer made since the first entry. `counter` is how many of them are in the one that it is at. It
+    /// goes around.
+    pub fn steps(&mut self, counter: impl Fn() -> u32) -> u32 {
+        self.playing.steps(&counter)
+    }
+
     /// Ready when so many microseconds or fewer are left before more has to be there. With 0 nothing more comes, and it is
     /// ready when the last pulse is over.
     pub fn poll_left(&mut self, cx: &mut Context<'_>, micros: u32) -> Poll<Result<(), Late>> {
         self.playing.poll_left(cx, &mut self.plan, &mut self.pin, micros)
+    }
+
+    /// Plays a whole signal, and comes back when its last pulse is over. Nothing can come after it.
+    pub async fn play<S: Source>(&mut self, source: &mut S) -> Result<(), Stopped<S::Error>> {
+        let mut piece = Piece::new();
+        while !piece.is_last {
+            poll_fn(|cx| self.poll_left(cx, Piece::AHEAD)).await.map_err(|Late| Stopped::Late)?;
+            piece.fill(source).await.map_err(Stopped::Source)?;
+            let mut left = piece.pulses();
+            while !left.is_empty() {
+                let taken = poll_fn(|cx| self.poll_play(cx, left)).await.map_err(|Late| Stopped::Late)?;
+                left = left.get(taken..).unwrap_or_default();
+            }
+        }
+        poll_fn(|cx| self.poll_left(cx, 0)).await.map_err(|Late| Stopped::Late)
+    }
+
+    /// Leaves the pin at rest, and gives it back.
+    pub fn stop(self) -> C {
+        let Self { playing, plan: _, pin } = self;
+        drop(playing);
+        pin
     }
 }
 
@@ -130,18 +157,23 @@ struct Playing<'b> {
     quiet: Quiet,
     queue: Queue,
     left: Left,
+    /// In steps, for all entries that are over. It goes around.
+    over: u32,
     /// In beats, for one step of a time in the ring.
     step: u64,
     ahead: u32,
     has_started: bool,
+    /// It has enough for now, for whoever gives all that it has.
+    is_full: bool,
     stage: Stage,
 }
 
 impl<'b> Playing<'b> {
-    fn new(feed: Feed<'b>, plan: &dyn Plan) -> Self {
+    fn new(feed: Feed<'b>, plan: &dyn Plan, width: Width) -> Self {
         let Feed { dma: Dma { first, second, rings }, request, to: Registers { timer, time, pin } } = feed;
-        for place in 0..rings.length() {
-            rings.put((place, place), plan.rest());
+        let memory = Memory::new(&rings, width);
+        for place in 0..memory.length() {
+            memory.put((place, place), plan.rest());
         }
         let mut quiet = TransferOptions::default();
         quiet.circular = true;
@@ -150,22 +182,31 @@ impl<'b> Playing<'b> {
         waking.priority = Priority::High;
         waking.half_transfer_ir = true;
         waking.complete_transfer_ir = true;
+        let (first, second) = (Channel::new(first, Interrupts), Channel::new(second, Interrupts));
         // SAFETY: whoever has the channels has the rings, and their memory is there for ever. The registers are of a timer
         // that the caller has.
         let (times, pins) = unsafe {
-            (
-                transfer(Channel::new(first, Interrupts), request, rings.first, time, quiet),
-                transfer(Channel::new(second, Interrupts), request, rings.second, pin, waking),
-            )
+            match memory {
+                Memory::Whole(times, pins) => (
+                    write::<_, u32>(first, request, times, time, quiet),
+                    write::<_, u32>(second, request, pins, pin, waking),
+                ),
+                Memory::Halves(times, pins) => (
+                    write::<_, u16>(first, request, times, time, quiet),
+                    write::<_, u16>(second, request, pins, pin, waking),
+                ),
+            }
         };
         Self {
-            queue: Queue::new(rings.length() as u32, plan.ahead()),
-            ring: Ring { times, pins, memory: rings },
+            queue: Queue::new(memory.length() as u32, plan.ahead()),
+            ring: Ring { times, pins, memory },
             quiet: Quiet { timer, pin, rest: plan.rest() },
             left: Left::new(plan.ahead()),
+            over: 0,
             step: plan.step().into(),
             ahead: plan.ahead(),
             has_started: false,
+            is_full: false,
             stage: Stage::Filling,
         }
     }
@@ -187,6 +228,38 @@ impl<'b> Playing<'b> {
             return Poll::Ready(Ok(taken));
         }
         self.start(pin);
+        Poll::Pending
+    }
+
+    fn poll_feed(
+        &mut self,
+        cx: &mut Context<'_>,
+        plan: &mut dyn Plan,
+        pin: &mut dyn Connect,
+        pulses: &[Pulse],
+    ) -> Poll<Result<usize, Late>> {
+        const AHEAD: u64 = Piece::AHEAD as u64 * PER_MICRO as u64;
+        const MOST: u64 = AHEAD + Piece::LENGTH as u64 * PER_MICRO as u64;
+
+        self.write(plan, &[])?;
+        // A card that turns the phase makes room for the next pulse faster than anybody can bring it. If that was enough to
+        // go on, nobody else would have a turn, so it has to be a good part of the ring.
+        let has_room = self.queue.room() >= self.ring.memory.length() as u32 / 8;
+        self.is_full &= self.left.until_late() > AHEAD || !has_room;
+        let pulses = Piece::of(pulses, (MOST.saturating_sub(self.left.until_late()) / u64::from(PER_MICRO)) as u32);
+        if !self.is_full
+            && !pulses.is_empty()
+            && let Poll::Ready(taken) = self.poll_play(cx, plan, pin, pulses)?
+        {
+            self.is_full = taken < pulses.len() || self.left.until_late() >= MOST;
+            return Poll::Ready(Ok(taken));
+        }
+        self.is_full = true;
+        self.ring.wake_at_half(cx);
+        self.start(pin);
+        let left = self.left.until_late();
+        let wait = if left > AHEAD { left - AHEAD } else { left / 8 };
+        wake_after(cx, Duration::from_micros((wait / u64::from(PER_MICRO)).max(500)));
         Poll::Pending
     }
 
@@ -276,14 +349,35 @@ impl<'b> Playing<'b> {
 
     /// Finds out how far the timer is.
     fn follow(&mut self) {
+        self.follow_to(self.ring.to_go());
+    }
+
+    fn follow_to(&mut self, to_go: u32) {
         if !self.has_started {
             return;
         }
-        self.queue.follow(self.ring.to_go());
+        self.queue.follow(to_go);
         let now = now();
-        let Self { queue, left, ring, step, .. } = self;
-        let over = || queue.over().map(|place| length(ring.memory.time(place), *step));
-        left.follow(now, core::iter::from_fn(over));
+        let Self { queue, left, ring, step, over, .. } = self;
+        let next = || {
+            let time = ring.memory.time(queue.over()?);
+            *over = over.wrapping_add(time.wrapping_add(1));
+            Some(length(time, *step))
+        };
+        left.follow(now, core::iter::from_fn(next));
+        left.is_at(queue.out().map_or(0, |place| length(ring.memory.time(place), *step)));
+    }
+
+    fn steps(&mut self, counter: &dyn Fn() -> u32) -> u32 {
+        let (to_go, steps) = loop {
+            let (to_go, steps) = (self.ring.to_go(), counter());
+            // Both are of the same entry only if none ended in between.
+            if self.ring.to_go() == to_go {
+                break (to_go, steps);
+            }
+        };
+        self.follow_to(to_go);
+        self.over.wrapping_add(steps)
     }
 
     fn length(&self, time: u32) -> u64 {
@@ -314,7 +408,7 @@ impl<'b> Playing<'b> {
 }
 
 /// In beats, and it never goes around.
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     Instant::now().as_micros() * u64::from(PER_MICRO)
 }
 
@@ -323,40 +417,59 @@ fn length(time: u32, step: u64) -> u64 {
     (u64::from(time) + 1) * step
 }
 
-/// # Safety
-///
-/// Only for whoever has the memory, which has to be there for as long as DMA goes on, and for a register that is written
-/// in this way.
-unsafe fn transfer<'b>(
-    mut channel: Channel<'b>,
-    request: Request,
-    from: &'b [AtomicU32],
-    to: Reg<u32, RW>,
-    options: TransferOptions,
-) -> Transfer<'b> {
-    let from: *const [u32] = core::ptr::slice_from_raw_parts(from.as_ptr().cast(), from.len());
-    // SAFETY: the caller sees to it. The transfer has the channel itself and no reference to the variable, which ends here.
-    unsafe {
-        let transfer = channel.write_raw(request, from, to.as_ptr(), options);
-        mem::transmute::<Transfer<'_>, Transfer<'b>>(transfer)
-    }
+/// The rings as entries, the times and then the pins. DMA fills the upper half of a register with zeros when it brings only
+/// the lower one.
+#[derive(Clone, Copy)]
+enum Memory<'b> {
+    Whole(&'b [AtomicU32], &'b [AtomicU32]),
+    Halves(&'b [AtomicU16], &'b [AtomicU16]),
 }
 
-impl Rings<'_> {
+impl<'b> Memory<'b> {
+    fn new(rings: &Rings<'b>, width: Width) -> Self {
+        let halves = |ring: &'b [AtomicU32]| {
+            // SAFETY: two halves are as large as a whole, need no more alignment, and any bits are a number. For as long as
+            // they are lent, nobody sees the ring as whole ones: it is in the hands of this player.
+            unsafe { core::slice::from_raw_parts(ring.as_ptr().cast::<AtomicU16>(), 2 * ring.len()) }
+        };
+        match width {
+            Width::ThirtyTwo => Self::Whole(rings.first, rings.second),
+            Width::Sixteen => Self::Halves(halves(rings.first), halves(rings.second)),
+        }
+    }
+
+    const fn length(&self) -> usize {
+        match self {
+            Self::Whole(times, _) => times.len(),
+            Self::Halves(times, _) => times.len(),
+        }
+    }
+
     fn put(&self, (time, pin): (usize, usize), entry: Entry) {
-        self.first[time].store(entry.time, Relaxed);
-        self.second[pin].store(entry.pin, Relaxed);
+        match self {
+            Self::Whole(times, pins) => {
+                times[time].store(entry.time, Relaxed);
+                pins[pin].store(entry.pin, Relaxed);
+            }
+            Self::Halves(times, pins) => {
+                times[time].store(entry.time as u16, Relaxed);
+                pins[pin].store(entry.pin as u16, Relaxed);
+            }
+        }
     }
 
     fn time(&self, place: usize) -> u32 {
-        self.first[place].load(Relaxed)
+        match self {
+            Self::Whole(times, _) => times[place].load(Relaxed),
+            Self::Halves(times, _) => times[place].load(Relaxed).into(),
+        }
     }
 }
 
 struct Ring<'b> {
     times: Transfer<'b>,
     pins: Transfer<'b>,
-    memory: Rings<'b>,
+    memory: Memory<'b>,
 }
 
 impl Ring<'_> {

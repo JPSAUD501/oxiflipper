@@ -39,6 +39,7 @@ mod platform;
 #[expect(dead_code, reason = "no job runs yet")]
 mod ports;
 mod power;
+#[expect(dead_code, reason = "no job runs yet")]
 mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
@@ -56,6 +57,7 @@ mod strip;
 mod time;
 mod trial;
 mod turns;
+mod urgent;
 #[expect(dead_code, reason = "no command line, script, security key or disk yet")]
 mod usb;
 mod voice;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The two radio chips inside, the CC1101 and the ST25R3916. Their drivers are crates of their own, and here is what
-//! those ask of the board.
+//! The two radio chips inside, the CC1101 and the ST25R3916, and a CC1101 on the header. Their drivers are crates of their
+//! own, and here is what those ask of the board.
 
 use oxiflipper_cc1101::{Front, Radio, Wiring};
 use oxiflipper_services::log::Level;
@@ -10,6 +10,9 @@ use crate::{bench::Bench, log};
 
 #[expect(dead_code, reason = "no job runs yet")]
 pub mod nfc;
+#[expect(dead_code, reason = "no job runs yet")]
+pub mod nfc_card;
+pub mod outside;
 pub mod spi;
 pub mod subghz;
 

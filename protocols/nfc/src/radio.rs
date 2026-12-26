@@ -90,6 +90,10 @@ pub trait Card {
     /// The other cards choose for themselves, and this changes nothing for them.
     fn chosen(&mut self) {}
 
+    /// New random numbers, for a card that makes some up. They come at the start, after each field, and before each
+    /// [`Card::chosen`]. Until then it goes on from the ones that it had.
+    fn stir(&mut self, _random: u64) {}
+
     /// The field is gone, and with it all that the card remembers without its battery.
     fn field_lost(&mut self);
 }

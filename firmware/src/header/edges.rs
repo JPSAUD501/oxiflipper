@@ -18,20 +18,12 @@ use embassy_sync::{
     channel::Channel,
 };
 use embassy_time::Instant;
-use oxiflipper_header::{Moment, Pin};
+use oxiflipper_header::{Moment, Parts, Pin};
 
-use super::{Claim, Header, Parts, Refusal, Wire, place, wire};
-use crate::turns::close;
+use super::{Claim, Header, Refusal, Wire, place, wire};
+use crate::{held::Held, sleep, turns::close};
 
-const NUMBERS: [u8; 6] = [0, 1, 2, 4, 7, 14];
-
-pub(super) const fn line(number: u8) -> Parts {
-    let mut place = 0;
-    while NUMBERS[place] != number {
-        place += 1;
-    }
-    Parts::line(place)
-}
+const NUMBERS: [u8; 6] = Parts::LINES;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Edges {
@@ -67,23 +59,24 @@ impl<I: Interrupt> Handler<I> for Told {
     }
 }
 
-pub(super) fn is_high(pin: Pin) -> bool {
+/// Whether the pin is high now, whoever has it. An analog one reads low.
+pub fn is_high(pin: Pin) -> bool {
     let place = usize::from(place(pin));
     let port = [pac::GPIOA, pac::GPIOB, pac::GPIOC][place / 16];
     port.idr().read().0 & 1 << (place % 16) != 0
 }
 
 /// The code runs with each edge until this is dropped.
-pub(super) struct Line<'h> {
+pub struct Line<'h> {
     pin: Pin,
     number: u8,
     _claim: Claim<'h>,
 }
 
 impl<'h> Line<'h> {
-    pub fn new(header: &'h Header<'_>, pin: Pin, edges: Edges, code: Code) -> Result<Self, Refusal> {
+    pub fn new(header: &Header<'h>, pin: Pin, edges: Edges, code: Code) -> Result<Self, Refusal> {
         let number = pin.line().ok_or(Refusal::Unable)?;
-        let claim = header.claim(line(number))?;
+        let claim = header.claim(Parts::line(number))?;
         let bit = 1 << number;
         close([number.into()]);
         cortex_m::interrupt::free(|_| {
@@ -118,7 +111,8 @@ impl<'h> Line<'h> {
         Ok(line)
     }
 
-    fn open(&self) {
+    /// Lets it tell again, for a line that its code closed because there were too many.
+    pub fn open(&self) {
         open(self.number);
     }
 }
@@ -176,18 +170,20 @@ fn tell(pin: Pin, is_high: bool) {
 
 /// The changes of some pins, in the order in which they came.
 pub struct Watch<'h> {
-    header: &'h Header<'h>,
+    header: Header<'h>,
     pins: [Option<(Line<'h>, Wire, Claim<'h>)>; NUMBERS.len()],
     _claim: Claim<'h>,
+    /// A chip that wakes up first is late for the time of a change.
+    _awake: Held,
 }
 
 impl<'h> Watch<'h> {
     /// There is one at a time, for as many pins as one likes.
-    pub fn new(header: &'h Header<'h>) -> Result<Self, Refusal> {
+    pub fn new(header: &Header<'h>) -> Result<Self, Refusal> {
         let claim = header.claim(Parts::CHANGES)?;
         CHANGES.clear();
         FULL.lock(|full| full.set(0));
-        Ok(Self { header, pins: [const { None }; NUMBERS.len()], _claim: claim })
+        Ok(Self { header: *header, pins: [const { None }; NUMBERS.len()], _claim: claim, _awake: sleep::stay_awake() })
     }
 
     pub fn add(&mut self, pin: Pin, pull: Pull, edges: Edges) -> Result<(), Refusal> {
@@ -195,7 +191,7 @@ impl<'h> Watch<'h> {
         let claim = self.header.claim(Parts::pin(pin))?;
         let mut wire = wire(pin);
         wire.set_as_input(pull);
-        let line = Line::new(self.header, pin, edges, tell)?;
+        let line = Line::new(&self.header, pin, edges, tell)?;
         if let Some(place) = NUMBERS.into_iter().position(|other| other == number) {
             self.pins[place] = Some((line, wire, claim));
         }

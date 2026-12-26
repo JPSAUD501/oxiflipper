@@ -129,6 +129,14 @@ class Trial:
         end = at + len(mark)
         return (RAM + end, ram[end:]) if at >= 0 else None
 
+    def found(self, what: str) -> bool:
+        """Whether a program with firmware/examples/trial/report.rs has said this already."""
+        memory = self.after(MARK)
+        return memory is not None and what.encode() in [
+            CHECK.unpack_from(memory, STATE.size + at * CHECK.size)[0].rstrip(bytes(1))
+            for at in range(STATE.unpack_from(memory)[1])
+        ]
+
     def fault(self) -> str:
         """What stopped the chip, or nothing. A panic is one too."""
         return json.loads(self.ask("qom-get /machine/soc/armv7m/nvic last-fault"))
