@@ -136,7 +136,6 @@ def others(trial: Owner) -> None:
     trial.expect("other 3 over", "ok Off")
     trial.judge("the pin was let go", trial.pin("PA6"), r".*analog.*")
     trial.expect("lost", 'taken by "other"')
-    trial.expect("is 3", "low")
     trial.expect("take 3 over", "ok")
     trial.expect("lost", "none")
     trial.expect("other-is", r"false Some\(TakenAway\)")

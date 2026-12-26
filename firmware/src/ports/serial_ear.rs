@@ -53,7 +53,7 @@ impl SerialEar for Ear {
         self.inverts = line.inverts;
         let seat = self.seat.insert(Seat::new(wish, port, format(line), NAME).with(beside));
         // So that it hears from here on when the port is free, and not from the first time that somebody asks.
-        seat.own(None);
+        self.has = seat.own(None).is_some();
         Ok(())
     }
 
