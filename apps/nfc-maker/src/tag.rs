@@ -86,6 +86,14 @@ impl Tag {
         }
     }
 
+    /// As much of it as the narrow display has room for beside a number.
+    pub fn short_name(self) -> &'static str {
+        match self {
+            Self::Type4 => "Type 4",
+            _ => self.name().trim_start_matches("NTAG "),
+        }
+    }
+
     /// In bytes.
     pub const fn room(self) -> usize {
         match self {

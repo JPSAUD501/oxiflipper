@@ -290,7 +290,7 @@ impl NfcMaker {
                 Some(tag) => {
                     let room = Line::from_format(format_args!("{} B", tag.room()));
                     let detail = Detail::Text(room.as_str().into());
-                    show(Row::new(tag.name(), choose).icon(icon).detail(detail));
+                    show(Row::new(tag.short_name(), choose).icon(icon).detail(detail));
                 }
             }
         };
