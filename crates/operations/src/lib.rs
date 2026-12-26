@@ -23,14 +23,19 @@
 #![forbid(unsafe_code)]
 
 mod infrared;
+mod rfid;
 mod station;
 mod taking;
 
 pub use infrared::InfraredDoor;
+pub use rfid::RfidDoor;
 pub use station::{Doing, Due, Host, Station};
 pub use taking::{Takes, Taking};
 
+use core::fmt;
+
 use oxiflipper_area_infrared as area_infrared;
+use oxiflipper_area_rfid as area_rfid;
 use oxiflipper_console::Effect;
 use oxiflipper_ui::{Ending, Work as _};
 
@@ -39,11 +44,13 @@ use oxiflipper_ui::{Ending, Work as _};
 pub struct Settings {
     /// Where the infrared light goes out.
     pub infrared: area_infrared::Through,
+    /// Of what is measured, such as the temperature of an animal.
+    pub is_metric: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { infrared: area_infrared::Through::Inside }
+        Self { infrared: area_infrared::Through::Inside, is_metric: true }
     }
 }
 
@@ -51,12 +58,14 @@ impl Default for Settings {
 #[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
 pub(crate) enum Work {
     Infrared(area_infrared::Work),
+    Rfid(area_rfid::Work),
 }
 
 impl Work {
     fn effect(&self) -> Effect {
         match self {
             Self::Infrared(work) => work.effect(),
+            Self::Rfid(work) => work.effect(),
         }
     }
 }
@@ -65,18 +74,60 @@ impl Work {
 #[allow(clippy::large_enum_variant, reason = "there are only a few, and no heap for them")]
 pub(crate) enum Found {
     Infrared(area_infrared::Found),
+    Rfid(area_rfid::Found),
     /// The last one of each job that nobody stopped.
     Over(Ending),
 }
 
-impl From<area_infrared::Work> for Work {
-    fn from(work: area_infrared::Work) -> Self {
-        Self::Infrared(work)
+macro_rules! areas {
+    ($($name:ident: $area:ident),*) => {$(
+        impl From<$area::Work> for Work {
+            fn from(work: $area::Work) -> Self {
+                Self::$name(work)
+            }
+        }
+
+        impl From<$area::Found> for Found {
+            fn from(found: $area::Found) -> Self {
+                Self::$name(found)
+            }
+        }
+    )*};
+}
+
+areas!(Infrared: area_infrared, Rfid: area_rfid);
+
+/// Text that a command prints. What there is no room for is left out.
+pub(crate) struct Paper<'i> {
+    into: &'i mut [u8],
+    len: usize,
+}
+
+impl<'i> Paper<'i> {
+    pub(crate) const fn new(into: &'i mut [u8]) -> Self {
+        Self { into, len: 0 }
+    }
+
+    pub(crate) const fn len(&self) -> usize {
+        self.len
     }
 }
 
-impl From<area_infrared::Found> for Found {
-    fn from(found: area_infrared::Found) -> Self {
-        Self::Infrared(found)
+impl fmt::Write for Paper<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let rest = self.into.get_mut(self.len..).unwrap_or_default();
+        let end = text.floor_char_boundary(rest.len());
+        for (place, byte) in rest.iter_mut().zip(text.bytes().take(end)) {
+            *place = byte;
+        }
+        self.len += end;
+        if end == text.len() { Ok(()) } else { Err(fmt::Error) }
     }
+}
+
+/// How much of a text there was room for.
+pub(crate) fn keep(text: &str, into: &mut [u8]) -> usize {
+    let mut into = Paper::new(into);
+    let _ = fmt::Write::write_str(&mut into, text);
+    into.len()
 }

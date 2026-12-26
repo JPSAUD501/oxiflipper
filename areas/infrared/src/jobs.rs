@@ -1022,7 +1022,7 @@ async fn send(
         return go_out(unlit, &signal, how, is_toggled, stop, tell).await;
     }
     let found = match what {
-        What::Learned(_) | What::Given(_) => None,
+        What::Learned(_) | What::Given(_) | What::Typed(..) => None,
         What::Saved { path, place } => {
             let mut file = files.open(path_of(path.as_str())?).await?;
             Some(next(files, &mut file, *place, held.room()).await?.ok_or(Reason::Gone)?)
@@ -1038,6 +1038,7 @@ async fn send(
     let signal = match (found, what) {
         (Some(entry), _) => entry.kept?.signal(held),
         (None, What::Given(signal)) => given(signal, held),
+        (None, What::Typed(carrier, lengths)) => typed(*carrier, lengths.iter(), held),
         (None, _) => None,
     };
     go_out(unlit, &signal.ok_or(Reason::Gone)?, how, is_toggled, stop, tell).await
@@ -1046,11 +1047,13 @@ async fn send(
 fn given<'h>(signal: &Given, held: &'h mut Held) -> Option<Signal<'h>> {
     match signal {
         Given::Message(message) => Some(Signal::Known(*message)),
-        Given::Raw(carrier, lengths) => {
-            let count = held.room().iter_mut().zip(lengths.iter()).map(|(place, length)| *place = length).count();
-            held.recorded(*carrier, count).map(Signal::Raw)
-        }
+        Given::Raw(carrier, lengths) => typed(*carrier, lengths.iter(), held),
     }
+}
+
+fn typed(carrier: Carrier, lengths: impl Iterator<Item = u32>, held: &mut Held) -> Option<Signal<'_>> {
+    let count = held.room().iter_mut().zip(lengths).map(|(place, length)| *place = length).count();
+    held.recorded(carrier, count).map(Signal::Raw)
 }
 
 async fn go_out(

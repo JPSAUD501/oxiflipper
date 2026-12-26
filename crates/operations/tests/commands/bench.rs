@@ -13,17 +13,19 @@ use std::{
 
 use oxiflipper_app::Runners;
 use oxiflipper_area_infrared as infrared;
+use oxiflipper_area_rfid as rfid;
 use oxiflipper_catalog::System;
 use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_device::infrared::InfraredCommands;
-use oxiflipper_operations::{Due, Host, InfraredDoor, Station, Taking};
+use oxiflipper_device::{infrared::InfraredCommands, rfid::RfidCommands};
+use oxiflipper_operations::{Due, Host, InfraredDoor, RfidDoor, Station, Taking};
 use oxiflipper_ports::{Clock as _, Desk, Files, Sender, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Language, Settings, Shell};
 
-type All = Taking<'static, InfraredCommands<InfraredDoor<'static>>>;
+type Of<C> = Taking<'static, C>;
+type All = (Of<InfraredCommands<InfraredDoor<'static>>>, Of<RfidCommands<RfidDoor<'static>>>);
 
 pub struct Room {
     pub device: Device,
@@ -107,6 +109,11 @@ impl Bench {
         new
     }
 
+    /// Whether this is in what came since the last time.
+    pub fn has_said(&self, text: &str) -> bool {
+        String::from_utf8_lossy(&self.room.printed.borrow()[self.read..]).contains(text)
+    }
+
     /// The answer to a line within a second, without its echo.
     pub fn ask(&mut self, line: &str) -> String {
         self.send(format!("{line}\r").as_bytes());
@@ -137,7 +144,8 @@ impl Bench {
     }
 
     pub fn is_sending(&self) -> bool {
-        self.room.device.emitter.is_sending()
+        let device = &self.room.device;
+        device.emitter.is_sending() || device.coil.is_loading()
     }
 
     /// How many signals went out.
@@ -166,6 +174,13 @@ async fn work(room: &Room) {
                     infrared::Ports { files: Files::new(&room.desks[0]), ear: &mut ear, out, pins: &mut pins, clock };
                 doing.run(ports, &mut held, clock).await;
             }
+            Due::Rfid(doing) => {
+                let mut coil = room.device.coil.clone();
+                let files = Files::new(&room.desks[0]);
+                let random = &room.device.random;
+                let ports = rfid::Ports { files, coil: &mut coil, clock, random, permit: doing.permit() };
+                doing.run(ports, clock).await;
+            }
         }
     }
 }
@@ -174,10 +189,11 @@ async fn screens(room: &Room) {
     let host = Host::new(&room.station, &room.runners);
     loop {
         let now = room.device.clock.time();
-        let mut shell = room.shell.borrow_mut();
-        shell.tick(now as u32);
-        host.look(&mut shell);
-        drop(shell);
+        {
+            let mut shell = room.shell.borrow_mut();
+            shell.tick(now as u32);
+            host.look(&mut shell);
+        }
         poll_fn(|cx| {
             if host.poll_called(cx).is_ready() { Poll::Ready(()) } else { room.device.clock.poll_until(cx, now + 10) }
         })
@@ -186,7 +202,11 @@ async fn screens(room: &Room) {
 }
 
 async fn cable(room: &'static Room) {
-    let mut commands: All = Taking::new(&room.station, InfraredCommands::new(InfraredDoor::new(&room.station)));
+    let station = &room.station;
+    let mut commands: All = (
+        Taking::new(station, InfraredCommands::new(InfraredDoor::new(station))),
+        Taking::new(station, RfidCommands::new(RfidDoor::new(station))),
+    );
     let mut shell = console::Shell::new();
     shell.open(Greeting { drawing: "", firmware: "" }, Trust::Yes, room.device.clock.time());
     loop {

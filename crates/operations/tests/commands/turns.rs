@@ -15,30 +15,39 @@ fn long() -> String {
 }
 
 fn sending() -> Bench {
+    sends(&long())
+}
+
+fn sends(line: &str) -> Bench {
     let mut bench = Bench::new();
-    bench.send(format!("{}\r", long()).as_bytes());
+    bench.room.device.coil.set_reader(true);
+    bench.send(format!("{line}\r").as_bytes());
     bench.wait(1_000);
-    assert!(bench.is_sending());
+    assert!(bench.is_sending(), "{line}");
     bench.says();
     bench
 }
 
 #[test]
 fn what_sends_ends_with_ctrl_c_with_the_cable_and_with_back() {
-    let ends: [(&str, fn(&mut Bench)); 3] = [
+    type End = fn(&mut Bench);
+    let ends: [(&str, End); 3] = [
         ("Ctrl+C", |bench| bench.send(b"\x03")),
         ("the cable", Bench::pull_the_cable),
         ("Back", |bench| bench.press(Key::Back)),
     ];
-    for (name, end) in ends {
-        let mut bench = sending();
-        end(&mut bench);
-        assert!(!bench.is_sending(), "{name}");
-        bench.wait(5_000);
-        assert!(!bench.is_sending(), "{name}");
-        // The radio is free again for the screens.
-        let job = Job { number: 1, effect: Effect::Sends, needs: Needs::INFRARED, work: () };
-        assert_eq!(bench.room.runners.start(job), Ok(()), "{name}");
+    let lines = [(long(), Needs::INFRARED), ("rfid emulate EM4100 123456789A".into(), Needs::RFID)];
+    for (line, needs) in &lines {
+        for (name, end) in ends {
+            let mut bench = sends(line);
+            end(&mut bench);
+            assert!(!bench.is_sending(), "{line}: {name}");
+            bench.wait(5_000);
+            assert!(!bench.is_sending(), "{line}: {name}");
+            // The radio is free again for the screens.
+            let job = Job { number: 1, effect: Effect::Sends, needs: *needs, work: () };
+            assert_eq!(bench.room.runners.start(job), Ok(()), "{line}: {name}");
+        }
     }
 }
 

@@ -7,20 +7,84 @@ use oxiflipper_golden::{Case, quote, unquote};
 use crate::{
     bench::Bench,
     infrared::{hears_a_remote, what_went_out},
+    rfid,
 };
 
 /// Where we chose another answer, and why.
 const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
     // Those that people look for first come first.
     ("the signals of a remote", "ir universal list tv\r", "\tMute\r\n\tPower\r\n", "\tPower\r\n\tMute\r\n"),
+    // The tags of the recording are made up. There is a blank for this one.
+    (
+        "tags are written",
+        "rfid write Viking 12345678\r",
+        "This protocol cannot be written.",
+        "Written!",
+    ),
+    // What cannot be saved says why. It is no file of the wrong kind.
+    (
+        "pulses of a tag",
+        "rfid raw_read ask /ext/bad.raw\r",
+        "File is not RFID raw file\r\n",
+        "\r\nIt did not work: it is not there\r\n",
+    ),
+    // There it plays nothing, and goes on until it is stopped.
+    (
+        "pulses of a tag",
+        "rfid raw_emulate /ext/keep.txt\r",
+        "/ext/keep.txt\r\n",
+        "/ext/keep.txt\r\nFile is not RFID raw file\r\n\r\n>: ",
+    ),
+    // The four waves of the recording are not those of a tag, and the last one has no byte missing that makes it another.
+    (
+        "pulses of a tag are looked at",
+        "rfid raw_analyze /ext/tag.ask.raw\r",
+        TAG_THERE,
+        TAG_HERE,
+    ),
+    // There the first wave comes once more at the end of a file.
+    (
+        "pulses of a tag are looked at",
+        "rfid raw_analyze /ext/none.ask.raw\r",
+        NONE_THERE,
+        NONE_HERE,
+    ),
+];
+
+const TAG_THERE: &str = "[100 20]         <FOUND EM4100>\r\n   Frequency: 32768.000000\r\n  Duty Cycle: 0.500000\r\n       \
+    Warns: 0\r\n   Pulse sum: 280\r\nDuration sum: 465\r\n     Average: 0.602151\r\n    Protocol: EM4100 [12 34 56 \
+    78 9A]\r\nFC: 086 Card: 30874 CL:64\nDEZ 8: 05666970\nDEZ 10: 0878082202\r\n";
+const TAG_HERE: &str = "[100 20]        \r\n[50 100]        [50 50]         \r\n   Frequency: 32768.000000\r\n  \
+    Duty Cycle: 0.500000\r\n       Warns: 0\r\n   Pulse sum: 330\r\nDuration sum: 565\r\n     Average: 0.584071\r\n    \
+    Protocol: not found\r\n";
+const NONE_THERE: &str = "\r\n[50 120]        [50 70]         \r\n   Frequency: 32768.000000\r\n  Duty Cycle: \
+    0.500000\r\n       Warns: 0\r\n   Pulse sum: 160\r\nDuration sum: 300\r\n     Average: 0.533333\r\n";
+const NONE_HERE: &str = "\r\n   Frequency: 32768.000000\r\n  Duty Cycle: 0.500000\r\n       Warns: 0\r\n   \
+    Pulse sum: 110\r\nDuration sum: 180\r\n     Average: 0.611111\r\n";
+
+/// What the recording says that was asked for, and that leaves nothing to see here: the files have a test of their own,
+/// and the blank that did not take a tag is as it was.
+const ONLY_ASKED: &[&str] = &[
+    "read pulses Ask /ext/a.raw",
+    "read pulses Psk /ext/a.raw",
+    "read pulses Ask /ext/bad.raw",
+    "read pulses Ask /ext/slow.raw",
+    "send pulses /ext/keep.txt",
+    "write AWID",
+    "tag 1234567890abcdef12",
 ];
 
 /// The cases of the areas that have a job here.
 const CASES: &[&str] =
-    &["light is seen and sent", "remotes for many devices", "the signals of a remote", "signals get a protocol"];
+    &[
+        "light is seen and sent", "remotes for many devices", "the signals of a remote", "signals get a protocol",
+        "tags are read", "tags are written", "pulses of a tag", "pulses of a tag are looked at",
+    ];
 
 fn play(case: &Case, differ: &mut Vec<String>) {
     let mut bench = Bench::new();
+    let mut here = Vec::new();
+    let mut is_over = true;
     let mut dialog = case.all("send").zip(case.all("said"));
     while let Some((sent, said)) = dialog.next() {
         let (sent, mut there) = (unquote(sent), String::from_utf8(unquote(said)).expect("text"));
@@ -34,20 +98,27 @@ fn play(case: &Case, differ: &mut Vec<String>) {
         if line.starts_with("storage ") {
             continue;
         }
+        if line == "\x03" && is_over {
+            continue;
+        }
+        rfid::is_near(&mut bench, &line);
         bench.send(&sent);
         hears_a_remote(&mut bench, &line);
+        rfid::goes_on(&mut bench, &line);
         bench.wait(1_000);
+        here.extend(rfid::what_happened(&bench, &line));
         for (_, _, old, new) in WE_CHOSE.iter().filter(|choice| (choice.0, choice.1) == (case.name(), &line)) {
             there = there.replace(old, new);
         }
         let seen = bench.says();
+        is_over = seen.ends_with(">: ");
         if seen != there {
             let (there, seen) = (quote(there.as_bytes()), quote(seen.as_bytes()));
             differ.push(format!("{}: {line}\n  there {there}\n  here  {seen}", case.name()));
         }
     }
-    let there: Vec<_> = case.all("did").map(str::to_owned).collect();
-    let here = what_went_out(&bench);
+    let there: Vec<_> = case.all("did").filter(|did| !ONLY_ASKED.contains(did)).map(str::to_owned).collect();
+    here.extend(what_went_out(&bench));
     if here != there {
         differ.push(format!("{}\n  there {there:?}\n  here  {here:?}", case.name()));
     }

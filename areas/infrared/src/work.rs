@@ -162,6 +162,8 @@ pub enum What {
     Learned(Heard),
     /// It is nowhere.
     Given(Given),
+    /// The same, as somebody typed it in one line.
+    Typed(Carrier, Lengths<500>),
 }
 
 /// A signal that a program gave.
@@ -173,17 +175,15 @@ pub enum Given {
 }
 
 /// The lengths of a recording that a program gave. Seven bits to a byte, the lowest first, so that most of them take two.
+/// There is room for all that one request can say, and as text a length takes at least twice as many bytes.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Lengths {
-    bytes: [u8; Self::ROOM],
+pub struct Lengths<const ROOM: usize = 420> {
+    bytes: [u8; ROOM],
     end: u16,
 }
 
-impl Lengths {
-    /// For all that one request can say, and one line of the command line.
-    const ROOM: usize = 512;
-
-    pub const EMPTY: Self = Self { bytes: [0; Self::ROOM], end: 0 };
+impl<const ROOM: usize> Lengths<ROOM> {
+    pub const EMPTY: Self = Self { bytes: [0; ROOM], end: 0 };
 
     /// One more. It says whether there was room, and whether a signal can have it.
     pub fn add(&mut self, length: u32) -> bool {

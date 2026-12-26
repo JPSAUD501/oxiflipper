@@ -15,7 +15,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::Carrier;
 use oxiflipper_ui::Ending;
 
-use crate::{Doing, Found, Station, Takes, station::Came};
+use crate::{Doing, Found, Station, Takes, keep, station::Came};
 
 /// Where the remotes for many devices are.
 const PACKS: &str = "/ext/infrared/assets/";
@@ -24,7 +24,7 @@ const PACKS: &str = "/ext/infrared/assets/";
 pub struct InfraredDoor<'s> {
     station: &'s Station,
     /// Those that a command adds one by one.
-    lengths: Lengths,
+    lengths: Lengths<500>,
     /// Of the signal that is shown now.
     piece: Option<Piece>,
     shown: u16,
@@ -72,9 +72,9 @@ impl<'s> InfraredDoor<'s> {
         }
     }
 
-    fn give_out(&mut self, given: Given) {
+    fn give_out(&mut self, what: What) {
         (self.next, self.sent) = (0, Cell::new(0));
-        let (what, from) = (What::Given(given), self.station.settings().infrared);
+        let from = self.station.settings().infrared;
         self.station.start(Work::Send { what, how: How::Times(1), from });
     }
 
@@ -93,12 +93,6 @@ impl<'s> InfraredDoor<'s> {
 fn path(remote: &str) -> Option<Line> {
     let is_name = !remote.contains('/') && PACKS.len() + remote.len() + ".ir".len() < 256;
     is_name.then(|| Line::from_format(format_args!("{PACKS}{remote}.ir")))
-}
-
-pub(crate) fn keep(text: &str, into: &mut [u8]) -> usize {
-    let end = text.floor_char_boundary(into.len());
-    into[..end].copy_from_slice(&text.as_bytes()[..end]);
-    end
 }
 
 impl Infrared for InfraredDoor<'_> {
@@ -167,14 +161,14 @@ impl Infrared for InfraredDoor<'_> {
     fn send_raw(&mut self, frequency: u32, duty: u8) {
         let carrier = Carrier { frequency, duty: u32::from(duty) * 10_000 };
         let lengths = core::mem::replace(&mut self.lengths, Lengths::EMPTY);
-        self.give_out(Given::Raw(carrier, lengths));
+        self.give_out(What::Typed(carrier, lengths));
     }
 
     fn send(&mut self, message: Message) {
         let Message { protocol, address, command, .. } = message;
         let protocol = protocols::Protocol::ALL.get(protocol);
         match protocol.and_then(|protocol| protocols::Message::new(*protocol, address, command)) {
-            Some(message) => self.give_out(Given::Message(message)),
+            Some(message) => self.give_out(What::Given(Given::Message(message))),
             None => self.station.failed(Ending::Failed(ProblemCode::Unsupported)),
         }
     }

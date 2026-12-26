@@ -47,6 +47,7 @@ enum Turn {
 }
 
 /// What a job told.
+#[allow(clippy::large_enum_variant, reason = "it is looked at at once, and there is no heap for it")]
 pub(crate) enum Came {
     Fact(Found),
     Progress(Progress),
@@ -154,7 +155,7 @@ impl Station {
         self.finish().await;
         self.failure.set(None);
         self.is_news.set(false);
-        drop(self.permit.take());
+        self.permit.set(None);
         if self.turn.get() != Turn::Free {
             self.set(Turn::Over);
         }
@@ -246,6 +247,15 @@ impl Station {
         }
     }
 
+    /// Lets go of what a job says that nobody asked for, so that it does not wait.
+    pub(crate) fn pass_over(&self) {
+        while let Some(came) = self.look() {
+            if let Came::Over(ending) = came {
+                self.failed(ending);
+            }
+        }
+    }
+
     pub(crate) fn take_failure(&self) -> Option<ProblemCode> {
         self.failure.take()
     }
@@ -254,9 +264,10 @@ impl Station {
     /// because a command never has what one of those needs.
     pub async fn next(&self) -> Due<'_> {
         let (running, Order { work, permit }) = self.jobs.next().await;
-        let duty = Duty { running, permit };
+        let duty = Duty { station: self, running, permit };
         match work {
             Work::Infrared(work) => Due::Infrared(Doing { work, duty }),
+            Work::Rfid(work) => Due::Rfid(Doing { work, duty }),
         }
     }
 }
@@ -265,6 +276,7 @@ impl Station {
 #[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
 pub enum Due<'s> {
     Infrared(Doing<'s, oxiflipper_area_infrared::Work>),
+    Rfid(Doing<'s, oxiflipper_area_rfid::Work>),
 }
 
 /// A work that began. When it is dropped it is over, and until then it needs the drivers.
@@ -274,8 +286,19 @@ pub struct Doing<'s, W> {
 }
 
 struct Duty<'s> {
+    station: &'s Station,
     running: Running<'s, Order, Found, FACTS>,
     permit: Option<Permit>,
+}
+
+impl Drop for Duty<'_> {
+    /// The person said yes to the command, which may need more than one job. Whoever ends it hears that this one is over
+    /// only after this, so no yes is left behind.
+    fn drop(&mut self) {
+        if let Some(permit) = self.permit.take() {
+            self.station.permit.set(Some(permit));
+        }
+    }
 }
 
 impl<W> Doing<'_, W> {

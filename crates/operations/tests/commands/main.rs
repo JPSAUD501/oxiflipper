@@ -6,4 +6,5 @@
 mod bench;
 mod dialogs;
 mod infrared;
+mod rfid;
 mod turns;

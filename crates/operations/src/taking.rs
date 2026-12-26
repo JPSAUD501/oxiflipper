@@ -82,7 +82,11 @@ impl<C: Takes> Commands for Taking<'_, C> {
                 run.is_on = false;
                 next
             }
-            Next::Listen => Next::At(now + LOOK_EVERY),
+            // It waits only for the person, while its job goes on.
+            Next::Listen => {
+                self.station.pass_over();
+                Next::At(now + LOOK_EVERY)
+            }
             next => next,
         }
     }
