@@ -90,7 +90,9 @@ MOMENTUM_SOURCES := \
 	applications/main/subghz/helpers/minmea.c applications/main/subghz/helpers/subghz_gps.c \
 	applications/services/expansion/expansion_settings.c applications/services/expansion/expansion_worker.c \
 	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
-	targets/f7/furi_hal/furi_hal_usb_u2f.c \
+	targets/f7/furi_hal/furi_hal_usb_u2f.c targets/f7/furi_hal/furi_hal_usb_ccid.c \
+	$(patsubst %, applications/debug/ccid_test/%.c, ccid_test_app_commands iso7816/iso7816_handler \
+	iso7816/iso7816_response iso7816/iso7816_t0_apdu) \
 	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
 	ecp_curves md md5 platform_util sha1 sha256) \
 	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_THREADS), $(wildcard $(addprefix $(MOMENTUM)/, \
