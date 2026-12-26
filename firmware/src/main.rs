@@ -30,6 +30,7 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
+mod ports;
 mod power;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
