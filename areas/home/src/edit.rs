@@ -5,7 +5,7 @@
 
 use oxiflipper_design::{
     Action, Content, Detail, Drawing, Icon, Key, Line, List as Rows, Message, Name, Picture, Question, Row, Text,
-    Touch, View, drawing, leap, step,
+    Touch, Turn, View, drawing, leap, step,
 };
 use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -197,6 +197,11 @@ impl Offer {
             Self::Mod => Both("Mod", "Mod"),
             Self::Card => Both("File or folder", "Arquivo ou pasta"),
         }
+    }
+
+    /// The same upright, where only the selected row has room for more than a word.
+    const fn short_words(self) -> Both {
+        if let Self::Card = self { Both("File", "Arquivo") } else { self.words() }
     }
 
     const fn icon(self) -> Icon {
@@ -407,7 +412,9 @@ impl Home {
                         Offer::Nothing => (common::USE, Detail::Chosen(now.is_none())),
                         _ => (common::OPEN, Detail::More),
                     };
-                    show(Row::new(sight.say(offer.words()), press(does)).icon(offer.icon()).detail(detail));
+                    let is_short = at != *selected && sight.settings.turn == Turn::Portrait;
+                    let words = if is_short { offer.short_words() } else { offer.words() };
+                    show(Row::new(sight.say(words), press(does)).icon(offer.icon()).detail(detail));
                 };
                 let title = arrow.map_or(ADD, arrow_words);
                 show_list(to, "edit.add", title, Offer::all(arrow.is_some(), &has).count(), *selected, &row);

@@ -137,7 +137,7 @@ fn an_alarm_and_an_empty_battery_come_before_it_and_the_rest_waits() {
     device.shell.come(Arrival::new(&home::BATTERY_LOW).with(9)).expect("room");
     wait(&mut device, 100);
     assert_eq!(device.screen(), "lent");
-    device.shell.come(Arrival::new(&home::BATTERY_EMPTY)).expect("room");
+    device.shell.come(Arrival::new(&home::BATTERY_EMPTY).with(90)).expect("room");
     wait(&mut device, 1_000);
     assert_eq!(device.screen(), "home.notice.battery.empty");
     device.shell.come(Arrival::new(&home::ALARM)).expect("room");
