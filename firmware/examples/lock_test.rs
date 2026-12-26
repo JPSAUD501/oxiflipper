@@ -163,7 +163,7 @@ impl Report {
     }
 }
 
-/// What the fingers do. run.py puts it where the theme would be, because a battery that comes out leaves nothing else.
+/// What the fingers do. run.py puts it where a theme would be, because a battery that comes out leaves nothing else.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Step {
     /// Wakes the lock, if there is one.
@@ -192,11 +192,13 @@ enum Step {
 }
 
 impl Step {
-    const PLACE: *const u32 = 0x080c_e000 as _;
-
     fn read() -> Self {
+        unsafe extern "C" {
+            // memory.x says where it is.
+            static _theme_start: u32;
+        }
         // SAFETY: the flash is always there to read, and nothing here writes this page.
-        match unsafe { Self::PLACE.read_volatile() } {
+        match unsafe { (&raw const _theme_start).read_volatile() } {
             1 => Self::Sets,
             2 => Self::GivesUnwritten,
             3 => Self::GivesUntold,
@@ -249,7 +251,7 @@ unsafe impl Send for Place {}
 fn start() {
     let parts = take_apart();
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let place = Place { arena, shell: shell(arena) };
+    let place = take_place(arena);
     interrupt::LCD.set_priority(interrupts::TASKS);
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts, place)));
 }
@@ -383,15 +385,15 @@ impl Hand {
     }
 }
 
-/// It is in the arena, because the stack needs the room beside all that is always there.
+/// The shell is in the arena, because the stack needs the room beside all that is always there.
 #[inline(never)]
-fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
+fn take_place(arena: &'static Arena) -> Place {
     let block = defmt::unwrap!(arena.block(Layout::new::<Shell<System>>()));
     let mut place = block.start().cast();
     mem::forget(block);
     // SAFETY: the block has room for a shell and lies as one has to. It is never given back, so nobody else gets it.
     let place = unsafe { place.as_mut() };
-    Shell::new_in(place, System::default, Settings::default())
+    Place { arena, shell: Shell::new_in(place, System::default, Settings::default()) }
 }
 
 #[embassy_executor::task]

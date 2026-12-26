@@ -299,7 +299,7 @@ fn device() -> Device {
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
     let guests = Guests { low: &LOW, empty: &EMPTY, alarm: &ALARM };
     Device {
-        shell: Shell::new_in(place, System::default(), settings),
+        shell: Shell::new_in(place, System::default, settings),
         notices: Notices::new(guests),
         on: "",
         pen: Pen(report),

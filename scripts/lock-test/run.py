@@ -16,6 +16,7 @@ It ends with 0 when all is right, 1 when something is not, and 4 when the emulat
 
 import argparse
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -32,10 +33,20 @@ from trial import PATIENCE, NoEmulator, Trial
 
 MARK = b"oxi lock test 01"
 REPORT = struct.Struct("<8I32s")
-STEP = 0xCE000
-"""Where the program reads what to do. The theme would be there."""
-HALF, STORE = 2 * 4096, 0xD3000
-"""Where the store is in the flash. It has two halves."""
+MEMORY = (Path(__file__).resolve().parents[2] / "firmware/memory.x").read_text()
+
+
+def pages(name: str) -> tuple[int, int]:
+    """Where they start in the flash, and how many bytes they have."""
+    found = re.search(rf"^ *{name} *: *ORIGIN = 0x08(\w+), LENGTH = (\d+)K$", MEMORY, re.MULTILINE)
+    assert found, name
+    return int(found[1], 16), int(found[2]) * 1024
+
+
+STEP = pages("THEME")[0]
+"""Where the program reads what to do."""
+STORE, HALF = pages("STORE")[0], pages("STORE")[1] // 2
+"""Where the store is. It has two halves."""
 LOOKS, SETS, UNWRITTEN, UNTOLD, GIVES, GIVES_ALL, OPENS, THIRTEEN, TEN, TRIES_ALL, DELETES, READS = range(12)
 """As in the program."""
 NOTHING, RECORD, LOST, FOREIGN = range(4)
