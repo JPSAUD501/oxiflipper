@@ -163,9 +163,8 @@ impl Door<Ibutton> for Copying {
         let says = match &area.screen {
             Screen::Copying | Screen::Filling { .. } => Says::Signal(Signal::Working),
             Screen::Ended { end: End::Copied(_) | End::MemoryCopied, .. } => Says::Signal(Signal::Done),
-            Screen::Ended { end: End::NoChange | End::Same, .. } | Screen::CopyReady { was_other: true, .. } => {
-                Says::Signal(Signal::Attention)
-            }
+            Screen::Ended { end: End::NoChange | End::NoKey | End::Same, .. }
+            | Screen::CopyReady { was_other: true, .. } => Says::Signal(Signal::Attention),
             Screen::Ended { .. } => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
@@ -217,14 +216,18 @@ impl Door<Ibutton> for Copying {
                     }
                     (End::MemoryCopied, _) => (true, w::MEMORY_COPIED, sight.say(w::NUMBER_STAYED)),
                     (End::Same, _) => (true, w::SAME, sight.say(w::NOTHING_CHANGED)),
-                    (End::NoChange, Part::Number) => (false, w::NO_CHANGE, sight.say(w::NO_BLANK)),
+                    (End::NoChange, Part::Number) => (false, w::NO_CHANGE, sight.say(w::USE_BLANK)),
                     (End::NoChange, Part::Memory) => (false, w::NO_CHANGE, sight.say(w::LOCKED)),
                     (End::NoKey, _) => (false, w::NO_KEY, sight.say(w::PRESS_IT)),
-                    (End::Other | End::OtherKind, _) => (false, w::ANOTHER_KEY, sight.say(w::NOTHING_WRITTEN)),
+                    (End::Other | End::OtherKind, _) => (false, w::ANOTHER_KEY, sight.say(w::NOTHING_COPIED)),
                 };
                 let heading = sight.say(heading);
-                let content = Content::Message(if is_done { check(heading, body) } else { warning(heading, body) });
-                let action = Some(Action::press(sight.say(if is_done { w::ANOTHER } else { common::TRY_AGAIN })));
+                let content = Content::Message(match end {
+                    _ if is_done => check(heading, body),
+                    End::NoKey => message(Picture::Icon(Icon::Eye), heading, body),
+                    _ => warning(heading, body),
+                });
+                let action = Some(Action::press(sight.say(if is_done { w::ANOTHER_COPY } else { common::TRY_AGAIN })));
                 let name = if *part == Part::Number { "copy.over" } else { "memory.over" };
                 to.view(name, &View { action, ..View::new(title, content) });
             }

@@ -14,7 +14,7 @@ const ON_THE_BACK: Both = Both("On the back", "Atrás do aparelho");
 const READING: Both = Both("Reading", "Lendo");
 const SOMETHING: Both = Both("Something is there", "Tem algo aí");
 const TURN_IT: Both = Both("Turn it or move it a bit", "Vire ou mexa um pouco");
-const TYPE: Both = Both("Type", "Tipo");
+const READ_AS: Both = Both("Read as", "Ler como");
 const CHOOSE: Both = Both("Choose", "Escolher");
 
 /// It listens until something answers.
@@ -55,7 +55,7 @@ impl Reading {
         };
         let title = self.sort.say(READ_CARD, READ_KEY).of(language);
         let back = Some(common::STOP.of(language));
-        let more = Some(TYPE.of(language));
+        let more = Some(READ_AS.of(language));
         to.view("read", &View { back, more, ..View::new(title, Content::Message(message)) });
     }
 }
@@ -75,5 +75,5 @@ pub fn show_ways(ways: &[Way], selected: usize, to: &mut Shown<'_>, language: La
         }
     };
     let list = List { count: ways.len(), selected, row: &row, empty: None };
-    to.view("read.kind", &View::new(TYPE.of(language), Content::List(list)));
+    to.view("read.kind", &View::new(READ_AS.of(language), Content::List(list)));
 }

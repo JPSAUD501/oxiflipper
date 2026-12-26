@@ -92,7 +92,7 @@ impl Ibutton {
                 };
                 let message = message(Picture::Holding(Hold::Key), sight.say(heading), sight.say(body));
                 let view = View::new(sight.say(w::READ_A_KEY), Content::Message(message));
-                to.view("read", &View { back: stop, more: Some(sight.say(w::TYPE)), ..view });
+                to.view("read", &View { back: stop, more: Some(sight.say(w::READ_AS)), ..view });
             }
             Screen::Kinds { selected } => {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
@@ -104,7 +104,7 @@ impl Ibutton {
                     give(Row::new(sight.say(name), action).detail(detail));
                 };
                 let list = List { count: 2, selected: *selected, row: &row, empty: None };
-                to.view("read.kind", &View::new(sight.say(w::TYPE), Content::Menu(list)));
+                to.view("read.kind", &View::new(sight.say(w::READ_AS), Content::Menu(list)));
             }
             Screen::Unsure { rom } => {
                 let body = w::check_is(*rom, language);
@@ -125,10 +125,10 @@ impl Ibutton {
                     });
                 };
                 let list = List { count: Kind::ALL.len(), selected: *selected, row: &row, empty: None };
-                to.view("add", &View::new(sight.say(w::TYPE), Content::List(list)));
+                to.view("add", &View::new(sight.say(w::NEW_KEY), Content::List(list)));
             }
             Screen::Found { selected } => {
-                let name = self.key().map(|key| w::name_of(&key)).unwrap_or_default();
+                let name = self.key().map(|key| w::whole(&key)).unwrap_or_default();
                 let actions = [
                     Action::press(sight.say(w::SAVE)),
                     Action::press(sight.say(common::USE)).sends(),
@@ -334,7 +334,7 @@ impl Ibutton {
             add(w::FOLDER, folder);
         }
         let content = Content::Details(Details { facts: facts.get(..count).unwrap_or_default(), scroll });
-        let action = Some(Action::press(sight.say(if subject.path().is_some() { w::EDIT } else { w::SAVE })));
+        let action = Some(Action::press(sight.say(if subject.path().is_some() { w::MORE } else { w::SAVE })));
         to.view("details", &View { action, ..View::new(Name(title.as_str()), content) });
     }
 

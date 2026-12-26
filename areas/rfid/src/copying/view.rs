@@ -26,6 +26,7 @@ const UNLOCK: Both = Both("Unlock a T5577", "Destravar T5577");
 const MAY_LOSE: Both = Both("It may lose its number", "Pode perder o número");
 const START: Both = Both("Start", "Começar");
 const NO_CARD_THERE: Both = Both("No card there", "Nenhum cartão");
+const TRY_ON_BACK: Both = Both("Hold it to the back and try again", "Encoste atrás e repita");
 const ANOTHER_CARD: Both = Both("Another card", "É outro cartão");
 const AS_IT_WAS: Both = Both("It was left as it is", "Ficou como estava");
 const NO_PASSWORD: Both = Both("No password now", "Já está sem senha");
@@ -125,7 +126,7 @@ fn show_unlocked(unlocked: Unlocked, to: &mut Shown<'_>, sight: &Sight<'_, Optio
             (Icon::Check, NO_PASSWORD, body, COPY_TO_IT)
         }
         Unlocked::Already => (Icon::Check, NO_PASSWORD, sight.say(ALREADY_OPEN), COPY_TO_IT),
-        Unlocked::NoneThere => (Icon::Eye, NO_CARD_THERE, sight.say(TO_BACK), common::TRY_AGAIN),
+        Unlocked::NoneThere => (Icon::Eye, NO_CARD_THERE, sight.say(TRY_ON_BACK), common::TRY_AGAIN),
         Unlocked::Another => (Icon::Card, ANOTHER_CARD, sight.say(AS_IT_WAS), common::TRY_AGAIN),
         Unlocked::NoneOpened => (Icon::Lock, NONE_OPENED, sight.say(IF_YOU_KNOW), TYPE_IT),
     };

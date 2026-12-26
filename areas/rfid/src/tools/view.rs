@@ -18,6 +18,7 @@ use crate::{
 };
 
 const TYPE: Both = Both("Type", "Tipo");
+const NEW: Both = Both("New", "Novo");
 const CHOOSE: Both = Both("Choose", "Escolher");
 
 const RECORDINGS: Both = Both("Recordings", "Gravações");
@@ -118,7 +119,7 @@ fn show_place(area: &Rfid, place: Place, name: &str, to: &mut Shown<'_>, sight: 
                     None => row,
                 });
             };
-            to.view("add.type", &View::new(sight.say(TYPE), list(Kind::ALL.len(), selected, &row)));
+            to.view("add.type", &View::new(sight.say(NEW), list(Kind::ALL.len(), selected, &row)));
         }
         Place::RecordReady => {
             let content =

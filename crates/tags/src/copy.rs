@@ -25,17 +25,17 @@ const LOCKED_OR_NOT: Both = Both("Locked, or not made for it", "Tem senha ou nã
 const WRITE_IT_DOWN: Both = Both("Write it down", "Anote a senha");
 const HAS_PASSWORD: Both = Both("It has a password", "Tem senha");
 const TYPE_IF_KNOWN: Both = Both("Type it if you know it", "Digite se souber");
-const NO_BLANK: Both = Both("It may not be a blank", "Talvez não seja gravável");
+const USE_BLANK: Both = Both("Use an RW1990 or TM2004", "Use RW1990 ou TM2004");
 const NO_CARD_THERE: Both = Both("No card there", "Nenhum cartão");
 const NO_KEY_THERE: Both = Both("No key there", "Nenhuma chave");
-const TURN_IT: Both = Both("Turn it or move it", "Vire ou mexa");
+const TRY_ON_BACK: Both = Both("Hold it to the back and try again", "Encoste atrás e repita");
 const PRESS_IT: Both = Both("Press it on the pins", "Aperte nos pinos");
 const COPIED: (Both, Both) = (Both("Copied", "Copiado"), Both("Copied", "Copiada"));
 const COPIED_LOCKED: Both = Both("Copied and locked", "Copiado e travado");
 const NOTHING_CHANGED: Both = Both("Nothing was changed", "Nada mudou");
 const NEVER: Both = Both("It cannot be copied", "Não dá para copiar");
 const DOES_NOT_ADD_UP: Both = Both("Its numbers do not add up", "Os números não conferem");
-const ANOTHER: (Both, Both) = (Both("Another", "Outro"), Both("Another", "Outra"));
+const ANOTHER_COPY: Both = Both("Copy again", "Outra cópia");
 
 const fn either(sort: Sort, words: (Both, Both)) -> Both {
     sort.say(words.0, words.1)
@@ -210,16 +210,16 @@ impl Copying {
                 (Icon::Warning, WRITE_IT_DOWN, done.as_str())
             }
             Copied::Locked => (Icon::Lock, HAS_PASSWORD, TYPE_IF_KNOWN.of(language)),
-            Copied::NoChange => (Icon::Lock, either(sort, NO_CHANGE), sort.say(LOCKED_OR_NOT, NO_BLANK).of(language)),
+            Copied::NoChange => (Icon::Lock, either(sort, NO_CHANGE), sort.say(LOCKED_OR_NOT, USE_BLANK).of(language)),
             Copied::NoneThere => {
-                (Icon::Eye, sort.say(NO_CARD_THERE, NO_KEY_THERE), sort.say(TURN_IT, PRESS_IT).of(language))
+                (Icon::Eye, sort.say(NO_CARD_THERE, NO_KEY_THERE), sort.say(TRY_ON_BACK, PRESS_IT).of(language))
             }
             Copied::Same => (Icon::Check, SAME, NOTHING_CHANGED.of(language)),
             Copied::Never => (Icon::Warning, NEVER, DOES_NOT_ADD_UP.of(language)),
         };
         let message = Message { picture: Picture::Icon(picture), heading: heading.of(language), body, progress: None };
         let action = match copied {
-            Copied::Done { .. } | Copied::WriteDown { .. } => Some(either(sort, ANOTHER)),
+            Copied::Done { .. } | Copied::WriteDown { .. } => Some(ANOTHER_COPY),
             Copied::NoChange | Copied::Locked | Copied::NoneThere => Some(common::TRY_AGAIN),
             Copied::Same | Copied::Never => None,
         };

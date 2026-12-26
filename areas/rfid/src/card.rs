@@ -256,7 +256,8 @@ fn sign(card: &Card) -> Text<24> {
         (None, Some(number)) => Text::from_format(format_args!("{number}")),
         _ => {
             let start = card.data().get(..3).unwrap_or_default();
-            Text::from_format(format_args!("{}…", hex(start).as_str()))
+            // In a name "…" is what the screen left out.
+            Text::from_format(format_args!("{}..", hex(start).as_str()))
         }
     }
 }

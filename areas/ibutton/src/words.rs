@@ -18,6 +18,7 @@ pub(crate) const READING: Both = Both("Reading", "Lendo");
 pub(crate) const SOMETHING: Both = Both("Something is there", "Tem algo aí");
 pub(crate) const TURN_IT: Both = Both("Turn it or move it a bit", "Vire ou mexa um pouco");
 pub(crate) const TYPE: Both = Both("Type", "Tipo");
+pub(crate) const READ_AS: Both = Both("Read as", "Ler como");
 pub(crate) const CONTACT_KEY: Both = Both("Contact key", "Chave");
 pub(crate) const ON_THE_PINS: Both = Both("On the pins", "Nos pinos");
 pub(crate) const CHOOSE: Both = Both("Choose", "Escolher");
@@ -84,16 +85,16 @@ pub(crate) const PUT_THE_OTHER: Both = Both("Put the other one", "Coloque a outr
 pub(crate) const TAKE_OFF: Both = Both("Take this key off", "Tire esta chave");
 pub(crate) const PUT_FIRST_BACK: Both = Both("Put the first one back", "Volte a primeira");
 pub(crate) const ANOTHER_KEY: Both = Both("Another key", "É outra chave");
-pub(crate) const NOTHING_WRITTEN: Both = Both("Nothing was written", "Nada foi gravado");
+pub(crate) const NOTHING_COPIED: Both = Both("Nothing was copied", "Nada foi copiado");
 
 pub(crate) const COPYING: Both = Both("Copying", "Copiando");
 pub(crate) const NO_CHANGE: Both = Both("It does not change", "Ela não muda");
-pub(crate) const NO_BLANK: Both = Both("It may not be a blank", "Talvez não seja gravável");
+pub(crate) const USE_BLANK: Both = Both("Use an RW1990 or TM2004", "Use RW1990 ou TM2004");
 pub(crate) const NO_KEY: Both = Both("No key there", "Nenhuma chave");
 pub(crate) const PRESS_IT: Both = Both("Press it on the pins", "Aperte nos pinos");
 pub(crate) const COPIED: Both = Both("Copied", "Copiada");
 pub(crate) const NOTHING_CHANGED: Both = Both("Nothing was changed", "Nada mudou");
-pub(crate) const ANOTHER: Both = Both("Another", "Outra");
+pub(crate) const ANOTHER_COPY: Both = Both("Copy again", "Outra cópia");
 pub(crate) const PUT_BACK: Both = Both("Put it back", "Coloque de volta");
 pub(crate) const PUT_FIRST: Both = Both("Put the first one", "Coloque a primeira");
 pub(crate) const LOCKED: Both = Both("Its memory is locked", "Os dados são travados");
@@ -161,16 +162,19 @@ pub(crate) fn digits(bytes: &[u8]) -> Line {
     line
 }
 
-/// What tells this key from another one: "DS1990 01 2F..7A". It goes where the name of a thing does, and there "…" is what
-/// the screen left out.
+/// What tells this key from another one: "DS1990 2F..7A". What is left out is on the screen where it was read, and in its
+/// details. It goes where the name of a thing does, and there "…" is what the screen left out.
 pub(crate) fn name_of(key: &Key) -> Line {
     let name = kind_name(key.protocol());
     match key.bytes() {
-        [first, second, _, _, .., last] => {
-            Line::from_format(format_args!("{name} {first:02X} {second:02X}..{last:02X}"))
-        }
+        [_, second, _, _, .., last] => Line::from_format(format_args!("{name} {second:02X}..{last:02X}")),
         bytes => Line::from_format(format_args!("{name} {}", digits(bytes).as_str())),
     }
+}
+
+/// "DS1990 01 2F 3A 4B 5C 00 00 7A".
+pub(crate) fn whole(key: &Key) -> Line {
+    Line::from_format(format_args!("{} {}", kind_name(key.protocol()), hex(key.bytes()).as_str()))
 }
 
 /// One of the names that are proposed for a new key, with this number.

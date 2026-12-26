@@ -3,11 +3,10 @@
 use oxiflipper_design::{Action, Content, Found, Icon, Message, Name, Picture, View};
 use oxiflipper_ui::{Both, Language, Shown, Stays, words::common};
 
-use crate::{HOLD_STILL, SAVE, Sort, Tag};
+use crate::{HOLD_STILL, MORE, SAVE, Sort, Tag};
 
 const CARD_READ: Both = Both("Card read", "Cartão lido");
 const KEY_READ: Both = Both("Key read", "Chave lida");
-const MORE: Both = Both("More", "Mais");
 const PRESS_OK: Both = Both("Press OK", "Aperte OK");
 const THEN_BACK: Both = Both("Then hold its back to the reader", "E encoste as costas no leitor");
 const THEN_PINS: Both = Both("Then hold its pins to the reader", "E encoste os pinos no leitor");

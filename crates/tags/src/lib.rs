@@ -33,5 +33,7 @@ pub use using::{Reader, show_found, show_ready, show_use};
 use oxiflipper_ui::Both;
 
 const SAVE: Both = Both("Save", "Salvar");
+/// All that can be done with it, in one menu.
+const MORE: Both = Both("More", "Mais");
 const HOLD_STILL: Both = Both("Hold it still", "Não tire");
 const PASSWORD: Both = Both("Password", "Senha");
