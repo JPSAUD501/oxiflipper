@@ -9,15 +9,23 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
-    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
-    With, hid,
+    About, App, Ban, Battery, Both, By, Change, Clock, ContactKey, DateTime, Deed, End, Ending, Glow, Group, Hours,
+    KeyRole, Kind, Language, Lasts, License, Missing, NOTES, News, Note, OldFile, Order, Origin, Over, Part, Pin,
+    Pitch, Refusal, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Trouble, Try, Typed, Units, Which,
+    WireTalk, With, hid,
+    ibutton::{Command, Speed},
+    rfid::{
+        Card as Tag, Demodulation, Protocol, em4305,
+        t5577::{self, Block, Page as Half},
+    },
+    signal::Pulse,
 };
 use proptest::prelude::*;
 
 use crate::{
-    Answer, Beats, Called, Card, DESK, Did, Ends, Event, Reader, Request, Said, Tune, Wish, Writer, Written,
-    read_samples, read_strokes,
+    Answer, Beats, Called, Card, DESK, Did, Ends, Event, KeyUse, LONGEST_NEWS, Learned, Many, Packed, REQUEST, Reader,
+    Request, RfidUse, Said, Tune, Use, WireAnswer, WireUse, Wish, Writer, Written, put_refusal, read_samples,
+    read_strokes,
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
@@ -236,8 +244,14 @@ const CLOCK: Clock = Clock {
     order: Order::YearMonthDay,
 };
 
-fn each_event() -> Vec<Vec<u8>> {
+fn called(event: Event<'_>, clock: Clock) -> Called<'_> {
     let reached = Some(Reached { at: (12, 70_000), steps: -1, pages: 2, follows: true });
+    let battery = Battery { percent: Some(80), is_charging: true };
+    let (language, units, turn) = (Language::Portuguese, Units::Imperial, Turn::Portrait);
+    Called { now: 77, language, units, name: "Flipper", turn, clock, battery, reached, event }
+}
+
+fn each_event() -> Vec<Vec<u8>> {
     let mut events = vec![
         Event::Open { file: Some("/ext/nfc/Casa.nfc"), random: 0xDEAD_BEEF },
         Event::Open { file: None, random: 1 },
@@ -271,13 +285,14 @@ fn each_event() -> Vec<Vec<u8>> {
         Clock { hours: Hours::Half { midnight: 12 }, order: Order::MonthDayYear, ..CLOCK },
         CLOCK,
     ];
-    let battery = Battery { percent: Some(80), is_charging: true };
-    let called = |event, clock| {
-        let (language, turn) = (Language::Portuguese, Turn::Portrait);
-        Called { now: 77, language, turn, clock, battery, reached, event }
-    };
     let events = events.into_iter().map(|event| as_bytes(called(event, CLOCK)));
-    events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock)))).collect()
+    let events = events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock))));
+    let news = each_news();
+    let news = news.iter().filter_map(Learned::of).map(|learned| {
+        let mut room = [0; LONGEST_NEWS];
+        as_bytes(called(Event::News(Packed::new(learned, &mut room).expect("it is short")), CLOCK))
+    });
+    events.chain(news).collect()
 }
 
 fn each_request() -> Vec<Vec<u8>> {
@@ -296,6 +311,7 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Write { name: "a", at: 70_000, bytes: b"novo" },
         Request::Add { name: "a", bytes: b"fim" },
         Request::Replace { name: "a", to: "b" },
+        Request::Make { name: "a", size: 70_000 },
         Request::Play(Tune::new(&notes, one)),
         Request::PlayNext(Tune::new(&notes[..1], other)),
         Request::Stream { rate: 44_100 },
@@ -322,7 +338,146 @@ fn each_request() -> Vec<Vec<u8>> {
     ];
     let deeds = [Deed::FoundFrequency, Deed::Bridged, Deed::LoggedIn, Deed::Typed, Deed::Ran, Deed::Played, Deed::Won];
     let deeds = kinds.map(Deed::Looked).into_iter().chain(with_kind.map(|deed| deed(Kind::Nfc))).chain(deeds);
-    requests.map(as_bytes).into_iter().chain(deeds.map(|deed| as_bytes(Request::Tell(deed)))).collect()
+    let requests = requests.map(as_bytes).into_iter().chain(deeds.map(|deed| as_bytes(Request::Tell(deed))));
+    requests.chain(each_use()).collect()
+}
+
+const PULSES: &[Pulse] = &[Pulse::low(240), Pulse::high(Pulse::LONGEST), Pulse::low(0)];
+const PARTS: [Part; 14] = [
+    Part::Infrared,
+    Part::SubGhz,
+    Part::Nfc,
+    Part::Rfid,
+    Part::ContactKey,
+    Part::Usb,
+    Part::Bluetooth,
+    Part::Pins,
+    Part::I2c,
+    Part::Spi,
+    Part::Serial,
+    Part::OneWire,
+    Part::Power,
+    Part::Terminal,
+];
+
+fn tag() -> Tag {
+    Tag::new(Protocol::HidProx, &vec![0xA5; Protocol::HidProx.size()]).expect("it has all of its bytes")
+}
+
+fn each_refusal() -> Vec<Refusal> {
+    let missing = [Missing::Radio, Missing::Card, Missing::Computer, Missing::Chip, Missing::File];
+    let bans = [Ban::Key, Ban::Person, Ban::Region, Ban::Locked];
+    let others = [Refusal::NotPossible, Refusal::Damaged, Refusal::Overloaded, Refusal::File(Trouble::Full)];
+    let by = PARTS.into_iter().map(By::App).chain([By::Module, By::Other]).map(Refusal::InUse);
+    let bans = Right::ALL.into_iter().map(Ban::Right).chain(bans).map(Refusal::NotAllowed);
+    by.chain(bans).chain(missing.map(Refusal::Missing)).chain(others).collect()
+}
+
+fn each_news() -> Vec<News<'static>> {
+    let mut news = vec![
+        News::Ended(Part::Rfid, Ending::Whole),
+        News::Ended(Part::Rfid, Ending::Stopped),
+        News::Progress(Part::Rfid, 40),
+        News::Pulses(Part::Rfid, PULSES),
+        News::Silence(Part::Infrared),
+        News::Gone(Part::ContactKey),
+        News::Field(Part::Rfid, Some(125_000)),
+        News::Field(Part::Rfid, None),
+        News::Tag(std::boxed::Box::leak(tag().into())),
+        News::ContactKey(ContactKey::Dallas([1, 2, 3, 4, 5, 6, 7, 8])),
+        News::ContactKey(ContactKey::Cyfral(0x1234)),
+        News::ContactKey(ContactKey::Metakom(0x1234_5678)),
+        News::Broken(Part::OneWire, 0),
+        News::Served(Part::ContactKey),
+        News::Told(0x4E, &[1; 16]),
+    ];
+    let tries = [Try::Nothing, Try::Other, Try::Refused, Try::Part, Try::Slow];
+    news.extend(tries.map(|how| News::Tried(Part::Rfid, how)));
+    news.extend(each_refusal().into_iter().map(|refusal| News::Ended(Part::Rfid, Ending::Refused(refusal))));
+    news.extend(PARTS.map(|part| News::Lost(part, Refusal::Missing(Missing::Radio))));
+    news
+}
+
+/// Each thing that an app can do with the hardware, and what the answers to them have.
+fn each_use() -> Vec<Vec<u8>> {
+    let (tag, field) = (tag(), Demodulation::Psk.field());
+    let block = |page, at| Block { page, at, data: 0x1234_5678 };
+    let blocks = [block(Half::First, 3), block(Half::Second, 1)];
+    let (first, words) = (tag.t5577().expect("it has one"), Tag::new(Protocol::Em4100, &[1; 5]));
+    let words = words.and_then(|card| card.em4305()).expect("it has one");
+    let mut work = vec![
+        RfidUse::Read,
+        RfidUse::Be(tag),
+        RfidUse::Write(tag),
+        RfidUse::WriteT5577 { image: first, old: None, new: Some(7) },
+        RfidUse::WatchField,
+        RfidUse::HoldField(125_000),
+        RfidUse::ReadOnly(Demodulation::Ask),
+        RfidUse::ReadOnly(Demodulation::Psk),
+        RfidUse::Record { file: "a.psk.raw", field },
+        RfidUse::Play { file: "a.psk.raw", lasts: Lasts::UntilStopped },
+        RfidUse::Listen(field),
+        RfidUse::Ask { field, count: 3 },
+        RfidUse::BePulses { count: 2048, lasts: Lasts::Times(9) },
+        RfidUse::WriteEm4305(words),
+        RfidUse::WriteBlocks { blocks: Many::new(&blocks), password: Some(7) },
+        RfidUse::LockBlock { block: blocks[0], password: None },
+    ];
+    let lasts = [Lasts::Once, Lasts::Times(3), Lasts::WhileHeld, Lasts::UntilStopped];
+    work.extend(lasts.map(|lasts| RfidUse::SendPulses { count: 300, lasts }));
+    let keys = [ContactKey::Dallas([7; 8]), ContactKey::Cyfral(1), ContactKey::Metakom(2)];
+    let keys = keys.map(|key| KeyUse::Be(KeyRole::Key(key))).into_iter().chain([
+        KeyUse::Read,
+        KeyUse::Save("a.ibtn"),
+        KeyUse::Write(KeyRole::File("a.ibtn")),
+    ]);
+    let commands = [
+        Command { code: 0xBE, takes: 0, says: &[0x50, 5], is_addressed: false },
+        Command { code: 0xF0, takes: 2, says: &[7; 32], is_addressed: true },
+    ];
+    let talk = |speed, pause| WireTalk { speed, has_reset: pause == 0, pause };
+    let mut wires = vec![
+        WireUse::Talk { how: talk(Speed::Regular, 0), write: &[0xCC, 0xBE], read: 9 },
+        WireUse::Talk { how: talk(Speed::Overdrive, 100_000), write: &[], read: 512 },
+        WireUse::Bit { bit: true, speed: Speed::Tm01x },
+        WireUse::Next { which: Which::All, after: None },
+        WireUse::Next { which: Which::Family(0x28), after: Some([1; 8]) },
+        WireUse::Next { which: Which::Alarmed, after: None },
+        WireUse::Be { pin: Pin::W1, number: [9; 8], knows_overdrive: true, commands: Many::new(&commands) },
+        WireUse::Answer { code: 0xBE, says: &[1, 2] },
+    ];
+    let pins = [
+        Pin::A7,
+        Pin::A6,
+        Pin::A4,
+        Pin::B3,
+        Pin::B2,
+        Pin::C3,
+        Pin::Swc,
+        Pin::Sio,
+        Pin::Tx,
+        Pin::Rx,
+        Pin::C1,
+        Pin::C0,
+        Pin::W1,
+    ];
+    wires.extend(pins.map(WireUse::Open));
+    let uses = PARTS.map(Use::Stop).into_iter().chain([Use::KeepSending(Part::Rfid)]);
+    let uses = uses.chain(work.into_iter().map(Use::Rfid)).chain(keys.map(Use::ContactKey));
+    let uses = uses.chain(wires.into_iter().map(Use::OneWire)).map(|work| {
+        let mut room = [0; REQUEST];
+        as_bytes(Request::Use(Packed::new(work, &mut room).expect("it is short")))
+    });
+    let answers = [WireAnswer::Done, WireAnswer::Bit(true), WireAnswer::Chip(None), WireAnswer::Chip(Some([3; 8]))];
+    let refusals = each_refusal().into_iter().map(Some).chain([None]).map(|refusal| {
+        let mut bytes = [0; 16];
+        let mut to = Writer::new(&mut bytes);
+        put_refusal(&mut to, refusal);
+        let length = to.finish().expect("it is short");
+        bytes[..length].to_vec()
+    });
+    let uses = uses.chain([as_bytes(Request::Pulses(Many::new(PULSES)))]);
+    uses.chain(answers.map(as_bytes)).chain(refusals).collect()
 }
 
 fn each_did() -> Vec<Vec<u8>> {
@@ -385,7 +540,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["1caeb8fb", "6993a1c0", "df50ab35", "ba388f5a", "69a84cce"],
+        ["97f8baf3", "6d01044a", "df50ab35", "ba388f5a", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }
@@ -405,6 +560,36 @@ fn notes_and_samples_cross_as_they_are() {
     assert_eq!(into[..4], [0, -60, -120, 0]);
     assert!(read_samples(&samples[..5], &mut into).is_err());
     assert!(read_samples(&samples, &mut into).is_err());
+}
+
+/// What is read back has no row of its own, so it is compared as whoever uses it sees it.
+#[test]
+fn what_an_app_does_with_the_hardware_crosses_as_it_is() {
+    let tag = tag();
+    let commands = [
+        Command { code: 0xBE, takes: 0, says: &[0x50, 5], is_addressed: false },
+        Command { code: 0xF0, takes: 2, says: &[7; 32], is_addressed: true },
+    ];
+    let image = Tag::new(Protocol::Em4100, &[1; 5]).and_then(|card| card.em4305()).expect("it has one");
+    let blocks = tag.t5577().expect("it has one");
+    let commands = Many::new(&commands);
+    for work in [
+        Use::Rfid(RfidUse::Be(tag)),
+        Use::Rfid(RfidUse::WriteT5577 { image: blocks, old: Some(1), new: None }),
+        Use::Rfid(RfidUse::WriteEm4305(image)),
+        Use::OneWire(WireUse::Be { pin: Pin::C0, number: [1, 2, 3, 4, 5, 6, 7, 8], knows_overdrive: false, commands }),
+    ] {
+        assert_eq!(Reader::new(&as_bytes(work)).take(), Ok(work));
+    }
+    let mut pulses = [Pulse::low(1); 3];
+    let bytes = as_bytes(Many::new(PULSES));
+    let crossed = Reader::new(&bytes).take::<Many<'_, Pulse>>().expect("they were just written");
+    assert_eq!(crossed.collect(&mut pulses[..2]), None);
+    assert_eq!(crossed.collect(&mut pulses).as_deref(), Some(PULSES));
+    // A count that says more than is there, and an image that does not say how long it is.
+    assert!(Reader::new(&bytes[..bytes.len() - 1]).take::<Many<'_, Pulse>>().is_err());
+    assert!(Reader::new(&as_bytes(Many::new(&[0_u32; 3]))).take::<t5577::Image>().is_err());
+    assert!(Reader::new(&as_bytes(Many::new(&[0_u32; 3]))).take::<em4305::Image>().is_err());
 }
 
 #[test]
@@ -523,7 +708,9 @@ fn no_bytes_from_an_app_stop_the_firmware() {
         }
         let message = change(message.get(&messages));
         let _ = Said::read(&message).map(|said| format!("{said:?}"));
-        let _ = Reader::new(&message).take::<Request<'_>>();
+        if let Ok(Request::Use(work)) = Reader::new(&message).take() {
+            let _ = work.open();
+        }
         let _ = Card::read(&message);
     });
 }

@@ -5,15 +5,24 @@
 use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending};
 
 use embassy_futures::select::select;
-use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
-use oxiflipper_design::{Signal, Turn};
+use oxiflipper_calls::{
+    Call, Called, Crosses, DESK, Did, Event, KeyUse, Learned, Many, Packed, REQUEST, Reader, Request, RfidUse, TRAIN,
+    Tune, Use, WireAnswer, WireUse, Writer, entries, read_reply,
+};
+use oxiflipper_design::{Action, Key, Signal, Touch, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
-    Rights, SAMPLES, Sound, Stroke, Trouble,
+    self as kit, Ban, Battery, Clock, DateTime, Deed, Glow, Hours, KeyRole, Language, Lasts, News, NoRandom, Note,
+    Order, Over, Part, Pin, Pitch, Refusal, Rgb, Right, Rights, SAMPLES, Sound, Stroke, Trouble, Units, WireTalk,
+    bluetooth::Name,
+    rfid::{
+        Card, Demodulation, Protocol,
+        t5577::{Block, Page},
+    },
+    signal::Pulse,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, Now, Screen};
+use oxiflipper_sandbox::{Cage, Drivers, End, Fault, Guest, Home, Left, Now, Screen, Train};
 use oxiflipper_storage::Storage;
 
 /// One thing that the app does when it gets its turn. It sees the answer to the one before on the desk.
@@ -129,7 +138,15 @@ fn script(steps: Vec<Step>) -> Script {
     Script { desk: [0; DESK], steps: steps.into(), is_restless: false }
 }
 
-const NOW: Now = Now { time: 5000, language: Language::English, turn: Turn::Landscape, clock: CLOCK, battery: BATTERY };
+const NOW: Now = Now {
+    time: 5000,
+    language: Language::English,
+    units: Units::Metric,
+    name: Name::EMPTY,
+    turn: Turn::Landscape,
+    clock: CLOCK,
+    battery: BATTERY,
+};
 const BATTERY: Battery = Battery { percent: None, is_charging: false };
 const CLOCK: Clock =
     Clock { time: DateTime::from_seconds(0), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
@@ -357,10 +374,13 @@ fn a_large_file_is_changed_in_its_place_and_at_its_end() {
             asks(Request::Add { name: "log/new.txt", bytes: b"" })(desk, length)
         }),
         hears("a new one", Ok(()), asks(Request::Replace { name: "old.txt", to: "log/new.txt" })),
-        hears("replace", Ok(()), says(Did::Stay, None)),
+        hears("replace", Ok(()), asks(Request::Make { name: "log/disk.img", size: 3_000 })),
+        hears("make", Ok(()), asks(Request::Make { name: "log/disk.img", size: 1 })),
+        hears("there is one", Err(Trouble::Taken), says(Did::Stay, None)),
     ];
     assert_eq!(room.play(steps), Ok(()));
     assert_eq!(room.device.card.names("apps_data/mine"), ["log"]);
+    assert_eq!(room.device.card.file("apps_data/mine/log/disk.img").map(|bytes| bytes.len()), Some(3_000));
     assert_eq!(room.device.card.file("apps_data/mine/log/new.txt"), Some(b"befo!! and after".to_vec()));
 }
 
@@ -619,4 +639,245 @@ fn an_app_gives_strokes_and_its_screen_stays() {
         assert_eq!(screen.wakes(), Some(9000));
         assert_eq!(guest.strokes(NOW, 9, &mut into).await, Err(End::Nonsense), "more than it was asked for");
     });
+}
+
+/// Writes down what it is asked for, and does all of it.
+#[derive(Default)]
+struct Bench {
+    done: RefCell<Vec<String>>,
+    pulses: RefCell<Vec<Pulse>>,
+    keeps: bool,
+}
+
+impl Drivers for &Bench {
+    async fn stop(&mut self, part: Part) {
+        self.done.borrow_mut().push(format!("stop {part:?}"));
+    }
+
+    fn keeps_sending(&self, _: Part) -> bool {
+        self.keeps
+    }
+
+    async fn rfid(&mut self, work: RfidUse<'_>, pulses: &mut impl Train) -> Result<(), Refusal> {
+        let mut count = 0;
+        while let Some(piece) = pulses.next().await {
+            count += piece.len();
+            self.pulses.borrow_mut().extend_from_slice(piece);
+        }
+        if count < work.pulses() {
+            return Err(Refusal::Damaged);
+        }
+        self.done.borrow_mut().push(format!("{work:?}"));
+        Ok(())
+    }
+
+    async fn contact_key(&mut self, work: KeyUse<'_>) -> Result<(), Refusal> {
+        self.done.borrow_mut().push(format!("{work:?}"));
+        Ok(())
+    }
+
+    async fn one_wire(&mut self, work: WireUse<'_>, read: &mut [u8]) -> Result<WireAnswer, Refusal> {
+        self.done.borrow_mut().push(format!("{work:?}"));
+        read.fill(7);
+        Ok(WireAnswer::Done)
+    }
+}
+
+fn put_use(to: &mut Writer<'_>, work: Use<'_>) {
+    to.put(Request::Use(Packed::new(work, &mut [0; REQUEST]).expect("it is short")));
+}
+
+fn uses(work: Use<'static>) -> Step {
+    Box::new(move |desk, _| left(Call::Ask, write(desk, |to| put_use(to, work))))
+}
+
+/// A screen on which OK does this.
+fn offers(action: Action<'static>) -> Step {
+    Box::new(move |desk, _| {
+        let length = write(desk, |to| {
+            to.put(Did::Moved);
+            to.put(false);
+            to.put(false);
+            to.put(None::<u32>);
+            to.put(None::<u8>);
+            to.put(true);
+            to.put("Blank");
+            to.put(false);
+            to.put(Some(action));
+            [None::<u8>; 5].into_iter().for_each(|part| to.put(part));
+            to.put(5_u8);
+            to.put("Word");
+        });
+        left(Call::Next, length)
+    })
+}
+
+/// Looks at how the use before went, and at what else it gave.
+fn went(refusal: Option<Refusal>, given: &'static [u8], mut then: Step) -> Step {
+    Box::new(move |desk, length| {
+        let mut from = Reader::new(&desk[..length]);
+        assert_eq!(read_reply(&mut from), Ok(Ok(())));
+        assert_eq!((from.take(), from.rest()), (Ok(refusal), given));
+        then(desk, length)
+    })
+}
+
+const CARDS: Rights = Rights::NONE.with(Right::Card).with(Right::Pins);
+
+#[test]
+fn what_sends_takes_the_right_and_a_key_that_says_so() {
+    let room = Room::new();
+    let card = Card::new(Protocol::Em4100, &[1; 5]).expect("it has five bytes");
+    let block = Block { page: Page::First, at: 3, data: 7 };
+    let (read, write) = (Use::Rfid(RfidUse::Read), Use::Rfid(RfidUse::Write(card)));
+    let lock = Use::Rfid(RfidUse::LockBlock { block, password: None });
+    let open = Use::OneWire(WireUse::Open(Pin::C1));
+    let commands = Many::new(&[]);
+    let be = Use::OneWire(WireUse::Be { pin: Pin::C1, number: [1; 8], knows_overdrive: false, commands });
+    let (looks, sends) = (Action::press("Write"), Action::press("Write").sends());
+    let (ok, up) = (Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true }, Touch::Press(Key::Up));
+    let up = Event::Touch { touch: up, is_ok: false };
+    let key = Some(Refusal::NotAllowed(Ban::Key));
+    let right = |right| Some(Refusal::NotAllowed(Ban::Right(right)));
+    for (action, event, named, given, keeps, work, refusal) in [
+        (sends, ok, CARDS, CARDS, false, write, None),
+        (sends, up, CARDS, CARDS, false, write, key),
+        (sends, Event::Wake, CARDS, CARDS, false, write, key),
+        (looks, ok, CARDS, CARDS, false, write, key),
+        (looks, Event::Wake, CARDS, CARDS, true, write, None),
+        // To send, it is enough that the app names the right.
+        (sends, ok, CARDS, Rights::NONE, false, write, None),
+        (sends, ok, Rights::NONE, CARDS, false, write, right(Right::Card)),
+        (looks, Event::Wake, CARDS, CARDS, false, read, None),
+        (looks, Event::Wake, CARDS, Rights::NONE, false, read, right(Right::Card)),
+        // A lock is for ever.
+        (sends, ok, CARDS, CARDS, true, lock, key),
+        (sends.commits(), ok, CARDS, CARDS, false, lock, None),
+        (looks, Event::Wake, CARDS, CARDS, false, open, None),
+        (looks, Event::Wake, CARDS, CARDS, false, be, key),
+        (sends, ok, CARDS, CARDS, false, be, None),
+        (sends, ok, CARDS, Rights::NONE, false, be, right(Right::Pins)),
+        (looks, Event::Wake, CARDS, CARDS, true, Use::KeepSending(Part::Usb), Some(Refusal::NotPossible)),
+        (looks, Event::Wake, Rights::NONE, Rights::NONE, false, Use::Stop(Part::Rfid), None),
+    ] {
+        let (screen, bench) = (Screen::new(), Bench { keeps, ..Bench::default() });
+        let given_too: &[u8] = if matches!(work, Use::OneWire(_)) && refusal.is_none() { &[0] } else { &[] };
+        // What it asks for is in the test, and a step stays for as long as the app.
+        let bytes = {
+            let mut bytes = [0; REQUEST];
+            let length = self::write(&mut bytes, |to| put_use(to, work));
+            bytes[..length].to_vec()
+        };
+        let asks: Step = Box::new(move |desk, _| {
+            desk[..bytes.len()].copy_from_slice(&bytes);
+            left(Call::Ask, bytes.len())
+        });
+        let steps = vec![offers(action), asks, went(refusal, given_too, says(Did::Stay, None))];
+        let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
+        let mut guest = guest.with_hardware(&bench, named, given);
+        assert_eq!(room.run(guest.tell(Event::Look, NOW, |_| ())), Ok(()));
+        assert_eq!(room.run(guest.tell(event, NOW, |_| ())), Ok(()));
+        assert_eq!(bench.done.borrow().len(), usize::from(refusal.is_none()), "{work:?} {event:?} {named:?} {given:?}");
+    }
+}
+
+/// More than one message has room for, and never more than the app said.
+#[test]
+fn a_long_signal_comes_whole_or_not_at_all() {
+    static PULSES: [Pulse; 300] = [Pulse::high(9); 300];
+    let room = Room::new();
+    let begin = |count| uses(Use::Rfid(RfidUse::BePulses { count, lasts: Lasts::Once }));
+    let piece = |count| asks(Request::Pulses(Many::new(&PULSES[..count])));
+    let go_on = |then| went(None, &[], then);
+    let ok = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };
+    let play = |steps: Vec<Step>| {
+        let (screen, bench) = (Screen::new(), Bench::default());
+        let steps = [offers(Action::press("Be").sends())].into_iter().chain(steps).collect();
+        let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
+        let mut guest = guest.with_hardware(&bench, CARDS, CARDS);
+        assert_eq!(room.run(guest.tell(Event::Look, NOW, |_| ())), Ok(()));
+        let end = room.run(guest.tell(ok, NOW, |_| ()));
+        let has_begun = !bench.done.borrow().is_empty();
+        (end, has_begun, bench.pulses.take())
+    };
+    let stay = || says(Did::Stay, None);
+    let whole = vec![begin(300), go_on(piece(128)), go_on(piece(128)), go_on(piece(44)), go_on(stay())];
+    assert_eq!(play(whole), (Ok(()), true, PULSES.to_vec()));
+    assert_eq!(play(vec![begin(0), go_on(stay())]), (Ok(()), true, vec![]));
+    let too_many = vec![begin(2049), went(Some(Refusal::NotPossible), &[], stay())];
+    assert_eq!(play(too_many), (Ok(()), false, vec![]));
+    for steps in [
+        vec![begin(300), go_on(piece(128)), go_on(stay())],
+        vec![begin(100), go_on(piece(128))],
+        vec![begin(100), go_on(piece(0))],
+        vec![piece(1)],
+    ] {
+        let (end, has_begun, _) = play(steps);
+        assert_eq!((end, has_begun), (Err(End::Nonsense), false));
+    }
+}
+
+#[test]
+fn a_driver_gets_no_file_that_the_app_may_not_have() {
+    let room = Room::new();
+    let (screen, bench) = (Screen::new(), Bench::default());
+    let field = Demodulation::Ask.field();
+    let record = |file| uses(Use::Rfid(RfidUse::Record { file, field }));
+    let key = |file| uses(Use::ContactKey(KeyUse::Be(KeyRole::File(file))));
+    let refused = |trouble, then| went(Some(Refusal::File(trouble)), &[], then);
+    let steps = vec![
+        offers(Action::press("Be").sends()),
+        record("/ext/lfrfid/card.ask.raw"),
+        refused(Trouble::NotAllowed, record("../other/card.ask.raw")),
+        refused(Trouble::BadName, key("/ext/apps_data/other/secret.txt")),
+        refused(Trouble::NotAllowed, record("tags/card.ask.raw")),
+        // What the person chose may be read.
+        went(None, &[], key("/ext/nfc/Casa.nfc")),
+        went(None, &[], says(Did::Stay, None)),
+    ];
+    let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
+    let mut guest = guest.with_hardware(&bench, CARDS, CARDS);
+    let ok = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };
+    for event in [Event::Look, ok] {
+        assert_eq!(room.run(guest.tell(event, NOW, |_| ())), Ok(()));
+    }
+    let path = "apps_data/mine/tags/card.ask.raw";
+    let done = [
+        format!("{:?}", RfidUse::Record { file: path, field }),
+        format!("{:?}", KeyUse::Be(KeyRole::File("nfc/Casa.nfc"))),
+    ];
+    assert_eq!(*bench.done.borrow(), done);
+    assert!(room.device.card.names("apps_data/mine").contains(&"tags".to_owned()), "there is a place for it");
+}
+
+#[test]
+fn an_app_hears_the_news_and_what_a_chip_answers() {
+    let room = Room::new();
+    let (screen, bench) = (Screen::new(), Bench::default());
+    let talk = WireUse::Talk { how: WireTalk::default(), write: &[0xCC, 0xBE], read: 3 };
+    let hears = |count: usize, mut then: Step| -> Step {
+        Box::new(move |desk, length| {
+            let called: Called<'_> = Reader::new(&desk[..length]).take().expect("the firmware wrote it");
+            let Event::News(learned) = called.event else { panic!("{called:?}") };
+            let Ok(Learned::Pulses(Part::Rfid, pulses)) = learned.open() else { panic!("{learned:?}") };
+            assert_eq!(pulses.count(), count);
+            then(desk, length)
+        })
+    };
+    let steps = vec![
+        hears(TRAIN, says(Did::Moved, None)),
+        hears(2, uses(Use::OneWire(talk))),
+        went(None, &[0, 7, 7, 7], says(Did::Progress, None)),
+        says(Did::Stay, None),
+    ];
+    let guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen);
+    let mut guest = guest.with_hardware(&bench, CARDS, CARDS);
+    let mut heard = 0;
+    room.run(async {
+        let pulses = [Pulse::low(5); TRAIN + 2];
+        assert_eq!(guest.news(&News::Pulses(Part::Rfid, &pulses), NOW, |_| heard += 1).await, Ok(true));
+        assert_eq!(guest.news(&News::Served(Part::ContactKey), NOW, |_| heard += 1).await, Ok(true));
+        assert_eq!(guest.news(&News::Command("on"), NOW, |_| heard += 1).await, Ok(false), "this does not cross yet");
+    });
+    assert_eq!(heard, 3);
 }

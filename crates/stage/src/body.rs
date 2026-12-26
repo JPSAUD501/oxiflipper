@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{BEATS, Battery, Deed, Device, Glow, NoRandom, Rgb};
+use oxiflipper_kit::{BEATS, Battery, Deed, Device, Glow, NoRandom, Rgb, Units};
 
 /// The light, the motor, the light of the display, the battery and the chip's random numbers. It writes down what an app
 /// did with them.
 #[derive(Clone, Debug)]
 pub struct Body {
     pub battery: Battery,
+    pub units: Units,
+    /// What the device is called.
+    pub name: &'static str,
     /// What the chip gives as random bytes, in this order, and from the first one on again after the last. With none in
     /// it the chip gives nothing.
     pub random: Vec<u8>,
@@ -26,7 +29,8 @@ pub struct Shaken {
     pub until: u32,
 }
 
-/// A device that does nothing, for a test that calls the inside of an app and not the app on a stage.
+/// A device that does nothing, and whose random bytes are the same each time, for a test that calls the inside of an app
+/// and not the app on a stage.
 pub struct Still;
 
 impl Default for Body {
@@ -49,7 +53,8 @@ impl Body {
     /// `random` is what the chip gives: see [`Body::random`].
     pub fn new(battery: Battery, random: Vec<u8>) -> Self {
         let (shaken, deeds) = (Vec::new(), Vec::new());
-        Self { battery, random, given: 0, glow: None, backlight: None, blink: None, shaken, deeds }
+        let (units, name) = (Units::Metric, "Flipper");
+        Self { battery, units, name, random, given: 0, glow: None, backlight: None, blink: None, shaken, deeds }
     }
 
     /// The color that the app shows while nothing covers it.
@@ -154,8 +159,8 @@ impl Device for Still {
     fn backlight(&mut self, _percent: Option<u8>) {}
 
     fn random_bytes(&mut self, into: &mut [u8]) -> Result<(), NoRandom> {
-        into.fill(0);
-        Err(NoRandom)
+        into.iter_mut().zip((0..=u8::MAX).cycle()).for_each(|(byte, at)| *byte = at);
+        Ok(())
     }
 
     fn did(&mut self, _deed: Deed) {}

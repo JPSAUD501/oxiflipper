@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Trouble};
+use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Trouble, signal::Pulse};
 
 use crate::device::Beats;
+use crate::many::Many;
+use crate::packed::Packed;
 use crate::sound::Tune;
+use crate::uses::Use;
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 
 /// What an app asks for while it works, and waits for. A name is as [`Files`](oxiflipper_kit::Files) has it. A new area
@@ -82,6 +85,16 @@ pub enum Request<'a> {
         most: u16,
     },
     Tell(Deed),
+    /// Makes a file of this size, whatever is in it.
+    Make {
+        name: &'a str,
+        size: u32,
+    },
+    /// The radios, the readers and the pins. The answer has the [`Refusal`](oxiflipper_kit::Refusal), if there is one, and
+    /// then what the use gives.
+    Use(Packed<'a, Use<'a>>),
+    /// The next ones of a use that said how many come. The answer is as to the use itself.
+    Pulses(Many<'a, Pulse>),
 }
 
 /// How the answer to each of them starts.
@@ -109,6 +122,9 @@ crosses_as!(Request<'a> {
     18 => Backlight(percent),
     19 => RandomBytes { most },
     20 => Tell(deed),
+    21 => Make { name, size },
+    22 => Use(work),
+    23 => Pulses(pulses),
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });

@@ -18,21 +18,30 @@ mod card;
 mod device;
 mod event;
 mod inside;
+mod learned;
+mod many;
+mod packed;
+mod reach;
 mod request;
 mod said;
 mod sound;
 #[cfg(test)]
 mod tests;
+mod uses;
 mod view;
 mod wire;
 
 pub use card::{Card, LONGEST_CARD, Written};
 pub use device::{Beats, LONGEST_STROKES, read_strokes};
-pub use event::{Answer, Called, Event};
+pub use event::{Answer, Called, Event, LONGEST_NAME};
 pub use inside::{Firmware, Inside, TooMuch};
+pub use learned::{LONGEST_NEWS, Learned, Told};
+pub use many::Many;
+pub use packed::Packed;
 pub use request::{Reply, Request, entries, put_entry, put_reply, read_reply};
 pub use said::{Did, Ends, Said, Wish};
 pub use sound::{LONGEST_SAMPLES, Tune, read_samples};
+pub use uses::{KeyUse, RfidUse, TRAIN, Use, WireAnswer, WireUse, put_refusal};
 pub use view::show;
 pub use wire::{Bad, Crosses, Reader, Writer};
 

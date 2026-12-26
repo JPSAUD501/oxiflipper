@@ -1,0 +1,52 @@
+# Air Labyrinth. tools/codes/air/labyrinth.c says what is in the lines.
+# Made by tools/codes/air/record.py, from Momentum-Apps 85b0cdb.
+
+[arrows]
+wall: 0 24 6 2
+wall: 6 6 2 34
+wall: 6 46 2 12
+wall: 8 6 114 2
+wall: 8 56 112 2
+wall: 14 8 2 10
+wall: 14 24 2 26
+wall: 16 16 68 2
+wall: 16 24 84 2
+wall: 16 48 16 2
+wall: 22 32 16 2
+wall: 22 34 2 8
+wall: 24 40 44 2
+wall: 34 12 2 4
+wall: 38 48 30 2
+wall: 44 32 32 2
+wall: 48 8 2 2
+wall: 56 42 2 4
+wall: 66 12 2 4
+wall: 68 26 2 6
+wall: 74 34 2 22
+wall: 82 32 28 2
+wall: 82 40 2 10
+wall: 90 40 24 2
+wall: 90 48 24 2
+wall: 92 8 2 4
+wall: 92 18 2 6
+wall: 100 12 2 6
+wall: 106 24 14 2
+wall: 108 16 12 2
+wall: 120 8 2 38
+wall: 120 52 2 12
+go: arrows -1 0 88 20 28
+go: arrows 0 1 32 20 44
+go: arrows 1 0 28 34 44
+go: arrows 0 1 16 34 52
+go: arrows -1 0 48 10 52
+go: arrows 0 -1 16 10 44
+go: arrows -1 0 12 4 44
+
+[tilt]
+go: tilt -1 0 44 20 28
+go: tilt 0 1 32 20 44
+go: tilt 1 0 14 34 44
+go: tilt 0 1 16 34 52
+go: tilt -1 0 24 10 52
+go: tilt 0 -1 16 10 44
+go: tilt -1 0 6 4 44
