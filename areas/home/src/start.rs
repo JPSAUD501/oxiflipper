@@ -7,24 +7,12 @@ use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, List, Message, Picture, Row, Touch, Turn, View, step, within,
 };
 use oxiflipper_ui::{
-    Around, Both, Change, Language, NoOptions, SdCard, Shown, Sight, Stays,
+    Around, Change, Language, NoOptions, SdCard, Shown, Sight, Stays,
     options::Number,
-    words::{self, card, common},
+    words::{self as shared},
 };
 
-use crate::guests::GOT_IT;
-
-pub const INTRO: Both = Both("Intro", "Abertura");
-const THINGS_ARE_HERE: Both = Both("Your things are here", "Suas coisas estão aqui");
-const CAME_ALONG: Both = Both("Cards, remotes and shortcuts came along", "Cartões, controles e atalhos vieram junto");
-const SAME_PASSCODE: Both = Both("Your passcode is the same", "Seu código é o mesmo");
-const HELLO: Both = Both("Hello", "Olá");
-const FIRST_CARD: Both = Both("Let us read your first card", "Vamos ler seu primeiro cartão");
-const NEXT: Both = Both("Next", "Próximo");
-const OPENING_CARD: Both = Both("Opening the card", "Abrindo o cartão");
-const WHEREVER: Both = Both("Wherever you are", "Em qualquer tela");
-const HOLD_BACK: Both = Both("Hold Back", "Segure Voltar");
-const TO_LOCK: Both = Both("To lock, turn or silence", "Bloqueia, gira e silencia");
+use crate::words::*;
 
 const CLOCK_PAGE: &str = "settings.clock.first";
 
@@ -201,7 +189,7 @@ impl Start {
     }
 
     pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let use_it = Action::press(sight.say(common::USE));
+        let use_it = Action::press(sight.say(USE));
         match self.stage {
             Stage::Language => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -213,10 +201,10 @@ impl Start {
             }
             Stage::Grip => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    show(Row::new(sight.say(words::turn(Turn::ALL[at])), use_it))
+                    show(Row::new(sight.say(shared::turn(Turn::ALL[at])), use_it))
                 };
                 let list = List { count: Turn::ALL.len(), selected: self.selected, row: &row, empty: None };
-                to.view("start.grip", &View::new(sight.say(words::GRIP), Content::List(list)));
+                to.view("start.grip", &View::new(sight.say(shared::GRIP), Content::List(list)));
             }
             Stage::Things => self.show_things(to, sight),
             Stage::Back => {
@@ -237,9 +225,9 @@ impl Start {
         let is_out = sight.card() == Some(SdCard::Missing);
         let has_code = sight.settings.code.is_some();
         let (name, picture, heading, body) = match self.things {
-            _ if is_out && !has_code => ("start.card", Picture::Icon(Icon::SdCard), card::MISSING, card::PUT_ONE_IN),
+            _ if is_out && !has_code => ("start.card", Picture::Icon(Icon::SdCard), CARD_MISSING, CARD_PUT_ONE_IN),
             _ if has_code => ("start.kept", Picture::Dolphin, THINGS_ARE_HERE, SAME_PASSCODE),
-            Things::NoCard => ("start.card", Picture::Icon(Icon::SdCard), card::MISSING, card::PUT_ONE_IN),
+            Things::NoCard => ("start.card", Picture::Icon(Icon::SdCard), CARD_MISSING, CARD_PUT_ONE_IN),
             Things::Some => ("start.kept", Picture::Dolphin, THINGS_ARE_HERE, CAME_ALONG),
             Things::None => ("start.nothing", Picture::Dolphin, HELLO, FIRST_CARD),
             Things::Unknown => {

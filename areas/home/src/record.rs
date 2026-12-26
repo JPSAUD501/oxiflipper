@@ -3,7 +3,9 @@
 //! What is kept of a problem that made the device start again.
 
 use oxiflipper_design::{Fact as Line, Text};
-use oxiflipper_ui::{Both, Language, Stays};
+use oxiflipper_ui::{Language, Stays};
+
+use crate::words::*;
 
 /// Each is a line of the file, by its key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -54,17 +56,17 @@ impl Fact {
     }
 
     /// Each has to fit whole beside nothing, in portrait too.
-    const fn words(self) -> Both {
+    const fn words(self) -> Word {
         match self {
-            Self::Doing => Both("Doing", "Fazia"),
-            Self::Reason => Both("Reason", "Motivo"),
-            Self::Place => Both("Where", "Onde"),
-            Self::Version => Both("Version", "Versão"),
-            Self::OnFor => Both("On for", "Ligado há"),
-            Self::StackLeft => Both("Stack left", "Pilha livre"),
-            Self::MemoryFree => Both("Memory left", "Memória"),
-            Self::BluetoothCore => Both("Bluetooth", "Bluetooth"),
-            Self::Registers => Both("Registers", "Registros"),
+            Self::Doing => DOING,
+            Self::Reason => REASON,
+            Self::Place => WHERE,
+            Self::Version => VERSION,
+            Self::OnFor => ON_FOR,
+            Self::StackLeft => STACK_LEFT,
+            Self::MemoryFree => MEMORY_LEFT,
+            Self::BluetoothCore => BLUETOOTH,
+            Self::Registers => REGISTERS,
         }
     }
 }

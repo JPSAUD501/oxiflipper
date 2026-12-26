@@ -8,28 +8,14 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, MENU, TABS, icon, label};
-use oxiflipper_ui::{
-    Around, Both, Change, NoOptions, Route, SdCard, Shown, Sight, Stays, Step, Target, Wish,
-    words::{card, common},
-};
+use oxiflipper_ui::{Around, Change, NoOptions, Route, SdCard, Shown, Sight, Stays, Step, Target, Wish};
 
 use crate::{
     Home, Screen, TURN_OFF_PAGE, Under,
     rows::{Entry, Source},
+    words::*,
     work::Shelf,
 };
-
-pub const READ: Both = TABS[0].words;
-pub const FAVORITES: Both = TABS[1].words;
-pub const REMOTES: Both = TABS[2].words;
-pub const CARDS: Both = TABS[3].words;
-pub const MORE: Both = TABS[4].words;
-const NONE_YET: Both = Both("None yet", "Nenhum ainda");
-const MARK_ONE: Both = Both("Mark one in its details", "Marque um nos detalhes dele");
-const READ_ONE: Both = Both("Read one, or use one of ours", "Leia um, ou use um dos nossos");
-const READ_CARD: Both = Both("Read a card to keep it", "Leia um cartão para guardar");
-pub const EMPTY: Both = Both("Empty", "Vazio");
-const FILL_IT: Both = Both("Fill it in Settings, Home", "Encha em Ajustes, Início");
 
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Tab {
@@ -97,12 +83,12 @@ enum Reads {
 impl Reads {
     const ALL: [Self; 4] = [Self::Card, Self::Gate, Self::Remote, Self::Contact];
 
-    const fn words(self) -> Both {
+    const fn words(self) -> Word {
         match self {
-            Self::Card => Both("Card or tag", "Cartão"),
-            Self::Gate => Both("Gate", "Portão"),
-            Self::Remote => Both("TV remote", "TV"),
-            Self::Contact => Both("Contact key", "Chave"),
+            Self::Card => CARD_OR_TAG,
+            Self::Gate => GATE,
+            Self::Remote => TV_REMOTE,
+            Self::Contact => CONTACT_KEY,
         }
     }
 
@@ -209,7 +195,7 @@ impl Home {
             }
         };
         let nothing = match self.tab {
-            Tab::Read => message(Picture::Dolphin, EMPTY, Both("", "")),
+            Tab::Read => message(Picture::Dolphin, EMPTY, NOTHING_MORE),
             Tab::Favorites => message(Picture::Dolphin, NONE_YET, MARK_ONE),
             Tab::Remotes => message(Picture::Dolphin, NONE_YET, READ_ONE),
             Tab::Cards => message(Picture::Dolphin, NONE_YET, READ_CARD),
@@ -222,17 +208,17 @@ impl Home {
                 (Content::List(list), if fills && count == 0 { press(READ) } else { None })
             }
             Instead::NoCard => {
-                (Content::Message(message(Picture::Icon(Icon::SdCard), card::MISSING, card::PUT_ONE_IN)), None)
+                (Content::Message(message(Picture::Icon(Icon::SdCard), CARD_MISSING, CARD_PUT_ONE_IN)), None)
             }
             Instead::NotRead => {
-                let message = message(Picture::Icon(Icon::SdCard), card::NOT_READ, card::TRY_ANOTHER);
+                let message = message(Picture::Icon(Icon::SdCard), CARD_NOT_READ, CARD_TRY_ANOTHER);
                 (Content::Message(message), None)
             }
             Instead::Failed => {
-                let failed = message(Picture::Icon(Icon::Warning), common::FAILED, Both("", ""));
-                (Content::Message(failed), press(common::TRY_AGAIN))
+                let failed = message(Picture::Icon(Icon::Warning), FAILED, NOTHING_MORE);
+                (Content::Message(failed), press(TRY_AGAIN))
             }
-            Instead::Loading => (Content::Loading(sight.say(common::OPENING)), None),
+            Instead::Loading => (Content::Loading(sight.say(OPENING)), None),
         };
         let marks = sight.marks();
         let status = sight.status(&marks);
@@ -243,7 +229,7 @@ impl Home {
 
     fn show_row(&self, target: &Target, is_there: bool, sight: &Sight<'_, NoOptions>, show: &mut dyn FnMut(Row<'_>)) {
         let name = label(target, sight.language());
-        let open = Action::press(sight.say(common::OPEN));
+        let open = Action::press(sight.say(OPEN));
         if !is_there {
             return show(Row::new(name, open).icon(Icon::Warning));
         }
@@ -260,8 +246,8 @@ impl Home {
             Target::Thing(path) => match Kind::of(path.as_str()).and_then(|kind| kind.at_once) {
                 Some(at_once) => {
                     let words = sight.say(match at_once {
-                        AtOnce::Send => common::SEND,
-                        AtOnce::Use => common::USE,
+                        AtOnce::Send => SEND,
+                        AtOnce::Use => USE,
                     });
                     Row::new(name, open).held(Action::hold(words).harmless().sends())
                 }
@@ -362,12 +348,12 @@ impl Home {
 }
 
 /// What OK does, beside the name of an action that has no room twice.
-const fn verb(does: Does) -> Both {
+const fn verb(does: Does) -> oxiflipper_ui::Both {
     match does {
         Does::Lock | Does::LockKeys => Does::Lock.words(),
         Does::TurnOff | Does::LockAndTurnOff => Does::TurnOff.words(),
-        Does::DarkDisplay => common::CHANGE,
-        Does::Shortcuts | Does::Clock | Does::Dolphin | Does::ThisFlipper | Does::DeleteAll => common::OPEN,
+        Does::DarkDisplay => const { CHANGE.both() },
+        Does::Shortcuts | Does::Clock | Does::Dolphin | Does::ThisFlipper | Does::DeleteAll => const { OPEN.both() },
     }
 }
 

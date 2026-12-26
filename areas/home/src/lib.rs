@@ -13,6 +13,7 @@ mod record;
 mod rows;
 mod start;
 mod tabs;
+mod words;
 mod work;
 
 use oxiflipper_design::{
@@ -22,52 +23,21 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, List, find, label};
 use oxiflipper_ui::{
-    Area, Around, Arrow, At, Both, Card, CardProblem, CardTrouble, Change, End, Ending, Entry, Language, Mood, Nature,
+    Area, Around, Arrow, At, Card, CardProblem, CardTrouble, Change, End, Ending, Entry, Language, Mood, Nature,
     NoOptions, Returned, Route, Says, SdCard, Settings, Shown, Sight, Spot, Stays, Step, Target, Title, To, Told, Wish,
     settings::OpensOn,
-    words::{card, common},
 };
 
 use dolphin::Stage;
-use guests::GOT_IT;
 use record::Record;
 use rows::Rows;
 use start::Start;
 use tabs::Tab;
+use words::*;
 
 pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, NO_POWER, Notice, OTHER_VERSION, crash};
 pub use record::Fact;
 pub use work::{Edge, Found, Shelf, Work, run};
-
-const HOME: Both = Both("Home", "Início");
-const DOLPHIN: Both = Both("Dolphin", "Golfinho");
-const YOUR_DOLPHIN: Both = Both("Your dolphin", "Seu golfinho");
-const ARROWS_OPEN: Both = Both("The arrows open things", "As setas abrem coisas");
-const CHOOSE_THEM: Both = Both("Choose them in Settings, Home", "Escolha em Ajustes, Início");
-const CLOCK: Both = Both("Clock", "Relógio");
-const ALARMS: Both = Both("Alarm", "Alarme");
-const NOT_SET: Both = Both("Not set yet", "Ainda sem hora");
-const SET_IT: Both = Both("Set it", "Acertar");
-const LOCK: Both = Both("Lock", "Bloquear");
-const NO_PASSCODE: Both = Both("No passcode yet", "Ainda sem código");
-const HOLDING_OPENS: Both = Both("Without one, holding Back opens it", "Sem ele, segurar Voltar abre");
-const CHOOSE_ONE: Both = Both("Choose one", "Criar um");
-const LOCK_NOW: Both = Both("Lock now", "Bloquear já");
-const NOT_THERE: Both = Both("It is not there any more", "Não está mais lá");
-const MOVED: Both = Both("Moved or deleted", "Mudou ou foi apagado");
-const REMOVE: Both = Both("Remove", "Tirar");
-const REMOVED: Both = Both("Removed", "Tirado");
-const UNDO: Both = Both("Undo", "Desfazer");
-const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
-const NOT_MADE: Both = Both("It was not made to open here", "Não foi feito para abrir aqui");
-const NOT_SAVED: Both = Both("Not saved", "Não salvou");
-const ON_THE_CARD: Both = Both("It is on the card. Put it in", "Ele fica no cartão. Coloque-o");
-const SETTINGS: Both = Both("Settings", "Ajustes");
-const ALL_POINTS: Both = Both("All points", "Todos");
-const THIS_LEVEL: Both = Both("This level", "Este nível");
-const LAST_LEVEL: Both = Both("The last level", "O último nível");
-const NEW_LEVEL: Both = Both("A new level", "Nível novo");
-const GO_UP: Both = Both("Go up", "Subir");
 
 /// How long the picture of a new level stands, in milliseconds.
 const CELEBRATES: u32 = 3_000;
@@ -420,7 +390,7 @@ impl Home {
         let message = Message {
             picture: Picture::Large(&MARK),
             heading: if is_ready { sight.say(NEW_LEVEL) } else { level.as_str() },
-            body: if is_out && !shows_all { sight.say(card::MISSING) } else { body.as_str() },
+            body: if is_out && !shows_all { sight.say(CARD_MISSING) } else { body.as_str() },
             progress: percent.filter(|_| !is_out).map(Progress::Known),
         };
         let name = sight.condition().map(|condition| condition.name.as_str()).filter(|name| !name.is_empty());
@@ -436,9 +406,9 @@ impl Home {
 
     fn show_problem(&self, target: &Target, why: Why, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (icon, heading, body) = match why {
-            Why::TooMany => (Icon::Warning, DOES_NOT_OPEN, common::TOO_MANY),
+            Why::TooMany => (Icon::Warning, DOES_NOT_OPEN, TOO_MANY),
             Why::NotHere => (Icon::Warning, DOES_NOT_OPEN, NOT_MADE),
-            Why::NotSaved => (Icon::Warning, NOT_SAVED, common::TRY_AGAIN),
+            Why::NotSaved => (Icon::Warning, NOT_SAVED, TRY_AGAIN),
         };
         let (heading, body) = (sight.say(heading), sight.say(body));
         let message = Message { picture: Picture::Icon(icon), heading, body, progress: None };
@@ -449,7 +419,7 @@ impl Home {
 /// The thing is there, and the card that has it is not. The person is where they were once it is back.
 fn trouble_with(target: &Target, trouble: CardTrouble, language: Language) -> Step {
     let name = Line::of(label(target, language).text());
-    Step::Card(trouble.titled(Title::Theirs(name)).saying(ON_THE_CARD))
+    Step::Card(trouble.titled(Title::Theirs(name)).saying(const { ON_THE_CARD.both() }))
 }
 
 fn say_level(language: Language, level: u8) -> Line {
@@ -480,19 +450,19 @@ fn say_points(language: Language, mood: Mood, now: u32, all: u32) -> Line {
 impl Area for Home {
     const CARD: Card = Card {
         name: "home",
-        title: HOME,
+        title: HOME.both(),
         icon: Icon::House,
         is_in_menu: false,
         entries: &[
-            Entry { name: "read", words: tabs::READ },
-            Entry { name: "favorites", words: tabs::FAVORITES },
-            Entry { name: "remotes", words: tabs::REMOTES },
-            Entry { name: "cards", words: tabs::CARDS },
-            Entry { name: "more", words: tabs::MORE },
-            Entry { name: "dolphin", words: DOLPHIN },
-            Entry { name: "clock", words: CLOCK },
-            Entry { name: "passport", words: DOLPHIN },
-            Entry { name: "start.language", words: start::INTRO },
+            Entry { name: "read", words: READ.both() },
+            Entry { name: "favorites", words: FAVORITES.both() },
+            Entry { name: "remotes", words: REMOTES.both() },
+            Entry { name: "cards", words: CARDS.both() },
+            Entry { name: "more", words: MORE.both() },
+            Entry { name: "dolphin", words: DOLPHIN.both() },
+            Entry { name: "clock", words: CLOCK.both() },
+            Entry { name: "passport", words: DOLPHIN.both() },
+            Entry { name: "start.language", words: INTRO.both() },
         ],
         files: &[],
         operations: &[],
@@ -573,7 +543,7 @@ impl Area for Home {
                 to.view("gone", &View { action, ..View::new(label(target, sight.language()), content) });
             }
             Screen::Removed { target, .. } => {
-                let content = message(Picture::Icon(Icon::Check), REMOVED, Both("", ""));
+                let content = message(Picture::Icon(Icon::Check), REMOVED, NOTHING_MORE);
                 to.view(
                     "removed",
                     &View { action: press(UNDO), ..View::new(label(target, sight.language()), content) },
@@ -584,11 +554,11 @@ impl Area for Home {
             Screen::Record { is_read, scroll } => {
                 let (facts, count) = self.record.facts(sight.language());
                 let content = match (is_read, count) {
-                    (false, _) => Content::Loading(sight.say(common::OPENING)),
+                    (false, _) => Content::Loading(sight.say(OPENING)),
                     (true, 0) => message(Picture::Icon(Icon::Warning), NOT_THERE, MOVED),
                     (true, count) => Content::Details(Details { facts: &facts[..count], scroll }),
                 };
-                to.view("record", &View::new(sight.say(common::DETAILS), content));
+                to.view("record", &View::new(sight.say(DETAILS), content));
             }
         }
     }

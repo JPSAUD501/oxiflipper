@@ -7,18 +7,13 @@ use core::ops::Range;
 
 use oxiflipper_design::{About, Icon, Key, Launch, Launcher, Style, Text, Touch, Turn, within};
 use oxiflipper_shortcuts::{Action as Does, List, TABS, icon, label};
-use oxiflipper_ui::{
-    Around, Beside, Both, Change, Language, NoOptions, Shown, Sight, Step, Target, settings::Menu, words::common,
-};
+use oxiflipper_ui::{Around, Beside, Change, Language, NoOptions, Shown, Sight, Step, Target, settings::Menu};
 
 use crate::{
     Home, Screen, TURN_OFF_PAGE, Under, say_level,
-    tabs::{EMPTY, Tab, held_wish},
+    tabs::{Tab, held_wish},
+    words::*,
 };
-
-const MENU: Both = Both("Menu", "Menu");
-const ON: Both = Both("On", "Sim");
-const OFF: Both = Both("Off", "Não");
 
 /// The tabs that are in it: More is the menu itself.
 const PLACES: [Tab; 4] = [Tab::Favorites, Tab::Read, Tab::Remotes, Tab::Cards];
@@ -77,21 +72,21 @@ pub fn seen(style: Style, selected: usize, turn: Turn) -> Range<usize> {
 fn short(target: &Target, language: Language) -> Option<&'static str> {
     let Target::Place(name) = target else { return None };
     let words = match name.as_str() {
-        "rfid" => Both("RFID", "RFID"),
-        "infrared" => Both("Infrared", "Infra"),
-        "files" => Both("Files", "Arq."),
-        "login" => Both("Login", "Login"),
-        "computer" => Both("PC", "PC"),
+        "rfid" => RFID,
+        "infrared" => INFRARED_SHORT,
+        "files" => FILES_SHORT,
+        "login" => LOGIN,
+        "computer" => COMPUTER_SHORT,
         _ => return None,
     };
     Some(words.of(language))
 }
 
 /// The same for a tab.
-const fn short_of(tab: Tab) -> Option<Both> {
+const fn short_of(tab: Tab) -> Option<Word> {
     match tab {
-        Tab::Remotes => Some(Both("Remotes", "TV")),
-        Tab::Favorites => Some(Both("Faves", "Favor.")),
+        Tab::Remotes => Some(REMOTES_SHORT),
+        Tab::Favorites => Some(FAVORITES_SHORT),
         _ => None,
     }
 }
@@ -159,7 +154,7 @@ impl Home {
             count: self.menu_count(&has),
             selected: self.on_menu,
             launch: &launch,
-            open: sight.say(common::OPEN),
+            open: sight.say(OPEN),
             empty: sight.say(EMPTY),
             about: About {
                 name: name.unwrap_or("Oxiflipper"),

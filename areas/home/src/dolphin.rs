@@ -6,9 +6,9 @@ use oxiflipper_animations::{Act, Piece, Play, balloon, balloon_size};
 use oxiflipper_design::{Action, Align, Area, Canvas, Content, Ink, LINE, Text, View, Weight, brand::MARK};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
-use oxiflipper_ui::{Around, Both, NoOptions, SdCard, Shown, Sight, Stays, settings::NextOne};
+use oxiflipper_ui::{Around, NoOptions, SdCard, Shown, Sight, Stays, settings::NextOne};
 
-use crate::{CELEBRATES, DOLPHIN, say_level};
+use crate::{CELEBRATES, say_level, words::*};
 
 /// How long it says that a card works, in milliseconds.
 pub const SAYS_FOR: u32 = 3_000;
@@ -26,12 +26,12 @@ pub enum Saying {
 
 impl Saying {
     /// The lines are ours, because the display held upright is only twelve letters wide.
-    const fn words(self) -> Both {
+    const fn words(self) -> Word {
         match self {
-            Self::NewLevel => Both("A new level\nPress Right", "Nível novo\nDireita abre"),
-            Self::NoCard => Both("No SD card", "Sem\ncartão SD"),
-            Self::NotRead => Both("SD card\nnot read", "Cartão SD\nnão lido"),
-            Self::CardWorks => Both("The card\nworks", "O cartão\nfunciona"),
+            Self::NewLevel => NEW_LEVEL_HERE,
+            Self::NoCard => NO_CARD_HERE,
+            Self::NotRead => NOT_READ_HERE,
+            Self::CardWorks => CARD_WORKS_HERE,
         }
     }
 }
