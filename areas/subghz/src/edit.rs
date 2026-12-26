@@ -219,7 +219,9 @@ impl Subghz {
                     };
                     match changed {
                         Ok(()) => Change::Moved.into(),
-                        Err(code) => self.fail(Problem::file(words::NOTHING_CHANGED, code)),
+                        Err(code) => self
+                            .card_trouble(code)
+                            .unwrap_or_else(|| self.fail(Problem::file(words::NOTHING_CHANGED, code))),
                     }
                 }
                 Some(Edit::Remove) => {
@@ -263,6 +265,9 @@ impl Subghz {
     pub(crate) fn was_changed(&mut self, failure: Option<ProblemCode>) -> Step {
         let Screen::Changing(to) = self.screen() else { return Change::Stay.into() };
         if let Some(code) = failure {
+            if let Some(step) = self.card_trouble(code) {
+                return step;
+            }
             return self.fail_instead(Problem::file(words::NOTHING_CHANGED, code).again(Screen::Changing(to)));
         }
         self.way.pop_to(|screen| screen == Screen::Counter);
@@ -277,7 +282,7 @@ impl Subghz {
             if let Screen::Changing(_) = self.screen() {
                 return to.view("counter.saving", &View::new(name, Content::Loading(sight.say(words::SAVING))));
             }
-            return to.view("opening", &View::new(name, Content::Loading(sight.say(words::OPENING))));
+            return to.view("opening", &View::new(name, Content::Loading(sight.say(common::OPENING))));
         };
         let message = |picture, heading: Both, body: Both| {
             Content::Message(Message {
@@ -353,7 +358,7 @@ impl Subghz {
                 Edit::Favorite => Row::new(sight.say(FAVORITE), Action::press(sight.say(common::CHANGE)))
                     .detail(Detail::Switch(is_favorite)),
                 Edit::MoveTo => of(MOVE_TO),
-                Edit::Details => of(words::DETAILS),
+                Edit::Details => of(common::DETAILS),
                 Edit::Delete => of(words::DELETE),
                 Edit::Remove => of(words::REMOVE),
             });

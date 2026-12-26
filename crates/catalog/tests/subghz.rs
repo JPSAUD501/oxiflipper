@@ -12,7 +12,7 @@ use oxiflipper_catalog::{self as catalog, System};
 use oxiflipper_design::{Key, Line, Turn};
 use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::{
-    JobFound, OnTaken, ProblemCode, Request, ScreenContent, SignalSend, SubghzCreate, SubghzEdit, SubghzKinds,
+    JobFound, ProblemCode, Request, ScreenContent, SignalSend, SubghzCreate, SubghzEdit, SubghzKinds,
     SubghzKindsResult, SubghzListen, SubghzRecord, SubghzSave, SubghzStepDoes, SubghzSteps,
 };
 use oxiflipper_storage::Stamp;
@@ -66,7 +66,7 @@ impl Air {
                 self.jobs += 1;
                 Some(self.jobs)
             };
-            let Some(order) = device.shell.order(begin) else { return };
+            let Some(order) = device.order(begin) else { return };
             self.begin(order, device);
         }
     }
@@ -87,8 +87,8 @@ impl Air {
                     tell(Told::Found(catalog::Found::Subghz(Found::Barred(barred))));
                     return tell(Told::Over(Ending::Failed(ProblemCode::Region)));
                 }
-                let permit = order.permit.as_ref().expect("nothing is sent without it");
-                self.sent.push((*how, permit.by()));
+                assert!(order.permit.is_some(), "nothing is sent without it");
+                self.sent.push((*how, order.by));
                 if *how == How::Held {
                     return self.going = Some(order);
                 }
@@ -246,7 +246,7 @@ fn what_was_heard_stays_until_the_person_leaves() {
     port.press_for(Key::Back, 50);
     assert!(port.air.going.is_none() && port.rows() > 1);
     port.press_for(Key::Back, 50);
-    assert_eq!(port.device.screen(), "home.dolphin");
+    assert_eq!(port.device.screen(), "home.favorites");
 
     // The first screen offers what the last time left.
     let mut port = Port::new();
@@ -475,7 +475,7 @@ fn a_program_chooses_a_new_remote_from_what_can_be_made() {
     assert_eq!((result.path, result.signal), (free, None));
 
     let mut port = Port::new();
-    port.ask(&Request::SubghzCreate(SubghzCreate { on_taken: OnTaken::Number, ..gate })).expect("it makes one");
+    port.ask(&Request::SubghzCreate(SubghzCreate { is_numbered: true, ..gate })).expect("it makes one");
     port.find(is_taken);
     let (code, secret) = rolling();
     let kind = Kind::Code { code, secret, mode: 0 };

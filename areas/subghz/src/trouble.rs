@@ -5,7 +5,7 @@
 use oxiflipper_design::{Action, Content, Icon, Line, Message, Name, Page, Picture, View};
 use oxiflipper_ports::Barred;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, Change, Shown, Sight, Step, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Step, Title, words::common};
 
 use crate::{About, Fault, FromCard, Lists, Options, Place, Screen, Sheet, Subghz, What, Wrong, words};
 
@@ -53,11 +53,10 @@ impl Problem {
     }
 
     /// The radio did not begin.
-    pub fn radio(why: Option<&Why>, code: ProblemCode) -> Self {
-        match (why, code) {
-            (Some(Why::NoModule), _) => Self::new(words::DID_NOT_START, words::NO_MODULE),
-            (Some(Why::Barred(Barred::OutOfReach)), _) => Self::new(words::OUT_OF_REACH, CANNOT_REACH),
-            (_, ProblemCode::NoCard | ProblemCode::Full) => Self::file(words::NOT_SAVED, code),
+    pub fn radio(why: Option<&Why>) -> Self {
+        match why {
+            Some(Why::NoModule) => Self::new(words::DID_NOT_START, words::NO_MODULE),
+            Some(Why::Barred(Barred::OutOfReach)) => Self::new(words::OUT_OF_REACH, CANNOT_REACH),
             _ => Self::new(words::DID_NOT_START, words::OFF_AND_ON),
         }
     }
@@ -82,16 +81,13 @@ impl Problem {
         }
     }
 
-    /// Something about the card.
+    /// Something about a file. What is about the card itself, [`Subghz::card_trouble`] says.
     pub fn file(heading: Both, code: ProblemCode) -> Self {
         let why = match code {
-            ProblemCode::NoCard => words::NO_CARD,
             ProblemCode::NotFound => words::GONE,
-            ProblemCode::Full => words::CARD_FULL,
             ProblemCode::Exists => words::NAME_TAKEN,
-            ProblemCode::Invalid => words::DAMAGED,
+            ProblemCode::Damaged => words::DAMAGED,
             ProblemCode::Unsupported => words::UNKNOWN_TYPE,
-            ProblemCode::Failed => words::CARD_NOT_READ,
             _ => words::NOTHING,
         };
         Self::new(heading, why)
@@ -100,7 +96,7 @@ impl Problem {
     /// Another area was to do it.
     pub fn other(code: ProblemCode) -> Self {
         let why = match code {
-            ProblemCode::Busy => common::TOO_MANY,
+            ProblemCode::TooManyOpen => common::TOO_MANY,
             ProblemCode::NotFound => NOT_YET,
             _ => words::NOTHING,
         };
@@ -109,6 +105,13 @@ impl Problem {
 }
 
 impl Subghz {
+    /// What says that the card is in the way, when that is why something failed. The screen stays under it.
+    pub(crate) fn card_trouble(&self, code: ProblemCode) -> Option<Step> {
+        let trouble = CardTrouble::of(code)?;
+        let is_file = self.way.back().find_map(|place| place.screen.about()) == Some(About::File);
+        Some(Step::Card(if is_file { trouble.titled(Title::Theirs(self.title())) } else { trouble }))
+    }
+
     /// Says so over the screen where it happened, to which Back goes.
     pub(crate) fn fail(&mut self, problem: Problem) -> Step {
         self.problem = problem;
@@ -123,6 +126,9 @@ impl Subghz {
     }
 
     pub(crate) fn did_not_open(&mut self, what: &What, code: ProblemCode) -> Step {
+        if let Some(step) = self.card_trouble(code) {
+            return step;
+        }
         let is_file = matches!(what, What::File(_));
         self.problem = Problem::file(words::DOES_NOT_OPEN, code);
         if let (Some(Why::Fault(fault)), true) = (&self.why, is_file) {
@@ -228,11 +234,11 @@ impl Subghz {
             }
             Screen::Broken => {
                 let has_place = matches!(self.why, Some(Why::Fault(_)));
-                let details = has_place.then(|| Action::press(sight.say(words::DETAILS)));
+                let details = has_place.then(|| Action::press(sight.say(common::DETAILS)));
                 ("broken", Icon::Warning, self.problem.heading, sight.say(self.problem.why), details)
             }
             _ => {
-                let again = self.problem.again.map(|_| Action::press(sight.say(words::TRY_AGAIN)).commits());
+                let again = self.problem.again.map(|_| Action::press(sight.say(common::TRY_AGAIN)).commits());
                 ("problem", Icon::Warning, self.problem.heading, sight.say(self.problem.why), again)
             }
         };

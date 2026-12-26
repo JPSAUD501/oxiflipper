@@ -7,7 +7,7 @@
 //! is down, on a locked device, or in the place of an answer that only the person can give.
 
 use oxiflipper_design::{Key, Signal, Takes, Touch};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenSays};
+use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays};
 
 use super::{Digest, Does, Pending, Shell};
 use crate::{
@@ -109,18 +109,24 @@ impl<A: App> Shell<A> {
     ///
     /// What [`Operation::needs_yes`](oxiflipper_protocol::oxi::Operation::needs_yes) is only done with the yes that the
     /// person gave to [`Shell::come_for`], and nothing here does it without one.
+    ///
+    /// One that has no screen begins beside whatever is open, and [`Order::beside`] says so. [`Shell::found_by`] has what it
+    /// found.
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         if operation.needs_yes() && yes.and_then(|yes| yes.operation) != Some(operation) {
             return Err(ProblemCode::Refused);
         }
         let effect = operation.effect();
+        if let Some(order) = self.ask_beside(number, request, effect) {
+            return order;
+        }
         self.begin_for_program(effect, |app, device| app.ask(request, device))?;
         // It is what was asked for, and nothing stronger.
         let work = self.app.work().filter(|work| work.effect() <= effect);
         debug_assert!(work.is_some(), "its screen does not do what it was asked for");
         let work = work.ok_or(ProblemCode::Failed)?;
-        Ok(self.give(number, Pending { work, is_command: false, is_asked_for: false }))
+        Ok(self.give(number, Pending { work, by: By::Agent, is_command: false, is_asked_for: false }))
     }
 
     /// Opens a screen by its name, or the one for a file, without going through the menus. Nothing is sent by it. What it
@@ -134,19 +140,27 @@ impl<A: App> Shell<A> {
         self.app.found()
     }
 
+    /// Answers an operation that only reads what an area that is open knows, such as `login.read`. When none of them does,
+    /// nothing goes on there, and the reply with nothing in it says that.
+    pub fn answer(&self, request: &Request<'_>, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+        self.app.answer(request, self.now, give)
+    }
+
     fn begin_for_program(
         &mut self,
         effect: Effect,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
     ) -> Result<(), ProblemCode> {
         self.admit(0)?;
-        if self.is_covered() || self.app.nature().goes_on() {
+        if self.is_covered() || self.nature().goes_on() {
             return Err(ProblemCode::Busy);
         }
+        let before = self.before();
         let change = self.with(begin)?;
         // It comes again when the program is done.
         self.guests.step_aside();
         self.acts();
+        self.asked(By::Agent, &before, change);
         self.follow_touch(change, effect >= Effect::Sends);
         self.pending = None;
         self.settle();
@@ -162,7 +176,7 @@ impl<A: App> Shell<A> {
             return Err(ProblemCode::Locked);
         }
         let says = self.nature().says;
-        if self.scene.is_some() || self.fingers.keys.is_down() || says == Says::Critical {
+        if self.scene.is_some() || self.fingers.is_any_down() || says == Says::Critical {
             return Err(ProblemCode::Busy);
         }
         if says == Says::Asking && !self.is_covered() || self.is_ringing() {
@@ -198,7 +212,7 @@ impl<A: App> Shell<A> {
     fn hold_as_program(&mut self, key: Key) -> Result<(), ProblemCode> {
         self.press_as_program(Touch::Hold(key))?;
         let pending = self.pending.take();
-        self.act(Touch::Release(key), Does::default());
+        self.act(Touch::Release(key), Does::default(), By::Agent);
         self.end_with_the_key();
         self.pending = pending;
         Ok(())
@@ -223,7 +237,7 @@ impl<A: App> Shell<A> {
         self.sent = None;
         self.acts();
         let before = self.only_of_person();
-        self.act(touch, does);
+        self.act(touch, does, By::Agent);
         debug_assert!(before == self.only_of_person(), "only the person may change this: see `Nature`");
         // Nothing that the person was about to press was for this.
         self.settle();
@@ -244,7 +258,6 @@ impl<A: App> Shell<A> {
     }
 
     pub(super) fn acts(&mut self) {
-        self.doer = By::Agent;
         (self.acted, self.lit, self.is_stale) = (Some(self.now), Some(self.now), true);
     }
 }

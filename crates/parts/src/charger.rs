@@ -10,6 +10,10 @@ pub const RESET: [u8; 2] = [0x14, 0x80];
 /// The register of its state, which [`is_charging`] reads.
 pub const STATUS: u8 = 0x0b;
 
+/// Takes the battery away, which turns the device off when it is not on a cable. A key brings it back. The other bits are
+/// as they are after [`RESET`].
+pub const TURN_OFF: [u8; 2] = [0x09, 0b0110_0100];
+
 /// Some bits of a register. The others stay as they are.
 #[derive(Clone, Copy)]
 pub struct Change {

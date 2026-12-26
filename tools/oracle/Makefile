@@ -44,14 +44,14 @@ endif
 NEEDS_THREADS := %_poller_sync.c
 
 # The home screen, with a clock and a display of its own (see shim/home.h).
-HOME := $(addprefix applications/services/desktop/animations/, \
+HOME_SCREEN := $(addprefix applications/services/desktop/animations/, \
 	animation_manager.c animation_storage.c views/bubble_animation_view.c) lib/momentum/asset_packs.c
 
 # All of the letters of u8g2 but the 8 MB of its own fonts, and without the wires to the display.
 LETTERS := $(patsubst $(MOMENTUM)/%, %, $(filter-out %/u8g2_fonts.c %/u8g2_glue.c, $(wildcard $(MOMENTUM)/lib/u8g2/*.c)))
 
 MOMENTUM_SOURCES := \
-	$(HOME) $(LETTERS) \
+	$(HOME_SCREEN) $(LETTERS) \
 	applications/services/desktop/helpers/slideshow.c applications/services/gui/icon.c applications/services/gui/view.c \
 	lib/heatshrink/heatshrink_decoder.c lib/heatshrink/heatshrink_encoder.c \
 	lib/toolbox/compress.c lib/uzlib/src/adler32.c lib/uzlib/src/crc32.c lib/uzlib/src/tinfgzip.c \
@@ -127,11 +127,6 @@ SUBGHZ_CHIP := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal
 	lib/drivers/cc1101 lib/subghz/devices/cc1101_configs applications/drivers/subghz/cc1101_ext/cc1101_ext \
 	applications/main/subghz/helpers/subghz_frequency_analyzer_worker) $(OBJECTS)/ours/src/cc1101.o
 
-OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
-	$(filter-out src/nfc_base.c src/nfc_chip.c src/cc1101.c, $(wildcard src/*.c shim/*.c)))
-THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES)) \
-	$(VARIANTS:%=$(OBJECTS)/variants/%.o)
-
 .PHONY: record
 $(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o $(OBJECTS)/nfc_chip.o $(OBJECTS)/cc1101.o
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
@@ -198,7 +193,7 @@ $(OBJECTS)/cc1101/%.o: $(OBJECTS)/cc1101/%.c
 	@gcc -Ishim/cc1101 $(THEIRS) -ffile-prefix-map=$(OBJECTS)/cc1101/= $(SYSROOT) -I$(MOMENTUM)/$(*D) \
 		-I$(MOMENTUM)/lib/drivers -MMD -c $< -o $@
 
-$(HOME:%.c=$(OBJECTS)/theirs/%.o): THEIRS += -include shim/home.h
+$(HOME_SCREEN:%.c=$(OBJECTS)/theirs/%.o): THEIRS += -include shim/home.h
 
 # It divides by zero when no animation may play. C does not say what comes out, but the program of the release does, and
 # src/packs.c does the same.
@@ -214,6 +209,9 @@ $(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include fu
 # One uses a variable that never changes where C wants a constant, and the other has functions that nobody calls for the card
 # that it is compiled for. gcc takes the first and leaves the second out only when it optimizes.
 $(VARIANTS:%=$(OBJECTS)/variants/%.o): THEIRS += -O1
+
+# A Flipper is built without the checks of the strings, and one plugin asks for more letters than a number has.
+$(OBJECTS)/theirs/furi/core/string.o: THEIRS += -DNDEBUG
 
 # Bad KB has a profile of its own with the same name.
 $(OBJECTS)/theirs/applications/system/hid_app/helpers/ble_hid_ext_profile.o: \

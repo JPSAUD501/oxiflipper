@@ -6,13 +6,12 @@ use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, Line, List, Message, Name, Picture, Row, Text, Touch, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, Change, Shown, Sight, Step, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Step, words::common};
 
 use crate::{FOLDER, Folder, Options, Problem, Screen, Sent, Sheet, Subghz, name_of, words};
 
 const TO_SAVE_IT: Both = Both("Listen to a remote to save it", "Ouça um controle para salvar");
 const TO_SEE_THEM: Both = Both("Put one in to see them", "Coloque um para ver");
-pub(crate) const NOT_ALL: Both = Both("Not all fit", "Não coube");
 
 impl Subghz {
     pub(crate) fn press_folder(&mut self, touch: Touch) -> Step {
@@ -65,11 +64,13 @@ impl Subghz {
     }
 
     pub(crate) fn was_listed(&mut self, failure: Option<ProblemCode>) -> Step {
+        if let Some(trouble) = failure.and_then(CardTrouble::of) {
+            return Step::Card(trouble.saying(TO_SEE_THEM));
+        }
         self.end_list();
         match failure {
             // Nobody saved anything yet, and the folder comes with the first one.
             None | Some(ProblemCode::NotFound) => Change::Moved.into(),
-            Some(ProblemCode::NoCard) => self.fail_instead(Problem::new(words::NO_CARD, TO_SEE_THEM)),
             Some(code) => self.fail_instead(Problem::file(words::DOES_NOT_OPEN, code)),
         }
     }
@@ -81,13 +82,13 @@ impl Subghz {
             folder => View::new(Name(folder), content),
         };
         let Some(folder) = self.sheet.folder() else {
-            return to.view("saved", &view(Content::Loading(sight.say(words::OPENING))));
+            return to.view("saved", &view(Content::Loading(sight.say(common::OPENING))));
         };
         let sent = self.way.top().sent;
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let open = Action::press(sight.say(common::OPEN));
             show(match folder.get(at) {
-                None => Row::fact(sight.say(NOT_ALL), ""),
+                None => Row::fact(sight.say(common::NOT_ALL), ""),
                 Some(entry) if entry.is_folder => {
                     Row::new(Name(entry.name), open).icon(Icon::Folder).detail(Detail::More)
                 }

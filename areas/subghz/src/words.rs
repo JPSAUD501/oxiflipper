@@ -55,7 +55,6 @@ pub const WIDER: Both = Both("Wider still", "Mais ainda");
 
 pub const SAVE: Both = Both("Save", "Salvar");
 pub const SAVE_AS: Both = Both("Save as", "Salvar como");
-pub const DETAILS: Both = Both("Details", "Detalhes");
 pub const MORE: Both = Both("More", "Mais");
 pub const EDIT: Both = Both("Edit", "Editar");
 /// A receiver learns the remote.
@@ -64,7 +63,6 @@ pub const DELETE: Both = Both("Delete", "Apagar");
 pub const REMOVE: Both = Both("Remove", "Tirar");
 pub const REMOVED: Both = Both("Removed", "Tirado");
 pub const UNDO: Both = Both("Undo", "Desfazer");
-pub const TRY_AGAIN: Both = Both("Try again", "Repetir");
 pub const GOT_IT: Both = Both("Got it", "Entendi");
 pub const CODE: Both = Both("Code", "Código");
 pub const SERIAL: Both = Both("Serial", "Série");
@@ -81,11 +79,7 @@ pub const SAVING: Both = Both("Saving", "Salvando");
 pub const SAVED: Both = Both("Saved", "Salvo");
 pub const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 pub const NOTHING_CHANGED: Both = Both("Nothing changed", "Nada mudou");
-pub const OPENING: Both = Both("Opening", "Abrindo");
 pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
-pub const NO_CARD: Both = Both("No SD card", "Sem cartão SD");
-pub const CARD_NOT_READ: Both = Both("SD card not read", "Cartão SD não lido");
-pub const CARD_FULL: Both = Both("SD card is full", "Cartão SD cheio");
 pub const GONE: Both = Both("It is not there any more", "Não está mais lá");
 pub const NAME_TAKEN: Both = Both("That name is taken", "Esse nome já existe");
 pub const DAMAGED: Both = Both("Damaged", "Com defeito");

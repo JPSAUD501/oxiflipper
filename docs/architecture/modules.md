@@ -35,7 +35,7 @@ Until every byte is right, nothing of the file runs, and after a refusal its mem
 
 ## Memory
 
-[`memory.x`](../../firmware/memory.x) gives the first 52 KB of RAM to what is always there, with the stack at their end. The other 140 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 7 KB without the stack.
+[`memory.x`](../../firmware/memory.x) gives the first 52 KB of RAM to what is always there, with the stack at their end. The other 140 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 25 KB without the stack, and 11 KB of that are the first screen and what the person has at home (measured with the compiler, December 2026).
 
 The arena is where it is so that the memory protection of the chip can cover it to the byte with three of its eight regions. A region is a power of two in size, starts at a multiple of it, and can leave out any of its eighths (**Read** in the ARMv7-M Architecture Reference Manual, B3.5). Nobody uses the protection yet.
 

@@ -8,7 +8,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step};
+use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, words::common};
 
 use crate::{About, Counter, Kind, Options, Problem, Screen, Sheet, Subghz, make::NOT_VALID, words};
 
@@ -189,6 +189,9 @@ impl Subghz {
 
     pub(crate) fn was_saved(&mut self, failure: Option<ProblemCode>) -> Step {
         let Screen::Saving(about) = self.screen() else { return Change::Stay.into() };
+        if let Some(step) = failure.and_then(|code| self.card_trouble(code)) {
+            return step;
+        }
         if about == About::New {
             return self.was_made(failure);
         }
@@ -208,7 +211,7 @@ impl Subghz {
         match self.screen() {
             Screen::Names(About::New) if !self.has_numbers() => {
                 let title = self.title_of_new();
-                let loading = Content::Loading(sight.say(words::OPENING));
+                let loading = Content::Loading(sight.say(common::OPENING));
                 to.view("new.opening", &View::new(Name(title.as_str()), loading));
             }
             Screen::Names(about) => {

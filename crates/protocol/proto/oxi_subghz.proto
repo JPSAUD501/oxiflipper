@@ -40,14 +40,6 @@ message SubghzSignal {
   optional uint32 seed = 17;
 }
 
-// What to do when there is something with that name already. Nothing is ever written over.
-enum OnTaken {
-  // Fail with EXISTS, and say which name is free.
-  REFUSE = 0;
-  // Take that free name, which has a number at its end.
-  NUMBER = 1;
-}
-
 // A place on the ground, in millionths of a degree.
 message SubghzPlace {
   // To the north, unless `is_south`.
@@ -310,7 +302,9 @@ message SubghzCreate {
   string kind = 3 [(size) = {bytes: 12}];
   // 0 for the first one of that kind.
   uint32 frequency = 4;
-  OnTaken on_taken = 5;
+  // When the name is taken, it gets the next one that is free, with a number, and the result says which. If not, the
+  // answer is EXISTS, and the result says that name.
+  bool is_numbered = 5;
   // Any of these that the kind has. INVALID when one of them is too long, or is not there for this kind.
   optional uint32 serial = 6;
   optional uint32 button = 7;
@@ -417,9 +411,11 @@ message SubghzEncrypt {
   option (operation) = {effect: CHANGES, is_job: true, longest_ms: 60000, tool: FILES_WRITE, is_planned: true};
   // The new file, such as "/ext/subghz/assets/keeloq_mfcodes_user".
   string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
-  // The plain one. It is a keystore as Momentum has it, and what is wrong in it makes this INVALID.
+  // The plain one, a keystore as Momentum has it. One line that is wrong makes it DAMAGED, and a key for a way of
+  // learning that nobody knows makes it UNSUPPORTED.
   string from = 2 [(size) = {bytes: 255, is_required: true}];
-  OnTaken on_taken = 3;
+  // As in "subghz.create".
+  bool is_numbered = 3;
   // What the encryption starts with, 16 bytes. Empty for some by chance.
   bytes iv = 4 [(size) = {bytes: 16}];
 }

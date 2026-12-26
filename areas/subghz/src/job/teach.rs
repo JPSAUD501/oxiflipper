@@ -14,7 +14,7 @@ use oxiflipper_subghz::{
 
 use super::air::{Catcher, Caught, There, Tuner};
 use super::card::each;
-use super::{SIGNALS, Trouble, log, owner, read, secret};
+use super::{SIGNALS, Trouble, log, owner, read, secret, without};
 use crate::{FOLDER, Found, Held, Learning, Moment, Of, Repeats, Wants, WhenFull};
 
 /// What a remote of KeeLoq has as its button while it says its seed.
@@ -38,7 +38,10 @@ pub async fn learn(
 ) -> Result<(), Trouble> {
     let old = match how.wants {
         Wants::Seed(_) => None,
-        Wants::Remote { maker, seed } => Some((owner(files, cipher, maker).await.ok_or(Refused::NoMaker)?, seed)),
+        Wants::Remote { maker, seed } => match owner(files, cipher, maker).await {
+            Some(owner) => Some((owner, seed)),
+            None => return Err(without(files, Refused::NoMaker).await),
+        },
     };
     let frequency = how.setting.frequency;
     let mut catcher = Catcher::new(frequency, Selection::ALL, false, &mut []);

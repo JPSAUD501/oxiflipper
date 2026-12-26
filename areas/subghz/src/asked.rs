@@ -5,7 +5,7 @@
 use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Progress, View};
 use oxiflipper_ports::Limits;
 use oxiflipper_protocol::oxi::{
-    JobFound, OnTaken, Operation, ProblemCode, Request, SignalSendResult, SubghzBand, SubghzCreate, SubghzCreateResult,
+    JobFound, Operation, ProblemCode, Request, SignalSendResult, SubghzBand, SubghzCreate, SubghzCreateResult,
     SubghzDecodeResult, SubghzEdit, SubghzEditResult, SubghzEncryptResult, SubghzFactsResult, SubghzFindResult,
     SubghzFrequenciesResult, SubghzKindsResult, SubghzLesson, SubghzListenResult, SubghzMakerKinds, SubghzMakers,
     SubghzPlace, SubghzRecordResult, SubghzRegionResult, SubghzRepeatResult, SubghzSave, SubghzSignal,
@@ -104,7 +104,7 @@ pub(crate) enum Asked {
 impl Subghz {
     pub(crate) fn begin_asked(request: &Request<'_>, options: &Options) -> Result<Self, ProblemCode> {
         let new = |asked, path| {
-            let path = Line::whole(path).ok_or(ProblemCode::Invalid)?;
+            let path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
             Ok(Self { path, ..Self::new(Place::new(Screen::Asked(asked)), options) })
         };
         match request {
@@ -204,7 +204,7 @@ impl Subghz {
                 if !has_name || model.recipe().given(Numbers::default(), &given).is_none() {
                     return Err(ProblemCode::Invalid);
                 }
-                let asked = Asked::Create { model, is_numbered: request.on_taken == OnTaken::Number };
+                let asked = Asked::Create { model, is_numbered: request.is_numbered };
                 Ok(Self { sheet: Sheet::New { given, free: None }, ..new(asked, request.path)? })
             }
             Request::SubghzSteps(request) => {
@@ -221,8 +221,8 @@ impl Subghz {
                     [] => None,
                     all => Some(all.try_into().map_err(|_| ProblemCode::Invalid)?),
                 };
-                let from = Line::whole(request.from).ok_or(ProblemCode::Invalid)?;
-                let asked = Asked::Encrypt { is_numbered: request.on_taken == OnTaken::Number };
+                let from = Line::whole(request.from).ok_or(ProblemCode::TooLong)?;
+                let asked = Asked::Encrypt { is_numbered: request.is_numbered };
                 Ok(Self { sheet: Sheet::Plain { from, start, free: None }, ..new(asked, request.path)? })
             }
             _ => Err(ProblemCode::Unsupported),
@@ -288,9 +288,16 @@ impl Subghz {
             self.way.replace(Screen::Done(asked));
             return Change::Opened.into();
         };
-        if let Asked::Create { is_numbered: true, .. } | Asked::Encrypt { is_numbered: true } = asked {
-            // It was to be made there, and is not.
-            self.sheet = Sheet::Nothing;
+        // It was to be made there, and is not.
+        if let (
+            Asked::Create { is_numbered: true, .. } | Asked::Encrypt { is_numbered: true },
+            Sheet::New { free, .. } | Sheet::Plain { free, .. },
+        ) = (asked, &mut self.sheet)
+        {
+            *free = None;
+        }
+        if let Some(step) = self.card_trouble(code) {
+            return step;
         }
         let why = self.why.as_ref();
         let problem = match asked {
@@ -302,8 +309,8 @@ impl Subghz {
                 return self.did_not_open(&What::File(self.path.clone()), code);
             }
             Asked::Send { .. } => Problem::sending(why, code),
-            Asked::Listen | Asked::Find | Asked::Repeat | Asked::Status => Problem::radio(why, code),
-            Asked::Record { .. } if why.is_some() => Problem::radio(why, code),
+            Asked::Listen | Asked::Find | Asked::Repeat | Asked::Status => Problem::radio(why),
+            Asked::Record { .. } if why.is_some() => Problem::radio(why),
             Asked::Record { .. } | Asked::Save | Asked::Encrypt { .. } => Problem::file(words::NOT_SAVED, code),
             Asked::Create { .. } => Problem::making(words::NOT_SAVED, why, code),
             Asked::Edit => Problem::making(words::NOTHING_CHANGED, why, code),
@@ -542,7 +549,7 @@ impl Subghz {
                 | Asked::Status
                 | Asked::Kinds(_)
                 | Asked::Steps { .. }
-                | Asked::Region => Content::Loading(sight.say(words::OPENING)),
+                | Asked::Region => Content::Loading(sight.say(common::OPENING)),
                 Asked::Save
                 | Asked::Edit
                 | Asked::Frequencies(Some(_))

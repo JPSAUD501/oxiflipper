@@ -1,0 +1,21 @@
+[package]
+name = "oxiflipper-shortcuts"
+description = "The favorites, the main menu and the arrows: what they can hold, and their files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-ui.workspace = true
+
+[dev-dependencies]
+oxiflipper-pretend = { path = "../pretend" }
+
+[lints]
+workspace = true

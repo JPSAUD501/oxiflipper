@@ -378,6 +378,9 @@ impl Subghz {
             return Change::Stay.into();
         }
         if let Some(code) = failure {
+            if let Some(step) = self.card_trouble(code) {
+                return step;
+            }
             return self.fail_instead(Problem::file(words::NOTHING_CHANGED, code).again(screen));
         }
         if let ListEdit::Remove(list, hertz) = edit {
@@ -604,7 +607,7 @@ impl Subghz {
 
     fn show_bands(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let Sheet::Region { region: Some(region), waits } = &self.sheet else {
-            let loading = Content::Loading(sight.say(words::OPENING));
+            let loading = Content::Loading(sight.say(common::OPENING));
             return to.view("bands", &View::new(sight.say(COUNTRY), loading));
         };
         let country = country(region).unwrap_or_else(|| Text::of("?"));

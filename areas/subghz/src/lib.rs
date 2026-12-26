@@ -57,7 +57,7 @@ use asked::Asked;
 use finder::Finder;
 use folder::Folder;
 pub use heard::Of;
-use heard::Rows;
+use heard::{Row, Rows};
 pub use held::{Hearing, Held, Kept, Moment};
 pub use job::{Tools, work};
 use lessons::Does;
@@ -528,18 +528,28 @@ impl Subghz {
         match work {
             Work::Listen(_) => match failure {
                 Some(code) if self.is_listening() => {
+                    if let Some(step) = self.card_trouble(code) {
+                        // It listens again when the card is back, unless there is something to look at.
+                        if self.rows.count(Of::Air) > 0 {
+                            self.quiet();
+                        }
+                        return step;
+                    }
                     self.quiet();
                     if self.rows.count(Of::Air) == 0 {
                         self.way.pop_to(|screen| matches!(screen, Screen::Listen { .. }));
                         self.way.pop();
                     }
-                    self.fail(Problem::radio(self.why.as_ref(), code))
+                    self.fail(Problem::radio(self.why.as_ref()))
                 }
                 _ => Change::Stay.into(),
             },
             Work::Record(_) => self.recorded(failure),
             Work::Decode { .. } => {
                 if let Some(code) = failure {
+                    if let Some(step) = self.card_trouble(code) {
+                        return step;
+                    }
                     self.way.pop();
                     return self.fail(Problem::file(words::DOES_NOT_OPEN, code));
                 }
@@ -571,7 +581,7 @@ impl Subghz {
             }
             Work::Find(_) => match failure {
                 _ if self.screen() != (Screen::Analyzer { is_on: true }) => STAY,
-                Some(code) => self.fail_instead(Problem::radio(self.why.as_ref(), code)),
+                Some(_) => self.fail_instead(Problem::radio(self.why.as_ref())),
                 None => self.end_search(),
             },
             Work::Repeat(_) => self.repeated(failure),
@@ -1139,12 +1149,22 @@ impl Area for Subghz {
         }
     }
 
+    fn is_unsaved(&self) -> bool {
+        let is_typing = matches!(self.screen(), Screen::TypeName(_) | Screen::TypeCounter | Screen::TypeNumber(_));
+        let has_draft = self.way.back().any(|place| matches!(place.screen, Screen::Record | Screen::Recorded));
+        // What a program listened for, it has.
+        let is_asked = matches!(self.screen(), Screen::Asked(_) | Screen::Done(_));
+        is_typing || has_draft || !is_asked && self.rows.iter(Of::Air).any(Row::can_be_saved)
+    }
+
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
         Self::begin_asked(request, around.options)
     }
 
     fn found(&self) -> JobFound<'_> {
         match self.screen() {
+            // Nothing is there yet.
+            Screen::Asked(Asked::Create { .. } | Asked::Encrypt { .. }) => self.answer_of_failed(),
             Screen::Asked(asked) | Screen::Done(asked) => self.answer(asked),
             _ => self.answer_of_failed(),
         }

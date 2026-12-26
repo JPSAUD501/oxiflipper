@@ -128,6 +128,9 @@ Pick by what the person is doing.
 | Reading a text, a file, or what a script prints | `Page` | `Reading::Words` is for our words and for a text that OK runs. `Reading::Columns` has letters that are all as wide, and `Reading::Bytes` has the bytes themselves, so a screen offers one from the other on OK, and the place stays. A file can be of any size: the page gets the part around `Scroll::place`. With `Scroll::end` it stays at what comes last until the person goes up. `notes` are what we say about the text, over a line that the text cannot draw, `mark` is where a script stopped, and `state` says what is out of sight. When OK runs it, no two texts look the same: a line that goes on from the one over it starts with an arrow, spaces that could be missed are drawn, and a letter we do not have has its number. Its arrows only read, as those of `Details` do |
 | Watching something live | `Graph`, which can have `more` and `right` as a `Message` does, and marks of time that go with it, or a `List` with `Strength` or `News` | What changes several times a second is `News`: a held key gets to its end while it does. A number that OK sends has to rest first, so stop the work and then offer to use what was found. New rows go to the end, and the selection stays on its row |
 | Typing | `Keyboard` | Offer names first: most of the time nobody has to type. What only has some lengths says so with `with_lengths`, and is not saved with another. The `Alphabet` says which letters there are: a place whose letter cannot be used is empty, and the others stay where they always are. A file that gets a new name has the cursor before its ending, by `with_cursor` |
+| Working a computer from here | `Typewriter` | Its letters are where those of `Keyboard` are, but each OK is a key that goes down there and comes up with the finger, so nothing is saved and nothing is at the end. Shift, Ctrl, Alt and Cmd go with the next key, or stay down after a second OK, and a third one lets go. They are in sight on every page, so no line says which are down. A sign that the layout of the computer does not have is not there. `Typewriter::numbers` is its number pad |
+| Opening a thing from the main menu, in the style that they chose | `Launcher` | The one place where things are looked at for fun, so nothing else uses it: everywhere else it is a `List`. Every style moves with the four arrows, goes round, and shows the whole name of the one that is selected, over its neighbors if it has to. Those are hidden whole, never cut in half. `short` is for a name of ours that a tile has no room for. In portrait the tiles are pictures, with one name under all of them |
+| Using buttons that a script or an app from elsewhere placed | `Panel` | It is always upright, because it was made for 64 by 128 dots, and the keys turn with it. While the device lies down, a mark in a free corner says to turn it. A remote of ours is a `Pad` |
 | Playing, or anything else | `Drawing` | The whole display, and the way it is held |
 
 When none fits, make or improve a piece, so that the next screen gets it too.
@@ -233,6 +236,8 @@ They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a m
 | ◂ or ▸ with a hole | The same for Left and Right |
 | A word at the foot, an answer, or a value with its arrows, light and dark changed over | The finger is on it, and it is done as the key comes up. Any other key is the way out |
 | An outline around Save, on the keyboard | OK saves in a moment, as with ○ |
+| On the keys of a computer: an outline | OK is on this key. Black is for what is down there |
+| A black Shift, Ctrl, Alt or Cmd | It goes with the next key. With a line under it, it stays down |
 | ● and a track | Holding OK does this. Beside a ● with its own word, OK has two uses |
 | ↩ | Back does this |
 | ◂ ▸ or ▴ ▾ around something | Those keys change it |
@@ -319,11 +324,13 @@ A mod can draw a picture of anything, so what protects the person is not how a s
 - **A permission is given by the firmware,** on a screen of its own, with the mod stopped. It takes a held key pressed after the question came up, or a press for what is asked again each time, such as a login. Back is always no. The firmware writes the sentence, which says "always" when it is for good, and says who asks, with a picture of its own for each: the name of the mod, or the address of the site. So a mod called "github.com" still looks like a mod. While either cannot be read whole, or has letters or spaces that could be taken for others, there is no way to say yes. So a mod has a name of at most 30 letters, and such a sentence is at most 40.
 - **A mod asks for a signal to be sent, and the person sends it,** with OK on the firmware's screen.
 
-The device locks itself after a minute without a key, or as the person sets it, but not while something goes on. Only Back wakes it: a press asks for the passcode and, when there is none, Back has to be held. That is what protects it in a pocket. The person finds the screen as it was.
+The device locks itself after a minute without a key, or as the person sets it, but not while something goes on. Only Back wakes it: a press asks for the passcode and, when there is none, Back has to be held. That is what protects it in a pocket. The person finds the screen as it was. While the passcode is typed, Back takes one step of it away, and leaves when none is left. With a passcode, Back held on the lock opens a small panel, for turning the device off and for silence.
 
 ## The dolphin
 
 It leaps when the device starts and along an update, and it is on the lock, at the first start, where a list is still empty, and at the end of a long job. Never beside a list, a failure or a question.
+
+It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far.
 
 ## Words
 

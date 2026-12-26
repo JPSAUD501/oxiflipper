@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What runs first, every time. `oxiflipper_rescue::start` decides, and this does it.
+
+#![no_std]
+#![no_main]
+
+use cortex_m_rt::{ExceptionFrame, entry, exception};
+use oxiflipper_design::Color;
+use oxiflipper_firmware_rescue::{
+    Chip, Keys, Slot,
+    clock::{self, wait},
+    has_card, jump, kept,
+    light::{self, Light},
+    open_slot,
+};
+use oxiflipper_rescue::{
+    Disk, Flash, Journal, LARGEST_UPDATER, Mode, Notes, Page, Seen, Start, State, Vectors, find_updater, finish, start,
+};
+use oxiflipper_storage::sd::Card;
+
+type Room = &'static mut [u8; LARGEST_UPDATER];
+
+#[entry]
+fn main() -> ! {
+    let mode = kept::take_mode();
+    if mode == Mode::Rom {
+        jump::run_rom();
+    }
+    // It is only taken here, so it is always there.
+    let Some(mut room) = jump::updater_room() else { jump::restart(Mode::Rom) };
+    Keys::listen();
+    let mut chip = Chip::take();
+    let mut journal = Journal::read(&mut chip);
+    let mut notes = kept::notes();
+    if matches!(journal.state(), State::Trying(_)) && notes.works {
+        // If it is not written now, it is at the next start.
+        _ = journal.note(&mut chip, State::Settled);
+    }
+    let state = *journal.state();
+    let mut seen = Seen {
+        state: &state,
+        has_firmware: has_firmware(&mut chip),
+        is_left_held: Keys::read().left,
+        is_asked: mode == Mode::Update,
+        notes,
+        has_no_updater: false,
+    };
+    loop {
+        match start(&seen) {
+            Start::Updater => {
+                room = update(&state, room);
+                seen.has_no_updater = true;
+            }
+            Start::Firmware => {
+                notes = Notes { starts: notes.starts.saturating_add(1), works: false };
+                kept::set_notes(if matches!(state, State::Trying(_)) { notes } else { Notes::default() });
+                drop(chip);
+                jump::run_firmware();
+            }
+            Start::Recovery => recover(&state, room),
+        }
+    }
+}
+
+fn has_firmware(chip: &mut Chip) -> bool {
+    let mut first = [0; 8];
+    Page::new(Page::FIRMWARE).is_some_and(|page| {
+        chip.read(page, 0, &mut first).is_ok() && Vectors::read(&first).fit(page.address()..Page::END)
+    })
+}
+
+/// Only comes back when the card has no updater.
+fn update(state: &State, room: Room) -> Room {
+    clock::run_at_16();
+    if has_card() {
+        open_slot();
+        let found = finish(async {
+            let mut disk = Disk::mount(Card::new(Slot)).await?;
+            find_updater(&mut disk, state, room).await
+        });
+        if found.is_ok() {
+            jump::run_updater(room);
+        }
+    }
+    room
+}
+
+/// How long the recovery waits for a key before it saves the battery.
+const PATIENCE: u32 = 10 * 60 * 1000 / TICK;
+/// In milliseconds.
+const TICK: u32 = 20;
+
+/// Blue waits for the person: OK installs what is on the card, Left is for a computer, and Back turns the device off.
+fn recover(state: &State, mut room: Room) -> ! {
+    clock::run_at_16();
+    let mut light = Light::start();
+    light.show(Some(Color::Blue));
+    // The key that led here is still down.
+    while Keys::read() != Keys::default() {
+        wait(TICK * 1000);
+    }
+    let mut had_card = has_card();
+    for _ in 0..PATIENCE {
+        wait(TICK * 1000);
+        let keys = Keys::read();
+        let has_card = has_card();
+        let is_new = has_card && !had_card;
+        had_card = has_card;
+        // Without a firmware there is nothing else that a card can be put in for.
+        if keys.ok || is_new && matches!(state, State::Writing(_)) {
+            light.show(Some(Color::Purple));
+            room = update(state, room);
+            light.show(Some(Color::Red));
+            wait(1_000_000);
+            light.show(Some(Color::Blue));
+        } else if keys.left {
+            light.show(None);
+            jump::restart(Mode::Rom);
+        } else if keys.back {
+            break;
+        }
+    }
+    light.show(None);
+    light::turn_off();
+    // It is on a cable.
+    jump::restart(Mode::Normal)
+}
+
+/// Nothing here should ever get to this. If it does, a computer is the way out that needs the least.
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+    jump::restart(Mode::Rom)
+}
+
+#[exception]
+unsafe fn HardFault(_: &ExceptionFrame) -> ! {
+    jump::restart(Mode::Rom)
+}

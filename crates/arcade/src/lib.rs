@@ -42,7 +42,7 @@ pub trait Game: Sized {
     fn name(&self, language: Language) -> &'static str {
         Self::ABOUT.name.of(language)
     }
-    fn picture(&self) -> &'static Drawing;
+    fn picture(&self) -> &'static Drawing<'static>;
     fn score(&self) -> u32;
     /// How the person holds the device, each time that the game begins or goes on.
     fn turn(&mut self, _turn: Turn) {}

@@ -13,3 +13,6 @@ void put_key(const char* name);
 
 /** Lets a reader do what the words say, and writes what it hears. */
 void put_reader_talk(Words* words);
+
+/** Lets a reader do slots that somebody else worked out, and writes what it saw in each, and the key after them. */
+void put_slots(Words* words);

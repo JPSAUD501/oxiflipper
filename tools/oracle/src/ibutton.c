@@ -169,6 +169,7 @@ void answer_ibutton(Words* words) {
         {"emulate", emulate},
         {"decode", decode},
         {"encode", encode},
+        {"slots", put_slots},
     };
     protocols = ibutton_protocols_alloc();
     const char* question = next_name(words);

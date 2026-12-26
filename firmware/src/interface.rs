@@ -5,12 +5,11 @@
 use embassy_futures::select::select;
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
-use oxiflipper_design::Line;
 use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_ui::{Condition, Settings, Shell};
+use oxiflipper_ui::{Condition, Ending, SdCard, Settings, Shell, Told, oxi::ProblemCode};
 
 use crate::{
     display::{self, Display},
@@ -19,8 +18,12 @@ use crate::{
     light::{self, Wish},
     power,
     shared::DisplayAndCard,
+    trial,
     turns::Turns,
 };
+
+/// How long a new firmware has to show screens and hear keys before it counts as one that works.
+const TRIAL: Duration = Duration::from_secs(5);
 
 #[embassy_executor::task]
 pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>, keys: keys::Wires) {
@@ -28,9 +31,13 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
     let mut keys = Keys::new(keys);
     let settings = Settings { sound: Some(true), ..Settings::default() };
     let mut shell = Shell::new(System::default(), settings);
+    shell.condition = Some(condition(None));
+    // Nothing reads it yet.
+    shell.sd_card(SdCard::Missing);
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     let mut now = Instant::now();
     shell.start_up(millis(now));
+    let mut trial = Some(now + TRIAL);
     loop {
         if let Some(picture) = shell.picture() {
             defmt::unwrap!(display.show(picture).await);
@@ -53,18 +60,32 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             next.await;
         }
         now = Instant::now();
+        if trial.is_some_and(|end| now > end) {
+            trial = None;
+            trial::passed();
+        }
 
         match contacts.read(keys.closed()) {
             Some((key, true)) => shell.down(key, millis(now)),
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
-        if let Some(battery) = power::news() {
-            // Nothing keeps the time yet.
-            let time = Line::default();
-            shell.condition =
-                battery.map(|battery| Condition { time, battery: battery.level, charging: battery.is_charging });
+        // Nobody here does the works of the areas yet, and a screen that waits for one has to hear that.
+        if let Some(order) = shell.order(|_| Some(0)) {
+            shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
         }
+        if let Some(battery) = power::news() {
+            shell.condition = Some(condition(battery.map(|battery| (battery.level, battery.is_charging))));
+        }
+    }
+}
+
+/// What is known of the device so far. Nothing keeps the time yet.
+fn condition(battery: Option<(u8, bool)>) -> Condition {
+    Condition {
+        battery: battery.map(|(level, _)| level),
+        charging: battery.is_some_and(|(_, is_charging)| is_charging),
+        ..Condition::default()
     }
 }
 

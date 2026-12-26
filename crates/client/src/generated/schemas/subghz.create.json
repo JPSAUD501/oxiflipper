@@ -28,13 +28,9 @@
         "maximum": 4294967295,
         "description": "0 for the first one of that kind."
       },
-      "on_taken": {
-        "type": "string",
-        "enum": [
-          "REFUSE",
-          "NUMBER"
-        ],
-        "description": "REFUSE: Fail with EXISTS, and say which name is free. NUMBER: Take that free name, which has a number at its end."
+      "is_numbered": {
+        "type": "boolean",
+        "description": "When the name is taken, it gets the next one that is free, with a number, and the result says which. If not, the answer is EXISTS, and the result says that name."
       },
       "serial": {
         "type": "integer",

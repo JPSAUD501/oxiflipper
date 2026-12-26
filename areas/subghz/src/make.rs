@@ -8,7 +8,7 @@ use oxiflipper_design::{
     View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Step, words::common};
 
 use crate::{
     About, Brand, ENDING, FOLDER, Model, Numbers, Options, Part, Place, Problem, STAY, Screen, Sheet, Subghz,
@@ -20,8 +20,10 @@ pub(crate) const NEW: Both = Both("New remote", "Novo");
 const NEW_REMOTE: Both = Both("New remote", "Novo controle");
 pub(crate) const CHOOSE: Both = Both("Choose", "Escolher");
 const NOT_SURE: Both = Both("Not sure?", "Não sabe?");
-pub(crate) const NEEDS_CARD: Both = Both("It needs the SD card", "Precisa do cartão SD");
-pub(crate) const KEYS_ARE_THERE: Both = Both("The keys of this maker are there", "As chaves do fabricante ficam nele");
+pub(crate) const NO_KEYS: Both = Both("Its keys are missing", "Faltam as chaves dele");
+pub(crate) const NOT_ON_CARD: Both = Both("The SD card has none of this maker", "O cartão não tem as do fabricante");
+/// Why to put a card in.
+pub(crate) const KEYS_ARE_THERE: Both = Both("The keys of this maker are on it", "As chaves do fabricante ficam nele");
 const NAME_IT: Both = Both("Name it", "Dar nome");
 const TEACH_IT: Both = Both("Teach it", "Cadastrar");
 const USE_IT: Both = Both("Use it", "Usar");
@@ -134,6 +136,9 @@ impl Subghz {
         }
         if failure.is_none() {
             return self.leave();
+        }
+        if let Some(trouble) = failure.and_then(CardTrouble::of) {
+            return Step::Card(trouble.saying(KEYS_ARE_THERE));
         }
         self.way.replace(Screen::NoKeys);
         Change::Opened.into()
@@ -262,8 +267,8 @@ impl Subghz {
                 let title = self.title_of_new();
                 let message = Message {
                     picture: Picture::Icon(Icon::Info),
-                    heading: sight.say(NEEDS_CARD),
-                    body: sight.say(KEYS_ARE_THERE),
+                    heading: sight.say(NO_KEYS),
+                    body: sight.say(NOT_ON_CARD),
                     progress: None,
                 };
                 let action = Some(Action::press(sight.say(words::GOT_IT)));

@@ -10,15 +10,14 @@ use oxiflipper_design::{
     Action, Battery, Content, Gauge, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Status, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Step, words::common};
 
 use crate::{
     About, Brand, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, STAY, Screen,
     Sending, Sent, Setting, Sheet, Subghz, Wants, What, Which, Work,
     finder::NOTHING_YET,
-    folder_list::NOT_ALL,
     lessons::{Course, Does, Ear, Lesson, Task, Whose},
-    make::{CHOOSE, KEYS_ARE_THERE, NEEDS_CARD},
+    make::{CHOOSE, KEYS_ARE_THERE, NO_KEYS, NOT_ON_CARD},
     name_of, words,
 };
 
@@ -273,6 +272,9 @@ impl Subghz {
     /// A step before it takes its place first, or Back would come to the same failure again.
     pub(crate) fn was_taught(&mut self, work: &Work, failure: Option<ProblemCode>) -> Step {
         let Screen::Teach(stage) = self.screen() else { return STAY };
+        if let Some(trouble) = failure.and_then(CardTrouble::of) {
+            return Step::Card(trouble.saying(KEYS_ARE_THERE));
+        }
         let problem = match (work, failure) {
             (Work::Others { .. }, None | Some(ProblemCode::NotFound)) => {
                 self.end_copies();
@@ -280,8 +282,8 @@ impl Subghz {
             }
             (_, None) => return STAY,
             (Work::Others { .. }, Some(code)) => Problem::file(words::DOES_NOT_OPEN, code),
-            (_, Some(ProblemCode::Unsupported)) if self.why.is_none() => Problem::new(NEEDS_CARD, KEYS_ARE_THERE),
-            (_, Some(code)) => Problem::radio(self.why.as_ref(), code),
+            (_, Some(ProblemCode::Unsupported)) if self.why.is_none() => Problem::new(NO_KEYS, NOT_ON_CARD),
+            (_, Some(_)) => Problem::radio(self.why.as_ref()),
         };
         self.stop_stage(stage);
         self.fail(problem)
@@ -375,14 +377,14 @@ impl Subghz {
     fn show_copies(&self, task: &Task, status: Option<Status<'_>>, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let title = sight.say(task.heading);
         let Some(copies) = self.sheet.copies() else {
-            let loading = View::new(title, Content::Loading(sight.say(words::OPENING)));
+            let loading = View::new(title, Content::Loading(sight.say(common::OPENING)));
             return to.view("teach.old", &View { status, ..loading });
         };
         let choose = Action::press(sight.say(CHOOSE));
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             show(match copies.get(at) {
                 Some(entry) => Row::new(Name(name_of(entry.name)), choose).icon(Icon::Remote),
-                None => Row::fact(sight.say(NOT_ALL), ""),
+                None => Row::fact(sight.say(common::NOT_ALL), ""),
             });
         };
         let empty = Message {

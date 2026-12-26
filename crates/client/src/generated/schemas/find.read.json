@@ -1,0 +1,90 @@
+{
+  "name": "find.read",
+  "description": "Says whether this Flipper can be found, and what it sends for that.",
+  "effect": "READS",
+  "isPlanned": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "has_tag": {
+        "type": "boolean"
+      },
+      "owner": {
+        "type": "string",
+        "enum": [
+          "NOBODY",
+          "PERSON",
+          "AGENT"
+        ],
+        "description": "NOBODY: The beacon is off. PERSON: It stays on, also after a restart, until it is turned off. AGENT: `program` has it."
+      },
+      "program": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "silence": {
+        "type": "string",
+        "enum": [
+          "NOTHING",
+          "NO_BLUETOOTH",
+          "CANNOT",
+          "IN_USE"
+        ],
+        "description": "Why nothing goes out, although it is on or would be. NOTHING: Nothing is in the way. NO_BLUETOOTH: The Bluetooth firmware is missing. CANNOT: The one that is there cannot do it. IN_USE: An app has the signal, and the beacon goes on after it."
+      },
+      "network": {
+        "type": "string",
+        "enum": [
+          "NOT_SAID",
+          "APPLE",
+          "SAMSUNG",
+          "TILE"
+        ]
+      },
+      "address": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 8,
+        "description": "The one that goes out now. Whoever reads it can follow the person."
+      },
+      "battery": {
+        "type": "string",
+        "enum": [
+          "UNSAID",
+          "FULL",
+          "MEDIUM",
+          "LOW",
+          "CRITICAL"
+        ],
+        "description": "What the tag says of the battery. Only one of Apple does."
+      },
+      "keys": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many it goes through, 15 minutes each."
+      },
+      "old": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Only in the answer of \"find.save\": the file with the tag that was there before."
+      }
+    },
+    "required": [
+      "has_tag",
+      "owner",
+      "program",
+      "silence",
+      "network",
+      "address",
+      "battery",
+      "keys",
+      "old"
+    ]
+  }
+}

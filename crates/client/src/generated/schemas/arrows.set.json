@@ -1,0 +1,83 @@
+{
+  "name": "arrows.set",
+  "description": "Says what an arrow opens. NOTHING empties it.",
+  "effect": "CHANGES",
+  "isPlanned": true,
+  "tool": "home_change",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "enum": [
+          "UP",
+          "DOWN",
+          "RIGHT",
+          "LEFT"
+        ]
+      },
+      "is_held": {
+        "type": "boolean"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "NOTHING",
+          "THING",
+          "MOD",
+          "FILE",
+          "FOLDER",
+          "PLACE",
+          "ACTION"
+        ],
+        "description": "NOTHING: An arrow that opens nothing. THING: Something saved, by its path: a remote, a card, a signal. MOD: An app of the card, by its id or its path. FILE: Any other file, by its path. PLACE: A screen, by its name: \"infrared.learn\". ACTION: Something that is done at once: \"lock\", \"lock_keys\", \"dark_display\", \"turn_off\"."
+      },
+      "to": {
+        "type": "string",
+        "maxLength": 64
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "enum": [
+          "UP",
+          "DOWN",
+          "RIGHT",
+          "LEFT"
+        ]
+      },
+      "is_held": {
+        "type": "boolean",
+        "description": "What it opens when it is held, and not when it is pressed."
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "NOTHING",
+          "THING",
+          "MOD",
+          "FILE",
+          "FOLDER",
+          "PLACE",
+          "ACTION"
+        ],
+        "description": "NOTHING: An arrow that opens nothing. THING: Something saved, by its path: a remote, a card, a signal. MOD: An app of the card, by its id or its path. FILE: Any other file, by its path. PLACE: A screen, by its name: \"infrared.learn\". ACTION: Something that is done at once: \"lock\", \"lock_keys\", \"dark_display\", \"turn_off\"."
+      },
+      "to": {
+        "type": "string",
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "key",
+      "is_held",
+      "kind",
+      "to"
+    ]
+  }
+}

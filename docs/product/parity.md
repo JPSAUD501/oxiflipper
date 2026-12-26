@@ -4,7 +4,7 @@ The goal is that a person who uses Momentum can move to Oxiflipper and miss noth
 
 ## When an area is done
 
-1. **Everything a person could do, they can do here.** Every function, every feature and every option, also the ones we would not have made. A better default does not remove the choice: it moves it to where it does not get in the way. There are two exceptions. A script cannot call functions of the firmware by name (`ffi`), because that goes around everything that keeps the device safe. And there is no Python, which Momentum has as an app: scripts here are JavaScript and TypeScript.
+1. **Everything a person could do, they can do here.** Every function, every feature and every option, also the ones we would not have made. A better default does not remove the choice: it moves it to where it does not get in the way. There are three exceptions. A script cannot call functions of the firmware by name (`ffi`), because that goes around everything that keeps the device safe. There is no Python, which Momentum has as an app: scripts here are JavaScript and TypeScript. And an update never writes the option bytes, the one-time memory and the secure keys: a package that wants other option bytes is told about, and nothing is corrected.
 2. **Their files open,** and what we save opens in the other firmware.
 3. **The same captures decode to the same values,** and what we send, upstream decodes.
 4. **It is better in a way a person can name.** Fewer steps, a clearer screen, a faster answer, or something that was not possible.
@@ -13,6 +13,8 @@ The goal is that a person who uses Momentum can move to Oxiflipper and miss noth
 The first four can be proven on a computer, and an area where they hold is **built**. Only the fifth makes it **done**. The first run on a device waits until all that a computer can prove is proven, so until then no area is called done.
 
 **Every function, feature and option** is a line in [the ledger](parity/README.md), with its place in upstream, who answers for it here, and how we know that it works. The first two of the five are read there: an area is built when none of its lines is open. The ledger also has what a person never sees but someone counts on, such as the messages of the phone apps and the functions that apps call, and says for each kind what closing it takes. A line that turns out to be missing is added before the work that it asks for.
+
+**ST's radio stack is changed last.** Until the first tests on a device are done, an update compares the one of the package and leaves the one that is there. After them, only an update that the person confirmed on that screen changes it. The lines about it in the ledger stay open until then.
 
 An area may land in parts. Each protocol goes in by itself, starting with the ones people meet every day.
 

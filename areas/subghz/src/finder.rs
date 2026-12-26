@@ -197,7 +197,7 @@ impl Subghz {
                 body: sight.say(HOLD_CLOSER),
                 progress: None,
             };
-            let action = Some(Action::press(sight.say(words::TRY_AGAIN)));
+            let action = Some(Action::press(sight.say(common::TRY_AGAIN)));
             let view = View::new(sight.say(words::FIND), Content::Message(message));
             return to.view("analyzer", &View { action, more, ..view });
         }

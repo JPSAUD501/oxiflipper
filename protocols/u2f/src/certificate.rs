@@ -8,6 +8,13 @@ const SEQUENCE: u8 = 0x30;
 const INTEGER: u8 = 0x02;
 const BITS: u8 = 0x03;
 const VERSION: u8 = 0xA0;
+const SET: u8 = 0x31;
+const OBJECT: u8 = 0x06;
+/// A date with two digits for its year, and one with four.
+const SHORT_DATE: u8 = 0x17;
+const LONG_DATE: u8 = 0x18;
+/// What a name is called by: `commonName`.
+const COMMON_NAME: [u8; 3] = [0x55, 0x04, 0x03];
 
 /// ECDSA with SHA-256.
 const SIGNED_WITH: [u8; 12] = [0x30, 0x0A, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02];
@@ -107,6 +114,58 @@ pub(crate) fn public_key(certificate: &[u8]) -> Option<&[u8; 64]> {
     point.try_into().ok()
 }
 
+/// What a certificate says about itself. Nothing checks that it is true.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct About<'a> {
+    pub name: &'a str,
+    /// The last day that it is good for: the year, the month and the day.
+    pub until: (u16, u8, u8),
+}
+
+/// Reads the certificate at the start of these bytes. There may be anything after it.
+pub fn about(certificate: &[u8]) -> Option<About<'_>> {
+    let mut whole = Der(certificate);
+    let mut parts = Der(whole.take(SEQUENCE)?);
+    let mut signed = Der(parts.take(SEQUENCE)?);
+    if signed.0.first() == Some(&VERSION) {
+        signed.take(VERSION)?;
+    }
+    signed.take(INTEGER)?;
+    // How it is signed, and by whom.
+    signed.take(SEQUENCE)?;
+    signed.take(SEQUENCE)?;
+    let until = last_day(signed.take(SEQUENCE)?)?;
+    let mut names = Der(signed.take(SEQUENCE)?);
+    loop {
+        let mut set = Der(names.take(SET)?);
+        let mut name = Der(set.take(SEQUENCE)?);
+        if name.take(OBJECT)? == COMMON_NAME {
+            let kind = *name.0.first()?;
+            return Some(About { name: str::from_utf8(name.take(kind)?).ok()?, until });
+        }
+    }
+}
+
+fn last_day(times: &[u8]) -> Option<(u16, u8, u8)> {
+    let mut times = Der(times);
+    times.take(*times.0.first()?)?;
+    let is_short = times.0.first() == Some(&SHORT_DATE);
+    let day = times.take(if is_short { SHORT_DATE } else { LONG_DATE })?;
+    let number = |at: usize, count: usize| {
+        let digits = day.get(at..at + count)?;
+        digits.iter().try_fold(0_u16, |all, digit| Some(10 * all + char::from(*digit).to_digit(10)? as u16))
+    };
+    let (year, at) = if is_short {
+        let year = number(0, 2)?;
+        // X.509 says which century two digits are of.
+        (if year < 50 { 2000 + year } else { 1900 + year }, 2)
+    } else {
+        (number(0, 4)?, 4)
+    };
+    let (month, day) = (number(at, 2)? as u8, number(at + 2, 2)? as u8);
+    ((1..=12).contains(&month) && (1..=31).contains(&day)).then_some((year, month, day))
+}
+
 struct Der<'a>(&'a [u8]);
 
 impl<'a> Der<'a> {
@@ -190,6 +249,8 @@ mod tests {
             bytes[at] = with;
             public_key(&bytes[..length]);
             public_key(&junk);
+            about(&bytes[..length]);
+            about(&junk);
         }
     }
 }

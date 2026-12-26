@@ -1,0 +1,80 @@
+{
+  "name": "alarm.save",
+  "description": "Makes an alarm, or changes one.",
+  "effect": "CHANGES",
+  "isPlanned": true,
+  "tool": "settings_change",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "number": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "0 for a new one."
+      },
+      "hour": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "minute": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "days": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Such as \"mon wed fri\". Empty to ring only once."
+      },
+      "is_off": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "number": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "From 1. When one is deleted, those after it go down by one."
+      },
+      "hour": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "minute": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "days": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Such as \"mon tue wed thu fri sat sun\". Empty when it rings only once."
+      },
+      "is_off": {
+        "type": "boolean"
+      },
+      "rings_in": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many minutes there are until it rings. 0 when it is off."
+      }
+    },
+    "required": [
+      "number",
+      "hour",
+      "minute",
+      "days",
+      "is_off",
+      "rings_in"
+    ]
+  }
+}

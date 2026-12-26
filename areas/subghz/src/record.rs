@@ -7,7 +7,9 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_subghz::Strength;
-use oxiflipper_ui::{Around, Both, Change, Choice, Errand, Language, Route, Shown, Sight, Step, Thing, words::common};
+use oxiflipper_ui::{
+    Around, Both, CardTrouble, Change, Choice, Errand, Language, Route, Shown, Sight, Step, Thing, words::common,
+};
 
 use crate::{
     About, DRAFT, For, HearsFrom, Key, Kind, Options, Problem, Radio, Recording, Screen, Sent, Setting, Subghz,
@@ -171,17 +173,17 @@ impl Subghz {
             return Change::Stay.into();
         }
         let Some(code) = failure else { return self.end_record() };
-        let mut problem = Problem::radio(self.why.as_ref(), code);
-        if code == ProblemCode::NoCard && self.samples.tenths == 0 {
-            problem = Problem::new(words::NO_CARD, PUT_ONE_IN);
-        }
         self.way.pop_to(|screen| screen == Screen::Record);
+        let problem = Problem::radio(self.why.as_ref());
         if self.samples.tenths == 0 {
-            return self.fail_instead(problem);
+            return match CardTrouble::of(code) {
+                Some(trouble) => Step::Card(trouble.saying(PUT_ONE_IN)),
+                None => self.fail_instead(problem),
+            };
         }
         self.opened_of = None;
         self.way.replace(Screen::Recorded);
-        self.fail(problem)
+        self.card_trouble(code).unwrap_or_else(|| self.fail(problem))
     }
 
     pub(crate) fn press_record(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
@@ -238,7 +240,7 @@ impl Subghz {
             Screen::Recorded => {
                 // One of the last time is on the card, and only the card says how long it is.
                 if self.samples.tenths == 0 && self.facts().is_none() {
-                    let loading = Content::Loading(sight.say(words::OPENING));
+                    let loading = Content::Loading(sight.say(common::OPENING));
                     return to.view("opening", &View::new(sight.say(words::RECORDING), loading));
                 }
                 let length = seconds(self.tenths(), sight.language());

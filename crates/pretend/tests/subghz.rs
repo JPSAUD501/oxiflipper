@@ -242,7 +242,7 @@ fn a_remote_is_heard_saved_and_sent_one_count_further() {
 
     // A counter that cannot be written is not sent, or the receiver would be ahead of the file.
     room.device.card.fail_after(0, Fault::Damaged);
-    assert_eq!(stage.does(send("/ext/subghz/Gate.sub", How::Times(1))), (Err(ProblemCode::Failed), vec![]));
+    assert_eq!(stage.does(send("/ext/subghz/Gate.sub", How::Times(1))), (Err(ProblemCode::CardUnreadable), vec![]));
     room.device.card.heal();
     room.device.radio.bar(Some(Barred::Region));
     let barred = vec![Found::Barred(Barred::Region)];
@@ -836,7 +836,7 @@ fn keys_that_were_encrypted_here_are_read_like_the_plain_ones() {
     assert_eq!(stage.does(create("/ext/subghz/Door.sub", door, Given::default(), false)).0, Ok(()));
 
     // Half of a file would look like all of it.
-    assert_eq!(stage.does(encrypt("/ext/broken.txt", "half", start)).0, Err(ProblemCode::Invalid));
+    assert_eq!(stage.does(encrypt("/ext/broken.txt", "half", start)).0, Err(ProblemCode::Unsupported));
     assert_eq!(room.device.card.file("half"), None);
 }
 

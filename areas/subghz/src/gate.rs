@@ -74,6 +74,9 @@ impl Subghz {
         if let Some(Why::Barred(_)) = self.why {
             return self.go(Screen::Refused);
         }
+        if let Some(step) = self.card_trouble(code) {
+            return step;
+        }
         self.fail(Problem::sending(self.why.as_ref(), code))
     }
 
@@ -83,7 +86,7 @@ impl Subghz {
         let sent = self.way.top().sent;
         match self.screen() {
             _ if self.facts().is_none() && sent == Sent::Nothing => {
-                to.view("opening", &View::new(name, Content::Loading(sight.say(words::OPENING))));
+                to.view("opening", &View::new(name, Content::Loading(sight.say(common::OPENING))));
             }
             Screen::Buttons => self.show_buttons(name, sent, to, sight),
             _ => self.show_invite(name, sent, to, sight),
@@ -113,7 +116,7 @@ impl Subghz {
         let message = Message { picture, heading: sight.say(heading), body, progress };
         let send = sight.say(common::SEND);
         let action = if is_recording { Action::press(send) } else { Action::at_once(send) }.sends();
-        let more = if self.has_buttons() { words::MORE } else { words::DETAILS };
+        let more = if self.has_buttons() { words::MORE } else { common::DETAILS };
         let view = View {
             action: Some(action),
             more: (!is_sending && self.facts().is_some()).then(|| sight.say(more)),

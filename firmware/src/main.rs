@@ -25,8 +25,10 @@ mod light;
 mod power;
 mod semaphore;
 mod shared;
+mod signals;
 mod speaker;
 mod time;
+mod trial;
 mod turns;
 
 use board::Board;

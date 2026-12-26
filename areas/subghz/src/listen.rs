@@ -276,7 +276,7 @@ impl Subghz {
 
     fn show_listen(&self, is_on: bool, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         if !is_on && self.from_card == FromCard::Wanted {
-            let loading = Content::Loading(sight.say(words::OPENING));
+            let loading = Content::Loading(sight.say(common::OPENING));
             return to.view("listen.opening", &View::new(sight.say(words::HEARD), loading));
         }
         let options = sight.options;
@@ -386,7 +386,7 @@ impl Subghz {
             *place = match choice {
                 Choice::Save => Action::press(sight.say(words::SAVE)),
                 Choice::Send => send,
-                Choice::Details => Action::press(sight.say(words::DETAILS)),
+                Choice::Details => Action::press(sight.say(common::DETAILS)),
             };
         });
         let count = count.count();

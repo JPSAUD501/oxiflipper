@@ -7,7 +7,7 @@ use core::array;
 
 use oxiflipper_protocol::{
     Kept, Writer,
-    oxi::{Effect, Job as Message, JobFound, JobState, LARGEST_FOUND, Operation, ProblemCode},
+    oxi::{Effect, Job as Message, JobFound, JobState, LARGEST_FOUND, Operation, Problem, ProblemCode},
 };
 
 use crate::{Actor, SessionId, history::actor, pairings::Paired, problem};
@@ -38,6 +38,8 @@ pub(crate) struct Job {
     total: u32,
     /// When it has run for as long as it may. The person sees theirs, and knows how long it may take.
     ends_at: Option<u64>,
+    /// How many kilobytes more it takes, when the card is full.
+    missing_kb: u32,
     /// The hardware was told to stop.
     is_told: bool,
     /// Where it is in the record.
@@ -61,6 +63,7 @@ impl Job {
             done: 0,
             total: 0,
             ends_at: None,
+            missing_kb: 0,
             is_told: false,
             entry: 0,
             event: 0,
@@ -92,7 +95,8 @@ impl Job {
             state: self.state,
             done: self.done,
             total: self.total,
-            problem: (self.code != ProblemCode::None).then(|| problem(self.code)),
+            problem: (self.code != ProblemCode::None)
+                .then(|| Problem { missing_kb: self.missing_kb, ..problem(self.code) }),
             found: Kept::default(),
         }
     }
@@ -198,6 +202,12 @@ impl Jobs {
         let is_new = (job.done, job.total) != (done, total);
         (job.done, job.total) = (done, total);
         is_new
+    }
+
+    pub fn lacks(&mut self, number: u32, kilobytes: u32) {
+        if let Some(job) = self.get_mut(number).filter(|job| job.runs()) {
+            job.missing_kb = kilobytes;
+        }
     }
 
     /// Ends the one that runs, with what it found until then.

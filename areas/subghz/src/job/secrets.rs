@@ -4,7 +4,7 @@
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
-use oxiflipper_files::Reader;
+use oxiflipper_files::{Error, Fault, Reader};
 use oxiflipper_ports::{Files, Random, Saving};
 use oxiflipper_subghz::{Cipher, Needs, Sealer, Secret, SecretReader, Secrets};
 
@@ -66,7 +66,7 @@ pub async fn encrypt<'f>(
     let (mut text, mut secrets, mut sealer) = (Reader::<256>::new(), SecretReader::default(), Sealer::new(start));
     let mut cipher = Chip(cipher);
     let mut saving = files.save(place(to.as_str())?).await?;
-    let (mut has_any, mut at) = (false, 0);
+    let (mut has_any, mut at, mut line) = (false, 0, 1);
     loop {
         let mut room = [0; 128];
         let count = saving.read(&mut file, at, &mut room).await?;
@@ -75,6 +75,7 @@ pub async fn encrypt<'f>(
         loop {
             let part = if count == 0 { text.finish() } else { text.next(&mut bytes) };
             let Some(part) = part else { break };
+            line = part.place.line;
             // Everything in it is to be in the new file, so one line that makes no sense is enough to stop.
             let Some(secret) = secrets.read(&part, &mut cipher)? else { continue };
             if !has_any {
@@ -84,7 +85,10 @@ pub async fn encrypt<'f>(
             saving.write(sealer.seal(&secret, &mut cipher).as_bytes()).await?;
         }
         if count == 0 {
-            return if has_any && secrets.missing().is_none() { Ok(saving) } else { Err(Trouble::Invalid) };
+            return match secrets.missing() {
+                None if has_any => Ok(saving),
+                fault => Err(Error { line, fault: fault.unwrap_or(Fault::TooFew) }.into()),
+            };
         }
     }
 }

@@ -18,7 +18,7 @@ use oxiflipper_storage::{Error, File};
 use oxiflipper_subghz::{
     BinRaw, Cipher, Code, Needs, Owner, Refused, Saved, Search, Secret, SecretReader, Secrets, SubReader,
 };
-use oxiflipper_ui::Language;
+use oxiflipper_ui::{CardTrouble, Language, card_code};
 
 use crate::{Fault, Found, Held, Recipe, What, Work, Wrong};
 
@@ -209,8 +209,15 @@ impl From<Refused> for Trouble {
 impl Trouble {
     async fn tell(self, tell: &Tell<'_, Found>) -> ProblemCode {
         let (found, code) = match self {
-            Self::Card(error) => (None, code(error)),
-            Self::File(error) => (Some(Found::Fault(fault(error))), ProblemCode::Invalid),
+            Self::Card(error) => (None, card_code(error)),
+            Self::File(error) => {
+                let fault = fault(error);
+                let code = match fault.wrong {
+                    Wrong::OtherFile | Wrong::Newer | Wrong::Unknown => ProblemCode::Unsupported,
+                    Wrong::Missing | Wrong::Value => ProblemCode::Damaged,
+                };
+                (Some(Found::Fault(fault)), code)
+            }
             Self::Radio(Untuned::NoModule) => (Some(Found::NoModule), ProblemCode::Unsupported),
             Self::Radio(Untuned::NoRadio) => (Some(Found::NoRadio), ProblemCode::Failed),
             Self::Radio(Untuned::OutOfReach) => (Some(Found::Barred(Barred::OutOfReach)), ProblemCode::Region),
@@ -225,17 +232,6 @@ impl Trouble {
             tell.fact(found).await;
         }
         code
-    }
-}
-
-const fn code(error: Error) -> ProblemCode {
-    match error {
-        Error::Gone => ProblemCode::NoCard,
-        Error::NotFound | Error::NotAFolder => ProblemCode::NotFound,
-        Error::Full | Error::FolderFull | Error::TooLarge => ProblemCode::Full,
-        Error::Exists => ProblemCode::Exists,
-        Error::BadName => ProblemCode::Invalid,
-        _ => ProblemCode::Failed,
     }
 }
 
@@ -323,15 +319,26 @@ async fn secret(files: &mut Files<'_>, cipher: &mut dyn Cipher, code: Code) -> (
 }
 
 /// What a remote of this kind needs, before there is one.
-async fn secret_of_new(files: &mut Files<'_>, cipher: &mut dyn Cipher, recipe: &Recipe) -> Result<Secret, Refused> {
+async fn secret_of_new(files: &mut Files<'_>, cipher: &mut dyn Cipher, recipe: &Recipe) -> Result<Secret, Trouble> {
     let Some(name) = recipe.key else {
         let needs = recipe.protocol.needs();
         return match table(files, cipher, needs).await {
-            Secret::None if needs != Needs::Nothing => Err(Refused::NoTable),
+            Secret::None if needs != Needs::Nothing => Err(without(files, Refused::NoTable).await),
             secret => Ok(secret),
         };
     };
-    owner(files, cipher, name).await.map(Secret::Maker).ok_or(Refused::NoMaker)
+    match owner(files, cipher, name).await {
+        Some(owner) => Ok(Secret::Maker(owner)),
+        None => Err(without(files, Refused::NoMaker).await),
+    }
+}
+
+/// Why nobody found a key: the card does not have it, or there is no card.
+async fn without(files: &mut Files<'_>, refused: Refused) -> Trouble {
+    match files.stat(ASSETS.itself()).await {
+        Err(error) if CardTrouble::of(card_code(error)).is_some() => error.into(),
+        _ => refused.into(),
+    }
 }
 
 /// A maker, by the name that its key has on the card.

@@ -16,15 +16,11 @@
       "from": {
         "type": "string",
         "maxLength": 255,
-        "description": "The plain one. It is a keystore as Momentum has it, and what is wrong in it makes this INVALID."
+        "description": "The plain one, a keystore as Momentum has it. One line that is wrong makes it DAMAGED, and a key for a way of learning that nobody knows makes it UNSUPPORTED."
       },
-      "on_taken": {
-        "type": "string",
-        "enum": [
-          "REFUSE",
-          "NUMBER"
-        ],
-        "description": "REFUSE: Fail with EXISTS, and say which name is free. NUMBER: Take that free name, which has a number at its end."
+      "is_numbered": {
+        "type": "boolean",
+        "description": "As in \"subghz.create\"."
       },
       "iv": {
         "type": "string",

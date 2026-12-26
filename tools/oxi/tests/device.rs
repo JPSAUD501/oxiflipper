@@ -262,11 +262,11 @@ fn what_is_not_marked_as_planned_works() {
         }
         let required = operation.input["required"].as_array().into_iter().flatten().filter_map(Value::as_str);
         let given = |name: &str| match &operation.input["properties"][name] {
-            schema if schema["type"] == "integer" => json!(1),
-            schema if schema["contentEncoding"] == "base64" => json!("AQ=="),
-            schema => {
+            field if field["type"] == "integer" => json!(1),
+            field if field["contentEncoding"] == "base64" => json!("AQID"),
+            field => {
                 let text = "/ext/infrared/Television.ir";
-                let longest = schema["maxLength"].as_u64().map_or(text.len(), |most| text.len().min(most as usize));
+                let longest = field["maxLength"].as_u64().map_or(text.len(), |most| text.len().min(most as usize));
                 json!(text[..longest])
             }
         };

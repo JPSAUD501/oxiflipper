@@ -138,7 +138,9 @@ fn model(maker: &str, row: usize) -> Option<Model> {
 fn making(screen: Screen, model: Model, first: u64) -> Subghz {
     let numbers = Some(Numbers { first, button: 6, counter: 2, seed: 0x5E11_3F01 });
     let naming = Naming { taken: Some(0), name: Text::of("Garagem"), keyboard: None };
-    with(over(Screen::Names(About::New), screen), Sheet::Making(Making { model, numbers, naming }))
+    let names = Screen::Names(About::New);
+    let area = if screen == names { blank(names) } else { over(names, screen) };
+    with(area, Sheet::Making(Making { model, numbers, naming }))
 }
 
 fn dial(mut area: Subghz, text: &str) -> Subghz {
@@ -395,7 +397,8 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("status", blank(Screen::Asked(Asked::Status)));
     let brand = Some(Brand::FIRST);
     give("kinds", blank(Screen::Asked(Asked::Kinds(brand))));
-    give("encrypt", asked(Asked::Encrypt { is_numbered: false }));
+    let plain = Sheet::Plain { from: Line::of("/ext/keys.txt"), start: None, free: None };
+    give("encrypt", with(asked(Asked::Encrypt { is_numbered: false }), plain));
     give("listen", file(Screen::Done(Asked::Listen)));
     give("record", file(Screen::Done(Asked::Record { seconds: 10 })));
     give("open", file(Screen::Done(Asked::Facts)));
@@ -541,11 +544,10 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
         ("unknown", Wrong::Unknown),
         ("numbers", Wrong::Value),
     ] {
-        give(words, did_not_open(Some(wrong), ProblemCode::Invalid));
+        give(words, did_not_open(Some(wrong), ProblemCode::Damaged));
     }
     give("gone", did_not_open(None, ProblemCode::NotFound));
-    give("not-read", did_not_open(None, ProblemCode::Failed));
-    let mut fault = did_not_open(Some(Wrong::Missing), ProblemCode::Invalid);
+    let mut fault = did_not_open(Some(Wrong::Missing), ProblemCode::Damaged);
     fault.way.push(Place::new(Screen::Fault));
     give("", fault);
 
@@ -553,10 +555,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("no-keys", problem(Problem::sending(None, ProblemCode::Unsupported)));
     give("not-sent", problem(Problem::sending(None, ProblemCode::Invalid)));
     give("gone", problem(Problem::sending(None, ProblemCode::NotFound)));
-    give("radio", problem(Problem::radio(Some(&Why::NoRadio), ProblemCode::Failed)));
-    let not_saved = Problem::file(words::NOT_SAVED, ProblemCode::NoCard).again(Screen::Saving(About::File));
-    let name = Text::of("Garagem");
-    give("no-card", with(problem(not_saved), Sheet::Naming(Naming { name, ..Naming::default() })));
+    give("radio", problem(Problem::radio(Some(&Why::NoRadio))));
     let mut wrong_numbers = asked(Asked::Edit);
     wrong_numbers.was_done(Asked::Edit, Some(ProblemCode::Invalid));
     give("wrong-numbers", wrong_numbers);
