@@ -1,0 +1,20 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[gate before 2026 12 25 14 32 5]
+name: Gate_2026-12-25_14,32,05
+
+[gate before 2030 1 2 3 4 59]
+name: Gate_2030-01-02_03,04,59
+
+[gate after 2026 12 25 14 32 5]
+name: 2026-12-25_14,32,05_gate
+
+[gate after 2030 1 2 3 4 59]
+name: 2030-01-02_03,04,59_gate
+
+[RAW before 2026 12 25 14 32 5]
+name: RAW_2026-12-25_14,32,05
+
+[RAW before 2030 1 2 3 4 59]
+name: RAW_2030-01-02_03,04,59

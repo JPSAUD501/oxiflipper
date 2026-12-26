@@ -3,12 +3,11 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong};
+use oxiflipper_hash::Md5;
 use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Format, Info, Place, Storage, System};
 
 use crate::{
-    Card, Failure, Path,
-    md5::Md5,
-    part,
+    Card, Failure, Path, part,
     path::LONGEST_PATH,
     tree::{Copy, Join, Walk},
 };
@@ -392,12 +391,12 @@ impl<C: Card> FileCommands<C> {
                     Some(file) => file,
                     None => file.insert(storage.open(path.on_card()).await?),
                 };
-                let count = storage.read(file, sum.len(), page.spare()).await?;
+                let count = storage.read(file, sum.count(), page.spare()).await?;
                 if count > 0 {
                     sum.add(&page.spare()[..count]);
                     return Ok(Next::More);
                 }
-                page.raw(&sum.clone().finish()).text("\r\n");
+                page.raw(&sum.clone().letters()).text("\r\n");
             }
         }
         Ok(Next::Done)

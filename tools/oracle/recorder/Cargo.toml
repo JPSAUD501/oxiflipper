@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-bundle = { path = "../../bundle" }
 oxiflipper-client.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-oracle.workspace = true

@@ -2,7 +2,7 @@
 
 //! The cards whose level changes with every bit: FDX-B, Jablotron and Guardall G-Prox II.
 
-use oxiflipper_signal::{Crc, bits};
+use oxiflipper_signal::{Crc, bits, without_every};
 
 use super::{Bytes, open_whole};
 use crate::code::{Code, odd_parity};
@@ -163,9 +163,7 @@ impl GProx2 {
     fn unmix(data: &Bytes) -> [u8; 9] {
         let mut sent = [0; 9];
         // Four bits and a zero, from behind the six of the start on. Each byte has its lowest bit first.
-        for nibble in 0..18 {
-            bits::write(&mut sent, 4 * nibble, 4, bits::read(data, 6 + 5 * nibble, 4));
-        }
+        without_every(5, data, 6, 90, &mut sent);
         let key = sent[0].reverse_bits();
         core::array::from_fn(|at| if at == 0 { key } else { sent[at].reverse_bits() ^ key })
     }

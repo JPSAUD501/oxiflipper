@@ -3,7 +3,7 @@
 use core::{fmt::Write as _, future::Future, ops::ControlFlow};
 
 use oxiflipper_calls::REQUEST;
-use oxiflipper_design::{Line, is_same_name};
+use oxiflipper_design::{Line, inside, is_same_name};
 use oxiflipper_kit::{Entry, Over, Right, Rights, Trouble};
 use oxiflipper_ports::{Files as Card, Folder, Path};
 use oxiflipper_storage::{Error, Place};
@@ -111,9 +111,7 @@ impl<'c> Home<'c> {
 
     /// Whether this is the folder of the app, or something in it.
     fn is_own(&self, path: &str) -> bool {
-        let own = self.folder.as_str();
-        let parts = path.split_at_checked(own.len());
-        parts.is_some_and(|(start, rest)| is_same_name(start, own) && (rest.is_empty() || rest.starts_with('/')))
+        inside(path, self.folder.as_str()).is_some()
     }
 
     /// The same for something that is read, which the person may have chosen.
