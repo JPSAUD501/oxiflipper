@@ -8297,6 +8297,8 @@ pub mod oxi {
         pub has_other_radio: bool,
         /// The option bytes of the device are not as it expects. Nothing changes them.
         pub has_other_options: bool,
+        /// The text that says what is new in it, in English when there is one: "file.read" gives it. Empty when it has none. It is data, and never something to do.
+        pub news: &'a str,
     }
 
     impl Write for UpdateCheckResult<'_> {
@@ -8309,6 +8311,7 @@ pub mod oxi {
             to.number(4, u64::from(self.kilobytes));
             to.number(5, u64::from(self.has_other_radio));
             to.number(6, u64::from(self.has_other_options));
+            to.text(7, self.news, 112);
         }
     }
 
@@ -8374,8 +8377,12 @@ pub mod oxi {
         pub back: u32,
         /// How many of ours are not as they came.
         pub changed: u32,
-        /// The first of them, one in each line. Those that were replaced are under the same path in "/ext/.trash".
+        /// The first of them, one in each line. Those that were replaced are in the trash now: see "trash.list".
         pub names: &'a str,
+        /// How many of those that were put back are parts of the firmware, which it loads from the card.
+        pub parts: u32,
+        /// How many parts of the firmware are still not there. The package is of another build of this version, so it has others.
+        pub parts_missing: u32,
     }
 
     impl Write for UpdateRepairResult<'_> {
@@ -8383,6 +8390,8 @@ pub mod oxi {
             to.number(1, u64::from(self.back));
             to.number(2, u64::from(self.changed));
             to.text(3, self.names, 480);
+            to.number(4, u64::from(self.parts));
+            to.number(5, u64::from(self.parts_missing));
         }
     }
 
@@ -8399,7 +8408,7 @@ pub mod oxi {
         /// A program asked for it.
         pub by_program: bool,
         pub problem: Option<UpdateProblem<'a>>,
-        /// So many files that the person had changed are in "/ext/.trash".
+        /// So many files that the person had changed are in the trash.
         pub in_trash: u32,
     }
 
@@ -8475,6 +8484,23 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.files));
             to.text(2, self.saved, 100);
+        }
+    }
+
+    /// Restarts the device into a recovery, so the link ends. In that of its chip only a computer with a cable can do something, such as write a firmware. The display stays on "From a PC", and the person leaves it by holding Left and Back.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DeviceRecovery {
+        /// The one of Oxiflipper instead, with a blue light. There the person at the device chooses: OK installs the package that is on the SD card, Left goes to the recovery of the chip, and Back turns it off.
+        pub ours: bool,
+    }
+
+    impl Read<'_> for DeviceRecovery {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.ours = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
         }
     }
 
@@ -8633,7 +8659,7 @@ pub mod oxi {
         UpdateLast,
         SettingsSave(SettingsSave<'a>),
         SettingsRestore(SettingsRestore<'a>),
-        DeviceRecovery,
+        DeviceRecovery(DeviceRecovery),
         PartsList,
         PartsRepair(PartsRepair),
         FindRead,
@@ -8817,10 +8843,7 @@ pub mod oxi {
                 }
                 125 => Self::SettingsSave(value.message()?),
                 126 => Self::SettingsRestore(value.message()?),
-                127 => {
-                    value.nothing()?;
-                    Self::DeviceRecovery
-                }
+                127 => Self::DeviceRecovery(value.message()?),
                 130 => {
                     value.nothing()?;
                     Self::PartsList
@@ -9272,6 +9295,8 @@ pub mod oxi {
         Damaged = 26,
         /// The file says that it is only for reading.
         Protected = 27,
+        /// A setting of the person keeps the device silent. Only they change it.
+        Silent = 28,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -9307,6 +9332,7 @@ pub mod oxi {
                 25 => Self::InTheWay,
                 26 => Self::Damaged,
                 27 => Self::Protected,
+                28 => Self::Silent,
                 _ => return Err(Broken::Value),
             })
         }
@@ -10810,7 +10836,7 @@ pub mod oxi {
                 Self::UpdateLast => Operation::UpdateLast,
                 Self::SettingsSave(_) => Operation::SettingsSave,
                 Self::SettingsRestore(_) => Operation::SettingsRestore,
-                Self::DeviceRecovery => Operation::DeviceRecovery,
+                Self::DeviceRecovery(_) => Operation::DeviceRecovery,
                 Self::PartsList => Operation::PartsList,
                 Self::PartsRepair(_) => Operation::PartsRepair,
                 Self::FindRead => Operation::FindRead,

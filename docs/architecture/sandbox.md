@@ -97,7 +97,7 @@ A file `.oxi`, of numbers with the lowest byte first:
 
 ## What the emulator proves
 
-QEMU has the memory protection of this core, with its regions and their eighths, the levels of privilege, and the faults with their addresses. [`app_test`](../../firmware/examples/app_test.rs) runs four real apps there, step by step beside the same app without a cage, and their pictures are the same. Then [one app](../../firmware/apps/examples/hostile.rs) tries every way out that we know, and after each the next one runs.
+QEMU has the memory protection of this core, with its regions and their eighths, the levels of privilege, and the faults with their addresses. [`app_test`](../../firmware/examples/app_test.rs) runs four real apps there, step by step beside the same app without a cage, and their pictures are the same. Then [one app](../../firmware/apps/examples/hostile.rs) tries every way out that we know, and after each the next one runs. Before all of that the trial crashes by itself: alone, while an app is open, while one runs, with a task that hangs beside one, and while DMA writes over the arena. The start after each has the right record.
 
 What it cannot say, from the ARMv7-M Architecture Reference Manual (DDI 0403E.e) where it says **Read**:
 

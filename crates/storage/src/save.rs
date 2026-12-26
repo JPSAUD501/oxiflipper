@@ -41,7 +41,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     async fn save_target<'v>(&mut self, shape: &Shape, path: &'v str) -> Result<(&'v str, Target), Error> {
-        let (folder, name) = names::split(path).ok_or(Error::IsAFolder)?;
+        let (folder, name) = names::split_path(path).ok_or(Error::IsAFolder)?;
         names::check(name)?;
         let mut folder = self.folder(shape, folder, None).await?;
         let target = match self.find(shape, folder, name).await? {

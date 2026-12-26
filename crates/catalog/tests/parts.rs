@@ -55,7 +55,7 @@ async fn worker(room: &Room) {
         let Work::Parts(work) = work else { return };
         let is_program = permit.as_ref().is_some_and(|permit| permit.by() == By::Agent);
         let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
-        let ports = Ports { card: &room.desks[0], clock, battery, machine };
+        let ports = Ports { card: &room.desks[0], clock, battery, machine, parts: &[] };
         let (stop, tell) = (running.stop(), running.tell());
         let asker = Asker { permit, is_program };
         room.ending.set(running.run(clock, || parts::work(&work, ports, parts, asker, stop, &tell)).await);

@@ -4,8 +4,9 @@ use oxiflipper_design::Text;
 use oxiflipper_rescue::DESCRIPTION;
 use oxiflipper_storage::Error;
 use oxiflipper_update::{Files as _, LAST, Part, Problem, Reason, Step};
+use oxiflipper_updating::ASKED;
 
-use crate::{ASKED, OnCard, Place, beside, called, look::has_news};
+use crate::{OnCard, Place, beside, called, look::news_of};
 
 /// Neither of the two texts is longer, in bytes.
 const LONGEST: usize = 512;
@@ -98,7 +99,7 @@ pub async fn last(card: &mut OnCard<'_, '_>) -> Result<Option<Last>, Error> {
     let place =
         Place::whole(beside(&Text::from_format(format_args!("{}/", last.folder.as_str())), DESCRIPTION).as_str());
     if let Some(place) = place
-        && has_news(card, &place).await?
+        && news_of(card, &place).await?.is_some()
     {
         last.news = Some(place);
     }

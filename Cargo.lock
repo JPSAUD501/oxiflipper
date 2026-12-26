@@ -1941,6 +1941,7 @@ dependencies = [
  "oxiflipper-animations",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-packages",
  "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
@@ -2038,6 +2039,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]
@@ -2109,12 +2111,14 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-modules",
  "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]
@@ -2313,6 +2317,7 @@ dependencies = [
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-libraries",
+ "oxiflipper-modules",
  "oxiflipper-packages",
  "oxiflipper-packs",
  "oxiflipper-ports",
@@ -2324,6 +2329,7 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-trash",
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-update",
@@ -2625,6 +2631,7 @@ dependencies = [
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-update",
+ "oxiflipper-updating",
  "stm32-metapac",
 ]
 
@@ -2923,6 +2930,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-kept"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-rescue",
+]
+
+[[package]]
 name = "oxiflipper-key-copier"
 version = "0.1.0"
 dependencies = [
@@ -3161,11 +3176,13 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-modules",
  "oxiflipper-ports",
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]
@@ -3482,6 +3499,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-stage",
  "oxiflipper-ui",
+ "oxiflipper-updating",
  "png",
 ]
 
@@ -3828,10 +3846,21 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "oxiflipper-bundle",
  "oxiflipper-files",
+ "oxiflipper-hash",
+ "oxiflipper-modules",
  "oxiflipper-pretend",
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-updating"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]

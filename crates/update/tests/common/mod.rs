@@ -13,7 +13,7 @@ use oxiflipper_rescue::{
     State, Torn, Vectors, find_updater, start,
 };
 use oxiflipper_storage::{Fault, Storage};
-use oxiflipper_update::{Device, End, Problem, Workspace, run};
+use oxiflipper_update::{Device, End, Problem, Step, Workspace, run};
 
 /// How a piece of flash is after the power went in the middle of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -171,12 +171,23 @@ pub struct Flipper {
     /// The word that survives a restart, and not a loss of power.
     pub notes: Notes,
     pub is_asked: bool,
+    /// What a firmware from before there was `.fupdate` left, to say which package it is.
+    pub old_number: Option<u32>,
+    /// What the updater said about how far it is.
+    pub told: Vec<(Step, u8)>,
 }
 
 impl Flipper {
     pub fn new(image: &[u8]) -> Self {
         let card = Pretend::new().card;
-        Self { chip: Chip::new(image, &card), card, notes: Notes::default(), is_asked: false }
+        Self {
+            chip: Chip::new(image, &card),
+            card,
+            notes: Notes::default(),
+            is_asked: false,
+            old_number: None,
+            told: Vec::new(),
+        }
     }
 
     /// Copies a package to the card, and leaves the word that it waits.
@@ -209,7 +220,7 @@ impl Flipper {
         let mut seen = Seen {
             state: journal.state(),
             has_firmware,
-            is_left_held: false,
+            wants_recovery: false,
             is_asked: self.is_asked,
             notes: self.notes,
             has_no_updater: false,
@@ -241,7 +252,9 @@ impl Flipper {
         let device = Device { target: 7, end: Page::COUNT, options: [0; 128], radio: None };
         let mut work = Box::new(Workspace::new());
         let myself = updater(&program(9, 300));
-        run(&mut files, &mut self.chip, &device, &myself, &mut work, &mut |_, _| {})
+        run(&mut files, &mut self.chip, &device, self.old_number, &myself, &mut work, &mut |step, done| {
+            self.told.push((step, done))
+        })
     }
 }
 
@@ -288,8 +301,9 @@ pub fn package(image: Option<&[u8]>, files: &[(&str, &str)]) -> Parts {
         image: image.map(<[u8]>::to_vec),
         updater: updater(&program(5, 900)),
         resources: if files.is_empty() { None } else { resources(files) },
+        news: [None, None],
+        pictures: None,
         time: 1_766_620_800,
-        news: None,
     }
 }
 

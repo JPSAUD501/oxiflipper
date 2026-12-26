@@ -19,11 +19,8 @@ pub mod words;
 pub use card::{OnCard, beside, is_file, kilobytes, path};
 pub use hand::{Asker, Ports, Word, is_too_low, leave_word, restart};
 pub use last::{Asked, Last, Outcome, last, put_back_for, screen_after};
-pub use look::{NEWS, Walk, describe, described};
-pub use package::{Package, Packages, Place, Radios, Version, called, version, version_of};
+pub use look::{Walk, describe, described, news_of};
+pub use package::{Package, Packages, Place, Radios, Version, called, news_in, version, version_of};
 
 /// The one that is in use.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// Beside the end of the last update: who asked for it, and from where. The updater does not know.
-const ASKED: &str = "update/.asked";

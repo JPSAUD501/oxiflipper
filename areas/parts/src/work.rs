@@ -17,6 +17,7 @@ use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{Ending, card_code};
 use oxiflipper_update::{Files as _, Reason};
+use oxiflipper_updating::Reader;
 
 /// The name of a screen, such as "infrared.learn".
 pub type Screen = Text<32>;
@@ -35,6 +36,7 @@ pub enum Work {
         place: Option<Place>,
         wants: Screen,
         may_be_unsigned: bool,
+        reader: Reader,
     },
 }
 
@@ -133,7 +135,7 @@ async fn begin(
     }
     let offer = choose(card, ports).await.map_err(card_code)?;
     tell.fact(Found::Offer(offer.clone())).await;
-    let Work::PutBack { place: chosen, wants, may_be_unsigned } = work else { return Ok(false) };
+    let Work::PutBack { place: chosen, wants, may_be_unsigned, reader } = work else { return Ok(false) };
     let (place, needs) = match offer {
         Offer::Package { place, other, needs, .. }
             if chosen.as_ref().map_or(other.is_none(), |chosen| *chosen == place) =>
@@ -157,7 +159,7 @@ async fn begin(
         return Err(ProblemCode::Full);
     }
     let wants = if wants.as_str().is_empty() { "parts" } else { wants.as_str() };
-    let word = Word { date: ports.clock.date(), by_program: asker.is_program, wants: Some(wants) };
+    let word = Word { date: ports.clock.date(), by_program: asker.is_program, wants: Some(wants), reader: *reader };
     leave_word(card, &place, word).await.map_err(card_code)?;
     Ok(true)
 }
@@ -176,17 +178,17 @@ const fn code(trouble: Trouble) -> ProblemCode {
 /// or what is wrong with one that nobody can read, in this order. It does not read all of the package: the updater does
 /// that before it changes anything.
 async fn choose(card: &mut OnCard<'_, '_>, ports: Ports<'_>) -> Result<Offer, Error> {
-    let (target, here) = (ports.machine.chip().target, version(VERSION));
+    let (chip, here) = (ports.machine.chip(), version(VERSION));
     let (mut best, mut offer) = ((0, None), Offer::Nothing);
     let mut walk = Walk::START;
     while let Some(place) = walk.next(card).await? {
         let Some(place) = place else { continue };
-        let (rank, found) = match describe(card, &place).await? {
+        let (rank, found) = match describe(card, &place, &chip.options).await? {
             Err(reason) => ((1, None), Offer::Broken(reason)),
-            Ok(description) => {
+            Ok((description, _)) => {
                 let name = called(&description.info);
                 let version = version_of(name.as_str());
-                if version.is_none() || (target != 0 && description.target != target) {
+                if version.is_none() || (chip.target != 0 && description.target != chip.target) {
                     continue;
                 }
                 let is_other = version != here;

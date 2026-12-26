@@ -12,10 +12,10 @@ use oxiflipper_firmware_rescue::{
     clock::{self, wait},
     has_card, jump, kept,
     light::{self, Light},
-    open_slot,
+    open_slot, radios,
 };
 use oxiflipper_rescue::{
-    Disk, Flash, Journal, LARGEST_UPDATER, Mode, Notes, Page, Seen, Start, State, Vectors, find_updater, finish, start,
+    Disk, Journal, LARGEST_UPDATER, Mode, Notes, Page, Seen, Start, State, find_updater, finish, start,
 };
 use oxiflipper_storage::sd::Card;
 
@@ -23,6 +23,7 @@ type Room = &'static mut [u8; LARGEST_UPDATER];
 
 #[entry]
 fn main() -> ! {
+    radios::stop();
     let mode = kept::take_mode();
     if mode == Mode::Rom {
         jump::run_rom();
@@ -40,8 +41,8 @@ fn main() -> ! {
     let state = *journal.state();
     let mut seen = Seen {
         state: &state,
-        has_firmware: has_firmware(&mut chip),
-        is_left_held: Keys::read().left,
+        has_firmware: Page::new(Page::FIRMWARE).is_some_and(|page| page.has_program(&mut chip)),
+        wants_recovery: Keys::read().left || mode == Mode::Recovery,
         is_asked: mode == Mode::Update,
         notes,
         has_no_updater: false,
@@ -61,13 +62,6 @@ fn main() -> ! {
             Start::Recovery => recover(&state, room),
         }
     }
-}
-
-fn has_firmware(chip: &mut Chip) -> bool {
-    let mut first = [0; 8];
-    Page::new(Page::FIRMWARE).is_some_and(|page| {
-        chip.read(page, 0, &mut first).is_ok() && Vectors::read(&first).fit(page.address()..Page::END)
-    })
 }
 
 /// Only comes back when the card has no updater.

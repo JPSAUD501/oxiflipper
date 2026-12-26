@@ -111,7 +111,7 @@ impl<A: App> Shell<A> {
                     !self.is_covered() && !is_down && !is_busy && nature.says != Says::Asking
                 }
             }
-            && (rank != Rank::Notice || !self.is_acting() || over_lent.is_some());
+            && (rank != Rank::Notice || (!self.is_acting() || over_lent.is_some()) && !nature.keeps_notices);
         if may_come {
             return self.let_in(number);
         }

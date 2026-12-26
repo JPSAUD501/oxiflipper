@@ -179,7 +179,10 @@ fn a_cut_while_the_card_is_written_loses_no_file() {
         assert_eq!(file("a/one.txt").as_deref(), Some("1"), "at {at}");
         assert_eq!(file("a/two.txt").as_deref(), Some("two"), "at {at}");
         assert_eq!(file("a/three.txt"), None, "at {at}");
-        assert_eq!(file(".trash/a/three.txt").as_deref(), Some("changed by the person"), "at {at}");
+        let mut folders = flipper.card.names(".trash");
+        folders.retain(|name| !name.ends_with(".txt"));
+        let thrown = folders.iter().find_map(|id| file(&format!(".trash/{id}/three.txt")));
+        assert_eq!(thrown.as_deref(), Some("changed by the person"), "at {at}");
         assert_eq!(file("a/mine.txt").as_deref(), Some("mine"), "at {at}");
         assert_eq!(file("b/four.txt").as_deref(), Some("4"), "at {at}");
         assert_eq!(file(SETTING.0).map(String::into_bytes).as_deref(), Some(SETTING.1), "at {at}");

@@ -28,6 +28,11 @@ impl Page {
     pub const RESIDENT: u8 = 6;
     /// The first of the firmware. The journal is between the two.
     pub const FIRMWARE: u8 = 8;
+    /// Where the firmware keeps a theme and, behind it, its settings, with `crates/kept`. They are the last ones that are
+    /// ours, so they stay where they are when it grows. `firmware/memory.x` has the same. Another firmware takes them as
+    /// its own.
+    pub const THEME: Range<u8> = Self::STORE.start - 5..Self::STORE.start;
+    pub const STORE: Range<u8> = Self::COUNT - 4..Self::COUNT;
 
     pub const FIRST: Self = Self(0);
 
@@ -55,6 +60,12 @@ impl Page {
 
     pub const fn address(self) -> u32 {
         Self::START + self.0 as u32 * PAGE as u32
+    }
+
+    /// Whether what is here begins as a program does that starts here.
+    pub fn has_program(self, flash: &mut impl Flash) -> bool {
+        let mut first = [0; 8];
+        flash.read(self, 0, &mut first).is_ok() && Vectors::read(&first).fit(self.address()..Self::END)
     }
 }
 

@@ -218,7 +218,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::UpdateRepair(_) | Request::UpdateLast => Area::Update,
         Request::PartsList | Request::PartsRepair(_) => Area::Update,
         Request::SettingsSave(_) | Request::SettingsRestore(_) => Area::Backup,
-        Request::DeviceRecovery | Request::BatteryRead => Area::Power,
+        Request::DeviceRecovery(_) | Request::BatteryRead => Area::Power,
         Request::FindRead | Request::FindStart | Request::FindStop | Request::FindSave(_) => Area::Find,
         Request::PinsLook
         | Request::PinsSet(_)

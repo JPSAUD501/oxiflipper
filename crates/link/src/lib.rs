@@ -1524,7 +1524,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::UpdateLast
             | Request::SettingsSave(_)
             | Request::SettingsRestore(_)
-            | Request::DeviceRecovery
+            | Request::DeviceRecovery(_)
             | Request::PartsList
             | Request::PartsRepair(_)
             | Request::FindRead
@@ -1840,7 +1840,8 @@ pub const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Protected
         | ProblemCode::CardLocked
         | ProblemCode::InTheWay
-        | ProblemCode::Damaged => ProblemRetry::AfterChange,
+        | ProblemCode::Damaged
+        | ProblemCode::Silent => ProblemRetry::AfterChange,
     };
     Problem { code, retry, job: 0, again_after_ms: 0, missing_kb: 0 }
 }

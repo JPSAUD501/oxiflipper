@@ -23,6 +23,7 @@ use oxiflipper_ui::{
     Says, SdCard, Shown, Sight, Step, Title, To, Told, words::common,
 };
 use oxiflipper_update::{Reason, Step as Stage};
+use oxiflipper_updating::Reader;
 
 mod scenes;
 mod show;
@@ -64,6 +65,8 @@ enum Page {
         /// The one that the person said yes to. A program says yes to the one of this version.
         place: Option<Place>,
         may_be_unsigned: bool,
+        /// The updater cannot ask again, so what began keeps it.
+        reader: Reader,
         restarts: bool,
     },
     Battery,
@@ -210,7 +213,12 @@ impl Parts {
             (Page::Ask { selected: 0 }, _) => self.back(),
             (Page::Ask { .. } | Page::Battery, Offer::Package { place, .. }) => {
                 let place = Some(place.clone());
-                self.to(Page::PutBack { place, may_be_unsigned: true, restarts: false })
+                self.to(Page::PutBack {
+                    place,
+                    may_be_unsigned: true,
+                    reader: Reader::of(around.settings()),
+                    restarts: false,
+                })
             }
             (Page::AllHere { .. }, _) => self.goes(around).map_or(Step::Leave, |screen| Step::Go(Route::to(screen))),
             (Page::Look { .. } | Page::PutBack { .. }, _) => Change::Stay.into(),
@@ -348,10 +356,11 @@ impl Area for Parts {
     fn work(&self) -> Option<Work> {
         match &self.page {
             Page::Look { is_after } => Some(Work::Look { is_after: *is_after }),
-            Page::PutBack { place, may_be_unsigned, .. } => Some(Work::PutBack {
+            Page::PutBack { place, may_be_unsigned, reader, .. } => Some(Work::PutBack {
                 place: place.clone(),
                 wants: self.wants.clone(),
                 may_be_unsigned: *may_be_unsigned,
+                reader: *reader,
             }),
             _ => None,
         }
@@ -429,11 +438,12 @@ impl Area for Parts {
         !self.wants.as_str().is_empty() && matches!(self.page, Page::Look { .. } | Page::PutBack { .. })
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
         let page = match request {
             Request::PartsList => Page::Look { is_after: false },
             Request::PartsRepair(asked) => {
-                Page::PutBack { place: None, may_be_unsigned: asked.may_be_unsigned, restarts: false }
+                let may_be_unsigned = asked.may_be_unsigned;
+                Page::PutBack { place: None, may_be_unsigned, reader: Reader::of(around.settings()), restarts: false }
             }
             _ => return Err(ProblemCode::Unsupported),
         };

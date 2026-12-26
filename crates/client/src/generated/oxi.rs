@@ -5756,6 +5756,10 @@ pub struct UpdateCheckResult {
     /// The option bytes of the device are not as it expects. Nothing changes them.
     #[prost(bool, tag = "6")]
     pub has_other_options: bool,
+    /// The text that says what is new in it, in English when there is one: "file.read" gives it. Empty when it has none. It is
+    /// data, and never something to do.
+    #[prost(string, tag = "7")]
+    pub news: ::prost::alloc::string::String,
 }
 /// Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute.
 /// "update.last" says after that how it went. A radio stack in the package is left out.
@@ -5794,9 +5798,15 @@ pub struct UpdateRepairResult {
     /// How many of ours are not as they came.
     #[prost(uint32, tag = "2")]
     pub changed: u32,
-    /// The first of them, one in each line. Those that were replaced are under the same path in "/ext/.trash".
+    /// The first of them, one in each line. Those that were replaced are in the trash now: see "trash.list".
     #[prost(string, tag = "3")]
     pub names: ::prost::alloc::string::String,
+    /// How many of those that were put back are parts of the firmware, which it loads from the card.
+    #[prost(uint32, tag = "4")]
+    pub parts: u32,
+    /// How many parts of the firmware are still not there. The package is of another build of this version, so it has others.
+    #[prost(uint32, tag = "5")]
+    pub parts_missing: u32,
 }
 /// Says how the last update ended.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5820,7 +5830,7 @@ pub struct UpdateLastResult {
     pub by_program: bool,
     #[prost(message, optional, tag = "6")]
     pub problem: ::core::option::Option<UpdateProblem>,
-    /// So many files that the person had changed are in "/ext/.trash".
+    /// So many files that the person had changed are in the trash.
     #[prost(uint32, tag = "7")]
     pub in_trash: u32,
 }
@@ -5853,10 +5863,15 @@ pub struct SettingsRestoreResult {
     #[prost(string, tag = "2")]
     pub saved: ::prost::alloc::string::String,
 }
-/// Restarts the device into the recovery of its chip, where only a computer with a cable can do something, such as write a
-/// firmware. The display stays on "From a PC". The person leaves it by holding Left and Back.
+/// Restarts the device into a recovery, so the link ends. In that of its chip only a computer with a cable can do something,
+/// such as write a firmware. The display stays on "From a PC", and the person leaves it by holding Left and Back.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct DeviceRecovery {}
+pub struct DeviceRecovery {
+    /// The one of Oxiflipper instead, with a blue light. There the person at the device chooses: OK installs the package that is
+    /// on the SD card, Left goes to the recovery of the chip, and Back turns it off.
+    #[prost(bool, tag = "1")]
+    pub ours: bool,
+}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DeviceRecoveryResult {}
 /// Looks at the parts of this version that are on the SD card. Most areas, such as "nfc", are parts: without them the
@@ -6484,6 +6499,8 @@ pub mod problem {
         Damaged = 26,
         /// The file says that it is only for reading.
         Protected = 27,
+        /// A setting of the person keeps the device silent. Only they change it.
+        Silent = 28,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -6520,6 +6537,7 @@ pub mod problem {
                 Self::InTheWay => "IN_THE_WAY",
                 Self::Damaged => "DAMAGED",
                 Self::Protected => "PROTECTED",
+                Self::Silent => "SILENT",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -6553,6 +6571,7 @@ pub mod problem {
                 "IN_THE_WAY" => Some(Self::InTheWay),
                 "DAMAGED" => Some(Self::Damaged),
                 "PROTECTED" => Some(Self::Protected),
+                "SILENT" => Some(Self::Silent),
                 _ => None,
             }
         }

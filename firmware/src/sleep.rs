@@ -43,14 +43,21 @@ pub fn stops() -> u32 {
     STOPS.load(Relaxed)
 }
 
-/// Waits for the next interrupt. `main` calls it again and again, below everything else.
-pub fn rest(core: &mut SCB) {
-    // An interrupt ends the deep sleep also while it is off, and runs right after this, when the clocks are back.
-    let may_stop = || !AWAKE.is_held() && !IS_LIGHT.load(Relaxed) && !DCB::is_debugger_attached();
-    if !interrupt::free(|_| may_stop() && stop(core)) {
-        asm::dsb();
-        asm::wfi();
-    }
+/// Waits for the next interrupt. `main` calls it again and again, below everything else. It comes back at once when
+/// `has_work` says that there is something for `main` to do.
+pub fn rest(core: &mut SCB, has_work: impl FnOnce() -> bool) {
+    // An interrupt ends a sleep also while it is off, and runs right after this, when the clocks are back. So none can
+    // give `main` something to do between the question and the sleep.
+    interrupt::free(|_| {
+        if has_work() {
+            return;
+        }
+        let may_stop = !AWAKE.is_held() && !IS_LIGHT.load(Relaxed) && !DCB::is_debugger_attached();
+        if !(may_stop && stop(core)) {
+            asm::dsb();
+            asm::wfi();
+        }
+    });
 }
 
 /// The deep sleep. Only the slow crystal goes on, and with it the clock of the tasks and the date. It says whether it

@@ -70,6 +70,7 @@ oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
 oxiflipper-update = { path = "crates/update" }
+oxiflipper-updating = { path = "crates/updating" }
 oxiflipper-usb = { path = "crates/usb" }
 oxiflipper-viewer = { path = "crates/viewer" }
 # Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.

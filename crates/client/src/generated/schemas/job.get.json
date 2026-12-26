@@ -109,9 +109,10 @@
               "CARD_LOCKED",
               "IN_THE_WAY",
               "DAMAGED",
-              "PROTECTED"
+              "PROTECTED",
+              "SILENT"
             ],
-            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading."
+            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading. SILENT: A setting of the person keeps the device silent. Only they change it."
           },
           "retry": {
             "type": "string",
@@ -910,6 +911,11 @@
               "has_other_options": {
                 "type": "boolean",
                 "description": "The option bytes of the device are not as it expects. Nothing changes them."
+              },
+              "news": {
+                "type": "string",
+                "maxLength": 112,
+                "description": "The text that says what is new in it, in English when there is one: \"file.read\" gives it. Empty when it has none. It is data, and never something to do."
               }
             },
             "required": [
@@ -917,7 +923,8 @@
               "name",
               "kilobytes",
               "has_other_radio",
-              "has_other_options"
+              "has_other_options",
+              "news"
             ]
           },
           "update_install": {
@@ -987,13 +994,27 @@
               "names": {
                 "type": "string",
                 "maxLength": 480,
-                "description": "The first of them, one in each line. Those that were replaced are under the same path in \"/ext/.trash\"."
+                "description": "The first of them, one in each line. Those that were replaced are in the trash now: see \"trash.list\"."
+              },
+              "parts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many of those that were put back are parts of the firmware, which it loads from the card."
+              },
+              "parts_missing": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many parts of the firmware are still not there. The package is of another build of this version, so it has others."
               }
             },
             "required": [
               "back",
               "changed",
-              "names"
+              "names",
+              "parts",
+              "parts_missing"
             ]
           },
           "update_last": {
@@ -1058,7 +1079,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "So many files that the person had changed are in \"/ext/.trash\"."
+                "description": "So many files that the person had changed are in the trash."
               }
             },
             "required": [

@@ -18,12 +18,12 @@ const ONCE_WITHOUT_A_DOT: [&str; 6] =
     [".bt.settings", ".bt.keys", ".desktop.settings", ".notification.settings", ".slideshow", ".dolphin.state"];
 
 /// Writes the settings to an archive that Momentum takes back, and gives its size. What `leave_out` says yes to is not
-/// in it. The file is there whole or not at all.
+/// in it. The file is there whole or not at all. Each file goes through `room`, which has a block at least.
 pub async fn save_settings<F: Files>(
     files: &mut F,
     to: &str,
     leave_out: impl Fn(&str) -> bool,
-    work: &mut Workspace,
+    room: &mut [u8],
 ) -> Result<u64, Reason> {
     const NEW: &str = ".new";
     let new = Path::of(&[to, NEW]).ok_or(Reason::CardWrite)?;
@@ -56,17 +56,19 @@ pub async fn save_settings<F: Files>(
         let mut file = files.open(&path).await.map_err(Reason::reading)?;
         let mut from = 0;
         while from < info.size {
-            let count = files.read(&mut file, from, &mut work.input).await.map_err(Reason::reading)?;
+            let count = files.read(&mut file, from, room).await.map_err(Reason::reading)?;
             if count == 0 {
                 return Err(Reason::CardRead);
             }
-            append(files, &mut copy, &mut at, &work.input[..count]).await?;
+            append(files, &mut copy, &mut at, &room[..count]).await?;
             from += count as u64;
         }
         let filling = (info.size.next_multiple_of(BLOCK as u64) - info.size) as usize;
-        append(files, &mut copy, &mut at, &[0; BLOCK][..filling]).await?;
+        append_zeros(files, &mut copy, &mut at, filling, room).await?;
     }
-    append(files, &mut copy, &mut at, &[0; 2 * BLOCK]).await?;
+    for _ in 0..2 {
+        append_zeros(files, &mut copy, &mut at, BLOCK, room).await?;
+    }
     files.replace(&new, to).await.map_err(Reason::writing)?;
     Ok(at)
 }
@@ -86,6 +88,19 @@ pub(crate) async fn append<F: Files>(
         bytes = &bytes[count..];
     }
     Ok(())
+}
+
+/// At most a block of zeros. They are made in `room`, because the updater has no space for some that lie in it.
+async fn append_zeros<F: Files>(
+    files: &mut F,
+    file: &mut File,
+    at: &mut u64,
+    count: usize,
+    room: &mut [u8],
+) -> Result<(), Reason> {
+    let zeros = room.get_mut(..count).ok_or(Reason::CardWrite)?;
+    zeros.fill(0);
+    append(files, file, at, zeros).await
 }
 
 /// Deletes a file, if there is one.
@@ -128,7 +143,7 @@ impl<F: Files> Sink<F> for Restore {
                 let once = ONCE_WITHOUT_A_DOT.iter().any(|now| now.strip_prefix('.') == Some(name));
                 let path = Path::of(&[SETTINGS, "/", if once { "." } else { "" }, name]).ok_or(Reason::Damaged)?;
                 // Momentum keeps no folder in there, so this is no copy of settings.
-                if name.contains('/') {
+                if name.bytes().any(|letter| letter == b'/') {
                     return Err(Reason::Damaged);
                 }
                 if self.writes {

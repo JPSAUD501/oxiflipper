@@ -4,8 +4,8 @@
 
 use oxiflipper_design::{Line, Text};
 pub use oxiflipper_packages::words::*;
-use oxiflipper_ui::{Both, Language, words::card};
-use oxiflipper_update::{Problem, Reason, Step};
+use oxiflipper_ui::{Both, Language};
+pub use oxiflipper_updating::{reason, step};
 
 pub const UPDATE: Both = Both("Update", "Atualização");
 pub const LOOKING: Both = Both("Looking for a new version", "Procurando uma versão nova");
@@ -27,6 +27,9 @@ pub const BLUETOOTH: Both = Both("Bluetooth stays", "O Bluetooth fica");
 pub const OTHER_BLUETOOTH: Both =
     Both("This brings another one. Changing it is not ready yet", "Este traz outro. Trocar ainda não está pronto");
 
+pub const CHIP_STAYS: Both = Both("Chip settings stay", "Ajustes do chip ficam");
+pub const OTHER_OPTIONS: Both =
+    Both("This one expects others. Nothing here changes them", "Este espera outros. Nada aqui muda os seus");
 pub const OTHER_FLIPPER: Both = Both("Not for this Flipper", "Não serve neste Flipper");
 pub const OTHER_MODEL: Both = Both("It was made for another model", "Foi feito para outro modelo");
 pub const TOO_OLD: Both = Both("Too old to install", "Antigo demais");
@@ -45,8 +48,6 @@ pub const STILL_HERE: Both = Both("The version of before is still here", "A vers
 
 pub const UPDATED: Both = Both("Updated", "Atualizado");
 pub const AS_BEFORE: Both = Both("Everything is as it was", "Está tudo como antes");
-pub const SOME_SETTINGS: Both =
-    Both("Some settings did not come back. Look at them once", "Alguns ajustes não voltaram. Dê uma olhada");
 pub const NO_FILES: Both = Both("Files for the SD card are missing", "Faltam arquivos no cartão SD");
 pub const NEWS: Both = Both("What is new", "Novidades");
 
@@ -89,11 +90,25 @@ pub const PUT_OURS: Both = Both("Put ours back?", "Repor os nossos?");
 pub const SEE_WHICH: Both = Both("See which", "Ver quais");
 pub const CHANGED: Both = Both("Changed", "Mudados");
 
+pub const PARTS_MISSING: Both = Both("Parts are missing", "Faltam partes");
+pub const OTHER_BUILD: Both = Both(
+    "It is not the package that you installed. Copy that one",
+    "Este não é o pacote que você instalou. Copie aquele",
+);
+pub const TRASH: Both = Both("Trash", "Lixeira");
+pub const WHICH_ONES: Both = Both("Which ones", "Quais");
+pub const NOT_OPENED: Both = Both("It does not open", "Não abre");
+pub const NOT_THERE: Both = Both("It is not there any more", "Não está mais lá");
+
 pub const NO_UPDATE: Both = Both("No update yet", "Nenhuma ainda");
 
 pub const FROM_COMPUTER: Both = Both("From a PC", "Por um PC");
 pub const CONNECT: Both = Both("Connect the cable", "Ligue o cabo");
 pub const TO_LEAVE: Both = Both("To leave, hold Left and Back", "Para sair, segure Esquerda e Voltar");
+pub const RECOVERY: Both = Both("Recovery", "Recuperar");
+pub const BLUE_LIGHT: Both = Both("The light goes blue", "A luz fica azul");
+pub const RECOVERY_KEYS: Both =
+    Both("OK: from the card. Left: from a PC. Back: off", "OK: do cartão. Esquerda: por um PC. Voltar: desliga");
 
 pub const STEP: Both = Both("Step", "Etapa");
 pub const REASON: Both = Both("Reason", "Motivo");
@@ -131,70 +146,18 @@ pub const HELP_TEXT: Both = Both(
      Nada mesmo: tire a bateria e coloque de novo.",
 );
 
-pub const fn step(step: Step) -> Both {
-    match step {
-        Step::Package => Both("Read the package", "Ler o pacote"),
-        Step::Check => Both("Check the firmware", "Conferir o firmware"),
-        Step::Save => Both("Save the settings", "Salvar os ajustes"),
-        Step::Bluetooth => Both("Look at Bluetooth", "Ver o Bluetooth"),
-        Step::Options => Both("Look at the chip", "Ver o chip"),
-        Step::Write => Both("Write the firmware", "Escrever o firmware"),
-        Step::Compare => Both("Read it back", "Ler o que escreveu"),
-        Step::Restore => Both("Bring back the settings", "Devolver os ajustes"),
-        Step::Clean => Both("Tidy the SD card", "Arrumar o cartão SD"),
-        Step::Files => Both("Put in the new files", "Pôr os arquivos novos"),
-    }
-}
+/// Letters of a folder that still fit in the question.
+const LONGEST: usize = 20;
 
-/// Why it did not work, in a sentence. A number of 0 is one that nobody knows any more.
-pub fn reason(problem: &Problem, target: u32, language: Language) -> Line {
-    let file = problem.part.map_or("", |part| part.name());
-    let words = |words: Both| Line::of(words.of(language));
-    let pick = |english: core::fmt::Arguments<'_>, portuguese: core::fmt::Arguments<'_>| match language {
-        Language::English => Line::from_format(english),
-        Language::Portuguese => Line::from_format(portuguese),
-    };
-    match problem.reason {
-        Reason::NotWhole if file.is_empty() => {
-            words(Both("A file of the package is missing", "Falta um arquivo do pacote"))
-        }
-        Reason::NotWhole => pick(
-            format_args!("A file of the package is missing: {file}"),
-            format_args!("Falta um arquivo do pacote: {file}"),
-        ),
-        Reason::Damaged if file.is_empty() => {
-            words(Both("A file is not as it was made", "Um arquivo não está como foi feito"))
-        }
-        Reason::Damaged => {
-            pick(format_args!("{file} is not as it was made"), format_args!("{file} não está como foi feito"))
-        }
-        Reason::OtherModel(0) => words(OTHER_MODEL),
-        Reason::OtherModel(model) => pick(
-            format_args!("The package is for target {model}, and this is {target}"),
-            format_args!("O pacote é para o modelo {model}, e este é o {target}"),
-        ),
-        Reason::TooOld(0) => words(Both("The package is too old", "O pacote é antigo demais")),
-        Reason::TooOld(version) => pick(
-            format_args!("The package has version {version}, and 2 is needed"),
-            format_args!("O pacote tem a versão {version}, e precisa da 2"),
-        ),
-        Reason::Outside => {
-            words(Both("A part of the package is outside the memory", "Uma parte do pacote fica fora da memória"))
-        }
-        Reason::CardRead => words(Both("The SD card was not read", "O cartão SD não foi lido")),
-        Reason::CardWrite => words(Both("The SD card was not written", "O cartão SD não foi escrito")),
-        Reason::NoRoom(_) if matches!(problem.step, Step::Save) => {
-            words(Both("There is no room for the settings", "Não há espaço para os ajustes"))
-        }
-        Reason::NoRoom(_) => words(card::FULL),
-        Reason::NotWritten => words(Both("The chip did not take a page", "O chip não aceitou uma página")),
-        Reason::NotEqual => words(Both("What was written reads back different", "O que foi escrito voltou diferente")),
-        Reason::ChipOptions => {
-            words(Both("The protection of the chip is not the usual one", "A proteção do chip não é a de costume"))
-        }
-        Reason::Unknown => {
-            words(Both("It stopped without a reason. The code says where", "Parou sem motivo. O código diz onde"))
-        }
+/// Nobody signs a package yet, so where it comes from is all that there is to know about it.
+pub fn unsigned(folder: &str, language: Language) -> Line {
+    let name = folder.rsplit('/').next().unwrap_or_default();
+    let cut = name.char_indices().nth(LONGEST).map(|(at, _)| Line::from_format(format_args!("{}...", &name[..at])));
+    match (language, cut.as_ref().map_or(name, Line::as_str)) {
+        (Language::English, "") => Line::of("Not signed. From the SD card"),
+        (Language::Portuguese, "") => Line::of("Sem assinatura. Do cartão SD"),
+        (Language::English, folder) => Line::from_format(format_args!("Not signed. In \"{folder}\"")),
+        (Language::Portuguese, folder) => Line::from_format(format_args!("Sem assinatura. Em \"{folder}\"")),
     }
 }
 
@@ -238,9 +201,15 @@ pub fn in_trash(count: u32, language: Language) -> Line {
     }
 }
 
-/// "12 files were put back", and how many were left as they are.
-pub fn put_back(back: u32, left: u32, language: Language) -> Line {
+/// "12 files were put back", and how many of them are parts of the firmware, or how many were left as they are.
+pub fn put_back(back: u32, parts: u32, left: u32, language: Language) -> Line {
     match (language, back, left) {
+        (Language::English, _, 0) if parts > 0 => {
+            Line::from_format(format_args!("{back} put back, {parts} of them parts of the firmware"))
+        }
+        (Language::Portuguese, _, 0) if parts > 0 => {
+            Line::from_format(format_args!("{back} repostos, {parts} deles partes do firmware"))
+        }
         (Language::English, 0, 0) => Line::of("Nothing was missing"),
         (Language::Portuguese, 0, 0) => Line::of("Não faltava nada"),
         (Language::English, 1, 0) => Line::of("1 file was put back"),

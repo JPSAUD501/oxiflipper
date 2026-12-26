@@ -45,7 +45,7 @@ use tabs::Tab;
 
 pub use agent::{Known, Lists, answer, read};
 pub use crashes::name_at as crash_name;
-pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, NO_POWER, Notice, OTHER_VERSION, crash};
+pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, Notice, OTHER_VERSION, crash};
 pub use news::{Changed, News};
 pub use record::Fact;
 pub use work::{Edge, Found, Shelf, Waits, Work, run};
@@ -538,7 +538,7 @@ impl Area for Home {
         ],
         files: &[],
         operations: &[],
-        guests: &[&BATTERY_LOW, &BATTERY_EMPTY, &CRASH, &NO_POWER, &ALARM, &OTHER_VERSION, &NO_KEYS],
+        guests: &[&BATTERY_LOW, &BATTERY_EMPTY, &CRASH, &ALARM, &OTHER_VERSION, &NO_KEYS],
     };
     type Options = NoOptions;
     type Work = Work;

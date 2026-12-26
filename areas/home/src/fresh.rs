@@ -11,6 +11,7 @@ use oxiflipper_design::{
     Touch, Turn, View, brand::MARK,
 };
 use oxiflipper_files::Place;
+use oxiflipper_packages::news_in;
 use oxiflipper_packs::{Picture as Dots, PictureReader, Size, Slides, slide_length};
 use oxiflipper_ports::{Files, Folder};
 use oxiflipper_storage::{Error, File};
@@ -35,13 +36,6 @@ const NEW_BUT: Both = Both("The new version lacks some of its files", "A versão
 
 /// Where the last update is told whole, with what to do about it.
 const DONE_PAGE: &str = "update.done";
-/// Beside the description of the package.
-const fn news_file(language: Language) -> &'static str {
-    match language {
-        Language::English => "news.en.txt",
-        Language::Portuguese => "news.pt.txt",
-    }
-}
 
 /// For a picture of the whole display, or for the longest text of a package.
 const ROOM: usize = Size::MOST_BYTES;
@@ -331,7 +325,7 @@ pub async fn look(files: &mut Files<'_>, language: Language, tell: &mut dyn FnMu
     let mut length = 0;
     let other = Language::ALL.into_iter().filter(|other| *other != language);
     for language in [language].into_iter().chain(other).filter(|_| outcome == Outcome::Done) {
-        let path = Line::from_format(format_args!("{}/{}", folder.as_str(), news_file(language)));
+        let path = Line::from_format(format_args!("{}/{}", folder.as_str(), news_in(language)));
         let Some(mut file) = find(files, path.as_str()).await? else { continue };
         for at in 0..ROOM / PART {
             let mut bytes = [0; PART];

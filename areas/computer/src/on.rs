@@ -159,7 +159,13 @@ impl On {
             Doing::Clicker { pressed, .. } => pressed.is_some(),
             _ => false,
         };
-        Nature { says, end: (self.is_open() && has_mark).then_some(End::Mark(200)), ..Nature::STILL }
+        let is_kept = matches!((&self.over, &self.doing), (Over::Nothing, Doing::Pad(pad)) if pad.keeps());
+        Nature {
+            says,
+            end: (self.is_open() && has_mark).then_some(End::Mark(200)),
+            keeps: is_kept.then_some(Signal::Sending),
+            ..Nature::STILL
+        }
     }
 
     pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>, known: Option<&Known>) {
