@@ -9,6 +9,8 @@
 #![no_main]
 #![allow(dead_code, unfulfilled_lint_expectations, reason = "it takes the files of the firmware, and not all in them")]
 
+use core::sync::atomic::AtomicU32;
+
 use cortex_m::asm;
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
@@ -90,7 +92,7 @@ use keys::Keys;
 use radios::subghz::{Data, Inside, Wires, airtime, inside, region};
 use report::Findings;
 use shared::Shared;
-use signals::{Dma, subghz::Standby};
+use signals::{Dma, Rings, subghz::Standby};
 use turns::Turns;
 
 /// The remote that run.py puts on the air, and a file that lets the device send there for 1 percent of an hour.
@@ -145,6 +147,10 @@ macro_rules! radio {
 async fn try_all(bench: &'static Turns<Bench>, factory: Option<identity::Region>, wires: keys::Wires) {
     let mut found = Findings;
     let mut keys = Keys::new(wires);
+    let memory: Option<&'static mut _> = cortex_m::singleton!(
+        : [[AtomicU32; 512]; 2] = [const { [const { AtomicU32::new(0) }; 512] }; 2]
+    );
+    let rings = &mut Rings::new(defmt::unwrap!(memory));
     let airtime = airtime();
     let region = region(factory, Some(&FILE));
     let rules = Rules { range: Range::Usual, place: Place::of(region.as_ref()) };
@@ -170,16 +176,16 @@ async fn try_all(bench: &'static Turns<Bench>, factory: Option<identity::Region>
     found.is("it waits for OK", true);
     press(&mut keys, Key::Ok).await;
     let mut turn = bench.take().await;
-    let refused = send(&mut turn, 315_000_000, &rules, &airtime, 0).await;
+    let refused = send(&mut turn, rings, 315_000_000, &rules, &airtime, 0).await;
     found.is("it does not send outside the bands", refused == Err(Trouble::Refused(Refusal::OutsideBands)));
-    found.is("it sends inside", send(&mut turn, REMOTE, &rules, &airtime, 0).await.is_ok());
+    found.is("it sends inside", send(&mut turn, rings, REMOTE, &rules, &airtime, 0).await.is_ok());
     drop(turn);
     let mut turn = bench.take().await;
-    let ended = send(&mut turn, REMOTE, &rules, &airtime, SHARE).await;
+    let ended = send(&mut turn, rings, REMOTE, &rules, &airtime, SHARE).await;
     found.is("the time ends in the middle of a signal", is_time_up(ended));
     drop(turn);
     let mut turn = bench.take().await;
-    found.is("and the next job is refused", is_time_up(send(&mut turn, REMOTE, &rules, &airtime, 0).await));
+    found.is("and the next job is refused", is_time_up(send(&mut turn, rings, REMOTE, &rules, &airtime, 0).await));
     drop(turn);
     found.end();
 }
@@ -230,6 +236,7 @@ async fn listen(bench: &mut Bench) {
 /// Ten pulses, and then a silence of so many seconds that belongs to the signal.
 async fn send(
     bench: &mut Bench,
+    rings: &mut Rings<'static>,
     hertz: u32,
     rules: &Rules<'_>,
     airtime: &Airtime,
@@ -237,7 +244,11 @@ async fn send(
 ) -> Result<(), Trouble> {
     let standby = Standby::new(
         bench.timer_2.reborrow(),
-        Dma { first: bench.dma2_channel_1.reborrow(), second: bench.dma2_channel_2.reborrow() },
+        Dma {
+            first: bench.dma2_channel_1.reborrow(),
+            second: bench.dma2_channel_2.reborrow(),
+            rings: rings.reborrow(),
+        },
         bench.subghz_data.reborrow(),
     );
     let sending = radio!(bench).tune(&Preset::AM650, at(hertz)).and_then(|tuned| tuned.send(rules, airtime));
