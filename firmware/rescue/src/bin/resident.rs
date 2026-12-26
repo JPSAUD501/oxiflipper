@@ -41,7 +41,7 @@ fn main() -> ! {
     let mut seen = Seen {
         state: &state,
         has_firmware: Page::new(Page::FIRMWARE).is_some_and(|page| page.has_program(&mut chip)),
-        is_left_held: Keys::read().left,
+        wants_recovery: Keys::read().left || mode == Mode::Recovery,
         is_asked: mode == Mode::Update,
         notes,
         has_no_updater: false,

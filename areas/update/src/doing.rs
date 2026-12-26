@@ -67,10 +67,14 @@ pub async fn work(
     tell: &Tell<'_, Found>,
 ) -> Ending {
     match work {
-        Work::Look | Work::Describe { .. } | Work::News { .. } | Work::Last | Work::Backups | Work::Save { .. } => {
-            look(work, ports, asker, stop, tell).await
-        }
-        Work::WaitForCable | Work::Check { .. } | Work::Install { .. } | Work::Bootloader => {
+        Work::Look
+        | Work::Describe { .. }
+        | Work::News { .. }
+        | Work::Last
+        | Work::Picture { .. }
+        | Work::Backups
+        | Work::Save { .. } => look(work, ports, asker, stop, tell).await,
+        Work::WaitForCable | Work::Check { .. } | Work::Install { .. } | Work::Recovery(_) => {
             install(work, ports, asker, space, stop, tell).await
         }
         Work::Restore { .. } => restore(work, ports, asker, space, stop, tell).await,

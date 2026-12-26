@@ -9,7 +9,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step};
+use oxiflipper_design::{Drawing, Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SettingsRestoreResult, SettingsSaveResult, UpdateCheckResult,
     UpdateInstallResult, UpdateLastResult, UpdateListResult, UpdateProblem, UpdateRepairResult,
@@ -31,7 +31,7 @@ mod work;
 use doing::MOST_CHANGED;
 pub use doing::{Asker, Ports, install, look, repair, restore, work};
 pub use packages::{Package, Packages, Place, Radios, Version};
-pub use work::{Asked, Found, Last, Outcome, Work};
+pub use work::{Asked, Found, Last, Outcome, Recovery, Work};
 
 /// The one that is in use.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -176,8 +176,34 @@ enum Screen {
         scroll: Scroll,
     },
     /// The device starts again for a computer. The picture stays, because the chip draws nothing.
-    Computer,
-    NotRestarted,
+    Recovery(Recovery),
+    NotRestarted(Recovery),
+    /// What a package brings to be seen once, after [`Screen::Done`].
+    Pictures(Slide),
+}
+
+/// One picture of several.
+struct Slide {
+    /// Counted from 0.
+    at: u8,
+    /// How many there are. Nobody knows before the first of them.
+    count: u8,
+    width: u8,
+    height: u8,
+    /// So many bytes of `rows` came.
+    filled: u16,
+    is_there: bool,
+    rows: [u8; 1024],
+}
+
+impl Slide {
+    const fn at(at: u8) -> Self {
+        Self { at, count: 0, width: 0, height: 0, filled: 0, is_there: false, rows: [0; 1024] }
+    }
+
+    fn picture(&self) -> Option<Drawing<'_>> {
+        Drawing::of(self.width.into(), self.height.into(), &self.rows)
+    }
 }
 
 /// What a work found, as far as nothing else keeps it.
@@ -325,6 +351,7 @@ impl Update {
             | Screen::Saved
             | Screen::Unsaved
             | Screen::AskRestore { .. }
+            | Screen::Pictures(_)
             | Screen::Help { .. } => Group::Look,
             Screen::Unknown { .. }
             | Screen::Battery
@@ -337,8 +364,8 @@ impl Update {
             | Screen::Install { .. }
             | Screen::Failed(_)
             | Screen::Problem { .. }
-            | Screen::Computer
-            | Screen::NotRestarted => Group::Install,
+            | Screen::Recovery(_)
+            | Screen::NotRestarted(_) => Group::Install,
             Screen::Restore { .. } | Screen::Restored | Screen::NotRestored(_) => Group::Restore,
             Screen::Repair
             | Screen::Repairing { .. }
@@ -559,6 +586,9 @@ impl Update {
             }
             Screen::AskChanged { .. } => self.to(Screen::repairing(true)),
             Screen::Done if self.is_without_files() => self.to(Screen::repairing(false)),
+            Screen::Done if self.last.as_ref().is_some_and(|last| last.has_pictures) => {
+                self.to(Screen::Pictures(Slide::at(0)))
+            }
             Screen::Done
             | Screen::Saved
             | Screen::Unsaved
@@ -568,7 +598,7 @@ impl Update {
             | Screen::PartsMissing
             | Screen::RepairStopped
             | Screen::NotRepaired(_)
-            | Screen::NotRestarted => self.back(),
+            | Screen::NotRestarted(_) => self.back(),
             _ => Change::Stay.into(),
         }
     }
@@ -722,6 +752,12 @@ impl Update {
                 }
                 return Change::Opened.into();
             }
+            (Work::Picture { .. }, _) => {
+                if let Screen::Pictures(slide) = &mut self.screen {
+                    slide.is_there = true;
+                }
+                return Change::Stay.into();
+            }
             (Work::Backups, _) => {
                 if let Screen::Backups { is_there, .. } = &mut self.screen {
                     *is_there = true;
@@ -761,7 +797,7 @@ impl Update {
                     Screen::AskChanged { names, done, selected: 0 }
                 }
             }
-            (Work::Bootloader, _) => Screen::NotRestarted,
+            (Work::Recovery(which), _) => Screen::NotRestarted(*which),
             // It said nothing that a screen could show, so the shell stops it there.
             _ => return Change::Stay.into(),
         };
@@ -786,9 +822,11 @@ impl Update {
             (Work::Save { .. }, _) => Screen::Unsaved,
             (Work::Restore { .. }, _) => Screen::NotRestored(code),
             (Work::Repair { .. }, _) => Screen::NotRepaired(code),
-            (Work::Bootloader, _) => Screen::NotRestarted,
+            (Work::Recovery(which), _) => Screen::NotRestarted(*which),
             (Work::WaitForCable, _) => Screen::Ready,
             (Work::News { .. }, _) => return self.back(),
+            // It is only something nice to see.
+            (Work::Picture { .. }, _) => return Step::Leave,
             _ => return self.not_read(code),
         };
         self.to(screen)
@@ -808,6 +846,19 @@ impl Update {
             (_, Found::Text(piece)) => {
                 if let Screen::News { text, .. } = &mut self.screen {
                     let _ = piece.as_str().chars().all(|letter| text.push(letter));
+                }
+            }
+            (_, Found::Picture { width, height, count }) => {
+                if let Screen::Pictures(slide) = &mut self.screen {
+                    (slide.width, slide.height, slide.count) = (width, height, count);
+                }
+            }
+            (_, Found::Rows(rows)) => {
+                if let Screen::Pictures(slide) = &mut self.screen
+                    && let Some(to) = slide.rows[slide.filled.into()..].first_chunk_mut()
+                {
+                    *to = rows;
+                    slide.filled += rows.len() as u16;
                 }
             }
             (_, Found::Last(last)) => self.last = Some(last),
@@ -964,7 +1015,7 @@ impl Area for Update {
             | Screen::News { is_there: false, .. }
             | Screen::Backups { is_there: false, .. } => (Says::Signal(Signal::Working), true),
             // Half of the settings of one time and half of another are no settings.
-            Screen::Install { .. } | Screen::Restore { .. } | Screen::Computer => (Says::Critical, true),
+            Screen::Install { .. } | Screen::Restore { .. } | Screen::Recovery(_) => (Says::Critical, true),
             Screen::Done | Screen::Saved | Screen::Restored | Screen::Repaired { .. } => {
                 (Says::Signal(Signal::Done), false)
             }
@@ -976,7 +1027,7 @@ impl Area for Update {
             | Screen::PartsMissing
             | Screen::NotRestored(_)
             | Screen::NotRepaired(_)
-            | Screen::NotRestarted => (Says::Signal(Signal::Failed), false),
+            | Screen::NotRestarted(_) => (Says::Signal(Signal::Failed), false),
             _ => (Says::Nothing, false),
         };
         Nature { says, is_awaited, ..Nature::STILL }
@@ -1005,6 +1056,18 @@ impl Area for Update {
         if is_ok && let Some(file) = self.changed_file().filter(|_| around.has("files")) {
             return Step::Go(Route::Errand(Errand::Details(file)));
         }
+        // No words on a picture say what a key does, so OK comes as any other.
+        if let Screen::Pictures(slide) = &mut self.screen {
+            slide.at = match touch {
+                Touch::Press(Key::Ok | Key::Right) if slide.at + 1 < slide.count => slide.at + 1,
+                Touch::Press(Key::Left) if slide.at > 0 => slide.at - 1,
+                Touch::Press(Key::Back) => return Step::Leave,
+                Touch::Press(Key::Ok | Key::Right) if slide.is_there => return Step::Leave,
+                _ => return Change::Stay.into(),
+            };
+            slide.is_there = false;
+            return Change::Moved.into();
+        }
         match touch {
             Touch::Press(Key::Back) => self.back(),
             _ if is_ok => self.ok(reader),
@@ -1027,7 +1090,7 @@ impl Area for Update {
             Screen::Repairing { .. } => self.to(Screen::RepairStopped),
             Screen::Restore { .. } => self.to(Screen::NotRestored(ProblemCode::Stopped)),
             Screen::Install { .. } => self.to(Screen::Failed(nobody_knows().into())),
-            Screen::Computer => self.to(Screen::NotRestarted),
+            Screen::Recovery(which) => self.to(Screen::NotRestarted(*which)),
             _ => Step::Leave,
         }
     }
@@ -1046,11 +1109,12 @@ impl Area for Update {
                 Work::News { place: self.with_news(*before)?.clone(), language: *language }
             }
             Screen::Ending { .. } => Work::Last,
+            Screen::Pictures(Slide { is_there: false, at, .. }) => Work::Picture { at: *at },
             Screen::Backups { is_there: false, .. } => Work::Backups,
             Screen::Save { to } => Work::Save { to: to.clone() },
             Screen::Restore { from } => Work::Restore { from: from.clone() },
             Screen::Repairing { replaces, .. } => Work::Repair { replaces: *replaces },
-            Screen::Computer => Work::Bootloader,
+            Screen::Recovery(which) => Work::Recovery(*which),
             _ => return None,
         })
     }
@@ -1080,6 +1144,7 @@ impl Area for Update {
             (Work::Check { .. } | Work::Install { .. }, _) => self.fits = None,
             (_, Screen::News { text, .. }) => *text = Text::default(),
             (_, Screen::Backups { backups, .. }) => *backups = Backups::default(),
+            (_, Screen::Pictures(slide)) => slide.filled = 0,
             (_, Screen::Repairing { names, .. }) => *names = Names::default(),
             _ => {}
         }
@@ -1142,7 +1207,10 @@ impl Area for Update {
                 Self::new(Screen::Save { to }, false)
             }
             Request::SettingsRestore(asked) => Self::new(Screen::Restore { from: place(asked.path)? }, false),
-            Request::DeviceRecovery => Self::new(Screen::Computer, false),
+            Request::DeviceRecovery(asked) => {
+                let which = if asked.ours { Recovery::Ours } else { Recovery::Chip };
+                Self::new(Screen::Recovery(which), false)
+            }
             _ => return Err(ProblemCode::Unsupported),
         };
         Ok(Self { asked: request.operation(), ..update })

@@ -3,8 +3,8 @@
 //! What each screen looks like.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Details, Fact, Icon, Journey, Line, List, Message, Name, Page, Picture, Progress,
-    Question, Row, Text, View,
+    Action, Canvas, Content, Detail, Details, Fact, Icon, Ink, Journey, Line, List, Message, Name, Page, Picture,
+    Progress, Question, Row, Text, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
@@ -14,7 +14,8 @@ use oxiflipper_ui::{
 use oxiflipper_update::Reason;
 
 use crate::{
-    Before, BeforeNews, COPIED, COPY, Group, Item, Last, Names, Outcome, Package, Screen, Trouble, Update, packages,
+    Before, BeforeNews, COPIED, COPY, Group, Item, Last, Names, Outcome, Package, Recovery, Screen, Trouble, Update,
+    packages,
     words::{self, *},
 };
 
@@ -101,6 +102,23 @@ impl Update {
                     "done",
                     &View { action, more, ..View::new(title, message(Picture::Dolphin, say(UPDATED), body)) },
                 );
+            }
+            Screen::Pictures(slide) => {
+                let Some(picture) = slide.picture() else {
+                    to.view("pictures", &View::new("", Content::Loading(say(common::OPENING))));
+                    return;
+                };
+                // It has the shape of the display as that is built, and stays so when the device is held upright.
+                let draw = |canvas: &mut Canvas<'_>| {
+                    let (long, short) = (canvas.width().max(canvas.height()), canvas.width().min(canvas.height()));
+                    let (left, top) = ((long - picture.width()) / 2, (short - picture.height()) / 2);
+                    for (x, y) in picture.dots() {
+                        let (x, y) = (left + x, top + y);
+                        let (x, y) = if canvas.is_portrait() { (short - 1 - y, x) } else { (x, y) };
+                        canvas.dot(x, y, Ink::Dark);
+                    }
+                };
+                to.view("pictures", &View::new("", Content::Drawing(&draw)));
             }
             Screen::Last { scroll } => match &self.last {
                 Some(last) => show_last(to, last, scroll, trash.is_some(), language),
@@ -278,13 +296,21 @@ impl Update {
             Screen::Problem { trouble, scroll, before } => {
                 self.show_problem(to, trouble, scroll, *before, language);
             }
-            Screen::Computer => {
+            Screen::Recovery(Recovery::Chip) => {
                 let content = message(Picture::Icon(Icon::Usb), say(CONNECT), say(TO_LEAVE));
                 to.view("computer", &View::new(say(FROM_COMPUTER), content));
             }
-            Screen::NotRestarted => {
+            Screen::Recovery(Recovery::Ours) => {
+                let content = message(Picture::Icon(Icon::Tools), say(BLUE_LIGHT), say(RECOVERY_KEYS));
+                to.view("recovery", &View::new(say(RECOVERY), content));
+            }
+            Screen::NotRestarted(which) => {
+                let (name, title) = match which {
+                    Recovery::Chip => ("computer.failed", FROM_COMPUTER),
+                    Recovery::Ours => ("recovery.failed", RECOVERY),
+                };
                 let content = message(Picture::Icon(Icon::Warning), say(DID_NOT_START), say(NOTHING_CHANGED));
-                to.view("computer.failed", &View { action: close, ..View::new(say(FROM_COMPUTER), content) });
+                to.view(name, &View { action: close, ..View::new(say(title), content) });
             }
             _ => {}
         }

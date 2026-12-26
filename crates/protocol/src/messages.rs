@@ -7467,6 +7467,23 @@ pub mod oxi {
         }
     }
 
+    /// Restarts the device into a recovery, so the link ends. In that of its chip only a computer with a cable can do something, such as write a firmware. The display stays on "From a PC", and the person leaves it by holding Left and Back.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DeviceRecovery {
+        /// The one of Oxiflipper instead, with a blue light. There the person at the device chooses: OK installs the package that is on the SD card, Left goes to the recovery of the chip, and Back turns it off.
+        pub ours: bool,
+    }
+
+    impl Read<'_> for DeviceRecovery {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.ours = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum HeardMessage<'a> {
         /// Nothing, or something that this device does not know.
@@ -7553,7 +7570,7 @@ pub mod oxi {
         UpdateLast,
         SettingsSave(SettingsSave<'a>),
         SettingsRestore(SettingsRestore<'a>),
-        DeviceRecovery,
+        DeviceRecovery(DeviceRecovery),
         FindRead,
         FindStart,
         FindStop,
@@ -7716,10 +7733,7 @@ pub mod oxi {
                 }
                 125 => Self::SettingsSave(value.message()?),
                 126 => Self::SettingsRestore(value.message()?),
-                127 => {
-                    value.nothing()?;
-                    Self::DeviceRecovery
-                }
+                127 => Self::DeviceRecovery(value.message()?),
                 140 => {
                     value.nothing()?;
                     Self::FindRead
@@ -9499,7 +9513,7 @@ pub mod oxi {
                 Self::UpdateLast => Operation::UpdateLast,
                 Self::SettingsSave(_) => Operation::SettingsSave,
                 Self::SettingsRestore(_) => Operation::SettingsRestore,
-                Self::DeviceRecovery => Operation::DeviceRecovery,
+                Self::DeviceRecovery(_) => Operation::DeviceRecovery,
                 Self::FindRead => Operation::FindRead,
                 Self::FindStart => Operation::FindStart,
                 Self::FindStop => Operation::FindStop,

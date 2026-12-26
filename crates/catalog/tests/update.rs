@@ -190,9 +190,10 @@ fn flipper() -> (Flipper, Pretend) {
 }
 
 fn newer() -> BTreeMap<String, Vec<u8>> {
-    let mut files = package(Some(&ours(3, 2 * PAGE)), &[("apps/snake.txt", "a snake")]).files();
-    files.insert("news.en.txt".to_owned(), b"A new snake.\n".to_vec());
-    files
+    // Two pictures of eight dots.
+    let pictures = Some(b"hdgr\x01\x08\x01\x02\x02\0\0\xff\x02\0\0\x0f".to_vec());
+    let news = [Some("A new snake.\n".to_owned()), None];
+    Parts { news, pictures, ..package(Some(&ours(3, 2 * PAGE)), &[("apps/snake.txt", "a snake")]) }.files()
 }
 
 #[test]
@@ -225,6 +226,8 @@ fn a_person_installs_a_new_version_and_is_told_how_it_went() {
     assert_eq!(stage.open("update.done"), "update.done");
     stage.press(&[Key::Down]);
     assert_eq!(stage.device.screen(), "update.news");
+    stage.press(&[Key::Back, Key::Ok, Key::Right, Key::Left, Key::Ok]);
+    assert_eq!(stage.device.screen(), "update.pictures");
     assert_eq!(stage.ask(&Request::UpdateLast), Ending::Done);
     let JobFound::UpdateLast(last) = stage.found() else { panic!("it is about the last update") };
     assert_eq!((last.result, last.to, last.from), ("done", "Oxiflipper 0.2", VERSION));

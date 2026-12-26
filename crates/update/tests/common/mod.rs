@@ -220,7 +220,7 @@ impl Flipper {
         let mut seen = Seen {
             state: journal.state(),
             has_firmware,
-            is_left_held: false,
+            wants_recovery: false,
             is_asked: self.is_asked,
             notes: self.notes,
             has_no_updater: false,
@@ -301,6 +301,8 @@ pub fn package(image: Option<&[u8]>, files: &[(&str, &str)]) -> Parts {
         image: image.map(<[u8]>::to_vec),
         updater: updater(&program(5, 900)),
         resources: if files.is_empty() { None } else { resources(files) },
+        news: [None, None],
+        pictures: None,
         time: 1_766_620_800,
     }
 }

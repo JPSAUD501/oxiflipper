@@ -4,6 +4,8 @@
 //!
 //!     cargo bundle                    what is in the flash
 //!     cargo bundle --files FOLDER     also these, for the root of the card
+//!                  --news FOLDER      what is new, from the texts news.en.txt and news.pt.txt that are there
+//!                  --pictures FILE    a slideshow of Momentum's slideshow.py, for after the update
 //!
 //! The package ends up in `target/bundle/oxiflipper-VERSION`. Its folder goes to `update` on the card, and its
 //! `firmware.dfu` is also what a computer writes to a device that has no way on by itself.
@@ -30,11 +32,21 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("it is not in tools/bundle")?;
-    let resources = match &env::args().skip(1).collect::<Vec<_>>()[..] {
-        [] => None,
-        [flag, folder] if flag == "--files" => Some(read_folder(Path::new(folder))?),
-        _ => return Err("cargo bundle [--files FOLDER]".into()),
-    };
+    let (mut resources, mut news, mut pictures) = (None, [None, None], None);
+    for option in env::args().skip(1).collect::<Vec<_>>().chunks(2) {
+        match option {
+            [flag, folder] if flag == "--files" => resources = Some(read_folder(Path::new(folder))?),
+            [flag, folder] if flag == "--news" => {
+                let folder = Path::new(folder);
+                news = [read_news(&folder.join("news.en.txt"))?, read_news(&folder.join("news.pt.txt"))?];
+                if news == [None, None] {
+                    return Err(format!("{} has no news.en.txt and no news.pt.txt", folder.display()).into());
+                }
+            }
+            [flag, file] if flag == "--pictures" => pictures = Some(fs::read(file)?),
+            _ => return Err("cargo bundle [--files FOLDER] [--news FOLDER] [--pictures FILE]".into()),
+        }
+    }
 
     // Not where `cargo firmware` puts its own, which starts at the start of the flash.
     let target = root.join("target/bundle/build");
@@ -65,6 +77,8 @@ fn main() -> Result<()> {
         image: Some(image(&resident.bytes, &firmware.bytes)),
         updater: updater(&loader.bytes),
         resources,
+        news,
+        pictures,
         time: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
     };
     let folder = root.join(format!("target/bundle/oxiflipper-{version}"));
@@ -111,6 +125,20 @@ impl Program {
         bytes.resize(length, 0xff);
         Ok(Self { bytes })
     }
+}
+
+/// The device shows the first so many bytes.
+const NEWS: usize = 1024;
+
+fn read_news(path: &Path) -> Result<Option<String>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(path)?;
+    if text.len() > NEWS {
+        return Err(format!("{} has {} bytes, and the device shows {NEWS}", path.display(), text.len()).into());
+    }
+    Ok(Some(text))
 }
 
 /// All the files under a folder, by their paths from there.

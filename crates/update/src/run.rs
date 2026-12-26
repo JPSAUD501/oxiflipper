@@ -362,7 +362,7 @@ fn numbered<B: Blocks>(files: &mut Storage<B>, number: u32) -> Result<Path, Prob
     if number == 0 {
         path = Path::of(&[PACKAGES, "/", DESCRIPTION]);
     }
-    let mut next = Some(Place::START).filter(|_| number > 0);
+    let mut next = Some(Place::START);
     while let Some(place) = next.filter(|_| left > 0) {
         let mut each = |found: oxiflipper_storage::Entry<'_>| {
             left -= 1;

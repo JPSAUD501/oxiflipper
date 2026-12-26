@@ -8,7 +8,10 @@ use oxiflipper_ui::Language;
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step};
 use oxiflipper_updating::Reader;
 
-use crate::{Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Screen, Update};
+use crate::{
+    Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Recovery, Screen, Slide,
+    Update,
+};
 
 const HERE: &str = "1.3.0";
 
@@ -43,6 +46,7 @@ fn last(result: Outcome, problem: Option<Problem>) -> Last {
         folder: Text::of("update/oxiflipper-1.3.0"),
         thrown: 0,
         news: Some(Text::of("update/oxiflipper-1.3.0/update.fuf")),
+        has_pictures: false,
         asked: Some(Asked { from: Text::of("1.2.0"), date: Text::of("2026-12-25 14:30"), by_program: false }),
     }
 }
@@ -102,6 +106,17 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("no-files", after(last(Outcome::WithoutFiles, Some(no_files)), Screen::Done));
     give("", after(last(Outcome::Failed, Some(not_equal)), Screen::Failed(not_equal.into())));
     give("after", after(last(Outcome::Failed, Some(not_equal)), details(not_equal, Before::Failed)));
+
+    // A dolphin, and dots at the edges, so that nobody turns or cuts it without being seen.
+    let mut slide = Slide { width: 128, height: 64, count: 3, ..Slide::at(1) };
+    let mark = oxiflipper_design::brand::MARK;
+    let at_center = mark.dots().map(|(x, y)| (x + (128 - mark.width()) / 2, y + (64 - mark.height()) / 2));
+    let edges = (0..128).step_by(4).map(|x| (x, 0)).chain((0..8).map(|y| (0, y)));
+    for (x, y) in at_center.chain(edges) {
+        slide.rows[(y * 16 + x / 8) as usize] |= 1 << (x % 8);
+    }
+    give("opening", on(Screen::Pictures(Slide::at(0))));
+    give("", on(Screen::Pictures(slide)));
 
     let news = |text: &str, is_there| Screen::News {
         text: Text::of(text),
@@ -186,6 +201,8 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("failed", after(last(Outcome::Failed, Some(not_equal)), sheet()));
     give("empty", on(sheet()));
     give("", on(Screen::Help { scroll: Scroll::default() }));
-    give("", on(Screen::Computer));
-    give("", on(Screen::NotRestarted));
+    for which in [Recovery::Chip, Recovery::Ours] {
+        give("", on(Screen::Recovery(which)));
+        give("", on(Screen::NotRestarted(which)));
+    }
 }
