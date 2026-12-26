@@ -119,9 +119,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
             self.bus.write(Register::MaskReceiveTimer, &[MASK, 0, 0, timers::LONG_MASK])?;
             self.bus.listen_for(Interrupts::FIELD_ON)?;
             self.bus.write(Register::Operation, &[operation::DETECTOR])?;
-            if self.display()? & display::OTHER_FIELD == 0 {
-                self.attend().await?;
-            }
+            while self.display()? & display::OTHER_FIELD == 0 && self.attend().await?.is_none() {}
             self.turn_on(operation::RECEIVER | operation::DETECTOR).await?;
             self.bus.write(Register::MaskReceiveTimer, &[MASK, 0, 0, 0])?;
             if self.display()? & display::OTHER_FIELD != 0 {
