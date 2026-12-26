@@ -22,7 +22,8 @@ pub enum Event {
     /// The script calls a function of the host, which is the one at that place in the class. It waits for
     /// [`Script::answer`] or [`Script::fail`]. With [`Script::park`] the host can call functions of the script meanwhile.
     Call(CallId, ClassId, u8),
-    /// The file, or the function that the host called, is done.
+    /// The file, or the function that the host called, is done. What it left to be done later goes on with the next runs, up
+    /// to [`Event::Idle`]. An `async` function comes to a promise at once, and a file that waits at its top to its end.
     Returned(CallId, Value),
     /// An error went past this call to whoever catches it. If the script waited for the host, it waits no more. If the
     /// host started it, it does not return.
@@ -34,7 +35,8 @@ pub enum Event {
     Needs(Part),
     /// The script is over. [`Script::place`] and [`Script::subject`] say where and what.
     Failed(Fault),
-    /// There is nothing to run until the host answers, or calls a function.
+    /// There is nothing to run until the host answers, or calls a function. If the script waits for neither an answer nor a
+    /// [promise](Script::promise), and nobody is going to call it, that is its end.
     Idle,
 }
 
@@ -193,8 +195,8 @@ impl<'m> Script<'m> {
     }
 
     // The three ways in which a function of the host answers. It is done at once or in a while, and the script stands still
-    // up to then. It is done in a while, and the script can be called meanwhile. Or it gives the script something at once
-    // that it hears the end of later, such as a promise.
+    // up to then. It is done in a while, and the script can be called meanwhile. Or it gives the script a promise at once,
+    // and the script goes on.
 
     /// Gives the script what a function that it called came to, now or any time later. It says whether that call waits.
     pub fn answer(&mut self, call: CallId, value: impl Into<Value>) -> bool {
@@ -207,12 +209,27 @@ impl<'m> Script<'m> {
         self.machine.fail(call.0, fault)
     }
 
-    /// One of the two, by how something ended that the script waits for.
-    pub fn settle(&mut self, call: CallId, result: Result<Value, Fault>) -> bool {
-        match result {
+    /// The function that the script called gives it a promise, which the host [settles](Self::settle) later. It says whether
+    /// that call waits.
+    pub fn promise(&mut self, call: CallId) -> bool {
+        self.machine.promise(call.0)
+    }
+
+    /// How something ended that the script waits for: one of the two, or the promise that it was given. For a promise the
+    /// script has to be at rest and to have room, as for [`Self::call`]. It says whether the call or the promise is there;
+    /// a promise that nobody holds any more is.
+    pub fn settle(&mut self, call: CallId, result: Result<Value, Fault>) -> Result<bool, Fault> {
+        let is_answered = match result {
             Ok(value) => self.answer(call, value),
             Err(fault) => self.fail(call, fault),
+        };
+        if is_answered || self.machine.memory.root(Root::Promises).as_spot().is_none() {
+            return Ok(is_answered);
         }
+        if !self.machine.is_at_rest() {
+            return Err(Fault::Busy);
+        }
+        self.machine.attempt(|machine| machine.settle_later(call.0, result)).map(|()| true)
     }
 
     /// The script can be [called](Self::call) while it waits for this answer, as in the loop that brings it its events. It

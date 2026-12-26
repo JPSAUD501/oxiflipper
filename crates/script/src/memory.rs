@@ -65,11 +65,14 @@ pub(crate) enum Shape {
     Slot,
     /// Its description. The detail says whether it is the key of a `#name`: see [`Symbol`](crate::object::Symbol).
     Symbol,
-    /// A number, a text, a boolean or a symbol that is an object, and an object for its fields if it has some.
+    /// A number, a text, a boolean or a symbol that is an object, and an object for its fields if it has some. When it has
+    /// a detail it is a [body](crate::bodies), and has a [`Shape::Frame`] in the place of that value.
     Boxed,
+    /// A function that stands still, as it was on the stack: how far its frame is from its `this`, and the words from there.
+    Frame,
 }
 
-const SHAPES: [Shape; 14] = [
+const SHAPES: [Shape; 15] = [
     Shape::Free,
     Shape::Number,
     Shape::Text,
@@ -84,6 +87,7 @@ const SHAPES: [Shape; 14] = [
     Shape::Slot,
     Shape::Symbol,
     Shape::Boxed,
+    Shape::Frame,
 ];
 
 /// What a unit has before its code.
@@ -212,6 +216,11 @@ pub(crate) enum Root {
     /// The first and the last call of the host that waits for its turn, or [`Value::EMPTY`].
     FirstCall,
     LastCall,
+    /// The same for what comes before any of those: what waits for a promise, or for `queueMicrotask`.
+    FirstJob,
+    LastJob,
+    /// What the library wants called once there is no job left.
+    Last,
     /// What was thrown, while it looks for who catches it, and when it ended the script.
     Thrown,
     /// Where that was, for what is no error and so does not know it itself.
@@ -220,13 +229,16 @@ pub(crate) enum Root {
     Lists,
     Texts,
     Objects,
+    Iteration,
+    Promises,
     /// An object with what the script put on the functions and the prototypes of the engine: an object for each of them.
+    /// The lists of the tagged templates that ran are there too.
     Changed,
     /// An object with the symbols that `Symbol.for` made.
     Symbols,
 }
 
-pub(crate) const ROOT_COUNT: usize = 16;
+pub(crate) const ROOT_COUNT: usize = 21;
 
 /// Why something did not come to its end.
 pub(crate) enum End {
@@ -304,7 +316,7 @@ impl<'m> Memory<'m> {
         for (index, word) in NEW.into_iter().enumerate() {
             memory.set_word(MACHINE + index, word);
         }
-        for root in [Root::FirstCall, Root::LastCall] {
+        for root in [Root::FirstCall, Root::LastCall, Root::FirstJob, Root::LastJob] {
             memory.set_root(root, Value::EMPTY);
         }
         let places = spare_places(FEWEST_FREE, 0, memory.room(), HEADROOM);
@@ -818,7 +830,14 @@ impl<'m> Memory<'m> {
         };
         let is_values = matches!(
             shape,
-            Shape::Object | Shape::Array | Shape::Scope | Shape::Function | Shape::Slot | Shape::Symbol | Shape::Boxed
+            Shape::Object
+                | Shape::Array
+                | Shape::Scope
+                | Shape::Function
+                | Shape::Slot
+                | Shape::Symbol
+                | Shape::Boxed
+                | Shape::Frame
         );
         let filler = if is_values { Value::EMPTY.to_bits() } else { 0 };
         while let Some(piece) = self.task.piece(words, PIECE)? {

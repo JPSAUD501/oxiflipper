@@ -5,7 +5,8 @@
 //! The runner knows no name of them. When a list has no field that a script asks for, it asks the host for the file with the
 //! methods of lists, and begins the step again once that is there. So a method costs the runner nothing, and a script only
 //! what it uses: the code of a part, in its block. What the file has at its top are the methods, and what is `const` there
-//! is for the file itself.
+//! is for the file itself. Two of the files are for the engine as much as for the script: see
+//! [`Help`](crate::iteration::Help).
 
 use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
@@ -23,10 +24,14 @@ pub enum Part {
     Texts,
     /// What `Object` has.
     Objects,
+    /// What goes over anything but a list or a text, and `yield*`.
+    Iteration,
+    /// `Promise`, and what `async` functions are made of.
+    Promises,
 }
 
 impl Part {
-    pub const ALL: [Self; 3] = [Self::Lists, Self::Texts, Self::Objects];
+    pub const ALL: [Self; 5] = [Self::Lists, Self::Texts, Self::Objects, Self::Iteration, Self::Promises];
 
     /// The name of its file.
     pub fn file(self) -> &'static str {
@@ -34,16 +39,20 @@ impl Part {
             Self::Lists => "lists.js",
             Self::Texts => "texts.js",
             Self::Objects => "objects.js",
+            Self::Iteration => "iteration.js",
+            Self::Promises => "promises.js",
         }
     }
 
     /// `undefined` when there is no such file, [`Value::EMPTY`] when nobody needed it yet, and then the function that the
     /// file is.
-    fn root(self) -> Root {
+    pub(crate) fn root(self) -> Root {
         match self {
             Self::Lists => Root::Lists,
             Self::Texts => Root::Texts,
             Self::Objects => Root::Objects,
+            Self::Iteration => Root::Iteration,
+            Self::Promises => Root::Promises,
         }
     }
 }
@@ -63,12 +72,15 @@ impl Machine<'_> {
         }
         match self.memory.root(part.root()).tag() {
             Tag::Function(file) => self.exported(file.unit, name),
-            Tag::Empty => {
-                self.needs = Some(part);
-                Err(self.memory.raise(Fault::Busy))
-            }
+            Tag::Empty => Err(self.lacks(part)),
             _ => Ok(None),
         }
+    }
+
+    /// The step begins again once this part is there.
+    pub fn lacks(&mut self, part: Part) -> Raised {
+        self.needs = Some(part);
+        self.memory.raise(Fault::Busy)
     }
 
     /// The next name of a method of a part, from one on. The step gives up when it takes the file to know that.

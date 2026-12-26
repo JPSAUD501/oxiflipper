@@ -470,7 +470,8 @@ fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
         let event = script.run(1);
         longest = longest.max(script.work());
         match event {
-            Event::Paused { .. } => {}
+            // What it left to be done later comes after that.
+            Event::Paused { .. } | Event::Returned(..) => {}
             Event::Needs(part) => {
                 let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("library").join(part.file());
                 let file = fs::read_to_string(path).expect("a part is a text");
@@ -492,7 +493,7 @@ fn a_step_of_the_machine_is_short() {
         let (name, source) = script.split_once('\n').unwrap_or_default();
         for kilobytes in [2, 8, 48, 256] {
             let (longest, end) = run(source, kilobytes * 1024, 2_000_000);
-            let is_right = matches!(end, Event::Paused { .. } | Event::Returned(..) | Event::Failed(Fault::Memory));
+            let is_right = matches!(end, Event::Paused { .. } | Event::Idle | Event::Failed(Fault::Memory));
             assert!(is_right, "{name} in {kilobytes} KB: {end:?}");
             assert!(longest <= MOST_WORK, "{name} in {kilobytes} KB: {longest}");
         }

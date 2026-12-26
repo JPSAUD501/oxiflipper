@@ -33,6 +33,8 @@ pub trait ScriptDoor {
     fn answer(&mut self, call: CallId, value: Value) -> bool;
     fn fail(&mut self, call: CallId, fault: Fault) -> bool;
     fn park(&mut self, call: CallId) -> bool;
+    fn promise(&mut self, call: CallId) -> bool;
+    fn settle(&mut self, call: CallId, result: Result<Value, Fault>) -> Result<bool, Fault>;
     fn end(&mut self, fault: Fault);
     fn call(&mut self, function: Function, this: Value, arguments: &[Value]) -> Result<CallId, Fault>;
 
@@ -97,6 +99,14 @@ impl ScriptDoor for Script<'_> {
 
     fn park(&mut self, call: CallId) -> bool {
         self.park(call)
+    }
+
+    fn promise(&mut self, call: CallId) -> bool {
+        self.promise(call)
+    }
+
+    fn settle(&mut self, call: CallId, result: Result<Value, Fault>) -> Result<bool, Fault> {
+        self.settle(call, result)
     }
 
     fn end(&mut self, fault: Fault) {

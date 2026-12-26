@@ -314,7 +314,7 @@ impl<G: Grammar> Parser<'_, G> {
             Around::AwaitOf => {
                 self.emit(memory, Step::CloseAsync)?;
                 self.emit(memory, Step::Await)?;
-                self.emit(memory, Step::Drop)
+                self.emit(memory, Step::Closed)
             }
             _ => Ok(()),
         }

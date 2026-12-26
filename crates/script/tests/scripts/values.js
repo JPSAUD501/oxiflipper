@@ -110,9 +110,6 @@ f();
 //--
 show(Object.create());
 //> = thrown: TypeError: it is not an object
-//> at objects.js:15
-//> at objects.js:17
-//> at objects.js:137
 //> at s.js:1
 
 //--
@@ -123,9 +120,6 @@ show(Object.create(null));
 //--
 show(Object.create(5));
 //> = thrown: TypeError: it is not an object
-//> at objects.js:15
-//> at objects.js:17
-//> at objects.js:137
 //> at s.js:1
 
 //--

@@ -223,6 +223,8 @@ impl Run<'_> {
 
     fn go<'m>(&mut self, mut script: Script<'m>, classes: &'m Classes, mut spare: Spare<'m>) -> (Script<'m>, String) {
         let mut left = MOST_STEPS;
+        // What the file came to. After that there are only jobs.
+        let mut end = None;
         loop {
             // A loop that calls the host each time around never pauses, so each turn counts and not each pause.
             left = left.saturating_sub(self.steps);
@@ -268,13 +270,13 @@ impl Run<'_> {
                     }
                     let mut text = String::new();
                     let result = script.values().ok_or(Fault::Busy).and_then(|it| show(it, value, None, &mut text));
-                    let end = match result {
+                    end = Some(match result {
                         Err(fault) => words(fault, ""),
                         Ok(()) if text.len() >= MOST_TEXT => TOO_LONG.to_owned(),
                         Ok(()) => text,
-                    };
-                    return (script, end);
+                    });
                 }
+                Event::Idle => return (script, end.unwrap_or_else(|| "(waits)".to_owned())),
                 Event::Failed(fault) => {
                     let subject = String::from_utf8_lossy(script.subject()).into_owned();
                     let mut text = String::new();

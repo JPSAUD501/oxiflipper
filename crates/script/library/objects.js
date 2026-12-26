@@ -180,8 +180,7 @@ function is(one, other) {
 
 function fromEntries(pairs) {
   const all = {};
-  some(pairs);
-  for (let i = 0; i < pairs.length; i++) $define(all, object(pairs[i])[0], pairs[i][1], undefined, ALL);
+  for (const pair of some(pairs)) $define(all, object(pair)[0], pair[1], undefined, ALL);
   return all;
 }
 
@@ -189,10 +188,11 @@ function groupBy(items, act) {
   const all = { __proto__: null };
   some(items);
   if (typeof act !== "function") wrong("it is not a function");
-  for (let i = 0; i < items.length; i++) {
-    const key = act(items[i], i);
-    if (key in all) all[key].push(items[i]);
-    else all[key] = [items[i]];
+  let i = 0;
+  for (const item of items) {
+    const key = act(item, i++);
+    if (key in all) all[key].push(item);
+    else all[key] = [item];
   }
   return all;
 }

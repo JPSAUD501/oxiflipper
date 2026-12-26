@@ -39,6 +39,7 @@
 #[cfg(test)]
 extern crate std;
 
+mod bodies;
 mod builtin;
 #[cfg(test)]
 mod check;
@@ -48,6 +49,7 @@ mod door;
 mod doors;
 mod errors;
 mod fault;
+mod iteration;
 mod language;
 mod lexer;
 mod library;

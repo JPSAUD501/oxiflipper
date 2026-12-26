@@ -71,6 +71,8 @@ pub fn load_part<'m>(
         Part::Lists => include_bytes!("../../library/lists.js"),
         Part::Texts => include_bytes!("../../library/texts.js"),
         Part::Objects => include_bytes!("../../library/objects.js"),
+        Part::Iteration => include_bytes!("../../library/iteration.js"),
+        Part::Promises => include_bytes!("../../library/promises.js"),
     };
     let source = Source { name: part.file(), bytes, names: Names::Global, page: PAGE, scratch };
     let mut script = read_in(script, classes, &source, pace);

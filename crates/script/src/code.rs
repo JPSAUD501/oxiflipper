@@ -268,7 +268,8 @@ steps! {
     Walk 0 1 2
     /// The next key, or a jump when there is none.
     NextKey 2 2 3
-    /// The iterator of a value and its `next`. It is an `async` one or not. An error that passes them closes the iterator.
+    /// The iterator of a value and what it takes to go on. It is an `async` one or not. An error that passes them closes
+    /// the iterator.
     Iterate 1 1 2
     /// The next value, or a jump when there is none. An iterator that has ended is not closed any more.
     Next 2 2 3
@@ -280,8 +281,9 @@ steps! {
     NextPromise 0 2 3
     NextResult 2 3 3
     CloseIterator 0 2 0
-    /// The same for an `async` one. It gives what to wait for.
+    /// The same for an `async` one. It gives what to wait for, and after that this is what came of it.
     CloseAsync 0 2 1
+    Closed 0 1 0
 
     /// The call gives its generator or its promise, and what follows belongs to that. In a generator the parameters have
     /// their values by then, and it stands still.
