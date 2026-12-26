@@ -22,6 +22,7 @@ use oxiflipper_kit::{
     Serial, SerialPort, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
     hid::Report,
     infrared::Message,
+    nfc::{Front, Prepared},
     rfid,
     signal::{Carrier, Level, Pulse},
     subghz::{Code, Settings, Strength},
@@ -51,6 +52,10 @@ pub struct Bench {
     pub chips: Vec<[u8; 8]>,
     /// Whether the 5 V are there without the app: the person turned them on, or a cable gives them.
     pub has_power: bool,
+    /// The cards that a reader of the app's own finds, all in its field at once.
+    pub near: Vec<nfc::Near>,
+    /// The one of [`Role::Frames`](oxiflipper_kit::Role::Frames).
+    card: Option<Prepared>,
     pub(crate) named: Rights,
     /// The key that the app hears of right now `sends` on the picture.
     pub(crate) has_key: bool,
@@ -156,6 +161,10 @@ pub enum Act {
     /// It turned the 5 V off for so many milliseconds.
     RestartsPower(u32),
     Prints(String),
+    /// It is a reader of its own. What it says is an [`Act::Says`] each time.
+    IsReader,
+    /// It is a card with answers that it gets ready.
+    IsFront(Front),
 }
 
 /// What an app does with one part.
@@ -201,6 +210,10 @@ enum Does {
     /// The app drives pins.
     Drives,
     Power,
+    /// The app is a reader, frame by frame.
+    Reads,
+    /// The app got the answers to a reader ready.
+    Frames,
 }
 
 /// What a key began.
@@ -234,6 +247,8 @@ impl Default for Bench {
             millivolts: HashMap::new(),
             chips: Vec::new(),
             has_power: false,
+            near: Vec::new(),
+            card: None,
             levels: HashMap::new(),
             pins: HashMap::new(),
             opposites: HashMap::new(),
@@ -337,13 +352,26 @@ impl Bench {
             News::Pulses(part, _) | News::Silence(part) => hears(part) == Some(Hears::Raw),
             News::Code(..) => hears(Part::SubGhz) == Some(Hears::Signals),
             News::Packet(..) => hears(Part::SubGhz) == Some(Hears::Packets),
+            News::Field(Part::Nfc, field)
+                if self.does(Part::Nfc, Does::Answers) || self.does(Part::Nfc, Does::Frames) =>
+            {
+                if field.is_none() {
+                    self.reader_left();
+                }
+                true
+            }
+            News::Chosen => self.does(Part::Nfc, Does::Answers) || self.does(Part::Nfc, Does::Frames),
+            News::Frame(_) => self.does(Part::Nfc, Does::Frames),
+            News::ReadInPart(..) => hears(Part::Nfc) == Some(Hears::Cards),
             News::Card(_) => hears(Part::Nfc) == Some(Hears::Cards) || self.does(Part::Nfc, Does::Talks),
             News::Gone(part) => hears(part) == Some(Hears::Cards) || self.does(part, Does::Talks),
             News::Asked(_) => self.does(Part::Nfc, Does::Answers),
             News::Field(part, _) => hears(part) == Some(Hears::Field),
             News::Tag(_) => hears(Part::Rfid) == Some(Hears::Cards),
             News::ContactKey(_) => hears(Part::ContactKey) == Some(Hears::Cards),
-            News::Progress(part, _) => self.does(part, Does::Works),
+            News::Progress(part, _) => {
+                self.does(part, Does::Works) || part == Part::Nfc && hears(part) == Some(Hears::Cards)
+            }
             // The test says how it went: a card was written, the computer went away.
             News::Ended(part, _) => {
                 let has_begun = self.uses.get(&part).is_some_and(|with| with.begun.is_some());

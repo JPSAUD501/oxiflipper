@@ -9,9 +9,9 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
-    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
-    Units, With, hid,
+    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Family, Glow, Group, Hours, Kind, Language, License,
+    NOTES, Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through,
+    Typed, Units, With, hid,
 };
 use proptest::prelude::*;
 
@@ -21,6 +21,8 @@ use crate::{
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
+
+mod nfc;
 
 const TURNS: [Turn; 3] = [Turn::Landscape, Turn::LeftHanded, Turn::Portrait];
 const LONG: &str =
@@ -213,6 +215,7 @@ impl App for Sample {
     const ICON: Option<Drawing<'static>> = Some(DOTS);
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/sample.save", to: "best.txt" });
     const SCENES: &'static [Scene] = &[];
+    const EXPLAINS: &'static [Family] = &[Family::Felica, Family::PicoPass];
 
     fn open(_: Option<&str>, _: &mut With<'_>) -> Self {
         Self
@@ -386,7 +389,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["e927bf0d", "60353132", "df50ab35", "ba388f5a", "69a84cce"],
+        ["e927bf0d", "60353132", "df50ab35", "ba388f5a", "c3f1215c"],
         "what it hears, asks for, did and shows, and its card"
     );
 }
@@ -463,6 +466,7 @@ fn a_card_says_what_the_app_says() {
     assert_eq!((card.version, card.maker), ("2.1", "Someone else"));
     assert_eq!((card.after, card.source), (Some("Someone"), Some("https://example.com")));
     assert_eq!((card.license, card.rights), (Some(License::Mit), Sample::RIGHTS));
+    assert_eq!(card.explains.iter().collect::<Vec<_>>(), Sample::EXPLAINS);
     assert_eq!(card.icon.map(|icon| icon.bits().to_vec()), Some(DOTS.bits().to_vec()));
 }
 
@@ -489,7 +493,7 @@ fn a_card_with_a_name_that_lies_is_none() {
 fn no_bytes_from_an_app_stop_the_firmware() {
     let mut screens = Vec::new();
     each_screen(&ICONS, &mut |view| screens.push(written(view, Turn::Landscape)));
-    let messages = [each_did(), each_request(), vec![card()]].concat();
+    let messages = [each_did(), each_request(), nfc::each_request(), vec![card()]].concat();
     // Most of what decides something is at the start of a message.
     let place = prop_oneof![(0_usize..40), (0_usize..DESK)];
     let changes = prop::collection::vec((place, prop_oneof![any::<u8>(), Just(0), Just(0xFF)]), 0..6);

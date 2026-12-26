@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Drawing, LONGEST, Line, Signal, Touch, Turn, View};
+use oxiflipper_design::{Drawing, Fact, LONGEST, Line, Signal, Touch, Turn, View};
 
 use crate::{
-    About, Battery, Clock, Device, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke, Through,
-    Typed, Units,
+    About, Battery, Clock, Device, Family, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke,
+    Through, Typed, Units,
 };
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
@@ -109,7 +109,21 @@ pub trait App: Sized {
     fn keeps_light(&self) -> bool {
         false
     }
+
+    /// The kinds of cards of 13.56 MHz that this app can explain, such as the tickets of a city. When one of them was read,
+    /// the device asks [`App::explain`] and shows the answer with the card, so the person has it without opening the app.
+    const EXPLAINS: &'static [Family] = &[];
+
+    /// What is on the card in this `.nfc` file, in the language of the person and with what matters most first: the
+    /// balance, and then the last trip. Whoever does not know the card says nothing, and then others are asked.
+    ///
+    /// The app is not open for this. It has at most [`MOST_FACTS`] facts, with about 900 bytes of words together, and what
+    /// is more is left out. Only the file is there: every use of the [`Hardware`] is refused.
+    fn explain(_file: &str, _with: &mut With<'_>, _tell: &mut dyn FnMut(Fact<'_>)) {}
 }
+
+/// How many facts [`App::explain`] can give.
+pub const MOST_FACTS: usize = 24;
 
 /// What an app has to work with, each time that it is called.
 pub struct With<'a> {

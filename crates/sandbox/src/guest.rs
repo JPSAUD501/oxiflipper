@@ -3,12 +3,12 @@
 use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
-    Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader, Request,
-    Said, Tune, Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    Bad, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST,
+    Reader, Request, Said, Tune, Writer, put_entry, put_reply, read_facts, read_samples, read_strokes, show,
 };
-use oxiflipper_design::{Scroll, Signal, Turn, View};
+use oxiflipper_design::{Fact, Scroll, Signal, Turn, View};
 use oxiflipper_kit::{
-    Battery, Clock, Device, Entry, Language, NOTES, Note, SAMPLES, STROKES, Sound, Stroke, Trouble, Units,
+    Battery, Clock, Device, Entry, Language, NOTES, Note, Rights, SAMPLES, STROKES, Sound, Stroke, Trouble, Units,
     bluetooth::Name,
 };
 
@@ -16,6 +16,7 @@ use crate::{
     cage::{Cage, Left},
     fault::Fault,
     files::{Files, Piece, Pieces},
+    nfc::{Cards, Nfc, NoNfc},
 };
 
 /// How long an app sleeps at least, in milliseconds. The display does not show more pictures than that.
@@ -146,11 +147,12 @@ impl Last {
 ///
 /// Nothing that it says is believed. It is copied first, since the app may change its own memory at any time, and then
 /// looked at whole.
-pub struct Guest<'s, C, F, S, D> {
+pub struct Guest<'s, C, F, S, D, N = NoNfc> {
     cage: C,
     files: F,
     sound: S,
     device: D,
+    cards: Cards<N>,
     screen: &'s Screen,
 }
 
@@ -162,7 +164,16 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
     pub fn new(cage: C, files: F, sound: S, device: D, screen: &'s Screen) -> Self {
         let mut last = screen.0.borrow_mut();
         (last.length, last.wakes, last.is_at_work, last.end) = (0, None, false, None);
-        Self { cage, files, sound, device, screen }
+        Self { cage, files, sound, device, cards: Cards::NONE, screen }
+    }
+}
+
+impl<'s, C: Cage, F: Files, S: Sound, D: Device, N: Nfc> Guest<'s, C, F, S, D, N> {
+    /// Gives the app the cards and readers of 13.56 MHz, as far as it names the right to them in its package and the person
+    /// gave it. Without this nothing is there.
+    pub fn with_nfc<M: Nfc>(self, nfc: M, named: Rights, given: Rights) -> Guest<'s, C, F, S, D, M> {
+        let Self { cage, files, sound, device, screen, .. } = self;
+        Guest { cage, files, sound, device, cards: Cards::new(nfc, named, given), screen }
     }
 
     /// To say what the person chose, before the app hears of it.
@@ -203,6 +214,16 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
         let given = copy(&mut self.cage, &mut bytes, length);
         let strokes = given.and_then(|bytes| read_strokes(bytes, into).map_err(|Bad| End::Nonsense));
         strokes.inspect_err(|end| self.screen.0.borrow_mut().end = Some(*end))
+    }
+
+    /// Asks an app that is not open what is on the card in this file, which it may read for that and which it was told to
+    /// [`files`](Self::files) before. It has nothing to do with the hardware meanwhile. After this the app is over.
+    pub async fn explain(mut self, now: Now, file: &str, hear: &mut dyn FnMut(Fact<'_>)) -> Result<(), End> {
+        self.cards.close();
+        let length = self.answer(Event::Explain { file }, now).await?;
+        let mut bytes = [0; LONGEST_FACTS];
+        let bytes = copy(&mut self.cage, &mut bytes, length)?;
+        read_facts(bytes, hear).map_err(|Bad| End::Nonsense)
     }
 
     /// How long its answer is, which is on the desk now.
@@ -253,6 +274,8 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
                         heard.answer(&mut self.cage)
                     } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {
                         length
+                    } else if let Request::Nfc(request) = request {
+                        self.cards.answer(&mut self.cage, request).await?
                     } else {
                         act(&mut self.cage, &mut self.files, request).await?
                     };
@@ -412,7 +435,7 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             }
             saved
         }
-        // Only `Asked` waits for the first two, and `hear` and `serve` took the others.
+        // Only `Asked` waits for the first two, and the others were taken before.
         Request::Piece(_)
         | Request::Keep
         | Request::Play(_)
@@ -424,7 +447,8 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::Vibrate(_)
         | Request::Backlight(_)
         | Request::RandomBytes { .. }
-        | Request::Tell(_) => return Err(End::Nonsense.into()),
+        | Request::Tell(_)
+        | Request::Nfc(_) => return Err(End::Nonsense.into()),
         Request::Size { name } => {
             let size = files.size(name).await;
             if let Ok(size) = size {
@@ -455,7 +479,7 @@ fn give(cage: &mut impl Cage, answer: &[u8]) -> usize {
 }
 
 /// It went well, and there is more to say.
-fn with_reply(cage: &mut impl Cage, more: impl FnOnce(&mut Writer<'_>)) -> usize {
+pub(crate) fn with_reply(cage: &mut impl Cage, more: impl FnOnce(&mut Writer<'_>)) -> usize {
     let mut to = Writer::new(cage.desk());
     put_reply(&mut to, Ok(()));
     more(&mut to);

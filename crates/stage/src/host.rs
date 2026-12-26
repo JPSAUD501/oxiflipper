@@ -8,8 +8,8 @@ use oxiflipper_design::{
     leap, within,
 };
 use oxiflipper_kit::{
-    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, News, OldFile,
-    Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With, file_named, name_of,
+    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, MOST_FACTS,
+    News, OldFile, Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With, file_named, name_of,
 };
 use oxiflipper_ui::{
     App as Screen, Change as Shown, Device, End, Favorites, Language as Spoken, Nature, NoWork, Says, Settings,
@@ -227,6 +227,20 @@ impl World {
             device: &mut Hands { body: &mut self.body, now, is_on },
             hardware: &mut Tools { bench: &mut self.bench, given: self.rights, now },
         })
+    }
+
+    /// What an app that is not open says of this card, with all that it is allowed to do then: read the file.
+    pub fn explain<A: App>(&mut self, file: &str) -> Vec<(String, String)> {
+        self.chosen = Some(file_named(file, "", None).expect("its name is too long"));
+        let mut facts = Vec::new();
+        self.lend(false, |with| {
+            A::explain(file, with, &mut |fact| {
+                if facts.len() < MOST_FACTS {
+                    facts.push((fact.name.to_owned(), fact.value.to_owned()));
+                }
+            });
+        });
+        facts
     }
 
     /// Something is over the screen of the app now.

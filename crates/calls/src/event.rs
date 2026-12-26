@@ -3,6 +3,7 @@
 use oxiflipper_design::{Key, Reached, Touch, Turn};
 use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, Order, Typed, Units};
 
+use crate::nfc::NfcNews;
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 
 /// How long the name of a device can be. All of ours are shorter.
@@ -56,6 +57,13 @@ pub enum Event<'a> {
         from: u32,
         most: u8,
     },
+    /// Something came of the cards and readers of 13.56 MHz that the app works with.
+    Nfc(NfcNews<'a>),
+    /// What is on the card in this file. The app is not open, and nothing but the file is there for it. The answer is what
+    /// [`read_facts`](crate::read_facts) reads.
+    Explain {
+        file: &'a str,
+    },
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).
@@ -90,6 +98,8 @@ crosses_as!(Event<'a> {
     8 => ClockSet,
     9 => Samples,
     10 => Strokes { from, most },
+    40 => Nfc(news),
+    41 => Explain { file },
 });
 
 crosses_as!(Answer<'a> {

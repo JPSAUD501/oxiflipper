@@ -14,6 +14,7 @@ mod cover;
 mod fault;
 mod files;
 mod guest;
+mod nfc;
 mod package;
 
 pub use cage::{Access, Cage, Left, Placed};
@@ -21,4 +22,5 @@ pub use cover::{REGIONS, Region, cover, grain};
 pub use fault::Fault;
 pub use files::{Files, Home, Piece, Pieces};
 pub use guest::{End, Guest, Now, Screen};
+pub use nfc::{Nfc, NoNfc};
 pub use package::{Allowed, Checked, Head, Package, Refusal, Sizes, load};
