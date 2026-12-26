@@ -6,7 +6,7 @@
 
 use embassy_stm32::{
     Peri,
-    gpio::{AfType, Flex, Level, Output, OutputOpenDrain, OutputType, Pin, Pull, Speed},
+    gpio::{AfType, Flex, Level, Output, OutputOpenDrain, OutputType, Pull, Speed},
     pac::{self, vrefbuf::vals::Hiz},
     peripherals::*,
 };
@@ -154,7 +154,8 @@ impl Rest for Speaker {
 pub struct Motor(pub Flex<'static>);
 
 impl Motor {
-    pub fn new(pin: Peri<'static, impl Pin>) -> Self {
+    /// `strip.rs` knows the pin by its number.
+    pub fn new(pin: Peri<'static, PA8>) -> Self {
         let mut motor = Self(Flex::new(pin));
         motor.rest();
         motor
