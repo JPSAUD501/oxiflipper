@@ -7,9 +7,9 @@
 #![forbid(unsafe_code)]
 
 mod draw;
-mod icon;
 pub mod formula;
 pub mod function;
+mod icon;
 mod words;
 pub mod work;
 

@@ -9,7 +9,8 @@
 mod amount;
 
 use oxiflipper_design::{
-    Action, Align, Area, Canvas, Content, Detail, Drawing, Ink, Key, LINE, Line, List, Row, Touch, Turn, View, Weight, step,
+    Action, Align, Area, Canvas, Content, Detail, Drawing, Ink, Key, LINE, Line, List, Row, Touch, Turn, View, Weight,
+    step,
 };
 use oxiflipper_kit::{About, App, Both, Change, Files, Language, Random, Rights, Scene, Trouble, With};
 

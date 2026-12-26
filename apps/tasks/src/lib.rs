@@ -6,8 +6,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub mod lists;
 mod icon;
+pub mod lists;
 mod words;
 
 use oxiflipper_design::{

@@ -61,7 +61,8 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
             Sheet { scale: 3, columns, turn }.save(&frames, &folder.join(format!("{name}.png")))?;
         }
     }
-    let frames = [false, true].into_iter().flat_map(|is_dark| entries.chunks(PLACES).map(move |some| bare(some, is_dark)));
+    let frames =
+        [false, true].into_iter().flat_map(|is_dark| entries.chunks(PLACES).map(move |some| bare(some, is_dark)));
     let sheet = Sheet { scale: 4, columns: entries.len().div_ceil(PLACES), turn: Turn::Landscape };
     sheet.save(&frames.collect::<Vec<_>>(), &folder.join("apps.png"))
 }

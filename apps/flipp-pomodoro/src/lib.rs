@@ -6,8 +6,8 @@
 #![forbid(unsafe_code)]
 
 mod art;
-mod icon;
 pub mod hints;
+mod icon;
 mod session;
 mod settings;
 pub mod stage;

@@ -19,7 +19,8 @@ mod words;
 use core::marker::PhantomData;
 
 use oxiflipper_design::{
-    Action, Area, Canvas, Content, Drawing, Icon, Line, List, Message, Name, Picture, Row, Touch, View, is_same_name, step,
+    Action, Area, Canvas, Content, Drawing, Icon, Line, List, Message, Name, Picture, Row, Touch, View, is_same_name,
+    step,
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Change, Fault, Files, Language, Note, Over, Scene, Trouble, With, file_named, name_of,

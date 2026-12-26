@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Detail, Details, Drawing, Fact, Icon, Key, Line, List, Message, Name, Picture, Row, Scroll, Touch,
-    View, step,
+    Action, Canvas, Content, Detail, Details, Drawing, Fact, Icon, Key, Line, List, Message, Name, Picture, Row,
+    Scroll, Touch, View, step,
 };
 use oxiflipper_kit::{About, Answer, App, Ask, Both, Change, Language, Rights, Scene, Trouble, With, name_of};
 
