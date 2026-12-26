@@ -3,11 +3,12 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::{
-    BitShape, Bluetooth, BluetoothRole, ContactKeys, Drive, Family, Frequency, Hardware, I2c, Infrared, KeyRole, Lasts,
-    Layer, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal, Rfid, Role, Sent, Serial, SerialPort,
+    BitShape, Bluetooth, BluetoothRole, Came, ContactKeys, Drive, Family, Frequency, Hardware, I2c, Infrared, KeyRole,
+    Lasts, Layer, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal, Rfid, Role, Sent, Serial, SerialPort,
     SerialSettings, Shift, Spi, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbRole,
     hid::Report,
     infrared::Signal,
+    nfc,
     rfid::{Card, t5577},
     subghz::{Name, Preset, Strength},
 };
@@ -171,6 +172,18 @@ impl Nfc for NoHardware {
     }
 
     fn hold_field(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn be_reader(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn step(&mut self, _: nfc::Step<'_>, _: &mut nfc::Frame) -> Result<Came, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn prepare(&mut self, _: &[u8], _: Option<&nfc::Frame>) -> Result<(), Refusal> {
         REFUSED
     }
 }
