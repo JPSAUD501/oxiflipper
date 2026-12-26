@@ -61,10 +61,11 @@ async fn one_turn(
     loop {
         let now = clock.now();
         let settled = now.saturating_sub(start) >= u64::from(Reader::SETTLE);
-        // It keeps its turn while it hears something, so a slow card is not cut off halfway.
-        let wait = if only || reader.is_touched() { u64::MAX } else { deadline.saturating_sub(now) };
+        // It keeps its turn only once this way has decoded a card, so a slow card is not cut off halfway, but noise or
+        // a card of the other way does not hold the turn and starve it.
+        let wait = if only || reader.hint().is_some() { u64::MAX } else { deadline.saturating_sub(now) };
         let Some(heard) = clock.within(wait, || reading.hear(&mut buffer)).await else {
-            if reader.is_touched() {
+            if reader.hint().is_some() {
                 continue;
             }
             break;
