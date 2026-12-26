@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Turn};
+use oxiflipper_iso15693 as iso15693;
 use oxiflipper_kit::{Card, Language, Trouble};
 use oxiflipper_ndef::{Area, Meaning};
 use oxiflipper_nfc::{Protocol, a::Uid, file::load};
 use oxiflipper_nfc_maker::{
     NfcMaker,
     message::{ROOM, What},
-    tag::Tag,
+    tag::{Numbers, Tag},
 };
+use oxiflipper_slix as slix;
 use oxiflipper_stage::{Slot, Stage};
 use oxiflipper_type4 as type4;
 use oxiflipper_ultralight as ultralight;
 
-const UID: [u8; 7] = [4, 0x11, 0x22, 0x33, 0x44, 0x55, 0x86];
+const NUMBERS: Numbers =
+    Numbers { short: [4, 0x11, 0x22, 0x33, 0x44, 0x55, 0x86], slix: [0xE0, 4, 1, 8, 0x11, 0x22, 0x33, 0x44] };
 
 /// The message in a file, and the number of its tag.
-fn read(file: &[u8]) -> (Vec<u8>, Uid) {
+fn read(file: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let mut card = ultralight::Card::new();
     if load(file, Protocol::Ultralight, &mut ultralight::Loading::new(&mut card)).is_ok() {
         let memory = |at: usize| card.page((at / 4) as u16).map(|page| page[at % 4]);
@@ -24,12 +27,26 @@ fn read(file: &[u8]) -> (Vec<u8>, Uid) {
         let message = area.messages().next().expect("there is one");
         let start = 16 + if message.length() < 0xFF { 2 } else { 4 };
         let bytes = (start..start + message.length()).map(|at| memory(at).expect("it is there")).collect();
-        return (bytes, card.identity.uid);
+        return (bytes, number(card.identity.uid));
+    }
+    let (mut card, mut slix) = (iso15693::Card::<[u8; 480]>::new(), slix::Slix::new());
+    if load(file, Protocol::Slix, &mut slix::Loading::new(&mut card, &mut slix)).is_ok() {
+        let memory = |at: usize| card.block((at / 4) as u16).map(|block| block.data[at % 4]);
+        let area = Area::type_5(&memory).expect("it is made for a message");
+        let message = area.messages().next().expect("there is one");
+        let start = 4 + if message.length() < 0xFF { 2 } else { 4 };
+        let bytes = (start..start + message.length()).map(|at| memory(at).expect("it is there")).collect();
+        return (bytes, card.uid.to_vec());
     }
     let mut memory = [0; 2048];
     let mut tag = type4::Tag::new(&mut memory);
-    load(file, Protocol::Type4, &mut type4::Loading::new(&mut tag)).expect("it is one of the two");
-    (tag.message().to_vec(), tag.identity.uid)
+    load(file, Protocol::Type4, &mut type4::Loading::new(&mut tag)).expect("it is one of the three");
+    (tag.message().to_vec(), number(tag.identity.uid))
+}
+
+fn number(uid: Uid) -> Vec<u8> {
+    let Uid::Seven(uid) = uid else { panic!("it has seven bytes") };
+    uid.to_vec()
 }
 
 fn link(file: &[u8]) -> String {
@@ -58,9 +75,12 @@ fn a_full_tag_is_saved_whole() {
         assert!(tag.takes(length) + 8 > tag.room(), "{tag:?}: {length}");
 
         let mut slot = Slot::new(Card::In(&[]));
-        tag.save(&mut slot, "/ext/nfc/Full.nfc", UID, &message[..length]).expect("the card has room");
+        let mut numbers = NUMBERS;
+        numbers.fit(tag);
+        let mut memory = message;
+        tag.save(&mut slot, "/ext/nfc/Full.nfc", numbers, &mut memory, length).expect("the card has room");
         let file = slot.bytes("/ext/nfc/Full.nfc").expect("it is there");
-        assert!(read(file) == (message[..length].to_vec(), Uid::Seven(UID)), "{tag:?}");
+        assert!(read(file) == (message[..length].to_vec(), numbers.of(Some(tag)).to_vec()), "{tag:?}");
     }
 }
 
