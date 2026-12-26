@@ -11,7 +11,7 @@ use crate::{
     area::{Answer, Around, At, Card, Returned, Route, Spot, Step, To, has},
     beside::Beside,
     favorites::Favorites,
-    guests::Guest,
+    guests::{Arrival, Guest},
     options::Groups,
     sdcard::{CardProblem, CardTrouble, Next, SdCard, Stand},
     settings::Settings,
@@ -50,6 +50,7 @@ pub trait Registry: Sized + 'static {
         with: &mut With<'_, '_, Self>,
     ) -> Option<Result<Self::Work, ProblemCode>>;
     fn gave(found: &Self::Found) -> JobFound<'_>;
+    fn unheard(found: &Self::Found) -> Option<Arrival>;
 }
 
 /// One of the areas, as the system uses it.
@@ -736,6 +737,10 @@ impl<R: Registry> App for System<R> {
         Self::guests().find(|guest| guest.operation() == Some(operation))
     }
 
+    fn unheard(&self, work: &R::Work, found: &R::Found) -> Option<Arrival> {
+        if self.all().any(|(_, here)| here.has(work)) { None } else { R::unheard(found) }
+    }
+
     fn options(&self) -> &dyn Groups {
         &self.options
     }
@@ -842,6 +847,13 @@ macro_rules! areas {
                 match found {
                     Found::$First(found) => <$First as $crate::Area>::gave(found),
                     $(Found::$Name(found) => <$Name as $crate::Area>::gave(found),)*
+                }
+            }
+
+            fn unheard(found: &Found) -> Option<$crate::Arrival> {
+                match found {
+                    Found::$First(found) => <$First as $crate::Area>::unheard(found),
+                    $(Found::$Name(found) => <$Name as $crate::Area>::unheard(found),)*
                 }
             }
         }

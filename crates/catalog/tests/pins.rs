@@ -328,6 +328,27 @@ fn power_stays_on_or_says_why_not() {
 }
 
 #[test]
+fn power_that_ends_while_its_area_is_closed_says_why() {
+    let room = Room::new();
+    let power = &room.device.header.power;
+    let mut stage = Stage::at(&room, "pins");
+    stage.choose("5 V output");
+    // The first one is for the program that opened it.
+    stage.press(&[Key::Back]);
+    stage.wait(1000);
+    stage.press(&[Key::Back]);
+    stage.wait(1000);
+    assert!(power.is_on() && !stage.device.screen().starts_with("pins"));
+    power.fail(Some(Fault::BatteryLow));
+    stage.wait(1000);
+    stage.shows("pins.notice.power", &["The battery is too low"]);
+    assert!(!stage.device.shell.goes_on(Beside::FiveVolts));
+    stage.press(&[Key::Ok]);
+    stage.shows("pins", &[]);
+    assert!(!power.is_on(), "only the switch turns it on");
+}
+
+#[test]
 fn a_board_that_takes_too_much_ends_5_v_whatever_is_open() {
     let room = Room::new();
     let power = &room.device.header.power;

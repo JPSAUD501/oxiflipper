@@ -11,7 +11,7 @@ use crate::{
     beside::{Beside, Goes},
     condition::Condition,
     favorites::Favorites,
-    guests::Guest,
+    guests::{Arrival, Guest},
     options::{Groups, NoOptions},
     sdcard::SdCard,
     settings::Settings,
@@ -169,6 +169,11 @@ pub trait App {
         None
     }
 
+    /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when no area that knows it is open.
+    fn unheard(&self, _: &Self::Work, _: &Self::Found) -> Option<Arrival> {
+        None
+    }
+
     /// The settings that are of its areas and not of the device.
     fn options(&self) -> &dyn Groups {
         &NoOptions
@@ -206,10 +211,12 @@ pub struct Nature {
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
-    /// What goes on under this screen, as the listening that its options lie over does, or stays on without being its work,
-    /// as an open microphone at the computer. Its light stays, and it keeps the device open, but Back here is only the way
-    /// back.
-    pub beneath: Option<Signal>,
+    /// The light for what stays on here without being work of this screen: a microphone, a button of a mouse, or the
+    /// listening that these options lie over. No key ends it because it is on, so Back, the lock and the panel do what they
+    /// always do. What the screen itself says comes first, and what it says once is said over this.
+    pub keeps: Option<Signal>,
+    /// The screen shows what a notice would say, or has to be seen without a break. Those wait until it is gone.
+    pub keeps_notices: bool,
 }
 
 impl Nature {
@@ -220,12 +227,13 @@ impl Nature {
         is_awaited: false,
         is_only_for_person: false,
         stays_open: false,
-        beneath: None,
+        keeps: None,
+        keeps_notices: false,
     };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
         match self.says {
-            Says::Nothing => None,
+            Says::Nothing => self.keeps.map(Signal::pattern),
             Says::Critical => Some(Signal::Working.pattern()),
             Says::Signal(signal) => Some(signal.pattern()),
             Says::SendingWhileHeld => Some(Signal::Sending.pattern()),

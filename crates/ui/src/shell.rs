@@ -718,8 +718,7 @@ impl<A: App> Shell<A> {
         let nature = self.app.nature();
         let is_used = touch.is_some() || self.fingers.keys.is_down();
         let [is_at_work, is_awaited, stays_open] =
-            [nature.is_at_work() || nature.beneath.is_some(), nature.is_awaited, nature.stays_open]
-                .map(|is| is && !self.is_covered());
+            [nature.is_at_work(), nature.is_awaited, nature.stays_open].map(|is| is && !self.is_covered());
         // What goes on keeps the device open. The light is for a person who looks at it.
         if is_used || is_at_work || is_awaited || stays_open {
             self.used = now;
@@ -1319,8 +1318,8 @@ impl<A: App> Shell<A> {
             _ => {}
         }
         let nature = self.nature();
-        let beneath = nature.beneath.map(Signal::pattern);
-        let pattern = nature.pattern().or(beneath);
+        let kept = nature.keeps.map(Signal::pattern);
+        let pattern = nature.pattern();
         if nature.says == Says::Asking && matches!(change, Change::Opened | Change::Returned) {
             self.settle();
             self.refresh();
@@ -1328,13 +1327,13 @@ impl<A: App> Shell<A> {
                 self.fingers.guards.wait(Key::Ok, ASKED, self.now);
             }
         }
-        let lasting = pattern.filter(Pattern::lasts).or(beneath);
+        let lasting = pattern.filter(Pattern::lasts).or(kept);
         let current = self.saying.map(|(pattern, _)| pattern);
         if !matches!(change, Change::Opened | Change::Returned) {
             // On the same screen only the light of what is over goes, and that of what begins comes. The finger felt it
             // already.
             self.saying = self.saying.filter(|(pattern, _)| !pattern.lasts() || lasting == Some(*pattern));
-            if (nature.is_at_work() || beneath.is_some()) && self.saying.is_none() {
+            if (nature.is_at_work() || kept.is_some()) && self.saying.is_none() {
                 self.saying = lasting.map(|pattern| (pattern, self.now));
             }
             return;
@@ -1350,8 +1349,8 @@ impl<A: App> Shell<A> {
             self.saying = next.map(|pattern| (pattern, self.now));
             self.started = next.or(self.started);
         }
-        // What this screen says once is said over what goes on beneath it.
-        if change == Change::Opened && beneath.is_some() && pattern != lasting {
+        // What this screen says once is said over what stays on.
+        if change == Change::Opened && kept.is_some() && pattern != lasting {
             self.say_once(pattern);
         }
     }

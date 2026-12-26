@@ -1740,7 +1740,8 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Protected
         | ProblemCode::CardLocked
         | ProblemCode::InTheWay
-        | ProblemCode::Damaged => ProblemRetry::AfterChange,
+        | ProblemCode::Damaged
+        | ProblemCode::Silent => ProblemRetry::AfterChange,
     };
     Problem { code, retry, job: 0, again_after_ms: 0, missing_kb: 0 }
 }

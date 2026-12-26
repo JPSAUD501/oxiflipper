@@ -2,9 +2,9 @@
 
 //! What comes over any tool: something else has the pins, or 5 V does not start.
 
-use oxiflipper_design::{Action, Content, Icon, Name, Picture, Question, View};
+use oxiflipper_design::{Action, Content, Icon, Name, Picture, Question, Signal, View};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, Shown, Sight, words::common};
+use oxiflipper_ui::{Arrival, Both, Guest, Language, Rank, Shown, Sight, Spot, words::common};
 
 use crate::{
     naming::Naming,
@@ -70,12 +70,58 @@ pub(crate) fn show_not_opened(why: ProblemCode, to: &mut Shown<'_>, sight: &Sigh
 
 /// So the same fault is told in the same way as when it comes later, over any other screen.
 pub(crate) fn show_no_power(fault: Fault, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-    let why = match fault {
+    let content = message(Picture::Icon(Icon::Warning), sight.say(NO_POWER), sight.say(why(fault)));
+    let action = Some(Action::press(sight.say(common::TRY_AGAIN)).sends());
+    to.view("power.failed", &View { action, ..View::new(Name(sight.say(words::POWER)), content) });
+}
+
+const fn why(fault: Fault) -> Both {
+    match fault {
         Fault::TooMuchCurrent => TOO_MUCH,
         Fault::BatteryLow => BATTERY_LOW,
         Fault::Charging => CHARGING,
-    };
-    let content = message(Picture::Icon(Icon::Warning), sight.say(NO_POWER), sight.say(why));
-    let action = Some(Action::press(sight.say(common::TRY_AGAIN)).sends());
-    to.view("power.failed", &View { action, ..View::new(Name(sight.say(words::POWER)), content) });
+    }
+}
+
+/// The switch of 5 V went off by itself and the person is somewhere else. A yes goes to the switch.
+pub(crate) static LOST_POWER: LostPower = LostPower;
+
+pub(crate) struct LostPower;
+
+impl LostPower {
+    const FAULTS: [Fault; 3] = [Fault::TooMuchCurrent, Fault::BatteryLow, Fault::Charging];
+
+    pub fn because(fault: Fault) -> Arrival {
+        let number = Self::FAULTS.iter().position(|one| *one == fault).unwrap_or_default();
+        Arrival::new(&LOST_POWER).with(number as u32)
+    }
+}
+
+impl Guest for LostPower {
+    fn area(&self) -> &'static str {
+        "pins"
+    }
+
+    fn rank(&self) -> Rank {
+        Rank::Notice
+    }
+
+    fn signal(&self) -> Signal {
+        Signal::Failed
+    }
+
+    fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
+        let fault = Self::FAULTS.get(arrival.number as usize).copied().unwrap_or(Fault::TooMuchCurrent);
+        let content = message(Picture::Icon(Icon::Warning), NO_POWER.of(language), why(fault).of(language));
+        let action = Some(Action::press(common::OPEN.of(language)));
+        to.view("notice.power", &View { action, ..View::new(Name(words::POWER.of(language)), content) });
+    }
+
+    fn opens(&self, _: &Arrival) -> Option<Spot> {
+        Some(Spot::new("pins"))
+    }
+
+    fn scene(&'static self) -> Arrival {
+        Arrival::new(self)
+    }
 }

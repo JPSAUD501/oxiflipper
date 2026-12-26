@@ -108,7 +108,7 @@ impl<A: App> Shell<A> {
                     !self.is_covered() && !is_down && !is_busy && nature.says != Says::Asking
                 }
             }
-            && (rank != Rank::Notice || !self.is_acting());
+            && (rank != Rank::Notice || !self.is_acting() && !nature.keeps_notices);
         if may_come {
             return self.let_in(number);
         }

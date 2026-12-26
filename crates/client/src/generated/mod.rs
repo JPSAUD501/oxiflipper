@@ -287,7 +287,7 @@ pub const TOOLS: [(&str, &str); 22] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 27] = [
+pub const PROBLEMS: [(&str, &str); 28] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
@@ -333,4 +333,5 @@ pub const PROBLEMS: [(&str, &str); 27] = [
     ),
     ("DAMAGED", "What is in the file is broken, or it is of another kind than its name says."),
     ("PROTECTED", "The file says that it is only for reading."),
+    ("SILENT", "A setting of the person keeps the device silent. Only they change it."),
 ];

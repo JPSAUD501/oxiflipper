@@ -9854,6 +9854,8 @@ pub mod oxi {
         Damaged = 26,
         /// The file says that it is only for reading.
         Protected = 27,
+        /// A setting of the person keeps the device silent. Only they change it.
+        Silent = 28,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -9889,6 +9891,7 @@ pub mod oxi {
                 25 => Self::InTheWay,
                 26 => Self::Damaged,
                 27 => Self::Protected,
+                28 => Self::Silent,
                 _ => return Err(Broken::Value),
             })
         }

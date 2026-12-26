@@ -778,11 +778,11 @@ impl Area for Subghz {
             Screen::Asked(_) | Screen::Decode { is_on: true } | Screen::Repeater { is_on: true }
         ) || self.is_sending_recording()
             || matches!((place.sent, place.screen), (Sent::Nothing, Screen::Teach(stage)) if stage.hears());
-        let beneath = self.goes_on().map(|goes_on| match goes_on {
+        let keeps = self.goes_on().map(|goes_on| match goes_on {
             GoesOn::Recording => Signal::Working,
             GoesOn::Listening => self.listens(),
         });
-        Nature { says, end, is_awaited, beneath, ..Nature::STILL }
+        Nature { says, end, is_awaited, stays_open: keeps.is_some(), keeps, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

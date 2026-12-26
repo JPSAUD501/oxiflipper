@@ -159,11 +159,11 @@ impl On {
             Doing::Clicker { pressed, .. } => pressed.is_some(),
             _ => false,
         };
-        let leaves_on = matches!((&self.over, &self.doing), (Over::Nothing, Doing::Pad(pad)) if pad.leaves_on());
+        let is_kept = matches!((&self.over, &self.doing), (Over::Nothing, Doing::Pad(pad)) if pad.keeps());
         Nature {
             says,
             end: (self.is_open() && has_mark).then_some(End::Mark(200)),
-            beneath: leaves_on.then_some(Signal::Sending),
+            keeps: is_kept.then_some(Signal::Sending),
             ..Nature::STILL
         }
     }

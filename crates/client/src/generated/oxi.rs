@@ -6897,6 +6897,8 @@ pub mod problem {
         Damaged = 26,
         /// The file says that it is only for reading.
         Protected = 27,
+        /// A setting of the person keeps the device silent. Only they change it.
+        Silent = 28,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -6933,6 +6935,7 @@ pub mod problem {
                 Self::InTheWay => "IN_THE_WAY",
                 Self::Damaged => "DAMAGED",
                 Self::Protected => "PROTECTED",
+                Self::Silent => "SILENT",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -6966,6 +6969,7 @@ pub mod problem {
                 "IN_THE_WAY" => Some(Self::InTheWay),
                 "DAMAGED" => Some(Self::Damaged),
                 "PROTECTED" => Some(Self::Protected),
+                "SILENT" => Some(Self::Silent),
                 _ => None,
             }
         }
