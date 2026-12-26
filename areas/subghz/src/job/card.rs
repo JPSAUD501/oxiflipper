@@ -15,7 +15,7 @@ use oxiflipper_storage::{Error, File, Place as From, Stamp};
 use oxiflipper_ui::{Language, options::Value as _};
 
 use super::air::go_through;
-use super::{SIGNALS, Trouble, owner, path_of, place, read, secret, secret_of_new, update};
+use super::{SIGNALS, Trouble, owner, path_of, place, read, report, secret, secret_of_new, update};
 use crate::{
     Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
     Numbers, Opened, What,
@@ -93,6 +93,7 @@ pub async fn write<'f>(
     match kept {
         Kept::Code(code) => saving.write_text(radio.lines().chain(code.lines())).await?,
         Kept::Bits(bits) => saving.write_text(radio.lines().chain(bits.lines())).await?,
+        Kept::Report { report, when } => report::write(report, radio, *when, &mut saving).await?,
     }
     Ok(saving)
 }
@@ -223,6 +224,10 @@ pub async fn open(
                     bits = heard.clone();
                     Signal::BinRaw
                 }
+                Kept::Report { report, when } => {
+                    tell.fact(Found::Opened(Opened::new(&radio, Kind::Report(report), when))).await;
+                    return Ok(());
+                }
             };
             (radio, signal, 0, when, None)
         }
@@ -230,7 +235,14 @@ pub async fn open(
         (_, path) => {
             let path = path.unwrap_or_default();
             let when = files.stat(place(path)?).await?.modified;
-            let (saved, file) = read(files, path, &mut bits).await?;
+            let (saved, file) = match read(files, path, &mut bits).await {
+                Err(Trouble::File(error)) if report::may_be(&error) => {
+                    let opened = report::open(path, files, error, when).await?;
+                    tell.fact(Found::Opened(opened)).await;
+                    return Ok(());
+                }
+                read => read?,
+            };
             (saved.radio, saved.signal, saved.mode, when, Some(file))
         }
     };

@@ -37,6 +37,10 @@
       "takes_unknown": {
         "type": "boolean",
         "description": "To take a signal that no protocol knows, too, as its bits. Something else that sends nearby may come first then."
+      },
+      "takes_sensors": {
+        "type": "boolean",
+        "description": "As in \"subghz.listen\". The apps of Momentum for such sensors and pages open the file."
       }
     },
     "required": [
@@ -53,7 +57,7 @@
           "protocol": {
             "type": "string",
             "maxLength": 32,
-            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording. Of what is no remote it is the kind of the sensor, such as \"Nexus-TH\", or \"POCSAG\" for a page, and the result has a `report` beside this."
           },
           "bits": {
             "type": "integer",
@@ -64,7 +68,7 @@
             "type": "string",
             "contentEncoding": "base64",
             "maxLength": 12,
-            "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+            "description": "The code, or what a sensor sent. There is none for \"BinRAW\", \"RAW\" and \"POCSAG\"."
           },
           "frequency": {
             "type": "integer",
@@ -182,6 +186,154 @@
           "pulses",
           "mode"
         ]
+      },
+      "report": {
+        "type": "object",
+        "properties": {
+          "weather": {
+            "type": "object",
+            "properties": {
+              "temperature": {
+                "type": "object",
+                "properties": {
+                  "celsius": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+                    "description": "In hundredths of a degree Celsius."
+                  }
+                },
+                "required": [
+                  "celsius"
+                ]
+              },
+              "humidity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In percent."
+              },
+              "channel": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What a switch of the sensor chose, so that two of a kind can be told apart."
+              },
+              "has_low_battery": {
+                "type": "boolean",
+                "description": "The sensor says that its battery is weak. Not every kind can say it."
+              },
+              "is_pressed": {
+                "type": "boolean",
+                "description": "Somebody pressed the button on the sensor."
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Many sensors take another one when they get a new battery."
+              },
+              "wind": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In millimeters per second."
+              },
+              "wind_from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Where the wind comes from, in tenths of a degree from the north to the east."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "The message has a sum that does not fit it, so the values may be wrong."
+              }
+            },
+            "required": [
+              "has_low_battery",
+              "is_pressed",
+              "id",
+              "is_wrong"
+            ]
+          },
+          "tire": {
+            "type": "object",
+            "properties": {
+              "pressure": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Above that of the air outside, in pascals. 100000 is 1 bar."
+              },
+              "temperature": {
+                "type": "object",
+                "properties": {
+                  "celsius": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+                    "description": "In hundredths of a degree Celsius."
+                  }
+                },
+                "required": [
+                  "celsius"
+                ]
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "pressure",
+              "id"
+            ]
+          },
+          "page": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The number of the pager, which is also called its RIC."
+              },
+              "speed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In bits per second."
+              },
+              "function": {
+                "type": "string",
+                "maxLength": 1,
+                "description": "\"A\", \"B\", \"C\" or \"D\". By custom, A has digits, B is a call without a text, and C and D have letters."
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "is_cut": {
+                "type": "boolean",
+                "description": "The end of the text is missing."
+              },
+              "is_damaged": {
+                "type": "boolean",
+                "description": "Some of the letters may be others."
+              }
+            },
+            "required": [
+              "address",
+              "speed",
+              "function",
+              "text",
+              "is_cut",
+              "is_damaged"
+            ]
+          }
+        }
       }
     }
   }

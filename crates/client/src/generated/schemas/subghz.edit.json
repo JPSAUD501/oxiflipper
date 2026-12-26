@@ -65,7 +65,7 @@
           "protocol": {
             "type": "string",
             "maxLength": 32,
-            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording. Of what is no remote it is the kind of the sensor, such as \"Nexus-TH\", or \"POCSAG\" for a page, and the result has a `report` beside this."
           },
           "bits": {
             "type": "integer",
@@ -76,7 +76,7 @@
             "type": "string",
             "contentEncoding": "base64",
             "maxLength": 12,
-            "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+            "description": "The code, or what a sensor sent. There is none for \"BinRAW\", \"RAW\" and \"POCSAG\"."
           },
           "frequency": {
             "type": "integer",

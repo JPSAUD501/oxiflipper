@@ -29,6 +29,7 @@ device-lint = [
     "--package=oxiflipper-nfc",
     "--package=oxiflipper-packs",
     "--package=oxiflipper-parts",
+    "--package=oxiflipper-pocsag",
     "--package=oxiflipper-ports",
     "--package=oxiflipper-protocol",
     "--package=oxiflipper-rescue",
@@ -43,6 +44,7 @@ device-lint = [
     "--package=oxiflipper-turns",
     "--package=oxiflipper-u2f",
     "--package=oxiflipper-update",
+    "--package=oxiflipper-weather",
     "--", "--deny", "warnings",
 ]
 screens = "run --quiet --package oxiflipper-simulator -- screens"

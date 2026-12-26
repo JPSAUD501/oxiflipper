@@ -98,6 +98,9 @@ opt-level = "z"
 [profile.release.package.oxiflipper-codes]
 opt-level = "z"
 
+[profile.release.package.oxiflipper-weather]
+opt-level = "z"
+
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.
 [profile.rescue]
 inherits = "release"

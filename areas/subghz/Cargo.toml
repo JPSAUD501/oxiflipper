@@ -12,11 +12,13 @@ oxiflipper-app.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-gps = { path = "../../protocols/gps" }
+oxiflipper-pocsag = { path = "../../protocols/pocsag" }
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-ui.workspace = true
+oxiflipper-weather = { path = "../../protocols/weather" }
 
 [lints]
 workspace = true

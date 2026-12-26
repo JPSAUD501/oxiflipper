@@ -14,7 +14,9 @@ use oxiflipper_ports::{Antenna, Barred, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
 
-use crate::{Brand, Chosen, Given, Model, Modulation, Module, Numbers, Options, Repeats, WhenFull};
+use crate::{
+    Brand, Chosen, Gist, Given, Model, Modulation, Module, Numbers, Options, Repeats, Report, Reports, WhenFull,
+};
 
 /// The name of a folder in the one that the area has.
 pub type Inside = Text<64>;
@@ -139,6 +141,8 @@ pub struct Listening {
     /// Goes from one frequency to the next until something is louder than this.
     pub hop: Option<Strength>,
     pub selection: Selection,
+    /// What it hears beside the remotes.
+    pub reports: Reports,
     pub finds_unknown: bool,
     pub repeats: Repeats,
     pub when_full: WhenFull,
@@ -553,11 +557,9 @@ pub enum Wrong {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Heard {
     pub at: u8,
-    /// None for bits that no protocol knows.
-    pub protocol: Option<Protocol>,
-    /// What tells it from the others of its kind: the last four digits of its serial or of its code.
-    pub tail: u16,
-    /// Whose key opened it, when the kind alone says little. Of one that is saved it is the name.
+    pub gist: Gist,
+    /// Whose key opened it, when the kind alone says little, or how the text of a page begins. Of one that is saved it is
+    /// the name.
     pub maker: Option<Name>,
     pub strength: Strength,
     pub times: u8,
@@ -569,6 +571,7 @@ pub struct Heard {
 /// All that a screen says about a signal.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Opened {
+    /// Zero for the file of a page that does not say it.
     pub frequency: u32,
     /// None for one that was made for a file.
     pub modulation: Option<Modulation>,
@@ -579,7 +582,7 @@ pub struct Opened {
     pub when: Stamp,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put a code in")]
 pub enum Kind {
     Code {
@@ -597,6 +600,7 @@ pub enum Kind {
         milliseconds: u32,
         pulses: u32,
     },
+    Report(Report),
 }
 
 /// What the protocol of a code says about it, so that a screen has it without the protocols.
@@ -736,6 +740,7 @@ impl Listening {
             setting: Setting::of(options),
             hop: options.hop.strength(),
             selection: options.selection(),
+            reports: Reports::of(options),
             finds_unknown: options.unknown,
             repeats: options.repeats,
             when_full: options.when_full,

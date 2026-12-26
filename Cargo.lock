@@ -1914,11 +1914,13 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-gps",
+ "oxiflipper-pocsag",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-weather",
 ]
 
 [[package]]
@@ -2053,6 +2055,7 @@ dependencies = [
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-weather",
  "p256",
 ]
 
@@ -2436,6 +2439,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-pocsag"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-codes",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+]
+
+[[package]]
 name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
@@ -2468,6 +2481,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-ui",
+ "oxiflipper-weather",
  "prost",
  "serde_json",
 ]
@@ -2731,6 +2745,16 @@ dependencies = [
  "oxiflipper-keypad",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-weather"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-codes",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
 ]
 
 [[package]]

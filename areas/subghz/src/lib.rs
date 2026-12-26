@@ -5,6 +5,7 @@
 //!
 //! - `listen`, `gate`, `name`, `make`, `teach`, `edit`, `record`, `folder_list`, `pages`, `finder`, `repeater`, `position`
 //!   and `trouble` are the screens, each file with those that belong together.
+//! - `report` is what is heard and is no remote: weather sensors, tires and pages. `say` puts it into words.
 //! - `recipes` is the table of the remotes that the device can make, and `lessons` the one of how a receiver learns them.
 //! - `asked` is what a program asks for, on a screen that says so.
 //! - `way` is how the person got to a screen. What several screens are about is in [`Subghz`] itself, so that listening
@@ -45,6 +46,8 @@ mod position;
 mod recipes;
 mod record;
 mod repeater;
+mod report;
+mod say;
 mod scenes;
 mod sheet;
 mod teach;
@@ -67,6 +70,7 @@ pub use options::{
 };
 pub use recipes::{Brand, Given, Model, Numbers, Part, Recipe};
 use record::Samples;
+pub use report::{Celsius, Gist, Page, Report, Reports};
 use sheet::{Few, Sheet};
 use teach::Stage;
 use trouble::{Problem, Why};
@@ -1100,8 +1104,15 @@ impl Area for Subghz {
                     Work::Open { what: What::File(_) } | Work::Change { .. } | Work::Create { .. } => (About::File, 0),
                     _ => (About::Draft, 0),
                 };
-                if let Kind::Code { code, .. } = &opened.kind {
-                    self.key = code.key().to_be_bytes();
+                match &opened.kind {
+                    Kind::Code { code, .. } => self.key = code.key().to_be_bytes(),
+                    Kind::Report(Report::Weather(reading)) => self.key = reading.data.to_be_bytes(),
+                    Kind::Report(Report::Tire(tire)) => self.key = tire.data.to_be_bytes(),
+                    _ => {}
+                }
+                if matches!(opened.kind, Kind::Report(_)) && self.screen() == Screen::Gate {
+                    // There is nothing to send, and what it says is what the person wants to see.
+                    self.way.replace(Screen::Details(About::File));
                 }
                 (self.opened, self.opened_of, self.is_old) = (Some(opened), Some(about), false);
                 Change::Moved.into()
@@ -1211,7 +1222,7 @@ impl Area for Subghz {
         }
         match self.way.back().last()? {
             Place { screen: Screen::Signals, row, .. } => Some(spot.on_row((*row).into())),
-            Place { screen: Screen::Gate, .. } => Some(spot.about(self.path.clone())),
+            Place { screen: Screen::Gate | Screen::Details(About::File), .. } => Some(spot.about(self.path.clone())),
             _ => None,
         }
     }

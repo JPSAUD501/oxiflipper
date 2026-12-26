@@ -18,11 +18,11 @@ use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_storage::{Error, File};
 
 use super::sky::Watcher;
-use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, secret, teach, update};
+use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, report, secret, teach, update};
 use crate::edit::can_count;
 use crate::{
-    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Origin, Recording, Repeats, Sending, Setting,
-    What, WhenFull, Where, Which, Work, heard::Rows,
+    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Origin, Recording, Repeats, Report, Reports,
+    Sending, Setting, What, WhenFull, Where, Which, Work, heard::Rows, report::Senses,
 };
 
 /// How often the radio is asked how loud it is, in milliseconds.
@@ -151,6 +151,7 @@ pub struct Catcher<'p> {
     /// Of the last signal that nobody knows.
     pub bits: BinRaw,
     hearing: Hearing,
+    senses: Senses,
     finder: BinRawFinder<'p>,
     finds_unknown: bool,
     hops: [u32; HOPS],
@@ -160,6 +161,7 @@ pub struct Catcher<'p> {
 /// What came.
 pub enum Caught {
     Code(Code),
+    Report(Report),
     /// They are in [`Catcher::bits`].
     Bits,
     /// The radio has to be tuned once more, because it is another frequency now or the one outside is gone.
@@ -173,6 +175,7 @@ impl<'p> Catcher<'p> {
         codes: &mut dyn Codes,
         frequency: u32,
         selection: Selection,
+        senses: Senses,
         finds_unknown: bool,
         pulses: &'p mut [Pulse],
     ) -> Self {
@@ -180,6 +183,7 @@ impl<'p> Catcher<'p> {
             frequency,
             bits: BinRaw::EMPTY,
             hearing: Hearing::new(codes, selection),
+            senses,
             finder: BinRawFinder::new(pulses),
             finds_unknown,
             hops: [0; HOPS],
@@ -201,23 +205,27 @@ impl<'p> Catcher<'p> {
 
     pub fn reset(&mut self, codes: &mut dyn Codes) {
         self.hearing.reset(codes);
+        self.senses.reset();
         self.finder.reset();
     }
 
     pub async fn next(&mut self, codes: &mut dyn Codes, there: &mut There<'_>) -> Caught {
         loop {
             for at in there.left.by_ref() {
-                let pulse = there.pulses[at];
+                let (pulse, now) = (there.pulses[at], there.clock.now());
                 self.finder.feed(pulse);
-                if let Some(code) = self.hearing.hear(codes, pulse, there.clock.now()) {
-                    return self.know(code);
+                let (code, report) = (self.hearing.hear(codes, pulse, now), self.senses.hear(pulse, now));
+                if let Some(caught) = self.know(code, report) {
+                    return caught;
                 }
             }
             match there.news().await {
                 News::Pulses(count) => there.left = 0..count,
                 News::Silence => {
-                    if let Some(code) = self.hearing.silence(codes, there.clock.now()) {
-                        return self.know(code);
+                    let now = there.clock.now();
+                    let (code, report) = (self.hearing.silence(codes, now), self.senses.silence(now));
+                    if let Some(caught) = self.know(code, report) {
+                        return caught;
                     }
                 }
                 News::Lost => self.reset(codes),
@@ -239,10 +247,12 @@ impl<'p> Catcher<'p> {
         }
     }
 
-    /// It is known, so its bits say nothing new.
-    fn know(&mut self, code: Code) -> Caught {
+    /// What is known, so its bits say nothing new. Something that is both is the remote, because more tells that one from
+    /// noise.
+    fn know(&mut self, code: Option<Code>, report: Option<Report>) -> Option<Caught> {
+        let caught = code.map(Caught::Code).or(report.map(Caught::Report))?;
         self.finder.reset();
-        Caught::Code(code)
+        Some(caught)
     }
 }
 
@@ -295,13 +305,14 @@ pub async fn listen(
             }
         }
     }
+    let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     let mut pulses = [Pulse::low(0); LONGEST_UNKNOWN];
-    let mut catcher = Catcher::new(codes, how.setting.frequency, how.selection, how.finds_unknown, &mut pulses);
+    let senses = Senses::new(&tuner.preset, how.reports);
+    let mut catcher = Catcher::new(codes, how.setting.frequency, how.selection, senses, how.finds_unknown, &mut pulses);
     if let Some(over) = how.hop {
         catcher.hop(over, files, |_| true).await;
     }
     let mut watcher = how.gps.map(|on| Watcher::new(gps, on, held.gps_speed, clock.now()));
-    let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     loop {
         tuner.go(radio, catcher.frequency).await?;
         let mut there = There::new(radio, clock);
@@ -329,6 +340,15 @@ pub async fn listen(
                     held.bits().clone_from(&catcher.bits);
                     match keep_bits(codes, &moment, how.when_full, files, held, tell).await {
                         Some(at) => (at, false),
+                        None => return Ok(None),
+                    }
+                }
+                Caught::Report(report) => {
+                    if how.when_full == WhenFull::RemoveOld {
+                        report::make_room(&report, how.repeats, Of::Air, files, held, tell).await;
+                    }
+                    match report::keep(codes, report, &moment, how.repeats, how.when_full, held, tell).await {
+                        Some(kept) => kept,
                         None => return Ok(None),
                     }
                 }
@@ -724,7 +744,7 @@ pub async fn keep_to<'f>(
     Ok(card::write(files, to, &kept, &tuned).await?)
 }
 
-/// Finds the remotes that are in a recording, and gives the place of the one that it opens.
+/// Finds the remotes and sensors that are in a recording, and gives the place of the one that it opens.
 pub async fn decode(
     what: &What,
     opens: Option<u8>,
@@ -750,18 +770,33 @@ pub async fn decode(
         of: Of::Recording,
     };
     let mut hearing = Hearing::new(codes, Selection::ALL);
-    let mut is_full = false;
+    let mut senses = Senses::new(&saved.radio.preset, Reports::ALL);
     let mut news = Numbered { next: 0, wanted: opens, at: None };
-    let end = go_through(files, &mut file, from, tell, async |pulse, at| {
-        let Some(code) = hearing.hear(codes, pulse, at / 1_000) else { return ControlFlow::Continue(()) };
-        let kept = keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await;
-        is_full = kept.is_none();
+    let mut keep = async |codes: &dyn Codes, code: Option<Code>, report: Option<Report>| {
+        let kept = match (code, report) {
+            (Some(code), _) => keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await,
+            (None, Some(report)) => {
+                report::keep(codes, report, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await
+            }
+            (None, None) => return ControlFlow::Continue(()),
+        };
         news.count(kept);
-        if is_full { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+        // There is no more room.
+        if kept.is_none() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+    };
+    let mut is_full = false;
+    let end = go_through(files, &mut file, from, tell, async |pulse, at| {
+        let now = at / 1_000;
+        let code = hearing.hear(codes, pulse, now);
+        let flow = keep(codes, code, senses.hear(pulse, now)).await;
+        is_full = flow.is_break();
+        flow
     })
     .await?;
-    if let Some(code) = hearing.silence(codes, end / 1_000).filter(|_| !is_full) {
-        news.count(keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await);
+    if !is_full {
+        let now = end / 1_000;
+        let code = hearing.silence(codes, now);
+        let _: ControlFlow<()> = keep(codes, code, senses.silence(now)).await;
     }
     if let Some(at) = news.at {
         card::open(&What::Heard(at), files, cipher, codes, held, tell).await?;
@@ -899,6 +934,8 @@ async fn prepare(
                     *bits = heard.clone();
                     Signal::BinRaw
                 }
+                // It is no remote.
+                Kept::Report { .. } => return Err(Trouble::Gone),
             };
             (tuned, (signal, None), 0, None)
         }
