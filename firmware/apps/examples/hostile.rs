@@ -102,7 +102,7 @@ impl App for Hostile {
             (0..2).for_each(|_| scroll.touch(Touch::Press(Key::Right)));
             let text = |bytes| core::str::from_utf8(bytes).unwrap_or_default();
             let content = match self.deed {
-                Deed::LongPage => Content::Page(Page { text: text(&TABS), scroll }),
+                Deed::LongPage => Content::Page(Page::new(text(&TABS), scroll)),
                 _ => Content::Details(Details { facts: &[Fact::new("n", text(&LINES))], scroll }),
             };
             return show(&View { action: Some(Action::hold("a")), ..View::new(title, content) });

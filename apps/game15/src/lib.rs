@@ -13,7 +13,7 @@ mod words;
 use oxiflipper_design::{
     Action, Canvas, Content, Icon, Key, Line, List, Message, Name, Question, Row, Signal, Touch, View, step, within,
 };
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Scene, Step, Trouble, With};
+use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, OldFile, Origin, Scene, Step, Trouble, With};
 
 use draw::{Picture, Slide};
 use game::{Game, Way};
@@ -235,6 +235,8 @@ impl App for Game15 {
         },
     };
 
+    const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/game15.save", to: "game15.save" });
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene { name: "a game that was kept", card: KEPT, steps: &[] },
@@ -291,7 +293,14 @@ impl App for Game15 {
             State::Asking { selected } => {
                 let answers = [Action::press(words.go_on), Action::press(words.new_game)];
                 let thing = so_far(&self.game, language);
-                let question = Question { icon: Icon::Game, thing: Name(thing.as_str()), answers: &answers, selected };
+                let question = Question {
+                    icon: Icon::Game,
+                    thing: Name(thing.as_str()),
+                    words: "",
+                    by: "",
+                    answers: &answers,
+                    selected,
+                };
                 show(&View::new(words.lose_it, Content::Question(question)));
             }
             State::NotKept { trouble, .. } => {

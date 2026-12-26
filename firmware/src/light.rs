@@ -1,67 +1,176 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The light of three colors and the one behind the display.
+//! The light of three colors and the one behind the display, or the three LEDs that a person put in its place.
 
 use core::convert::Infallible;
 
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::select;
 use embassy_stm32::i2c::Error;
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use embassy_time::Timer;
+use embassy_sync::{
+    blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
+    signal::Signal,
+};
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_design::Color;
 use oxiflipper_parts::light::{self, ADDRESS};
+use oxiflipper_services::{
+    battery::Use,
+    colors::{LIGHTS, Look, Rgb},
+    glow::{Comfort, Layers},
+    log::Level,
+};
 
-use crate::bus::Bus;
+use crate::{bus::Bus, calendar, log, shared::Motor, strip, turns::Turns};
 
-/// How both should be.
+/// How the screen wants both to be.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub struct Wish {
     pub color: Option<Color>,
     pub is_display_lit: bool,
 }
 
-static NEWEST: Signal<CriticalSectionRawMutex, Wish> = Signal::new();
+struct State {
+    layers: Layers,
+    comfort: Comfort,
+    /// What the LEDs that the person put there show.
+    colors: Option<Look>,
+}
 
-/// Only the last one counts.
+static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
+    layers: Layers { screen: None, is_display_lit: false, battery: None, alarm: None, is_dark: false },
+    comfort: Comfort::MOST,
+    colors: None,
+});
+static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+fn change(act: impl FnOnce(&mut State)) {
+    STATE.lock(act);
+    CHANGED.signal(());
+}
+
 pub fn wish(wish: Wish) {
-    NEWEST.signal(wish);
+    change(|state| {
+        state.layers.screen = wish.color;
+        state.layers.is_display_lit = wish.is_display_lit;
+    });
+}
+
+pub fn battery(does: Option<Use>) {
+    change(|state| state.layers.battery = does);
+}
+
+/// Whether the lights of an alarm that rings are on, and none when it does not ring.
+pub fn alarm(is_lit: Option<bool>) {
+    change(|state| state.layers.alarm = is_lit);
+}
+
+/// Both blink until then, in milliseconds since the start.
+pub async fn blink(until: u64) {
+    const HALF: Duration = Duration::from_millis(250);
+    for is_lit in [true, false].into_iter().cycle() {
+        alarm(Some(is_lit));
+        if Instant::now() + HALF >= Instant::from_millis(until) {
+            return Timer::at(Instant::from_millis(until)).await;
+        }
+        Timer::after(HALF).await;
+    }
+}
+
+/// The device is about to turn off, and nothing lights any more.
+pub fn turn_off() {
+    change(|state| state.layers.is_dark = true);
+}
+
+/// How the person likes it.
+pub fn set_comfort(comfort: Comfort) {
+    change(|state| state.comfort = comfort);
+}
+
+pub fn comfort() -> Comfort {
+    STATE.lock(|state| state.comfort)
+}
+
+/// The person has LEDs of any color behind the display, and this is what they show. None is for the light that every
+/// Flipper has.
+#[expect(dead_code, reason = "the settings come later")]
+pub fn set_colors(colors: Option<Look>) {
+    change(|state| state.colors = colors);
+}
+
+/// Whether the pin of the motor is the wire of those LEDs.
+pub fn has_colors() -> bool {
+    STATE.lock(|state| state.colors.is_some())
 }
 
 #[embassy_executor::task]
-pub async fn run(bus: &'static Bus) {
-    let mut wish = Wish::default();
+pub async fn run(bus: &'static Bus, motor: &'static Turns<Motor>) {
     loop {
-        let Err(error) = shine(bus, &mut wish).await;
+        let Err(error) = shine(bus, motor).await;
         // The device works in the dark too, so it goes on.
-        defmt::warn!("the light does not answer: {}", error);
+        log::say!(Level::Warning, "light", "it does not answer: {error:?}");
         Timer::after_secs(1).await;
     }
 }
 
-async fn shine(bus: &Bus, wish: &mut Wish) -> Result<Infallible, Error> {
+async fn shine(bus: &Bus, motor: &Turns<Motor>) -> Result<Infallible, Error> {
     let _ = bus.write(ADDRESS, &light::RESET).await;
     for write in light::START {
         bus.write(ADDRESS, &write).await?;
     }
     Timer::after_millis(light::READY_AFTER).await;
 
-    let (mut color, mut level) = (None, 0);
+    const STEP: Duration = Duration::from_millis(10);
+    const MINUTE: Duration = Duration::from_secs(60);
+    let (mut colors, mut level, mut white) = (light::color(None, 0), 0, 0);
+    // Without the LEDs nothing is ever sent to them, because they are dark already.
+    let mut lights = [Rgb::default(); LIGHTS];
+    let (mut hue, mut moved) = (0, Instant::now());
     loop {
-        if color != wish.color {
-            color = wish.color;
-            for write in light::color(color) {
+        let (shown, comfort, look) = STATE.lock(|state| {
+            let shown = state.layers.shown();
+            (shown, if shown.is_forced { Comfort::MOST } else { state.comfort }, state.colors)
+        });
+        let newer = light::color(shown.color, comfort.status);
+        if colors != newer {
+            for write in newer {
                 bus.write(ADDRESS, &write).await?;
             }
+            colors = newer;
         }
-        let end = if wish.is_display_lit { u8::MAX } else { 0 };
-        if level == end {
-            *wish = NEWEST.wait().await;
-        } else {
-            level = light::towards(level, end);
-            bus.write(ADDRESS, &light::display(level)).await?;
-            if let Either::First(newer) = select(NEWEST.wait(), Timer::after_millis(10)).await {
-                *wish = newer;
+
+        let has_night = comfort.night.is_some() && shown.is_display_lit;
+        let minute = has_night.then(calendar::now).map(|now| u16::from(now.hour) * 60 + u16::from(now.minute));
+        let end = if shown.is_display_lit { comfort.display(minute) } else { 0 };
+        level = light::towards(level, end);
+        let newer = if look.is_some() { 0 } else { level };
+        if white != newer {
+            bus.write(ADDRESS, &light::display(newer)).await?;
+            white = newer;
+        }
+
+        let now = Instant::now();
+        // It stands still in the dark.
+        let next = match look {
+            Some(Look::Moves(rainbow)) if level != 0 => {
+                let stays = Duration::from_millis(rainbow.stays());
+                if now >= moved + stays {
+                    (hue, moved) = (rainbow.after(hue), now);
+                }
+                Some(moved + stays)
             }
+            _ => None,
+        };
+        let newer = look.map_or_else(Default::default, |look| look.shown(hue, level));
+        if lights != newer && strip::send(motor, newer).await {
+            lights = newer;
+        }
+
+        // The night may begin or end meanwhile.
+        let is_done = level == end && lights == newer;
+        let look_again = [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next];
+        match look_again.into_iter().flatten().min() {
+            Some(moment) => _ = select(CHANGED.wait(), Timer::at(moment)).await,
+            None => CHANGED.wait().await,
         }
     }
 }

@@ -10,8 +10,8 @@ mod draw;
 mod password;
 mod words;
 
-use oxiflipper_design::{Canvas, Content, Key, Line, Touch, View};
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, Touch, View};
+use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, NoRandom, Origin, Scene, Step, With};
 
 use draw::{Shown, draw};
 use password::{LONGEST, Password};
@@ -22,7 +22,8 @@ pub use password::Kind;
 pub struct PasswordGenerator {
     kind: Kind,
     length: u8,
-    password: Password,
+    /// The chip may not give the random bytes for one.
+    password: Result<Password, NoRandom>,
 }
 
 impl PasswordGenerator {
@@ -38,7 +39,7 @@ impl PasswordGenerator {
     }
 
     fn make(&mut self, with: &mut With<'_>) {
-        self.password = Password::new(self.kind, self.length, with.random);
+        self.password = Password::new(self.kind, self.length, with.device);
     }
 }
 
@@ -67,16 +68,22 @@ impl App for PasswordGenerator {
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
         const KIND: Kind = Kind::LowercaseAndDigits;
         const LENGTH: u8 = 8;
-        Self { kind: KIND, length: LENGTH, password: Password::new(KIND, LENGTH, with.random) }
+        Self { kind: KIND, length: LENGTH, password: Password::new(KIND, LENGTH, with.device) }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
+        let password = match &self.password {
+            Ok(password) => password.text(),
+            Err(none) => {
+                let action = Some(Action::press(words.try_again));
+                return show(&View { action, ..View::new(words.title, Content::Message(none.message(language))) });
+            }
+        };
         // An agent reads the title. The password itself is only on the picture.
         let title = Line::from_format(format_args!("{}, {}, {}", words.title, self.kind.name(), self.length));
         let arrows = |key| self.changed(key).is_some();
-        let shown =
-            Shown { password: self.password.text(), kind: self.kind.name(), length: self.length, arrows: &arrows };
+        let shown = Shown { password, kind: self.kind.name(), length: self.length, arrows: &arrows };
         let picture = |canvas: &mut Canvas<'_>| draw(&shown, words, canvas);
         show(&View::new(title.as_str(), Content::Drawing(&picture)));
     }
@@ -84,10 +91,11 @@ impl App for PasswordGenerator {
     fn touch(&mut self, touch: Touch, _is_ok: bool, with: &mut With<'_>) -> Change {
         match touch {
             Touch::Press(Key::Ok) => {
+                let was_there = self.password.is_ok();
                 self.make(with);
-                Change::Felt
+                if was_there == self.password.is_ok() { Change::Felt } else { Change::Opened }
             }
-            Touch::Press(key) | Touch::Repeat(key) => {
+            Touch::Press(key) | Touch::Repeat(key) if self.password.is_ok() => {
                 // At an end the password stays, because nothing else changed.
                 let Some(changed) = self.changed(key) else { return Change::Stay };
                 (self.kind, self.length) = changed;
@@ -103,7 +111,9 @@ impl App for PasswordGenerator {
     }
 
     fn leave(&mut self, _with: &mut With<'_>) {
-        self.password.forget();
+        if let Ok(password) = &mut self.password {
+            password.forget();
+        }
     }
 }
 

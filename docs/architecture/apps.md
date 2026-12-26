@@ -4,23 +4,23 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 ## The shape
 
-**An app is a value.** It implements [`App`](../../crates/kit/src/app.rs): keys, time, random numbers and files go in, and a `View` and sound come out. It has no loop, waits for nothing and starts nothing. So a test plays a whole game in a millisecond, and the same game every time.
+**An app is a value.** It implements [`App`](../../crates/kit/src/app.rs): keys, time, random numbers and files go in, and a `View`, sound and light come out. It has no loop, waits for nothing and starts nothing. So a test plays a whole game in a millisecond, and the same game every time.
 
 | Where | What |
 | --- | --- |
 | `apps/<name>` | One crate per app: its screens, its words, its files, its rules |
 | [`crates/kit`](../../crates/kit/src/lib.rs) | All that an app may use, besides the design system and the text format of the files |
-| [`crates/stage`](../../crates/stage/src/lib.rs) | Runs an app in the real shell, with a card in memory, a speaker that writes down what it plays, and a clock that a test moves. It is in the place of the sandbox |
+| [`crates/stage`](../../crates/stage/src/lib.rs) | Runs an app in the real shell, with a card in memory, a speaker, a light and a computer that write down what they are given, and a clock that a test moves. It is in the place of the sandbox |
 | [`crates/apps`](../../crates/apps/src/lib.rs) | The list of all apps, for whatever goes through them |
 | [`firmware/apps`](../../firmware/apps/src/lib.rs) | Makes a program of each, for its package |
 
 **An app depends on `kit`, `design`, `files`, and libraries that need no hardware either.** Never on `ui`, `firmware`, `storage`, `stage` or another app. What two apps need is a library of its own, or a crate in `protocols`. [`crates/qr`](../../crates/qr/src/lib.rs) and [`crates/cards`](../../crates/cards/src/lib.rs) are such libraries, and so are [`crates/arcade`](../../crates/arcade/src/lib.rs), with the pause, the end, the best and the fingers on Left and Right of our small games, [`crates/sketch`](../../crates/sketch/src/lib.rs), with the pencil and the pictures of our apps to draw with, [`crates/scenery`](../../crates/scenery/src/lib.rs), with the options of our apps to watch, [`crates/tunes`](../../crates/tunes/src/lib.rs), which reads songs, [`crates/viewer`](../../crates/viewer/src/lib.rs), which goes through a file of any size, and [`crates/timepiece`](../../crates/timepiece/src/lib.rs), with the large digits, the time that goes by and the alarm of what counts time. An app is `no_std`, has no heap and no `unsafe`, and `cargo device-lint` goes through it with the others.
 
-**What an app needs from outside is asked for as a value.** The keyboards for text and for hex, the number that is set digit by digit, the list of files and the search for a free name are the firmware's: an app returns `Change::Ask` and hears the answer. So they are the same everywhere and take no room in each app. A person who typed an answer never hears that it is wrong afterwards: how many bytes, and from which number to which, is a part of the question. A new kind of app, one that reads a card or a pin, brings one more thing to ask for, and the apps that are there do not change. Nothing of that kind is here yet, and it comes with the first app that needs it. Such an app says so in `App::RIGHTS`, and the person reads that before it opens.
+**What an app needs from outside is asked for as a value.** The keyboards for text and for hex, the number that is set digit by digit, the list of files and the search for a free name are the firmware's: an app returns `Change::Ask` and hears the answer. So they are the same everywhere and take no room in each app. A person who typed an answer never hears that it is wrong afterwards: how many bytes, and from which number to which, is a part of the question. To type on a computer is such a question too. A new kind of app, one that reads a card or a pin, brings one more thing to ask for, and the apps that are there do not change. It comes with the first app that needs it. Such an app says so in `App::RIGHTS`, and the person reads that before it opens.
 
-**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first. An app that does not answer is closed by the next Back. It saves in `leave`, or as it happens, and not on the way back, because it may not get that far.
+**A text is asked for as what it is.** `Ask::Text` is a name or a sentence, and loses the spaces that nobody sees. `Ask::Exact` keeps them all, for a text that goes into something else, and makes visible those that nobody would see. `Ask::Secret` is a password: nobody reads it on the display, and the firmware wipes its copy as soon as the app has heard it. What the app keeps of it is the app's to wipe. A number may have a sign, and goes as far as an `i32`.
 
-**[Interface](../design/interface.md#what-belongs-to-the-firmware) does not know this yet.** It says that Back never reaches a mod, and what protects the passcode builds on that: on a false lock, Back leaves. An app that takes the short Back could draw such a lock and go on. So before an app opens from the list, the real lock needs a sign that an app cannot give, such as a held Back.
+**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first, and the app only hears that it was stopped. An app that does not answer is closed by the next Back. It saves in `leave`, or as it happens, and not on the way back, because it may not get that far.
 
 ## Two kinds of screens
 
@@ -53,6 +53,9 @@ The panel and the lock cover an app at any time, and its own questions do when i
 | `Change::Ask` | Is there when the person is back. A second question takes the place of the first, and only the last is answered |
 | Any other change | Nobody sees it. The app shows itself as it is by then |
 | `Sound` | Stops, and takes nothing. It does not come back by itself |
+| `Device::light` and `Device::backlight` | Give way to the firmware, and come back by themselves. A charge that was held back goes on meanwhile |
+| `Device::blink` and `Device::vibrate` | Stop, and do nothing. They do not come back |
+| `Ask::Type` | Stops, and the app hears how far it got. It does not go on by itself |
 | `App::pause` | Comes once or more for the panel and the lock, and not for the app's own question |
 | `App::clock_set` | Comes as ever |
 
@@ -75,6 +78,28 @@ What the speaker can do, and what that asks of whoever writes its driver:
 - **Assumed:** TIM16 alone can do both, with its repetition counter for the rates where the pulses themselves would be heard, such as 8,000 in a second, and DMA1 2, which [nobody has](hardware.md). At 44,100 that leaves 1451 steps, a little more than 10 bits. Nobody has heard it on a device.
 - **Four pieces wait at most,** 2048 samples. At 44,100 that is 46 ms, which is how late an app may be. Later than that is silence for as long as it takes, and then the stream goes on.
 
+## Light, vibration and the battery
+
+**There are two kinds of things that an app does with the device.** What it sets, the steady light and how bright the display is, is a state that the platform keeps: it is there while the app's own screen is, so an app sets it once and forgets it. What it does once, a blink and a vibration, is only for that moment. When the app closes, or is stopped, the platform gives everything back, so no app can leave the device dark, or without its charge.
+
+**The person says how bright, and whether anything vibrates.** The colors of an app are parts of the brightness that the person chose, its backlight is in percent of theirs, and in silence nothing vibrates. An app does not ask about any of it.
+
+**Only a light may hold the charge back.** An app that needs the dark, or measures with a pin, sets a light that says so, black if it has to be. `With::battery` has how full the battery is and whether it charges, and no percent when the chip that counts it does not answer.
+
+**There are two kinds of random numbers.** `With::random` is for games: the same start gives the same game, which is what a test wants. `Device::random_bytes` is for keys and passwords, comes from the chip, and can fail, and then the app makes no key and says so. `stage` gives it what the test says.
+
+**The dolphin hears of a deed, and decides what it is worth.** `Device::did` takes one from a closed list, once the thing is done. An app does not say that it was opened, because the platform knows.
+
+## Typing on a computer
+
+**The firmware types, and the app gives the text in pieces.** `Ask::Type` opens a screen of the firmware that waits for the cable or for Bluetooth, and then says how far it is. `App::strokes` gives up to 32 strokes at a time: a letter, a key with others held, a media key, or a rest. So a whole source file goes out without being in memory at once. A letter goes through the layout that the person chose for their computer, as in BadUSB, and one that the layout does not have is left out and counted, so the app can say it.
+
+**It takes two yeses.** One is `Right::Keyboard`. The other is the key: it has to be one whose action `sends` on the picture, so that the person read that it types. From a timer, an answer or any other key nothing goes out, and the app hears `End::NotAllowed`.
+
+**It ends with Back, the panel, the lock, or the computer that goes away,** and never goes on by itself. The app hears how many strokes are behind it. Nothing is typed from the moment on that Back is down. When no computer comes in two minutes it ends too, so that nothing is typed into whatever is plugged in an hour later.
+
+A remote, whose keys stay down for as long as the person's do, and a mouse are not here yet.
+
 ## Words
 
 They are in one constant of the app, `Both<Words>`: a struct with a field for each sentence, once in English and once in Portuguese. A sentence that is missing in one of them does not compile. `ABOUT` has the name and the purpose the same way, for the list of apps. What every app says alike, such as that there is no card, comes from `kit`.
@@ -84,6 +109,10 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 **They are those of Momentum's app,** in the same folder and with the same names, so a person can go back and forth. What an app reads there it reads here, also from older versions. What is new, such as the best of a game, goes in a file that Momentum's app never looks at. A setting that Momentum's app would not know never goes into a file of its own.
 
 **A file is its whole path.** The list of files goes into the folders of the app's folder, as Momentum's does. So `Answer::File` is `shop/Book.txt`, and there may be another `Book.txt` outside. A path has at most 256 bytes. The card can have longer ones, and the list says how many it does not show for that reason. What acts on a file keeps the path as it came. The name without folder and ending is only for the person, and `file_named` puts a new one in the same folder.
+
+**Several files are one question.** `Ask::Several` lets the person tick up to 32 of them, in any folder, and the app hears of each by itself, in the order in which they were chosen, and may read it meanwhile. So no app needs room for all of their paths.
+
+**What an older version left elsewhere is taken over once.** `About::old_folder` is for a whole folder, and `App::OLD_FILE` for one file, such as `apps/Games/game15.save`. The platform moves it before the app opens, and only when the app does not have the new one. When that goes wrong the app opens as a new one, and the old file is still there for the next time.
 
 **Nobody loses a file.** A save says whether it may take the place of something: `Over::Nothing` or `Over::Itself`. When it cannot be written whole, the one from before is still there, also when the card goes away in the middle. What is too large to be written at once has three more calls, and `Files` says for each what is there after the card went away: `add` to the end, as a log does, `write` over a part, as a hex editor does, and `replace`, which puts a file that was made piece by piece in the place of another. Only `write` can leave a file half new and half old, and it says where the one ends and the other begins. Whoever converts a file makes a new one with `add`, and gives it the name at the end.
 

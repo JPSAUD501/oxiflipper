@@ -318,6 +318,40 @@ fn width_within(text: &str, room: i32, width_of: impl Fn(char) -> i32) -> Option
     width.map(|width| width.max(1) - 1).filter(|width| *width <= room)
 }
 
+/// What each letter takes in a text whose letters are all as wide: the widest one and its gap.
+pub(crate) const CELL: i32 = 6;
+
+/// Where the next letter goes in such a text, counted in letters. What a computer writes after each line has no place.
+const fn column_after(letter: char, column: i32) -> i32 {
+    match letter {
+        '\t' => (column / 4 + 1) * 4,
+        '\r' => column,
+        _ => column + 1,
+    }
+}
+
+/// The lines of such a text, of at most this many letters. A longer one goes on after its last space, unless that
+/// leaves most of the line empty.
+pub(crate) fn even_lines(text: &str, most: i32) -> impl Iterator<Item = &str> + Clone {
+    text.lines().flat_map(move |line| {
+        let mut rest = Some(line);
+        core::iter::from_fn(move || {
+            let text = rest.take()?;
+            let mut column = 0;
+            let full = text.char_indices().find_map(|(at, letter)| {
+                column = column_after(letter, column);
+                (column > most && at > 0).then_some(at)
+            });
+            let Some(full) = full else { return Some(text) };
+            let after_word = text[..full].rfind(' ').map(|at| at + 1).filter(|at| 2 * at > full);
+            let (line, after) =
+                text.split_at(if text[full..].starts_with(' ') { full + 1 } else { after_word.unwrap_or(full) });
+            rest = Some(after).filter(|after| !after.is_empty());
+            Some(line)
+        })
+    })
+}
+
 /// How a letter is written where every one counts. One that is not here has its number, always as long, so that no
 /// other text looks the same.
 fn spell(letter: char, weight: Weight, show: &mut dyn FnMut(char)) {
@@ -708,6 +742,18 @@ impl Canvas<'_> {
         for (part, width) in parts.into_iter().zip(widths) {
             self.write(part, left, area.y + ABOVE, Align::Left, weight);
             left += width;
+        }
+    }
+
+    /// One of [`even_lines`].
+    pub(crate) fn write_even(&mut self, line: &str, x: i32, y: i32) {
+        let mut column = 0;
+        for letter in line.chars() {
+            if !matches!(letter, ' ' | '\t' | '\r') {
+                let middle = (CELL - 1 - Weight::Regular.width_of(letter)) / 2;
+                self.letter(letter, x + column * CELL + middle, y, Weight::Regular);
+            }
+            column = column_after(letter, column);
         }
     }
 
@@ -1156,7 +1202,8 @@ mod tests {
 
     fn question(canvas: &mut Canvas<'_>, name: &str) {
         let answers = [Action::press("Keep"), Action::press("Rename"), Action::press("Delete")];
-        let question = Question { icon: Icon::Trash, thing: Name(name), answers: &answers, selected: 2 };
+        let question =
+            Question { icon: Icon::Trash, thing: Name(name), words: "", by: "", answers: &answers, selected: 2 };
         View::new("Delete it?", Content::Question(question)).draw(canvas);
     }
 

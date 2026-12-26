@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Entry, Over, Trouble};
+use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Trouble};
 
+use crate::device::Beats;
 use crate::sound::Tune;
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 
@@ -65,6 +66,22 @@ pub enum Request<'a> {
     },
     /// The answer has a `bool`, which says nothing.
     Silence,
+    /// This one and the five after it are the calls of [`Device`](oxiflipper_kit::Device). The answer has nothing where
+    /// nothing is said here.
+    Light(Option<Glow>),
+    Blink {
+        color: Rgb,
+        milliseconds: u16,
+    },
+    /// The answer has how many were taken, as a `u8`.
+    Vibrate(Beats),
+    /// In percent of what the person chose.
+    Backlight(Option<u8>),
+    /// The answer has at most this many, or none when the chip does not give them.
+    RandomBytes {
+        most: u16,
+    },
+    Tell(Deed),
 }
 
 /// How the answer to each of them starts.
@@ -86,6 +103,12 @@ crosses_as!(Request<'a> {
     12 => PlayNext(tune),
     13 => Stream { rate },
     14 => Silence,
+    15 => Light(glow),
+    16 => Blink { color, milliseconds },
+    17 => Vibrate(beats),
+    18 => Backlight(percent),
+    19 => RandomBytes { most },
+    20 => Tell(deed),
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });

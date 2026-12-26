@@ -3,10 +3,9 @@
 use core::fmt;
 
 use crate::{
-    Drawing, Icon,
+    Icon,
     action::{Action, Foot, Needs},
     canvas::{Area, Canvas},
-    drawing,
     frame::{Fit, Ink},
     keyboard::{Commands, Keyboard},
     letters::{Align, LINE, Label, Rule, Weight, count_lines, fits},
@@ -15,7 +14,10 @@ use crate::{
     message::{Found, Journey, Message, Question},
     motion::{self, STEP},
     pad::Pad,
-    value::{Details, Dialing, Graph, Page, Value},
+    page::Page,
+    status::Status,
+    typewriter::{Typewriter, TypewriterWords},
+    value::{Details, Dialing, Graph, Value},
 };
 
 /// What a screen has to say. Where each piece goes is decided here, for each way to hold the device, so a screen or a
@@ -38,6 +40,12 @@ pub struct View<'a> {
     /// and counts as OK would. Only on a [`Content::Message`] or a [`Content::Graph`], where Right does nothing else.
     /// On a text it goes on reading.
     pub right: Option<Action<'a>>,
+    /// The same for Left, on a [`Content::Message`] alone: the first of the three answers that a script gives.
+    pub left: Option<Action<'a>>,
+    /// What OK does when it is held, beside what a press of it does. On a [`Content::Pad`], where the arrows have
+    /// something else to do: "Buttons" of the pointer of a computer. In a list each row has its own: see
+    /// [`Row::held`](crate::Row::held).
+    pub held: Option<Action<'a>>,
 }
 
 #[derive(Clone, Copy)]
@@ -67,6 +75,11 @@ pub enum Content<'a> {
         keyboard: &'a Keyboard,
         words: Commands<'a>,
     },
+    /// The keys of a computer. All of them go to the thing in the title.
+    Typewriter {
+        typewriter: &'a Typewriter,
+        words: TypewriterWords<'a>,
+    },
     /// Anything else, such as a game. It gets the whole display, and the way it is held.
     Drawing(&'a dyn Fn(&mut Canvas<'_>)),
 }
@@ -77,36 +90,6 @@ pub struct Tabs<'a> {
     pub icons: &'a [Icon],
     pub selected: usize,
 }
-
-#[derive(Clone, Copy)]
-pub struct Status<'a> {
-    pub time: &'a str,
-    /// From 0 to 100.
-    pub battery: u8,
-    pub charging: bool,
-    /// Nothing vibrates or sounds.
-    pub is_silent: bool,
-}
-
-/// It is this small so that the title keeps its room.
-const SILENT: Drawing = drawing!(
-    "...#...."
-    "..##...."
-    "####.#.#"
-    "####..#."
-    "####.#.#"
-    "..##...."
-    "...#...."
-);
-
-/// It has a clear edge of its own, and the charge shows on both sides of it.
-const BOLT: Drawing = drawing!(
-    "..#."
-    ".##."
-    "####"
-    ".##."
-    ".#.."
-);
 
 impl<'a> View<'a> {
     /// `title` is ours, or the [`Name`](crate::Name) of the thing the screen is about.
@@ -120,6 +103,8 @@ impl<'a> View<'a> {
             back: None,
             more: None,
             right: None,
+            left: None,
+            held: None,
         }
     }
 
@@ -162,6 +147,11 @@ impl<'a> View<'a> {
         if self.right.is_some() && !matches!(content, Content::Message(_) | Content::Graph(_)) {
             canvas.worsen(Fit::Broken);
         }
+        if self.left.is_some() && !matches!(content, Content::Message(_))
+            || self.held.is_some() && !matches!(content, Content::Pad(_))
+        {
+            canvas.worsen(Fit::Broken);
+        }
 
         let part = &mut canvas.part(area);
         let is_target = self.is_guarded();
@@ -175,7 +165,12 @@ impl<'a> View<'a> {
             Content::Loading(words) => load(part, words),
             Content::Question(question) => question.draw(part),
             Content::Found(found) => found.draw(part),
-            Content::Pad(pad) => pad.draw(part),
+            Content::Pad(pad) => {
+                pad.draw(part);
+                if let (Some(held), false) = (&self.held, portrait) {
+                    Pad::draw_held(part, held);
+                }
+            }
             Content::Value(value) => value.draw(part),
             Content::Dial(dialing) => dialing.draw(part),
             Content::Details(details) => details.draw(part, is_target),
@@ -184,6 +179,7 @@ impl<'a> View<'a> {
             Content::Keyboard { keyboard, words } => {
                 keyboard.draw(part, self.title.text, words);
             }
+            Content::Typewriter { typewriter, words } => typewriter.draw(part, words),
             Content::Drawing(_) => {}
         }
         // After the words, because what they look like decides what OK may do.
@@ -192,7 +188,8 @@ impl<'a> View<'a> {
 
     /// Whether something here acts on the thing in the title.
     fn is_guarded(&self) -> bool {
-        self.action.into_iter().chain(self.right).any(|action| action.is_guarded())
+        let actions = [self.action, self.left, self.right, self.held];
+        actions.into_iter().flatten().any(|action| action.is_guarded())
     }
 
     /// Gives the foot of this screen to whoever draws it.
@@ -200,22 +197,25 @@ impl<'a> View<'a> {
         let state = match content {
             Content::Value(value) => value.state,
             Content::Dial(dialing) => dialing.note,
+            Content::Page(page) => page.state,
             _ => "",
         };
         let list = content.list();
         let has_rule = portrait || list.is_none();
         let keeps_place = portrait && list.is_some_and(|list| list.selected().is_some());
-        let mut show = |action: Option<Action<'_>>| {
-            show(Foot { action, back: self.back, more: self.more, right: self.right, state, has_rule, keeps_place });
+        let mut show = |action: Option<Action<'_>>, held: Option<Action<'_>>| {
+            let Self { back, more, left, right, .. } = *self;
+            show(Foot { action, back, more, left, right, held, state, has_rule, keeps_place });
         };
         match list {
             // In landscape the row itself says what OK does with it.
-            Some(_) if !portrait => show(None),
+            Some(_) if !portrait => show(None, None),
             Some(list) => match list.selected() {
-                Some(selected) => (list.row)(selected, &mut |row| show(row.action)),
-                None => show(None),
+                Some(selected) => (list.row)(selected, &mut |row| show(row.action, row.held)),
+                None => show(None, None),
             },
-            None => show(self.action),
+            // A pad has it in its corner when the display lies down.
+            None => show(self.action, self.held.filter(|_| portrait)),
         }
     }
 
@@ -229,10 +229,7 @@ impl<'a> View<'a> {
             (list.row)(selected, &mut |row| {
                 has_own_name = row.name.rule == Rule::Name;
                 // It may be done to the thing in the title, or to one of the others, and nothing says which.
-                if self.title.rule == Rule::Name
-                    && !has_own_name
-                    && row.action.is_some_and(|action| action.is_guarded())
-                {
+                if self.title.rule == Rule::Name && !has_own_name && row.is_guarded() {
                     canvas.worsen(Fit::Broken);
                 }
             });
@@ -241,7 +238,8 @@ impl<'a> View<'a> {
         if let (Content::Menu(list), Rule::Ours) = (content, self.title.rule) {
             list.selected().into_iter().for_each(|selected| {
                 (list.row)(selected, &mut |row| {
-                    if row.action.is_some_and(|action| action.needs() == Needs::Name) {
+                    let actions = [row.action, row.held];
+                    if actions.into_iter().flatten().any(|action| action.needs() == Needs::Name) {
                         canvas.worsen(Fit::Broken);
                     }
                 });
@@ -271,7 +269,8 @@ impl<'a> View<'a> {
 
         let mut room = Area { height: 0, ..*area }.inset(2, 0);
         if let (Some(status), false) = (&self.status, portrait) {
-            let place = Area { height: LINE, ..room.take_right(status.width()) };
+            let title = self.title.width(Weight::Bold);
+            let place = Area { height: LINE, ..room.take_right(status.width(room.width - title)) };
             status.draw(&mut canvas.part(place));
         }
         // The name of what everything here acts on comes before how many there are.
@@ -306,7 +305,8 @@ impl<'a> View<'a> {
         let align = if portrait && self.tabs.is_some() { Align::Center } else { Align::Left };
         // The next screens may have less room for it than the row that opened them. Who read it there does not wait
         // here.
-        let is_remote = matches!(content, Content::Pad(_) | Content::Value(Value { sends: true, .. }));
+        let is_remote =
+            matches!(content, Content::Pad(_) | Content::Typewriter { .. } | Content::Value(Value { sends: true, .. }));
         if is_about_title || is_remote || (is_target && list.is_none()) {
             canvas.write_target(self.title, room, align, weight);
         } else {
@@ -370,36 +370,6 @@ impl Tabs<'_> {
         }
         let line = if portrait { Area::new(0, height - 1, width, 1) } else { Area::new(width - 1, 0, 1, height) };
         canvas.fill(line, Ink::Dark);
-    }
-}
-
-impl Status<'_> {
-    /// Beside a title.
-    fn width(&self) -> i32 {
-        44 + if self.is_silent { SILENT.width() + 3 } else { 0 }
-    }
-
-    fn draw(&self, canvas: &mut Canvas<'_>) {
-        let right = canvas.width();
-        let battery = Area::new(right - 14, 1, 12, 7);
-        canvas.outline(battery);
-        canvas.fill(Area::new(battery.right(), 3, 1, 3), Ink::Dark);
-        let battery_left = i32::from(self.battery.min(100));
-        if self.charging {
-            canvas.draw(&BOLT, battery.x + 2, battery.y + 1);
-            // The last of the three parts is only there when it can be unplugged.
-            canvas.fill(Area::new(battery.x + 7, 3, 3 * battery_left / 100, 3), Ink::Dark);
-        } else {
-            // It looks empty when there is nearly nothing left.
-            canvas.fill(Area::new(battery.x + 2, 3, (8 * battery_left + 50) / 100, 3), Ink::Dark);
-        }
-        let (x, align) = if canvas.is_portrait() { (2, Align::Left) } else { (battery.x - 3, Align::Right) };
-        canvas.write(self.time, x, 1, align, Weight::Regular);
-        if self.is_silent {
-            let time = Weight::Regular.width(self.time);
-            let x = if canvas.is_portrait() { battery.x - 3 } else { x - time - 4 } - SILENT.width();
-            canvas.draw(&SILENT, x, 1);
-        }
     }
 }
 
@@ -477,7 +447,8 @@ mod tests {
                 view(title, Content::Invite(message)).draw(canvas);
             }),
             ("question", 2, |canvas, [title, thing, ..]| {
-                let question = Question { icon: Icon::Card, thing: Name(thing), answers: &[HOLD], selected: 0 };
+                let question =
+                    Question { icon: Icon::Card, thing: Name(thing), words: "", by: "", answers: &[HOLD], selected: 0 };
                 View::new(title, Content::Question(question)).draw(canvas);
             }),
             ("value", 4, |canvas, [title, number, name, value]| {
@@ -492,10 +463,11 @@ mod tests {
                 view(title, Content::Details(details)).draw(canvas);
             }),
             ("page", 2, |canvas, [title, text, ..]| {
-                view(title, Content::Page(Page { text, scroll: &Scroll::default() })).draw(canvas);
+                view(title, Content::Page(Page::new(text, &Scroll::default()))).draw(canvas);
             }),
             ("graph", 3, |canvas, [title, number, unit, _]| {
-                view(title, Content::Graph(Graph { number, unit, samples: &[], threshold: 45 })).draw(canvas);
+                view(title, Content::Graph(Graph { number, unit, samples: &[], threshold: 45, marks: None }))
+                    .draw(canvas);
             }),
             ("list", 3, |canvas, [title, name, detail, _]| {
                 let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -647,8 +619,9 @@ mod tests {
         for turn in Turn::ALL {
             let dial =
                 |number| meanings(turn, Content::Dial(Dialing { dial: &Dial::new(number), unit: "MHz", note: "" }));
-            let graph =
-                |number| meanings(turn, Content::Graph(Graph { number, unit: "MHz", samples: &[], threshold: 45 }));
+            let graph = |number| {
+                meanings(turn, Content::Graph(Graph { number, unit: "MHz", samples: &[], threshold: 45, marks: None }))
+            };
             let row = |detail: Detail<'_>| {
                 let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::new("Modo", SEND).detail(detail));
                 meanings(turn, Content::Menu(List { count: 1, selected: 0, row: &row, empty: None }))
@@ -785,7 +758,7 @@ mod tests {
                 View { action: Some(HOLD), ..View::new("A", Content::Message(message)) }.draw(canvas);
             },
             |canvas, unit| {
-                let graph = Graph { number: "433.92", unit, samples: &[], threshold: 45 };
+                let graph = Graph { number: "433.92", unit, samples: &[], threshold: 45, marks: None };
                 View { action: Some(HOLD), ..View::new("A", Content::Graph(graph)) }.draw(canvas);
             },
             |canvas, detail| {
@@ -824,10 +797,10 @@ mod tests {
             Content::Message(message("Parou no meio", "Encoste de novo para continuar", Some(Progress::Known(40)))),
             Content::Value(value),
             Content::Value(Value { sends: false, pressed: None, ..value }),
-            Content::Graph(Graph { number: "433.92", unit: "MHz", samples: &[40; 40], threshold: 45 }),
+            Content::Graph(Graph { number: "433.92", unit: "MHz", samples: &[40; 40], threshold: 45, marks: None }),
             Content::Dial(Dialing { dial: &dial, unit: "MHz", note: "" }),
             Content::Details(Details { facts: &facts, scroll: &scroll }),
-            Content::Page(Page { text: "DELAY 500", scroll: &scroll }),
+            Content::Page(Page::new("DELAY 500", &scroll)),
         ];
         let long = [
             "Controle do portão da garagem do condomínio da Avenida Brasil 10",

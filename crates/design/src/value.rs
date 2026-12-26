@@ -5,13 +5,9 @@ use core::cell::Cell;
 use crate::{
     action::{Aside, ROW},
     canvas::{Area, Canvas},
-    drawing,
-    drawing::Drawing,
     frame::{Fit, Ink, WIDTH},
     keys::{Key, Touch},
-    letters::{
-        Align, ExactLine, LINE, Weight, count_lines, exact_lines, exact_value, exact_width_within, shortened, wrap,
-    },
+    letters::{Align, ExactLine, LINE, Weight, count_lines, exact_value, exact_width_within, shortened, wrap},
     line::Line,
     list::scroll_bar,
     numerals::{NUMERAL_HEIGHT, numerals_width},
@@ -227,89 +223,210 @@ impl Fact<'_> {
     }
 }
 
-/// A number typed digit by digit: a frequency, a time. Left and Right go to a digit, and Up and Down change it.
+/// A number typed digit by digit: a frequency, a time, a temperature. Left and Right go to a place, and Up and Down
+/// change what is there.
 #[derive(Clone)]
-pub struct Dial {
+pub struct Dial<'a> {
     text: Line,
+    words: &'a [&'a str],
+    word: usize,
+    /// The place in the text that changes, or its end for the words.
     at: usize,
 }
 
-impl Dial {
-    /// Anything in the text that is not a digit stays as it is.
+impl<'a> Dial<'a> {
+    /// Anything in the text that is not a digit stays as it is, but for a "+" or a "-" at its start: that is a place
+    /// too, and Up and Down go from one to the other. So a number that is never under zero comes without one.
     pub fn new(text: &str) -> Self {
-        let mut line = Line::default();
-        text.chars().all(|character| line.push(character));
-        let at = line.as_str().bytes().position(|byte| byte.is_ascii_digit()).unwrap_or(0);
-        Self { text: line, at }
+        let text = Line::of(text);
+        let dial = Self { text, words: &[], word: 0, at: 0 };
+        let at = dial.places().find(|at| dial.is_digit(*at)).unwrap_or(0);
+        Self { at, ..dial }
     }
 
+    /// One of these comes after the digits, as the last place: "AM" or "PM".
+    pub fn with_words(self, words: &'a [&'a str], selected: usize) -> Self {
+        Self { words, word: selected.min(words.len().saturating_sub(1)), ..self }
+    }
+
+    /// With the arrows at this place, for a dial that is somewhere else: see [`Self::at`]. None when nothing changes there.
+    pub fn on(self, at: usize) -> Option<Self> {
+        let is_place = at == self.at || self.places().any(|place| place == at);
+        is_place.then_some(Self { at, ..self })
+    }
+
+    /// The digits, with their sign.
     pub fn text(&self) -> &str {
         self.text.as_str()
     }
 
-    /// Where in the text the digit is that Up and Down change.
+    /// The place that Up and Down change: a letter of the text, or its end for the words.
     pub const fn at(&self) -> usize {
         self.at
     }
 
+    /// Which of the words is there. It is 0 when there are none.
+    pub const fn selected(&self) -> usize {
+        self.word
+    }
+
+    pub const fn words(&self) -> &'a [&'a str] {
+        self.words
+    }
+
+    pub fn word(&self) -> &'a str {
+        self.words.get(self.word).copied().unwrap_or("")
+    }
+
+    fn is_digit(&self, at: usize) -> bool {
+        self.text().as_bytes().get(at).is_some_and(u8::is_ascii_digit)
+    }
+
+    fn has_sign(&self) -> bool {
+        self.text().starts_with(['+', '-'])
+    }
+
+    /// The places that change, from left to right.
+    fn places(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        let end = self.text().len();
+        (0..=end).filter(move |at| match *at {
+            0 if self.has_sign() => true,
+            at if at == end => !self.words.is_empty(),
+            at => self.is_digit(at),
+        })
+    }
+
     pub fn press(&mut self, key: Key) {
-        let bytes = self.text().as_bytes();
-        let is_digit = |at: &usize| bytes.get(*at).is_some_and(u8::is_ascii_digit);
         match key {
-            Key::Left => self.at = (0..self.at).rev().find(is_digit).unwrap_or(self.at),
-            Key::Right => self.at = (self.at + 1..bytes.len()).find(is_digit).unwrap_or(self.at),
+            Key::Left | Key::Right => {
+                let next = match key {
+                    Key::Left => self.places().rev().find(|at| *at < self.at),
+                    _ => self.places().find(|at| *at > self.at),
+                };
+                self.at = next.unwrap_or(self.at);
+            }
+            Key::Up | Key::Down if self.at == self.text().len() => {
+                let count = self.words.len().max(1);
+                self.word = (self.word + if key == Key::Up { count - 1 } else { 1 }) % count;
+            }
             Key::Up | Key::Down => {
-                if let Some(digit) = bytes.get(self.at).filter(|byte| byte.is_ascii_digit()) {
-                    let next = (digit - b'0' + if key == Key::Up { 1 } else { 9 }) % 10 + b'0';
-                    self.text.replace_ascii(self.at, next);
-                }
+                let next = match self.text().as_bytes().get(self.at) {
+                    Some(digit @ b'0'..=b'9') => (digit - b'0' + if key == Key::Up { 1 } else { 9 }) % 10 + b'0',
+                    Some(b'+') => b'-',
+                    Some(b'-') => b'+',
+                    _ => return,
+                };
+                self.text.replace_ascii(self.at, next);
             }
             Key::Ok | Key::Back => {}
         }
     }
 
+    /// Types a letter that came some other way than by a key: from a computer, or from a program that acts for the
+    /// person. A digit goes where the arrows are and on to the next place, and a sign goes to its own. Says whether
+    /// there was a place for it.
+    pub fn put(&mut self, letter: char) -> bool {
+        let at = match letter {
+            '0'..='9' if self.is_digit(self.at) => self.at,
+            // Past the sign, which has a place of its own.
+            '0'..='9' if self.at == 0 && self.is_digit(1) => 1,
+            '+' | '-' if self.has_sign() => 0,
+            _ => return false,
+        };
+        self.text.replace_ascii(at, letter as u8);
+        self.at = at;
+        self.press(Key::Right);
+        true
+    }
+
     fn draw(&self, canvas: &mut Canvas<'_>, unit: &str, note: &str) {
         let (text, mut area) = (self.text(), canvas.area());
-        let place = if canvas.is_portrait() {
-            let place = area.take_top(60).center(numerals_width(text), NUMERAL_HEIGHT);
-            canvas.write(unit, area.width / 2, place.bottom() + 12, Align::Center, Weight::Regular);
+        let has_words = !self.words.is_empty();
+        let (unit, weight) = if has_words { (self.word(), Weight::Bold) } else { (unit, Weight::Regular) };
+        // The words keep their place as they change.
+        let wide = self.words.iter().map(|word| weight.width(word)).max().unwrap_or(weight.width(unit));
+        let digits = Digits::for_room(text, area.width - 2);
+        let (place, beside) = if canvas.is_portrait() {
+            let place = area.take_top(60).center(digits.width(text), digits.height());
             canvas.write_lines(note, area.inset(2, 0), Align::Center, Weight::Regular);
-            place
+            (place, Area { y: place.bottom() + 12, ..canvas.area().center(wide, LINE) })
         } else {
             // The note is at the foot, where the action would be, so the number stays where it is.
-            let place = area.center(numerals_width(text) + Weight::Regular.width(unit) + 5, NUMERAL_HEIGHT);
-            canvas.write(unit, place.right(), place.bottom() - 7, Align::Right, Weight::Regular);
-            place
+            let whole = area.center(digits.width(text) + wide + 5, digits.height());
+            let place = Area { width: digits.width(text), ..whole };
+            (place, Area::new(whole.right() - wide, whole.bottom() - 7, wide, LINE))
         };
-        canvas.write_numerals(text, place.x, place.y);
-        let before = numerals_width(&text[..self.at]);
-        let middle = place.x + if self.at == 0 { 0 } else { before + 2 } + 3;
-        canvas.draw_arrow(Key::Up, middle - 2, place.y - 6, None);
-        canvas.draw_arrow(Key::Down, middle - 2, place.bottom() + 3, None);
+        canvas.write(unit, beside.x + (wide - weight.width(unit)) / 2, beside.y, Align::Left, weight);
+        digits.write(canvas, text, place.x, place.y);
+        let (middle, top, bottom) = if self.at == text.len() {
+            (beside.x + wide / 2, beside.y, beside.y + 7)
+        } else {
+            // A text with no digit has no place that changes, and may start with any letter.
+            let part = |from| digits.width(text.get(from..=self.at).unwrap_or(""));
+            (place.x + part(0) - part(self.at) + part(self.at) / 2, place.y, place.bottom())
+        };
+        canvas.draw_arrow(Key::Up, middle - 2, top - 6, None);
+        canvas.draw_arrow(Key::Down, middle - 2, bottom + 3, None);
+    }
+}
+
+/// How the digits of a [`Dial`] are written: large, unless there are more of them than fit.
+#[derive(Clone, Copy)]
+enum Digits {
+    Large,
+    Small(Weight),
+}
+
+impl Digits {
+    fn for_room(text: &str, room: i32) -> Self {
+        let all = [Self::Large, Self::Small(Weight::Bold)];
+        all.into_iter().find(|digits| digits.width(text) <= room).unwrap_or(Self::Small(Weight::Regular))
+    }
+
+    fn width(self, text: &str) -> i32 {
+        match self {
+            Self::Large => numerals_width(text),
+            Self::Small(weight) => weight.width(text),
+        }
+    }
+
+    const fn height(self) -> i32 {
+        if let Self::Large = self { NUMERAL_HEIGHT } else { 7 }
+    }
+
+    fn write(self, canvas: &mut Canvas<'_>, text: &str, x: i32, y: i32) {
+        match self {
+            Self::Large => canvas.write_numerals(text, x, y),
+            Self::Small(weight) => canvas.write(text, x, y, Align::Left, weight),
+        }
     }
 }
 
 /// A [`Dial`] on a screen.
 #[derive(Clone, Copy)]
 pub struct Dialing<'a> {
-    pub dial: &'a Dial,
+    pub dial: &'a Dial<'a>,
+    /// Nothing where the dial has words of its own, which take its place.
     pub unit: &'a str,
-    /// Why this number cannot be used, or nothing. The screen offers no action until it can.
+    /// What may be typed, "0 to 100", or why this number cannot be used. The screen offers no action until it can.
     pub note: &'a str,
 }
 
 impl Dialing<'_> {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+        if !self.unit.is_empty() && !self.dial.words.is_empty() {
+            canvas.worsen(Fit::Broken);
+        }
         self.dial.draw(canvas, self.unit, self.note);
         // OK is for this number, and not for another one that came as the key went down.
-        [self.dial.text(), self.unit].into_iter().for_each(|text| canvas.aim_with_words(text));
+        [self.dial.text(), self.dial.word(), self.unit].into_iter().for_each(|text| canvas.aim_with_words(text));
     }
 }
 
 /// Which of several texts, and how far into it. A text that changes does not move the ones after it.
-type Place = (usize, usize);
+pub(crate) type Place = (usize, usize);
 /// Gives where each line starts, and how tall it is.
-type Lines<'a> = dyn Fn(&mut dyn FnMut(Place, i32)) + 'a;
+pub(crate) type Lines<'a> = dyn Fn(&mut dyn FnMut(Place, i32)) + 'a;
 
 /// How far into a text the person is. It is a place in the text and not a number of lines, because the lines are others
 /// when the device is turned.
@@ -321,6 +438,8 @@ pub struct Scroll {
     steps: Cell<i32>,
     /// The same in pages. Only the picture knows how many lines a page has.
     pages: Cell<i32>,
+    /// Whoever comes to the end stays there, whatever comes after it.
+    follows: Cell<bool>,
 }
 
 /// All that a [`Scroll`] knows, for one that is somewhere else.
@@ -330,22 +449,55 @@ pub struct Reached {
     /// What the next picture still has to go over.
     pub steps: i32,
     pub pages: i32,
+    /// Whether whoever comes to the end stays there.
+    pub follows: bool,
 }
+
+/// The end of a text, wherever that is by now.
+const END: Place = (usize::MAX, usize::MAX);
 
 impl Scroll {
     pub const fn reached(&self) -> Reached {
-        Reached { at: self.at.get(), steps: self.steps.get(), pages: self.pages.get() }
+        Reached { at: self.at.get(), steps: self.steps.get(), pages: self.pages.get(), follows: self.follows.get() }
     }
 
-    pub fn reach(&self, Reached { at, steps, pages }: Reached) {
+    pub fn reach(&self, Reached { at, steps, pages, follows }: Reached) {
         self.at.set(at);
         self.steps.set(steps);
         self.pages.set(pages);
+        self.follows.set(follows);
     }
 
     /// This many lines under the start.
     pub const fn down(lines: i32) -> Self {
-        Self { at: Cell::new((0, 0)), steps: Cell::new(lines), pages: Cell::new(0) }
+        Self { steps: Cell::new(lines), ..Self::from((0, 0)) }
+    }
+
+    /// The line with this byte of a [`Page`](crate::Page).
+    pub const fn at(byte: usize) -> Self {
+        Self::from((1, byte))
+    }
+
+    /// The end of a [`Page`](crate::Page) that grows. It goes on with what comes, until the person goes up, and again
+    /// once they are back at the end.
+    pub const fn end() -> Self {
+        Self { follows: Cell::new(true), ..Self::from(END) }
+    }
+
+    const fn from(at: Place) -> Self {
+        Self { at: Cell::new(at), steps: Cell::new(0), pages: Cell::new(0), follows: Cell::new(false) }
+    }
+
+    /// Where in the whole of a [`Page`](crate::Page) the first line in sight starts, in bytes. What the device keeps
+    /// of a file has to be around it. At an end that grows it is more than there is.
+    pub const fn place(&self) -> usize {
+        let (of, start) = self.at.get();
+        if of == 0 { 0 } else { start }
+    }
+
+    /// Whether what comes next is in sight.
+    pub fn is_at_end(&self) -> bool {
+        self.at.get() == END
     }
 
     /// Up and Down go line by line, and Left and Right page by page. A page ends with the line that the next one begins
@@ -363,11 +515,11 @@ impl Scroll {
     }
 
     /// Which lines are in sight in this height. Only the person changes the place: what one way to hold the device cannot
-    /// show is there again in the other.
+    /// show is there again in the other. `has_end` says whether the last of these lines is the last of all.
     ///
     /// `each_line` lays out all of the text each time that it is called, which is what a picture of a long one costs. So it
     /// is called once, and once more for each page, or for the steps when there is none.
-    fn sight(&self, each_line: &Lines<'_>, height: i32) -> Sight {
+    pub(crate) fn sight(&self, each_line: &Lines<'_>, height: i32, has_end: bool) -> Sight {
         let at = self.at.get();
         let (mut line, mut end) = (Spot::default(), Spot::default());
         let mut last = [Spot::default(); MOST_IN_SIGHT];
@@ -392,9 +544,23 @@ impl Scroll {
             from = first.index;
         }
         if first.index != line.index && first.index < end.index {
-            self.at.set(first.start);
+            let is_end = first.index == furthest.index && self.follows.get() && has_end;
+            self.at.set(if is_end { END } else { first.start });
         }
         Sight { first: first.index, furthest: furthest.index, count: end.index }
+    }
+
+    /// The same for lines of this many bytes each, of which there may be more than anyone can count one by one.
+    pub(crate) fn first_of(&self, count: usize, bytes: usize, shown: usize) -> usize {
+        let furthest = count.saturating_sub(shown);
+        let line = (self.place() / bytes).min(furthest);
+        let page = shown.saturating_sub(1).max(1) as i32;
+        let steps = self.steps.take().saturating_add(self.pages.take().saturating_mul(page));
+        let next = line.saturating_add_signed(steps as isize).min(furthest);
+        if next != line {
+            self.at.set(if next == furthest && self.follows.get() { END } else { (1, next * bytes) });
+        }
+        next
     }
 }
 
@@ -409,11 +575,11 @@ struct Spot {
 }
 
 /// What a [`Scroll`] shows, in lines.
-struct Sight {
-    first: usize,
+pub(crate) struct Sight {
+    pub first: usize,
     /// The first line when the last one is in sight.
-    furthest: usize,
-    count: usize,
+    pub furthest: usize,
+    pub count: usize,
 }
 
 /// No picture has room for more lines.
@@ -463,7 +629,7 @@ fn page_from(each_line: &Lines<'_>, height: i32, from: usize, way: i32) -> Spot 
 }
 
 /// Where a part of a text starts in it.
-fn start_in(text: &str, part: &str) -> usize {
+pub(crate) fn start_in(text: &str, part: &str) -> usize {
     part.as_ptr() as usize - text.as_ptr() as usize
 }
 
@@ -525,7 +691,7 @@ impl<'a> Details<'a> {
         let each_line = |show: &mut dyn FnMut(Place, i32)| {
             self.each(width, is_exact, &mut |start, part| show(start, part.height()));
         };
-        let Sight { first, furthest, count } = self.scroll.sight(&each_line, height);
+        let Sight { first, furthest, count } = self.scroll.sight(&each_line, height, true);
         // OK is about all of it, and not only what is in sight.
         aim_with_facts(canvas, self.facts);
         for fact in self.facts {
@@ -569,56 +735,6 @@ impl<'a> Details<'a> {
     }
 }
 
-/// Before a line that goes on from the one over it.
-const GOES_ON: Drawing = drawing!("#...." "#..#." "#####" "...#.");
-
-/// A text to read: see [`Scroll::touch`].
-#[derive(Clone, Copy)]
-pub struct Page<'a> {
-    pub text: &'a str,
-    pub scroll: &'a Scroll,
-}
-
-impl Page<'_> {
-    /// `is_exact` is for what OK runs: then no two texts look the same.
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_exact: bool) {
-        let room = canvas.width() - 8;
-        let further = GOES_ON.width() + 3;
-        // OK runs all of it, and not only what is in sight.
-        canvas.aim_with(self.text);
-        let each = |show: &mut dyn FnMut(ExactLine<'_>)| {
-            if is_exact {
-                exact_lines(self.text, room, further).for_each(show);
-            } else {
-                wrap(self.text, room, Weight::Regular).map(ExactLine::of).for_each(show);
-            }
-        };
-        let each_line =
-            |show: &mut dyn FnMut(Place, i32)| each(&mut |line| show((0, start_in(self.text, line.line)), LINE));
-        let Sight { first, furthest, count } = self.scroll.sight(&each_line, canvas.height());
-        let shown = (canvas.height() / LINE) as usize;
-        if furthest > 0 {
-            let bar = canvas.area().take_right(3);
-            scroll_bar(&mut canvas.part(bar), first as i32, shown as i32, count as i32);
-        }
-        let mut index = 0;
-        each(&mut |line| {
-            if (first..first + shown).contains(&index) {
-                let y = 1 + (index - first) as i32 * LINE;
-                if line.goes_on {
-                    canvas.draw(&GOES_ON, 2, y + 1);
-                }
-                if is_exact {
-                    canvas.write_exactly(&line, if line.goes_on { 2 + further } else { 2 }, y, Weight::Regular);
-                } else {
-                    canvas.write(line.line, 2, y, Align::Left, Weight::Regular);
-                }
-            }
-            index += 1;
-        });
-    }
-}
-
 /// A number and how strong what is behind it has been, the newest on the right.
 #[derive(Clone, Copy)]
 pub struct Graph<'a> {
@@ -628,6 +744,17 @@ pub struct Graph<'a> {
     pub samples: &'a [u8],
     /// Above this, something is there.
     pub threshold: u8,
+    /// Where nothing is recorded, how long ago something came matters to nobody, and there are none.
+    pub marks: Option<Marks>,
+}
+
+/// Marks of time under a [`Graph`], such as one for each second. They go with what they are under.
+#[derive(Clone, Copy)]
+pub struct Marks {
+    /// How many samples there are from one to the next.
+    pub every: usize,
+    /// How many samples came since the newest one.
+    pub since: usize,
 }
 
 impl Graph<'_> {
@@ -638,7 +765,13 @@ impl Graph<'_> {
         canvas.write_numerals(self.number, place.x, place.y);
         canvas.write(self.unit, place.x + place.width / 2, place.bottom() - LINE + 1, Align::Center, Weight::Regular);
 
-        let plot = area.inset(3, 3);
+        let mut plot = area.inset(3, 3);
+        if let Some(Marks { every, since }) = self.marks.filter(|marks| marks.every > 0) {
+            let under = plot.take_bottom(3);
+            for column in (since as i32..plot.width / 3).step_by(every) {
+                canvas.fill(Area::new(plot.right() - 2 - 3 * column, under.bottom() - 2, 2, 2), Ink::Dark);
+            }
+        }
         let height = |sample: u8| plot.height * i32::from(sample.min(100)) / 100;
         for (sample, column) in self.samples.iter().rev().zip(0..plot.width / 3) {
             let tall = height(*sample).max(1);
@@ -658,7 +791,7 @@ mod tests {
     use std::{string::String, vec::Vec};
 
     use super::*;
-    use crate::{Action, Content, Frame, Moment, Name, Turn, View};
+    use crate::{Action, Content, Frame, Moment, Name, Page, Turn, View};
 
     /// Every dot of the screen where these are written, from its start to its end.
     fn dots(turn: Turn, facts: &[Fact<'_>]) -> Vec<u8> {
@@ -678,6 +811,19 @@ mod tests {
             last = Some(frame);
             scroll.touch(Touch::Press(Key::Down));
         }
+    }
+
+    #[test]
+    fn each_place_of_a_dial_goes_round_by_itself() {
+        let mut dial = Dial::new("+09:59").with_words(&["AM", "PM"], 0);
+        [Key::Left, Key::Up, Key::Right, Key::Down].into_iter().for_each(|key| dial.press(key));
+        assert_eq!(dial.text(), "-99:59");
+        // Over the ":", to the word, and no further.
+        (0..9).for_each(|_| dial.press(Key::Right));
+        dial.press(Key::Up);
+        assert_eq!((dial.text(), dial.word()), ("-99:59", "PM"));
+        assert!(!dial.put('1') && dial.put('+') && dial.put('0') && dial.put('7'));
+        assert_eq!(dial.text(), "+07:59");
     }
 
     #[test]
@@ -755,7 +901,7 @@ mod tests {
         {
             let draw = |scroll: &Scroll, turn| {
                 let mut frame = Frame::new();
-                let page = Content::Page(Page { text: &text, scroll });
+                let page = Content::Page(Page::new(&text, scroll));
                 let content = if is_page { page } else { Content::Details(Details { facts: &facts, scroll }) };
                 View { action, ..View::new("Texto", content) }.draw(&mut Canvas::new(
                     &mut frame,
@@ -788,7 +934,7 @@ mod tests {
         let titles = ["demo.txt", "remote_of_the_gate_at_home_old_201.sub", &"long_name_".repeat(6)];
         let draw = |name, scroll: &Scroll, is_page, turn| {
             let content = match is_page {
-                true => Content::Page(Page { text: &text, scroll }),
+                true => Content::Page(Page::new(&text, scroll)),
                 false => Content::Details(Details { facts: &facts, scroll }),
             };
             let view = View { action: Some(Action::press("Run").sends()), ..View::new(Name(name), content) };
@@ -836,7 +982,8 @@ mod tests {
     fn no_two_scripts_look_the_same() {
         let draw = |text, turn| {
             let mut frame = Frame::new();
-            let page = Page { text, scroll: &Scroll::default() };
+            let scroll = Scroll::default();
+            let page = Page::new(text, &scroll);
             let action = Some(Action::hold("Run"));
             View { action, ..View::new("Script", Content::Page(page)) }.draw(&mut Canvas::new(
                 &mut frame,

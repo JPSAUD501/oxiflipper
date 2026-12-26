@@ -13,12 +13,22 @@
 //! The number stays for as long as the block lives, so the table can end no earlier than at the highest one in use. A
 //! script that had thousands of values at the same time can leave a word for each of them behind, for as long as one of the
 //! last is in use. What it threw away one after the other leaves nothing.
+//!
+//! # When it collects
+//!
+//! Looking for what is dead takes about as long as anything else that a script can ask for, so it never happens in the
+//! middle of something. Whatever makes blocks [begins](Memory::begin), and gives up when there is no room. Then whoever
+//! began [makes room](Memory::make_room) for all that it wanted, which can be a turn of its own, and does it again from the
+//! start.
+//!
+//! For that, it changes nothing that it looks at before it has all its memory. And what it makes is safe until it ends,
+//! also when nothing reaches it yet.
 
 use core::cell::Cell;
 use core::ops::Range;
 
 use crate::fault::{Fault, Raised};
-use crate::value::{Tag, Value};
+use crate::value::Value;
 
 /// What a block holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -83,6 +93,10 @@ impl Entry {
         Self(self.0 & !0xffff | at as u32)
     }
 
+    fn is(self, shape: Shape) -> bool {
+        self.0 >> 16 & 0xf == shape as u32
+    }
+
     fn shape(self) -> Shape {
         SHAPES.get((self.0 >> 16 & 0xf) as usize).copied().unwrap_or(Shape::Free)
     }
@@ -101,8 +115,14 @@ impl Entry {
 const NONE: u16 = u16::MAX;
 /// The size of a word, and of the head of a block: whose block it is, and how many words follow.
 pub(crate) const WORD: usize = 4;
-/// The words that the stack has left after every allocation, so that a step can put its values there without asking.
+/// How many bytes, and how many words, are copied or filled in the time of one [`Memory::add_work`].
+const COPIED: usize = 16;
+const COPIED_WORDS: usize = COPIED / WORD;
+/// The words that the stack has left when a step begins and after every allocation, so that it can put its values there
+/// without asking.
 pub(crate) const HEADROOM: usize = 8;
+/// The places that the table has free after every collection. No step makes as many blocks.
+const FEWEST_FREE: usize = 8;
 /// Files that can be loaded at a time.
 const UNITS: usize = 64;
 
@@ -121,6 +141,8 @@ pub(crate) enum Root {
     Kept,
     /// The name that an error is about.
     Subject,
+    /// The code of the file that was read last. Nothing else reaches it before it runs.
+    File,
 }
 
 /// Every place in here is counted in words, but for what says that it is in bytes.
@@ -139,11 +161,15 @@ pub(crate) struct Memory<'m> {
     /// The unit that runs or is being made, and the byte where it starts.
     unit: u16,
     code: usize,
-    roots: [Value; 6],
+    roots: [Value; 7],
     /// How many blocks are [`Shape::Gone`].
     pub gone: usize,
-    /// Words moved and scanned, for who counts the steps.
-    pub work: Cell<u32>,
+    /// What was done since something began, in the small things that [`Self::add_work`] counts.
+    work: Cell<u32>,
+    /// The room that there was then.
+    begun: usize,
+    /// The words that there should have been then, if the last error is for want of them, and 0 for any other error.
+    missing: Cell<usize>,
     fault: Cell<Fault>,
 }
 
@@ -162,9 +188,11 @@ impl<'m> Memory<'m> {
             units: [NONE; UNITS],
             unit: NONE,
             code: 0,
-            roots: [Value::UNDEFINED; 6],
+            roots: [Value::UNDEFINED; 7],
             gone: 0,
             work: Cell::new(0),
+            begun: 0,
+            missing: Cell::new(0),
             fault: Cell::new(Fault::Memory),
         }
     }
@@ -172,20 +200,55 @@ impl<'m> Memory<'m> {
     /// Says what went wrong, once for all who hand the error on.
     pub fn raise(&self, fault: Fault) -> Raised {
         self.fault.set(fault);
+        self.missing.set(0);
         Raised
+    }
+
+    /// Something begins that is done whole, or given up and done again.
+    pub fn begin(&mut self) {
+        self.work.set(0);
+        self.begun = self.room();
+    }
+
+    /// Gives up, because so many words more do not fit.
+    fn lack(&self, words: usize) -> Raised {
+        self.fault.set(Fault::Memory);
+        self.missing.set((self.begun + words).saturating_sub(self.room()).max(1));
+        Raised
+    }
+
+    /// Collects, if that is what the last error was for, and says whether what gave up fits now. The stack is as it was when
+    /// that began. If it can, it leaves room for `most` words, for what gives up only once.
+    pub fn make_room(&mut self, most: usize) -> bool {
+        let missing = self.missing.replace(0);
+        if missing > 0 {
+            self.collect_for(missing.max(most));
+        }
+        missing > 0 && self.room() >= missing
+    }
+
+    /// What was done since [`Self::begin`].
+    pub fn work(&self) -> u32 {
+        self.work.get()
     }
 
     pub fn fault(&self) -> Fault {
         self.fault.get()
     }
 
-    /// Counts what a step does for longer than most steps take.
+    /// Counts what a step does for longer than most steps take, so that whoever runs the script knows. One is a word that
+    /// is looked at, a field that is compared, or some bytes that are read: up to about 75 instructions of the chip.
     pub fn add_work(&self, work: usize) {
-        self.work.set(self.work.get() + work as u32);
+        self.work.set(self.work.get().saturating_add(work as u32));
     }
 
     fn word(&self, at: usize) -> u32 {
         self.words.get(at).map_or(0, |word| u32::from_le_bytes(*word))
+    }
+
+    /// The value in a word that [`Self::span`] gave the place of.
+    pub fn value(&self, at: usize) -> Value {
+        Value::from_bits(self.word(at))
     }
 
     fn set_word(&mut self, at: usize, word: u32) {
@@ -236,6 +299,18 @@ impl<'m> Memory<'m> {
         self.set_entry(block, Entry(entry.0 | Entry::OWNED));
     }
 
+    /// The values in a block.
+    pub fn values(&self, block: u16) -> &[[u8; WORD]] {
+        let start = self.head(block) + 1;
+        self.words.get(start..start + self.words(block)).unwrap_or_default()
+    }
+
+    /// Empties the places of a block that holds values, up to its end.
+    pub fn clear(&mut self, block: u16, places: Range<usize>) {
+        self.add_work(places.len() / COPIED_WORDS);
+        self.fill(self.head(block) + 1 + places.start, places.len(), Value::EMPTY.to_bits());
+    }
+
     /// The words of a block.
     pub fn words(&self, block: u16) -> usize {
         (self.word(self.head(block)) >> 16) as usize
@@ -247,6 +322,16 @@ impl<'m> Memory<'m> {
 
     pub fn set(&mut self, block: u16, index: usize, value: Value) {
         self.set_word(self.head(block) + 1 + index, value.to_bits());
+    }
+
+    /// What a [`Shape::Number`] holds. A list can have thousands of them, so this looks the block up once.
+    pub fn number(&self, block: u16) -> Option<f64> {
+        let entry = self.entry(block);
+        if !entry.is(Shape::Number) {
+            return None;
+        }
+        let at = self.base + entry.at() as usize + 1;
+        Some(f64::from_bits(self.word(at) as u64 | (self.word(at + 1) as u64) << 32))
     }
 
     /// Where the bytes of a text or a buffer are, in bytes, as is every place from here on up to the stack.
@@ -269,10 +354,16 @@ impl<'m> Memory<'m> {
     }
 
     pub fn copy(&mut self, from: Range<usize>, to: usize) {
-        self.add_work(from.len() / 16);
+        self.add_work(from.len() / COPIED);
         let bytes = self.words.as_flattened_mut();
         if fits(&from, to, bytes.len()) {
             bytes.copy_within(from, to);
+        }
+    }
+
+    pub fn set_byte(&mut self, at: usize, byte: u8) {
+        if let Some(place) = self.words.as_flattened_mut().get_mut(at) {
+            *place = byte;
         }
     }
 
@@ -287,10 +378,12 @@ impl<'m> Memory<'m> {
 
     /// A place for the code of one more file. The unit is the one in use after this.
     pub fn add_unit(&mut self, bytes: usize) -> Result<u8, Raised> {
-        if !self.units.contains(&NONE) {
-            self.collect();
-        }
-        let unit = self.units.iter().position(|&unit| unit == NONE).ok_or_else(|| self.raise(Fault::TooManyFiles))?;
+        let Some(unit) = self.units.iter().position(|&unit| unit == NONE) else {
+            // A collection may find one that nobody uses.
+            self.lack(HEADROOM);
+            self.fault.set(Fault::TooManyFiles);
+            return Err(Raised);
+        };
         let block = self.allocate(Shape::Unit, bytes)?;
         self.units[unit] = block;
         self.use_unit(unit as u8);
@@ -334,12 +427,18 @@ impl<'m> Memory<'m> {
         self.at(self.code + at..self.code + at + length)
     }
 
+    /// Whether the code that is being made and the stack can grow by so many words.
+    pub fn need_code(&self, words: usize) -> Result<(), Raised> {
+        let old = self.words(self.unit);
+        let is_last = self.head(self.unit) + old + 1 == self.top;
+        self.need(HEADROOM + words + if is_last { 0 } else { old + 1 })
+    }
+
     /// The next bytes of the code that is being made, which starts with `length` bytes.
     pub fn extend_code(&mut self, length: usize, bytes: &[u8]) -> Result<(), Raised> {
         let end = length + bytes.len();
         if end > self.words(self.unit) * WORD {
-            // A little ahead, so that not every byte grows it.
-            self.resize(self.unit, end.div_ceil(WORD) + 15)?;
+            self.resize(self.unit, end.div_ceil(WORD), 0)?;
         }
         self.set_code(length, bytes);
         Ok(())
@@ -347,7 +446,7 @@ impl<'m> Memory<'m> {
 
     /// The code is this long and does not grow any more.
     pub fn close_code(&mut self, length: usize) -> Result<(), Raised> {
-        self.resize(self.unit, length.div_ceil(WORD))
+        self.resize(self.unit, length.div_ceil(WORD), 0)
     }
 
     pub fn set_code(&mut self, at: usize, bytes: &[u8]) {
@@ -356,15 +455,14 @@ impl<'m> Memory<'m> {
 
     // The stack.
 
-    /// Makes sure that so many words more fit on the stack.
-    pub fn reserve(&mut self, words: usize) -> Result<(), Raised> {
-        if self.room() < words {
-            self.collect_for(words);
-            if self.room() < words {
-                return Err(self.raise(Fault::Memory));
-            }
-        }
-        Ok(())
+    /// Whether so many words more fit on the stack.
+    pub fn need(&self, words: usize) -> Result<(), Raised> {
+        if self.room() < words { Err(self.lack(words)) } else { Ok(()) }
+    }
+
+    /// All the bytes that the script has.
+    pub fn size(&self) -> usize {
+        self.words.len() * WORD
     }
 
     /// The words between the blocks and the stack.
@@ -376,7 +474,7 @@ impl<'m> Memory<'m> {
         self.words.len().wrapping_sub(index + 1)
     }
 
-    /// The caller has reserved the place.
+    /// There is a place for it: [`HEADROOM`], or what the caller asked for with [`Self::need`].
     pub fn push(&mut self, value: Value) {
         self.set_word(self.place(self.depth), value.to_bits());
         self.depth += 1;
@@ -391,14 +489,19 @@ impl<'m> Memory<'m> {
         Value::from_bits(self.word(self.place(index)))
     }
 
+    /// Some words of the stack, from the last one that was pushed to the first.
+    pub fn stacked(&self, places: Range<usize>) -> &[[u8; WORD]] {
+        let all = self.words.len();
+        self.words.get(all.saturating_sub(places.end)..all - places.start.min(all)).unwrap_or_default()
+    }
+
     pub fn set_stack(&mut self, index: usize, value: Value) {
         self.set_word(self.place(index), value.to_bits());
     }
 
     // Making and changing blocks.
 
-    /// A new block of so many bytes: zeros, or [`Value::EMPTY`] where it holds values. It may collect, so what the caller
-    /// holds has to be within reach.
+    /// A new block of so many bytes: zeros, or [`Value::EMPTY`] where it holds values.
     pub fn allocate(&mut self, shape: Shape, bytes: usize) -> Result<u16, Raised> {
         let words = bytes.div_ceil(WORD);
         if words > self.words.len() {
@@ -406,10 +509,7 @@ impl<'m> Memory<'m> {
         }
         let needed = words + 1 + HEADROOM;
         if self.room() < needed || self.free == NONE {
-            self.collect_for(needed);
-            if self.room() < needed || self.free == NONE {
-                return Err(self.raise(Fault::Memory));
-            }
+            return Err(self.lack(needed));
         }
         let block = self.free;
         self.free = self.entry(block).at();
@@ -417,7 +517,7 @@ impl<'m> Memory<'m> {
         self.set_word(self.top, block as u32 | (words as u32) << 16);
         let is_values = matches!(shape, Shape::Object | Shape::Array);
         self.fill(self.top + 1, words, if is_values { Value::EMPTY.to_bits() } else { 0 });
-        self.add_work(words / 8);
+        self.add_work(words / COPIED_WORDS);
         self.top += words + 1;
         Ok(block)
     }
@@ -429,7 +529,7 @@ impl<'m> Memory<'m> {
     }
 
     fn shift(&mut self, from: Range<usize>, to: usize) {
-        self.add_work(from.len());
+        self.add_work(from.len() / COPIED_WORDS);
         if fits(&from, to, self.words.len()) {
             self.words.copy_within(from, to);
         }
@@ -441,21 +541,22 @@ impl<'m> Memory<'m> {
     }
 
     /// Changes the size of a block to so many words. What it had stays, as far as it fits, and the rest is
-    /// [`Value::EMPTY`]. The block has to be within reach of the collector.
-    pub fn resize(&mut self, block: u16, words: usize) -> Result<(), Raised> {
+    /// [`Value::EMPTY`].
+    ///
+    /// One that grows gets an even number of `spare` words more, so that it does not have to grow again soon. When memory is
+    /// short it is a small part of what is left.
+    pub fn resize(&mut self, block: u16, mut words: usize, spare: usize) -> Result<(), Raised> {
         let old = self.words(block);
         if words > old {
             if words > self.words.len() {
                 return Err(self.raise(Fault::Memory));
             }
             // Next to the free part it grows where it is, and anywhere else it moves there.
-            let is_last = |memory: &Self| memory.head(block) + old + 1 == memory.top;
-            let needed = |memory: &Self| HEADROOM + if is_last(memory) { words - old } else { words + 1 };
-            if self.room() < needed(self) {
-                self.collect_for(needed(self));
-                self.reserve(needed(self))?;
-            }
-            if !is_last(self) {
+            let is_last = self.head(block) + old + 1 == self.top;
+            let needed = HEADROOM + if is_last { words - old } else { words + 1 };
+            let left = self.room().checked_sub(needed).ok_or_else(|| self.lack(needed))?;
+            words += if left < spare { left / 16 * 2 } else { spare };
+            if !is_last {
                 let from = self.head(block);
                 let to = self.top;
                 self.shift(from..from + old + 1, to);
@@ -504,8 +605,12 @@ impl<'m> Memory<'m> {
             self.set_word(head, block as u32 | words << 16);
             if matches!(self.shape(block), Shape::Object | Shape::Array | Shape::View) {
                 self.add_work(words as usize);
-                for index in 0..words as usize {
-                    self.mark(self.get(block, index), &mut grey);
+                // Nothing moves while it looks, so it finds the block once and not for each word.
+                for at in head + 1..head + 1 + words as usize {
+                    let value = Value::from_bits(self.word(at));
+                    if value.is_in_memory() {
+                        self.mark(value, &mut grey);
+                    }
                 }
             }
         }
@@ -515,13 +620,13 @@ impl<'m> Memory<'m> {
     }
 
     fn mark(&mut self, value: Value, grey: &mut u16) {
-        let block = match value.tag() {
-            Tag::Block(block) => block,
-            Tag::Text(spot) | Tag::Function(spot) => self.unit_block(spot.unit),
+        let block = match (value.as_block(), value.as_spot()) {
+            (Some(block), _) => block,
+            (_, Some(spot)) => self.unit_block(spot.unit),
             _ => return,
         };
         let entry = self.entry(block);
-        if block as usize >= self.base || entry.has(Entry::MARK) || entry.shape() == Shape::Free {
+        if block as usize >= self.base || entry.has(Entry::MARK) || entry.is(Shape::Free) {
             return;
         }
         self.set_entry(block, Entry(entry.0 | Entry::MARK));
@@ -537,6 +642,7 @@ impl<'m> Memory<'m> {
             let head = self.word(from);
             let size = (head >> 16) as usize + 1;
             let block = head as u16;
+            self.add_work(2);
             if block != NONE {
                 let mut entry = self.entry(block);
                 if !entry.has(Entry::MARK) && entry.has(Entry::OWNED) {
@@ -569,7 +675,7 @@ impl<'m> Memory<'m> {
     fn fit_table(&mut self, needed: usize) {
         let (old, mut count, mut least) = (self.base, 0, 0);
         for block in 0..old {
-            if self.shape(block as u16) != Shape::Free {
+            if !self.entry(block as u16).is(Shape::Free) {
                 count += 1;
                 least = block + 1;
             }
@@ -578,7 +684,7 @@ impl<'m> Memory<'m> {
         let used = self.top - old;
         let room = self.words.len().saturating_sub(least + used + self.depth);
         // The more there is to look at, the more blocks between two collections.
-        let spare = (32 + used / 16).min(room.saturating_sub(needed).div_ceil(4));
+        let spare = (32 + used / 16).min(room.saturating_sub(needed) / 4).max(FEWEST_FREE).min(room);
         self.base = least.max(count + spare);
         if self.base != old {
             self.shift(old..self.top, self.base);
@@ -587,7 +693,7 @@ impl<'m> Memory<'m> {
         }
         self.free = NONE;
         for block in (0..self.base as u16).rev() {
-            if self.shape(block) == Shape::Free {
+            if self.entry(block).is(Shape::Free) {
                 self.release(block);
             }
         }

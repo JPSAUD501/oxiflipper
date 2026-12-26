@@ -217,7 +217,14 @@ impl KeyCopier {
                         Sure::Leave => words.leave,
                     })
                 });
-                let question = Question { icon: Icon::Key, thing: Name(name), answers: &answers, selected: *selected };
+                let question = Question {
+                    icon: Icon::Key,
+                    thing: Name(name),
+                    words: "",
+                    by: "",
+                    answers: &answers,
+                    selected: *selected,
+                };
                 show(&View::new(words.lose_it, Content::Question(question)));
             }
             _ => {
@@ -328,7 +335,7 @@ impl App for KeyCopier {
                 show(&View::new(words.new, Content::List(list)));
             }
             (Screen::HowTo(scroll), _) => {
-                show(&View::new(words.help, Content::Page(Page { text: words.how_to, scroll })));
+                show(&View::new(words.help, Content::Page(Page::new(words.how_to, scroll))));
             }
             (Screen::Video, _) => {
                 let title = Line::from_format(format_args!("{}: {}", words.video, draw::VIDEO));

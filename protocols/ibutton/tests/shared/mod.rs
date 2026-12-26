@@ -2,6 +2,7 @@
 
 //! What our tests and the live comparison with Momentum both need.
 
+use oxiflipper_edges::Key as _;
 use oxiflipper_files::{Error, Header, Writer, parts};
 use oxiflipper_ibutton::{Dallas, Decoder, Encoder, Hold, Image, KINDS, Key, KeyReader, Memory, Slave};
 use oxiflipper_signal::{Decoder as _, Encoder as _, Level, Pulse};

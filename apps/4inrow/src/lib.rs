@@ -250,7 +250,14 @@ impl App for FourInARow {
             State::Asking { selected } => {
                 let answers = [Action::press(words.go_on), Action::press(words.new_game)];
                 let thing = pieces(self.game.drops().len(), language);
-                let question = Question { icon: Icon::Game, thing: Name(thing.as_str()), answers: &answers, selected };
+                let question = Question {
+                    icon: Icon::Game,
+                    thing: Name(thing.as_str()),
+                    words: "",
+                    by: "",
+                    answers: &answers,
+                    selected,
+                };
                 show(&View::new(words.lose_it, Content::Question(question)));
             }
             State::NotSaved(trouble) => {

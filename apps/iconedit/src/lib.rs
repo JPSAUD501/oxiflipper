@@ -886,14 +886,16 @@ impl App for IconEdit {
             Screen::Lose { selected, .. } => {
                 let answers = [words.keep, words.lose_it].map(Action::press);
                 let thing = Name(self.name.as_str());
-                let question = Question { icon: Icon::Pencil, thing, answers: &answers, selected: *selected };
+                let question =
+                    Question { icon: Icon::Pencil, thing, words: "", by: "", answers: &answers, selected: *selected };
                 show(&View::new(words.lose, Content::Question(question)));
             }
             Screen::Replace { format, frames, selected } => {
                 let answers = [words.keep_file, words.other_name, words.replace_it].map(Action::press);
                 let title = self.target(*format, *frames).title();
                 let thing = Name(title.as_str());
-                let question = Question { icon: Icon::Warning, thing, answers: &answers, selected: *selected };
+                let question =
+                    Question { icon: Icon::Warning, thing, words: "", by: "", answers: &answers, selected: *selected };
                 show(&View::new(words.replace, Content::Question(question)));
             }
             Screen::Saved { format, frames } => {
@@ -911,7 +913,7 @@ impl App for IconEdit {
             Screen::NoTyping { .. } => show(&View::new(words.type_it, told(Icon::Usb, words.no_typing))),
             Screen::Help { page, scroll } => {
                 let (name, text) = words.pages[*page];
-                show(&View::new(name, Content::Page(Page { text, scroll })));
+                show(&View::new(name, Content::Page(Page::new(text, scroll))));
             }
             Screen::Told(told) => self.show_told(*told, language, show),
             Screen::NotKept(trouble) => {

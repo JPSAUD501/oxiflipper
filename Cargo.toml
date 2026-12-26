@@ -30,6 +30,7 @@ oxiflipper-catalog = { path = "crates/catalog" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-console = { path = "crates/console" }
 oxiflipper-design = { path = "crates/design" }
+oxiflipper-edges = { path = "crates/edges" }
 oxiflipper-expansion = { path = "protocols/expansion" }
 oxiflipper-files = { path = "crates/files" }
 oxiflipper-gallery = { path = "crates/gallery" }
@@ -50,6 +51,7 @@ oxiflipper-rescue = { path = "crates/rescue" }
 oxiflipper-sandbox = { path = "crates/sandbox" }
 oxiflipper-scenery = { path = "crates/scenery" }
 oxiflipper-second-core = { path = "crates/second-core" }
+oxiflipper-services = { path = "crates/services" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-sketch = { path = "crates/sketch" }
 oxiflipper-stage = { path = "crates/stage" }
@@ -61,6 +63,7 @@ oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
 oxiflipper-update = { path = "crates/update" }
+oxiflipper-usb = { path = "crates/usb" }
 oxiflipper-viewer = { path = "crates/viewer" }
 # Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.
 embassy-executor = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
@@ -72,6 +75,7 @@ embassy-time-driver = { git = "https://github.com/embassy-rs/embassy", rev = "8d
 embassy-time-queue-utils = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 # The sine and the like, which Rust only has where there is a system.
 libm = { version = "0.2.15", default-features = false }
+embassy-usb = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f", default-features = false, features = ["device"] }
 # Only for tests, so none of it reaches the device.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # Only for what talks to the oracle.

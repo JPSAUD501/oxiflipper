@@ -15,7 +15,9 @@ mod words;
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Picture, Row, Signal, Touch, View, step,
 };
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, Trouble, With};
+use oxiflipper_kit::{
+    About, App, Both, Card, Change, Glow, Group, Language, License, Origin, Rgb, Scene, Step, Trouble, With,
+};
 use oxiflipper_table::{GAME, Keeper, NotSaved};
 
 use colors::{Guess, Level, closeness, color, distance};
@@ -115,12 +117,9 @@ impl Round {
 }
 
 impl ColorGuess {
-    /// What the light of the device shows: red, green and blue. None is that it is not for this app.
-    ///
-    /// Nothing asks for it yet, because an app has no way to the light. Until the kit has one, a person cannot see the
-    /// color, and this app cannot be played on a device. While it is open the battery must not charge, as in Momentum: the
-    /// light that says so would mix with the color.
-    pub fn light(&self) -> Option<[u8; 3]> {
+    /// What the light of the device shows. None is that it is not for this app. The battery does not charge while there
+    /// is a color, as in Momentum: the light that says so would mix with it.
+    fn light(&self) -> Option<Glow> {
         let color = match self.screen {
             _ if !self.settings.is_lit => return None,
             Screen::Start | Screen::Home => return None,
@@ -128,7 +127,7 @@ impl ColorGuess {
             Screen::Playing | Screen::Paused { .. } | Screen::Found | Screen::Answer => self.round.color,
         };
         let [_, red, green, blue] = color.to_be_bytes();
-        Some([red, green, blue])
+        Some(Glow::new(Rgb::new(red, green, blue)).holding_charge())
     }
 
     fn start(&mut self, with: &mut With<'_>) -> Change {
@@ -402,7 +401,7 @@ impl App for ColorGuess {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        match self.screen {
+        let change = match self.screen {
             Screen::Start if is_ok => {
                 self.screen = Screen::Home;
                 Change::Opened
@@ -420,17 +419,23 @@ impl App for ColorGuess {
                 }
                 _ => Change::Stay,
             },
-        }
+        };
+        with.device.light(self.light());
+        change
     }
 
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
-        match self.screen {
+        let change = match self.screen {
             Screen::Start | Screen::Home => return None,
-            Screen::Playing => return Some(self.pause_round(with)),
-            _ => self.screen = Screen::Home,
-        }
-        self.keep(with);
-        Some(Change::Returned)
+            Screen::Playing => self.pause_round(with),
+            _ => {
+                self.screen = Screen::Home;
+                self.keep(with);
+                Change::Returned
+            }
+        };
+        with.device.light(self.light());
+        Some(change)
     }
 
     /// At the next whole second.

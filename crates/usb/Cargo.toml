@@ -1,0 +1,24 @@
+[package]
+name = "oxiflipper-usb"
+description = "What a Flipper is to the computer at its cable, one thing at a time"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embassy-futures.workspace = true
+embassy-sync.workspace = true
+embassy-time.workspace = true
+embassy-usb.workspace = true
+oxiflipper-hid = { path = "../../protocols/hid" }
+oxiflipper-turns.workspace = true
+oxiflipper-u2f = { path = "../../protocols/u2f" }
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
+
+[lints]
+workspace = true

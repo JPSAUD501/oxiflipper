@@ -387,7 +387,7 @@ impl App for PlaylistCreator {
             Screen::Signal { at, selected } => self.show_signal(at, selected, words, show),
             Screen::Leaving { selected } => {
                 let (thing, answers) = (Name(self.draft.name()), answers(words));
-                let question = Question { icon: Icon::Pencil, thing, answers: &answers, selected };
+                let question = Question { icon: Icon::Pencil, thing, words: "", by: "", answers: &answers, selected };
                 show(&View::new(words.changed, Content::Question(question)));
             }
             Screen::Saved => {

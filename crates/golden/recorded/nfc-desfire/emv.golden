@@ -1,0 +1,215 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[one application with payments]
+says: 00A404000E325041592E5359532E444446303100 6F2C840E325041592E5359532E4444463031A51ABF0C1761154F07A000000003101050074D4144452055508701019000
+says: 00A4040007A000000003101000 6F3E8407A0000000031010A53350074D4144452055508701019F380C9F66049F02069F37045F2A029F120D4D414445205550204445424954BF0C059F4D020B029000
+says: 80A8000012831079004080000000100000823DDE7A012400 771382022000940810010100180102009F360201039000
+says: 00B2011400 70165F24033112315F25032601015A0899999900000000129000
+says: 80CA9F4F00 9F4F119F36029F02065F2A029F1A029A039F21039000
+says: 00B2015C00 0103000000012345098600762612241830599000
+says: 00B2025C00 0102000000000500098600762612230915009000
+says: 80CA9F1300 9F130201029000
+says: 80CA9F1700 9F1701039000
+says: 00B2011C00 701D5F2010534F4D45424F44592F4D4144452055505F280200769F420209869000
+says: 00B2021C00 70088C069F02069F03069000
+otherwise: 6A83
+found: true
+reader: 52/7 within 1172
+reader: 9320 within 1172
+reader: 937088041122BFB3F9 within 1172
+reader: 9520 within 1172
+reader: 957033445580A29D9C within 1172
+reader: E0803173 within 40000
+reader: 0200A404000E325041592E5359532E444446303100E042 within 1048576
+reader: 0300A4040007A000000003101000BC41 within 1048576
+reader: 0280A8000012831079004080000000100000823DDE7A012400BE56 within 1048576
+reader: 0300B201140009CB within 1048576
+reader: 0280CA9F4F00D754 within 1048576
+reader: 0300B2015C00AF43 within 1048576
+reader: 0200B2025C00E0A8 within 1048576
+reader: 0380CA9F1300AB2A within 1048576
+reader: 0280CA9F1700E049 within 1048576
+reader: 0300B20214006D24 within 1048576
+reader: 0200B20314009A7A within 1048576
+reader: 0300B2041400B4F2 within 1048576
+reader: 0200B205140043AC within 1048576
+reader: 0300B2011C00C905 within 1048576
+reader: 0200B2021C0086EE within 1048576
+reader: 0300B2031C0071B0 within 1048576
+reader: 0200B2041C005F38 within 1048576
+reader: 0300B2051C00A866 within 1048576
+reader: 500057CD within 1172
+success: true
+error: 0
+saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: EMV\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# EMV specific data:\n\nCardholder name: SOMEBODY/MADE\nApplication name: MADE UP DEBIT\nApplication label: MADE UP\nPAN length: 8\nPAN: 99 99 99 00 00 00 00 12\nAID length: 7\nAID: A0 00 00 00 03 10 10\nApplication interchange profile: 20 00\nCountry code: 76 00\nCurrency code: 86 09\nExpiration year: 31\nExpiration month: 12\nExpiration day: 31\nEffective year: 26\nEffective month: 01\nEffective day: 01\nPIN try counter: 16973827\n"
+
+[two applications, the second one first]
+says: 00A404000E325041592E5359532E444446303100 6F40840E325041592E5359532E4444463031A52EBF0C2B61134F07A00000000310105005464952535487010261144F07A000000004101050065345434F4E448701019000
+says: 00A4040007A000000004101000 6F098407A00000000410109000
+says: 80A8000002830000 77198202198057139999990000000012D31122010000000000000F9000
+says: 00A4040007A000000003101000 6F098407A00000000310109000
+otherwise: 6A83
+found: true
+reader: 52/7 within 1172
+reader: 9320 within 1172
+reader: 937088041122BFB3F9 within 1172
+reader: 9520 within 1172
+reader: 957033445580A29D9C within 1172
+reader: E0803173 within 40000
+reader: 0200A404000E325041592E5359532E444446303100E042 within 1048576
+reader: 0300A4040007A0000000041010009D16 within 1048576
+reader: 0280A8000002830000182F within 1048576
+reader: 0380CA9F1300AB2A within 1048576
+reader: 0280CA9F1700E049 within 1048576
+reader: 0300B201140009CB within 1048576
+reader: 0200B20214004620 within 1048576
+reader: 0300B2031400B17E within 1048576
+reader: 0200B20414009FF6 within 1048576
+reader: 0300B205140068A8 within 1048576
+reader: 0200B2011C00E201 within 1048576
+reader: 0300B2021C00ADEA within 1048576
+reader: 0200B2031C005AB4 within 1048576
+reader: 0300B2041C00743C within 1048576
+reader: 0200B2051C008362 within 1048576
+reader: 500057CD within 1172
+success: true
+error: 0
+saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: EMV\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# EMV specific data:\n\nCardholder name: \nApplication name: \nApplication label: SECOND\nPAN length: 8\nPAN: 99 99 99 00 00 00 00 12\nAID length: 7\nAID: A0 00 00 00 04 10 10\nApplication interchange profile: 19 80\nCountry code: 00 00\nCurrency code: 00 00\nExpiration year: 31\nExpiration month: 12\nExpiration day: 00\nEffective year: 00\nEffective month: 00\nEffective day: 00\nPIN try counter: 255\n"
+
+[two applications, the first one first]
+says: 00A404000E325041592E5359532E444446303100 6F40840E325041592E5359532E4444463031A52EBF0C2B61134F07A00000000310105005464952535487010161144F07A000000004101050065345434F4E448701029000
+says: 00A4040007A000000003101000 6F098407A00000000310109000
+says: 80A8000002830000 77198202198057139999990000000012D31122010000000000000F9000
+says: 00A4040007A000000004101000 6F098407A00000000410109000
+says: 80A8000002830000 771282021980570C8888880000000019D30062019000
+otherwise: 6A83
+found: true
+reader: 52/7 within 1172
+reader: 9320 within 1172
+reader: 937088041122BFB3F9 within 1172
+reader: 9520 within 1172
+reader: 957033445580A29D9C within 1172
+reader: E0803173 within 40000
+reader: 0200A404000E325041592E5359532E444446303100E042 within 1048576
+reader: 0300A4040007A0000000041010009D16 within 1048576
+reader: 0280A8000002830000182F within 1048576
+reader: 0380CA9F1300AB2A within 1048576
+reader: 0280CA9F1700E049 within 1048576
+reader: 0300B201140009CB within 1048576
+reader: 0200B20214004620 within 1048576
+reader: 0300B2031400B17E within 1048576
+reader: 0200B20414009FF6 within 1048576
+reader: 0300B205140068A8 within 1048576
+reader: 0200B2011C00E201 within 1048576
+reader: 0300B2021C00ADEA within 1048576
+reader: 0200B2031C005AB4 within 1048576
+reader: 0300B2041C00743C within 1048576
+reader: 0200B2051C008362 within 1048576
+reader: 500057CD within 1172
+success: true
+error: 0
+saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: EMV\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# EMV specific data:\n\nCardholder name: \nApplication name: \nApplication label: SECOND\nPAN length: 8\nPAN: 88 88 88 00 00 00 00 19\nAID length: 7\nAID: A0 00 00 00 04 10 10\nApplication interchange profile: 19 80\nCountry code: 00 00\nCurrency code: 00 00\nExpiration year: 30\nExpiration month: 06\nExpiration day: 00\nEffective year: 00\nEffective month: 00\nEffective day: 00\nPIN try counter: 255\n"
+
+[an answer without tags]
+says: 00A404000E325041592E5359532E444446303100 6F2C840E325041592E5359532E4444463031A51ABF0C1761154F07A000000003101050074D4144452055508701019000
+says: 00A4040007A000000003101000 6F178407A0000000031010A50C50074D4144452055508701019000
+says: 80A8000002830000 80060040100101009000
+says: 00B2011400 701557139999990000000012D31122010000000000000F9000
+otherwise: 6A83
+found: true
+reader: 52/7 within 1172
+reader: 9320 within 1172
+reader: 937088041122BFB3F9 within 1172
+reader: 9520 within 1172
+reader: 957033445580A29D9C within 1172
+reader: E0803173 within 40000
+reader: 0200A404000E325041592E5359532E444446303100E042 within 1048576
+reader: 0300A4040007A000000003101000BC41 within 1048576
+reader: 0280A8000002830000182F within 1048576
+reader: 0300B201140009CB within 1048576
+reader: 0280CA9F1300802E within 1048576
+reader: 0380CA9F1700CB4D within 1048576
+reader: 0200B20214004620 within 1048576
+reader: 0300B2031400B17E within 1048576
+reader: 0200B20414009FF6 within 1048576
+reader: 0300B205140068A8 within 1048576
+reader: 0200B2011C00E201 within 1048576
+reader: 0300B2021C00ADEA within 1048576
+reader: 0200B2031C005AB4 within 1048576
+reader: 0300B2041C00743C within 1048576
+reader: 0200B2051C008362 within 1048576
+reader: 500057CD within 1172
+success: true
+error: 0
+saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: EMV\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# EMV specific data:\n\nCardholder name: \nApplication name: \nApplication label: MADE UP\nPAN length: 8\nPAN: 99 99 99 00 00 00 00 12\nAID length: 7\nAID: A0 00 00 00 03 10 10\nApplication interchange profile: 00 00\nCountry code: 00 00\nCurrency code: 00 00\nExpiration year: 31\nExpiration month: 12\nExpiration day: 00\nEffective year: 00\nEffective month: 00\nEffective day: 00\nPIN try counter: 255\n"
+
+[a number with 15 digits]
+says: 00A404000E325041592E5359532E444446303100 6F2C840E325041592E5359532E4444463031A51ABF0C1761154F07A000000003101050074D4144452055508701019000
+says: 00A4040007A000000003101000 6F178407A0000000031010A50C50074D4144452055508701019000
+says: 80A8000002830000 7710570E999999000000001D3112201000009000
+otherwise: 6A83
+found: true
+reader: 52/7 within 1172
+reader: 9320 within 1172
+reader: 937088041122BFB3F9 within 1172
+reader: 9520 within 1172
+reader: 957033445580A29D9C within 1172
+reader: E0803173 within 40000
+reader: 0200A404000E325041592E5359532E444446303100E042 within 1048576
+reader: 0300A4040007A000000003101000BC41 within 1048576
+reader: 0280A8000002830000182F within 1048576
+reader: 0380CA9F1300AB2A within 1048576
+reader: 0280CA9F1700E049 within 1048576
+reader: 0300B201140009CB within 1048576
+reader: 0200B20214004620 within 1048576
+reader: 0300B2031400B17E within 1048576
+reader: 0200B20414009FF6 within 1048576
+reader: 0300B205140068A8 within 1048576
+reader: 0200B2011C00E201 within 1048576
+reader: 0300B2021C00ADEA within 1048576
+reader: 0200B2031C005AB4 within 1048576
+reader: 0300B2041C00743C within 1048576
+reader: 0200B2051C008362 within 1048576
+reader: 500057CD within 1172
+success: true
+error: 0
+saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: EMV\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# EMV specific data:\n\nCardholder name: \nApplication name: \nApplication label: MADE UP\nPAN length: 0\nPAN: \nAID length: 7\nAID: A0 00 00 00 03 10 10\nApplication interchange profile: 00 00\nCountry code: 00 00\nCurrency code: 00 00\nExpiration year: 00\nExpiration month: 00\nExpiration day: 00\nEffective year: 00\nEffective month: 00\nEffective day: 00\nPIN try counter: 255\n"
+
+[a card that leaves]
+says: 00A404000E325041592E5359532E444446303100 6F2C840E325041592E5359532E4444463031A51ABF0C1761154F07A000000003101050074D4144452055508701019000
+says: 00A4040007A000000003101000 6F178407A0000000031010A50C50074D4144452055508701019000
+otherwise: -
+found: true
+reader: 52/7 within 1172
+reader: 9320 within 1172
+reader: 937088041122BFB3F9 within 1172
+reader: 9520 within 1172
+reader: 957033445580A29D9C within 1172
+reader: E0803173 within 40000
+reader: 0200A404000E325041592E5359532E444446303100E042 within 1048576
+reader: 0300A4040007A000000003101000BC41 within 1048576
+reader: 0280A8000002830000182F within 1048576
+reader: 0380CA9F1300AB2A within 1048576
+reader: 0280CA9F1700E049 within 1048576
+reader: 0300B201140009CB within 1048576
+reader: 0200B2011C00E201 within 1048576
+reader: 500057CD within 1172
+success: true
+error: 3
+saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: EMV\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# EMV specific data:\n\nCardholder name: \nApplication name: \nApplication label: MADE UP\nPAN length: 0\nPAN: \nAID length: 7\nAID: A0 00 00 00 03 10 10\nApplication interchange profile: 00 00\nCountry code: 00 00\nCurrency code: 00 00\nExpiration year: 00\nExpiration month: 00\nExpiration day: 00\nEffective year: 00\nEffective month: 00\nEffective day: 00\nPIN try counter: 255\n"
+
+[a card without a list of applications]
+otherwise: 6A82
+found: false
+reader: 52/7 within 1172
+reader: 9320 within 1172
+reader: 937088041122BFB3F9 within 1172
+reader: 9520 within 1172
+reader: 957033445580A29D9C within 1172
+reader: E0803173 within 40000
+reader: 0200A404000E325041592E5359532E444446303100E042 within 1048576
+reader: 500057CD within 1172
+success: true
+error: 2
+saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: EMV\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# EMV specific data:\n\nCardholder name: \nApplication name: \nApplication label: \nPAN length: 0\nPAN: \nAID length: 0\nAID: \nApplication interchange profile: 00 00\nCountry code: 00 00\nCurrency code: 00 00\nExpiration year: 00\nExpiration month: 00\nExpiration day: 00\nEffective year: 00\nEffective month: 00\nEffective day: 00\nPIN try counter: 255\n"

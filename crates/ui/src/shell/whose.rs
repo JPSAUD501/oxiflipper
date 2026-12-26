@@ -105,8 +105,8 @@ impl<A: App> Shell<A> {
         // Back wants that. What came from under what is over now goes on.
         let is_same = self.app.place() == before.place && self.app.work() == before.work;
         if was_acting && is_same && before.work.is_some() && !self.is_covered() {
-            let change = self.app.stop();
-            self.follow(change);
+            self.answered = None;
+            self.stop_here();
         }
         was_acting && !self.is_locked()
     }
@@ -124,11 +124,12 @@ impl<A: App> Shell<A> {
     }
 
     /// Stops what goes on by itself for nobody, on the screen that is on and on those that come from under it. Then the
-    /// screen is the person's. It gives the change that all of that is.
-    pub(super) fn end_what_nobody_asks_for(&mut self, mut change: Change) -> Change {
+    /// screen is the person's. It says whether there was anything to stop.
+    pub(super) fn end_what_nobody_asks_for(&mut self) -> bool {
+        let mut has_ended = false;
         for _ in 0..DEEPEST {
             if self.asker().is_some() {
-                return change;
+                return has_ended;
             }
             if !self.goes_on_by_itself() {
                 // It may be under a question, or under what says how that ended.
@@ -136,12 +137,12 @@ impl<A: App> Shell<A> {
                 if nature.says != Says::Asking && !matches!(nature.end, Some(End::Screen(_))) {
                     self.askers.set(self.app.place(), By::Person);
                 }
-                return change;
+                return has_ended;
             }
-            self.app.stop();
-            change = Change::Returned;
+            self.with(A::stop);
+            has_ended = true;
         }
-        self.app.home();
-        Change::Returned
+        self.with(A::home);
+        true
     }
 }

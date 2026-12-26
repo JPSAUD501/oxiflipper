@@ -9,6 +9,7 @@ mod shared;
 use std::cell::RefCell;
 use std::process::ExitCode;
 
+use oxiflipper_edges::Key as _;
 use oxiflipper_golden::quote;
 use oxiflipper_ibutton::{
     Blank, Copied, Copying, Cyfral, Dallas, Found, Host, Image, Job, Key, LARGEST, Metakom, Model, Protocol, Reading,

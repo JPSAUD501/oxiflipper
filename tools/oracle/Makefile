@@ -106,13 +106,18 @@ MOMENTUM_SOURCES += $(patsubst %, $(PLUGINS)/%.c, aic all_in_one clipper emv its
 # Two more files make a plugin of their own for each kind of card.
 VARIANTS := ndef_slix ndef_t4t ndef_ul saflok_ul
 
-# Readers and cards, and the drivers of the radios, each with a radio of our own in the file of its name. A piece has one
+# Readers and cards, and the drivers of the radios, each with a radio of our own in the file of its name. A piece has a
 # door, `answer_` and its name, so that another radio can be beside this one.
-RADIOS := nfc_base nfc_chip nfc_ultralight cc1101
+RADIOS := nfc_base nfc_chip nfc_felica nfc_ultralight cc1101
 both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
 	$(wildcard $(MOMENTUM)/lib/nfc/protocols/$(1)/*_$(side).c)))
 
-nfc_base_PARTS := $(call both_sides,iso14443_*)
+# This one has a second door, for the families whose readers talk over its radio.
+nfc_base_DOORS := nfc_desfire
+nfc_base_PARTS := $(foreach family, iso14443_* mf_desfire emv st25tb, $(call both_sides,$(family))) \
+	$(OBJECTS)/theirs/lib/nfc/helpers/nxp_native_command.o $(nfc_base_DOORS:%=$(OBJECTS)/ours/src/%.o)
+
+nfc_felica_PARTS := $(foreach family, felica iso15693_3 slix, $(call both_sides,$(family)))
 
 # One parser of NDEF for each place where a message can be.
 ndef_of_ultralight := 1
@@ -140,7 +145,7 @@ cc1101_PARTS := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_ha
 	applications/main/subghz/helpers/subghz_frequency_analyzer_worker)
 
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
-	$(filter-out $(RADIOS:%=src/%.c), $(wildcard src/*.c shim/*.c)))
+	$(filter-out $(RADIOS:%=src/%.c) $(nfc_base_DOORS:%=src/%.c), $(wildcard src/*.c shim/*.c)))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES)) \
 	$(VARIANTS:%=$(OBJECTS)/variants/%.o)
 
@@ -159,7 +164,7 @@ $(OBJECTS)/momentum.o: $(THEIR_OBJECTS) shim/symbols.txt
 .SECONDEXPANSION:
 $(RADIOS:%=$(OBJECTS)/%.o): $(OBJECTS)/%.o: $(OBJECTS)/ours/src/%.o $$($$*_PARTS) shim/symbols.txt
 	@ld -r --force-group-allocation -m elf_i386 $(filter %.o, $^) -o $@
-	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_$* $@
+	@objcopy --redefine-syms=shim/symbols.txt $(patsubst %, --keep-global-symbol=answer_%, $* $($*_DOORS)) $@
 
 # It has the length of a text as a constant, which gcc only works out when it optimizes.
 $(NDEF): $(OBJECTS)/ndef/%.o: $(MOMENTUM)/applications/main/nfc/plugins/supported_cards/ndef.c Makefile

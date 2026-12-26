@@ -17,26 +17,30 @@ use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::gpio::Pull;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
-    pipe::Pipe,
     signal::Signal,
 };
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_expansion::{Host, Order, Port as ModulePort, PortUse, Power};
 use oxiflipper_header::{Line, Unfit};
+use oxiflipper_services::{
+    Text,
+    log::{LONGEST, Read, Reader},
+};
 
 use super::{
     Header, Loose,
     edges::{self, Edges},
     five_volts::Feed,
-    serial::{Came, Closed, Port, Speaks, Which},
+    serial::{Came, Closed, Port, Which},
 };
 use crate::{
+    log,
     shared::{LowPowerSerial, Serial, Shared, Supply},
     turns::{Rest, Turn, Turns},
 };
 
-/// What the person chose. Nobody reads the files of it yet, so it is what a new Flipper has: modules on TX and RX, and no
-/// log. (Upstream writes its log there from the start.)
+/// What the person chose. Nobody reads the file about modules yet, so they are where a new Flipper has them: on TX and RX.
+/// Where the log goes is kept with the date, and `main` says it.
 #[derive(Clone, Copy)]
 struct Settings {
     modules: Option<Which>,
@@ -71,22 +75,6 @@ pub fn log_to(place: Option<(Which, Line)>) -> Result<(), Unfit> {
     SETTINGS.lock(|all| all.set(Settings { log: place, ..all.get() }));
     tell_all();
     Ok(())
-}
-
-static LOG: Pipe<CriticalSectionRawMutex, 256> = Pipe::new();
-
-/// Some more of the log. It never waits: what has no place is lost, and it says how much was not.
-pub fn log(bytes: &[u8]) -> usize {
-    if SETTINGS.lock(|cell| cell.get()).log.is_none() {
-        return bytes.len();
-    }
-    let mut taken = 0;
-    while let Ok(more) = LOG.try_write(&bytes[taken..])
-        && taken + more < bytes.len()
-    {
-        taken += more;
-    }
-    taken
 }
 
 /// One of the ports with its pins, for a job, until this is dropped.
@@ -169,6 +157,8 @@ async fn serve<T: Rest>(
     header: fn(&mut T) -> Header<'_>,
 ) {
     let news = &NEWS[port as usize];
+    // From the oldest line on, for who chooses a port only now.
+    let mut reader = log::reader();
     loop {
         let now = SETTINGS.lock(|cell| cell.get());
         let listens = now.modules == Some(port);
@@ -177,10 +167,12 @@ async fn serve<T: Rest>(
             news.wait().await;
             continue;
         }
-        let mut turn = turns.take().await;
+        let mut turn = turns.take_asleep().await;
         let header = header(&mut turn);
         // Dropped halfway, all of it lets go: a module finds out because nobody answers.
-        if let Either::Second(Err(why)) = select(news.wait(), work(&header, &shared.supply, port, listens, log)).await {
+        if let Either::Second(Err(why)) =
+            select(news.wait(), work(&header, &shared.supply, port, listens, log, &mut reader)).await
+        {
             defmt::warn!("a serial port does not open: {}", defmt::Debug2Format(&why));
             news.wait().await;
         }
@@ -194,19 +186,18 @@ enum Now<'h> {
     Speaks(Port<'h>),
 }
 
-/// A module may call, and meanwhile the log can go out.
+/// A module may call. The port is off, and so it is there for the log.
 struct Listens<'h> {
     _edge: edges::Line<'h>,
     /// Its pull holds the line up.
     _wire: Loose<'h>,
-    log: Option<Port<'h, (), Speaks<'h>>>,
 }
 
 enum Event {
     Called,
     Came(Came),
     Time,
-    Log(usize),
+    Log,
 }
 
 /// The line fell while the port waited for a module.
@@ -232,14 +223,13 @@ async fn work(
     port: Which,
     listens: bool,
     log: Option<Line>,
+    reader: &mut Reader,
 ) -> Result<(), Closed> {
-    let mut text = [0; 64];
     if !listens {
         let Some(line) = log else { return Ok(()) };
-        let mut open = Port::that_speaks(header, port, line)?;
         loop {
-            let count = LOG.read(&mut text).await;
-            open.speaks.say(&text[..count]).await;
+            send_log(header, port, line, reader).await?;
+            log::more().await;
         }
     }
 
@@ -260,7 +250,7 @@ async fn work(
                 Order::Port(PortUse::Listen(_)) => {
                     // What had the pins goes before others have them.
                     drop(mem::replace(&mut now, Now::Rests));
-                    now = Now::Listens(listen_on(header, port, log).await?);
+                    now = Now::Listens(listen_on(header, port).await?);
                 }
                 // All that was sent is out, because `say` waits for that.
                 Order::Port(PortUse::Speak { speed, .. }) => {
@@ -308,18 +298,20 @@ async fn work(
                 Either::First(came) => Event::Came(came),
                 Either::Second(()) => Event::Time,
             },
-            Now::Listens(Listens { log, .. }) => {
-                let has_log = log.is_some();
+            Now::Listens(_) => {
+                if let Some(line) = log {
+                    send_log(header, port, line, reader).await?;
+                }
                 let more = async {
-                    if !has_log {
+                    if log.is_none() {
                         pending::<()>().await;
                     }
-                    LOG.read(&mut text).await
+                    log::more().await;
                 };
                 match select3(CALLED.wait(), time, more).await {
                     Either3::First(()) => Event::Called,
                     Either3::Second(()) => Event::Time,
-                    Either3::Third(count) => Event::Log(count),
+                    Either3::Third(()) => Event::Log,
                 }
             }
         };
@@ -329,16 +321,31 @@ async fn work(
             Event::Came(Came::Quiet) => {}
             Event::Came(Came::Late(_) | Came::Wrong(_)) => host.line_error(millis()),
             Event::Time => host.tick(millis()),
-            Event::Log(count) => {
-                if let Now::Listens(Listens { log: Some(open), .. }) = &mut now {
-                    open.speaks.say(&text[..count]).await;
-                }
-            }
+            Event::Log => {}
         }
     }
 }
 
-async fn listen_on<'h>(header: &'h Header<'_>, port: Which, log: Option<Line>) -> Result<Listens<'h>, Closed> {
+/// Sends the lines that are new. The port is on only meanwhile, so the chip can sleep between them.
+async fn send_log(header: &Header<'_>, port: Which, line: Line, reader: &mut Reader) -> Result<(), Closed> {
+    let mut room = [0; LONGEST];
+    let mut open = None;
+    while let Some(read) = log::read(reader, &mut room) {
+        // The line, and what upstream puts around it.
+        let text = match read {
+            Read::Line(line) => Text::<{ LONGEST + 48 }>::from_format(format_args!("{line}")),
+            Read::Lost(count) => Text::from_format(format_args!("{count} lines were lost\r\n")),
+        };
+        let open = match &mut open {
+            Some(open) => open,
+            None => open.insert(Port::that_speaks(header, port, line)?),
+        };
+        open.speaks.say(text.as_str().as_bytes()).await;
+    }
+    Ok(())
+}
+
+async fn listen_on<'h>(header: &'h Header<'_>, port: Which) -> Result<Listens<'h>, Closed> {
     let pin = port.hears_on();
     let mut wire = header.pin(pin)?;
     wire.hear(Pull::Up);
@@ -346,8 +353,7 @@ async fn listen_on<'h>(header: &'h Header<'_>, port: Which, log: Option<Line>) -
     Timer::after_millis(1).await;
     CALLED.reset();
     let edge = edges::Line::new(header, pin, Edges::Falling, |_, _| CALLED.signal(()))?;
-    let log = log.map(|line| Port::that_speaks(header, port, line)).transpose()?;
-    Ok(Listens { _edge: edge, _wire: wire, log })
+    Ok(Listens { _edge: edge, _wire: wire })
 }
 
 /// Since the start, in milliseconds.

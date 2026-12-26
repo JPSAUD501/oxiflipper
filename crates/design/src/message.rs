@@ -6,10 +6,12 @@ use crate::{
     brand::MARK,
     canvas::{Area, Canvas},
     drawing,
-    frame::Ink,
+    frame::{Fit, Ink},
     letters::{Align, LINE, Label, Name, Weight, count_lines},
     list::Row,
     motion::{self, STEP},
+    numerals::{NUMERAL_HEIGHT, Size, numerals_width},
+    pins,
 };
 
 /// One picture and what it means: a thing in use, what happened, what to do now. The words are ours. The thing they are
@@ -33,6 +35,12 @@ pub enum Picture<'a> {
     /// For the moments that are ours: the first start, an empty list, the end of a long job.
     Dolphin,
     Large(&'a Drawing<'a>),
+    /// The one number that all of it is about, with the words under it: a code to type somewhere else, the time that an
+    /// alarm is for. Unlike the others it does not give way to the words, because it is what the person came for.
+    Number(&'a str),
+    /// The pins at the top of the device, and what goes to each: "9 Power". It goes first when there is little room, so
+    /// the words say the same.
+    Pins(&'a [(u8, &'a str)]),
 }
 
 #[derive(Clone, Copy)]
@@ -80,6 +88,8 @@ impl Picture<'_> {
             Self::Icon(_) | Self::Emitting(_) | Self::Receiving(_) => (2 * Icon::SIZE, 2 * Icon::SIZE),
             Self::Dolphin => (MARK.width(), MARK.height()),
             Self::Large(drawing) => (drawing.width(), drawing.height()),
+            Self::Number(number) => (numerals_width(number), NUMERAL_HEIGHT),
+            Self::Pins(_) => (0, 0),
         }
     }
 
@@ -104,6 +114,8 @@ impl Picture<'_> {
             Self::Icon(icon) => canvas.draw_large(icon.drawing(), x, y),
             Self::Dolphin => motion::draw_mark(canvas, x, y, canvas.moment().age),
             Self::Large(drawing) => canvas.draw(drawing, x, y),
+            // They are over their words, and not beside them: see `Message::draw_under`.
+            Self::Number(_) | Self::Pins(_) => {}
             Self::Emitting(icon) | Self::Receiving(icon) => {
                 canvas.draw_large(icon.drawing(), x, y);
                 let comes_in = matches!(self, Self::Receiving(_));
@@ -143,14 +155,68 @@ impl Message<'_> {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         // "For 1 h" is not "for 8 h".
         [self.heading, self.body].into_iter().for_each(|words| canvas.aim_with_words(words));
-        self.draw_about(self.body.into(), canvas);
+        match self.picture {
+            Picture::Number(_) | Picture::Pins(_) => self.draw_under(canvas),
+            _ => self.draw_about(self.body.into(), canvas),
+        }
+    }
+
+    /// With the picture over the words, across the whole display, whichever way it is held.
+    fn draw_under(&self, canvas: &mut Canvas<'_>) {
+        const AIR: i32 = 4;
+        let mut area = canvas.area();
+        self.draw_progress(canvas, &mut area);
+        let words = area.inset(Self::edge(canvas.is_portrait()), 0);
+        let lines = |words, weight| count_lines(words, area.width - 2, weight) * LINE;
+        let tall = lines(self.heading, Weight::Bold) + lines(self.body, Weight::Regular);
+        let room = area.height - tall - if tall > 0 { AIR } else { 0 };
+        let mut picture = 0;
+        match self.picture {
+            Picture::Number(number) => {
+                canvas.aim_with(number);
+                let size = Size::for_room(number, area.width, room);
+                let (wide, high) = size.of(number);
+                if wide > area.width || high > room {
+                    canvas.worsen(Fit::Broken);
+                }
+                picture = high;
+                canvas.write_number(number, size, area.width, area.y + ((room - high).max(0) + 1) / 2);
+            }
+            Picture::Pins(pins) => {
+                let high = pins::height(pins, area.width);
+                if high <= room {
+                    picture = high;
+                    let place = Area { y: area.y + (room - high) / 2, height: high, ..area };
+                    pins::draw(&mut canvas.part(place), pins);
+                } else {
+                    // Nobody can do without it, as they can without an icon.
+                    canvas.worsen(Fit::Broken);
+                }
+            }
+            _ => {}
+        }
+        let left = (room - picture).max(0);
+        let above = (left + 1) / 2 + picture + if picture > 0 && tall > 0 { AIR } else { 0 };
+        let mut words = Area { y: words.y + above, height: words.height - above, ..words };
+        let heading = canvas.write_lines(self.heading, words, Align::Center, Weight::Bold);
+        words.take_top(heading * LINE);
+        canvas.write_lines(self.body, words, Align::Center, Weight::Regular);
+    }
+
+    fn draw_progress(&self, canvas: &mut Canvas<'_>, area: &mut Area) {
+        if let Some(progress) = self.progress {
+            // Two dots under it, and one over it, which with the air of the last line of text is as much.
+            let place = area.take_bottom(ROW - 1).inset(4, 0);
+            progress.draw(&mut canvas.part(Area { y: place.y + 1, height: 7, ..place }));
+        }
     }
 
     /// What it needs when it is this wide. The picture can go, and the words cannot.
     pub(crate) fn least_height(&self, width: i32, portrait: bool) -> i32 {
         let width = width - 2 * Self::edge(portrait);
         let words = count_lines(self.heading, width, Weight::Bold) + count_lines(self.body, width, Weight::Regular);
-        words * LINE + if self.progress.is_some() { ROW - 1 } else { 0 }
+        let number = if let Picture::Number(_) = self.picture { NUMERAL_HEIGHT + 4 } else { 0 };
+        number + words * LINE + if self.progress.is_some() { ROW - 1 } else { 0 }
     }
 
     const fn edge(portrait: bool) -> i32 {
@@ -171,11 +237,7 @@ impl Message<'_> {
             canvas.write_target(body, area, align, Weight::Regular);
         };
         let mut area = canvas.area();
-        if let Some(progress) = self.progress {
-            // Two dots under it, and one over it, which with the air of the last line of text is as much.
-            let place = area.take_bottom(ROW - 1).inset(4, 0);
-            progress.draw(&mut canvas.part(Area { y: place.y + 1, height: 7, ..place }));
-        }
+        self.draw_progress(canvas, &mut area);
         // The words matter more than the picture, so a long text gets its place.
         let alone = area.inset(Self::edge(canvas.is_portrait()), 0);
         if canvas.is_portrait() {
@@ -261,6 +323,12 @@ pub struct Question<'a> {
     pub icon: Icon,
     /// What it is about.
     pub thing: Name<'a>,
+    /// What the person has to know before they answer, in a sentence: what goes, and what stays. Mostly the title and
+    /// the thing say it all, and then it is empty. In landscape there is room for two lines of it over two answers,
+    /// and for one when somebody else asks.
+    pub words: &'a str,
+    /// Which program asked for it, by its name, when it was not the person. Empty when it was.
+    pub by: &'a str,
     pub answers: &'a [Action<'a>],
     pub selected: usize,
 }
@@ -278,8 +346,9 @@ pub struct Found<'a> {
 
 impl Question<'_> {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
-        let Self { icon, thing, answers, selected } = *self;
-        draw_choice(canvas, icon, thing, answers.len(), selected, &|at| {
+        let Self { icon, thing, words, by, answers, selected } = *self;
+        let about = About { icon, thing, words, by };
+        draw_choice(canvas, about, answers.len(), selected, &|at| {
             answers.get(at).map(|answer| if at == 0 { *answer } else { answer.commits() })
         });
     }
@@ -288,15 +357,69 @@ impl Question<'_> {
 impl Found<'_> {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Self { icon, thing, actions, selected } = *self;
-        draw_choice(canvas, icon, thing, actions.len(), selected, &|at| actions.get(at).copied());
+        let about = About { icon, thing, words: "", by: "" };
+        draw_choice(canvas, about, actions.len(), selected, &|at| actions.get(at).copied());
+    }
+}
+
+/// What a choice is about.
+struct About<'a> {
+    icon: Icon,
+    thing: Name<'a>,
+    words: &'a str,
+    by: &'a str,
+}
+
+impl About<'_> {
+    fn draw(&self, canvas: &mut Canvas<'_>) {
+        // From the mark of a program to its name.
+        const BESIDE: i32 = Icon::SIZE + 3;
+        canvas.aim_at_name(self.thing.0);
+        if self.words.is_empty() && self.by.is_empty() {
+            let picture = Picture::Icon(self.icon);
+            return Message { picture, heading: "", body: "", progress: None }.draw_about(self.thing.into(), canvas);
+        }
+        canvas.aim_with_words(self.words);
+        canvas.aim_with(self.by);
+        let portrait = canvas.is_portrait();
+        let mut area = canvas.area().inset(Message::edge(portrait), 0);
+        let align = if portrait { Align::Center } else { Align::Left };
+        let words = count_lines(self.words, area.width, Weight::Regular);
+        // Who asks may take a second line in portrait, where there is room for it.
+        let asker = Label::from(Name(self.by));
+        let by = asker.lines(area.width - BESIDE, Weight::Regular);
+        let by = by.min(if portrait { (area.height / LINE - words - 1).clamp(1, 2) } else { 1 });
+        // The sentence has to be whole. A name can go by, so it has the lines that are left.
+        let most = (area.height / LINE - words - by).max(1);
+        let thing = Label::from(self.thing);
+        let weight = thing.weight(area.width, most);
+        let lines = thing.lines(area.width, weight).min(most);
+        let left = area.height - (lines + words + by) * LINE;
+        if portrait && left >= 2 * Icon::SIZE + 8 {
+            let air = (left - 2 * Icon::SIZE - 4) / 2;
+            canvas.draw_large(self.icon.drawing(), (canvas.width() - 2 * Icon::SIZE) / 2, air);
+            area.take_top(air + 2 * Icon::SIZE + 4);
+        } else {
+            area.take_top(left.max(0) / 2);
+        }
+        if by > 0 {
+            // First, as the one who speaks.
+            let place = area.take_top(by * LINE);
+            let wide = asker.width(Weight::Regular).min(place.width - BESIDE);
+            let x = if portrait { place.x + (place.width - BESIDE - wide) / 2 } else { place.x };
+            canvas.draw(Icon::Program.drawing(), x, place.y);
+            let name = Area { x: x + BESIDE, y: place.y + 1, width: wide, height: by * LINE };
+            canvas.write_target(asker, name, Align::Left, Weight::Regular);
+        }
+        canvas.write_target(thing, area.take_top(lines * LINE), align, weight);
+        canvas.write_lines(self.words, area, align, Weight::Regular);
     }
 }
 
 /// A thing, with what can be done under it, one to a row.
 fn draw_choice<'a>(
     canvas: &mut Canvas<'_>,
-    icon: Icon,
-    thing: Name<'_>,
+    about: About<'_>,
     count: usize,
     selected: usize,
     action: &dyn Fn(usize) -> Option<Action<'a>>,
@@ -306,10 +429,8 @@ fn draw_choice<'a>(
     // The air over the first answer goes when that gives the name one more line.
     let over = i32::from((area.height - height) % LINE == LINE - 1);
     let answers = area.take_bottom(height - over);
-    let message = Message { picture: Picture::Icon(icon), heading: "", body: "", progress: None };
-    canvas.aim_at_name(thing.0);
     canvas.answer();
-    message.draw_about(thing.into(), &mut canvas.part(area));
+    about.draw(&mut canvas.part(area));
     let mut canvas = canvas.part(answers);
     let mut draw = |at: usize| {
         let place = Area::new(0, at as i32 * ROW - over, answers.width, ROW);

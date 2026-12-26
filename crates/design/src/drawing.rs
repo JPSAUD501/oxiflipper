@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-/// A picture, one bit per dot. [`drawing!`](crate::drawing!) makes one in the code itself, with one character per dot: `#`
-/// is dark and anything else is clear.
+/// A picture of dots. Ours are in the code itself: [`drawing!`](crate::drawing!) has one character per dot, `#` is dark and
+/// anything else is clear. One that a file or a mod brings is there for as long as its bytes are.
 #[derive(Clone, Copy)]
 pub struct Drawing<'a> {
     width: usize,
@@ -10,10 +10,16 @@ pub struct Drawing<'a> {
 }
 
 impl<'a> Drawing<'a> {
-    /// Each row starts on a byte, with its first dot in the highest bit. None when these are not the bits of a picture of
-    /// this size.
-    pub const fn packed(width: usize, height: usize, bits: &'a [u8]) -> Option<Self> {
-        if width.div_ceil(8) * height == bits.len() { Some(Self { width, height, bits }) } else { None }
+    /// One bit per dot and each row starting on a byte, with the first dot in the lowest bit, as every icon that is made
+    /// for a Flipper has it. There is none when it has no dots, or when the bytes are too few for it.
+    pub const fn of(width: usize, height: usize, bits: &'a [u8]) -> Option<Self> {
+        if width == 0 || height == 0 || width > 1024 || height > 1024 {
+            return None;
+        }
+        match bits.split_at_checked(width.div_ceil(8) * height) {
+            Some((bits, _)) => Some(Self { width, height, bits }),
+            None => None,
+        }
     }
 
     pub const fn bits(&self) -> &'a [u8] {
@@ -31,7 +37,7 @@ impl<'a> Drawing<'a> {
     /// Outside the picture is clear.
     pub fn is_dark(&self, x: i32, y: i32) -> bool {
         let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else { return false };
-        x < self.width && y < self.height && self.bits[y * self.width.div_ceil(8) + x / 8] & (0x80 >> (x % 8)) != 0
+        x < self.width && y < self.height && self.bits[y * self.width.div_ceil(8) + x / 8] & (1 << (x % 8)) != 0
     }
 
     pub fn dots(&self) -> impl Iterator<Item = (i32, i32)> {
@@ -51,7 +57,7 @@ pub const fn pack<const BYTES: usize>(rows: &[&str]) -> [u8; BYTES] {
         let mut x = 0;
         while x < row.len() {
             if row[x] == b'#' {
-                bits[y * stride + x / 8] |= 0x80 >> (x % 8);
+                bits[y * stride + x / 8] |= 1 << (x % 8);
             }
             x += 1;
         }
@@ -67,7 +73,7 @@ macro_rules! drawing {
         const ROWS: &[&str] = &[$($row),+];
         const WIDTH: usize = ROWS[0].len();
         const BYTES: usize = ROWS.len() * WIDTH.div_ceil(8);
-        const PICTURE: $crate::Drawing<'static> = $crate::Drawing::packed(WIDTH, ROWS.len(), &$crate::pack::<BYTES>(ROWS))
+        const PICTURE: $crate::Drawing<'static> = $crate::Drawing::of(WIDTH, ROWS.len(), &$crate::pack::<BYTES>(ROWS))
             .expect("as many bits as dots");
         PICTURE
     }};

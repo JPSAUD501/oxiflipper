@@ -2,6 +2,7 @@
 
 //! One wire with a reader and some keys on it, with the times that each of them asks for.
 
+use oxiflipper_edges::Key as _;
 use oxiflipper_ibutton::{Act, Answer, Hold, Host, Job, Op, Slave, Slot, Step};
 use oxiflipper_signal::Level;
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Every external app of ours, for whatever goes through all of them: the pictures, the lint for the chip, and later
-//! the program that packs them. A new app is a line here and a line in Cargo.toml.
+//! the program that packs them. A new app is a line here and a line in Cargo.toml, both in the order of the alphabet.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -39,6 +39,8 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_fmf_to_sub::FmfToSub>();
     visit.visit::<oxiflipper_fzspground::App>();
     visit.visit::<oxiflipper_game15::Game15>();
+    visit.visit::<oxiflipper_game_2048::Game2048>();
+    visit.visit::<oxiflipper_gameoflife::GameOfLife>();
     visit.visit::<oxiflipper_geometry_flip::GeometryFlip>();
     visit.visit::<oxiflipper_heap_defence::HeapDefence>();
     visit.visit::<oxiflipper_hex_editor::HexEditor>();
@@ -61,6 +63,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_programmercalc::ProgrammerCalc>();
     visit.visit::<oxiflipper_qrcode::QrCode>();
     visit.visit::<oxiflipper_resistors::Resistors>();
+    visit.visit::<oxiflipper_reversi::Reversi>();
     visit.visit::<oxiflipper_roots_of_life::RootsOfLife>();
     visit.visit::<oxiflipper_rubiks_cube_scrambler::Scrambler>();
     visit.visit::<oxiflipper_scorched_tanks::ScorchedTanks>();
@@ -73,8 +76,10 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_tasks::Tasks>();
     visit.visit::<oxiflipper_tetris::Tetris>();
     visit.visit::<oxiflipper_text_viewer::TextViewer>();
+    visit.visit::<oxiflipper_tictactoe::TicTacToe>();
     visit.visit::<oxiflipper_tone_gen::ToneGen>();
     visit.visit::<oxiflipper_tuning_fork::TuningFork>();
+    visit.visit::<oxiflipper_umpire_indicator::UmpireIndicator>();
     visit.visit::<oxiflipper_videopoker::VideoPoker>();
     visit.visit::<oxiflipper_voltcalc::VoltCalc>();
     visit.visit::<oxiflipper_yapinvaders::App>();

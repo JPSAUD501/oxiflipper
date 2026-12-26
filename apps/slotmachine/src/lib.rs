@@ -11,7 +11,7 @@ mod saved;
 mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Touch, View, step};
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Scene, Step, Trouble, With};
+use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, OldFile, Origin, Scene, Step, Trouble, With};
 use oxiflipper_table::{GAME, Keeper, NotSaved};
 
 use game::{BET_STEP, Game, PARTS, PICTURE, REELS, Spin, Symbol, lasts};
@@ -257,6 +257,8 @@ impl App for SlotMachine {
         },
     };
 
+    const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/slotmachine.save", to: "slotmachine.save" });
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene { name: "a new best", card: Card::In(&[]), steps: &[OK, WAIT] },
@@ -305,7 +307,7 @@ impl App for SlotMachine {
             }
             Screen::List { selected } => self.show_list(*selected, language, show),
             Screen::Prizes(scroll) => {
-                show(&View::new(words.prizes, Content::Page(Page { text: words.rules, scroll })));
+                show(&View::new(words.prizes, Content::Page(Page::new(words.rules, scroll))));
             }
         }
     }

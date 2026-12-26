@@ -1,0 +1,40 @@
+{
+  "name": "card.format",
+  "description": "Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.",
+  "effect": "REPLACES",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "needsYes": true,
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "serial": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The serial number of the card that is meant, so that no other one is formatted."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "free_kilobytes_before": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "free_kilobytes_after": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "free_kilobytes_before",
+      "free_kilobytes_after"
+    ]
+  }
+}

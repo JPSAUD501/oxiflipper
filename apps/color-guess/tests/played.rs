@@ -2,7 +2,7 @@
 
 use oxiflipper_color_guess::ColorGuess;
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_kit::{Card, Language};
+use oxiflipper_kit::{Card, Language, Rgb};
 use oxiflipper_stage::{Slot, Stage};
 
 const FILE: &str = "color_guess.conf";
@@ -69,4 +69,15 @@ fn the_time_stands_still_in_a_pause() {
         [Key::Back, Key::Ok].into_iter().for_each(|key| stage.press(key));
     }
     assert!(stage.draw() == other.draw());
+}
+
+#[test]
+fn the_light_has_the_color_for_as_long_as_a_round_is_there() {
+    // The color of the first round, as "The answer" tells it.
+    let mut stage = after(Card::In(&[]), &[Key::Ok]);
+    assert_eq!((stage.light(), stage.holds_charge()), (None, false));
+    stage.press(Key::Ok);
+    assert_eq!((stage.light(), stage.holds_charge()), (Some(Rgb::new(0x00, 0xE0, 0x90)), true));
+    [Key::Back, Key::Back].into_iter().for_each(|key| stage.press(key));
+    assert_eq!((stage.light(), stage.holds_charge()), (None, false));
 }

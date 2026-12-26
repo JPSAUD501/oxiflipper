@@ -302,7 +302,7 @@ impl App for Yatzee {
             Screen::Over { selected, is_best } => {
                 self.show_list(if *is_best { around.new_best } else { around.over }, *selected, language, show);
             }
-            Screen::Rules(scroll) => show(&View::new(words.rules, Content::Page(Page { text: words.text, scroll }))),
+            Screen::Rules(scroll) => show(&View::new(words.rules, Content::Page(Page::new(words.text, scroll)))),
         }
     }
 

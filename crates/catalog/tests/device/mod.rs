@@ -13,7 +13,7 @@ pub struct Device {
 
 impl Device {
     pub fn new(system: System, turn: Turn, language: Language) -> Self {
-        let settings = Settings { language, turn, is_left_handed: false, sound: None, code: None, lock_after: None };
+        let settings = Settings::new(language, turn);
         Self { shell: Shell::new(system, settings), now: 0 }
     }
 

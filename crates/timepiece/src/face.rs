@@ -41,7 +41,7 @@ const PAIR: i32 = 16;
 const AIR: i32 = 3;
 
 /// The digits are in the place of what a message has in its middle.
-const NOTHING: Drawing = Drawing::packed(0, 0, &[]).expect("as many bits as dots");
+const NOTHING: Drawing = drawing!(".");
 
 /// What the keys do, for whoever draws all that is over it.
 #[derive(Clone, Copy, Default)]

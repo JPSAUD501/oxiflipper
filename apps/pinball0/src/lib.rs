@@ -535,11 +535,12 @@ impl App for Pinball0 {
             Screen::Ending { selected, .. } => {
                 let answers = [Action::press(words.keep), Action::press(words.end)];
                 let thing = Name(self.chosen.name(language));
-                let question = Question { icon: Icon::Warning, thing, answers: &answers, selected: *selected };
+                let question =
+                    Question { icon: Icon::Warning, thing, words: "", by: "", answers: &answers, selected: *selected };
                 show(&View::new(words.end_it, Content::Question(question)));
             }
             Screen::Settings { selected, trouble } => self.show_settings(*selected, *trouble, language, show),
-            Screen::Help(scroll) => show(&View::new(words.help, Content::Page(Page { text: words.about, scroll }))),
+            Screen::Help(scroll) => show(&View::new(words.help, Content::Page(Page::new(words.about, scroll)))),
             Screen::Wrong(wrong) => self.show_wrong(*wrong, language, show),
             Screen::LeftOut(at) => {
                 let [before, after] = words.left_out_body;

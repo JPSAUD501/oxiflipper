@@ -12,7 +12,7 @@ mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Fault, Group, Language, License, OldFile, Origin, Scene, Step, Trouble, With,
 };
 
 use draw::{count, draw};
@@ -180,6 +180,9 @@ impl App for Asteroids {
         },
     };
 
+    const OLD_FILE: Option<OldFile> =
+        Some(OldFile { from: "apps/Games/game_asteroids.save", to: "game_asteroids.save" });
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene {
@@ -291,7 +294,7 @@ impl App for Asteroids {
             }
             State::Stopped(menu) => self.show_list(*menu, language, show),
             State::Reading(_, scroll) => {
-                show(&View::new(words.how_to_play, Content::Page(Page { text: words.rules, scroll })));
+                show(&View::new(words.how_to_play, Content::Page(Page::new(words.rules, scroll))));
             }
         }
     }

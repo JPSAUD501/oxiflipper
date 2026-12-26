@@ -110,7 +110,7 @@ impl FlipBip {
                 show_list(words.passphrase, EXTRAS.len(), selected, &row, show);
             }
             Screen::PassphraseText => {
-                let page = Page { text: self.passphrase.as_str(), scroll: &self.scroll };
+                let page = Page::new(self.passphrase.as_str(), &self.scroll);
                 // Because OK commits to all of it, every space in it is there to be seen.
                 let action = Some(Action::press(words.go_on).commits());
                 show(&View { action, ..View::new(words.passphrase, Content::Page(page)) });
@@ -118,7 +118,7 @@ impl FlipBip {
             Screen::OtherLetter => show(&View::new(words.passphrase, message(Icon::Warning, words.other_letter))),
             Screen::TooLong => show(&View::new(words.passphrase, message(Icon::Warning, words.too_long))),
             Screen::Safety => {
-                let page = Page { text: words.safety_text, scroll: &self.scroll };
+                let page = Page::new(words.safety_text, &self.scroll);
                 show(&View::new(words.safety, Content::Page(page)));
             }
             Screen::Addresses { .. }
@@ -208,7 +208,7 @@ impl FlipBip {
             }
         };
         let answers = answers.map(Action::press);
-        let question = Question { icon, thing: Name(name.as_str()), answers: &answers, selected };
+        let question = Question { icon, thing: Name(name.as_str()), words: "", by: "", answers: &answers, selected };
         show(&View::new(title, Content::Question(question)));
     }
 
@@ -253,7 +253,7 @@ impl FlipBip {
                             let digit = char::from_digit(u32::from(digit), 16).unwrap_or('0');
                             seed.push(digit.encode_utf8(&mut [0; 4]));
                         }
-                        show(&View::new(name, Content::Page(Page { text: seed.as_str(), scroll })));
+                        show(&View::new(name, Content::Page(Page::new(seed.as_str(), scroll))));
                     }
                     Some(key) => {
                         let (path, text) = (wallet.path(key), wallet.key(key));

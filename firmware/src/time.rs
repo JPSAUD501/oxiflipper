@@ -31,6 +31,7 @@ struct State {
     alarm: u64,
     /// The timer has not said yet that it took that alarm. Until then it may not be given another.
     is_on_its_way: bool,
+    look: fn(u64),
 }
 
 time_driver_impl!(static TIME: Time = Time(CriticalSectionMutex::new(RefCell::new(State {
@@ -38,10 +39,12 @@ time_driver_impl!(static TIME: Time = Time(CriticalSectionMutex::new(RefCell::ne
     queue: Queue::new(),
     alarm: 0,
     is_on_its_way: false,
+    look: |_| {},
 }))));
 
-/// The clocks have to be set. Who waits for a time before this gets it from here on.
-pub fn start(_timer: Peri<'static, peripherals::LPTIM1>) {
+/// The clocks have to be set. Who waits for a time before this gets it from here on. `look` is called with the seconds since
+/// the start, in the interrupt of the timer, and so at least once a second.
+pub fn start(_timer: Peri<'static, peripherals::LPTIM1>, look: fn(u64)) {
     rcc::enable_and_reset::<peripherals::LPTIM1>();
     // Before the timer is on, as this register asks, and never again.
     TIMER.ier().write(|w| {
@@ -55,6 +58,7 @@ pub fn start(_timer: Peri<'static, peripherals::LPTIM1>) {
     TIME.with(|state| {
         // One that was set before the timer was on is lost, and so is the answer to it.
         (state.last, state.alarm, state.is_on_its_way) = (0, 0, false);
+        state.look = look;
         state.ring();
     });
     // SAFETY: its handler is below, and shares nothing outside of a critical section.
@@ -70,10 +74,12 @@ fn LPTIM1() {
         w.set_cccf(0, seen.ccif(0));
         w.set_cmpokcf(0, seen.cmpok(0));
     });
-    TIME.with(|state| {
+    let (look, now) = TIME.with(|state| {
         state.is_on_its_way &= !seen.cmpok(0);
         state.ring();
+        (state.look, state.last)
     });
+    look(now / TICK_HZ);
 }
 
 impl Time {

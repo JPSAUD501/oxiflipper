@@ -139,7 +139,8 @@ impl App for Em4100Generator {
             Screen::IsThere { selected, .. } => {
                 let thing = Name(file::LIST);
                 let answers = answers(words);
-                let question = Question { icon: Icon::Card, thing, answers: &answers, selected: *selected };
+                let question =
+                    Question { icon: Icon::Card, thing, words: "", by: "", answers: &answers, selected: *selected };
                 show(&View::new(words.is_there, Content::Question(question)));
             }
             Screen::Saved { file } => {

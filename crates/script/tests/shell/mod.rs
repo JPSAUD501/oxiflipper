@@ -127,6 +127,10 @@ impl Outcome {
 
 /// Where a run ends that would go on for ever.
 const MOST_STEPS: u32 = 3_000_000;
+/// Where a run ends that prints without an end. A list with twenty times itself in it has three million elements, as deep
+/// as `show` looks.
+const MOST_TEXT: usize = 1 << 20;
+const TOO_LONG: &str = "(too long)";
 
 struct Run<'f> {
     files: Files<'f>,
@@ -165,7 +169,7 @@ impl Run<'_> {
         script.set(global, "__dirname", folder)?;
         script.set(global, "console", console)?;
         script.open(name.as_bytes())?;
-        script.read(source);
+        read(script, source, 97);
         script.start(None);
         Ok(())
     }
@@ -175,8 +179,8 @@ impl Run<'_> {
         loop {
             // A loop that calls the host each time around never pauses, so each turn counts and not each pause.
             left = left.saturating_sub(97);
-            if left == 0 {
-                return "(too long)".to_owned();
+            if left == 0 || self.printed.len() >= MOST_TEXT {
+                return TOO_LONG.to_owned();
             }
             // A number that no loop of a script has, so that it stops in the middle of everything.
             match script.run(97) {
@@ -193,8 +197,11 @@ impl Run<'_> {
                 Event::Returned(value) => {
                     if self.loading.pop().is_none() {
                         let mut text = String::new();
-                        return show(script, value, 0, &mut text)
-                            .map_or_else(|fault| words(&fault.into(), "", None), |()| text);
+                        return match show(script, value, 0, &mut text) {
+                            Err(fault) => words(&fault.into(), "", None),
+                            Ok(()) if text.len() >= MOST_TEXT => TOO_LONG.to_owned(),
+                            Ok(()) => text,
+                        };
                     }
                     script.answer(value);
                 }
@@ -220,9 +227,7 @@ impl Run<'_> {
         self.loading.push(path.clone());
         let source = (self.files)(&path).ok_or(Broken::NoFile).map_err(Failure::Module)?;
         script.open(path.as_bytes())?;
-        for piece in source.chunks(13) {
-            script.read(piece);
-        }
+        read(script, &source, 1);
         script.start(names);
         Ok(true)
     }
@@ -233,6 +238,9 @@ impl Run<'_> {
                 self.printed += prefix;
                 let mut result = Ok(());
                 for value in script.arguments() {
+                    if self.printed.len() >= MOST_TEXT {
+                        break;
+                    }
                     let mut text = Vec::new();
                     if let Err(fault) = script.show(value, &mut |piece| text.extend_from_slice(piece)) {
                         text = format!("err {}", no_text(script.kind(value) == Kind::Function)).into_bytes();
@@ -267,8 +275,19 @@ impl Run<'_> {
     }
 }
 
-/// Shows a value whole, with the bytes of a text and what is inside an object.
+/// Reads a file, for so many steps at a time.
+pub fn read(script: &mut Script<Shell>, mut source: &[u8], steps: u32) {
+    while !source.is_empty() {
+        source = &source[script.read(source, steps)..];
+    }
+}
+
+/// Shows a value whole, with the bytes of a text and what is inside an object. When the text has got too long it shows
+/// nothing more, and whoever called it sees that.
 fn show(script: &mut Script<Shell>, value: Value, depth: usize, out: &mut String) -> Result<(), Fault> {
+    if out.len() >= MOST_TEXT {
+        return Ok(());
+    }
     let kind = script.kind(value);
     let word = match kind {
         Kind::Number => {
@@ -321,14 +340,15 @@ fn show(script: &mut Script<Shell>, value: Value, depth: usize, out: &mut String
             out.push('{');
             let mut first = true;
             if let Some(object) = script.read_as::<Object>(value) {
-                script.fields(object, |script, key, value| {
+                let mut fields = script.fields(object);
+                while let Some((key, value)) = script.next_field(&mut fields)? {
                     if !std::mem::take(&mut first) {
                         *out += ", ";
                     }
                     show(script, key.into(), depth, out)?;
                     *out += ": ";
-                    show(script, value, depth + 1, out)
-                })?;
+                    show(script, value, depth + 1, out)?;
+                }
             }
             out.push('}');
             return Ok(());

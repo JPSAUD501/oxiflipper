@@ -12,7 +12,8 @@ fn a_part_of_the_file_is_where_momentum_goes() {
     for case in oxiflipper_golden::open("apps/hex_viewer").cases() {
         let number = |key| case.get(key).parse::<u32>().expect("a number");
         let (size, first) = (number("size"), number("first"));
-        let ours = part_at(number("percent"), size, 4);
+        let percent = case.get("percent").parse().expect("a number");
+        let ours = part_at(percent, size, 4);
         let off = if size > EXACT { 4 } else { 0 };
         assert!(ours.abs_diff(first) <= off, "{}: {ours} is not {first}", case.name());
     }

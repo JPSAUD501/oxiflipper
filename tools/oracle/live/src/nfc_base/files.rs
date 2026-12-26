@@ -94,7 +94,7 @@ fn saved_by_momentum(oracle: &mut Oracle, file: &str) -> Option<String> {
     answer.get("saved").and_then(Value::as_str).map(str::to_owned)
 }
 
-fn text(card: &impl Stored) -> String {
+pub fn text(card: &impl Stored) -> String {
     let mut writer = save(card);
     let mut text = Vec::new();
     let mut piece = [0; 64];
@@ -175,12 +175,15 @@ fn a_file(chance: &mut Chance) -> String {
     }
 }
 
-const SWAPPED: &str = "two lines changed places";
+pub const SWAPPED: &str = "two lines changed places";
 
-/// Does something to one line after the first two.
-fn damage(chance: &mut Chance, file: &str) -> (&'static str, String) {
+/// Does something to one line after the first two that says something.
+pub fn damage(chance: &mut Chance, file: &str) -> (&'static str, String) {
     let mut lines: Vec<String> = file.lines().map(str::to_owned).collect();
-    let at = 2 + chance.below(lines.len() - 2);
+    let mut at = 2 + chance.below(lines.len() - 2);
+    while !lines[at].contains(": ") {
+        at = 2 + chance.below(lines.len() - 2);
+    }
     let what = match chance.below(12) {
         0 => {
             lines.remove(at);

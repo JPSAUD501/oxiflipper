@@ -9,7 +9,7 @@ const FILE: &str = ".pinball0.conf";
 const KINDS: &[Kind<()>] = &[Kind { name: "Pinball0 Settings File", versions: 1..=1, kind: () }];
 const KEYS: [&str; 4] = ["Sound", "LED", "Vibrate", "Debug"];
 
-/// The kit has no light yet. What the file says of it stays as it is.
+/// The app does not use the light yet. What the file says of it stays as it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Settings {
     pub sound: bool,
