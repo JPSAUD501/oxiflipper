@@ -95,6 +95,7 @@ impl Firmware for Outside<'_> {
                 put_found(to, self.files.write(name, at, bytes).map(|count| count as u16));
             }
             Request::Add { name, bytes } => put_reply(to, self.files.add(name, bytes)),
+            Request::Make { name, size } => put_reply(to, self.files.make(name, size)),
             Request::Replace { name, to: new } => put_reply(to, self.files.replace(name, new)),
             Request::Play(tune) => put_found(to, Ok(self.sound.play(&notes(tune)) as u8)),
             Request::PlayNext(tune) => put_found(to, Ok(self.sound.add(&notes(tune)) as u8)),
@@ -146,6 +147,8 @@ impl<A: App> Crossed<A> {
         let called = Called {
             now: with.now,
             language: with.language,
+            units: with.units,
+            name: with.name,
             turn: with.turn,
             clock: with.clock,
             battery: with.battery,
@@ -320,28 +323,45 @@ impl<A: App> App for Crossed<A> {
     }
 }
 
-#[test]
-fn every_screen_of_every_app_crosses_as_it_is() {
-    struct Compare(usize);
+/// Three tests, one for each way to hold the device, because they are long and run at the same time.
+fn every_screen_of_every_app_crosses_as_it_is(turn: Turn) {
+    struct Compare {
+        turn: Turn,
+        count: usize,
+    }
     impl oxiflipper_apps::Visit for Compare {
-        fn visit<A: App>(&mut self) {
+        fn visit<A: App + 'static>(&mut self) {
+            let turn = self.turn;
             for scene in A::SCENES {
                 for language in [Language::English, Language::Portuguese] {
-                    for turn in [Turn::Landscape, Turn::LeftHanded, Turn::Portrait] {
-                        let here = Stage::<A>::play(scene, language, turn);
-                        let crossed = Stage::<Crossed<A>>::play(scene, language, turn);
-                        let is_same = here.draw().strips().eq(crossed.draw().strips());
-                        assert!(is_same, "{}, {}, {language:?}, {turn:?}", A::ABOUT.id, scene.name);
-                        assert_eq!(here.app().wakes(), crossed.app().wakes());
-                        assert_eq!(here.app().keeps_light(), crossed.app().keeps_light());
-                        assert!(here.slot().names().eq(crossed.slot().names()));
-                        self.0 += 1;
-                    }
+                    let here = Stage::<A>::play(scene, language, turn);
+                    let crossed = Stage::<Crossed<A>>::play(scene, language, turn);
+                    let is_same = here.draw().strips().eq(crossed.draw().strips());
+                    assert!(is_same, "{}, {}, {language:?}, {turn:?}", A::ABOUT.id, scene.name);
+                    assert_eq!(here.app().wakes(), crossed.app().wakes());
+                    assert_eq!(here.app().keeps_light(), crossed.app().keeps_light());
+                    assert!(here.slot().names().eq(crossed.slot().names()));
+                    self.count += 1;
                 }
             }
         }
     }
-    let mut compare = Compare(0);
+    let mut compare = Compare { turn, count: 0 };
     oxiflipper_apps::each(&mut compare);
-    assert!(compare.0 > 0);
+    assert!(compare.count > 0);
+}
+
+#[test]
+fn every_screen_crosses_in_landscape() {
+    every_screen_of_every_app_crosses_as_it_is(Turn::Landscape);
+}
+
+#[test]
+fn every_screen_crosses_left_handed() {
+    every_screen_of_every_app_crosses_as_it_is(Turn::LeftHanded);
+}
+
+#[test]
+fn every_screen_crosses_in_portrait() {
+    every_screen_of_every_app_crosses_as_it_is(Turn::Portrait);
 }

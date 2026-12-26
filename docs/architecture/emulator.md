@@ -8,12 +8,13 @@ Our firmware runs whole, as the ELF that `cargo firmware` makes, on a computer t
 scripts/emulator/setup.sh       # fetches, patches and builds it, once
 cargo firmware --locked
 scripts/emulator/boot.py target/thumbv7em-none-eabihf/release/oxiflipper \
-  press:right shot:/tmp/remotes.png show
+  press:ok wait:1 press:right wait:1 shot:/tmp/remotes.png show
 ```
 
-[`boot.py`](../../scripts/emulator/boot.py) lists its steps and what each exit code means at its top. The two things to know:
+[`boot.py`](../../scripts/emulator/boot.py) lists its steps and what each exit code means at its top. The three things to know:
 
-- **`expect` takes the pictures of `cargo screens`.** The display of the emulator has to be the same dot for dot, so a picture we already keep is also the test of the firmware that draws it. Where the device shows what no picture knows, such as its battery and the clock of the first screen, give the screen as text, with a `?` for those dots. Expect the home before the first key: the display comes on before the firmware listens to a long press.
+- **`expect` takes the pictures of `cargo screens`.** The display of the emulator has to be the same dot for dot, so a picture we already keep is also the test of the firmware that draws it. Where the device shows what no picture knows, such as its battery and the clock of the first screen, give the screen as text, with a `?` for those dots. The first key only ends the picture of the start.
+- **An emulator without our patches is refused,** by this and by every trial of our firmware. It would run, and a firmware that needs a patch would look broken: without the sixth, ours waits forever for its first byte on a serial port. So run `setup.sh` again when a patch is new or changed. It writes down which ones it built with.
 - **A crash is an answer.** It ends with 1, and nothing else does: a wrong call, an emulator that stopped and a mistake in the script have codes of their own. It names the function and the line where the chip stopped. Our own firmware starts again after a crash, and its record of it stays in memory, which is how `boot.py` knows. What went wrong is in the log, and reading that takes an ELF and `defmt-print` in the `PATH` (`cargo install --locked defmt-print`).
 
 It also boots a release of Momentum, an update package as it is downloaded, and ends with 1 when that crashes too: Momentum halts, or starts again and shows a message. The next key wipes that message and the only trace of the crash, so `boot.py` looks for it before each key. A script that presses keys through `flipperemu` has to do the same. That is the way to ask whether a failure is ours or the emulator's, and to see how upstream behaves without a device. For more than keys and the screen, such as cards, radio signals, a serial port or GDB, call `flipperemu` in the emulator's folder. Its README is long and exact.
@@ -38,6 +39,7 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
 | Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10. It counts 16 ns for each instruction there, and access to a device takes no more. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
+| Reading NFC cards | What is said, with cards of each family that [`run.py`](../../scripts/nfc-test/run.py) holds to it one at a time: their files are the same afterwards. The air is perfect and the chip answers at once, so no two cards collide, no frame is damaged, no FIFO runs full, and no time is measured. |
 | Other limits in microseconds, noise, a radio in the air, contrast of the display | No. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.
@@ -56,6 +58,7 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 8. **The timers can say what they do.** With `OXIFLIPPER_TIMER_TRACE` they write each round to a file, with the registers as DMA left them. The pin follows from that and from the manual, which `run.py` puts together, so our reading of the manual is in it. **If that reading is wrong, a signal that we call exact is not,** and an oscilloscope on the pin says so.
 9. **A reader of iButton can go by the clock.** The one of the model waits until the firmware looks at the pin, which one that answers in an interrupt never does. This one pulls the wire when it is told to and notes when the firmware did. It says nothing about the chip.
 10. **Where instructions are counted, the time of this computer does not count.** The emulator leaves out of the cycle counter what the host kept it waiting, and its iButton key measured a reader by the same. With `-icount`, as our trials run, that made both wrong on a busy computer, and right numbers of keys came out as wrong ones. The key now also lets go after 30 µs, looked at or not, which is stricter. It says nothing about the chip.
+11. **The charger says when it makes 5 V.** Its state had nothing of them. That it does so is upstream's reading (**Read** in `bq25896_reg.h`, `VBusStatOTG`), but upstream itself only reads back the bit that it wrote. **If the state is wrong, the 5 V of the header fail on every device,** because our driver believes it. To know, turn them on and look at `0x0B`. That their voltage is measured like a cable's is assumed, and ours does not rest on it.
 
 The numbers between are free.
 

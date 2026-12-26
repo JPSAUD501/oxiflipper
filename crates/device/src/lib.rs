@@ -9,6 +9,11 @@
 //! files. Every call does a short piece, of a file or of a list, so several programs are served in turns and each can be
 //! stopped. A call can also be dropped where it waits, and nothing is left half done on the card.
 //!
+//! A session is a shell with both commands, the messages, and the largest future that one of them waits in. Over the
+//! driver of the card that is less than 10 KB on the chip, without the link. It stays so because a future borrows what
+//! the session has already, such as the file that comes in, and carries no copy of it, and because what puts a text or an
+//! answer together is never inlined into what waits for the card.
+//!
 //! The words, the order of the parts and the codes are those of Momentum, as qFlipper, the phone apps and the scripts
 //! rely on them.
 

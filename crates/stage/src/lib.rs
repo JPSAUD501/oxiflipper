@@ -9,18 +9,27 @@
 
 #![forbid(unsafe_code)]
 
+mod bench;
 mod body;
 mod computer;
 mod host;
+mod opened;
 mod slot;
 mod speaker;
 
+use std::{
+    any::Any,
+    marker::PhantomData,
+    ops::{Deref, DerefMut},
+};
+
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
-    App, Card, Clock, DateTime, Deed, Hours, Language, Order, Rgb, Rights, Scene, Step, Stroke, Through,
+    App, Card, Clock, DateTime, Deed, Hours, Language, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
 };
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
+pub use bench::{Act, Bench, Done};
 pub use body::{Body, Shaken, Still};
 use host::{Host, World};
 pub use slot::Slot;
@@ -33,14 +42,25 @@ const TAP: u32 = 60;
 const APART: u32 = 60;
 /// After this the shell takes any key again, also for what cannot be taken back: the person had the time to read it.
 const LOOK: u32 = 700;
+/// Nobody reads one screen for longer than this: the light goes off.
+const READ: u32 = 30_000;
 /// The light goes off 30 seconds after the last thing that happened.
 const LIGHT: u32 = 10_000;
 /// When every app opens: 25/12/2026, 14:32.
 const START: DateTime = DateTime::from_seconds(1_798_209_120);
+/// What the clock says then, in milliseconds. It is not zero, because no app may count on that.
+const START_TICK: u32 = u32::MAX - 3_000;
 pub const CLOCK: Clock = Clock { time: START, millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
 
-pub struct Stage<A: App> {
-    shell: Shell<Host<A>>,
+/// A [`Flipper`] with this app open.
+pub struct Stage<A> {
+    flipper: Flipper,
+    app: PhantomData<A>,
+}
+
+/// The device in which an app is open. It does not know which one, so that it is built once, and not again for each app.
+pub struct Flipper {
+    shell: Shell<Host>,
     now: u32,
     lit: u32,
     /// The keys that a game knows to be down.
@@ -54,7 +74,7 @@ struct Held {
     next: u32,
 }
 
-impl<A: App> Stage<A> {
+impl<A: App + 'static> Stage<A> {
     /// Opens the app from the list of apps.
     pub fn new(slot: Slot, language: Language, turn: Turn) -> Self {
         Self::start(slot, Body::default(), None, language, turn)
@@ -73,33 +93,67 @@ impl<A: App> Stage<A> {
     /// Goes through a scene, and stays at its end.
     pub fn play(scene: &Scene, language: Language, turn: Turn) -> Self {
         let mut stage = Self::new(Slot::new(scene.card), language, turn);
-        for step in scene.steps {
-            match *step {
-                Step::Press(key) => stage.press(key),
-                Step::Hold(key) => stage.hold(key, HOLD + TICK),
-                Step::Wait(time) => stage.wait(time),
-                Step::Type(text) => stage.type_text(text),
-                Step::PullCard => stage.change_slot(|slot| *slot = Slot::new(Card::Out)),
-            }
-        }
+        stage.go_through(scene.steps);
         stage
     }
 
     fn start(slot: Slot, body: Body, file: Option<&str>, language: Language, turn: Turn) -> Self {
+        let host = Host::new::<A>(World::new(slot, body, CLOCK, START_TICK, language, turn), file);
+        Self { flipper: Flipper::new(host, language, turn), app: PhantomData }
+    }
+
+    pub fn app(&self) -> &A {
+        let app: &dyn Any = &*self.shell.app().app;
+        app.downcast_ref().expect("it is the one that was opened")
+    }
+}
+
+impl<A> Deref for Stage<A> {
+    type Target = Flipper;
+
+    fn deref(&self) -> &Flipper {
+        &self.flipper
+    }
+}
+
+impl<A> DerefMut for Stage<A> {
+    fn deref_mut(&mut self) -> &mut Flipper {
+        &mut self.flipper
+    }
+}
+
+impl Flipper {
+    fn new(host: Host, language: Language, turn: Turn) -> Self {
         let spoken = match language {
             Language::English => oxiflipper_ui::Language::English,
             Language::Portuguese => oxiflipper_ui::Language::Portuguese,
         };
         let mut settings = Settings::new(spoken, turn);
         settings.lock.after = LockAfter::Never;
-        // Not at zero, because no app may count on it.
-        let now = u32::MAX - 3_000;
-        let host = Host::new(World::new(slot, body, CLOCK, now, language, turn), file);
-        let mut stage = Self { shell: Shell::new(host, settings), now, lit: now, held: Vec::new(), said: Vec::new() };
-        stage.shell.tick(now);
-        stage.shell.went_on(|_| Change::Opened);
-        stage.wait(LOOK);
-        stage
+        let (now, shell) = (START_TICK, Shell::begun(host, settings, START_TICK));
+        let mut flipper = Self { shell, now, lit: now, held: Vec::new(), said: Vec::new() };
+        flipper.shell.tick(now);
+        flipper.shell.went_on(|_| Change::Opened);
+        flipper.wait(LOOK);
+        flipper
+    }
+
+    fn go_through(&mut self, steps: &[Step]) {
+        for step in steps {
+            match *step {
+                Step::Press(key) => self.press(key),
+                Step::Hold(key) => self.hold(key, HOLD + TICK),
+                Step::Wait(time) => self.wait(time),
+                Step::Type(text) => self.type_text(text),
+                Step::News(news) => assert!(self.news(news), "the app does not listen to {news:?}"),
+                Step::Answers(replies) => self.change_bench(|bench| bench.answers = bench::answers_of(replies)),
+                Step::Level(pin, level) => self.change_bench(|bench| bench.set_level(pin, level)),
+                Step::Millivolts(pin, millivolts) => self.change_bench(|bench| {
+                    bench.millivolts.insert(pin, millivolts);
+                }),
+                Step::PullCard => self.change_slot(|slot| *slot = Slot::new(Card::Out)),
+            }
+        }
     }
 
     /// Time goes by, and the app is woken when it asked for it.
@@ -109,7 +163,8 @@ impl<A: App> Stage<A> {
             self.shell.tick(self.now);
             let now = self.now;
             self.repeat();
-            if self.app().wakes().is_some_and(|then| (now.wrapping_sub(then) as i32) >= 0) && !self.has_left() {
+            if self.shell.app().app.wakes().is_some_and(|then| (now.wrapping_sub(then) as i32) >= 0) && !self.has_left()
+            {
                 self.shell.went_on(|host| {
                     host.world.now = now;
                     host.wake()
@@ -127,11 +182,18 @@ impl<A: App> Stage<A> {
                 host.world.now = now;
                 host.type_on(may_send)
             });
-            if self.app().keeps_light() && now.wrapping_sub(self.lit) >= LIGHT {
+            let is_locked = self.shell.is_locked();
+            self.shell.went_on(|host| {
+                host.world.now = now;
+                host.work_on(is_locked)
+            });
+            if self.shell.app().app.keeps_light() && now.wrapping_sub(self.lit) >= LIGHT {
                 self.lit = now;
                 self.shell.went_on(|_| Change::Progress);
             }
             self.said.extend(self.shell.started());
+            // The display shows it, and what the person saw there decides what the next key does.
+            self.shell.picture();
         }
     }
 
@@ -207,6 +269,16 @@ impl<A: App> Stage<A> {
         self.wait(LOOK);
     }
 
+    /// Waits until all that OK is for went by, as who reads a long text before saving it.
+    pub fn read(&mut self) {
+        let end = self.now.wrapping_add(READ);
+        while self.draw().is_too_soon(Touch::Press(Key::Ok)) && self.now != end {
+            self.wait(TICK);
+        }
+        // The last line is only there now.
+        self.wait(LOOK);
+    }
+
     /// Puts this in the keyboard that is there, or in the place of the number, and saves it.
     pub fn type_text(&mut self, text: &str) {
         self.shell.went_on(|host| {
@@ -214,8 +286,10 @@ impl<A: App> Stage<A> {
             Change::Opened
         });
         self.wait(LOOK);
-        let way = self.shell.app().way_to_save();
+        let [way @ .., save] = self.shell.app().way_to_save() else { return };
         way.iter().for_each(|key| self.press(*key));
+        self.read();
+        self.press(*save);
     }
 
     /// Somebody sets the clock, or the person writes the time in another way.
@@ -239,7 +313,7 @@ impl<A: App> Stage<A> {
     pub fn change_slot(&mut self, change: impl FnOnce(&mut Slot)) {
         self.shell.went_on(|host| {
             change(&mut host.world.slot);
-            host.world.slot.give_to(A::ABOUT.folder);
+            host.world.slot.give_to(host.app.folder());
             Change::Stay
         });
     }
@@ -250,6 +324,43 @@ impl<A: App> Stage<A> {
             change(&mut host.world.body);
             Change::Stay
         });
+    }
+
+    /// Gives the app what came from outside: a signal, a card, a pin that changed. False is that the app does not listen
+    /// to it right now, and then it hears nothing.
+    pub fn news(&mut self, news: News<'_>) -> bool {
+        let now = self.now;
+        let mut is_heard = false;
+        self.shell.went_on(|host| {
+            host.world.now = now;
+            let (heard, change) = host.hear(news);
+            is_heard = heard;
+            change
+        });
+        is_heard
+    }
+
+    /// Lets a test plug something in, or change what is there.
+    pub fn change_bench(&mut self, change: impl FnOnce(&mut Bench)) {
+        self.shell.went_on(|host| {
+            change(&mut host.world.bench);
+            Change::Stay
+        });
+    }
+
+    /// All that the app did with the hardware, and when.
+    pub fn done(&self) -> &[Done] {
+        self.shell.app().world.bench.done()
+    }
+
+    /// Whether the app has something to do with this part right now.
+    pub fn uses(&self, part: Part) -> bool {
+        self.shell.app().world.bench.uses(part)
+    }
+
+    /// Somebody locks the device.
+    pub fn lock(&mut self) {
+        self.shell.lock();
     }
 
     /// Whether there is a computer to type on. The app opens without one.
@@ -297,10 +408,6 @@ impl<A: App> Stage<A> {
 
     pub fn slot(&self) -> &Slot {
         &self.shell.app().world.slot
-    }
-
-    pub fn app(&self) -> &A {
-        &self.shell.app().app
     }
 
     /// How often the person would feel something that they did. The shell has no vibration without a light and a sound yet,

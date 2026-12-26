@@ -1,0 +1,25 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+saved: "Filetype: Flipper SubGhz Setting File\nVersion: 1\n# Whether to allow extended ranges that can break your flipper\nuse_ext_range_at_own_risk: false\nignore_default_tx_region: false\n"
+
+[all is changed]
+file: "Filetype: Flipper SubGhz Setting File\nVersion: 1\nuse_ext_range_at_own_risk: true\nignore_default_tx_region: true\n"
+saved: "Filetype: Flipper SubGhz Setting File\nVersion: 1\n# Whether to allow extended ranges that can break your flipper\nuse_ext_range_at_own_risk: true\nignore_default_tx_region: true\n"
+
+[only the first]
+file: "Filetype: Flipper SubGhz Setting File\nVersion: 1\nuse_ext_range_at_own_risk: true\nignore_default_tx_region: false\n"
+saved: "Filetype: Flipper SubGhz Setting File\nVersion: 1\n# Whether to allow extended ranges that can break your flipper\nuse_ext_range_at_own_risk: true\nignore_default_tx_region: false\n"
+
+[only the second]
+file: "Filetype: Flipper SubGhz Setting File\nVersion: 1\nignore_default_tx_region: true\n"
+saved: "Filetype: Flipper SubGhz Setting File\nVersion: 1\n# Whether to allow extended ranges that can break your flipper\nuse_ext_range_at_own_risk: false\nignore_default_tx_region: false\n"
+
+[no header]
+file: "use_ext_range_at_own_risk: true\n"
+saved: "Filetype: Flipper SubGhz Setting File\nVersion: 1\n# Whether to allow extended ranges that can break your flipper\nuse_ext_range_at_own_risk: true\nignore_default_tx_region: false\n"
+
+[another order]
+file: "Filetype: Flipper SubGhz Setting File\nVersion: 1\nignore_default_tx_region: true\nuse_ext_range_at_own_risk: true\n"
+saved: "Filetype: Flipper SubGhz Setting File\nVersion: 1\n# Whether to allow extended ranges that can break your flipper\nuse_ext_range_at_own_risk: true\nignore_default_tx_region: false\n"

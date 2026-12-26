@@ -19,6 +19,9 @@ const LINE: usize = 32;
 /// The hidden file that a copy uses. The messages have the others.
 pub(crate) const COPY: u8 = 0;
 
+// What is typed waits in the room of a path until it is a block, which the card takes in one go.
+const _: () = assert!(LONGEST_PATH == BLOCK);
+
 const LIST: List = List::These(&[Command::new(
     "storage",
     "<cmd> <path> <args>",
@@ -114,9 +117,9 @@ pub struct FileCommands<C> {
     card: C,
     /// What the command that runs is about.
     path: Path,
+    /// Where it goes. A command that takes what is typed has no such path, and what is not on the card yet waits in its
+    /// room.
     other: Path,
-    /// What was typed and is not on the card yet.
-    waiting: [u8; BLOCK],
 }
 
 /// A command about files, and how far it is.
@@ -180,7 +183,7 @@ pub enum Formatting {
 
 impl<C: Card> FileCommands<C> {
     pub const fn new(card: C) -> Self {
-        Self { card, path: Path::EMPTY, other: Path::EMPTY, waiting: [0; BLOCK] }
+        Self { card, path: Path::EMPTY, other: Path::EMPTY }
     }
 
     /// Whether the files can be others after what it does now.
@@ -203,8 +206,7 @@ impl<C: Card> FileCommands<C> {
         })
     }
 
-    async fn step(&mut self, run: &mut Run, around: Around<'_, '_>) -> Result<Next, Failure> {
-        let Around { heard, page, .. } = around;
+    async fn step(&mut self, run: &mut Run, heard: &mut Heard, page: &mut Page<'_>) -> Result<Next, Failure> {
         let (path, other) = (&mut self.path, &mut self.other);
         match run {
             Run::Say(text) => {
@@ -324,17 +326,18 @@ impl<C: Card> FileCommands<C> {
                         text.insert(Text { file, length })
                     }
                 };
+                let typed = other.lend();
                 while let Some(byte) = heard.byte() {
                     if byte == CTRL_C {
                         page.text("\r\n");
-                        text.add(storage, &self.waiting[..*waiting]).await?;
+                        text.add(storage, &typed[..*waiting]).await?;
                         return Ok(Next::Done);
                     }
                     page.raw(&[byte]);
-                    self.waiting[*waiting] = byte;
+                    typed[*waiting] = byte;
                     *waiting += 1;
-                    if *waiting == self.waiting.len() {
-                        text.add(storage, &self.waiting).await?;
+                    if *waiting == typed.len() {
+                        text.add(storage, typed).await?;
                         *waiting = 0;
                     }
                 }
@@ -349,18 +352,19 @@ impl<C: Card> FileCommands<C> {
                         file.insert(opened)
                     }
                 };
+                let typed = other.lend();
                 while *left > 0 {
-                    let wanted = (self.waiting.len() - *waiting).min(usize::try_from(*left).unwrap_or(usize::MAX));
-                    let count = heard.take(&mut self.waiting[*waiting..][..wanted]);
+                    let wanted = (typed.len() - *waiting).min(usize::try_from(*left).unwrap_or(usize::MAX));
+                    let count = heard.take(&mut typed[*waiting..][..wanted]);
                     if count == 0 {
                         return Ok(Next::Listen);
                     }
                     *waiting += count;
                     *left -= count as u32;
-                    if *waiting == self.waiting.len() || *left == 0 {
+                    if *waiting == typed.len() || *left == 0 {
                         // After an error the program still sends the rest, and none of that is a command.
                         if failed.is_none() {
-                            *failed = part::add(storage, file, &self.waiting[..*waiting]).await.err();
+                            *failed = part::add(storage, file, &typed[..*waiting]).await.err();
                         }
                         *waiting = 0;
                     }
@@ -606,8 +610,8 @@ impl<C: Card> Commands for FileCommands<C> {
     }
 
     async fn next(&mut self, run: &mut Run, around: Around<'_, '_>) -> Next {
-        let Around { now, heard, page } = around;
-        let result = self.step(run, Around { now, heard, page }).await;
+        let Around { heard, page, .. } = around;
+        let result = self.step(run, heard, page).await;
         if Self::changes(run) {
             self.card.changed();
         }
@@ -631,7 +635,7 @@ impl<C: Card> Commands for FileCommands<C> {
         match run {
             // What was typed until now counts.
             Run::Write { text: Some(text), waiting } => {
-                let _ = text.add(&mut *self.card.storage().await, &self.waiting[..*waiting]).await;
+                let _ = text.add(&mut *self.card.storage().await, &self.other.lend()[..*waiting]).await;
             }
             Run::Copy(copy) => copy.give_up(&mut *self.card.storage().await).await,
             _ => {}

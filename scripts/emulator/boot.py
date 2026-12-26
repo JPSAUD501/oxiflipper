@@ -45,6 +45,8 @@ from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 from typing import NoReturn
 
+from built import complaint
+
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
 EMULATOR = Path(os.environ.get("OXIFLIPPER_EMULATOR") or CACHE / "oxiflipper/emulator").absolute()
 KEYS = ("up", "down", "left", "right", "ok", "back")
@@ -79,6 +81,10 @@ try:
     loader.exec_module(flipperemu)
 except Exception as error:  # Whatever breaks here is theirs, and must not end with 1.
     print(f"There is no whole emulator in {EMULATOR}: run scripts/emulator/setup.sh ({error})", file=sys.stderr)
+    sys.exit(NO_EMULATOR)
+
+if why := complaint(EMULATOR):
+    print(why, file=sys.stderr)
     sys.exit(NO_EMULATOR)
 
 
