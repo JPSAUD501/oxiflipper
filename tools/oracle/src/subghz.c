@@ -138,8 +138,17 @@ static void on_heard_alone(SubGhzProtocolDecoderBase* decoder, void* context) {
     decoder->protocol->decoder->reset(decoder);
 }
 
+// Momentum compiles these and leaves them out of its table, so `all` does not have them.
+static const SubGhzProtocol* const LEFT_OUT[] = {
+    &tpms_protocol_schrader_gg4,
+    &subghz_protocol_pocsag,
+};
+
 SubGhzProtocolDecoderBase* decoder_of(const char* name) {
     SubGhzProtocolDecoderBase* decoder = subghz_receiver_search_decoder_base_by_name(receiver, name);
+    for(size_t i = 0; !decoder && i < COUNT_OF(LEFT_OUT); i++) {
+        if(strcmp(LEFT_OUT[i]->name, name) == 0) decoder = LEFT_OUT[i]->decoder->alloc(environment);
+    }
     if(!decoder) refuse("there is no protocol %s", name);
     return decoder;
 }

@@ -42,8 +42,8 @@ fn hear<D: Decoder>(mut receiver: D, case: &Case, heard: fn(D::Found) -> Heard) 
 /// What the C gets wrong, so that our line is another one.
 fn is_better(heard: &Heard, key: &str) -> bool {
     match heard {
-        // It takes 25 mbar for 2.5 psi, and has no numbers below 0 °C.
-        Heard::Tire(tire) => key == "Pressure" || (key == "Temp" && tire.temperature().celsius() < 0),
+        // It takes 25 mbar for 2.5 psi and four flags for a part of the number, and has no numbers below 0 °C.
+        Heard::Tire(tire) => matches!(key, "Pressure" | "Id") || (key == "Temp" && tire.temperature().celsius() < 0),
         Heard::Weather(reading) => match reading.sensor {
             // Bits of the message that was heard before, or of the preamble, are above those of this one.
             Sensor::AmbientWeather => key == "Data",
