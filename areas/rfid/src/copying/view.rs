@@ -59,7 +59,9 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
             let words = commands(language, NEXT, COPIERS_KNOW);
             to.view("password", &View::new(sight.say(PASSWORD), Content::Keyboard { keyboard, words }));
         }
-        Screen::CopyReady { ready, .. } => ready.show(InHand::SORT, takes(area, ready.locks), name.as_str(), to, language),
+        Screen::CopyReady { ready, .. } => {
+            ready.show(InHand::SORT, takes(area, ready.locks), name.as_str(), to, language)
+        }
         Screen::Copying { copying, .. } => copying.show(InHand::SORT, name.as_str(), to, language),
         Screen::UnlockReady { heard, .. } => {
             let named;

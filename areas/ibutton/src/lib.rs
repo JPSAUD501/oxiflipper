@@ -1001,9 +1001,7 @@ impl Area for Ibutton {
             (Screen::Naming { .. } | Screen::Bytes { .. }, _) => self.do_type(touch, is_ok, around),
             _ if is_back => self.back(around.settings().language),
             _ if is_ok => self.do_ok(around),
-            (Screen::Read { .. } | Screen::Unsure | Screen::Ready, Touch::Press(Button::Down)) => {
-                self.open_more()
-            }
+            (Screen::Read { .. } | Screen::Unsure | Screen::Ready, Touch::Press(Button::Down)) => self.open_more(),
             // What came up with a key goes with it.
             (_, Touch::Press(_) | Touch::Repeat(_)) => self.move_to(touch, around),
             _ => Change::Stay.into(),

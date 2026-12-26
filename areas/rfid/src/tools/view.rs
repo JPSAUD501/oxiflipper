@@ -80,7 +80,8 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         }
         Screen::Sending { skips, .. } => {
             let (heading, body) = if *skips { (SKIPS, TOO_SLOW) } else { (SENDING, TO_READER) };
-            let content = Content::Message(message(Picture::Holding(Hold::Reader), sight.say(heading), sight.say(body)));
+            let content =
+                Content::Message(message(Picture::Holding(Hold::Reader), sight.say(heading), sight.say(body)));
             let back = Some(sight.say(common::STOP));
             to.view("send", &View { back, ..View::new(Name(name.as_str()), content) });
         }

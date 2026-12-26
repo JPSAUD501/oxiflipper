@@ -71,8 +71,7 @@ enum Home {
 
 impl Home {
     /// The one that waits is before all others, and only while there is one.
-    const WITH_ONE: [Self; 6] =
-        [Self::Waiting, Self::Read, Self::Saved, Self::New, Self::Unlock, Self::Recordings];
+    const WITH_ONE: [Self; 6] = [Self::Waiting, Self::Read, Self::Saved, Self::New, Self::Unlock, Self::Recordings];
 
     const fn rows(waits: bool) -> &'static [Self] {
         const ALL: &[Home] = &Home::WITH_ONE;

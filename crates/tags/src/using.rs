@@ -62,12 +62,7 @@ pub fn show_use(sort: Sort, reader: Reader, name: &str, to: &mut Shown<'_>, lang
         // Nobody but the person knows whether it opened.
         Reader::Asked => (Picture::Emitting(Icon::Check), READER_READ, TAKE_IT_OFF),
     };
-    let message = Message {
-        picture,
-        heading: heading.of(language),
-        body: body.of(language),
-        progress: None,
-    };
+    let message = Message { picture, heading: heading.of(language), body: body.of(language), progress: None };
     let back = Some(common::STOP.of(language));
     to.view("use", &View { back, ..View::new(Name(name), Content::Message(message)) });
 }

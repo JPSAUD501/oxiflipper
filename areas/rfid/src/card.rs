@@ -39,12 +39,8 @@ pub enum Does {
 }
 
 const COPY: Extra<Does> = Extra { words: Both("Copy", "Copiar"), note: "", sends: false, does: Does::Copy };
-const COPY_LOCKED: Extra<Does> = Extra {
-    words: Both("Lock a copy", "Travar cópia"),
-    note: "",
-    sends: false,
-    does: Does::CopyLocked,
-};
+const COPY_LOCKED: Extra<Does> =
+    Extra { words: Both("Lock a copy", "Travar cópia"), note: "", sends: false, does: Does::CopyLocked };
 const NUMBERS: Extra<Does> =
     Extra { words: Both("Edit number", "Mudar número"), note: "", sends: false, does: Does::Numbers };
 

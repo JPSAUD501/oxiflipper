@@ -115,9 +115,7 @@ impl Ibutton {
             (None, Part::Number) => (nothing, say(w::PUT_NEW), say(w::BLANKS)),
             (None, Part::Memory) => (nothing, say(w::PUT_NEW), w::same_type(kind, language)),
             (Some(rom), _) if self.is_own(rom) => (something, say(w::SAME), say(w::PUT_THE_OTHER)),
-            (Some(rom), _) if !self.is_alike(part, rom) => {
-                (something, w::not_a(kind, language), say(w::PUT_SAME_TYPE))
-            }
+            (Some(rom), _) if !self.is_alike(part, rom) => (something, w::not_a(kind, language), say(w::PUT_SAME_TYPE)),
             (Some(rom), Part::Number) => (something, w::it_is(rom, language), say(w::IT_LOSES_NUMBER)),
             (Some(rom), Part::Memory) => (something, w::it_is(rom, language), say(w::IT_LOSES_MEMORY)),
         };

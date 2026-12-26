@@ -3,8 +3,8 @@
 //! What each screen looks like.
 
 use oxiflipper_design::{
-    Action, Bytes, Commands, Content, Detail, Details, Fact, Hold, Icon, Keyboard, Line, List, Message, Name, Page, Picture,
-    Reading, Row, Scroll, View, within,
+    Action, Bytes, Commands, Content, Detail, Details, Fact, Hold, Icon, Keyboard, Line, List, Message, Name, Page,
+    Picture, Reading, Row, Scroll, View, within,
 };
 use oxiflipper_ibutton::{Dallas, Key, Protocol};
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -202,7 +202,11 @@ impl Ibutton {
                 };
                 // To write again to what somebody else changed would only fail again.
                 let is_hopeless = matches!((code, keep), (ProblemCode::Changed, Some(Keep::Edit { .. })));
-                let action = (!is_hopeless).then_some(if keep.is_some() && !needs_another(*code) { again.commits() } else { again });
+                let action = (!is_hopeless).then_some(if keep.is_some() && !needs_another(*code) {
+                    again.commits()
+                } else {
+                    again
+                });
                 to.view("not-saved", &View { action, ..View::new(title, content) });
             }
             Screen::Opening { .. } => {
