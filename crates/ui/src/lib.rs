@@ -17,6 +17,7 @@ mod favorites;
 mod fingers;
 mod guards;
 mod guests;
+pub mod keys;
 mod lock;
 mod look;
 mod opening;

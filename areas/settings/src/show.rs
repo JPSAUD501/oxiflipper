@@ -6,9 +6,9 @@ use oxiflipper_design::{
     Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Name,
     Page as Text, Picture, Progress, Question, Row, Scroll, Turn, View,
 };
-use oxiflipper_ports::machine::{CardIs, Case, Charging, Power, Speeds, Trouble};
+use oxiflipper_ports::machine::{CardIs, Case, Charging, Power, Speeds, Start, Trouble};
 use oxiflipper_ui::{
-    Both, Language, Settings as Device, Shown, Sight,
+    Both, Language, Settings as Device, Shown, Sight, keys,
     options::NoOptions,
     settings::{Alarm, Hours},
     words::{card, common},
@@ -17,8 +17,8 @@ use oxiflipper_ui::{
 use crate::{
     Asks, Does, INTRO, Known, Lack, Screen, Settings, What,
     rows::{
-        ABOUT, BATTERY, CHARGE, DELETE, DELETE_ALL, FORMAT, NAME, NEW, NEXT, PASSCODE, POINTS, Page, RESET, Rows, SAVE,
-        SPEED, Seen, TIME, USE_IT, name,
+        ABOUT, BATTERY, CHARGE, DELETE, DELETE_ALL, FORMAT, NAME, NEW, NEXT, PASSCODE, POINTS, Page, RECOVERY, RESET, RESTART, Rows,
+        SAVE, SPEED, Seen, TIME, USE_IT, name,
     },
     say::{self, NOTHING, Short, short},
 };
@@ -71,8 +71,9 @@ impl Asked<'_> {
     }
 
     pub fn reset<'a>(thing: &'a str, words: &'a str, by: &'a str) -> Asked<'a> {
-        let title = Both("Reset for good?", "Restaurar de vez?");
-        Asked { title, icon: Icon::Warning, thing, words, by, no: common::KEEP, yes: RESET }
+        let title = Both("Reset settings?", "Zerar ajustes?");
+        let yes = Both("Reset", "Zerar");
+        Asked { title, icon: Icon::Warning, thing, words, by, no: common::KEEP, yes }
     }
 
     pub fn wipe<'a>(thing: &'a str, words: &'a str, by: &'a str) -> Asked<'a> {
@@ -110,8 +111,12 @@ impl Notice {
     }
 
     pub fn show(&self, icon: Icon, progress: Option<Progress>, to: &mut Shown<'_>, language: Language) {
+        self.show_with(Picture::Icon(icon), progress, to, language);
+    }
+
+    fn show_with(&self, picture: Picture<'_>, progress: Option<Progress>, to: &mut Shown<'_>, language: Language) {
         let (heading, body) = (self.heading.of(language), self.body.of(language));
-        let message = Message { picture: Picture::Icon(icon), heading, body, progress };
+        let message = Message { picture, heading, body, progress };
         let action = self.ok.map(|(words, commits)| {
             let action = Action::press(words.of(language));
             if commits { action.commits() } else { action }
@@ -144,7 +149,7 @@ impl Lack {
 
 /// What went wrong, and what can be done about it. The same reasons are said in the same words, whatever the person
 /// wanted to do.
-fn trouble(does: Does, trouble: Trouble) -> Notice {
+fn trouble(does: Does, trouble: Trouble, turn: Turn) -> Notice {
     let nothing = Both("", "");
     match (does, trouble) {
         (Does::Format, trouble) => {
@@ -156,14 +161,20 @@ fn trouble(does: Does, trouble: Trouble) -> Notice {
             let heading = Both("Not formatted", "Não formatou");
             Notice::new("card.failed", FORMAT, heading, body).ok(common::TRY_AGAIN, false)
         }
-        (Does::Reset, _) => Notice::new("reset.failed", RESET, common::FAILED, nothing),
+        (Does::Reset, _) => {
+            Notice::new("reset.failed", RESET, Both("Not reset", "Não zerou"), nothing).ok(common::TRY_AGAIN, false)
+        }
         (Does::Wipe, trouble) => {
             // Once it began there is no way back from it, and how it went is told after the start.
             let body = if trouble == Trouble::InUse { STILL_SAVING } else { nothing };
             let heading = Both("Not deleted", "Não apagou");
             Notice::new("wipe.failed", DELETE_ALL, heading, body).ok(common::TRY_AGAIN, false)
         }
-        (Does::Restart, _) => Notice::new("restart.failed", BATTERY, common::FAILED, nothing),
+        (Does::Restart(start), _) => {
+            let title = if start == Start::Again { BATTERY } else { RECOVERY };
+            let heading = Both("Did not restart", "Não reiniciou");
+            Notice::new("restart.failed", title, heading, keys::hold_to_restart(turn))
+        }
         (Does::Card, _) | (_, Trouble::InUse) => {
             let (heading, body) = (Both("Leave it in", "Não tire ainda"), STILL_SAVING);
             Notice::new("card.in-use", card::TITLE, heading, body)
@@ -334,7 +345,7 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
     let free = |kilobytes: u32| short!("{kilobytes} {}", say(Both("KB free", "KB livres")));
     let own = facts.map_or(Short::of(NOTHING), |facts| match facts.own_free_kilobytes {
         Some(kilobytes) => free(kilobytes),
-        None => Short::of(say(Both("Not read: use Reset", "Não lida: use Restaurar"))),
+        None => Short::of(say(Both("Not read: reset the settings", "Não lida: zere os ajustes"))),
     });
     let apps = facts.map_or(Short::of(NOTHING), |facts| free(facts.apps_free_kilobytes));
     let case = facts.map_or(NOTHING, |facts| match facts.case {
@@ -512,7 +523,7 @@ impl Settings {
                     };
                     to.view("wiping", &View::new("", Content::Journey(journey)));
                 }
-                Does::Reset | Does::Restart | Does::Card | Does::Measure => {
+                Does::Reset | Does::Restart(_) | Does::Card | Does::Measure => {
                     to.view("restarting", &View::new("", Content::Loading(say(RESTARTING))));
                 }
             },
@@ -526,7 +537,22 @@ impl Settings {
                 let notice = if *puts_back { notice.ok(PUT_BACK, true) } else { notice };
                 notice.show(Icon::Check, None, to, language);
             }
-            Screen::Trouble(does, why) => trouble(*does, *why).show(Icon::Warning, None, to, language),
+            Screen::Trouble(does, why) => {
+                let turn = sight.settings.turn;
+                let notice = trouble(*does, *why, turn);
+                match does {
+                    // The keys that do what did not work.
+                    Does::Restart(_) => {
+                        notice.show_with(Picture::Large(&keys::held_to_restart(turn)), None, to, language);
+                    }
+                    _ => notice.show(Icon::Warning, None, to, language),
+                }
+            }
+            Screen::Recovery(scroll) => {
+                let action = Some(Action::hold(say(RESTART)));
+                let page = Content::Page(Text::new(say(keys::in_the_recovery(sight.settings.turn)), scroll));
+                to.view("recovery", &View { action, ..View::new(say(RECOVERY), page) });
+            }
             Screen::Guide(scroll) => {
                 let action = Some(Action::press(say(NEXT)));
                 let page = Content::Page(Text::new(say(GUIDE), scroll));
@@ -579,8 +605,8 @@ impl Settings {
             },
             Asks::Reset => {
                 let words = say(Both(
-                    "Settings, passcode, pairings. The SD card stays",
-                    "Ajustes, código, pareamentos. O cartão fica",
+                    "Passcode and pairings too. The card stays",
+                    "Código e pareamentos também. O cartão fica",
                 ));
                 Asked::reset(flipper, words, "").show("reset", selected, to, language);
             }

@@ -24,7 +24,9 @@ pub(crate) const TURN_OFF: Both = Both("Turn off", "Desligar");
 pub(crate) const CHARGE: Both = Both("Charge", "Carga");
 pub(crate) const SPEED: Both = Both("Speed", "Velocidade");
 pub(crate) const FORMAT: Both = Both("Format", "Formatar");
-pub(crate) const RESET: Both = Both("Reset", "Restaurar");
+pub(crate) const RESET: Both = Both("Reset settings", "Zerar ajustes");
+pub(crate) const RECOVERY: Both = Both("Recovery mode", "Modo de recuperação");
+pub(crate) const RESTART: Both = Both("Restart", "Reiniciar");
 pub(crate) const DELETE: Both = Both("Delete", "Apagar");
 pub(crate) const DELETE_ALL: Both = Both("Delete all", "Apagar tudo");
 pub(crate) const NAME: Both = Both("Name", "Nome");
@@ -672,7 +674,7 @@ impl Rows<'_> {
                 text = power.map_or(Short::of(NOTHING), |power| short!("{}%", power.percent));
                 open(CHARGE).detail(Detail::News(text.as_str().into()))
             }
-            Item::Restart => held(Both("Restart", "Reiniciar")),
+            Item::Restart => held(RESTART),
             Item::TurnOff => held(TURN_OFF),
             Item::NoCard => Row::fact(say(card::MISSING), say(Both("Put one in", "Coloque um"))),
             Item::ReadingCard => Row::fact(say(Both("Reading", "Lendo")), ""),
@@ -708,7 +710,7 @@ impl Rows<'_> {
                     None => row,
                 }
             }
-            Item::Recovery => held(Both("Recovery", "Recuperar")),
+            Item::Recovery => open(RECOVERY),
             Item::Reset => does(RESET),
             Item::Wipe => does(DELETE_ALL),
             Item::Passcode => {

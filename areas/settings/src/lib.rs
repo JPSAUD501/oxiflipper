@@ -104,6 +104,8 @@ enum Screen {
         puts_back: bool,
     },
     Trouble(Does, Trouble),
+    /// What comes, before the display goes dark.
+    Recovery(Scroll),
     /// What a passcode is good for.
     Guide(Scroll),
     Code(Asking),
@@ -137,7 +139,7 @@ enum Does {
     Card,
     Measure,
     Format,
-    Restart,
+    Restart(Start),
     Reset,
     Wipe,
 }
@@ -212,6 +214,10 @@ impl Settings {
         Change::Opened.into()
     }
 
+    fn restart(&mut self, start: Start) -> Step {
+        self.begin(Screen::Goes(Does::Restart(start), 0), Work::Restart(start))
+    }
+
     /// Which of the places that open by name this is a part of.
     const fn place(&self) -> &'static str {
         match &self.screen {
@@ -265,7 +271,8 @@ impl Settings {
             Screen::Trouble(Does::Card, _) => (Page::Card, Item::TakeOut),
             Screen::Speed(_) | Screen::Speeds(..) | Screen::Trouble(Does::Measure, _) => (Page::Card, Item::Speed),
             Screen::Asks(Asks::Format, _) | Screen::Trouble(Does::Format, _) => (Page::Card, Item::Format),
-            Screen::Trouble(Does::Restart, _) => (Page::Battery, Item::Restart),
+            Screen::Trouble(Does::Restart(Start::Again), _) => (Page::Battery, Item::Restart),
+            Screen::Trouble(Does::Restart(_), _) | Screen::Recovery(_) => (Page::Advanced, Item::Recovery),
             Screen::Asks(Asks::Reset, _) | Screen::Trouble(Does::Reset, _) => (Page::Advanced, Item::Reset),
             Screen::Asks(Asks::Wipe, _) | Screen::Trouble(Does::Wipe, _) => (Page::Advanced, Item::Wipe),
             Screen::Asks(Asks::DeleteAlarm, _) => (Page::Alarm, Item::DeleteAlarm),
@@ -473,8 +480,8 @@ impl Settings {
             Item::Repeats => return self.open_page(Page::Days, around.settings()),
             Item::DeleteAlarm => return self.open(Screen::Asks(Asks::DeleteAlarm, 0)),
             Item::Charge => return self.open(Screen::Battery(top())),
-            Item::Restart => return self.begin(Screen::Goes(Does::Restart, 0), Work::Restart(Start::Again)),
-            Item::Recovery => return self.begin(Screen::Goes(Does::Restart, 0), Work::Restart(Start::Recovery)),
+            Item::Restart => return self.restart(Start::Again),
+            Item::Recovery => return self.open(Screen::Recovery(top())),
             Item::TurnOff => around.asks(Wish::TurnOff),
             Item::LockKeys => around.asks(Wish::LockKeys),
             Item::LockAndTurnOff => around.asks(Wish::LockAndTurnOff),
@@ -657,6 +664,11 @@ impl Settings {
                 scroll.touch(touch);
                 stay
             }
+            Screen::Recovery(_) if is_ok => self.restart(Start::OwnRecovery),
+            Screen::Recovery(scroll) => {
+                scroll.touch(touch);
+                stay
+            }
             Screen::Guide(_) if is_ok => self.open_page(Page::Length, around.settings()),
             Screen::Guide(scroll) => {
                 scroll.touch(touch);
@@ -676,6 +688,7 @@ impl Settings {
                 if is_yes { self.agree(asks, around) } else { self.back(around.settings()) }
             }
             Screen::Trouble(Does::Format, _) if is_ok => self.open(Screen::Asks(Asks::Format, 0)),
+            Screen::Trouble(Does::Reset, _) if is_ok => self.open(Screen::Asks(Asks::Reset, 0)),
             Screen::Trouble(Does::Wipe, _) if is_ok => self.open(Screen::Asks(Asks::Wipe, 0)),
             Screen::Trouble(Does::Measure, _) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
             Screen::Saved if is_ok => self.back(around.settings()),
@@ -816,7 +829,7 @@ impl Settings {
             Work::Format { .. } => self.fail(Does::Format),
             // The device is about to start again, and this is the last thing that it shows.
             Work::Restart(_) | Work::Reset | Work::Wipe if is_done => Change::Stay.into(),
-            Work::Restart(_) => self.fail(Does::Restart),
+            Work::Restart(start) => self.fail(Does::Restart(start)),
             Work::Reset => self.fail(Does::Reset),
             Work::Wipe => self.fail(Does::Wipe),
         }
@@ -1154,6 +1167,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", known(list(Page::Advanced)));
     give("mods", known(on(Page::Advanced, Item::Person("mods.send"))));
     give("recovery", known(on(Page::Advanced, Item::Recovery)));
+    give("", Settings::new(Screen::Recovery(top())));
     give("last", known(on(Page::Advanced, Item::Favorite)));
     give("", known(list(Page::Name)));
     let typed = Keyboard::new(Alphabet::Plain, NAME_LENGTH);
@@ -1164,7 +1178,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("no-card", with_card(CardIs::None, Settings::new(Screen::Asks(Asks::Wipe, 0))));
     give("", Settings::new(Screen::Trouble(Does::Wipe, Trouble::InUse)));
     give("", Settings::new(Screen::Trouble(Does::Reset, Trouble::Failed)));
-    give("", Settings::new(Screen::Trouble(Does::Restart, Trouble::Failed)));
+    give("", Settings::new(Screen::Trouble(Does::Restart(Start::Again), Trouble::Failed)));
 
     give("", list(Page::Home));
     give("", list(Page::Lock));

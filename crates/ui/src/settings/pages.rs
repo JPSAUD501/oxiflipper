@@ -39,7 +39,7 @@ options! {
 options! {
     pub struct Power on "settings.battery" {
         /// Without a key and with nothing going on, no cable and no alarm.
-        pub off_after: OffAfter = OffAfter::Never => Both("Turns off", "Desliga"),
+        pub off_after: OffAfter = OffAfter::Never => Both("Turns itself off", "Desligar sozinho"),
         /// In percent.
         pub charge_up_to: Number<5, 100, 5> = Number::near(100) => Both("Charge up to", "Carregar até"),
     }

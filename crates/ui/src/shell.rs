@@ -374,6 +374,7 @@ impl<A: App> Shell<A> {
 
     /// Up was down while it started: the only way to a passcode that nobody remembers. It asks before the picture of the
     /// start, and takes nothing else away. Whoever reads the keys says it, because no other key and no program gets here.
+    /// It is the key that is Up as the person holds the device, `settings.turn.pressed(Key::Up)`, as every text says.
     pub fn ask_to_forget(&mut self, now: u32) {
         // To forget it opens the device, and half of it is erased.
         if self.settings.code.is_some() && !self.keeper.is_erasing() {
