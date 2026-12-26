@@ -18,6 +18,7 @@ use oxiflipper_kit::{
 
 app!(OwnReader, stack: 6144);
 
+#[expect(clippy::large_enum_variant, reason = "there is one of it, and no heap")]
 enum Stage {
     Waits,
     Reads(Reader<Reading>),
