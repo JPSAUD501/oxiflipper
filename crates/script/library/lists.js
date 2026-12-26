@@ -152,18 +152,30 @@ function some(act, self) {
   return this.findIndex(act, self) >= 0;
 }
 
-// Sorts pieces that are sorted already into larger ones, so what is equal keeps its order.
+// Puts together pieces that are sorted already, so what is equal keeps its order. `undefined` goes to the end, and the
+// function of the script never sees it.
 function sort(order) {
   if (order !== undefined && typeof order !== "function") throw new TypeError("sort takes a function");
-  const isAfter = order ? (a, b) => order(a, b) > 0 : (a, b) => text(a) > text(b);
-  for (let size = 1; size < this.length; size = size * 2) {
-    for (let start = 0; start + size < this.length; start += 2 * size) {
-      const left = this.slice(start, start + size);
-      const end = place(start + 2 * size, this.length);
-      let to = start;
-      for (let i = 0, k = start + size; i < left.length; to++) {
-        const takesRight = k < end && this[k] !== undefined && (left[i] === undefined || isAfter(left[i], this[k]));
-        this[to] = takesRight ? this[k++] : left[i++];
+  if (order === undefined) order = (a, b) => (text(a) > text(b) ? 1 : 0);
+  let count = 0;
+  for (let i = 0; i < this.length; i++) if (this[i] !== undefined) this[count++] = this[i];
+  this.fill(undefined, count);
+  for (let size = 1; size < count; size = size * 2) {
+    for (let start = 0; start + size < count; start += 2 * size) {
+      let k = start + size;
+      if (order(this[k - 1], this[k]) > 0) {
+        const end = k + size < count ? k + size : count;
+        const left = this.slice(start, k);
+        let to = start, i = 0, a = left[0], b = this[k];
+        while (i < size) {
+          if (k < end && order(a, b) > 0) {
+            this[to++] = b;
+            b = this[++k];
+          } else {
+            this[to++] = a;
+            a = left[++i];
+          }
+        }
       }
     }
   }

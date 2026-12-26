@@ -51,7 +51,7 @@ With the same three, the arena can start at any multiple of 2 KB from `0x2000C00
 
 ### The script engine takes turns
 
-One half of [`crates/script`](../../crates/script/src/lib.rs) reads files, and the other runs what was read. Together they take 116 KB, so only one is in memory at a time. What stays is the block of the script, which is plain words without an address.
+One half of [`crates/script`](../../crates/script/src/lib.rs) reads files, and the other runs what was read. Together they take 100 KB, so only one is in memory at a time. What stays is the block of the script, which is plain words without an address.
 
 If each half were loaded where there is room, the first one would leave two gaps when it goes, and none large enough for the other. So [`engine.rs`](../../firmware/src/engine.rs) takes one place for both and keeps it, and a module can be loaded into a place that is held already:
 
@@ -63,6 +63,8 @@ If each half were loaded where there is room, the first one would leave two gaps
 At first the block takes all that is left, because nobody knows how large the files are. When they are read, it gets smaller, and what the script needs beside it goes into the gap. That is the only thing here that changes its size, and it never moves.
 
 When a script loads a file while it runs, the reader comes and the runner after it. If a half cannot be loaded, the block is as it was.
+
+Most of what a list or a text can do is JavaScript of ours, in [two files](../../crates/script/library) beside the engine. The runner does not know the names in them. When a script asks a list for something that it does not have, the file for lists is read like any other, and the step begins again. This is for what calls a function of the script, where our JavaScript is as fast as a loop in the script. For a search in a list or a text it is not: each item takes about 5,000 instructions, so such a method belongs in the runner as soon as it has room.
 
 ## How it is moved to where there is room
 
@@ -99,4 +101,4 @@ The call itself costs the same everywhere. A generic one carries its drivers wit
 - **In time:** 2.5 million instructions for infrared, so at least 40 ms on the chip, and then the card, which nobody has measured.
 - **In RAM:** infrared takes 25 KB for itself and 10 KB for what it holds while it is open. BadUSB takes 16 KB and less than 1.
 - **To open it again** it is loaded again, because the first time changed its data.
-- **The script engine:** the reader takes 60.6 KB and at least 16 to work in, and the runner 55.5. For one file that a running script loads, both are loaded, which is 9.6 million instructions, so at least 153 ms, and then the card. What holds their place takes 1.5 KB of flash.
+- **The script engine:** the reader takes 54.9 KB and at least 16 to work in, and the runner 44.7. For one file that a running script loads, both are loaded, which is 8.3 million instructions, so at least 133 ms, and then the card. The first method of a list takes at least 314 ms, because that file has to be read too. It stays in the block of the script, with 4.7 KB, and the one for texts with 2.5. What holds their place takes 1.5 KB of flash.
