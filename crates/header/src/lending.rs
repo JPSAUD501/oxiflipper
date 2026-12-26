@@ -174,7 +174,7 @@ impl<N, const PLACES: usize> Lending<N, PLACES> {
             return false;
         }
         entry.out = entry.out.and(parts);
-        self.brought = self.brought.and(parts.without(parts.without(Parts::BROUGHT)));
+        self.brought = self.brought.and(parts.both(Parts::BROUGHT));
         true
     }
 

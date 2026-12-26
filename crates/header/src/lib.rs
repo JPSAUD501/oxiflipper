@@ -7,6 +7,7 @@
 //! - [`Line`] is the speed and the format of a serial port, and what its registers need for it.
 //! - [`Ear`] keeps account of the bytes that DMA puts into a ring: which are new, which were lost, and where the line was
 //!   wrong. It is the answer to a reader that comes late.
+//! - [`Trace`] counts what a pin did, and [`Stays`] keeps how long it stayed at each level.
 //! - [`Pulses`] is a frequency and a duty as a timer takes them, and what comes out in the end.
 //! - [`Source`] and [`Divider`] are a clock of the chip that something outside can have.
 //! - [`Factory`] and [`Scale`] turn what the converter says into volts and degrees.
@@ -26,6 +27,7 @@ mod moment;
 mod parts;
 mod pin;
 mod pulses;
+mod trace;
 mod volts;
 
 pub use clock::{Divider, Source};
@@ -37,4 +39,5 @@ pub use moment::Moment;
 pub use parts::Parts;
 pub use pin::Pin;
 pub use pulses::{Beat, Pulses};
+pub use trace::{Stays, Trace};
 pub use volts::{Factory, Scale};

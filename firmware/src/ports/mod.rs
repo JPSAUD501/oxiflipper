@@ -5,3 +5,5 @@
 pub mod battery;
 pub mod clock;
 pub mod log;
+pub mod pins;
+pub mod power;

@@ -5,7 +5,7 @@
 //! once. The pins of the header are apart, in `shared.rs`, and what does more with them than a level needs this too: who
 //! needs what is in docs/architecture/hardware.md.
 
-#![expect(dead_code, reason = "no radio has a driver yet")]
+#![allow(dead_code, reason = "no radio has a driver yet")]
 
 use embassy_stm32::{
     Peri,
