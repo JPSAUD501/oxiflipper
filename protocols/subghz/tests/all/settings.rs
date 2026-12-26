@@ -39,6 +39,34 @@ fn the_frequencies_and_presets_are_those_of_upstream() {
     }
 }
 
+/// Whoever only gives the sample its name has changed nothing. With the key that its comment shows, there is that one.
+#[test]
+fn the_sample_for_maker_keys_has_none_until_one_is_added() {
+    struct NoCipher;
+    impl Cipher for NoCipher {
+        fn decrypt(&mut self, _: [u32; 4]) -> [u32; 4] {
+            unreachable!("nothing in it is encrypted")
+        }
+    }
+    let read = |file: &str| {
+        let mut reader = SecretReader::default();
+        let mut found = Vec::new();
+        parts(file.as_bytes(), |part| reader.read(&part, &mut NoCipher).map(|secret| found.extend(secret)))
+            .expect("it is good");
+        assert_eq!(reader.missing(), None);
+        found
+    };
+    let sample = include_str!("../../samples/keeloq_mfcodes_user.example");
+    assert_eq!(read(sample), []);
+    let line = sample.lines().find_map(|line| line.strip_prefix("# ").filter(|line| line.ends_with(":Example")));
+    let key = MakerKey {
+        name: Name::new("Example").expect("it fits"),
+        learning: Learning::Normal,
+        key: 0x0123_4567_89AB_CDEF,
+    };
+    assert_eq!(read(&format!("{sample}{}\n", line.expect("it shows one"))), [Secrets::Key(key)]);
+}
+
 /// Upstream goes to the first frequency of all then, which is 300 MHz.
 #[test]
 fn a_default_frequency_that_is_not_in_the_list_is_added() {

@@ -1,0 +1,13 @@
+# Your own maker keys, for remotes whose code changes. A copy of this file with the name keeloq_mfcodes_user is read, this
+# one is not. Each key is a line at the end of the file, such as this one, which is made up:
+#
+# 0123456789ABCDEF:2:Example
+#
+# First the key, with 16 digits. Then how a remote gets a key of its own from it:
+#   1 simple, 2 normal, 3 secure, 4 magic XOR, 5 FAAC SLH, 6 to 8 magic serial 1 to 3
+#   0 when you do not know, and then the others are tried
+# Then a name of up to 31 letters, without a space. Every line needs an end, the last one too.
+# A comment has to stay up here: below, each line is taken for a key.
+Filetype: Flipper SubGhz Keystore File
+Version: 0
+Encryption: 0
