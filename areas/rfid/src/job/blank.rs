@@ -3,16 +3,19 @@
 //! What writes a T5577 or an EM4305 and reads it back: a password that no copier knows is suggested, a card is copied to
 //! a blank, and a locked T5577 is tried with one password after another.
 //!
-//! A blank never says whether it took a write, so every write is judged by reading the card again
-//! ([`Writing`](oxiflipper_rfid::Writing)). Each try writes the blank both ways and reads, for at most a few rounds.
+//! A blank never says whether it took a write, so a copy is judged by reading the card again
+//! ([`Writing`](oxiflipper_rfid::Writing)). Two other things are asked of the chip in a way that changes nothing, so that
+//! the screen says only what is true: whether a T5577 has a password ([`Open`](oxiflipper_rfid::t5577::Open), the direct
+//! read of block 0), and whether an EM4305 wants one to be written ([`Answer`](oxiflipper_rfid::em4305::Answer), the read
+//! of its configuration word). The reasons are in [`docs/architecture/hardware.md`](../../../docs/architecture/hardware.md).
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Change, Data, Place, Update};
 use oxiflipper_ports::{Blanking, Clock, Coil, Files, Heard, Random, Reading, Stop};
 use oxiflipper_rfid::{
-    Card, Demodulation, Progress, Reader, Writing,
-    t5577::{self, Password},
+    Card, Demodulation, Progress, Reader, Writing, em4305,
+    t5577::{self, Open, Password},
 };
 use oxiflipper_signal::Pulse;
 use oxiflipper_tags::Copied;
@@ -25,6 +28,9 @@ use crate::{Found, Unlocked};
 const ROUNDS: usize = 3;
 /// How many pulses a driver gives at a time.
 const ROOM: usize = 64;
+/// Writes go out in the field that a reader makes to hear most cards. A card that answers another is read back in that
+/// one, so a write always starts at 125 kHz whatever the card.
+const WRITING: Demodulation = Demodulation::Ask;
 
 /// Makes a password that no copier knows, and that is not all zeros.
 pub async fn suggest(random: &dyn Random, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
@@ -41,7 +47,8 @@ pub async fn suggest(random: &dyn Random, tell: &Tell<'_, Found>) -> Result<(), 
 }
 
 /// Writes one blank, both ways, and reads it back, for at most a few rounds. It says which chip took the card, or why
-/// none did. The password, when there is one, is kept in the card's file after the write worked.
+/// none did. When nothing took, it asks the chip whether it is locked, so it says "it has a password" only where that was
+/// proven. The password, when there is one, is kept in the card's file after the write worked.
 #[allow(clippy::too_many_arguments, reason = "a write touches the coil, the clock, the files and the person's answer")]
 pub async fn copy(
     card: &Card,
@@ -106,15 +113,15 @@ pub async fn copy(
             let heard = write_and_read(&mut write, demod, coil, clock, permit).await?;
             saw |= heard.is_some();
             if writing.judge(heard, elapsed(clock, start)) == Progress::Written {
-                return done(Copied::Done { chip: "T5577", password: new }, path, new, files, tell).await;
+                return done("T5577", new, path, files, tell).await;
             }
         }
         if let Some(image) = &em4305 {
-            let mut write = image.write();
+            let mut write = image.write(old);
             let heard = write_and_read(&mut write, demod, coil, clock, permit).await?;
             saw |= heard.is_some();
             if writing.judge(heard, elapsed(clock, start)) == Progress::Written {
-                return done(Copied::Done { chip: "EM4305", password: None }, path, None, files, tell).await;
+                return done("EM4305", None, path, files, tell).await;
             }
         }
         // Between two rounds a card that is neither the one approved nor the one being written ends it.
@@ -126,52 +133,125 @@ pub async fn copy(
             return Ok(());
         }
     }
-    tell.fact(Found::Copied(if saw { Copied::NoChange } else { Copied::NoneThere })).await;
+    let copied = if !saw {
+        Copied::NoneThere
+    } else if established_lock(card, em4305.is_some(), coil, clock, permit).await? {
+        Copied::Locked
+    } else {
+        Copied::NoChange
+    };
+    tell.fact(Found::Copied(copied)).await;
     Ok(())
 }
 
-/// Writes the gaps and reads the card back, with the field never dropping in between.
+/// Writes the gaps at 125 kHz and reads the card back. A card that answers that same field is read with the field never
+/// dropping; one that answers another, such as the phase-coded cards, is read in the field that it needs once the write
+/// is over.
 async fn write_and_read(
-    gaps: &mut impl Iterator<Item = Pulse>,
+    gaps: &mut (impl Iterator<Item = Pulse> + ?Sized),
     demod: Demodulation,
     coil: &mut dyn Coil,
     clock: &dyn Clock,
     permit: &Permit,
 ) -> Result<Option<Card>, Trouble> {
-    let mut blanking = Blanking::new(coil, permit, demod.field());
-    blanking.write(gaps).await.map_err(|_| Trouble::Late)?;
     let mut reader = Reader::new(demod);
     let mut buffer = [Pulse::low(0); ROOM];
-    let end = clock.now().saturating_add(u64::from(Writing::READ_BACK));
+    {
+        let mut blanking = Blanking::new(coil, permit, WRITING.field());
+        blanking.write(&mut { gaps }).await.map_err(|_| Trouble::Late)?;
+        if demod == WRITING {
+            let end = clock.now().saturating_add(u64::from(Writing::READ_BACK));
+            loop {
+                let left = end.saturating_sub(clock.now());
+                if left == 0 {
+                    return Ok(None);
+                }
+                let Some(Heard::Pulses(count)) = clock.within(left, || blanking.hear(&mut buffer)).await else {
+                    continue;
+                };
+                if let Some(card) = feed(buffer.get(..count).unwrap_or_default(), &mut reader) {
+                    return Ok(Some(card));
+                }
+            }
+        }
+    }
+    // The field dropped. A phase-coded card is read in its own, weaker field.
+    let mut reading = Reading::new(coil, demod.field());
+    let start = clock.now();
+    let end = start.saturating_add(u64::from(Reader::SETTLE + Writing::READ_BACK));
     loop {
         let left = end.saturating_sub(clock.now());
         if left == 0 {
             return Ok(None);
         }
-        let Some(Heard::Pulses(count)) = clock.within(left, || blanking.hear(&mut buffer)).await else {
+        let Some(Heard::Pulses(count)) = clock.within(left, || reading.hear(&mut buffer)).await else {
             continue;
         };
-        if let Some(card) =
-            buffer.get(..count).unwrap_or_default().iter().filter_map(|pulse| reader.feed(*pulse)).last()
-        {
+        let settled = clock.now().saturating_sub(start) >= u64::from(Reader::SETTLE);
+        if settled && let Some(card) = feed(buffer.get(..count).unwrap_or_default(), &mut reader) {
             return Ok(Some(card));
         }
     }
 }
 
-/// Says the copy worked, and keeps the password in the card's file. A file that will not take the password does not undo
-/// the copy: the card is written all the same.
+/// Feeds a reader what the field said, and gives the card it believes.
+fn feed(pulses: &[Pulse], reader: &mut Reader) -> Option<Card> {
+    pulses.iter().filter_map(|pulse| reader.feed(*pulse)).last()
+}
+
+/// Whether a copy that did not take failed because the blank has a password, as far as that can be asked without changing
+/// anything. Only an EM4305 says so: reading its configuration word tells whether it wants a password to be written. A
+/// T5577 cannot be told from a card that no write reaches, so this says no, and the screen stays "locked, or not made for
+/// it".
+async fn established_lock(
+    card: &Card,
+    maybe_em4305: bool,
+    coil: &mut dyn Coil,
+    clock: &dyn Clock,
+    permit: &Permit,
+) -> Result<bool, Trouble> {
+    let Some(mut answer) = maybe_em4305.then(|| em4305::Answer::new(card)).flatten() else {
+        return Ok(false);
+    };
+    let mut blanking = Blanking::new(coil, permit, WRITING.field());
+    blanking.write(&mut em4305::ask()).await.map_err(|_| Trouble::Late)?;
+    let mut buffer = [Pulse::low(0); ROOM];
+    let end = clock.now().saturating_add(u64::from(Reader::SETTLE + Reader::PATIENCE));
+    loop {
+        let left = end.saturating_sub(clock.now());
+        if left == 0 {
+            return Ok(false);
+        }
+        let Some(Heard::Pulses(count)) = clock.within(left, || blanking.hear(&mut buffer)).await else {
+            continue;
+        };
+        for pulse in buffer.get(..count).unwrap_or_default() {
+            if let Some(locked) = answer.feed(*pulse) {
+                return Ok(locked);
+            }
+        }
+    }
+}
+
+/// Says the copy worked, and keeps the password in the card's file. A password that cannot be saved there is told, so the
+/// person can write it down; the card is written all the same.
 async fn done(
-    copied: Copied,
-    path: Option<&Line>,
+    chip: &'static str,
     password: Password,
+    path: Option<&Line>,
     files: &mut Files<'_>,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
+    let kept = match (path, password) {
+        (Some(path), Some(password)) => keep_password(path.as_str(), password, files).await.is_ok(),
+        // Nothing to save, or a card that is not saved and so has no file for it.
+        _ => password.is_none(),
+    };
+    let copied = match (password, kept) {
+        (Some(password), false) => Copied::WriteDown { chip, password },
+        _ => Copied::Done { chip, password },
+    };
     tell.fact(Found::Copied(copied)).await;
-    if let (Some(path), Some(password)) = (path, password) {
-        let _ = keep_password(path.as_str(), password, files).await;
-    }
     Ok(())
 }
 
@@ -199,6 +279,10 @@ const FROM_FILE: usize = 256;
 
 /// Tries one password after another on a locked T5577, and says which one opened it. The given ones come first, then,
 /// when `and_known`, the ones that copiers are known to use and the lines of the person's `passwords.txt`.
+///
+/// A card in password mode goes on sending its number whatever is tried, so hearing the number proves nothing. The proof
+/// is the direct read of block 0, which a chip answers only once it has no password: an unlocked T5577 answers it, a
+/// still-locked one goes on with its card. So a password opened the card only when that read is answered after it.
 #[allow(clippy::too_many_arguments, reason = "an unlock reads the coil, the clock, the files and the person's answer")]
 pub async fn unlock(
     there: Option<Card>,
@@ -214,8 +298,18 @@ pub async fn unlock(
     let permit = permit.ok_or(Trouble::Unasked)?;
     let demod = Demodulation::Ask;
     // Nothing on the back, nothing to open.
-    if look(coil, clock, demod).await?.is_none() && there.is_none() {
+    let seen = look(coil, clock, demod).await?;
+    if seen.is_none() && there.is_none() {
         tell.fact(Found::Unlocked(Unlocked::NoneThere)).await;
+        return Ok(());
+    }
+    // With no number named, the first card that answers is the one to open, so hearing it is not "another card".
+    let there = there.or(seen);
+    // A card that already answers the direct read has no password, and is left as it is.
+    if let Some(mut open) = seen.and_then(|card| Open::new(&card))
+        && prove(&mut t5577::ask(), &mut open, coil, clock, permit).await?
+    {
+        tell.fact(Found::Unlocked(Unlocked::Already)).await;
         return Ok(());
     }
     let mut from_file = [0; FROM_FILE];
@@ -240,15 +334,50 @@ pub async fn unlock(
             tell.fact(Found::Unlocked(Unlocked::Another)).await;
             return Ok(());
         }
-        let mut write = t5577::unlock(password);
-        if let Some(opened) = write_and_read(&mut write, demod, coil, clock, permit).await? {
-            let is_empty = there.is_none_or(|was| was.as_written() != opened.as_written());
+        // The write leaves an open EM4100; the direct read that follows is answered only if it truly opened.
+        let mut gaps = t5577::unlock(password).chain(t5577::ask());
+        let mut open = Open::unlocked();
+        if prove(&mut gaps, &mut open, coil, clock, permit).await? {
+            let is_empty = match (there, look(coil, clock, demod).await?) {
+                (Some(was), Some(now)) => was.as_written() != now.as_written(),
+                (Some(_), None) => true,
+                (None, _) => true,
+            };
             tell.fact(Found::Unlocked(Unlocked::Opened { password, is_empty })).await;
             return Ok(());
         }
     }
     tell.fact(Found::Unlocked(Unlocked::NoneOpened)).await;
     Ok(())
+}
+
+/// Sends the gaps at 125 kHz and listens for the chip to answer the direct read, which proves it has no password. The
+/// field stays on from the gaps into the listening, so the answer is not missed.
+async fn prove(
+    gaps: &mut impl Iterator<Item = Pulse>,
+    open: &mut Open,
+    coil: &mut dyn Coil,
+    clock: &dyn Clock,
+    permit: &Permit,
+) -> Result<bool, Trouble> {
+    let mut blanking = Blanking::new(coil, permit, WRITING.field());
+    blanking.write(gaps).await.map_err(|_| Trouble::Late)?;
+    let mut buffer = [Pulse::low(0); ROOM];
+    let end = clock.now().saturating_add(u64::from(Writing::READ_BACK));
+    loop {
+        let left = end.saturating_sub(clock.now());
+        if left == 0 {
+            return Ok(false);
+        }
+        let Some(Heard::Pulses(count)) = clock.within(left, || blanking.hear(&mut buffer)).await else {
+            continue;
+        };
+        for pulse in buffer.get(..count).unwrap_or_default() {
+            if open.feed(*pulse) {
+                return Ok(true);
+            }
+        }
+    }
 }
 
 /// Reads the passwords of `/ext/lfrfid/passwords.txt` into `all`, as many as there is room for. Gives how many were
@@ -300,8 +429,7 @@ async fn look(coil: &mut dyn Coil, clock: &dyn Clock, demod: Demodulation) -> Re
             continue;
         };
         let settled = clock.now().saturating_sub(start) >= u64::from(Reader::SETTLE);
-        if let Some(card) =
-            buffer.get(..count).unwrap_or_default().iter().filter_map(|pulse| reader.feed(*pulse)).last()
+        if let Some(card) = feed(buffer.get(..count).unwrap_or_default(), &mut reader)
             && settled
         {
             return Ok(Some(card));

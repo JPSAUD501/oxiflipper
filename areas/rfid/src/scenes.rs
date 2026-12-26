@@ -40,6 +40,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     let details = || Screen::Details { scroll: Scroll::default(), is_asking: false };
 
     give("", nothing(Screen::At(Place::Home(0))));
+    // A card that was read and not saved waits as the last row.
+    give("waits", read(Screen::At(Place::Home(3))));
     for (words, hearing) in [("", Hearing::Nothing), ("something", Hearing::Something), ("begins", Hearing::Begins)] {
         give(words, nothing(Screen::Read { hearing }));
     }
@@ -95,6 +97,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
         ("", Copied::Done { chip: "T5577", password: None }),
         ("em4305", Copied::Done { chip: "EM4305", password: None }),
         ("locked", Copied::Done { chip: "T5577", password: Some(0x5124_3648) }),
+        ("write-down", Copied::WriteDown { chip: "T5577", password: 0x5124_3648 }),
+        ("has-password", Copied::Locked),
         ("no-change", Copied::NoChange),
         ("none", Copied::NoneThere),
         ("never", Copied::Never),
@@ -126,6 +130,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     for (words, unlocked) in [
         ("", Unlocked::Opened { password: 0x5124_3648, is_empty: false }),
         ("empty", Unlocked::Opened { password: 0x5124_3648, is_empty: true }),
+        ("already", Unlocked::Already),
         ("none", Unlocked::NoneThere),
         ("another", Unlocked::Another),
         ("not-opened", Unlocked::NoneOpened),
