@@ -39,7 +39,7 @@ pub use air::{Ear, Emitter, Play};
 pub use cable::Cable;
 pub use card::Card;
 pub use clock::Clock;
-pub use computer::{Computer, Told};
+pub use computer::{Computer, Other, Told};
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
 pub use machine::Machine;

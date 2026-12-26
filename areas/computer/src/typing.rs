@@ -2,10 +2,9 @@
 
 //! The keyboard and the numbers: what each key of the picture is on the computer.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Cap, Content, Does as Typed, Modifier, Name, Touch, Turn, Typewriter, TypewriterWords, View};
 use oxiflipper_hid::{Key, Modifiers};
-use oxiflipper_ui::{Both, Change, Choice, Shown, Sight};
+use oxiflipper_ui::{Both, Change, Choice, Shown, Sight, Stays};
 
 use crate::{
     Remote,

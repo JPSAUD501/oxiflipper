@@ -2,12 +2,16 @@
 
 //! What the screens want done, as values.
 
-use oxiflipper_ui::Stays;
-use oxiflipper_design::Line;
+use oxiflipper_design::{Line, Text};
 use oxiflipper_hid::{Buttons, Key, Media, Modifiers, Name};
 use oxiflipper_ports::computer::{Down, Role, State};
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::Needs;
+use oxiflipper_ui::{Needs, Stays};
+
+use crate::{meeting::Program, settings::System};
+
+/// Of a file of its folder, without the end, or of one that the firmware has: "pt-BR".
+pub type LayoutName = Text<48>;
 
 #[derive(Clone, PartialEq, Debug, Stays)]
 pub struct Work {
@@ -20,6 +24,11 @@ pub struct Work {
 pub enum Does {
     /// Only gives [`Found::Known`]. Nobody sees the device for it.
     Asks,
+    /// Only gives [`Found::Now`], with these from the options. Nobody sees the device for it.
+    Looks {
+        program: Program,
+        system: System,
+    },
     /// Is there for a computer and tells how that goes, for as long as the screen is on. It presses nothing.
     Waits {
         keeps: Keeps,
@@ -69,6 +78,8 @@ pub enum Does {
     Types {
         text: Line,
         gap_ms: u32,
+        /// The one of the settings when it is empty.
+        layout: LayoutName,
     },
     Points {
         x: i32,
@@ -77,6 +88,8 @@ pub enum Does {
         buttons: Buttons,
         then: Then,
     },
+    /// Waits until the device is no keyboard any more, now that no other work has the link.
+    Leaves,
 }
 
 /// What stays down before and after a key.
@@ -145,8 +158,8 @@ pub enum Most {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Every {
     Milliseconds(u32),
-    /// Another time after each move, from this many minutes to this many.
-    Minutes(u8, u8),
+    /// Another time after each move, from this many milliseconds to this many.
+    Between(u32, u32),
 }
 
 /// What becomes of the buttons of a program.
@@ -163,6 +176,7 @@ pub enum Then {
 pub enum Found {
     Known(Known),
     State(State),
+    Now(Now),
     /// Something that was to stay down is not any more: another screen came over this one.
     LetGo,
 }
@@ -176,6 +190,15 @@ pub struct Known {
     pub usual: Name<19>,
     /// A bit for each sign that the keyboard of the computer has.
     pub signs: u128,
+}
+
+/// How the device is as a keyboard right now, and what the person says about the computer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub struct Now {
+    pub state: Option<State>,
+    pub name: Name<19>,
+    pub program: Program,
+    pub system: System,
 }
 
 impl Keeps {
@@ -193,7 +216,7 @@ impl Keeps {
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self.does {
-            Does::Asks => Effect::Reads,
+            Does::Asks | Does::Looks { .. } => Effect::Reads,
             Does::Waits { .. } => Effect::Listens,
             _ => Effect::Sends,
         }
@@ -201,17 +224,22 @@ impl oxiflipper_ui::Work for Work {
 
     fn needs(&self) -> Needs {
         match self.does {
-            Does::Asks | Does::Waits { .. } | Does::Connects | Does::Taps { .. } | Does::Holds { .. } => Needs::NOTHING,
+            Does::Asks
+            | Does::Looks { .. }
+            | Does::Waits { .. }
+            | Does::Connects
+            | Does::Taps { .. }
+            | Does::Holds { .. } => Needs::NOTHING,
             Does::Puts(_) | Does::Moves { .. } | Does::Rolls(_) | Does::Swipes { .. } | Does::Points { .. } => {
                 Needs::NOTHING
             }
-            Does::Clicks { .. } | Does::Stirs { .. } | Does::Types { .. } => Needs::NOTHING,
+            Does::Clicks { .. } | Does::Stirs { .. } | Does::Types { .. } | Does::Leaves => Needs::NOTHING,
         }
     }
 
     fn name(&self) -> &'static str {
         match self.does {
-            Does::Asks => "computer.read",
+            Does::Asks | Does::Looks { .. } => "computer.read",
             Does::Waits { .. } | Does::Connects => "computer.connect",
             Does::Taps { .. } | Does::Holds { .. } => "computer.press",
             Does::Puts(_) | Does::Moves { .. } | Does::Rolls(_) | Does::Swipes { .. } | Does::Points { .. } => {
@@ -220,6 +248,7 @@ impl oxiflipper_ui::Work for Work {
             Does::Clicks { .. } => "computer.click",
             Does::Stirs { .. } => "computer.keep_awake",
             Does::Types { .. } => "computer.type",
+            Does::Leaves => "computer.leave",
         }
     }
 }
