@@ -106,6 +106,11 @@ MOMENTUM_SOURCES += $(patsubst %, $(PLUGINS)/%.c, aic all_in_one clipper emv its
 # Two more files make a plugin of their own for each kind of card.
 VARIANTS := ndef_slix ndef_t4t ndef_ul saflok_ul
 
+OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
+	$(filter-out src/nfc_base.c src/nfc_chip.c src/cc1101.c, $(wildcard src/*.c shim/*.c)))
+THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES)) \
+	$(VARIANTS:%=$(OBJECTS)/variants/%.o)
+
 # The readers and cards of ISO14443, with a radio of our own in src/nfc_base.c. They are one piece with one door, so that
 # another radio can be beside this one.
 BLOCKS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
