@@ -10,6 +10,7 @@ device-lint = [
     "--package=oxiflipper-area-badusb",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
+    "--package=oxiflipper-cards",
     "--package=oxiflipper-catalog",
     "--package=oxiflipper-cc1101",
     "--package=oxiflipper-desfire",
