@@ -429,6 +429,7 @@ def who_has_a_port(trial: Console) -> None:
         for what in ["a line of the log", "a line while nobody talks"]:
             said = trial.usart.until(what.encode() + b"\r\n").decode(errors="replace")
             trial.judge("the log goes out", said[-len(what) - 2 :], f"{what}\r\n")
+        trial.wait(lambda pin=pin: re.fullmatch(pin, trial.pin("PB7")) is not None)
         trial.judge(f"while we listen {place}", trial.pin("PB7"), pin)
         trial.judge("we are back", trial.usart.until(b"ready\n", 30).decode(errors="replace")[-6:], "ready\n")
     trial.expect("log off", "logs")
