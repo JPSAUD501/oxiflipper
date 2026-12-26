@@ -243,6 +243,11 @@ impl<'r> Stage<'r> {
         device.press_for(key, 50, &mut |device| world.go_on(device));
     }
 
+    fn hold(&mut self, key: Key) {
+        let Self { device, world } = self;
+        device.press_for(key, oxiflipper_design::HOLD, &mut |device| world.go_on(device));
+    }
+
     fn sees(&mut self) -> String {
         self.device.screen()
     }
@@ -516,7 +521,16 @@ fn a_key_that_does_not_open_is_never_lost_without_a_yes() {
     let mut stage = Stage::new(&room);
     assert!(stage.sees() == "login.broken" && !room.device.cable.is_key());
     // An agent does not decide this.
-    assert_eq!(stage.device.shell.press_key(0, Key::Ok, false), Err(ProblemCode::Refused));
+    stage.press(Key::Ok);
+    stage.wait(100);
+    stage.press(Key::Down);
+    stage.wait(100);
+    assert_eq!(stage.sees(), "login.replace");
+    assert_eq!(stage.device.shell.press_key(0, Key::Ok, true), Err(ProblemCode::Refused));
+    // One press does not either.
+    stage.press(Key::Ok);
+    assert_eq!(stage.sees(), "login.replace");
+    stage.press(Key::Back);
     // The first Back after it did something would only stop it.
     stage.wait(5000);
     stage.press(Key::Down);
@@ -526,6 +540,8 @@ fn a_key_that_does_not_open_is_never_lost_without_a_yes() {
     assert!(room.device.card.file(KEY) == before && room.chip.borrow().own.is_none());
 
     stage.press(Key::Ok);
+    stage.press(Key::Down);
+    stage.hold(Key::Ok);
     assert_eq!(stage.sees(), "login");
     assert_eq!(room.device.card.file("u2f/key.u2f.old"), before);
     assert!(room.device.card.file(KEY) != before);
