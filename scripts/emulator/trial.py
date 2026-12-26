@@ -1,8 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Runs a program that tests a part of the firmware by itself, and reads what it found out of its memory.
-
-The emulator counts instructions here, 16 ns for each, so what a program finds does not depend on how busy this computer
-is."""
+"""Runs a program that tests a part of the firmware by itself, and reads what it found out of its memory."""
 
 import json
 import os
@@ -25,9 +22,13 @@ class NoEmulator(Exception):
 
 
 class Trial:
-    """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made."""
+    """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
+    `given` are options of its `run`.
 
-    def __init__(self, firmware: Path, emulator: Path):
+    It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
+    talks to somebody out here needs the time of the wall instead: then `counts` is off."""
+
+    def __init__(self, firmware: Path, emulator: Path, *given: str, counts: bool = True):
         sys.path.insert(0, str(emulator / "scripts"))
         # Short, because the path of a socket has at most 107 bytes.
         name = f"trial-{os.getpid()}"
@@ -38,7 +39,9 @@ class Trial:
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
         call = [sys.executable, str(emulator / "flipperemu"), "--device", name, "run", "--firmware", str(firmware)]
-        call += ["--headless", "--audio", "none", "--no-sd", "--", "-icount", "shift=4,sleep=off"]
+        call += ["--headless", "--audio", "none", "--no-sd", *given]
+        if counts:
+            call += ["--", "-icount", "shift=4,sleep=off"]
         with self.said.open("wb") as output:
             self.process = subprocess.Popen(
                 call, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True

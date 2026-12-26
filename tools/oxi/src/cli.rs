@@ -326,7 +326,7 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         ("log", Some(("follow", typed))) => {
             let device = device()?;
             let read = |asked| match device.run("log.read", asked, &mut Wait::for_the_end())? {
-                Done::Job(job) => Ok(Some(job)),
+                Done::Job(job) => Ok(Some(*job)),
                 _ => Ok(None),
             };
             let last = log::follow(&log::level(typed), read, |new| {

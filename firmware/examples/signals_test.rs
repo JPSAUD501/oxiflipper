@@ -51,6 +51,8 @@ mod bus;
 mod clock;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/header/mod.rs"]
+mod header;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]

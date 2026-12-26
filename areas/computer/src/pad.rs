@@ -420,6 +420,12 @@ impl Pad {
         matches!(self.going, Going::Talks | Going::Moves { .. })
     }
 
+    /// Whether something goes on at the computer with no key down: an open microphone, or a button of the mouse that is
+    /// held for the person.
+    pub const fn leaves_on(&self) -> bool {
+        self.is_on || matches!(self.layer, Layer::Drags)
+    }
+
     pub const fn has_mark(&self) -> bool {
         self.pressed.is_some() && !self.is_held()
     }
