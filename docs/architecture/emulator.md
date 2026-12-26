@@ -84,7 +84,7 @@ The ones from 20 on are about what the timers, the pins and the chips of the rad
 
 The ones from 115 on are about the time that an answer of a card takes:
 
-115. **A reader of NFC goes by the clock,** and the record of the chip says how long the firmware took. It also knows a firmware that hears ISO 15693 with TIM2, as ours does, and one that fills the FIFO after the command to send. **If a real chip wants all of an answer before that command, ours sends broken ones of type A that are longer than four bytes.** To know, hold a phone to an NTAG of ours.
+115. **A reader of NFC goes by the clock,** and the record of the chip says how long the firmware took. A program on the link hears that its field is there, or gone, 5 ms later, the time that ISO 14443-3 gives a card. It also knows a firmware that hears ISO 15693 with TIM2, as ours does, and one that fills the FIFO after the command to send. **If a real chip wants all of an answer before that command, ours sends broken ones of type A that are longer than four bytes.** To know, hold a phone to an NTAG of ours.
 116. **A byte of SPI1 takes its time** when the core moves it. It was in as soon as it was written, so counted instructions were silent about a third of what an answer takes.
 117. **A timer is in time where instructions are counted.** The model waited for a firmware that fills a ring, and played some rounds in batches of a millisecond, for a computer that is slower than the chip. It says nothing about the chip.
 

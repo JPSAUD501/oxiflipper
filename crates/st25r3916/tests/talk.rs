@@ -9,7 +9,9 @@ mod model;
 use std::mem::ManuallyDrop;
 use std::pin::{Pin, pin};
 
-use model::{Answers, Door, Echo, Script, Shared, beside, chip, frame, meet, pass, run, started, step, text, world};
+use model::{
+    Answers, Door, Echo, OSCILLATOR, Script, Shared, beside, chip, frame, meet, pass, run, started, step, text, world,
+};
 use oxiflipper_nfc::a::{self, Identity, Uid};
 use oxiflipper_nfc::blocks::{Answering, Application, Asking, Ats, Introduced, Message, Next, Talk, Work};
 use oxiflipper_nfc::{Checksum, Cycles, Frame, Reader, Receive, Technology, Trouble, b};
@@ -478,6 +480,17 @@ fn drop_card_after(steps: usize, guise: &Guise, technology: Technology, question
     run(&world, pin!(reader_radio.reading().talk(&mut again)), others).expect("it goes on");
     assert_ne!(again.heard.last().map(String::as_str), Some("silence"), "after {steps} steps");
     !is_done
+}
+
+/// The oscillator can say that it runs between the two transfers that stop the chip.
+#[test]
+fn what_was_said_to_a_dropped_job_is_not_for_the_next_one() {
+    let world = world();
+    let door = chip(&world);
+    let mut radio = started(&door);
+    let now = world.borrow().now;
+    door.with(|chip| chip.happen(now, OSCILLATOR));
+    assert!(run(&world, pin!(radio.watch()), &mut []).is_ok());
 }
 
 /// The processor can start again in the middle of a job, and the chip goes on with it: nobody was there to drop anything.

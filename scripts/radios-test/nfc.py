@@ -70,6 +70,7 @@ READER_V = ["field on", "wait 6000", f"v {frame('v', WHO_V)}", f"v256 {frame('v'
 READERS = {"a": ("type A", READER_A), "f": ("FeliCa", READER_F), "v": ("ISO15693", READER_V)}
 LATE = 32
 """In cycles, what a reader of ISO15693 takes."""
+NO_ANSWER = "the edges on the data line are no answer\n"
 DROPS = 60
 """How many cards the example drops, each a little later than the one before."""
 
@@ -127,6 +128,9 @@ def others(trial: Trial) -> Known:
     while trial.look_at("nfc", "asks"):
         yield
     yield "the reader asked them", len(said(trial)) > DROPS / 2, True
+    # Half of one is what a card leaves that is dropped while it answers by the wire.
+    yield "what the data sheet forbids", trial.look_at("nfc", "misuse").replace(NO_ANSWER, ""), ""
+    trial.give("nfc", "misuse", "none")
     trial.give("nfc", "states", "none")
     trial.press()
 

@@ -20,7 +20,7 @@ use oxiflipper_nfc::Cycles;
 use oxiflipper_st25r3916::{Line, Load, Moment, Radio, Wires};
 
 pub use air::{Echo, World};
-pub use chip::{Chip, Said, as_bits};
+pub use chip::{Chip, OSCILLATOR, Said, as_bits};
 pub use people::{Answers, Script, beside, bytes, frame, meet, pass, text};
 
 pub type Shared = Rc<RefCell<World>>;
