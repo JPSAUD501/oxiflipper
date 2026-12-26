@@ -27,6 +27,8 @@ struct Antenna {
     /// What a card near the antenna loads into the field, for whoever captures it.
     heard: VecDeque<Waiting>,
     chip: Option<Chip>,
+    /// When the device let go of its field, in microseconds.
+    off_since: Option<u64>,
     /// What that chip sends, while the device listens.
     sent: Option<Sent>,
     writes: Vec<(Carrier, Outgoing)>,
@@ -146,11 +148,15 @@ impl Coil {
     pub const ROOM: usize = 256;
     /// How long the pulses are that it takes ahead of the one that goes out, in microseconds, as in a driver.
     const AHEAD: u64 = ports::Loading::AHEAD as u64 * 1000;
+    /// How long a chip has power for once there is no field, in microseconds. Assumed, as in the emulator: no data sheet
+    /// has a number for it.
+    const CHIP_LASTS: u64 = 1024;
 
     pub(crate) fn new(clock: Clock) -> Self {
         Self(Rc::new(RefCell::new(Antenna {
             clock,
             mode: Mode::Idle,
+            off_since: None,
             heard: VecDeque::new(),
             chip: None,
             sent: None,
@@ -274,7 +280,16 @@ impl Antenna {
         self.clock.time() * 1000
     }
 
-    /// The field came on for the chip that is there, or the chip came into the field.
+    /// The field came on. A chip lives a moment without one, and goes on after it with what it did.
+    fn energize(&mut self) {
+        let now = self.now();
+        match self.off_since {
+            Some(since) if now - since < Coil::CHIP_LASTS => self.send(),
+            _ => self.wake_chip(),
+        }
+    }
+
+    /// The field reached the chip that is there, which has forgotten what it did before.
     fn wake_chip(&mut self) {
         if let Some(chip) = &mut self.chip {
             chip.wake();
@@ -372,7 +387,7 @@ impl ports::Coil for Coil {
     fn listen(&mut self, field: Carrier) {
         let mut antenna = self.0.borrow_mut();
         antenna.begin(Mode::Reading(field));
-        antenna.wake_chip();
+        antenna.energize();
     }
 
     fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [Pulse]) -> Poll<Heard> {
@@ -421,7 +436,7 @@ impl ports::Coil for Coil {
     fn start_write(&mut self, field: Carrier) {
         let mut antenna = self.0.borrow_mut();
         antenna.begin(Mode::Writing(field));
-        antenna.wake_chip();
+        antenna.energize();
         let gaps = Outgoing::new(antenna.now());
         antenna.writes.push((field, gaps));
     }
@@ -475,6 +490,9 @@ impl ports::Coil for Coil {
         let mut antenna = self.0.borrow_mut();
         antenna.pass();
         antenna.follow(false);
+        if matches!(antenna.mode, Mode::Reading(_) | Mode::Writing(_)) {
+            antenna.off_since = Some(antenna.now());
+        }
         antenna.end();
     }
 }

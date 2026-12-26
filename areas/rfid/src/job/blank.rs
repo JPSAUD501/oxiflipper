@@ -359,9 +359,23 @@ pub async fn unlock(
     Ok(())
 }
 
-/// Sends the gaps at 125 kHz and listens for the chip to answer the direct read, which proves it has no password. The
-/// field stays on from the gaps into the listening, so the answer is not missed.
+/// Whether the chip answers the direct read that these gaps end with, which proves it has no password. It answers until
+/// it has no field, so it is left without one, and says its card again to whoever listens next.
 async fn prove(
+    gaps: &mut impl Iterator<Item = Pulse>,
+    open: &mut Open,
+    coil: &mut dyn Coil,
+    clock: &dyn Clock,
+    permit: &Permit,
+) -> Result<bool, Trouble> {
+    let is_answered = ask(gaps, open, coil, clock, permit).await;
+    clock.sleep(Writing::HALT.into()).await;
+    is_answered
+}
+
+/// Sends the gaps at 125 kHz and listens. The field stays on from the gaps into the listening, so the answer is not
+/// missed.
+async fn ask(
     gaps: &mut impl Iterator<Item = Pulse>,
     open: &mut Open,
     coil: &mut dyn Coil,
