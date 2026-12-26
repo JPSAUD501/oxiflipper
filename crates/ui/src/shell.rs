@@ -8,7 +8,7 @@
 use core::mem::MaybeUninit;
 
 use oxiflipper_design::{
-    Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
+    Action, Begins, Canvas, Color, Content, Cue, Detail, Fit, Frame, Icon, Key, Line, List, Meaning, Message, Moment,
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
@@ -38,6 +38,7 @@ use crate::{
 
 mod agent;
 mod doer;
+mod feel;
 mod kept;
 mod over;
 mod side;
@@ -55,9 +56,6 @@ const SETTINGS: &str = "settings";
 const FIRST_START: &str = "home.start";
 /// The place of the second use of OK in what the keys do.
 const HELD: usize = Key::ALL.len();
-/// How loud it is now.
-const NOTE: Pattern =
-    Pattern { color: Color::White, light: Light::Once(&[]), vibration: &[], tones: &[(523, 80)], insists: false };
 /// The mark of a held action goes away and comes back this often after a tap, in milliseconds.
 const BLINK: u32 = 160;
 /// How long the light of the display stays on after the last key, in milliseconds.
@@ -254,6 +252,8 @@ pub struct Shell<A: App> {
     kept: u32,
     /// It began in the middle of something, for a picture, so nothing has to do what its screen says.
     is_of_scene: bool,
+    /// As it was at the last look.
+    power: Option<feel::Power>,
 }
 
 impl<A: App> Shell<A> {
@@ -355,6 +355,7 @@ impl<A: App> Shell<A> {
             changes: None,
             kept: 0,
             is_of_scene: false,
+            power: None,
         }
     }
 
@@ -374,6 +375,7 @@ impl<A: App> Shell<A> {
         }
         self.scene = Some((Scene::Start, now));
         self.is_stale = true;
+        self.cue(Cue::Start);
     }
 
     /// Up was down while it started: the only way to a passcode that nobody remembers. It asks before the picture of the
@@ -729,6 +731,7 @@ impl<A: App> Shell<A> {
         }
         self.receive();
         self.tell_of_card();
+        self.feel_power();
         self.fingers.guards.tick(now);
         let nature = self.app.nature();
         let is_used = touch.is_some() || self.fingers.keys.is_down();
@@ -807,14 +810,8 @@ impl<A: App> Shell<A> {
 
     /// The color of the light right now.
     pub fn light(&self) -> Option<Color> {
-        let once = self.once.map(|(pattern, since)| (pattern, self.now.wrapping_sub(since)));
-        if let Some((pattern, age)) = once.filter(|(pattern, age)| *age < pattern.length()) {
-            return pattern.is_lit(age).then_some(pattern.color);
-        }
         let is_lit = |(pattern, since): &(Pattern, u32)| pattern.is_lit(self.now.wrapping_sub(*since));
-        // It never says that something is sent when nothing may be.
-        let is_over = |(pattern, _): &(Pattern, u32)| self.is_stopping() && *pattern == Signal::Sending.pattern();
-        self.saying.filter(|saying| is_lit(saying) && !is_over(saying)).map(|(pattern, _)| pattern.color)
+        self.says_now().filter(is_lit).map(|(pattern, _)| pattern.color)
     }
 
     /// Whether the light of the display is on. A key lights it and does what it says, because the picture is there
@@ -981,6 +978,9 @@ impl<A: App> Shell<A> {
         if is_heard {
             self.go_on_with(|app, device| app.heard(&work, told, device));
             self.forget_answer();
+            if is_over {
+                self.tell_apart(work.effect());
+            }
         } else if is_over && self.app.place() == place {
             self.go_on_with(|app, device| app.stopped(&work, done, device));
         }
@@ -1421,6 +1421,7 @@ impl<A: App> Shell<A> {
         let is_yes =
             is_ok && commits && !self.is_covered() && !self.guests.is_on() && self.nature().says == Says::Asking;
         let turn = self.settings.turn;
+        let before_key = self.before_key();
         (self.is_stale, self.tapped, self.turns) = (true, None, None);
         if !matches!(touch, Touch::Release(_)) {
             self.take_back_command();
@@ -1513,6 +1514,9 @@ impl<A: App> Shell<A> {
         }
         if let Some(wish) = self.wish.take() {
             self.grant(wish);
+        }
+        if is_person {
+            self.feel(touch, &before_key, change);
         }
         self.changes = Some(self.now);
         // Going through the ways there are is not using one of them, and neither is the rest of the key that did it.
@@ -1688,7 +1692,7 @@ impl<A: App> Shell<A> {
                 // Whoever makes it louder wants to hear it.
                 self.settings.sound = Some(true);
                 self.settings.speaker.volume = self.settings.speaker.volume.step(steps);
-                self.started = Some(NOTE);
+                self.cue(Cue::Loud);
             }
             (_, Some(Quick::Light)) if steps != 0 => {
                 // It is off only in the settings, so that nobody looks for the way back in the dark.

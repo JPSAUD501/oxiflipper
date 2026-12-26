@@ -5,6 +5,7 @@ use core::ops::Range;
 use crate::{
     action::{Action, Aside},
     drawing::Drawing,
+    feel::Feel,
     frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH, digest},
     keys::{Key, Turn},
     letters::Weight,
@@ -233,6 +234,11 @@ impl<'f> Canvas<'f> {
     }
 
     /// Whether it did before, on another screen of the same thing.
+    /// Where the keys are on this picture, for how they feel.
+    pub(crate) const fn feels(&mut self) -> &mut Feel {
+        self.frame.feels()
+    }
+
     pub(crate) fn is_name_read(&self, name: &str) -> bool {
         self.moment.reads_all || self.moment.names_read.has(digest(0, name))
     }

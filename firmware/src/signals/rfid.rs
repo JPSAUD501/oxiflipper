@@ -21,7 +21,10 @@ use super::{
     player::{Feed, Registers, play},
     wave::{self, wave},
 };
-use crate::bench::{LentPin, Silent};
+use crate::{
+    bench::{LentPin, Silent},
+    held::{Held, keep_still},
+};
 
 const TIMER_1: u8 = 1;
 const TIMER_2: u8 = 1;
@@ -62,6 +65,7 @@ pub struct Field<'b> {
     /// Low while a card talks. A field that writes has to have the whole antenna.
     pull: Pull<'b>,
     _contact: Flex<'b>,
+    _still: Held,
 }
 
 impl<'b> Field<'b> {
@@ -79,7 +83,7 @@ impl<'b> Field<'b> {
         // It stays with the timer, and goes low with `out`.
         core::mem::forget(pin);
         to.timer.cr1().modify(|w| w.set_cen(true));
-        Some(Self { _out: out, beat, to, _timer: timer, pull, _contact: contact })
+        Some(Self { _out: out, beat, to, _timer: timer, pull, _contact: contact, _still: keep_still() })
     }
 
     /// Turns the field off where a pulse is low, and has it on again after the last one. The lengths are whole waves, so
@@ -136,6 +140,7 @@ pub async fn be_card<S: Source>(coil: Coil<'_>, dma: Dma<'_>, source: &mut S) ->
 
 /// The frequency of the field around the device, if a reader makes one. It takes 20 ms.
 pub async fn reader(coil: Coil<'_>) -> Option<u32> {
+    let _still = keep_still();
     let Coil { timer, clock, pull, contact } = coil;
     let _contact = ground(contact);
     let _pull = Pull::off(pull);

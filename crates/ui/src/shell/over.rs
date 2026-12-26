@@ -2,7 +2,7 @@
 
 //! What comes by itself over the screens, and what a work that goes on asks of the person.
 
-use oxiflipper_design::{Key, Signal, Touch};
+use oxiflipper_design::{Cue, Key, Signal, Touch};
 use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
 
 use super::{Call, Does, Scene, Shell};
@@ -260,6 +260,7 @@ impl<A: App> Shell<A> {
         if self.has.turn_off {
             self.quiet();
             self.scene = Some((Scene::Off, self.now));
+            self.cue(Cue::TurnsOff);
         }
     }
 

@@ -8,6 +8,7 @@ use crate::{
     Drawing, Icon,
     action::Action,
     canvas::{Area, Canvas},
+    feel::Place,
     frame::Ink,
     keys::{Key, Touch, Turn},
     letters::{Align, LINE, Label, Name, Rule, Weight, fits},
@@ -153,6 +154,7 @@ impl Launcher<'_> {
             return;
         }
         let selected = within(self.selected, self.count);
+        canvas.feels().at = Some(Place { at: selected, of: self.count });
         match self.style {
             Style::List => self.list(canvas, selected, canvas.height() / 3, Weight::Bold),
             Style::Wii => self.tiles(canvas, selected),

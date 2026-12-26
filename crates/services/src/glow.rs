@@ -3,8 +3,8 @@
 //! What the lights show when more than one thing has something to say, and how bright, how loud and how strong the person
 //! wants it.
 
-use oxiflipper_design::Color;
-use oxiflipper_parts::light;
+use oxiflipper_design::{Color, Light, Pattern};
+use oxiflipper_parts::light::Way;
 
 use crate::{battery::Use, colors::Rgb};
 
@@ -74,8 +74,10 @@ impl Night {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Layers {
     /// What the screen says.
-    pub screen: Option<Color>,
+    pub screen: Option<Saying>,
     pub is_display_lit: bool,
+    /// The light of the display goes on and off to call the person.
+    pub is_calling: bool,
     pub guest: Guest,
     pub battery: Option<Use>,
     /// Whether the lights of a ringing alarm are on right now.
@@ -95,12 +97,39 @@ pub struct Guest {
     pub is_alone: bool,
 }
 
+/// A pattern of the light, and when it began, so that the same one can begin again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Saying {
+    pub color: Color,
+    pub light: Light,
+    /// In milliseconds.
+    pub since: u32,
+}
+
+impl Saying {
+    /// What insists begins again with each of its rounds, so that all that it says stays together.
+    pub const fn of(pattern: &Pattern, since: u32) -> Self {
+        let light = if pattern.insists { pattern.light.once() } else { pattern.light };
+        Self { color: pattern.color, light, since }
+    }
+}
+
+/// How the light of three colors is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Glow {
+    #[default]
+    Dark,
+    Still(Rgb),
+    Says(Saying),
+}
+
 /// What both lights show.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Shown {
-    pub color: Rgb,
+    pub glow: Glow,
     /// From 0 to 255 of what the person chose.
     pub display: u8,
+    pub way: Way,
     /// As bright as they get, whatever the person chose.
     pub is_forced: bool,
 }
@@ -109,33 +138,28 @@ impl Layers {
     /// What a screen says covers what the battery says, which comes back after it.
     pub fn shown(&self) -> Shown {
         const FULL: u8 = u8::MAX;
+        let quick = Shown { glow: Glow::Dark, display: 0, way: Way::Quick, is_forced: false };
         if self.is_dark {
-            return Shown { color: Rgb::default(), display: 0, is_forced: false };
+            return quick;
         }
         let Guest { color: guest, display, is_alone } = self.guest;
+        let guest = guest.map(|color| if color == Rgb::default() { Glow::Dark } else { Glow::Still(color) });
         if is_alone && self.alarm.is_none() {
-            return Shown { color: guest.unwrap_or_default(), display: display.unwrap_or(FULL), is_forced: true };
+            let glow = guest.unwrap_or_default();
+            return Shown { glow, display: display.unwrap_or(FULL), is_forced: true, ..quick };
         }
         let battery = match self.battery {
-            Some(Use::Charging) => Some(Color::Red),
-            Some(Use::Full) => Some(Color::Green),
+            Some(Use::Charging) => Some(Saying { color: Color::Red, light: Light::CHARGING, since: 0 }),
+            Some(Use::Full) => Some(Saying { color: Color::Green, light: Light::Steady, since: 0 }),
             _ => None,
         };
-        let says = |color| Rgb::from(light::mix(color));
-        let display = match self.alarm {
-            Some(is_lit) => {
-                if is_lit {
-                    FULL
-                } else {
-                    0
-                }
-            }
-            None if self.is_display_lit => display.unwrap_or(FULL),
-            None => 0,
-        };
+        let is_lit = self.alarm.unwrap_or(self.is_display_lit);
+        let display = display.filter(|_| self.alarm.is_none()).unwrap_or(FULL);
+        let goes_out = !is_lit && self.alarm.is_none() && !self.is_calling;
         Shown {
-            color: self.screen.map(says).or(guest).or(battery.map(says)).unwrap_or_default(),
-            display,
+            glow: self.screen.map(Glow::Says).or(guest).or(battery.map(Glow::Says)).unwrap_or_default(),
+            display: if is_lit { display } else { 0 },
+            way: if goes_out { Way::Slow } else { Way::Quick },
             is_forced: self.alarm.is_some(),
         }
     }

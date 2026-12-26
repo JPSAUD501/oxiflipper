@@ -246,6 +246,11 @@ impl Locked {
         Did::Nothing
     }
 
+    /// When the last wrong passcode was.
+    pub const fn refused(&self) -> Option<u32> {
+        self.refused
+    }
+
     /// Whether the person is doing something on it, so that every key counts.
     pub fn is_asking(&self) -> bool {
         matches!(self.screen, Screen::Asks(_) | Screen::Panel(_))

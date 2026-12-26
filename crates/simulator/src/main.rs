@@ -12,6 +12,7 @@ mod apps;
 mod brand;
 mod gallery;
 mod sheet;
+mod sounds;
 
 use sheet::Sheet;
 
@@ -26,7 +27,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("gallery") => gallery::write(&root.join("docs/design/gallery")),
         Some("brand") => brand::write(&root.join("assets/brand")),
-        _ => Err("say what to draw: screens, gallery or brand".into()),
+        Some("sounds") => sounds::write(&root.join("target/sounds")),
+        _ => Err("say what to make: screens, gallery, brand or sounds".into()),
     }
 }
 

@@ -19,6 +19,7 @@ use super::{
     Dma,
     recorder::{Filter, Input, Recorder},
 };
+use crate::held::{Held, keep_still};
 
 /// What it takes to hear the antenna.
 pub struct Ear<'b> {
@@ -38,6 +39,7 @@ impl<'b> Ear<'b> {
     /// Hears whatever is on the antenna by then.
     pub async fn listen(self) -> Listener<'b> {
         let Self { timer, dma, comparator, pin } = self;
+        let still = keep_still();
         pac::COMP1.csr().write(|w| {
             w.set_pwrmode(PowerMode::MediumSpeed);
             // 0.6 V: upstream's name for it, `1_2VREFINT`, is one half of the reference of 1.2 V.
@@ -53,13 +55,14 @@ impl<'b> Ear<'b> {
         // The reference has to get there first, which takes up to 200 us.
         Timer::after_millis(1).await;
         let input = Input { channel: 3, high: Level::High, filter: Filter::None, remap: COMPARATOR_1 };
-        Listener { recorder: Recorder::new(timer, dma, Flex::new(pin), input, SILENCE), _comparator: comparator }
+        Listener { recorder: Recorder::new(timer, dma, Flex::new(pin), input, SILENCE), _comparator: comparator, _still: still }
     }
 }
 
 pub struct Listener<'b> {
     recorder: Recorder<'b>,
     _comparator: On<'b>,
+    _still: Held,
 }
 
 impl Listener<'_> {

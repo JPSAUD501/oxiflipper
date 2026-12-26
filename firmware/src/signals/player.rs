@@ -24,7 +24,7 @@ use oxiflipper_edges::{Entry, Plan, Progress, Queue};
 use oxiflipper_signal::{Pulse, Source};
 
 use super::{Dma, LENGTH, RINGS};
-use crate::interrupts::Interrupts;
+use crate::{held::keep_still, interrupts::Interrupts};
 
 /// Why a signal ended before its last pulse. The pin is at rest by then.
 #[derive(Debug, defmt::Format)]
@@ -58,6 +58,7 @@ pub(super) async fn play<S: Source>(
     source: &mut S,
     connect: impl FnOnce(),
 ) -> Result<(), Stopped<S::Error>> {
+    let _still = keep_still();
     let Feed { dma, request, to } = feed;
     let mut channels = [Channel::new(dma.first, Interrupts), Channel::new(dma.second, Interrupts)];
     let mut player = Player::new(&mut channels, request, to, &mut plan);

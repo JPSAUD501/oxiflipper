@@ -6,6 +6,7 @@
 use crate::{
     action::Action,
     canvas::{Area, Canvas},
+    feel,
     frame::Ink,
     keyboard::{DIGITS, LETTERS, SYMBOLS, capital},
     keys::{Key, Touch, Turn},
@@ -479,6 +480,7 @@ impl Typewriter {
         let (room, portrait) = (canvas.area(), canvas.is_portrait());
         let (_, count) = self.columns();
         canvas.answer();
+        canvas.feels().at = Some(feel::Place { at: self.at, of: 0 });
         for at in 0..self.count() {
             if let (Some(place), Some(key)) = (self.place_at(at), self.key(at, room, portrait)) {
                 self.draw_key(canvas, place, key, at == self.at, words);

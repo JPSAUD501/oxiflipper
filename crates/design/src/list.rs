@@ -6,6 +6,7 @@ use crate::{
     canvas::{Area, Canvas},
     drawing,
     drawing::Drawing,
+    feel::Place,
     frame::Ink,
     keys::{Key, Touch},
     letters::{Align, LINE, Label, Rule, Weight},
@@ -352,7 +353,10 @@ impl Detail<'_> {
         match self {
             Self::Text(text) | Self::Choice(text) if text.rule == Rule::Ours => canvas.aim_with_words(text.text),
             Self::Text(text) | Self::Choice(text) => canvas.aim_with(text.text),
-            Self::Switch(is_on) => canvas.aim_with(if *is_on { "on" } else { "off" }),
+            Self::Switch(is_on) => {
+                canvas.feels().switch = Some(*is_on);
+                canvas.aim_with(if *is_on { "on" } else { "off" });
+            }
             Self::None | Self::News(_) | Self::Chosen(_) | Self::More | Self::Carried | Self::Strength(_) => {}
         }
     }
@@ -469,6 +473,7 @@ impl List<'_> {
 
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Some(selected) = self.selected() else { return };
+        canvas.feels().at = Some(Place { at: selected, of: self.count });
         let (count, height, portrait) = (self.count as i32, canvas.height(), canvas.is_portrait());
         let most_lines = (height - ROW + 1).max(0) / LINE;
         let more_lines = |width| {

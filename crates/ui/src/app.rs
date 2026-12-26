@@ -2,7 +2,7 @@
 
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
-use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
+use oxiflipper_design::{Cue, Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
@@ -233,14 +233,25 @@ pub struct Nature {
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
+    /// How it is said, where that is more than the signal is for: somebody was paired, and not only "done".
+    pub cue: Option<Cue>,
 }
 
 impl Nature {
     /// Nothing goes on, and it stays until the person leaves.
-    pub const STILL: Self =
-        Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false, stays_open: false };
+    pub const STILL: Self = Self {
+        says: Says::Nothing,
+        end: None,
+        is_awaited: false,
+        is_only_for_person: false,
+        stays_open: false,
+        cue: None,
+    };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
+        if let Some(cue) = self.cue {
+            return Some(cue.pattern());
+        }
         match self.says {
             Says::Nothing => None,
             Says::Critical => Some(Signal::Working.pattern()),

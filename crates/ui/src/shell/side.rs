@@ -3,7 +3,7 @@
 //! What goes on beside the screen, and how the card is. There is one place for each [`Beside`], so nothing can go on there
 //! that the person does not see and that Back or a row of the quick panel does not end.
 
-use oxiflipper_design::Signal;
+use oxiflipper_design::{Cue, Signal};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
 
 use super::{App, Does, Scene, Shell};
@@ -291,10 +291,15 @@ impl<A: App> Shell<A> {
     /// on by itself. While something [critical](Says::Critical) goes on they hear it after that.
     pub fn sd_card(&mut self, card: SdCard) {
         let was_missing = self.card == Some(SdCard::Missing);
+        let is_out = card == SdCard::Missing && self.card.is_some_and(|before| before != SdCard::Missing);
         // When the device starts there is a card already, and nobody put it in.
         self.is_put_in = was_missing || self.is_put_in && self.card == Some(SdCard::Reading);
         (self.card, self.card_news, self.is_stale) = (Some(card), Some(card), true);
         self.tell_of_card();
+        // What it was needed for says more.
+        if is_out && self.started.is_none() && self.scene.is_none() {
+            self.cue(Cue::CardOut);
+        }
     }
 
     pub(super) fn tell_of_card(&mut self) {
@@ -306,18 +311,12 @@ impl<A: App> Shell<A> {
             change
         });
         if core::mem::take(&mut self.is_put_in) && !self.is_locked() && self.scene.is_none() {
-            let signal = match card {
-                SdCard::Ready { .. } => Some(Signal::Done),
+            match card {
+                SdCard::Ready { .. } => self.cue(Cue::CardIn),
                 // The screen that came says so already.
-                SdCard::Bad(_) if change == Change::Stay => Some(Signal::Failed),
-                SdCard::Reading => {
-                    self.is_put_in = true;
-                    None
-                }
-                SdCard::Bad(_) | SdCard::Missing => None,
-            };
-            if signal.is_some() {
-                self.say_once(signal.map(Signal::pattern));
+                SdCard::Bad(_) if change == Change::Stay => self.say_once(Some(Signal::Failed.pattern())),
+                SdCard::Reading => self.is_put_in = true,
+                SdCard::Bad(_) | SdCard::Missing => {}
             }
         }
     }

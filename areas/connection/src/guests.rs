@@ -5,6 +5,7 @@
 //! screen.
 
 use oxiflipper_design::{
+    Cue,
     Action, Content, Icon, Label, Message, Name, Picture, Question, Signal, Text, View,
     system::{Prompt, Who},
 };
@@ -201,6 +202,10 @@ impl Guest for Visit {
             Self::NotPaired | Self::NoRoom | Self::PairingsLost | Self::ConnectionLost => Signal::Failed,
             _ => Signal::Attention,
         }
+    }
+
+    fn cue(&self) -> Option<Cue> {
+        matches!(self, Self::Paired).then_some(Cue::Paired)
     }
 
     fn count(&self) -> usize {

@@ -130,7 +130,9 @@ names! {
     VibrationKeys "vibration.keys"
     VibrationWhen "vibration.when"
     VibrationOn "vibration.on"
+    VibrationTicks "vibration.ticks"
     SpeakerVolume "speaker.volume"
+    SpeakerKeys "speaker.keys"
     ModsSend "mods.send"
     AdvancedUnits "advanced.units"
     AdvancedLongNames "advanced.long_names"
@@ -468,7 +470,9 @@ impl Page {
                 Item::Set(Named::VibrationKeys),
                 Item::Set(Named::VibrationWhen),
                 Item::Set(Named::VibrationOn),
+                Item::Set(Named::VibrationTicks),
                 Item::Set(Named::SpeakerVolume),
+                Item::Set(Named::SpeakerKeys),
                 Item::Favorite,
             ],
             Self::Advanced => &[
@@ -533,6 +537,7 @@ impl Seen<'_> {
             Item::Area(area) => (self.has)(area.name()),
             Item::Set(Named::DeviceSound) => settings.sound.is_some(),
             Item::Set(Named::VibrationWhen) => settings.vibration.keys.get() > 0,
+            Item::Set(Named::VibrationTicks) => settings.vibration.on,
             Item::Set(Named::ClockMidnight) => settings.clock.hours == Hours::H12,
             Item::Set(Named::IdentityAddress) => settings.identity.name.get().is_some(),
             Item::Set(Named::LockAsks)

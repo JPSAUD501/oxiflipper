@@ -2,6 +2,7 @@
 
 use crate::{
     action::{Action, Aside, Meaning, Needs, Takes},
+    feel::Feel,
     keys::{Key, Touch},
 };
 
@@ -44,6 +45,7 @@ pub struct Frame {
     /// OK answers or types here, and does not only open something.
     is_answered: bool,
     are_arrows_held: bool,
+    feel: Feel,
 }
 
 /// What OK will do, as far as it matters before the person can tell what it acts on.
@@ -118,7 +120,17 @@ impl Frame {
             title: 0,
             is_answered: false,
             are_arrows_held: false,
+            feel: Feel { at: None, switch: None, typed: None, values: 0 },
         }
+    }
+
+    /// Where the keys are on it.
+    pub const fn feel(&self) -> Feel {
+        Feel { values: self.values, ..self.feel }
+    }
+
+    pub(crate) const fn feels(&mut self) -> &mut Feel {
+        &mut self.feel
     }
 
     pub fn fit(&self) -> Fit {

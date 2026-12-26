@@ -16,7 +16,7 @@ use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_services::{battery::Notice, kept::Boot};
+use oxiflipper_services::{battery::Notice, glow::Saying, kept::Boot};
 use oxiflipper_ui::{
     Ending, SdCard, Settings, Shell, Told,
     oxi::ProblemCode,
@@ -65,7 +65,12 @@ pub async fn run(wires: Wires) {
     let mut trial = Some(now + TRIAL);
     let mut turn = pin!(bus.take());
     loop {
-        let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
+        let says = shell.says_now();
+        let new = Wish {
+            says: says.map(|(pattern, since)| Saying::of(&pattern, since)),
+            is_display_lit: shell.is_lit(),
+            is_calling: says.is_some_and(|(pattern, _)| pattern.insists),
+        };
         if new != wish {
             wish = new;
             light::wish(wish);
@@ -75,7 +80,8 @@ pub async fn run(wires: Wires) {
             feedback::play(pattern);
         }
 
-        let is_busy = wish != Wish::default() || started.is_some() || !contacts.is_at_rest();
+        // The colored light goes on by itself.
+        let is_busy = wish.is_display_lit || wish.is_calling || started.is_some() || !contacts.is_at_rest();
         if !shell.is_due() {
             // A place in the line that nobody asks about any more would keep the card waiting.
             turn.set(bus.take());

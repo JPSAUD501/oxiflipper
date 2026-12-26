@@ -14,7 +14,7 @@ mod tabs;
 mod work;
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Details, Icon, Key, Line, Message, Name, Picture, Progress, Scroll, Signal, Touch, View,
+    Action, Canvas, Content, Cue, Details, Icon, Key, Line, Message, Name, Picture, Progress, Scroll, Signal, Touch, View,
     brand::MARK,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -479,9 +479,12 @@ impl Area for Home {
     fn nature(&self) -> Nature {
         match &self.screen {
             Screen::Clock { .. } => Nature { is_awaited: true, ..Nature::STILL },
-            Screen::Level { .. } => {
-                Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(CELEBRATES)), ..Nature::STILL }
-            }
+            Screen::Level { .. } => Nature {
+                says: Says::Signal(Signal::Done),
+                end: Some(End::Screen(CELEBRATES)),
+                cue: Some(Cue::LevelUp),
+                ..Nature::STILL
+            },
             Screen::Removed { .. } => Nature { says: Says::Signal(Signal::Done), ..Nature::STILL },
             Screen::Problem { .. } => Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL },
             _ => Nature::STILL,

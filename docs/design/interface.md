@@ -273,22 +273,45 @@ The black band with a shield is only on the firmware's own questions. Under the 
 
 ## Light, vibration and sound
 
-The same few signals everywhere, so that a person can use the device without looking. The rhythm carries the meaning and the color repeats it, for who does not tell red from green. A screen or a mod gives a [`Signal`](../../crates/design/src/signal.rs), never a color or a tone. Done, Failed and the bytes end by themselves, Attention and Alarm end with any key, and the others last as long as what they say. Vibration and sound only come once, when it starts, but for the alarm. What comes while the work goes on, such as a remote that was heard, is said once over the light of the work: `Change::Heard`.
+One device speaks with them, so they are one family and go by the clock of the picture: a success has its light, its short push and its first note in the frame where its check begins. The rhythm carries the meaning and the color repeats it, for who does not tell red from green and for who does not look. A screen or a mod gives a [`Signal`](../../crates/design/src/signal.rs), never a color or a tone. What the device says beside those is a [`Cue`](../../crates/design/src/cue.rs), and only the firmware gives one. No signal is the only one to say something: the screen says it too.
+
+Done, Failed and the bytes end by themselves, Attention and Alarm end with any key, and the others last as long as what they say. Vibration and sound come once, when it starts, but for the alarm. What comes while the work goes on, such as a remote that was heard, is said once over the light of the work: `Change::Heard`.
 
 | | Light | Vibration | Sound |
 | --- | --- | --- | --- |
 | **Done** | Green, once | One short | Two notes, going up |
+| **Sent**, and all of it went out | The same | The same | A slide up, away from here |
+| **Read**, and it can be used | The same | The same | Three notes, going up |
 | **Failed** | Red, twice | Two short | Two notes, going down |
-| **Working** | Blue, slow, while it lasts | None | None |
-| **Waiting**: it works, and something that it needs has not come | Blue, two short, while it lasts | None | None |
+| **Wrong**, a passcode, and the person tries again | Red, once | Two ticks | Two low notes, going down |
+| **Working** | Blue, breathes slowly, while it lasts | None | None |
+| **Waiting**: it works, and something that it needs has not come | Blue, two short breaths, while it lasts | None | None |
 | **Sending**, answering a reader, or typing on a computer | Purple, steady, while it lasts | A tick when it starts | None |
 | **One command**, a key of a remote | Purple, short | None | None |
-| **Attention** | Amber, long and short, until a key is pressed | One long | One note |
+| **Attention** | Amber, long and short, until a key is pressed | One long | One note, twice |
 | **Alarm**, at the time that the person set | Amber, two short, until a key is pressed | Two, again and again | Two notes far apart, again and again |
 | **A byte** out, in, or broken, on a line between two other things | Blue, green or red, a blink | None | None |
-| **Asking**, only the firmware, and no mod can give it | White, steady | Short, then long | One note |
+| **Asking**, only the firmware, and no mod can give it | White, steady | Short, then long | It goes up and stays there |
+| **Paired** | Green, once | Two short | Four notes, a call and its answer |
+| **Level up** | White, short and long | Three short | The whole chord, going up |
+| **A card** goes in, or out | Green when it goes in | Short, or a tick | A slide up, or down |
+| **The cable** comes, or the battery begins to fill | Red breathes, and green stays when it is full | A tick | Two notes up, or three |
+| **The start** | White, fades | None | The first note as the dolphin leaps, the second as it lands |
+| **Turning off** | None | A short push at the end | Three notes down as the picture closes |
+| **A key**: another screen, the one before, another row, a letter, a switch | None | None | If the person wants it: a click of 8 to 50 ms that goes up or down with it |
+| **A key held long enough**, and the end of a list | None | A tick, if the person wants it | The same: a slide up, or one low click |
 
-No signal is the only one to say something: the screen says it too. Silent mode turns off sound and vibration, never the light or the screen. The alarm is the exception, because the person asked to be called: its pattern `insists`, so its vibration and its notes come again with each round, and the display blinks with the light. No area has one yet.
+**The sounds are one chord.** The buzzer plays one square tone at a time, and has little to give below 600 Hz (**Assumed**). So all of them are the notes of E major from 659 to 1976 Hz, which sound well in any order, and B and E, a fourth apart, are in nearly all. Up is for what comes, goes on or went well. Down is for what goes, ends or did not. The last note fades, because a square tone that is cut off sounds like an error. The alarm is outside the family: it has to wake somebody.
+
+**Ticks are on at first and the sounds of keys are off.** A tick says something that the eye misses: the list went around, or the finger may go. A click for each key is heard by everyone in the room, hundreds of times in a day. Both are in the settings of vibration and sound.
+
+**Silent is silent.** It turns off sound and vibration, never the light or the screen. The alarm is the exception, because the person asked to be called: its pattern `insists`, so its vibration and its notes come again with each round, and the display blinks with the light. No area has one yet.
+
+**Nothing moves or sounds while something listens closely.** Who sends or reads pulses by the clock, has the 125 kHz field on, or records, holds [`keep_still`](../../firmware/src/held.rs). What happens then is said when that is over, unless more than 0.4 s went by.
+
+**No light is switched on or off, it comes and goes.** The light of the display comes up in 0.1 s and goes down in 0.6 s, so who still reads has time for a key. The colored light starts at once and fades, and what lasts breathes. The lamp does that by itself, from the pattern, with the processor asleep. A mod's own color, and the color of a test, stay as they are given.
+
+`cargo sounds` writes each of them as a file into `target/sounds`, and all in a row, with the shape of the wave that the buzzer gets. A computer's speaker makes more of the low notes than the buzzer does.
 
 The light of the display goes off half a minute after the last key, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
 

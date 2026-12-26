@@ -151,7 +151,7 @@ fn disturb(every: u32, busy: u32) {
 
 /// The script tells two parts from each other by this.
 async fn rest() {
-    Timer::after_millis(700).await;
+    Timer::after_millis(900).await;
 }
 
 fn choose(colors: Option<Look>) {
@@ -166,7 +166,7 @@ fn choose_at(display: u8, colors: Option<Look>) {
 }
 
 fn light_display(is_display_lit: bool) {
-    light::wish(light::Wish { color: None, is_display_lit });
+    light::wish(light::Wish { is_display_lit, ..light::Wish::default() });
 }
 
 #[embassy_executor::task]
