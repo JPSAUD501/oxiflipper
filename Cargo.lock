@@ -2362,6 +2362,7 @@ dependencies = [
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-usb",
+ "oxiflipper-whole",
  "panic-probe",
 ]
 
