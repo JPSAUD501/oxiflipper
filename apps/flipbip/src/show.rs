@@ -146,8 +146,9 @@ impl FlipBip {
                 Entry::Coin(coin) => Row::new(coin.name(), open),
                 Entry::Words => Row::new(words.words, Action::press(words.see)),
                 Entry::Passphrase => {
-                    let state = if self.passphrase.is_empty() { words.off } else { words.on };
-                    Row::new(words.passphrase, Action::press(words.change)).detail(Detail::Text(state.into()))
+                    // A word beside it would have no room with the device held upright.
+                    let detail = if self.passphrase.is_empty() { Detail::None } else { Detail::Chosen(true) };
+                    Row::new(words.passphrase, Action::press(words.change)).detail(detail)
                 }
                 Entry::Save => Row::of(Action::press(words.save)),
                 Entry::Other(source) => {
