@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from pathlib import Path
+from typing import NoReturn
 
 from built import complaint
 
@@ -27,6 +28,18 @@ PATIENCE = 60
 
 class NoEmulator(Exception):
     pass
+
+
+def end_when_stopped() -> None:
+    """Has whoever stops this script end it as an error does, so that no emulator is left behind."""
+
+    def stop(number: int, _: object) -> NoReturn:
+        signal.signal(number, signal.SIG_IGN)  # `timeout` sends it twice, and the second would cut the end short.
+        sys.exit(128 + number)
+
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(number) == signal.SIG_DFL:  # `nohup` asks to outlive the terminal.
+            signal.signal(number, stop)
 
 
 class Trial:
@@ -47,6 +60,7 @@ class Trial:
     ):
         if why := complaint(emulator):
             raise NoEmulator(why)
+        end_when_stopped()
         sys.path.insert(0, str(emulator / "scripts"))
         # Short, because the path of a socket has at most 107 bytes.
         self.name = f"trial-{os.getpid()}"
