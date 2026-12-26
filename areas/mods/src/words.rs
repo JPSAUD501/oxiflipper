@@ -23,7 +23,7 @@ pub const NOTHING_FOUND: Both = Both("Nothing found", "Nada encontrado");
 pub const SHORTER: Both = Both("Try a shorter word", "Tente uma palavra menor");
 
 pub const MANAGE: Both = Both("Manage", "Gerenciar");
-pub const MAY_DO: Both = Both("May do", "Permissões");
+pub const MAY_DO: Both = Both("Allowed to", "Permissões");
 pub const ITS_FILES: Both = Both("Its files", "Arquivos");
 pub const FAVORITE: Both = Both("Favorite", "Favorito");
 pub const MOVE: Both = Both("Move", "Mover");
@@ -62,17 +62,18 @@ pub const DELETING: Both = Both("Deleting", "Apagando");
 pub const DELETED: Both = Both("Deleted", "Apagado");
 pub const IN_THE_TRASH: Both = Both("In the trash", "Na lixeira");
 
-pub const WRITE: Both = Both("Write", "Gravar");
+pub const WRITE_TO_IT: Both = Both("Write to it", "Gravar nela");
 
+/// What it may do, under [`MAY_DO`].
 pub const fn right(right: Right) -> Both {
     match right {
-        Right::Keyboard => Both("Keyboard", "Teclado"),
-        Right::AllFiles => Both("All files", "Arquivos"),
-        Right::Write => WRITE,
-        Right::Pins => PINS,
-        Right::Radio => Both("Radio", "Rádio"),
-        Right::Card => Both("Card", "Cartão"),
-        Right::Internet => Both("Internet", "Internet"),
+        Right::Keyboard => Both("Type on a PC", "Digitar no PC"),
+        Right::AllFiles => Both("See your files", "Ver arquivos"),
+        Right::Write => Both("Change files", "Mudar arquivos"),
+        Right::Pins => Both("Use the pins", "Usar pinos"),
+        Right::Radio => Both("Hear the radio", "Ouvir o rádio"),
+        Right::Card => Both("Read cards", "Ler cartões"),
+        Right::Internet => Both("Use internet", "Usar internet"),
     }
 }
 
