@@ -4,7 +4,7 @@ use core::task::{Context, Poll};
 
 use embassy_time::{Duration, Instant};
 use oxiflipper_cc1101::{self as cc1101, Board, Direct, Payload, Radio, Station, Strength, Trouble, Tuner};
-use oxiflipper_ports::{Ear, Emitter, RadioGone, LONGEST_PACKET, Late, Limits, Meter, Packet, Unheard};
+use oxiflipper_ports::{Ear, Emitter, LONGEST_PACKET, Late, Limits, Meter, Packet, RadioGone, Unheard};
 use oxiflipper_signal::{Carrier, Pulse};
 
 use super::{Law, barred};
@@ -34,7 +34,8 @@ pub trait Side {
 
     fn listen_for_packets(&mut self, to: &Station<cc1101::Packets>) -> Result<(), Trouble>;
 
-    fn poll_packet(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, RadioGone>>;
+    fn poll_packet(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET])
+    -> Poll<Result<Packet, RadioGone>>;
 
     fn send_packet(&mut self, bytes: &[u8], limits: Limits) -> Result<(), Unheard>;
 
@@ -183,7 +184,11 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
         self.packets.listen(to)
     }
 
-    fn poll_packet(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, RadioGone>> {
+    fn poll_packet(
+        &mut self,
+        cx: &mut Context<'_>,
+        into: &mut [u8; LONGEST_PACKET],
+    ) -> Poll<Result<Packet, RadioGone>> {
         match self.packets.look(into) {
             Ok(Some(packet)) => Poll::Ready(Ok(Packet { length: packet.length, strength: tenths(packet.strength) })),
             Ok(None) => {

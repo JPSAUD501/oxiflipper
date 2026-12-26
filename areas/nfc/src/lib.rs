@@ -3,7 +3,8 @@
 //! Cards and tags at 13.56 MHz: one is read, saved, used in the place of the real one, copied to another tag, unlocked,
 //! and looked into. What every card, tag and contact key has on its screens is in `oxiflipper-tags`.
 //!
-//! It is begun and not finished, so the device does not show it yet: nothing in the firmware gives it the antenna.
+//! It is begun and not finished, so the device does not show it yet. The firmware can give its jobs the antenna, and no
+//! task there starts one.
 
 #![no_std]
 #![forbid(unsafe_code)]

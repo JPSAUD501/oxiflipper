@@ -17,8 +17,8 @@ use oxiflipper_cc1101::{
     self as cc1101, Airtime, Direct, Frequency, Place, Preset, Range, Refusal, Rules, Station, Trouble,
 };
 use oxiflipper_ports::{
-    Antenna, Band, Barred, Ear, Emitter, RadioGone, LONGEST_PACKET, Limits, Meter, Packet, Packets, Radio, Region, Tuning,
-    Unheard, Untuned, Used,
+    Antenna, Band, Barred, Ear, Emitter, LONGEST_PACKET, Limits, Meter, Packet, Packets, Radio, RadioGone, Region,
+    Tuning, Unheard, Untuned, Used,
 };
 
 pub mod half;

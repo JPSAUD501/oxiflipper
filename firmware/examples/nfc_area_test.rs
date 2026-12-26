@@ -369,7 +369,8 @@ async fn work(
                 let files = Card::new(desk.card());
                 let job = || {
                     let permit = permit.as_ref();
-                    weighed(jobs::nfc::work(work, permit, shared, &mut rings, random, files, held, stop, &tell))
+                    let lent = jobs::nfc::Lent { shared, rings: &mut rings, random, files, held };
+                    weighed(jobs::nfc::work(work, permit, lent, stop, &tell))
                 };
                 match select(running.run(clock, job), DROP.wait()).await {
                     Either::First(ending) => ending,
