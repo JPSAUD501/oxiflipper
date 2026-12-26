@@ -64,6 +64,12 @@ impl Path {
         Ok(())
     }
 
+    /// The room of a path that leads nowhere now, for something else. It is the root of the card after this.
+    pub(crate) fn lend(&mut self) -> &mut [u8; LONGEST_PATH] {
+        (self.length, self.root) = (0, Root::Card);
+        &mut self.bytes
+    }
+
     /// As the card has it.
     pub fn on_card(&self) -> &str {
         str::from_utf8(&self.bytes[..self.length]).unwrap_or_default()

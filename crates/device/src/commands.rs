@@ -161,6 +161,11 @@ impl<D: Device> DeviceCommands<D> {
         Self { device }
     }
 
+    #[inline(never)]
+    fn say_device(&self, form: Form, at: &mut usize, page: &mut Page<'_>) -> Next {
+        say_facts(page, facts::DEVICE, at, &self.device.facts(), form)
+    }
+
     fn log(&mut self, level: Option<LogLevel>, is_on: &mut bool, now: u64, page: &mut Page<'_>) -> Next {
         if !*is_on {
             *is_on = true;
@@ -462,7 +467,8 @@ fn right(page: &mut Page<'_>, width: usize, write: impl FnOnce(&mut Page<'_>)) {
     page.spaces(width.saturating_sub(number.len())).raw(number.written());
 }
 
-/// Writes as many facts as there is room for.
+/// Writes as many facts as there is room for. Its paper is off the stack while another command waits for the card.
+#[inline(never)]
 fn say_facts<S: Source>(
     page: &mut Page<'_>,
     rows: &[Row<S>],
@@ -550,7 +556,7 @@ impl<D: Device> Commands for DeviceCommands<D> {
             Run::Say(text) => {
                 page.text(text);
             }
-            Run::Facts { form, at } => return say_facts(page, facts::DEVICE, at, &self.device.facts(), *form),
+            Run::Facts { form, at } => return self.say_device(*form, at, page),
             Run::Power { read, at } => {
                 let power = match read {
                     Some(power) => power,

@@ -61,6 +61,7 @@ cargo test
 cargo firmware-lint                             # clippy for the chip
 cargo device-lint                               # the same, for the crates that run there: a new one joins the list in .cargo/config.toml
 cargo firmware                                  # links only if it fits beside the radio stack
+cargo budget                                    # what it takes, and that no part from the card is too large
 cargo modules --example module_test             # what is loaded from the card, and a firmware that loads it
 cargo screens && cargo gallery && cargo brand   # must leave no difference in git
 cargo protocol                                  # the same, for the types made from the .proto files
@@ -68,7 +69,7 @@ cargo protocol                                  # the same, for the types made f
 
 - **A change someone can see** is looked at. Run `cargo screens` and open the images in `docs/screens`, in both languages and both ways to hold it. Add a new screen to the `scenes` of its area. When a piece of the design system changes, run `cargo gallery` and look at [its sheets](docs/design/gallery) whole: a change to one piece reaches every screen.
 - **"It compiles" says nothing about the hardware.** When a change touches a pin, a clock, a bus or a radio and was not tried on a device, say so in the pull request.
-- **Size counts.** Say in the pull request how much a new dependency or protocol added to the firmware.
+- **Size counts.** Say in the pull request how much a new dependency or protocol added to the firmware. `cargo budget` says what each crate takes, and the summary of the CI job says what changed since main.
 
 ## Reading upstream
 

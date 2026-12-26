@@ -51,7 +51,7 @@ There are three, and all are `svc 0` with a number in `r0` and a length in `r1`:
 | `Ask` | It needs something that only the firmware has, such as a file. It gets the answer. |
 | `Fail` | It cannot go on, and says where in its source. |
 
-The plan was five. What an app can ask for grows with every area, and a call for each kind would grow with it. As messages inside of `Ask` they all have one way in, which copies and checks, and one version. Time, the clock of the person, random numbers, the language and the keys come with the event, so no call asks for them.
+The plan was five. What an app can ask for grows with every area, and a call for each kind would grow with it. As messages inside of `Ask` they all have one way in, which copies and checks, and one version. Time, the clock of the person, random numbers, the language, the units, the name of the device and the keys come with the event, so no call asks for them.
 
 **Sound goes both ways.** Notes, a stream and silence are requests, which whoever has the speaker answers. The samples of a stream are the other way round: the firmware tells the app `Samples`, a little before they are needed, and the answer is no screen. The strokes of an app that types on a computer come the same way, with `Strokes`. Light, vibration, random bytes and what the dolphin hears are requests too. All of it shares the one desk, so while a call of `Files` gives or takes something piece by piece, nothing else gets anything from in there.
 
@@ -67,7 +67,7 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 ## What an app may do
 
-**Without asking: a screen, and files in one folder of its own** in `/ext/apps_data`, and the one file that the person chose last, only to read: what they opened the app with, or took from the list of the whole card. A name that leads anywhere else has nothing behind it. **But the package itself says which folder that is,** so one can name the folder of another app, and read and change what is there. Nothing stops that yet. Whoever writes the list of apps has to settle whose a folder is before the first app opens from it. [`Right`](../../crates/kit/src/rights.rs) is what it can ask for besides that. The files answer to theirs: [`Home`](../../crates/sandbox/src/files.rs) lists and reads the rest of the card with `AllFiles`, and changes it with `Write`. To the others nothing answers yet: an area that lets an app use it checks the right where it answers the request.
+**Without asking: a screen, and files in one folder of its own** in `/ext/apps_data`, and the one file that the person chose last, only to read: what they opened the app with, or took from the list of the whole card. A name that leads anywhere else has nothing behind it. **But the package itself says which folder that is,** so one can name the folder of another app, and read and change what is there. Nothing stops that yet. Whoever writes the list of apps has to settle whose a folder is before the first app opens from it. [`Right`](../../crates/kit/src/rights.rs) is what it can ask for besides that. The files answer to theirs: [`Home`](../../crates/sandbox/src/files.rs) lists and reads the rest of the card with `AllFiles`, and changes it with `Write`. To the others nothing answers yet. In a package [`NoHardware`](../../crates/kit/src/hardware/none.rs) says of every radio, card, pin and cable that it is not possible. Each call of [`Hardware`](../../crates/kit/src/hardware.rs) needs a request of its own, and whoever answers it checks the right there.
 
 **There is no right to send.** An app that listens to a radio says so with a right, and one that sends gets a key of the person for each signal. The firmware makes the event of a key, so it knows whether the person just pressed one, on which screen, and that it is not used up. The answer to a request to send has to go by that, and a setting for one yes for a session belongs in the same place. An app that says that it is sending is not believed either: the light for that only comes from whoever sends.
 
@@ -97,7 +97,7 @@ A file `.oxi`, of numbers with the lowest byte first:
 
 ## What the emulator proves
 
-QEMU has the memory protection of this core, with its regions and their eighths, the levels of privilege, and the faults with their addresses. [`app_test`](../../firmware/examples/app_test.rs) runs four real apps there, step by step beside the same app without a cage, and their pictures are the same. Then [one app](../../firmware/apps/examples/hostile.rs) tries every way out that we know, and after each the next one runs.
+QEMU has the memory protection of this core, with its regions and their eighths, the levels of privilege, and the faults with their addresses. [`app_test`](../../firmware/examples/app_test.rs) runs four real apps there, step by step beside the same app without a cage, and their pictures are the same. Then [one app](../../firmware/apps/examples/hostile.rs) tries every way out that we know, and after each the next one runs. Before all of that the trial crashes by itself: alone, while an app is open, while one runs, with a task that hangs beside one, and while DMA writes over the arena. The start after each has the right record.
 
 What it cannot say, from the ARMv7-M Architecture Reference Manual (DDI 0403E.e) where it says **Read**:
 

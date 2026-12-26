@@ -1159,6 +1159,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gimli"
+version = "0.34.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
+dependencies = [
+ "stable_deref_trait",
+]
+
+[[package]]
 name = "group"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1733,6 +1742,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-air-arkanoid"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-air-labyrinth"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-app"
 version = "0.1.0"
 dependencies = [
@@ -1745,6 +1778,8 @@ name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-4inrow",
+ "oxiflipper-air-arkanoid",
+ "oxiflipper-air-labyrinth",
  "oxiflipper-arkanoid",
  "oxiflipper-asteroids",
  "oxiflipper-barcode",
@@ -1753,6 +1788,7 @@ dependencies = [
  "oxiflipper-bpm-tapper",
  "oxiflipper-caesar-cipher",
  "oxiflipper-calculator",
+ "oxiflipper-chess",
  "oxiflipper-cntdown-tim",
  "oxiflipper-color-guess",
  "oxiflipper-combo-cracker",
@@ -1765,6 +1801,7 @@ dependencies = [
  "oxiflipper-flip-crypt",
  "oxiflipper-flipbip",
  "oxiflipper-flipp-pomodoro",
+ "oxiflipper-flizzer-tracker",
  "oxiflipper-fmatrix",
  "oxiflipper-fmf-to-sub",
  "oxiflipper-fzspground",
@@ -1781,11 +1818,14 @@ dependencies = [
  "oxiflipper-jetpack-joyride",
  "oxiflipper-key-copier",
  "oxiflipper-kit",
+ "oxiflipper-malveke-gb-photo",
  "oxiflipper-metronome",
+ "oxiflipper-minesweeper-redux",
  "oxiflipper-morse-code",
  "oxiflipper-multi-converter",
  "oxiflipper-multi-dice",
  "oxiflipper-music-player",
+ "oxiflipper-nfc-maker",
  "oxiflipper-nightstand",
  "oxiflipper-paint",
  "oxiflipper-passgen",
@@ -1793,26 +1833,33 @@ dependencies = [
  "oxiflipper-pong",
  "oxiflipper-programmercalc",
  "oxiflipper-qrcode",
+ "oxiflipper-quadrastic",
  "oxiflipper-resistors",
  "oxiflipper-reversi",
  "oxiflipper-roots-of-life",
  "oxiflipper-rubiks-cube-scrambler",
  "oxiflipper-scorched-tanks",
+ "oxiflipper-simon-says",
  "oxiflipper-slotmachine",
  "oxiflipper-snake20",
  "oxiflipper-solitaire",
  "oxiflipper-sub-analyzer",
  "oxiflipper-subghz-playlist-creator",
  "oxiflipper-t-rex-runner",
+ "oxiflipper-tama-p1",
  "oxiflipper-tasks",
  "oxiflipper-tetris",
  "oxiflipper-text-viewer",
+ "oxiflipper-text2sam",
  "oxiflipper-tictactoe",
  "oxiflipper-tone-gen",
+ "oxiflipper-totp",
  "oxiflipper-tuning-fork",
  "oxiflipper-umpire-indicator",
+ "oxiflipper-video-player",
  "oxiflipper-videopoker",
  "oxiflipper-voltcalc",
+ "oxiflipper-wav-player",
  "oxiflipper-yapinvaders",
  "oxiflipper-yatzee",
  "oxiflipper-zombiez",
@@ -2091,6 +2138,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-avr"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-badusb"
 version = "0.1.0"
 dependencies = [
@@ -2155,6 +2210,20 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-timepiece",
+]
+
+[[package]]
+name = "oxiflipper-budget"
+version = "0.1.0"
+dependencies = [
+ "gimli",
+ "object",
+ "oxiflipper-pack",
+ "oxiflipper-rescue",
+ "oxiflipper-services",
+ "rustc-demangle",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2283,6 +2352,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-chess"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-voice",
+]
+
+[[package]]
+name = "oxiflipper-chips"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-client"
 version = "0.1.0"
 dependencies = [
@@ -2292,6 +2382,16 @@ dependencies = [
  "protox",
  "serde_json",
  "serialport",
+]
+
+[[package]]
+name = "oxiflipper-climate"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-signal",
 ]
 
 [[package]]
@@ -2372,6 +2472,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-dither"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-doom"
 version = "0.1.0"
 dependencies = [
@@ -2392,6 +2500,10 @@ dependencies = [
  "oxiflipper-stage",
  "oxiflipper-tones",
 ]
+
+[[package]]
+name = "oxiflipper-e0c6s46"
+version = "0.1.0"
 
 [[package]]
 name = "oxiflipper-edges"
@@ -2423,6 +2535,13 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-nfc",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-esp-boot"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
 ]
 
 [[package]]
@@ -2576,6 +2695,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-flash-chips"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-flip-crypt"
 version = "0.1.0"
 dependencies = [
@@ -2619,6 +2745,25 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-timepiece",
+]
+
+[[package]]
+name = "oxiflipper-flipper-http"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+]
+
+[[package]]
+name = "oxiflipper-flizzer-tracker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-synth",
 ]
 
 [[package]]
@@ -2883,9 +3028,27 @@ dependencies = [
 name = "oxiflipper-kit"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-hid",
+ "oxiflipper-infrared",
+ "oxiflipper-rfid",
+ "oxiflipper-signal",
+ "oxiflipper-subghz",
+]
+
+[[package]]
+name = "oxiflipper-known-cards"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-felica",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "oxiflipper-st25tb",
+ "oxiflipper-ultralight",
 ]
 
 [[package]]
@@ -2917,6 +3080,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-malveke-gb-photo"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-metronome"
 version = "0.1.0"
 dependencies = [
@@ -2925,6 +3099,17 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-tones",
+]
+
+[[package]]
+name = "oxiflipper-minesweeper-redux"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2999,6 +3184,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-nfc-maker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-ndef",
+ "oxiflipper-nfc",
+ "oxiflipper-stage",
+ "oxiflipper-type4",
+ "oxiflipper-ultralight",
+]
+
+[[package]]
 name = "oxiflipper-nightstand"
 version = "0.1.0"
 dependencies = [
@@ -3006,6 +3205,15 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-timepiece",
+]
+
+[[package]]
+name = "oxiflipper-old-settings"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
 ]
 
 [[package]]
@@ -3104,6 +3312,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-player"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+]
+
+[[package]]
+name = "oxiflipper-pocsag"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "oxiflipper-subghz",
+]
+
+[[package]]
 name = "oxiflipper-pong"
 version = "0.1.0"
 dependencies = [
@@ -3192,6 +3419,18 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-qr",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-quadrastic"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
  "oxiflipper-stage",
 ]
 
@@ -3325,6 +3564,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-sensors"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-services"
 version = "0.1.0"
 dependencies = [
@@ -3351,6 +3598,17 @@ name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-simon-says"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -3490,6 +3748,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-swd"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-synth"
+version = "0.1.0"
+
+[[package]]
 name = "oxiflipper-t-rex-runner"
 version = "0.1.0"
 dependencies = [
@@ -3507,6 +3776,17 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-kit",
+]
+
+[[package]]
+name = "oxiflipper-tama-p1"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-e0c6s46",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -3539,6 +3819,18 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-viewer",
+]
+
+[[package]]
+name = "oxiflipper-text2sam"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-player",
+ "oxiflipper-stage",
+ "oxiflipper-voice",
 ]
 
 [[package]]
@@ -3575,6 +3867,25 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-kit",
+]
+
+[[package]]
+name = "oxiflipper-totp"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "hmac",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-hid",
+ "oxiflipper-kit",
+ "oxiflipper-qr",
+ "oxiflipper-stage",
+ "pbkdf2",
+ "sha1",
+ "sha2",
+ "zeroize",
 ]
 
 [[package]]
@@ -3641,6 +3952,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-uhf"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
@@ -3700,6 +4018,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-video-player"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-player",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-videopoker"
 version = "0.1.0"
 dependencies = [
@@ -3721,6 +4050,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-voice"
+version = "0.1.0"
+
+[[package]]
 name = "oxiflipper-voltcalc"
 version = "0.1.0"
 dependencies = [
@@ -3729,6 +4062,28 @@ dependencies = [
  "oxiflipper-keypad",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-wav-player"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-player",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-weather"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "oxiflipper-subghz",
 ]
 
 [[package]]
@@ -3805,6 +4160,16 @@ name = "pastey"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a28d003a040eac4d70a6c40185593e79451f27a6e870dcdfb90b53fa7b2083b"
+
+[[package]]
+name = "pbkdf2"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
+dependencies = [
+ "digest",
+ "hmac",
+]
 
 [[package]]
 name = "percent-encoding"
@@ -4178,6 +4543,12 @@ dependencies = [
  "unicode-normalization",
  "uuid",
 ]
+
+[[package]]
+name = "rustc-demangle"
+version = "0.1.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
 
 [[package]]
 name = "rustc_version"
