@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a job may ask of the device: to hear pulses, to read and keep files, to wait, and to send.
+//! What a job may ask of the device: to hear pulses, to read and keep files, to wait, to send, to be a key to log in, to
+//! be the keyboard and the mouse of a computer, and to use what is wired to the header.
 //!
 //! Each port has two sides. A driver writes a trait whose functions never wait: they answer, or say that they will wake
 //! the one who asked. A job uses a small type with `async` calls over a reference to that trait, such as [`Files`] over
@@ -15,29 +16,59 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod asking;
+mod backlight;
+mod beacon;
+pub mod bench;
 mod card;
 mod cipher;
 mod clock;
+pub mod computer;
+pub mod contact;
 mod ear;
 mod emitter;
+mod header;
+mod key_cable;
+mod keyboard;
+mod links;
 pub mod log;
 pub mod machine;
+pub mod mods;
 mod near;
 mod person;
+mod radio;
 mod random;
+mod reader;
+mod serial;
 mod settings;
 mod stop;
 mod waker;
+mod wires;
 
+pub use asking::Asking;
+pub use backlight::Backlight;
+pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, refuse_late, serve};
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::Clock;
+pub use contact::{Answering, Contact, Hold};
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
+pub use header::{Drives, Fault, HeldPins, Holder, Modules, Pin, Pins, Power, Pull, Supply, Taken, Use};
+pub use key_cable::{KeyCable, NoComputer, Plugged, User};
+pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
+pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};
 pub use person::{Battery, Charge, Person};
+pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use random::{NoneLeft, Pool, Random};
+pub use reader::{AtDoor, DoorCode, DoorReader};
+pub use serial::{
+    Bridge, BridgeNews, Bridging, Broken, ByteFormat, Computer, HeardByte, Parity, Passed, SerialBridge, SerialEar,
+    SerialLine, SerialListening, StopBits, Uart,
+};
 pub use settings::{Settings, Store, Stored, Unkept};
 pub use stop::{Stop, Stopped};
 pub use waker::WakerSlot;
+pub use wires::{Bus, NoAnswer, Wires};

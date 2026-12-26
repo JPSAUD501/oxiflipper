@@ -44,14 +44,20 @@ impl Offered {
         }
         let asked = arguments.remove(OPERATION);
         let asked = asked.as_ref().and_then(Value::as_str);
-        let chosen = self.operations.iter().find(|known| Some(short(known)) == asked);
-        chosen.copied().ok_or_else(|| self.operations.iter().map(|known| short(known)).collect::<Vec<_>>().join(", "))
+        let choices = choices(&self.operations);
+        // The whole name is always right, whichever of the two the tool offers.
+        let is_it = |(known, choice): &(&&Operation, &&str)| [known.name, **choice].map(Some).contains(&asked);
+        let chosen = self.operations.iter().zip(&choices).find(is_it);
+        chosen.map(|(known, _)| *known).ok_or_else(|| choices.join(", "))
     }
 }
 
-/// "read" of "files.read".
-fn short(operation: &Operation) -> &'static str {
-    operation.name.split('.').next_back().unwrap_or(operation.name)
+/// What the argument calls each of them: "read" for "files.read", and the whole name where two areas have the same word.
+fn choices(operations: &[&Operation]) -> Vec<&'static str> {
+    let short = |operation: &Operation| operation.name.split('.').next_back().unwrap_or(operation.name);
+    let is_alone = |choice| operations.iter().filter(|other| short(other) == choice).count() == 1;
+    let choice = |operation: &&Operation| Some(short(operation)).filter(|short| is_alone(*short));
+    operations.iter().map(|operation| choice(operation).unwrap_or(operation.name)).collect()
 }
 
 fn annotations(effect: &str) -> ToolAnnotations {
@@ -68,16 +74,17 @@ fn input(operations: &[&Operation]) -> Object {
     if let [alone] = operations {
         return object(&alone.input);
     }
-    let choices: Vec<_> = operations.iter().map(|known| short(known)).collect();
-    let said: Vec<_> = operations.iter().map(|known| format!("{}: {}", short(known), known.description)).collect();
+    let choices = choices(operations);
+    let with_choice = || operations.iter().zip(&choices);
+    let said: Vec<_> = with_choice().map(|(known, choice)| format!("{choice}: {}", known.description)).collect();
     let mut properties = Object::new();
     properties.insert(OPERATION.into(), json!({ "type": "string", "enum": choices, "description": said.join(" ") }));
-    for operation in operations {
+    for (operation, choice) in with_choice() {
         let required = operation.input["required"].as_array();
         for (name, schema) in object(&operation.input["properties"]) {
             let need = if required.is_some_and(|required| required.contains(&json!(name))) { " (needed)" } else { "" };
             let own = schema["description"].as_str().map_or(String::new(), |own| format!(": {own}"));
-            let said = format!("For {}{need}{own}", short(operation));
+            let said = format!("For {choice}{need}{own}");
             let known = properties.entry(name).or_insert_with(|| {
                 let mut schema = schema.clone();
                 schema["description"] = json!("");
@@ -127,4 +134,19 @@ pub fn without_picture(said: &mut Value) {
 
 fn object(value: &Value) -> Object {
     value.as_object().cloned().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_operation_of_a_tool_can_be_chosen() {
+        for tool in offered(true) {
+            for (operation, choice) in tool.operations.iter().zip(choices(&tool.operations)) {
+                let mut arguments = object(&json!({ OPERATION: choice }));
+                assert_eq!(tool.choose(&mut arguments).map(|chosen| chosen.name), Ok(operation.name));
+            }
+        }
+    }
 }

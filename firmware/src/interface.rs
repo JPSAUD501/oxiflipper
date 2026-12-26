@@ -18,7 +18,11 @@ use oxiflipper_parts::{
 };
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::battery::Notice;
-use oxiflipper_ui::{Settings, Shell};
+use oxiflipper_ui::{
+    Ending, SdCard, Settings, Shell, Told,
+    oxi::ProblemCode,
+    settings::{Clock, Hours},
+};
 
 use crate::{
     calendar,
@@ -34,8 +38,16 @@ use crate::{
     turns::Turns,
 };
 
+pub struct Wires {
+    pub display: display::Wires,
+    pub panel: Panel,
+    pub bus: &'static Turns<DisplayAndCard>,
+    pub keys: keys::Wires,
+}
+
 #[embassy_executor::task]
-pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>, keys: keys::Wires) {
+pub async fn run(wires: Wires) {
+    let Wires { display, panel, bus, keys } = wires;
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     let mut keys = Keys::new(keys);
     let shell = shell();
@@ -101,7 +113,11 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
-        shell.condition = Some(condition::now());
+        // Nobody here does the works of the areas yet, and a screen that waits for one has to hear that.
+        if let Some(order) = shell.order(|_| Some(0)) {
+            shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
+        }
+        shell.condition = Some(condition::now(&shell.settings.clock));
         let power = power::known();
         let has = (power.is_low, power.empty != Notice::None);
         if has.0 && !had.0 || has.1 && !had.1 {
@@ -125,11 +141,20 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
 fn shell() -> &'static mut Shell<System> {
-    let is_left_handed = calendar::system().is_left_handed();
-    let settings = Settings { sound: Some(true), is_left_handed, ..Settings::default() };
+    let kept = calendar::system();
+    let hours = if kept.has_twelve_hours() { Hours::H12 } else { Hours::H24 };
+    let settings = Settings {
+        sound: Some(true),
+        is_left_handed: kept.is_left_handed(),
+        clock: Clock { hours, ..Clock::default() },
+        ..Settings::default()
+    };
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
-    let shell = Shell::new_in(place, System::default(), settings);
+    let shell = Shell::new_in(place, System::default, settings);
     shell.has.turn_off = true;
+    shell.condition = Some(condition::now(&shell.settings.clock));
+    // No area gets the card yet.
+    shell.sd_card(SdCard::Missing);
     shell
 }
 

@@ -33,7 +33,10 @@ use oxiflipper_services::{
     calendar::Stamp,
     log::{Level, Read},
 };
-use oxiflipper_ui::{Arrival, Guest, Language, Rank, Settings, Shell, Shown, settings::LockAfter};
+use oxiflipper_ui::{
+    Arrival, Guest, Language, Rank, Settings, Shell, Shown,
+    settings::{Clock, LockAfter},
+};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
@@ -188,7 +191,7 @@ impl Device {
     /// One turn of the loop that the firmware has for its screens.
     async fn turn(&mut self) {
         Timer::after_millis(20).await;
-        self.shell.condition = Some(condition::now());
+        self.shell.condition = Some(condition::now(&self.shell.settings.clock));
         self.notices.look(self.shell);
         self.shell.tick(millis());
         DRAWN.lock(|drawn| drawn.0 = "");
@@ -313,7 +316,7 @@ async fn walk() {
     let battery: &dyn port::Battery = &ports::battery::Kept;
 
     set_clock(6, 59, 0);
-    let first = condition::now();
+    let first = condition::now(&Clock::default());
     let has_time = first.time.as_str() == "06:59"
         && first.clock == 1_798_268_340
         && first.date.is_some_and(|date| (date.weekday, date.day, date.month) == (6, 26, 12));
@@ -329,21 +332,24 @@ async fn walk() {
 
     // The emulator starts with a cable in.
     device.wait("two know of the cable that is there", 10, |_| both(&CABLES, 1)).await;
-    device.pen.check("the condition has it", condition::now().has_cable);
+    device.pen.check("the condition has it", condition::now(&Clock::default()).has_cable);
     device.pen.say(format_args!("do charger usb false"));
     device.wait("two hear that it left", 10, |_| both(&CABLES, 2)).await;
-    device.pen.check("the condition knows that too", !condition::now().has_cable && !battery.charge().is_charging);
+    device.pen.check(
+        "the condition knows that too",
+        !condition::now(&Clock::default()).has_cable && !battery.charge().is_charging,
+    );
     device.pen.say(format_args!("do gauge soc 9"));
     device.wait("little is left", 10, |device| device.on == LOW.0).await;
     device.pen.check("it says how much", DRAWN.lock(|drawn| drawn.1.as_str() == "9"));
     let is_the_same = [battery.charge(); 2].iter().all(|charge| charge.percent == Some(9));
-    device.pen.check("any number can ask for it", is_the_same && condition::now().battery == Some(9));
+    device.pen.check("any number can ask for it", is_the_same && condition::now(&Clock::default()).battery == Some(9));
     device.press(Key::Ok).await;
     device.wait("a key ends that", 2, |device| device.on.is_empty()).await;
 
     device.pen.say(format_args!("do charger usb true"));
     device.wait("two hear that it came", 10, |_| both(&CABLES, 3)).await;
-    device.wait("it charges", 10, |_| battery.charge().is_charging && condition::now().charging).await;
+    device.wait("it charges", 10, |_| battery.charge().is_charging && condition::now(&Clock::default()).charging).await;
     device.pen.say(format_args!("do charger usb false"));
     device.wait("two hear that it left once more", 10, |_| both(&CABLES, 4)).await;
     device.wait("little is left once more", 10, |device| device.on == LOW.0).await;

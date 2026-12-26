@@ -1,0 +1,40 @@
+{
+  "name": "menu.reset",
+  "description": "Gives the menu the rows that it came with.",
+  "effect": "REPLACES",
+  "isPlanned": true,
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "revision"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "path": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "Where the menu of before is, to take from it what is missed."
+      }
+    },
+    "required": [
+      "revision",
+      "path"
+    ]
+  }
+}

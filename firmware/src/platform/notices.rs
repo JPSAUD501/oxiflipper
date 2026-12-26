@@ -60,10 +60,11 @@ impl Notices {
         self.empty.follow(shell, seconds.map(|_| THERE_IS), empty);
 
         let ringing = calendar::ringing();
+        let time = ringing.map(|(_, alarm)| condition::face(&shell.settings.clock, alarm.hour, alarm.minute).0);
         let alarm = || {
             let mut arrival = Arrival::new(self.guests.alarm);
-            if let Some((_, alarm)) = ringing {
-                arrival.thing = Text::of(condition::face(alarm.hour, alarm.minute).0.as_str());
+            if let Some(time) = &time {
+                arrival.thing = Text::of(time.as_str());
             }
             arrival
         };
