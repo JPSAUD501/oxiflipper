@@ -2,6 +2,7 @@
 
 use core::{
     alloc::Layout,
+    ops::{Deref, DerefMut},
     pin::Pin,
     ptr::NonNull,
     task::{Context, Poll},
@@ -41,5 +42,47 @@ impl Drop for Placed<'_> {
     fn drop(&mut self) {
         // SAFETY: `new` wrote it there, and nobody uses it after this.
         unsafe { self.work.drop_in_place() };
+    }
+}
+
+/// A value that is too large for a stack, in the arena. Its memory is free again when this is dropped.
+pub struct Owned<'a, T> {
+    value: NonNull<T>,
+    /// Dropped after the value.
+    _block: Block<'a>,
+}
+
+impl<'a, T> Owned<'a, T> {
+    /// None when there is no room for it. It is inline so that the value is made where it stays.
+    #[inline(always)]
+    pub fn new(arena: &'a Arena, make: impl FnOnce() -> T) -> Option<Self> {
+        let block = arena.block(Layout::new::<T>())?;
+        let value = block.start().cast::<T>();
+        // SAFETY: the block is as large as this and lies as it has to, and is nobody else's.
+        unsafe { value.write(make()) };
+        Some(Self { value, _block: block })
+    }
+}
+
+impl<T> Deref for Owned<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        // SAFETY: `new` wrote it there, and only this has it.
+        unsafe { self.value.as_ref() }
+    }
+}
+
+impl<T> DerefMut for Owned<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: `new` wrote it there, and only this has it.
+        unsafe { self.value.as_mut() }
+    }
+}
+
+impl<T> Drop for Owned<'_, T> {
+    fn drop(&mut self) {
+        // SAFETY: `new` wrote it there, and nobody uses it after this.
+        unsafe { self.value.drop_in_place() };
     }
 }

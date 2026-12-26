@@ -10,6 +10,7 @@ use embassy_futures::select::{Either3, select, select3};
 use embassy_stm32::{
     Peri, bind_interrupts, interrupt,
     interrupt::InterruptExt,
+    pac::{self, usb::vals::Stat},
     peripherals::{PA11, PA12, USB},
     usb,
 };
@@ -171,6 +172,11 @@ pub async fn security_key<R>(
     let mut plugged = Plugged::new(stage.wires).await;
     let (device, key) = SecurityKey::start(plugged.driver(), &mut room);
     during(&mut Running { device, users: stage.users }, pin!(job(key))).await
+}
+
+/// Whether the computer took what was in this endpoint, for one that keeps a single packet.
+pub fn is_empty(endpoint: usize) -> bool {
+    pac::USB.epr(endpoint).read().stat_tx() != Stat::Valid
 }
 
 /// The image's name is the one of its file, without the ending.
