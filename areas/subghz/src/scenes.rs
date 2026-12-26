@@ -189,7 +189,7 @@ fn model(maker: &str, row: usize) -> Option<Model> {
 
 fn making(screen: Screen, model: Model, first: u64) -> Subghz {
     let numbers = Some(Numbers { first, button: 6, counter: 2, seed: 0x5E11_3F01 });
-    let naming = Naming { taken: Some(0), name: Text::of("Garagem"), keyboard: None };
+    let naming = Naming { taken: Some(0), name: Text::of("Garagem"), ..Naming::default() };
     let names = Screen::Names(About::New);
     let area = if screen == names { blank(names) } else { over(names, screen) };
     with(area, Sheet::Making(Making { model, numbers, is_typed: false, naming }))
@@ -455,7 +455,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
 
     let naming = |screen| {
         let area = known(listened(over(listening, screen)), About::Heard, simple());
-        with(area, Sheet::Naming(Naming { taken: Some(0), name: Text::of("Garagem"), keyboard: None }))
+        with(area, Sheet::Naming(Naming { taken: Some(0), name: Text::of("Garagem"), ..Naming::default() }))
     };
     let letters = || Keyboard::new(Alphabet::File, 64);
     give("", naming(Screen::Names(About::Heard)));

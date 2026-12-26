@@ -42,13 +42,30 @@ pub(crate) struct Naming {
     pub name: Text<{ LONGEST * 2 }>,
     /// For a name that is typed.
     pub keyboard: Option<Keyboard>,
+    /// The device made the name. When something of the same day has it, a number goes after it, and nobody is asked.
+    pub is_made: bool,
 }
+
+const MONTHS: [Both; 12] = [
+    Both("Jan", "jan"),
+    Both("Feb", "fev"),
+    Both("Mar", "mar"),
+    Both("Apr", "abr"),
+    Both("May", "mai"),
+    Both("Jun", "jun"),
+    Both("Jul", "jul"),
+    Both("Aug", "ago"),
+    Both("Sep", "set"),
+    Both("Oct", "out"),
+    Both("Nov", "nov"),
+    Both("Dec", "dez"),
+];
 
 /// A row of the names.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Wanted {
     Proposed(usize),
-    /// What it is and when it came.
+    /// What it is and the day on which it came.
     Made,
     Typed,
     /// The numbers of a new remote, before it has a name.
@@ -89,9 +106,9 @@ impl Subghz {
         self.sheet.naming().map_or("", |naming| naming.name.as_str())
     }
 
-    fn choose_name(&mut self, about: About, name: &str) -> Step {
+    fn choose_name(&mut self, about: About, name: &str, is_made: bool) -> Step {
         if let Some(naming) = self.sheet.naming_mut() {
-            naming.name = Text::of(name);
+            (naming.name, naming.is_made) = (Text::of(name), is_made);
         }
         self.go(Screen::Saving(about))
     }
@@ -129,7 +146,9 @@ impl Subghz {
                     Kind::Report(report) => report.kind(),
                     Kind::Code { .. } | Kind::Bits { .. } => GATE.of(language),
                 };
-                Some(Line::from_format(format_args!("{kind} {}", moment(opened.when).as_str())))
+                let Stamp { month, day, .. } = opened.when;
+                let month = MONTHS.get(usize::from(month).saturating_sub(1)).map_or("", |month| month.of(language));
+                Some(Line::from_format(format_args!("{kind} {day} {month}")))
             }
             Wanted::Typed | Wanted::Numbers => None,
         }
@@ -142,7 +161,7 @@ impl Subghz {
         }
         let Some(wanted) = self.names(about).nth(self.row()) else { return Change::Stay.into() };
         match self.wanted(wanted, around.settings().language) {
-            Some(name) => self.choose_name(about, name.as_str()),
+            Some(name) => self.choose_name(about, name.as_str(), wanted == Wanted::Made),
             None if wanted == Wanted::Numbers => self.go(Screen::Numbers),
             None => {
                 self.give_keyboard();
@@ -160,7 +179,7 @@ impl Subghz {
             Typed::Saved => match screen {
                 Screen::TypeName(about) => {
                     let name = Line::of(keyboard.text());
-                    self.choose_name(about, name.as_str())
+                    self.choose_name(about, name.as_str(), false)
                 }
                 Screen::TypeNumber(part) => self.set_number(part),
                 _ => match self.typed_counter() {
@@ -183,6 +202,10 @@ impl Subghz {
     /// Another thing has the name, and this one is free.
     pub(crate) fn offer(&mut self, name: &Line) -> Step {
         let Screen::Saving(about) = self.screen() else { return Change::Stay.into() };
+        if let Some(naming) = self.sheet.naming_mut().filter(|naming| naming.is_made) {
+            naming.name = Text::of(name.as_str());
+            return Change::Moved.into();
+        }
         self.way.pop();
         if self.screen() != Screen::TypeName(about) {
             self.way.push(crate::Place::new(Screen::TypeName(about)));
@@ -232,7 +255,7 @@ impl Subghz {
                         Wanted::Numbers => Icon::Settings,
                     };
                     match self.wanted(wanted, sight.language()) {
-                        // The time in it makes it as long as a name of the person can be.
+                        // With the name of a kind it is as long as one of the person can be.
                         Some(name) if wanted == Wanted::Made => show(Row::new(Name(name.as_str()), save).icon(icon)),
                         Some(name) => show(Row::new(name.as_str(), save).icon(icon)),
                         None => {
