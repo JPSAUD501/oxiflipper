@@ -81,17 +81,19 @@ const STRETCH: u32 = 64 * 500;
 /// Half a clock that is longer than this, in microseconds, is left to the clock of the tasks.
 const LONG: u32 = 100;
 const MICROSECOND: u32 = 64;
+/// The longest that one call of [`AppWires::shift`] may take. The app hears of no key meanwhile.
+const LONGEST_SHIFT: Duration = Duration::from_secs(3);
 const NEEDS_KEY: Refusal = Refusal::NotAllowed(Ban::Key);
 
 /// The parts that a pin comes with. The line that RX and A7 share comes apart, and those of the bench with that.
-fn parts(pin: Pin) -> Parts {
+fn parts(pin: Wire) -> Parts {
     let line = pin.line().filter(|line| matches!(line, 0 | 1 | 4)).map_or(Parts::NOTHING, Parts::line);
-    let timer = if pin == Pin::A4 { Parts::LOW_POWER_TIMER_2 } else { Parts::NOTHING };
+    let timer = if pin == Wire::A4 { Parts::LOW_POWER_TIMER_2 } else { Parts::NOTHING };
     Parts::pin(pin).and(line).and(timer)
 }
 
 /// Whether the line of the pin is one that only who has the bench gets.
-const fn bench_line(pin: Pin) -> bool {
+const fn bench_line(pin: Wire) -> bool {
     matches!(pin.line(), Some(2 | 14))
 }
 
@@ -223,7 +225,7 @@ impl AppWires {
                 cortex_m::asm::delay(low * MICROSECOND);
             }
         };
-        unless_lost(&loan, wait).await.ok_or(OTHER)?;
+        unless_lost(&loan, pin!(wait)).await.ok_or(OTHER)?;
         self.give(pin, loan, |state, loan| {
             wire.set(Level::High);
             // The wire needs a moment to get there, and that is no pulse of the sensor.
@@ -387,7 +389,7 @@ impl AppWires {
             Ok(Some(drives.how))
         })?;
         if let Some(how) = how {
-            let made = if wire == Pin::Tx {
+            let made = if wire == Wire::Tx {
                 let header = self.with(|state| state.pins[pin as usize].as_ref().map(|own| state.header(&own.loan)));
                 let header = header.ok_or(OTHER)?;
                 ClockOut::new(&header, source, divider).await.map(|clock| Does::Clock(clock, how))
@@ -493,6 +495,10 @@ impl AppWires {
         steps: oxiflipper_calls::Row<'_, Shift>,
         to: &mut Writer<'_>,
     ) -> Result<(), Refusal> {
+        let beats: u32 = steps.values().map(|step| u32::from(step.beats)).sum();
+        if Duration::from_micros(u64::from(beats) * 1_000_000 / u64::from(hertz)) > LONGEST_SHIFT {
+            return Err(Refusal::NotPossible);
+        }
         self.with(|state| {
             let written = steps.values().flat_map(|step| step.write).flatten().map(|(pin, _)| pin);
             for pin in written.chain([clock]) {

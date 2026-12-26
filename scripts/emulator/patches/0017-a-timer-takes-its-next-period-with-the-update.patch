@@ -1,0 +1,107 @@
+Timers: a period of a timer with preload counts from the next update on.
+
+With ARPE in CR1 a new ARR is only kept, and the counter takes it at its next update (Read in RM0434, "Counter modes").
+The emulator took it at once. So of a row of periods that the DMA feeds each one was over an update too early, the first
+was lost, and the pins that a second channel of the DMA writes changed with the wrong one.
+
+This is so while the update asks for DMA. Without that nothing here goes through the updates one by one, and a new period
+is taken at once, as before.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_tim.c b/qemu/hw/arm/flipper/stm32wb55_tim.c
+--- a/qemu/hw/arm/flipper/stm32wb55_tim.c
++++ b/qemu/hw/arm/flipper/stm32wb55_tim.c
+@@ -29,6 +29,7 @@
+  *  timer event each: a PSK tag reprograms the timer every 16 µs.  That is
+  *  only safe for circular DMA; furi_hal_infrared re-arms its normal-mode
+  *  channels from an ISR between two updates, so TIM1 replays each on time.
++ *  - the preload of ARR (ARPE) while updates request DMA.
+  *  Not modelled (yet): PWM output pins, DMA on compare events, encoder and
+  *  gated modes, input prescalers and filters, down/centre counting, BDTR
+  *  dead time and break.
+@@ -70,6 +71,7 @@
+ 
+ #define REG(s, off) ((s)->regs[(off) / 4])
+ #define DIER_UDE (1u << 8)
++#define CR1_ARPE (1u << 7)
+ #define DIER_CCDE(ch) (1u << ((ch) + 9))
+ #define SMCR_ECE (1u << 14)
+ #define TIM_BATCH_NS (1 * SCALE_MS)
+@@ -154,9 +156,16 @@
+     return s->running && ((REG(s, R_DIER) & DIER_UDE) || tim_update_toggles(s));
+ }
+ 
++/* a new ARR waits for the next update */
++static bool tim_preloads(WB55TimState *s)
++{
++    return (REG(s, R_CR1) & CR1_ARPE) && (REG(s, R_DIER) & DIER_UDE);
++}
++
++/* the period in effect */
+ static uint32_t tim_arr(WB55TimState *s)
+ {
+-    return s->width == 32 ? REG(s, R_ARR) : (REG(s, R_ARR) & 0xFFFF);
++    return s->width == 32 ? s->arr : (s->arr & 0xFFFF);
+ }
+ 
+ /* RCR, on the timers that have one (TIM1: 16 bits, TIM16/17: 8) */
+@@ -432,6 +441,7 @@
+ {
+     uint32_t toggles = tim_update_toggles(s);
+ 
++    s->arr = REG(s, R_ARR);
+     tim_rebase(s, 0, t);
+     if (!(REG(s, R_CR1) & CR1_UDIS)) {
+         REG(s, R_SR) |= SR_UIF;
+@@ -767,6 +777,7 @@
+         break;
+     case R_EGR:
+         if (val & 1) {                  /* UG: reinitialise the counter */
++            s->arr = REG(s, R_ARR);
+             tim_rebase(s, 0, now);
+             if (!(REG(s, R_CR1) & CR1_UDIS)) {
+                 /* an update event: UIF and the DMA request unless URS
+@@ -794,9 +805,15 @@
+         tim_rebase(s, s->width == 32 ? val : (val & 0xFFFF),
+                    tim_cnt_write_time(s, now));
+         break;
+-    case R_PSC:
++    case R_PSC:                         /* preload ignored: effective now */
+     case R_ARR:
+-        REG(s, addr) = val;             /* preload ignored: effective now */
++        REG(s, addr) = val;
++        if (addr == R_ARR) {
++            if (tim_preloads(s)) {
++                break;
++            }
++            s->arr = val;
++        }
+         tim_rebase(s, tim_arr(s) ? MIN(cnt, tim_arr(s)) : 0, now);
+         break;
+     case R_SMCR:                        /* may switch the counter's clock */
+@@ -831,6 +848,7 @@
+ 
+     memset(s->regs, 0, sizeof(s->regs));
+     REG(s, R_ARR) = s->width == 32 ? 0xFFFFFFFF : 0xFFFF;
++    s->arr = REG(s, R_ARR);
+     s->running = false;
+     s->now_override = 0;
+     s->dma_up_pending = false;
+@@ -914,6 +932,7 @@
+         VMSTATE_CLOCK(clk, WB55TimState),
+         VMSTATE_TIMER_PTR(timer, WB55TimState),
+         VMSTATE_UINT32(rep, WB55TimState),
++        VMSTATE_UINT32(arr, WB55TimState),
+         VMSTATE_UINT32_ARRAY(regs, WB55TimState, 0x70 / 4),
+         VMSTATE_BOOL(running, WB55TimState),
+         VMSTATE_UINT32(cnt_base, WB55TimState),
+diff --git a/qemu/hw/arm/flipper/wb55.h b/qemu/hw/arm/flipper/wb55.h
+--- a/qemu/hw/arm/flipper/wb55.h
++++ b/qemu/hw/arm/flipper/wb55.h
+@@ -776,6 +776,7 @@
+     uint32_t rcr_bits;           /* repetition counter width, 0: none */
+     bool batch_dma;              /* DMA-only updates may be replayed late */
+     uint32_t rep;                /* repetition count in effect (from RCR) */
++    uint32_t arr;                /* period in effect (from ARR) */
+     uint32_t regs[0x70 / 4];
+     bool running;
+     uint32_t cnt_base;           /* CNT at base_ns */

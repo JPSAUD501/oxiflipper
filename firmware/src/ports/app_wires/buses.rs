@@ -55,7 +55,7 @@ pub struct Serial {
 
 pub struct OneWire {
     asks: Asks<'static>,
-    pub pin: Pin,
+    pub pin: Wire,
     pub loan: Loan,
 }
 
@@ -69,7 +69,7 @@ const SPIES: Duration = Duration::from_millis(10);
 
 impl OnI2c {
     pub const PARTS: Parts =
-        Parts::pins([Pin::C0, Pin::C1]).and(Parts::I2C).and(Parts::line(0)).and(Parts::line(1));
+        Parts::pins([Wire::C0, Wire::C1]).and(Parts::I2C).and(Parts::line(0)).and(Parts::line(1));
 
     /// When it has to be looked at again.
     pub fn go_on(&mut self, was_missed: &mut bool) -> Option<Instant> {
@@ -182,7 +182,7 @@ impl AppWires {
         // The addresses take two bytes at most, and every byte nine bits.
         let bits = (bytes + read + 2 * I2C_STEPS) as u64 * 9;
         let patience = HOLDS + Duration::from_micros(bits * 1_000_000 / u64::from(*hertz));
-        let done = unless_lost(&i2c.loan, chips.talk(address, &mut all[..count.max(1)], patience)).await;
+        let done = unless_lost(&i2c.loan, pin!(chips.talk(address, &mut all[..count.max(1)], patience))).await;
         let Some(done) = done else {
             self.with(|state| state.lose(Part::I2c));
             return Err(OTHER);
@@ -198,7 +198,7 @@ impl AppWires {
 
     pub(super) async fn open_spi(&self, settings: SpiSettings) -> Result<(), Refusal> {
         let select = settings.select.map(wired);
-        let pins = Parts::pins([Pin::A7, Pin::A6, Pin::B3]);
+        let pins = Parts::pins([Wire::A7, Wire::A6, Wire::B3]);
         if select.is_some_and(|pin| pins.has(Parts::pin(pin))) {
             return Err(Refusal::NotPossible);
         }
@@ -275,7 +275,7 @@ impl AppWires {
         let mut spi = self.with(|state| state.spi.take()).ok_or(NEEDS_KEY)?;
         let done = if lengths.iter().all(|length| length % spi.size == 0 && *length <= Words::MOST) {
             spi.chip.select();
-            unless_lost(&spi.loan, work(&mut spi.chip)).await
+            unless_lost(&spi.loan, pin!(work(&mut spi.chip))).await
         } else {
             Some(Err(header::Refusal::Unable))
         };
@@ -383,7 +383,7 @@ impl AppWires {
         work: impl AsyncFnOnce(&mut Asks<'static>) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
         let mut wire = self.with(|state| state.one_wire.take()).ok_or(NEEDS_KEY)?;
-        let Some(done) = unless_lost(&wire.loan, work(&mut wire.asks)).await else {
+        let Some(done) = unless_lost(&wire.loan, pin!(work(&mut wire.asks))).await else {
             drop(wire);
             self.with(|state| state.lose(Part::OneWire));
             return Err(OTHER);

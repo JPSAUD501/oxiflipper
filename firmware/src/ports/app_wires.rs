@@ -10,6 +10,7 @@
 use core::{
     cell::RefCell,
     future::{Future, poll_fn},
+    pin::{Pin, pin},
     task::{Context, Poll},
 };
 
@@ -17,7 +18,7 @@ use embassy_futures::select::{Either, select};
 use embassy_stm32::gpio::Level;
 use embassy_time::{Duration, Instant, with_timeout};
 use oxiflipper_calls::{Told, Wired, Writer};
-use oxiflipper_header::{Hearing, Moment, Pin, State as Supply, Why};
+use oxiflipper_header::{Hearing, Moment, Pin as Wire, State as Supply, Why};
 use oxiflipper_kit::{By, Ending, OnBus, Part, Pin as KitPin, Refusal, SerialPort, signal};
 use oxiflipper_ports::{Holder, Taken};
 use oxiflipper_sandbox::Wires;
@@ -222,7 +223,7 @@ const fn refused(why: header::Refusal) -> Refusal {
 }
 
 /// Does something with parts that it has in its hand, unless somebody takes them away first.
-async fn unless_lost<T>(loan: &Loan, work: impl Future<Output = T>) -> Option<T> {
+async fn unless_lost<T>(loan: &Loan, work: Pin<&mut impl Future<Output = T>>) -> Option<T> {
     match select(loan.lost(), work).await {
         Either::First(_) => None,
         Either::Second(done) => Some(done),
@@ -241,8 +242,8 @@ const fn of_chip(is_high: bool) -> signal::Level {
 }
 
 /// Both lists have the pins in the order of the header.
-const fn wired(pin: KitPin) -> Pin {
-    Pin::ALL[pin as usize]
+const fn wired(pin: KitPin) -> Wire {
+    Wire::ALL[pin as usize]
 }
 
 impl Drop for Hand<'_> {
@@ -303,7 +304,13 @@ impl Wires for Hand<'_> {
                 Ok(())
             }
         };
-        wires.with(State::tidy);
+        wires.with(|state| {
+            // The lock came while this waited, and what a key began is out of its reach until now.
+            if state.is_locked {
+                state.stop_serving();
+            }
+            state.tidy();
+        });
         done
     }
 

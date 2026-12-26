@@ -36,6 +36,15 @@ bench = false
 name = "hostile"
 test = false
 
+# The same for the pins: one that uses all of them, and one that asks for what no app may.
+[[example]]
+name = "wires"
+test = false
+
+[[example]]
+name = "greedy"
+test = false
+
 [lib]
 test = false
 bench = false
