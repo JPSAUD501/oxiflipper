@@ -373,6 +373,9 @@ impl<C: Commands> Shell<C> {
         }
     }
 
+    /// Out of [`Shell::work`], so that the copies of the command that it makes are off the stack while one waits for the
+    /// card.
+    #[inline(never)]
     fn start(&mut self, commands: &mut C, now: u64) {
         let line = self.console.text();
         let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
