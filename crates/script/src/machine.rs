@@ -840,14 +840,7 @@ impl<'m> Machine<'m> {
                 self.memory.depth -= count + 2;
                 self.call_with(settled, &[id, value, Value::bool(fault.is_some())], flags);
             }
-            // The errors can come from anything that a loop goes over.
-            Tag::Native(Word::AggregateError) if count > 0 && self.kind(self.passed(count, 0)) != Kind::Array => {
-                let gather = self.help(Help::Gather)?;
-                let (list, errors) = (self.new_array()?, self.passed(count, 0));
-                self.memory.push(Call::to_value(Some(call)));
-                self.memory.push(Value::int(count as i32 - 1));
-                self.call_with(gather, &[list, errors], TAKES);
-            }
+
             Tag::Native(word) => {
                 for (index, operand) in (0..count).rev().enumerate().take(3) {
                     if let Some(hint) = hint(word, index)
@@ -855,6 +848,16 @@ impl<'m> Machine<'m> {
                     {
                         return Ok(None);
                     }
+                }
+                let errors = self.passed(count, 0);
+                if word == Word::AggregateError && self.kind(errors) != Kind::Array {
+                    // They can come from anything that a loop goes over.
+                    let gather = self.help(Help::Gather)?;
+                    let list = self.new_array()?;
+                    self.memory.push(Call::to_value(Some(call)));
+                    self.memory.push(Value::int(count as i32 - 1));
+                    self.call_with(gather, &[list, errors], TAKES);
+                    return Ok(None);
                 }
                 let this = self.below(count + 1);
                 let mut value = self.call_native(word, count)?;

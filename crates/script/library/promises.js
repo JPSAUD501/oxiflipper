@@ -97,12 +97,13 @@ const object = (value) => (isObject(value) ? value : wrong("an iterator gave wha
 
 let settle, follow, isOurs, look, request;
 
-// Who waits for a promise is a list: what to do with the value, what to do with an error, and the promise for what comes of
-// that. Without the last one, the first two are ours and never fail, but for the top of a file.
+// Who waits for a promise is a list: what to do with the value, what to do with an error, and what comes of that: a promise,
+// or for a class of the script what `made` gives. Without the last one, the first two are ours and never fail, but for the
+// top of a file.
 const react = (waiting, state, value) => {
   const act = waiting[state - 1];
-  const promise = waiting[2];
-  if (!promise) return act(value);
+  const next = waiting[2];
+  if (!next) return act(value);
   if (typeof act === "function") {
     try {
       value = act(value);
@@ -112,7 +113,8 @@ const react = (waiting, state, value) => {
       state = FAILED;
     }
   }
-  (state === KEPT ? resolve : fail)(promise, value);
+  if (isOurs(next)) (state === KEPT ? resolve : fail)(next, value);
+  else (0, state === KEPT ? next.resolve : next.reject)(value);
 };
 
 const fail = (promise, error) => settle(promise, FAILED, error);
@@ -153,11 +155,22 @@ const ways = (promise) => {
   return [once(resolve), once(fail)];
 };
 
+// A promise of any class, and the two functions that settle it.
+const made = (kind) => {
+  let resolve, reject;
+  const promise = new kind((yes, no) => {
+    if (resolve !== undefined || reject !== undefined) wrong("a promise has only one pair of functions");
+    resolve = yes;
+    reject = no;
+  });
+  if (typeof resolve !== "function" || typeof reject !== "function") wrong("a promise needs two functions");
+  return { promise, resolve, reject };
+};
+
 const promiseOf = (value, kind) => {
   if (isOurs(value) && value.constructor === kind) return value;
-  if (kind !== Promise) return new kind((yes) => yes(value));
-  const promise = new Promise($end);
-  resolve(promise, value);
+  const { promise, resolve } = made(kind);
+  resolve(value);
   return promise;
 };
 
@@ -184,13 +197,14 @@ const drive = (body, value, mode, promise) => {
 };
 
 // `Promise.all` and those like it. `act` says what to do with one promise, and `last` with all that came of them.
-const each = (kind, items, act, last) =>
-  new kind((yes, no) => {
-    const all = [];
-    let left = 1;
-    const end = () => {
-      if (--left === 0) last(all, yes, no);
-    };
+const each = (kind, items, act, last) => {
+  const { promise, resolve: yes, reject: no } = made(kind);
+  const all = [];
+  let left = 1;
+  const end = () => {
+    if (--left === 0) last(all, yes, no);
+  };
+  try {
     const { resolve } = kind;
     if (typeof resolve !== "function") wrong("it has no resolve");
     for (const item of items) {
@@ -200,14 +214,18 @@ const each = (kind, items, act, last) =>
         if (isDone) return;
         isDone = true;
         all[at] = make(value);
-        end();
+        return end();
       };
       left++;
-      const promise = resolve.call(kind, item);
-      promise.then(...act(put, yes, no));
+      const [then, or] = act(put, yes, no);
+      resolve.call(kind, item).then(then, or);
     }
     end();
-  });
+  } catch (error) {
+    no(error);
+  }
+  return promise;
+};
 const same = (value) => value;
 
 class Promise {
@@ -255,11 +273,12 @@ class Promise {
   }
 
   then(yes, no) {
-    const promise = new Promise($end);
+    if (!isOurs(this)) wrong("it is no promise");
     const kind = this.constructor;
-    follow(this, [yes, no, promise]);
-    if (kind === undefined || kind === Promise) return promise;
-    return new kind((yes, no) => follow(promise, [yes, no]));
+    const isPlain = kind === undefined || kind === Promise;
+    const next = isPlain ? new Promise($end) : made(kind);
+    follow(this, [yes, no, next]);
+    return isPlain ? next : next.promise;
   }
 
   catch(no) {
@@ -283,16 +302,13 @@ class Promise {
   }
 
   static reject(error) {
-    return new this((yes, no) => no(error));
+    const { promise, reject } = made(this);
+    reject(error);
+    return promise;
   }
 
   static withResolvers() {
-    let resolve, reject;
-    const promise = new this((yes, no) => {
-      resolve = yes;
-      reject = no;
-    });
-    return { promise, resolve, reject };
+    return made(this);
   }
 
   static all(items) {
@@ -330,10 +346,10 @@ class FromSync {
     this.#next = this.#iterator.next;
   }
 
-  #go(method, value, closes) {
+  #go(method, values, closes) {
     const promise = new Promise($end);
     try {
-      const given = object(method.call(this.#iterator, value));
+      const given = object(method.call(this.#iterator, ...values));
       const done = !!given.done;
       const no = (error) => {
         if (closes && !done) quitAsync([this.#iterator]);
@@ -346,22 +362,23 @@ class FromSync {
     return promise;
   }
 
-  next(value) {
-    return this.#go(this.#next, value, true);
+  next(...values) {
+    return this.#go(this.#next, values, true);
   }
 
-  return(value) {
+  return(...values) {
     const method = this.#iterator.return;
-    return method == null ? promiseOf({ value, done: true }, Promise) : this.#go(method, value, false);
+    if (method == null) return promiseOf({ value: values[0], done: true }, Promise);
+    return this.#go(method, values, false);
   }
 
-  throw(value) {
+  throw(...values) {
     const lacks = () => {
       const closed = closeAsync([this.#iterator]);
       if (closed !== $end) object(closed);
       wrong("the iterator has no throw");
     };
-    return this.#go(this.#iterator.throw ?? lacks, value, true);
+    return this.#go(this.#iterator.throw ?? lacks, values, true);
   }
 }
 
@@ -431,7 +448,7 @@ class Requests extends (function (body) {
       const no = (error) => leave(error, THROW);
       try {
         const method = mode === THROW ? iterator.throw : mode === RETURN ? iterator.return : inner[1];
-        if (method == null && mode === RETURN) return leave(value, RETURN);
+        if (method == null && mode === RETURN) return wait(value, (value) => leave(value, RETURN), no);
         if (method == null && mode === THROW) {
           const lacks = () => no(new TypeError("the iterator has no throw"));
           const closing = closeAsync(inner);

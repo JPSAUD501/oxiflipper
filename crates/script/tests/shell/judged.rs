@@ -221,6 +221,8 @@ pub struct Run {
     /// The name of what it threw, or that itself if it has none.
     thrown: Option<String>,
     timers: Timers,
+    /// It came to the end of its file. What fails after that is a promise that nobody took, or a timer.
+    pub has_returned: bool,
     pub is_too_long: bool,
 }
 
@@ -228,7 +230,14 @@ impl Run {
     /// Runs a file that has `print`, `console` and `require` from the device.
     pub fn new(name: &str, source: &[u8], memory: usize) -> Self {
         let timers = Timers::default();
-        let mut run = Self { printed: String::new(), failure: None, thrown: None, timers, is_too_long: false };
+        let mut run = Self {
+            printed: String::new(),
+            failure: None,
+            thrown: None,
+            timers,
+            has_returned: false,
+            is_too_long: false,
+        };
         run.failure = run.go(name, source, &mut vec![0; memory]).err();
         run
     }
@@ -249,7 +258,8 @@ impl Run {
                 break;
             }
             match script.run(STEPS) {
-                Event::Paused { .. } | Event::Left(_) | Event::Returned(..) => {}
+                Event::Paused { .. } | Event::Left(_) => {}
+                Event::Returned(..) => self.has_returned = true,
                 Event::Call(call, class, item) => {
                     let (class, member) = turns::name_of(CLASSES, class, item);
                     if let Err(fault) = self.call(&mut script, call, class, member) {

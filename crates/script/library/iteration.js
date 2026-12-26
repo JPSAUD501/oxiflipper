@@ -71,7 +71,7 @@ function fieldsBut(source, ...keys) {
 }
 
 function letters() {
-  return new Going(this, LETTERS);
+  return new Going(this == null ? this : `${this}`, LETTERS);
 }
 
 function values() {
@@ -118,6 +118,7 @@ class Going {
   #what;
   #at = 0;
   constructor(of, what) {
+    if (of == null) wrong("there is nothing to go over");
     this.#of = of;
     this.#what = what;
   }

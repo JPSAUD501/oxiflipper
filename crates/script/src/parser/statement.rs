@@ -224,9 +224,9 @@ impl<G: Grammar> Parser<'_, G> {
     }
 
     /// The value on the stack is what the function gives. The token is the one after the `return`.
-    pub(super) fn start_return(&mut self, memory: &mut Memory) -> Result<(), Raised> {
+    pub(super) fn start_return(&mut self, memory: &mut Memory, has_value: bool) -> Result<(), Raised> {
         const WAITS: u8 = Function::ASYNC | Function::GENERATOR;
-        if self.frame.kind & WAITS == WAITS {
+        if has_value && self.frame.kind & WAITS == WAITS {
             self.emit(memory, Step::Await)?;
         }
         self.state = State::Semicolon;
@@ -653,7 +653,7 @@ impl<G: Grammar> Parser<'_, G> {
                 if is_empty || self.spot.is_new_line {
                     self.close();
                     self.emit(memory, Step::Undefined)?;
-                    self.start_return(memory)?;
+                    self.start_return(memory, false)?;
                 } else {
                     self.state = State::Operand;
                 }
