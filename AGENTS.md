@@ -109,7 +109,7 @@ Most code changes need no change to the docs. Agents can read the code. But when
 
 ## Where code lives
 
-- `crates/design` - the design system: letters, icons, every piece of a screen, what a touch of a key means, and the signals of light, vibration and sound. No dependencies.
+- `crates/design` - the design system: letters, icons, every piece of a screen, what a touch of a key means, and the signals of light, vibration and sound. No dependencies but `crates/stays`.
 - `areas/*` - one crate for each thing that a person uses the device for, with its screens, its words, its settings and what a program can ask of it. No hardware ([How to add one](docs/architecture/areas.md)).
 - `crates/catalog` - the registry: one line for each area.
 - `crates/ui` - what an area is, and the shell they all run in: keys and time go in, frames, signals and work to do come out. It knows no hardware.
