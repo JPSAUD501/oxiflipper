@@ -12,7 +12,7 @@
 //!   and the time from the fall to the look: 18 us, or 2 us at overdrive speed. A zero of 64 us may grow to 120 us, and
 //!   one of 8 us at overdrive speed to 16 us. The wire may be high for longer than a slot asks, because a key waits for
 //!   as long as it takes. So interrupts are off for a part of a slot, and never for a whole key.
-//! - **To be a key**, it asks a [`Slave`] ahead of time what to do when the wire falls, and does that at once: a reader
+//! - **To be a key**, it asks a [`Slave`], which is an [`oxiflipper_edges::Key`], ahead of time what to do when the wire falls, and does that at once: a reader
 //!   may look 15 us after the fall, or 2 us at overdrive speed. When the wire rises it says for how long it was low, and
 //!   it has the next answer in place before the wire falls again, which may be 1 us later.
 //! - **To hear Cyfral and Metakom**, it gives the pulses of the comparator that also hears 125 kHz cards. **To be one of
@@ -40,6 +40,8 @@ mod slave;
 mod wire;
 mod writing;
 
+pub use oxiflipper_edges::{Hold, Slot};
+
 pub use copying::{Copied, Copying};
 pub use decoder::Decoder;
 pub use encoder::Encoder;
@@ -49,6 +51,6 @@ pub use key::{Cyfral, Dallas, Image, Key, LARGEST, Memory, MemoryKind, Metakom, 
 pub use reading::{Found, Reading};
 pub use rom::Rom;
 pub use search::Search;
-pub use slave::{Hold, Served, Slave};
-pub use wire::{Act, Answer, Host, Job, Op, Slot, Speed, Step};
+pub use slave::{Served, Slave};
+pub use wire::{Act, Answer, Host, Job, Op, Speed, Step};
 pub use writing::{Blank, Writing, Written};

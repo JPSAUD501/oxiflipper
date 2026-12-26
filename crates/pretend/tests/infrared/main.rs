@@ -434,8 +434,10 @@ fn what_a_program_sends_ends_for_the_reason_that_the_link_has() {
         (ProblemCode::Stopped, "STOPPED", |stage, _, program, job| {
             stage.ask(program, "job.stop", json!({ "job": job }));
         }),
-        (ProblemCode::StoppedByPerson, "STOPPED_BY_PERSON", |stage, _, _, _| assert!(stage.link.stop())),
-        (ProblemCode::NotPaired, "NOT_PAIRED", |stage, _, _, _| {
+        (ProblemCode::StoppedByPerson, "OTHER_STOPPED", |stage, room, _, _| {
+            assert!(stage.link.stop(room.device.clock.time()));
+        }),
+        (ProblemCode::NotPaired, "OTHER_NOT_PAIRED", |stage, _, _, _| {
             let first = stage.link.pairings()[0].expect("it was paired").program;
             stage.link.forget(&first);
         }),

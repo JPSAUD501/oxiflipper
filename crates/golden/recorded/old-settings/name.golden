@@ -1,0 +1,35 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+
+[a name]
+file: "Filetype: Flipper Name File\nVersion: 1\nName: Sofa\n"
+saved: "Filetype: Flipper Name File\nVersion: 1\nName: Sofa\n"
+
+[the longest]
+file: "Filetype: Flipper Name File\nVersion: 1\nName: Flipper0\n"
+saved: "Filetype: Flipper Name File\nVersion: 1\nName: Flipper0\n"
+
+[too long]
+file: "Filetype: Flipper Name File\nVersion: 1\nName: Flipperzinho\n"
+saved: "Filetype: Flipper Name File\nVersion: 1\nName: Flipperz\n"
+
+[an empty one]
+file: "Filetype: Flipper Name File\nVersion: 1\nName: \n"
+
+[no line with it]
+file: "Filetype: Flipper Name File\nVersion: 1\n"
+
+[a comment first]
+file: "# mine\nFiletype: Flipper Name File\nVersion: 1\nName: Sofa\n"
+saved: "Filetype: Flipper Name File\nVersion: 1\nName: Sofa\n"
+
+[only the first line]
+file: "Filetype: Flipper Name File\n"
+
+[another kind]
+file: "Filetype: Flipper Names File\nVersion: 1\nName: Sofa\n"
+
+[a newer version]
+file: "Filetype: Flipper Name File\nVersion: 2\nName: Sofa\n"

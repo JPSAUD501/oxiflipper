@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What Momentum tells a person about a card: NDEF records, and what its plugins read out of the cards of buses, laundries
-//! and toys. All of these cards are made up. The keys are the ones that a plugin knows its card by.
+//! What Momentum tells a person about a card: NDEF records, and what its plugins read out of it. All of these cards are
+//! made up.
 
 use oxiflipper_golden::{Case, quote};
 use oxiflipper_oracle::Oracle;
@@ -19,9 +19,9 @@ struct Described {
 }
 
 #[derive(Deserialize, PartialEq)]
-struct Description {
-    plugin: String,
-    text: String,
+pub struct Description {
+    pub plugin: String,
+    pub text: String,
 }
 
 pub fn record(oracle: &mut Oracle, book: &mut Book) {
@@ -133,7 +133,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02X}")).collect()
 }
 
-fn describe(oracle: &mut Oracle, text: &str) -> Vec<Description> {
+pub fn describe(oracle: &mut Oracle, text: &str) -> Vec<Description> {
     let question = format!("nfc describe {}", quote(text.as_bytes()));
     oracle.ask(&question).map_or_else(|_| Vec::new(), |Described { described }| described)
 }

@@ -235,6 +235,29 @@ fn what_the_card_refuses_waits_for_the_person() {
 }
 
 #[test]
+fn the_card_can_be_in_the_way_of_two_areas_at_once() {
+    let mut desk = saves(ProblemCode::InTheWay);
+    let ways = [
+        (Key::Ok, "keeper.ask"),
+        (Key::Down, "keeper.ask"),
+        (Key::Ok, "sdcard.locked"),
+        (Key::Back, "keeper.ask"),
+        (Key::Back, "sdcard.blocked"),
+        (Key::Ok, "keeper.ask"),
+    ];
+    for (key, then) in ways {
+        desk.device.press(key);
+        assert_eq!(desk.screen(), then);
+    }
+    // Another start of the card, while something else is over what it was in the way of.
+    desk.device.shell.sd_card(SdCard::Missing);
+    desk.device.shell.sd_card(READY);
+    desk.device.press(Key::Back);
+    assert_eq!(desk.screen(), "radio");
+    assert!(desk.begins().iter().all(|(_, work)| *work != Does::Save));
+}
+
+#[test]
 fn an_operation_without_a_screen_leaves_what_is_open() {
     let mut desk = Desk::new();
     let ask =

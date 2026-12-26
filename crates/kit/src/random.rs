@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 /// Random numbers for games. The same start gives the same numbers, so a test and a picture come out the same every
-/// time. They are not for a key or a password.
+/// time. They are not for a key or a password: for
+/// those there is [`Device::random_bytes`](crate::Device::random_bytes).
 #[derive(Clone, Debug)]
 pub struct Random(u32);
 

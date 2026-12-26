@@ -54,7 +54,8 @@ fn connect() {
 fn set_pace(pace: Pace) {
     let halvings = halvings(match pace {
         Pace::Slow => 400,
-        Pace::Fast => 25_000,
+        // One that can go faster does not have to, and there is little to read here.
+        Pace::Fast | Pace::High => 25_000,
     });
     SPI2.cr1().modify(|w| w.set_spe(false));
     SPI2.cr2().write(|w| {
@@ -77,12 +78,10 @@ fn swap(byte: u8) -> u8 {
 }
 
 impl sd::Slot for Slot {
-    type Line<'a> = Selected;
+    type Turn<'a> = Bus;
 
-    async fn select(&mut self, pace: Pace) -> Selected {
-        set_pace(pace);
-        CARD_SELECT.set(false);
-        Selected
+    async fn turn(&mut self) -> Bus {
+        Bus
     }
 
     async fn wake(&mut self) {
@@ -106,8 +105,26 @@ impl sd::Slot for Slot {
         wait(100_000);
     }
 
-    async fn wait(&mut self, micros: u32) {
-        wait(micros);
+    async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
+        wait_for_card(micros)
+    }
+}
+
+fn wait_for_card(micros: u32) -> Result<(), Fault> {
+    wait(micros);
+    if CARD_CONTACT.is_high() { Err(Fault::Gone) } else { Ok(()) }
+}
+
+/// Nobody else uses it.
+pub struct Bus;
+
+impl sd::Turn for Bus {
+    type Line<'a> = Selected;
+
+    fn select(&mut self, pace: Pace) -> Selected {
+        set_pace(pace);
+        CARD_SELECT.set(false);
+        Selected
     }
 }
 
@@ -136,12 +153,7 @@ impl sd::Line for Selected {
         Ok(())
     }
 
-    async fn wait(&mut self, micros: u32) {
-        wait(micros);
-    }
-
-    /// Nobody else uses the bus.
-    async fn step_aside(&mut self, micros: u32) {
-        wait(micros);
+    async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
+        wait_for_card(micros)
     }
 }

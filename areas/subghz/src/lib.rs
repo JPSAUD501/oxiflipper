@@ -104,7 +104,7 @@ pub struct Subghz {
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard in")]
 enum Typing {
     Letters(Keyboard),
-    Digits(Dial),
+    Digits(Dial<'static>),
 }
 
 #[derive(Clone, Copy)]

@@ -1,0 +1,4 @@
+// The ball has no place, so this is not a table.
+{
+    "balls": [{"radius": 20}]
+}

@@ -385,6 +385,7 @@ static _Noreturn void serve(char* line) {
         {"expansion", answer_expansion},
         {"gps", answer_gps},
         {"bluetooth", answer_bluetooth},
+        {"console", answer_console},
         {"findmy", answer_findmy},
         {"infrared", answer_infrared},
         {"format", answer_format},
@@ -394,11 +395,16 @@ static _Noreturn void serve(char* line) {
         {"subghz-engine", answer_subghz_engine},
         {"nfc", answer_nfc},
         {"nfc-base", answer_nfc_base},
+        {"nfc-ultralight", answer_nfc_ultralight},
+        {"nfc-felica", answer_nfc_felica},
+        {"nfc-cards", answer_nfc_cards},
         {"nfc-chip", answer_nfc_chip},
         {"ibutton", answer_ibutton},
+        {"nfc-desfire", answer_nfc_desfire},
         {"cc1101", answer_cc1101},
         {"u2f", answer_u2f},
         {"packs", answer_packs},
+        {"old-settings", answer_old_settings},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);

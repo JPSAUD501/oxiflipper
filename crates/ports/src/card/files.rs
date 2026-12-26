@@ -319,7 +319,8 @@ impl<'p> Slot<'p> {
         }
     }
 
-    /// Completes what goes on, and lets go of the card, for the person to take it out.
+    /// Completes what goes on, and lets go of the card. Whoever looks after the card on a device mounts it again right
+    /// away, so for the person to take it out, that one is asked.
     pub async fn unmount(&mut self) -> Result<(), Error> {
         wait(self.card, Ask::Unmount).await.map(drop)
     }

@@ -98,10 +98,10 @@ int32_t furi_hal_subghz_get_rolling_counter_mult(void) {
     return counter_step;
 }
 
-int32_t rand_answer;
+int32_t rand_gives;
 
 int flipper_rand(void) {
-    return rand_answer;
+    return rand_gives;
 }
 
 // Chance gives the same bytes each time: 1, 2, 3 and so on.

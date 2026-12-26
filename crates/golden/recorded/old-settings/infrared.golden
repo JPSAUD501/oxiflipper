@@ -1,0 +1,78 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+is: easy_mode false
+is: otg_enabled false
+is: tx_pin 0
+saved: 1F02000000000000000000
+
+[all is changed]
+file: 1F02030000000000010101
+is: easy_mode true
+is: otg_enabled true
+is: tx_pin 1
+saved: 1F02030000000000010101
+
+[more bytes than it needs]
+file: 1F02030000000000010101AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+is: easy_mode true
+is: otg_enabled true
+is: tx_pin 1
+saved: 1F02030000000000010101
+
+[one byte less]
+file: 1F020300000000000101
+is: easy_mode false
+is: otg_enabled false
+is: tx_pin 0
+saved: 1F02000000000000000000
+
+[half a header]
+file: 1F020300
+is: easy_mode false
+is: otg_enabled false
+is: tx_pin 0
+saved: 1F02000000000000000000
+
+[empty]
+file: 
+is: easy_mode false
+is: otg_enabled false
+is: tx_pin 0
+saved: 1F02000000000000000000
+
+[another sum]
+file: 1F02020000000000010101
+is: easy_mode false
+is: otg_enabled false
+is: tx_pin 0
+saved: 1F02000000000000000000
+
+[another kind]
+file: 1E02030000000000010101
+is: easy_mode false
+is: otg_enabled false
+is: tx_pin 0
+saved: 1F02000000000000000000
+
+[a newer version]
+file: 1F03030000000000010101
+is: easy_mode false
+is: otg_enabled false
+is: tx_pin 0
+saved: 1F02000000000000000000
+
+[the version before]
+file: 1F010300000000000201
+is: easy_mode false
+is: otg_enabled true
+is: tx_pin 2
+saved: 1F02030000000000020100
+
+[values that it never writes]
+file: 1F02070000000000070000
+is: easy_mode false
+is: otg_enabled false
+is: tx_pin 7
+saved: 1F02070000000000070000

@@ -12,7 +12,11 @@ FIRMWARE is an .elf, a .dfu, or an update package (.tgz). Once it shows somethin
                      a `?` stands for dots that may be anything. It is read before the start, so it has to be there
     shot:FILE        the screen as a picture like those in docs/screens (.png), or as text (.txt)
     show             the screen as text, printed. Without steps, this is the only one
-    log              what the firmware logged, printed. It is told after a crash too, and has the message of a panic.
+    set:PART:WHAT:VALUE
+                     what is outside of the firmware: gauge:soc:9 is a battery with 9 %, and charger:usb:true a cable. The
+                     emulator's README has all of them
+    log              what the firmware logged, printed. It is told after a crash too: ours starts again then, and says
+                     there what went wrong
                      It takes an .elf, and defmt-print in the PATH (cargo install --locked defmt-print)
 
 It ends with 0 when the firmware held and every screen was as expected, 1 when the firmware crashed, 2 when the call was
@@ -47,6 +51,8 @@ KEYS = ("up", "down", "left", "right", "ok", "back")
 WIDTH, HEIGHT = 128, 64
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
 CPU = "/machine/soc/armv7m/nvic"
+CRASH = b"oxi crash 1\0"
+"""How the record of a crash of ours starts, in crates/services/src/record.rs. It stays there after the start that told it."""
 
 # How crates/simulator/src/sheet.rs draws a screen: squares of 4 pixels, and 3 dots of light around them.
 SCALE, EDGE = 4, 3
@@ -192,7 +198,7 @@ class Flipper:
         shutil.rmtree(self.folder, ignore_errors=True)
         self.scratch.cleanup()
 
-    def start(self) -> None:
+    def connect(self) -> None:
         end = time.monotonic() + 60  # A package is unpacked on a new card first.
         while self.monitor is None:
             if self.process.poll() is not None or time.monotonic() > end:
@@ -201,6 +207,9 @@ class Flipper:
                 self.monitor = Line(str(self.folder / "monitor.sock"))
             except OSError:
                 time.sleep(0.05)
+
+    def start(self) -> None:
+        self.connect()
         if not self.wait_for(any):
             raise Failure(OTHER_SCREEN, f"Nothing on the screen after {self.patience:g} s.")
 
@@ -208,14 +217,22 @@ class Flipper:
         assert self.monitor
         return self.monitor.cmd(line)
 
+    def ram(self) -> bytes:
+        copy = Path(self.scratch.name) / "ram"
+        self.command(f'pmemsave {RAM} {RAM_SIZE} "{copy}"')
+        ram = copy.read_bytes()
+        # Linux writes a file that is replaced to the disk at once, and the emulator would stand still for as long.
+        copy.unlink()
+        return ram
+
     def check(self) -> None:
         assert self.monitor
         fault = json.loads(self.command(f"qom-get {CPU} last-fault"))  # A text, empty when there was none.
         # Momentum crashes without a fault: it writes why to its log and halts, or leaves a note and starts again.
         halt = flipperemu.firmware_halt(flipperemu.Device(self.name), self.monitor)
         note = flipperemu.last_fault(self.monitor)
-        # Ours sleeps in the same two instructions as a halt. Only one that says so is one.
-        if fault or note or (halt and halt["kind"]):
+        # Ours starts again, and sleeps in the same two instructions as a halt. Only one that says so is one.
+        if fault or note or (halt and halt["kind"]) or CRASH in self.ram():
             raise Failure(CRASHED, "The firmware crashed.")
 
     def screen(self) -> Dots:
@@ -258,14 +275,16 @@ class Flipper:
         except OSError as error:
             raise Failure(WRONG_CALL, f"The screen cannot be kept: {error}") from None
 
+    def set(self, part: str, what: str, value: str) -> None:
+        if answer := self.command(f"qom-set /machine/{part} {what} {value}").strip():
+            raise Failure(WRONG_CALL, f"{part}:{what}:{value}: {answer}")
+
     def show(self) -> None:
         print(fe_screen.to_text(self.screen()), end="", flush=True)
 
     def log(self) -> None:
         """The last of what it logged through RTT, as probes read it: a ring in its RAM."""
-        copy = Path(self.scratch.name) / "ram"
-        self.command(f'pmemsave {RAM} {RAM_SIZE} "{copy}"')
-        ram = copy.read_bytes()
+        ram = self.ram()
         block = ram.find(b"SEGGER RTT\0")
         if block < 0:
             return
@@ -331,6 +350,8 @@ def step(text: str) -> Callable[[Flipper], None]:
             return lambda flipper: flipper.expect(path, wanted)
         case "shot" if Path(rest).suffix in (".png", ".txt"):
             return lambda flipper: flipper.shot(Path(rest))
+        case "set" if rest.count(":") == 2:
+            return lambda flipper: flipper.set(*rest.split(":"))
         case "show" if not rest:
             return Flipper.show
         case "log" if not rest:
