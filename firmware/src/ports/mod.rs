@@ -7,5 +7,7 @@ pub mod cipher;
 pub mod clock;
 pub mod files;
 pub mod log;
+pub mod machine;
 pub mod near;
 pub mod random;
+pub mod store;

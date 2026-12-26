@@ -7,6 +7,7 @@
 //! what that one takes comes on top of the number.
 
 use std::collections::{HashMap, HashSet};
+use std::iter;
 
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +35,8 @@ pub struct Depth {
 /// How deep the stack goes from each function on.
 pub struct Stack {
     depths: HashMap<u64, Depth>,
+    /// What the deepest way takes in each function, and where it goes from there.
+    steps: HashMap<u64, (u64, Option<u64>)>,
     called: HashSet<u64>,
 }
 
@@ -49,15 +52,34 @@ impl Stack {
             }
         }
         let called = frames.values().flat_map(|frame| frame.calls.iter().chain(&frame.ends_in).copied()).collect();
-        let mut walk = Walk { frames: &frames, order: HashMap::new(), open: Vec::new(), depths: HashMap::new() };
+        let mut walk = Walk {
+            frames: &frames,
+            order: HashMap::new(),
+            open: Vec::new(),
+            depths: HashMap::new(),
+            steps: HashMap::new(),
+        };
         for function in &program.functions {
             walk.visit(function.address);
         }
-        Self { depths: walk.depths, called }
+        Self { depths: walk.depths, steps: walk.steps, called }
     }
 
     pub fn from(&self, address: u64) -> Depth {
         self.depths.get(&address).copied().unwrap_or_default()
+    }
+
+    /// The deepest way from this function on: whom it goes through, and what each of them takes for itself. One that gives
+    /// its stack back before it goes on takes nothing.
+    pub fn way(&self, address: u64) -> Vec<(u64, u64)> {
+        let mut next = Some(address);
+        iter::from_fn(|| {
+            let at = next?;
+            let (bytes, after) = self.steps.get(&at).copied()?;
+            next = after;
+            Some((at, bytes))
+        })
+        .collect()
     }
 
     /// Whether another function calls it by its address, and not only through a pointer.
@@ -87,6 +109,7 @@ struct Walk<'a> {
     order: HashMap<u64, usize>,
     open: Vec<u64>,
     depths: HashMap<u64, Depth>,
+    steps: HashMap<u64, (u64, Option<u64>)>,
 }
 
 impl Walk<'_> {
@@ -106,24 +129,34 @@ impl Walk<'_> {
         if earliest == own {
             let from = self.open.iter().rposition(|open| *open == address).unwrap_or(0);
             let circle = self.open.split_off(from);
-            let depth = self.depth_of(&circle);
+            let (depth, step) = self.depth_of(&circle);
+            self.steps.extend(circle.iter().map(|address| (*address, step)));
             self.depths.extend(circle.into_iter().map(|address| (address, depth)));
         }
         earliest
     }
 
-    fn depth_of(&self, circle: &[u64]) -> Depth {
-        let after = |calls: &[u64]| Depth::deepest(calls.iter().filter_map(|call| self.depths.get(call).copied()));
-        let mut own = 0;
-        let mut depth = Depth::default();
-        let mut end = Depth::default();
-        for frame in circle.iter().filter_map(|address| self.frames.get(address)) {
-            own += frame.bytes;
-            depth = depth.or(after(&frame.calls));
-            end = end.or(after(&frame.ends_in));
-            depth.is_open |= frame.has_pointer || frame.is_unclear || frame.calls.iter().any(|to| circle.contains(to));
-        }
-        Depth { bytes: depth.bytes + own, ..depth }.or(end)
+    /// With what the circle takes of it, and where the deepest way leaves it.
+    fn depth_of(&self, circle: &[u64]) -> (Depth, (u64, Option<u64>)) {
+        let frames = || circle.iter().filter_map(|address| self.frames.get(address));
+        let known = |call: &u64| self.depths.get(call).map(|depth| (*depth, *call));
+        let deepest =
+            |calls: &mut dyn Iterator<Item = &u64>| calls.filter_map(known).max_by_key(|(depth, _)| depth.bytes);
+        let own = frames().map(|frame| frame.bytes).sum();
+        let within = deepest(&mut frames().flat_map(|frame| &frame.calls));
+        let behind = deepest(&mut frames().flat_map(|frame| &frame.ends_in));
+        let bytes = |way: Option<(Depth, u64)>| way.map_or(0, |(depth, _)| depth.bytes);
+        let (all, step) = if bytes(behind) > own + bytes(within) {
+            (bytes(behind), (0, behind.map(|(_, call)| call)))
+        } else {
+            (own + bytes(within), (own, within.map(|(_, call)| call)))
+        };
+        let is_open = frames().any(|frame| {
+            let mut calls = frame.calls.iter().chain(&frame.ends_in).filter_map(known);
+            let calls_itself = frame.calls.iter().any(|to| circle.contains(to));
+            frame.has_pointer || frame.is_unclear || calls_itself || calls.any(|(depth, _)| depth.is_open)
+        });
+        (Depth { bytes: all, is_open }, step)
     }
 }
 
@@ -270,6 +303,7 @@ mod tests {
         assert_eq!(stack.from(0x0800_0bcc), Depth { bytes: 16, is_open: true });
         assert_eq!(stack.from(0x0800_8fe4), Depth { bytes: 16, is_open: true });
         assert_eq!(stack.from(0x0800_01d2), Depth { bytes: 8, is_open: false });
+        assert_eq!(stack.way(0x0800_01d2), [(0x0800_01d2, 8)]);
         assert!(stack.is_called(0x0800_9b84) && !stack.is_called(0x0800_01d2));
     }
 }

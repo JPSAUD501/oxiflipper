@@ -241,6 +241,7 @@ impl Host {
     }
 
     /// What to say to the second core now. Nothing while it still owes an answer.
+    #[inline(never)]
     pub fn next(&mut self, now: u64) -> Option<Packet> {
         if self.waiting.is_some() || now < self.full_until {
             return None;
@@ -447,6 +448,7 @@ impl Host {
             .or_else(|| self.decide_devices())
     }
 
+    #[inline(never)]
     fn decide_values(&mut self) -> Option<(Asked, Packet)> {
         while let Some(value) = self.is_untold.iter().position(|is_untold| *is_untold) {
             self.is_untold[value] = false;
@@ -464,6 +466,7 @@ impl Host {
         None
     }
 
+    #[inline(never)]
     fn decide_outgoing(&self) -> Option<(Asked, Packet)> {
         self.open_link()?;
         match self.outgoing {
@@ -495,6 +498,7 @@ impl Host {
         }
     }
 
+    #[inline(never)]
     fn decide_beacon(&self) -> Option<(Asked, Packet)> {
         if self.beacon == self.beacon_on {
             return None;
@@ -524,6 +528,7 @@ impl Host {
         })
     }
 
+    #[inline(never)]
     fn decide_seen(&self, now: u64) -> Option<(Asked, Packet)> {
         let hide = Some((Asked::Hide, Packet::new(0xFC81)));
         match self.seen {
@@ -553,6 +558,7 @@ impl Host {
         }
     }
 
+    #[inline(never)]
     fn decide_test(&mut self, now: u64) -> Option<(Asked, Packet)> {
         if self.measures() && now >= self.strength_at {
             return Some((Asked::Strength, Packet::new(0xFC32)));
@@ -596,6 +602,7 @@ impl Host {
         (!is_right).then(|| (Asked::Power(USUAL_POWER), power(USUAL_POWER)))
     }
 
+    #[inline(never)]
     fn decide_devices(&mut self) -> Option<(Asked, Packet)> {
         if let Some(Device { address, kind }) = self.forgets.take() {
             return Some((Asked::Said, Packet::new(0xFCAA).byte(kind).bytes(&address.reversed())));

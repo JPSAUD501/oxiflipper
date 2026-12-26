@@ -7,13 +7,15 @@
 //! the middle of something whose time counts. Whatever else waits has its turn after each page, and after each piece that
 //! is written.
 
-use core::ptr;
+use core::ops::Range;
 
 use cortex_m::asm;
 use embassy_futures::yield_now;
 use embassy_stm32::{
     Peri,
-    pac::{self, FLASH as REGISTERS, flash::regs::Sr},
+    flash::{Config, Error, Flash as Driver},
+    mode::Blocking,
+    pac::FLASH as REGISTERS,
     peripherals::FLASH,
 };
 use embassy_sync::{
@@ -21,6 +23,8 @@ use embassy_sync::{
     mutex::{Mutex, MutexGuard},
 };
 use embassy_time::{Duration, Instant, Timer};
+pub use oxiflipper_kept::Piece;
+use oxiflipper_kept::{NotWritten, Pages, Torn};
 
 use crate::{
     second_core::{self, Line, SecondCore},
@@ -29,8 +33,6 @@ use crate::{
 
 const START: u32 = 0x0800_0000;
 pub const PAGE: u32 = 4096;
-/// What is written at once, and only once after a page was erased.
-pub type Piece = [u8; 8];
 
 /// In beats of the core.
 const MICROSECOND: u32 = 64;
@@ -51,7 +53,7 @@ pub enum Fault {
 pub struct Page(u8);
 
 impl Page {
-    /// All of them, from the first.
+    /// All that nobody has, from the first: after this firmware, and before what the person keeps.
     pub fn free() -> impl DoubleEndedIterator<Item = Self> + Clone {
         unsafe extern "C" {
             /// The end of all that `cortex-m-rt` puts in the flash.
@@ -69,9 +71,72 @@ impl Page {
         START + self.0 as u32 * PAGE
     }
 
-    pub fn bytes(self) -> &'static [u8; PAGE as usize] {
-        // SAFETY: the flash is always there to read. Who erases or writes this page has to know who reads it.
-        unsafe { &*(self.address() as *const [u8; PAGE as usize]) }
+    /// From this byte of the page on. It never waits.
+    pub fn read(self, from: usize, into: &mut [u8]) -> Result<(), Torn> {
+        read(self.address() - START + from as u32, into)
+    }
+}
+
+/// Counted from the start of the flash.
+///
+/// What a write or an erase leaves that lost its power raises an interrupt that cannot be masked when it is read. Embassy
+/// has the one handler for that. It hands the error to whoever reads with its driver, and takes any other for a mistake of
+/// ours. So nothing reads such a place in another way.
+fn read(from: u32, into: &mut [u8]) -> Result<(), Torn> {
+    // What is right beside a torn piece can be read, but the cache would get both at once.
+    let set_cache = |is_on| cortex_m::interrupt::free(|_| REGISTERS.acr().modify(|w| w.set_dcen(is_on)));
+    set_cache(false);
+    // SAFETY: a read changes nothing for whoever has the flash, and it cannot come between the start of a write and its
+    // end.
+    let part = unsafe { FLASH::steal() };
+    let result = driver(part).blocking_read(from, into);
+    set_cache(true);
+    result.map_err(|_| Torn)
+}
+
+fn driver(part: Peri<'_, FLASH>) -> Driver<'_, Blocking> {
+    Driver::new_blocking(part, Config::default())
+}
+
+/// The pages of the store, to read them. They are where every firmware of ours looks for them, and build.rs sees to it that
+/// memory.x gives them to nobody else.
+#[derive(Clone, Copy)]
+pub struct KeptPages;
+
+/// The same, with the right to write them.
+pub struct KeptWriter<'f>(pub Writer<'f>);
+
+impl KeptPages {
+    const ALL: Range<u8> = oxiflipper_rescue::Page::STORE;
+
+    fn page(at: usize) -> Result<Page, NotWritten> {
+        Self::ALL.map(Page).nth(at).ok_or(NotWritten)
+    }
+}
+
+impl Pages for KeptPages {
+    const COUNT: usize = (Self::ALL.end - Self::ALL.start) as usize;
+
+    fn read(&self, from: usize, into: &mut [u8]) -> Result<(), Torn> {
+        read(Self::ALL.start as u32 * PAGE + from as u32, into)
+    }
+}
+
+impl oxiflipper_kept::Writer for KeptWriter<'_> {
+    type Pages = KeptPages;
+
+    fn pages(&self) -> &KeptPages {
+        &KeptPages
+    }
+
+    async fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
+        self.0.erase([KeptPages::page(page)?]).await.map_err(|_| NotWritten)
+    }
+
+    async fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten> {
+        const PIECES: usize = PAGE as usize / size_of::<Piece>();
+        let page = KeptPages::page(piece / PIECES)?;
+        self.0.write(page, (piece % PIECES) as u32, &[*bytes]).await.map_err(|_| NotWritten)
     }
 }
 
@@ -79,7 +144,7 @@ pub struct Flash(Mutex<CriticalSectionRawMutex, Peri<'static, FLASH>>);
 
 /// The right to write, until it is dropped.
 pub struct Writer<'f> {
-    _turn: MutexGuard<'f, CriticalSectionRawMutex, Peri<'static, FLASH>>,
+    turn: MutexGuard<'f, CriticalSectionRawMutex, Peri<'static, FLASH>>,
     /// While this has it, the second core does not start over in between.
     line: MutexGuard<'f, CriticalSectionRawMutex, Line>,
     _registers: Held,
@@ -97,7 +162,7 @@ impl Flash {
         let until = Instant::now() + PATIENCE;
         loop {
             if let Some(registers) = Semaphore::Flash.try_take() {
-                return Ok(Writer { _turn: turn, line, _registers: registers });
+                return Ok(Writer { turn, line, _registers: registers });
             }
             if Instant::now() > until {
                 return Err(Fault::Busy);
@@ -111,16 +176,9 @@ impl Writer<'_> {
     /// Every byte of these pages becomes 0xFF.
     pub async fn erase(&mut self, pages: impl IntoIterator<Item = Page>) -> Result<(), Fault> {
         let _erasing = self.line.erasing().await.map_err(Fault::SecondCore)?;
-        let _caches = Caches;
         for page in pages {
-            one(|| {
-                REGISTERS.cr().modify(|w| {
-                    w.set_per(true);
-                    w.set_pnb(page.0);
-                    w.set_strt(true);
-                })
-            })
-            .await?;
+            let start = page.address() - START;
+            one(&mut self.turn, |driver| driver.blocking_erase(start, start + PAGE)).await?;
         }
         Ok(())
     }
@@ -128,121 +186,40 @@ impl Writer<'_> {
     /// From a place in the page on, that is counted in pieces. What does not fit in the page is left out.
     pub async fn write(&mut self, page: Page, from: u32, pieces: &[Piece]) -> Result<(), Fault> {
         const PIECE: u32 = size_of::<Piece>() as u32;
-        let _caches = Caches;
         for (at, piece) in (from..PAGE / PIECE).zip(pieces) {
-            let place = (page.address() + at * PIECE) as *mut u32;
-            let [a, b, c, d, e, f, g, h] = *piece;
-            one(|| {
-                REGISTERS.cr().modify(|w| w.set_pg(true));
-                // SAFETY: the page is one that nobody runs a program from, and the place is inside of it.
-                unsafe {
-                    ptr::write_volatile(place, u32::from_le_bytes([a, b, c, d]));
-                    asm::isb();
-                    ptr::write_volatile(place.add(1), u32::from_le_bytes([e, f, g, h]));
-                }
-            })
-            .await?;
+            let place = page.address() - START + at * PIECE;
+            one(&mut self.turn, |driver| driver.blocking_write(place, piece)).await?;
         }
         Ok(())
     }
 }
 
-/// Erases or writes one thing, when neither the second core nor its radio needs the flash. Only for a [`Writer`].
-async fn one(start: impl FnOnce()) -> Result<(), Fault> {
+/// Erases or writes one thing, when neither the second core nor its radio needs the flash.
+async fn one(
+    part: &mut Peri<'static, FLASH>,
+    work: impl Fn(&mut Driver<'_, Blocking>) -> Result<(), Error>,
+) -> Result<(), Fault> {
     let until = Instant::now() + PATIENCE;
-    let mut start = Some(start);
     loop {
         // It can take a break of its own, and says so here.
         if !REGISTERS.sr().read().pesd() {
-            let turn = cortex_m::interrupt::free(|_| {
-                // Nothing can come between this look and the start.
+            // Nothing can come between this look and the start. After that no interrupt would get far anyway until it is
+            // done, because the flash gives nobody a program meanwhile.
+            let result = cortex_m::interrupt::free(|_| {
                 let free = Semaphore::FlashNotForRadio.is_free().then(|| Semaphore::FlashNotForUs.try_take());
-                let turn = free.flatten()?;
-                let start = start.take()?;
-                unlock();
-                REGISTERS.sr().write_value(ERRORS);
-                start();
-                Some(turn)
+                let _turn = free.flatten()?;
+                Some(work(&mut driver(part.reborrow())))
             });
-            if let Some(turn) = turn {
-                let result = finish(turn);
+            if let Some(result) = result {
+                // The second core gets a microsecond to take it, before the next one (ST's `hsem_map.h`).
+                asm::delay(MICROSECOND);
                 yield_now().await;
-                return result;
+                return result.map_err(|_| Fault::NotWritten);
             }
         }
         if Instant::now() > until {
             return Err(Fault::Busy);
         }
         Timer::after_ticks(1).await;
-    }
-}
-
-/// Every mistake that the flash can tell of. One is there after each start of the chip (ES0394, 2.2.9, as upstream has it).
-const ERRORS: Sr = {
-    let mut errors = Sr(0);
-    errors.set_operr(true);
-    errors.set_progerr(true);
-    errors.set_wrperr(true);
-    errors.set_pgaerr(true);
-    errors.set_sizerr(true);
-    errors.set_pgserr(true);
-    errors.set_miserr(true);
-    errors.set_fasterr(true);
-    errors.set_rderr(true);
-    errors.set_optverr(true);
-    errors
-};
-
-fn finish(turn: Held) -> Result<(), Fault> {
-    // The flash does not answer meanwhile, so this core waits here whatever is written.
-    let status = loop {
-        let status = REGISTERS.sr().read();
-        if !status.bsy() && !status.cfgbsy() {
-            break status;
-        }
-    };
-    drop(turn);
-    // The second core gets a microsecond to take it, before the next one (ST's `hsem_map.h`).
-    asm::delay(MICROSECOND);
-    REGISTERS.cr().modify(|w| {
-        w.set_pg(false);
-        w.set_per(false);
-        w.set_lock(true);
-    });
-    if status.0 & ERRORS.0 == 0 { Ok(()) } else { Err(Fault::NotWritten) }
-}
-
-fn unlock() {
-    if REGISTERS.cr().read().lock() {
-        REGISTERS.keyr().write_value(0x4567_0123);
-        asm::isb();
-        REGISTERS.keyr().write_value(0xCDEF_89AB);
-    }
-}
-
-/// They keep what was there before the flash changed, and forget it when this is dropped.
-struct Caches;
-
-impl Drop for Caches {
-    fn drop(&mut self) {
-        let registers = pac::FLASH.acr();
-        cortex_m::interrupt::free(|_| {
-            registers.modify(|w| {
-                w.set_icen(false);
-                w.set_dcen(false);
-            });
-            registers.modify(|w| {
-                w.set_icrst(true);
-                w.set_dcrst(true);
-            });
-            registers.modify(|w| {
-                w.set_icrst(false);
-                w.set_dcrst(false);
-            });
-            registers.modify(|w| {
-                w.set_icen(true);
-                w.set_dcen(true);
-            });
-        });
     }
 }

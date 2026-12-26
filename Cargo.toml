@@ -40,6 +40,7 @@ oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-header = { path = "crates/header" }
 oxiflipper-keypad = { path = "crates/keypad" }
+oxiflipper-kept = { path = "crates/kept" }
 oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
@@ -73,6 +74,7 @@ oxiflipper-update = { path = "crates/update" }
 oxiflipper-usb = { path = "crates/usb" }
 oxiflipper-viewer = { path = "crates/viewer" }
 oxiflipper-voice = { path = "crates/voice" }
+oxiflipper-whole = { path = "crates/whole" }
 # Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.
 embassy-executor = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 embassy-futures = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
@@ -122,6 +124,10 @@ opt-level = "z"
 
 # It has milliseconds for each decision.
 [profile.release.package.oxiflipper-second-core]
+opt-level = "z"
+
+# It is asked once at the start, and then a few times in an hour.
+[profile.release.package.oxiflipper-kept]
 opt-level = "z"
 
 # Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.
