@@ -403,6 +403,7 @@ static _Noreturn void serve(char* line) {
         {"cc1101", answer_cc1101},
         {"u2f", answer_u2f},
         {"packs", answer_packs},
+        {"toolbox", answer_toolbox},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);

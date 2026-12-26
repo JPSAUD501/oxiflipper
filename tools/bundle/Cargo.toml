@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 miniz_oxide = { version = "0.9.1", features = ["with-alloc"] }
 object = { version = "0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
+oxiflipper-archive.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-update.workspace = true
 
