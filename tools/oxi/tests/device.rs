@@ -84,6 +84,26 @@ fn a_pairing_that_is_given_back_is_gone_on_both_sides() {
     assert_eq!(run(&device, "connection.leave", json!({})), Err("NOT_PAIRED"));
 }
 
+#[test]
+fn a_program_has_others_forgotten_only_by_the_person() {
+    let (bench, device) = Bench::paired("forget", true);
+    let list = || run(&device, "connection.list", json!({})).expect("it is paired")["things"].clone();
+    let things = list();
+    assert_eq!((&things[0]["name"], &things[0]["is_here"]), (&json!("test"), &json!(true)));
+    // The question is there before it takes a key, and goes to the row that does it.
+    let answer = |keys: &'static [Key]| {
+        job(&bench, &device, "connection.forget", json!({ "all": true }), || {
+            bench.flipper.pass(2_000);
+            keys.iter().for_each(|key| bench.flipper.act(Act::Press(*key)));
+            bench.flipper.pass(1_000);
+        })
+    };
+    assert_eq!(why(&answer(&[Key::Back]).expect("it ended")), Code::Refused);
+    assert_eq!(list().as_array().map(Vec::len), Some(1));
+    let _ = answer(&[Key::Down, Key::Ok]);
+    assert_eq!(run(&device, "connection.list", json!({})), Err("NOT_PAIRED"));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_secret_that_others_can_read_is_not_used() {

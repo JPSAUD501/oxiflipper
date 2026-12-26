@@ -616,6 +616,12 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         self.state.pairings.list()
     }
 
+    /// Whether this one is paired and connected now.
+    pub fn is_here(&self, program: &Program) -> bool {
+        let is_it = |paired| self.state.pairings.get(paired).is_some_and(|pairing| pairing.program == *program);
+        self.state.sessions.iter().any(|session| session.is_open && session.paired.is_some_and(is_it))
+    }
+
     /// The person took a pairing back. What that program does stops now, and it sees nothing more.
     pub fn forget(&mut self, program: &Program) {
         self.state.forget(program);
