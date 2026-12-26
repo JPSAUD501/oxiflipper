@@ -5,7 +5,7 @@
 use std::cmp::Reverse;
 
 use crate::FLASH;
-use crate::measure::{Crates, Measure, Part};
+use crate::measure::{Crates, Measure, Part, Ways};
 use crate::parts::{PLANNED, kind_of};
 use crate::stack::Depth;
 
@@ -23,13 +23,14 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
         limited("Flash", cell(image.flash, old.map(|old| old.flash)), image.flash, FLASH),
         row(["Memory from the start on", &cell(image.memory, old.map(|old| old.memory)), "", ""]),
         limited("Stack", depth(stack, old.map(|old| old.stack.all())), stack.bytes, image.room),
-        deep("of it, `main`", image.stack.main, old.map(|old| old.stack.main)),
+        deep("the start, which is over before any task runs", image.stack.start, old.map(|old| old.stack.start)),
+        deep("or `main` while they run", image.stack.main, old.map(|old| old.stack.main)),
         deep(
             &format!("on that, the deepest task: `{}`", image.stack.task_name),
             image.stack.task,
             old.map(|old| old.stack.task),
         ),
-        deep("on that, the interrupts", image.stack.interrupts, old.map(|old| old.stack.interrupts)),
+        deep("on either, the interrupts", image.stack.interrupts, old.map(|old| old.stack.interrupts)),
         deep("on that, a panic", image.stack.panic, old.map(|old| old.stack.panic)),
         row(["Largest future", &cell(image.future, old.map(|old| old.future)), "", ""]),
         String::new(),
@@ -55,6 +56,27 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
          calls itself, and that is not in the number."
             .to_owned(),
     ]);
+    lines.join("\n")
+}
+
+/// Each way with its functions, from the one that starts it to the deepest.
+pub fn ways(ways: &Ways) -> String {
+    let room = number(ways.room);
+    let all = match ways.stack {
+        Some(stack) => format!("The stack takes {} bytes of {room}.", depth(stack, None)),
+        None => format!("There are {room} bytes for the stack."),
+    };
+    let mut lines = vec![all, String::new()];
+    for (title, ways) in &ways.groups {
+        lines.extend([format!("## {title}"), String::new()]);
+        for way in ways {
+            lines.push(format!("{:>7}", number(way.bytes)));
+            // One that only passes it on to another takes nothing.
+            let steps = way.steps.iter().filter(|(_, bytes)| *bytes > 0);
+            lines.extend(steps.map(|(name, bytes)| format!("{:>7}  {name}", format!("+{}", number(*bytes)))));
+            lines.push(String::new());
+        }
+    }
     lines.join("\n")
 }
 

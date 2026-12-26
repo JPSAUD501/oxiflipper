@@ -1,0 +1,176 @@
+Flash: a torn piece can be put there.
+
+A write or an erase that loses its power leaves double words that the ECC cannot mend. The model has every write whole or
+not at all, so nothing ever read one. The property "torn" of stm32wb55-flash, as FROM:LENGTH in bytes, says where they
+are: whole double words of one page. When the processor reads one it gets wrong bytes, ECCD and the address are in
+FLASH_ECCR, and an NMI comes, unless ECCD was set already (Read in RM0434, 3.3.4). An erase of the page mends them.
+
+Assumed: that the error comes at every read, and that a write over one gives PROGERR. A chip can be kinder, and read a
+weak one as right now and then. Without the property nothing changes.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_flash.c b/qemu/hw/arm/flipper/stm32wb55_flash.c
+--- a/qemu/hw/arm/flipper/stm32wb55_flash.c
++++ b/qemu/hw/arm/flipper/stm32wb55_flash.c
+@@ -59,6 +59,9 @@
+ #define SR_PGSERR  (1u << 7)
+ #define SR_ERRORS  0x0000C3FAu
+ 
++#define ECCR_ADDR  0x0001FFFFu
++#define ECCR_ECCD  (1u << 31)
++
+ #define CR_PG        (1u << 0)
+ #define CR_PER       (1u << 1)
+ #define CR_MER       (1u << 2)
+@@ -332,6 +335,24 @@ static char *flash_get_c2_ram(Object *obj, Error **errp)
+     return g_string_free(g, false);
+ }
+ 
++static void flash_torn_apply(WB55FlashState *s)
++{
++    memory_region_transaction_begin();
++    memory_region_set_enabled(&s->torn, false);
++    if (s->torn_length) {
++        memory_region_set_address(&s->torn, s->torn_from);
++        memory_region_set_size(&s->torn, s->torn_length);
++        memory_region_set_enabled(&s->torn, true);
++    }
++    memory_region_transaction_commit();
++}
++
++static bool flash_is_torn(WB55FlashState *s, uint32_t from, uint32_t length)
++{
++    return s->torn_length && from < s->torn_from + s->torn_length &&
++           s->torn_from < from + length;
++}
++
+ static void flash_erase_page(WB55FlashState *s, unsigned page)
+ {
+     if (page >= WB55_FLASH_SIZE / WB55_FLASH_PAGE) {
+@@ -344,6 +365,10 @@ static void flash_erase_page(WB55FlashState *s, unsigned page)
+         s->sr |= 1u << 4;               /* WRPERR */
+         return;
+     }
++    if (flash_is_torn(s, page * WB55_FLASH_PAGE, WB55_FLASH_PAGE)) {
++        s->torn_length = 0;             /* (it lies in one page) */
++        flash_torn_apply(s);
++    }
+     memset(flash_ptr(s) + page * WB55_FLASH_PAGE, 0xFF, WB55_FLASH_PAGE);
+     flash_commit(s, page * WB55_FLASH_PAGE, WB55_FLASH_PAGE);
+ }
+@@ -541,7 +566,7 @@ static void flash_array_write(void *opaque, hwaddr off, uint64_t val,
+     uint8_t *p = flash_ptr(s) + s->pg_addr;
+     uint64_t cur = ldq_le_p(p);
+     uint64_t data = (uint64_t)s->pg_lo | ((uint64_t)(uint32_t)val << 32);
+-    if (cur != UINT64_MAX && data != 0) {
++    if (flash_is_torn(s, s->pg_addr, 8) || (cur != UINT64_MAX && data != 0)) {
+         /* RM0434: programming a non-erased double word sets PROGERR */
+         s->sr |= SR_PROGERR;
+         return;
+@@ -567,6 +592,72 @@ static const MemoryRegionOps flash_array_ops = {
+     .valid.max_access_size = 8,
+ };
+ 
++/* RM0434 3.3.4: with two wrong bits in a double word that is read, ECCD and the
++ * address of it are set, and an NMI comes, unless ECCD was set already. */
++static MemTxResult flash_torn_read(void *opaque, hwaddr at, uint64_t *data,
++                                   unsigned size, MemTxAttrs attrs)
++{
++    WB55FlashState *s = opaque;
++    hwaddr off = s->torn_from + at;
++
++    *data = ldn_le_p(flash_ptr(s) + off, size);
++    if (attrs.debug || !current_cpu) {
++        return MEMTX_OK;
++    }
++    *data ^= 0x11;                      /* nobody knows what comes */
++    if (!(s->eccr & ECCR_ECCD)) {
++        s->eccr = (s->eccr & ~ECCR_ADDR) | ECCR_ECCD | (off >> 3);
++        armv7m_nvic_set_pending(ARM_CPU(current_cpu)->env.nvic,
++                                ARMV7M_EXCP_NMI, false);
++    }
++    return MEMTX_OK;
++}
++
++static MemTxResult flash_torn_write(void *opaque, hwaddr at, uint64_t data,
++                                    unsigned size, MemTxAttrs attrs)
++{
++    WB55FlashState *s = opaque;
++
++    flash_array_write(s, s->torn_from + at, data, size);
++    return MEMTX_OK;
++}
++
++static const MemoryRegionOps flash_torn_ops = {
++    .read_with_attrs = flash_torn_read,
++    .write_with_attrs = flash_torn_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 1, .max_access_size = 8, .unaligned = true },
++    .impl = { .min_access_size = 1, .max_access_size = 8, .unaligned = true },
++};
++
++/* "FROM:LENGTH", in bytes from the start of the flash, in whole double words
++ * of one page; a length of 0 for none */
++static char *flash_get_torn(Object *obj, Error **errp)
++{
++    WB55FlashState *s = WB55_FLASH(obj);
++
++    return g_strdup_printf("%u:%u", s->torn_from, s->torn_length);
++}
++
++static void flash_set_torn(Object *obj, const char *value, Error **errp)
++{
++    WB55FlashState *s = WB55_FLASH(obj);
++    unsigned from, length;
++    char more;
++
++    if (sscanf(value, "%u:%u%c", &from, &length, &more) != 2 ||
++        from % 8 || length % 8 || from >= WB55_FLASH_SIZE ||
++        length > WB55_FLASH_PAGE - from % WB55_FLASH_PAGE) {
++        error_setg(errp, "torn: FROM:LENGTH, whole double words of one page");
++        return;
++    }
++    s->torn_from = from;
++    s->torn_length = length;
++    if (DEVICE(obj)->realized) {
++        flash_torn_apply(s);
++    }
++}
++
+ static void wb55_flash_reset_hold(Object *obj, ResetType type)
+ {
+     WB55FlashState *s = WB55_FLASH(obj);
+@@ -618,6 +709,12 @@ static void wb55_flash_realize(DeviceState *dev, Error **errp)
+         }
+     }
+ 
++    memory_region_init_io(&s->torn, OBJECT(dev), &flash_torn_ops, s,
++                          "wb55.flash-torn", 8);
++    memory_region_set_enabled(&s->torn, false);
++    memory_region_add_subregion_overlap(&s->flash, 0, &s->torn, 1);
++    flash_torn_apply(s);
++
+     if (!memory_region_init_rom(&s->info, OBJECT(dev), "wb55.info",
+                                 WB55_INFO_SIZE, errp)) {
+         return;
+@@ -657,6 +754,7 @@ static void wb55_flash_init(Object *obj)
+     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->mmio);
+     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
+     object_property_add_str(obj, "c2-ram", flash_get_c2_ram, NULL);
++    object_property_add_str(obj, "torn", flash_get_torn, flash_set_torn);
+ }
+ 
+ /*
+diff --git a/qemu/hw/arm/flipper/wb55.h b/qemu/hw/arm/flipper/wb55.h
+--- a/qemu/hw/arm/flipper/wb55.h
++++ b/qemu/hw/arm/flipper/wb55.h
+@@ -158,6 +158,10 @@ struct WB55FlashState {
+     uint32_t refused;            /* accesses that got that bus error */
+     uint32_t refused_addr;       /* ... the last one's address */
+     bool refused_write;          /* ... and whether it wrote */
++    /* What lost its power while it was written or erased: a CPU that reads it
++     * gets a double error of the ECC, and an NMI.  Property "torn". */
++    MemoryRegion torn;
++    uint32_t torn_from, torn_length;    /* bytes; a length of 0 for none */
+ };
+ uint8_t *wb55_flash_info_ptr(WB55FlashState *s);
+ /* the secure area's first page (SFR.SFSA), as the FUS sets it */

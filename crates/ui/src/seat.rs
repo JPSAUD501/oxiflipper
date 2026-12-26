@@ -14,11 +14,11 @@ use crate::{
     beside::Beside,
     door::Door,
     favorites::Favorites,
-    memory::{Inline, Memory, NotHere, Own, PartId},
-    sdcard::SdCard,
+    memory::{First, Memory, NotHere, PartId},
+    sdcard::{SdCard, Stand},
     settings::Settings,
     shown::Shown,
-    system::{Registry, With},
+    system::{Registry, Stood, With},
     ticket::{Kept, Ticket, Works},
     work::Told,
 };
@@ -46,11 +46,13 @@ pub struct Room<A: Area> {
     area: A,
     works: Works<<A as Area>::Work>,
     rests: Option<Rests>,
+    /// What is on the display in its place, while the card is in the way.
+    stood: Option<Stood>,
 }
 
 impl<A: Area> Default for Room<A> {
     fn default() -> Self {
-        Self { area: A::default(), works: Works::default(), rests: None }
+        Self { area: A::default(), works: Works::default(), rests: None, stood: None }
     }
 }
 
@@ -224,12 +226,16 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
     }
 }
 
-impl<R: OnLine<LINE>, const LINE: usize> Seat<R, LINE, Inline> {
+impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, First<M>> {
     /// The first screen of the device, which is one part.
-    pub fn inline(area: AreaOf<R, LINE>) -> Self {
+    pub fn first(memory: &mut M) -> Self {
         const { assert!(<AreaOf<R, LINE> as Area>::PARTS == 1) }
-        let room = Room { area, ..Room::default() };
-        Self { room: Own::new(room), held: None, code: Some(<AreaOf<R, LINE> as Area>::code(0)), part: 0 }
+        Self { room: memory.first(), held: None, code: Some(<AreaOf<R, LINE> as Area>::code(0)), part: 0 }
+    }
+
+    /// With one of the [scenes](Area::scenes) of the area.
+    pub fn show_scene(&mut self, area: AreaOf<R, LINE>) {
+        self.room.area = area;
     }
 }
 
@@ -286,6 +292,9 @@ pub trait Screens<R: Registry> {
     fn stopped(&mut self, ticket: &Ticket, done: u32, with: &mut With<'_, '_, R>) -> Step;
     fn beside(&self, beside: Beside) -> Option<Ticket>;
     fn begins_beside(&mut self, beside: Beside, is_new: bool);
+    /// What stands in for its screen, while the card is in the way.
+    fn stood(&mut self) -> &mut Option<Stood>;
+    fn stand(&self) -> Option<&Stand>;
     /// The work that was given, for whoever does it.
     fn given(&self, whose: &Whose<'_, R::Work>) -> Option<R::Work>;
 }
@@ -430,6 +439,14 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
         {
             code.begins(area, work);
         }
+    }
+
+    fn stood(&mut self) -> &mut Option<Stood> {
+        &mut self.room.stood
+    }
+
+    fn stand(&self) -> Option<&Stand> {
+        self.room.stood.as_ref().map(|stood| &stood.stand)
     }
 
     fn given(&self, whose: &Whose<'_, R::Work>) -> Option<R::Work> {

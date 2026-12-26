@@ -26,6 +26,11 @@ impl Memory for Rooms {
         self.0.place(fill).ok_or(NotHere::NoRoom)
     }
 
+    /// It is asked for as the device starts, and where not even that has room there is nothing to show.
+    fn first<T: Stays + Default>(&mut self) -> Place<'static, T> {
+        defmt::unwrap!(self.0.place(fill))
+    }
+
     fn code<A: Area>(&mut self, part: PartId) -> Result<&'static dyn Door<A>, NotHere> {
         Ok(A::code(part.part))
     }

@@ -303,10 +303,15 @@ fn device() -> Device {
     *report = Report { mark: MARK, length: 0, said: [0; 2048] };
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
-    let arena: &'static Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let shell = defmt::unwrap!(arena.place(|place| Shell::new_in(place, || System::new(Rooms(arena)), settings)));
+    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System<Rooms>>> = MaybeUninit::uninit()));
+    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let guests = Guests { low: &LOW, empty: &EMPTY, alarm: &ALARM };
-    Device { shell: shell.keep(), notices: Notices::new(guests), on: "", pen: Pen(report) }
+    Device {
+        shell: Shell::new_in(place, || System::new(Rooms(arena)), settings),
+        notices: Notices::new(guests),
+        on: "",
+        pen: Pen(report),
+    }
 }
 
 fn set_clock(hour: u8, minute: u8, second: u8) {

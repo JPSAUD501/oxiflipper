@@ -70,7 +70,7 @@ pub use work::{By, Ending, NoWork, Order, Permit, Place, Told, Work};
 #[doc(hidden)]
 pub use {
     leads::{Resident, are_apart, leads_somewhere},
-    memory::Inline,
+    memory::First,
     oxiflipper_protocol::oxi,
     seat::{Away, Lack, OnLine, Screens, Seat},
     system::{Make, Registry, Seats, With, is_name},

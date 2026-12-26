@@ -73,7 +73,7 @@ impl Display {
                 command::POWER_ON,
             ],
         )?;
-        link.draw(&Frame::new())?;
+        link.clear()?;
         link.send(Level::Low, &[command::SHOW_MEMORY, command::DISPLAY_ON])?;
         drop(link);
         Ok(Self { wires })
@@ -98,6 +98,12 @@ impl<'t> Link<'t> {
         let spi =
             Spi::new_blocking_txonly(bus.spi.reborrow(), bus.spi_clock.reborrow(), bus.spi_out.reborrow(), config);
         Self { spi, select: &mut bus.display, data }
+    }
+
+    /// Apart from the task that it starts in, which would have a picture on the stack for as long as it runs.
+    #[inline(never)]
+    fn clear(&mut self) -> Result<(), Error> {
+        self.draw(&Frame::new())
     }
 
     fn draw(&mut self, frame: &Frame) -> Result<(), Error> {

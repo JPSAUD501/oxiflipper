@@ -4,6 +4,7 @@
 
 use core::{
     future::{Future, pending},
+    mem::MaybeUninit,
     pin::pin,
 };
 
@@ -15,7 +16,8 @@ use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_services::{battery::Notice, kept::Boot};
+use oxiflipper_rescue::Mode;
+use oxiflipper_services::battery::Notice;
 use oxiflipper_ui::{
     Ending, SdCard, Settings, Shell, Told,
     oxi::ProblemCode,
@@ -34,12 +36,9 @@ use crate::{
     restart::restart,
     rooms::Rooms,
     shared::DisplayAndCard,
-    trial,
+    trial::Trial,
     turns::Turns,
 };
-
-/// How long a new firmware has to show screens and hear keys before it counts as one that works.
-const TRIAL: Duration = Duration::from_secs(5);
 
 pub struct Wires {
     pub display: display::Wires,
@@ -61,7 +60,7 @@ pub async fn run(wires: Wires) {
     let mut had = (false, false);
     let mut now = Instant::now();
     shell.start_up(millis(now));
-    let mut trial = Some(now + TRIAL);
+    let mut trial = Trial::default();
     let mut turn = pin!(bus.take());
     loop {
         let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
@@ -87,14 +86,12 @@ pub async fn run(wires: Wires) {
         {
             if let Some(picture) = shell.picture() {
                 defmt::unwrap!(display.show(mine, picture));
+                trial.shows(Instant::now());
             }
             turn.set(bus.take());
         }
         now = Instant::now();
-        if trial.is_some_and(|end| now > end) {
-            trial = None;
-            trial::passed();
-        }
+        trial.goes_on(now);
 
         let mut touch = contacts.read(keys.closed());
         match touch {
@@ -122,7 +119,7 @@ pub async fn run(wires: Wires) {
         if let Some(order) = shell.order(|_| Some(0)) {
             shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
         }
-        shell.condition = Some(condition::now(&shell.settings.clock));
+        look_at_the_device(shell);
         let power = power::known();
         let has = (power.is_low, power.empty != Notice::None);
         if has.0 && !had.0 || has.1 && !had.1 {
@@ -132,13 +129,13 @@ pub async fn run(wires: Wires) {
         if shell.is_off() {
             power::turn_off();
         }
-        if power::is_ending() {
-            // Only a cable keeps the device going after that. Then a key turns it on again.
+        if power::is_cut() {
+            // A key turns it on again.
             while keys.closed() != 0 {
                 Timer::after_millis(20).await;
             }
             keys.close().await;
-            restart(Boot::Firmware);
+            restart(Mode::Normal);
         }
     }
 }
@@ -146,7 +143,6 @@ pub async fn run(wires: Wires) {
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
 fn shell() -> &'static mut Shell<System<Rooms>> {
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let kept = calendar::system();
     let hours = if kept.has_twelve_hours() { Hours::H12 } else { Hours::H24 };
     let settings = Settings {
@@ -155,13 +151,19 @@ fn shell() -> &'static mut Shell<System<Rooms>> {
         clock: Clock { hours, ..Clock::default() },
         ..Settings::default()
     };
-    // With all else that is always there, the stack has no room to make it.
-    let place = arena.place(|place| Shell::new_in(place, || System::new(Rooms(arena)), settings));
-    let shell = defmt::unwrap!(place).keep();
+    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System<Rooms>>> = MaybeUninit::uninit()));
+    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let shell = Shell::new_in(place, || System::new(Rooms(arena)), settings);
     shell.has.turn_off = true;
     // No area gets the card yet.
     shell.sd_card(SdCard::Missing);
     shell
+}
+
+/// Apart, because the text of the time is made in there.
+#[inline(never)]
+fn look_at_the_device(shell: &mut Shell<System<Rooms>>) {
+    shell.condition = Some(condition::now(&shell.settings.clock));
 }
 
 /// What does not count is never done.

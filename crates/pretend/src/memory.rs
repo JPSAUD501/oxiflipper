@@ -23,6 +23,10 @@ impl Memory for Heap {
         Ok(Box::default())
     }
 
+    fn first<T: Stays + Default>(&mut self) -> Box<T> {
+        Box::default()
+    }
+
     fn code<A: Area>(&mut self, part: PartId) -> Result<&'static dyn Door<A>, NotHere> {
         Ok(A::code(part.part))
     }
@@ -183,6 +187,10 @@ impl Memory for Small {
 
     fn place<T: Stays + Default>(&mut self) -> Result<Box<T>, NotHere> {
         Ok(Box::default())
+    }
+
+    fn first<T: Stays + Default>(&mut self) -> Box<T> {
+        Box::default()
     }
 
     fn code<A: Area>(&mut self, part: PartId) -> Result<Code<A>, NotHere> {
