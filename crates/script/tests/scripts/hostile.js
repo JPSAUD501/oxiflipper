@@ -121,3 +121,61 @@ let A = class { static [Symbol.hasInstance](v) { return v instanceof A; } }; ({}
 let all = []; for (let i = 0; i < 2000; i++) { class A { #a = i; static has(o) { return #a in o; } get b() { return this.#a++; } } let a = new A(); a.b; if (i % 9 === 0) { all.push(a); } A.has(all[0] ?? a); }
 //-- symbols
 let o = {}; for (let i = 0; i < 3000; i++) { o[Symbol('a' + i)] = i; Symbol.for('b' + i); if (i % 300 === 0) { Object.getOwnPropertySymbols(o); } }
+//-- an iterator without an end
+let it = { [Symbol.iterator]() { return { next() { return { value: 1, done: false }; } }; } }; for (let x of it) { let [a, b] = it; }
+//-- everything of what has no end
+let it = { [Symbol.iterator]() { return { next() { return { value: 1, done: false }; } }; } }; try { [...it]; } catch { }
+//-- a long list, spread
+let a = []; a.length = 20000; while (true) { let b = [...a, ...a.slice(1)]; let [c, ...d] = b; f(...b.slice(0, 200)); } function f(...all) { return all.length; }
+//-- a long text, letter by letter
+let t = 'a€'; while (t.length < 8000) { t += t; } while (true) { for (let c of t) { c; } let a = [...t]; let [b, ...d] = t; }
+//-- fields of a large object, spread
+let o = {}; for (let i = 0; i < 1500; i++) { o['f' + i] = i; } while (true) { let p = { ...o, a: 1 }; let { f1, ...q } = p; }
+//-- a generator without an end
+function* g() { let i = 0; while (true) { try { yield i++; } finally { i++; } } } for (let x of g()) { x; }
+//-- generators that nobody goes on with
+function* g(n) { let a = [n]; try { yield a; } finally { a = null; } } let all = []; for (let i = 0; i < 3000; i++) { let it = g(i); it.next(); if (i % 5 === 0) { all.push(it); } }
+//-- a generator with much on its stack
+function* g(...all) { while (true) { f(1, 2, 3, ...all, yield all.length); } } function f(...all) { return all; } let a = []; a.length = 200; let it = g(...a); while (true) { it.next(1); }
+//-- a generator with everything in it that a frame can have
+let a = []; a.length = 9000; function f() { return arguments.length; } let g = function* () { while (true) { yield arguments.length; } }; let it = g.apply(null, a); while (true) { it.next(); }
+//-- generators in generators
+function* g(n) { yield n; if (n > 0) { yield* g(n - 1); } } while (true) { for (let x of g(60)) { x; } let it = g(60); for (let i = 0; i < 40; i++) { it.next(); } it.return(1); }
+//-- a generator in itself, without an end
+function* g() { yield* g(); } g().next();
+//-- a return that goes through many trys
+function* g(n) { try { if (n > 0) { yield* g(n - 1); } yield n; } finally { n = 0; } } while (true) { let it = g(50); it.next(); it.return(1); }
+//-- a finally that never lets go
+function* g() { while (true) { try { yield 1; } finally { continue; } } } let it = g(); while (true) { it.return(2); }
+//-- loops in loops, all left at once
+function f(n) { for (let x of { [Symbol.iterator]() { return { next() { return { value: 1, done: false }; }, return() { return {}; } }; } }) { if (n > 0) { return f(n - 1); } throw 1; } } while (true) { try { f(40); } catch { } }
+//-- closing that fails, again and again
+let it = { [Symbol.iterator]() { return { next() { return { value: 1, done: false }; }, return() { for (let x of it) { break; } } }; } }; for (let x of it) { break; }
+//-- jobs that make jobs
+let again = () => queueMicrotask(again); again(); again();
+//-- many jobs
+for (let i = 0; i < 5000; i++) { queueMicrotask(() => i); }
+//-- a long chain of promises
+let p = Promise.resolve(0); for (let i = 0; i < 1500; i++) { p = p.then((x) => x + 1); }
+//-- promises in promises
+let p = new Promise(() => { }); for (let i = 0; i < 1500; i++) { let q = p; p = new Promise((yes) => yes(q)); } let r; let s = new Promise((yes) => { r = yes; }); s.catch(() => 1); r(s);
+//-- a then that gives itself
+let o = { then(yes) { yes(o); } }; Promise.resolve(o);
+//-- all of many
+let all = []; for (let i = 0; i < 1000; i++) { all.push(Promise.resolve(i), i); } Promise.all(all).then(() => Promise.allSettled(all)).then(() => Promise.any(all));
+//-- an async function that calls itself
+async function f(n) { await null; await f(n + 1); } f(0);
+//-- an async function that calls itself at once
+async function f() { await f(); } f().catch(() => 1);
+//-- await without an end
+async function f() { while (true) { await 1; } } f(); f();
+//-- an async generator that is asked too often
+async function* g() { let i = 0; while (true) { yield i++; } } let it = g(); for (let i = 0; i < 1000; i++) { it.next(); } it.return(1);
+//-- async generators in async generators
+async function* g(n) { if (n > 0) { yield* g(n - 1); } else { while (true) { yield n; } } } for await (let x of g(8)) { x; }
+//-- rejections that somebody takes late
+for (let i = 0; i < 1000; i++) { let p = Promise.reject(i); queueMicrotask(() => p.catch(() => 1)); }
+//-- a pattern in patterns
+let a = 1; for (let i = 0; i < 60; i++) { a = [a, a]; } let [[[[[[[[b, c]]]]]]]] = a; while (true) { let [[[[[[d], ...e]]]], ...f] = a; }
+//-- names that iterators put on what everybody has
+Object.prototype.next = 1; Object.prototype.return = 2; Object.prototype.then = 3; Array.prototype[Symbol.iterator] = function* () { while (true) { yield this; } }; let [a, b] = [1]; for (let x of [1]) { [a] = x; }

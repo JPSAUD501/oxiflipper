@@ -91,3 +91,39 @@ async function* g() { try { yield 1; yield 2; } finally { await null; print("clo
 
 //-- an async iterator of ours
 const o = { [Symbol.asyncIterator]() { let i = 0; return { async next() { return { done: i > 1, value: i++ }; } }; } }; for await (const n of o) print(n);
+
+//-- loops in loops close from the inside out
+const from = (name, log) => ({ i: 0, next() { log.push(name + this.i); return { value: this.i++, done: this.i > 3 }; }, return() { log.push(name + " closed"); return {}; }, [Symbol.iterator]() { return this; } });
+const a = []; all: for (const x of from("a", a)) for (const y of from("b", a)) { if (y === 1) break all; } print(a.join());
+const b = []; all: for (const x of from("a", b)) for (const y of from("b", b)) { if (y === 1) continue all; } print(b.join());
+const c = []; try { for (const x of from("a", c)) for (const y of from("b", c)) throw new Error("out"); } catch (error) { c.push(error.message); } print(c.join());
+const d = []; const f = () => { for (const x of from("a", d)) try { return 1; } finally { d.push("finally"); } }; d.push(f()); print(d.join());
+
+//-- an error of an iterator does not close it
+const log = []; const it = { [Symbol.iterator]() { return { next() { throw new Error("next"); }, return() { log.push("closed"); return {}; } }; } };
+try { for (const x of it); } catch (error) { log.push(error.message); } try { [...it]; } catch (error) { log.push(error.message); } print(log.join());
+//> as Node
+
+//-- an error in a pattern closes the iterator
+const log = []; const it = { [Symbol.iterator]() { return { next: () => ({ done: false }), return() { log.push("closed"); return {}; } }; } };
+try { const [a = nothing] = it; } catch (error) { log.push(error.name); } const [b = 5, [c] = "xy"] = it; print(log.join(), b, c);
+
+//-- a generator that nobody goes on with
+function* g(n) { try { yield n; yield n; } finally { print("never"); } } let sum = 0; for (let i = 0; i < 300; i++) { const it = g(i); sum += it.next().value; } print(sum);
+
+//-- a generator that is ended before it starts
+function* g() { try { yield 1; } finally { print("never"); } } const a = g(); print(a.return(4).value, a.next().done); const b = g(); try { b.throw(new Error("early")); } catch (error) { print(error.message, b.next().done); }
+
+//-- what yield* hands on
+const log = []; const inner = { [Symbol.iterator]() { return { next(v) { log.push("next " + v); return { value: 1, done: false }; }, return(v) { log.push("return " + v); return { value: "r", done: true }; } }; } };
+function* outer() { try { yield* inner; } finally { log.push("finally"); } } const it = outer(); it.next("first"); it.next("second"); const end = it.return("third"); log.push(end.value, end.done); print(log.join());
+const other = outer(); other.next(); try { other.throw(new Error("lost")); } catch (error) { print(error.name); }
+
+//-- yield in the middle of an expression
+function* g() { const o = { [yield 1]: yield 2, b: [yield 3, ...(yield 4)] }; return `${yield 5}${Object.entries(o)}`; } const it = g(); const give = [null, "k", "v", "x", [1, 2], "t"]; let r = it.next(); while (!r.done) r = it.next(give[r.value]); print(r.value);
+
+//-- arguments are worked out when the generator is made
+function* g(a = nothing) { yield a; } print(g(1).next().value); try { g(); } catch (error) { print(error.name); }
+
+//-- a function that a pattern makes has its name
+const [a = () => {}, { b = function () {} }] = [undefined, {}]; print(a.name, b.name);

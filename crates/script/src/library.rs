@@ -7,12 +7,18 @@
 //! what it uses: the code of a part, in its block. What the file has at its top are the methods, and what is `const` there
 //! is for the file itself. Two of the files are for the engine as much as for the script: see
 //! [`Help`](crate::iteration::Help).
+//!
+//! Code has no address in it. So these files are [compiled](compile) on a computer, by the same reader, and the device only
+//! copies them from the card.
 
+use crate::code::FILE_NAME;
 use crate::fault::{Fault, Raised};
+use crate::language::JavaScript;
 use crate::machine::Machine;
-use crate::memory::Root;
-use crate::reader::Wrong;
-use crate::value::{Tag, Value};
+use crate::memory::{Memory, Root};
+use crate::reader::{File, Reading, Wrong};
+use crate::script::prepare;
+use crate::value::{Spot, Tag, Value};
 use crate::word::Word;
 
 /// A part of the library, which is one file.
@@ -57,7 +63,45 @@ impl Part {
     }
 }
 
+/// Turns the text of a part into the code that a script [takes](crate::Script::room_for_part), in a block that is large
+/// enough for it. If it cannot be read, this says why, and in which line.
+pub fn compile<'m>(
+    part: Part,
+    source: &[u8],
+    block: &'m mut [u8],
+    scratch: &mut [u8],
+) -> Result<&'m [u8], (Fault, u32)> {
+    let no_room = (Fault::Memory, 0);
+    prepare(block).map_err(|fault| (fault, 0))?;
+    let mut file = File::<JavaScript>::open(block, part.file().as_bytes(), scratch, None).ok_or(no_room)?;
+    loop {
+        match file.read(u32::MAX) {
+            Reading::Paused => {}
+            Reading::Page(at) => file.give(source.get(at as usize..).unwrap_or_default()),
+            Reading::Done => break,
+        }
+    }
+    let memory = Memory::take_up(file.close()).ok_or(no_room)?;
+    if let Some(Wrong { fault: Some(fault), line, .. }) = Wrong::read(&memory) {
+        return Err((fault, line));
+    }
+    let unit = memory.root(Root::File).as_spot().ok_or(no_room)?.unit;
+    let code = memory.span(memory.unit_block(unit));
+    memory.put_down().get(code).ok_or(no_room)
+}
+
 impl Machine<'_> {
+    /// A place for the code of a part, so many bytes.
+    pub fn place_part(&mut self, size: usize) -> Result<&mut [u8], Fault> {
+        let unit = self.attempt(|machine| {
+            let unit = machine.memory.add_unit(size)?;
+            machine.memory.set_root(Root::File, Value::text(Spot { unit, at: FILE_NAME }));
+            Ok(unit)
+        })?;
+        self.memory.use_unit(self.unit);
+        Ok(self.memory.bytes_mut(self.memory.unit_block(unit)))
+    }
+
     /// Whether the host has the file.
     pub fn offer(&mut self, part: Part, is_there: bool) {
         self.memory.set_root(part.root(), if is_there { Value::EMPTY } else { Value::UNDEFINED });
@@ -96,22 +140,17 @@ impl Machine<'_> {
         Part::ALL.iter().any(|part| self.memory.root(part.root()).as_spot().is_some_and(|file| file.unit == unit))
     }
 
-    /// The file was read, and runs now, below the step that needs it. If it could not be read, that is an error there.
+    /// Its code is there, and runs now, below the step that needs it. If it is not, that is an error there.
     pub fn start_part(&mut self, part: Part) {
         self.needs = None;
-        let wrong = Wrong::read(&self.memory).and_then(|wrong| wrong.fault);
         let file = self.memory.root(Root::File);
         self.memory.set_root(Root::File, Value::UNDEFINED);
-        match (wrong, file.as_spot()) {
-            (None, Some(file)) => {
-                let file = Value::function(file);
-                self.memory.set_root(part.root(), file);
-                self.enter_part(file);
-            }
-            (wrong, _) => {
-                self.memory.forget_wrong();
-                self.start_throw(wrong.unwrap_or(Fault::Changed));
-            }
+        if let Some(file) = file.as_spot() {
+            let file = Value::function(file);
+            self.memory.set_root(part.root(), file);
+            self.enter_part(file);
+        } else {
+            self.start_throw(Fault::Changed);
         }
     }
 }

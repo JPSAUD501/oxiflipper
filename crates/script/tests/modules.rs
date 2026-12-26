@@ -587,7 +587,7 @@ fn on_bench<T>(source: &[u8], acts: &[(u32, Act)], until: u32, look: impl FnOnce
     let end = loop {
         match bench.run(until) {
             Event::Needs(part) => {
-                bench.script = turns::load_part(bench.script, &classes, part, 4096, &mut Steps(50));
+                turns::load_part(&mut bench.script, part, &mut Steps(50)).expect("there is room");
             }
             end => break end,
         }

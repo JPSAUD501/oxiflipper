@@ -473,9 +473,16 @@ fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
             // What it left to be done later comes after that.
             Event::Paused { .. } | Event::Returned(..) => {}
             Event::Needs(part) => {
-                let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("library").join(part.file());
-                let file = fs::read_to_string(path).expect("a part is a text");
-                script = read_in(script, &classes, &file);
+                let code = oxiflipper_script_library::code(part.file());
+                loop {
+                    match script.room_for_part(code.len()) {
+                        Ok(Some(place)) => break place.copy_from_slice(code),
+                        Ok(None) => {}
+                        Err(fault) => return (longest, Event::Failed(fault)),
+                    }
+                    script.run(1);
+                    longest = longest.max(script.work());
+                }
                 script.start_part(part);
             }
             event => return (longest, event),

@@ -30,8 +30,8 @@ pub enum Event {
     Left(CallId),
     /// No script reaches an object of the host any more: its class, and its number there.
     Dropped(ClassId, u32),
-    /// The script uses a method of this part of the library. The host reads that file as any other, and then
-    /// [starts](Script::start_part) it, or [says](Script::offer) that it has none.
+    /// The script uses a method of this part of the library. The host puts its code into the [place](Script::room_for_part)
+    /// for it and [starts](Script::start_part) it, or [says](Script::offer) that it has none.
     Needs(Part),
     /// The script is over. [`Script::place`] and [`Script::subject`] say where and what.
     Failed(Fault),
@@ -89,7 +89,7 @@ impl<'m> Script<'m> {
     /// Whether a [`File`](crate::File) can be read now: no code of the script runs, and what it does not reach any more was
     /// thrown away, because the reader cannot do that. If it is not so, a [run](Self::run) gets nearer to it.
     pub fn ready_to_read(&mut self) -> bool {
-        (self.machine.is_still() || self.machine.needs.is_some()) && self.is_tidy()
+        self.machine.is_still() && self.is_tidy()
     }
 
     /// Whether there is a file for a part of the library. A new script has none, and then its methods are not there.
@@ -97,7 +97,18 @@ impl<'m> Script<'m> {
         self.machine.offer(part, is_there);
     }
 
-    /// Goes on with a script that [needs](Event::Needs) this part, which is the file that was read last.
+    /// The place for a part that the script [needs](Event::Needs), whose [code](crate::compile) has so many bytes. If there
+    /// is none, a [run](Self::run) gets nearer to it, as for [`Self::room_for`].
+    ///
+    /// What is written there has to be that code, byte for byte, of this version of the engine.
+    pub fn room_for_part(&mut self, size: usize) -> Result<Option<&mut [u8]>, Fault> {
+        if !self.room_for(size, 1)? {
+            return Ok(None);
+        }
+        self.machine.place_part(size).map(Some)
+    }
+
+    /// Goes on with a script that needs this part, whose code is in the place for it.
     pub fn start_part(&mut self, part: Part) {
         self.machine.start_part(part);
     }

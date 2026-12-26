@@ -374,7 +374,7 @@ impl<'m> Machine<'m> {
         Ok(())
     }
 
-    /// Runs a part of the library where the script stands. Whoever reads a file leaves the room for this.
+    /// Runs a part of the library where the script stands. Whoever made the place for it left the room for this.
     pub fn enter_part(&mut self, file: Value) {
         // A step that calls something, or looks for a method to call, goes on with that.
         self.memory.push(Call::to_value(self.next.take()));

@@ -242,8 +242,9 @@ impl Run<'_> {
                 Event::Paused { .. } => {}
                 Event::Left(call) => self.loading.retain(|loading| loading.1 != call),
                 Event::Needs(part) => {
-                    let Pieces { steps, scratch, .. } = self.pieces;
-                    script = turns::load_part(script, classes, part, scratch, &mut Steps(steps));
+                    if let Err(fault) = turns::load_part(&mut script, part, &mut Steps(self.pieces.steps)) {
+                        script.end(fault);
+                    }
                 }
                 Event::Call(call, class, item) => {
                     let result = match turns::name_of(CLASSES, class, item) {

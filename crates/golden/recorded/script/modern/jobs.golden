@@ -126,3 +126,20 @@ node: "after\ndefault\n"
 
 [microtasks from microtasks come before timers]
 node: "fifth\ntimer\n"
+
+[a promise of a class of ours]
+node: "true true hi 4 true 1,3\n"
+
+[for await that is left waits for the end]
+node: "0\n1\nclosing\nclosed\nafter\nclosing\nclosed\nmine\n"
+quickjs: "0\n1\nclosing\nafter\nclosed\nclosing\nmine\nclosed\n"
+
+[an async generator inside another]
+node: "1\n2\na is over\n3\n4\na is over\nend\n"
+quickjs: "1\n2\na is over\n3\n4\nend\na is over\n"
+
+[await in finally keeps what was on its way]
+node: "late\nvalue\nlate again\none\n"
+
+[the turns of an async generator]
+node: "tick\ntick\na 1\ntick\nb 2\ntick\nc 3\nd undefined\ntick\ntick\ntick\ntick\ntick\ntick\ntick\ntick\n"

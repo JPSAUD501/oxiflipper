@@ -11,6 +11,9 @@
 //! What the compiler calls by itself is not in them, because the firmware lends it. The `manifest` has the names of these
 //! functions by their numbers, and `firmware/build.rs` makes the list of their addresses from that.
 //!
+//! The library of the script engine that is JavaScript comes with them. Each part of it is a file as those of the modules,
+//! with code of the engine and not of the chip.
+//!
 //! They are in `target/modules`, with the `manifest` that `firmware/build.rs` reads. A firmware only gets one from here,
 //! right after its modules were made. So it can not have been made with others.
 
@@ -26,6 +29,7 @@ use std::process::Command;
 
 use oxiflipper_hash::sha256;
 use oxiflipper_modules::{Build, Mover, header};
+use oxiflipper_script_library::PARTS;
 
 use crate::pack::Packed;
 
@@ -82,7 +86,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    let bodies: Vec<[u8; 32]> = modules.iter().map(|(_, packed, _)| sha256(&[&packed.body()])).collect();
+    let mut bodies: Vec<[u8; 32]> = modules.iter().map(|(_, packed, _)| sha256(&[&packed.body()])).collect();
+    bodies.extend(PARTS.iter().map(|(_, code)| sha256(&[code])));
     let id = Build::of(&bodies, lent.iter().map(String::as_str));
     let mut manifest = format!("build {}\n", hex(&id.0));
     for name in &lent {
@@ -96,6 +101,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         writeln!(manifest, "module {name} {hash} {image} {} {}", packed.zeros, packed.moves.len())?;
         let [code, fixed, data] = packed.sizes;
         println!("{name:16} {code:7} {fixed:7} {data:7} {:7} {:7}", packed.zeros, file.len());
+    }
+    for (name, code) in PARTS {
+        let file = [&header(id)[..], code].concat();
+        fs::write(folder.join(format!("{name}.mod")), &file)?;
+        writeln!(manifest, "module {name} {} {} 0 0", hex(&sha256(&[&file])), code.len())?;
+        println!("{name:16} {:>39}", file.len());
     }
     fs::write(folder.join("manifest"), manifest)?;
 

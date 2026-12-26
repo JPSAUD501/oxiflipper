@@ -23,7 +23,7 @@ use crate::iteration::Help;
 use crate::machine::{Call, DROPS, IS_BODY, Machine, RELAYS, Stop, number_of};
 use crate::memory::{HEADROOM, OBJECT_HEAD, PIECE, Root, Shape, WORD};
 use crate::object::{BODY_KIND, Found};
-use crate::value::{Kind, Spot, Value};
+use crate::value::{Spot, Value};
 use crate::word::Word;
 
 /// What a body is, as its detail says: where it stands, and two bits.
@@ -254,7 +254,7 @@ impl Machine<'_> {
         let kind = Body::IS | if is_raw { 0 } else { Body::WRAPS };
         let block = self.block_of(body, Shape::Boxed);
         let Some(block) = block.filter(|block| self.memory.detail(*block) & (Body::IS | Body::WRAPS) == kind) else {
-            return Err(self.memory.raise(Fault::WrongThis { wanted: Kind::Object, given: self.kind(body) }));
+            return Err(self.unknown(Value::known(word), Fault::NotCallable));
         };
         let state = self.memory.detail(block) & Body::STATE;
         let frame = self.memory.get(block, 0);

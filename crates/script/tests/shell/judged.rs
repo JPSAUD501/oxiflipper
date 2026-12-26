@@ -267,7 +267,9 @@ impl Run {
                     }
                 }
                 Event::Needs(part) => {
-                    script = turns::load_part(script, &classes, part, SCRATCH, &mut Steps(STEPS));
+                    if let Err(fault) = turns::load_part(&mut script, part, &mut Steps(STEPS)) {
+                        script.end(fault);
+                    }
                 }
                 Event::Idle => {
                     if !self.timers.next(&mut script)? {

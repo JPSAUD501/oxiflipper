@@ -72,9 +72,6 @@ pub const SCRIPTS: &[(&str, &str)] = &[
     ("typed.ts", include_str!("script_test/typed.ts")),
     ("mixed.js", include_str!("script_test/mixed.js")),
     ("part.ts", include_str!("script_test/part.ts")),
-    ("lists.js", include_str!("../../crates/script/library/lists.js")),
-    ("texts.js", include_str!("../../crates/script/library/texts.js")),
-    ("objects.js", include_str!("../../crates/script/library/objects.js")),
 ];
 
 /// The steps of the engine before everything else gets a turn.
@@ -170,7 +167,7 @@ async fn library(arena: &Arena, found: &mut Findings) {
     let mut host = Host::new(&[]);
     let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
     found.is("library.js comes to its end", is_over);
-    found.is("the methods do what they say", host.text() == b"1,4,9 007");
+    found.is("the methods do what they say", host.text() == b"1,4,9 007 6 done");
     note(found, "ms for a part of the library, the longest", times.part.as_millis() as usize);
 }
 
@@ -211,11 +208,6 @@ struct Times {
     loads: u32,
 }
 
-/// What the runner begins with.
-enum Next {
-    File(Option<CallId>),
-    Part(Part),
-}
 
 impl Times {
     async fn read(&mut self, engine: &mut Engine<'_>, wanted: Read<'_>) {
@@ -242,7 +234,8 @@ impl Times {
 /// Runs the script whose first file was read. It says whether it came to its end without an error.
 async fn run_to_end(engine: &mut Engine<'_>, host: &mut Host, times: &mut Times) -> bool {
     let classes = Classes::new(host::CLASSES);
-    let mut next = Next::File(None);
+    // The call that waits for the file.
+    let mut loading: Option<CallId> = None;
     let mut since = Instant::now();
     loop {
         let start = Instant::now();
@@ -250,51 +243,45 @@ async fn run_to_end(engine: &mut Engine<'_>, host: &mut Host, times: &mut Times)
         times.runner = times.runner.max(start.elapsed());
         let mut opened = defmt::unwrap!(runner.resume(&classes));
         let script = opened.door();
-        match next {
-            Next::File(None) => {
-                for part in Part::ALL {
-                    script.offer(part, true);
-                }
-                script.start();
+        if let Some(call) = loading {
+            let file = script.start();
+            host.loads(file, call);
+            times.swap = times.swap.max(since.elapsed());
+        } else {
+            for part in Part::ALL {
+                script.offer(part, true);
             }
-            Next::File(Some(call)) => {
-                let file = script.start();
-                host.loads(file, call);
-                times.swap = times.swap.max(since.elapsed());
-            }
-            Next::Part(part) => {
-                script.start_part(part);
-                times.part = times.part.max(since.elapsed());
-            }
+            script.start();
         }
-        let stop = loop {
+        let name = loop {
             let start = Instant::now();
             let stop = host.turn(script, STEPS);
             times.longest = times.longest.max(start.elapsed());
             match stop {
                 Stop::Paused => yield_now().await,
-                stop => break stop,
+                Stop::Needs(part) => {
+                    let start = Instant::now();
+                    loop {
+                        match engine::bring(&made::MANIFEST, script, part, &mut Stored::new(part.file())).await {
+                            Ok(true) => break,
+                            Ok(false) => _ = script.run(STEPS),
+                            Err(_) => return false,
+                        }
+                    }
+                    times.part = times.part.max(start.elapsed());
+                }
+                Stop::Load(name, call) => {
+                    loading = Some(call);
+                    times.loads += 1;
+                    break name;
+                }
+                stop => return matches!(stop, Stop::Over),
             }
-        };
-        let name = match stop {
-            Stop::Load(name, call) => {
-                next = Next::File(Some(call));
-                times.loads += 1;
-                name
-            }
-            Stop::Needs(part) => {
-                next = Next::Part(part);
-                part.file()
-            }
-            stop => return matches!(stop, Stop::Over),
         };
         while !script.ready_to_read() {
             script.run(STEPS);
         }
-        let names = match next {
-            Next::File(_) => script.values().and_then(|values| values.argument(1).ok()),
-            Next::Part(_) => None,
-        };
+        let names = script.values().and_then(|values| values.argument(1).ok());
         drop(opened);
         since = Instant::now();
         times.read(engine, Read { name, names, is_first: false }).await;

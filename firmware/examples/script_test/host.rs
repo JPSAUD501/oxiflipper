@@ -189,6 +189,8 @@ pub struct Host {
     running: Option<(usize, CallId)>,
     /// The file that runs because the script called this.
     loading: Option<(CallId, CallId)>,
+    /// The first file came to its end. What it left to be done later comes after that.
+    has_returned: bool,
     shown: [u8; 64],
     shown_count: usize,
     text: [u8; 64],
@@ -210,6 +212,7 @@ impl Host {
             is_stopped: false,
             running: None,
             loading: None,
+            has_returned: false,
             shown: [0; _],
             shown_count: 0,
             text: [0; _],
@@ -250,9 +253,11 @@ impl Host {
                 } else if let Some((index, _)) = self.running.take_if(|running| running.1 == call) {
                     self.called_back(script, index, value)
                 } else {
-                    return Stop::Over;
+                    self.has_returned = true;
+                    Ok(())
                 }
             }
+            Event::Idle if self.has_returned => return Stop::Over,
             Event::Idle => self.next(script),
             Event::Needs(part) => return Stop::Needs(part),
             Event::Failed(_) => return Stop::Failed,

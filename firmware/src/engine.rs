@@ -21,8 +21,8 @@ use oxiflipper_firmware_modules::{
     entry::Brings,
     script::{self, Opened},
 };
-use oxiflipper_modules::{ALIGN, Bytes, Manifest, Refusal};
-use oxiflipper_script::{Classes, Fault, FileDoor, Language, Object, ScriptDoor, shrink};
+use oxiflipper_modules::{ALIGN, Bytes, Manifest, Refusal, read};
+use oxiflipper_script::{Classes, Fault, FileDoor, Language, Object, Part, ScriptDoor, shrink};
 
 use crate::arena::{Arena, Block};
 
@@ -110,6 +110,22 @@ impl<'a> Engine<'a> {
         let Brings::Runner(half) = head.brings else { return Err(Refusal::Unknown) };
         Ok(Runner { half, block: self.block.bytes() })
     }
+}
+
+/// Puts a part of the library into a script that [needs](oxiflipper_script::Event::Needs) it, from the module of that name.
+/// It says whether it is there. If not, the script has to run first, which makes room.
+pub async fn bring<B: Bytes>(
+    manifest: &Manifest,
+    script: &mut dyn ScriptDoor,
+    part: Part,
+    file: &mut B,
+) -> Result<bool, Refusal<B::Error>> {
+    let listed = manifest.find(part.file()).ok_or(Refusal::Unknown)?;
+    let Some(place) = script.room_for_part(listed.room()).map_err(|_| Refusal::NoRoom)? else { return Ok(false) };
+    // It has no address in it, so it is all the same where it is.
+    read(manifest, listed, file, place, 0).await?;
+    script.start_part(part);
+    Ok(true)
 }
 
 impl Reader<'_> {

@@ -441,10 +441,7 @@ impl World {
                         Ok(())
                     }
                 },
-                Event::Needs(part) => {
-                    script = turns::load_part(script, classes, part, SCRATCH, pace);
-                    Ok(())
-                }
+                Event::Needs(part) => turns::load_part(&mut script, part, pace),
                 Event::Idle if end.is_some() => return (script, end.unwrap_or_default()),
                 Event::Idle => match self.next(&mut script, pace) {
                     Ok(true) => Ok(()),
