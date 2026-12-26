@@ -6,7 +6,7 @@ use core::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{InUse, Job, Loan, Needs, News, Progress, Runner, Runners, Running, Why};
 use oxiflipper_console::Effect;
-use oxiflipper_ports::{Clock, Stop, WakerSlot};
+use oxiflipper_ports::{Clock, Stop, Tone, WakerSlot};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{App, Ending, Permit, Shell};
 
@@ -289,6 +289,7 @@ impl Station {
             Work::Ibutton(work) => Due::Ibutton(Doing { work, duty }),
             Work::Subghz(work) => Due::Subghz(Doing { work, duty }),
             Work::Chat(work) => Due::Chat(Doing { work, duty }),
+            Work::Tone(work) => Due::Tone(Doing { work, duty }),
         }
     }
 }
@@ -301,6 +302,7 @@ pub enum Due<'s> {
     Ibutton(Doing<'s, oxiflipper_area_ibutton::Work>),
     Subghz(Doing<'s, oxiflipper_area_subghz::Work>),
     Chat(Doing<'s, Chat>),
+    Tone(Doing<'s, Tone>),
 }
 
 /// A work that began. When it is dropped it is over, and until then it needs the drivers.

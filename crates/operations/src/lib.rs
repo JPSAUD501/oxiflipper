@@ -22,6 +22,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod buzzer;
 mod chat;
 mod contacts;
 mod infrared;
@@ -30,6 +31,7 @@ mod station;
 mod subghz;
 mod taking;
 
+pub use buzzer::BuzzerDoor;
 pub use chat::Chat;
 pub use contacts::ContactsDoor;
 pub use infrared::InfraredDoor;
@@ -45,7 +47,7 @@ use oxiflipper_area_infrared as area_infrared;
 use oxiflipper_area_rfid as area_rfid;
 use oxiflipper_area_subghz as area_subghz;
 use oxiflipper_console::Effect;
-use oxiflipper_ports::Limits;
+use oxiflipper_ports::{Limits, Tone};
 use oxiflipper_subghz::Step;
 use oxiflipper_ui::{Ending, Work as _};
 
@@ -62,6 +64,10 @@ pub struct Settings {
     pub limits: Limits,
     /// How far the counter of a remote goes with each press.
     pub counter: Step,
+    /// Whether the device makes no sound at all.
+    pub is_silent: bool,
+    /// Of the speaker, in percent.
+    pub volume: u8,
 }
 
 impl Default for Settings {
@@ -72,6 +78,8 @@ impl Default for Settings {
             is_debug: false,
             limits: Limits::Region,
             counter: Step::By(1),
+            is_silent: false,
+            volume: 100,
         }
     }
 }
@@ -84,6 +92,7 @@ pub(crate) enum Work {
     Ibutton(area_ibutton::Work),
     Subghz(area_subghz::Work),
     Chat(Chat),
+    Tone(Tone),
 }
 
 impl Work {
@@ -94,6 +103,7 @@ impl Work {
             Self::Ibutton(work) => work.effect(),
             Self::Subghz(work) => work.effect(),
             Self::Chat(_) => Effect::Sends,
+            Self::Tone(_) => Effect::Changes,
         }
     }
 }
@@ -108,6 +118,12 @@ pub(crate) enum Found {
     Chat(chat::Talk),
     /// The last one of each job that nobody stopped.
     Over(Ending),
+}
+
+impl From<Tone> for Work {
+    fn from(tone: Tone) -> Self {
+        Self::Tone(tone)
+    }
 }
 
 macro_rules! areas {

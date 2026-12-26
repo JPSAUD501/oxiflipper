@@ -46,6 +46,7 @@ fn what_sends_ends_with_ctrl_c_with_the_cable_and_with_back() {
         ("subghz tx 74BADE 433920000 403 1000 0".into(), Needs::SUBGHZ),
         ("subghz tx_carrier 433920000".into(), Needs::SUBGHZ),
         ("subghz chat 433920000 0".into(), Needs::SUBGHZ),
+        ("buzzer note a4 1m".into(), Needs::SPEAKER),
     ];
     for (line, needs) in &lines {
         for (name, end) in ends {

@@ -20,9 +20,10 @@ use oxiflipper_catalog::System;
 use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_device::{
-    contacts::ContactCommands, infrared::InfraredCommands, rfid::RfidCommands, subghz::SubGhzCommands,
+    buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands, rfid::RfidCommands,
+    subghz::SubGhzCommands,
 };
-use oxiflipper_operations::{ContactsDoor, Due, Host, InfraredDoor, RfidDoor, Station, SubGhzDoor, Taking};
+use oxiflipper_operations::{BuzzerDoor, ContactsDoor, Due, Host, InfraredDoor, RfidDoor, Station, SubGhzDoor, Taking};
 use oxiflipper_ports::{Clock as _, Desk, Files, Sender, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_storage::Storage;
@@ -35,7 +36,10 @@ type All = (
     Of<InfraredCommands<InfraredDoor<'static>>>,
     (
         Of<RfidCommands<RfidDoor<'static>>>,
-        (Of<ContactCommands<ContactsDoor<'static>>>, Of<SubGhzCommands<SubGhzDoor<'static>>>),
+        (
+            Of<ContactCommands<ContactsDoor<'static>>>,
+            (Of<SubGhzCommands<SubGhzDoor<'static>>>, Of<BuzzerCommands<BuzzerDoor<'static>>>),
+        ),
     ),
 );
 
@@ -156,7 +160,7 @@ impl Bench {
         edge.windows(2).filter(|two| two[0] != two[1]).count() > 4
     }
 
-    /// Whether something sends, or may do it at any time.
+    /// Whether something sends or sounds, or may do it at any time.
     pub fn is_sending(&self) -> bool {
         let device = &self.room.device;
         device.emitter.is_sending()
@@ -164,6 +168,7 @@ impl Bench {
             || device.contacts.is_key()
             || device.radio.emitter.is_sending()
             || device.radio.hears_packets()
+            || device.speaker.is_sounding()
     }
 
     /// How many signals went out.
@@ -215,6 +220,7 @@ async fn work(room: &Room) {
                 doing.run(tools, &mut signals).await;
             }
             Due::Chat(doing) => doing.run(&mut room.device.radio.clone(), clock).await,
+            Due::Tone(doing) => doing.run(&mut room.device.speaker.clone(), clock).await,
             Due::Rfid(doing) => {
                 let mut coil = room.device.coil.clone();
                 let files = Files::new(&room.desks[0]);
@@ -250,7 +256,10 @@ async fn cable(room: &'static Room) {
             Taking::new(station, RfidCommands::new(RfidDoor::new(station))),
             (
                 Taking::new(station, ContactCommands::new(ContactsDoor::new(station))),
-                Taking::new(station, SubGhzCommands::new(SubGhzDoor::new(station, "Lontra"))),
+                (
+                    Taking::new(station, SubGhzCommands::new(SubGhzDoor::new(station, "Lontra"))),
+                    Taking::new(station, BuzzerCommands::new(BuzzerDoor::new(station))),
+                ),
             ),
         ),
     );

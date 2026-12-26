@@ -6,6 +6,7 @@ use oxiflipper_golden::{Case, quote, unquote};
 
 use crate::{
     bench::Bench,
+    buzzer::what_sounded,
     contacts,
     infrared::{hears_a_remote, what_went_out},
     rfid, subghz,
@@ -59,6 +60,9 @@ const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
     ("only a wave", "\x03", "RSSI: -63.5dbm\r", ""),
     // The recording ends before the last text is out.
     ("others are in the chat", "\x03", "\r\n", "\r\n\r\nExit chat\r\n\r\n>: "),
+    // It names what is wrong, and not what comes after it.
+    ("a note that is not there", "buzzer note x9 50\r", "option -- 50", "option -- x9 50"),
+    ("a note that is not there", "buzzer note a4 x\r", "option -- ", "option -- x"),
     // There the first wave comes once more at the end of a file.
     ("pulses of a tag are looked at", "rfid raw_analyze /ext/none.ask.raw\r", NONE_THERE, NONE_HERE),
 ];
@@ -134,6 +138,8 @@ const CASES: &[&str] = &[
     "tags are written",
     "pulses of a tag",
     "pulses of a tag are looked at",
+    "sounds",
+    "a note that is not there",
 ];
 
 fn play(case: &Case, differ: &mut Vec<String>) {
@@ -192,6 +198,7 @@ fn play(case: &Case, differ: &mut Vec<String>) {
         }
     }
     here.extend(what_went_out(&bench));
+    here.extend(what_sounded(&bench));
     if here != there {
         differ.push(format!("{}\n  there {there:?}\n  here  {here:?}", case.name()));
     }

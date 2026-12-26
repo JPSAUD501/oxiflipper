@@ -55,7 +55,7 @@ pub use links::Links;
 pub use machine::Machine;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
-pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Store};
+pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Speaker, Store};
 
 /// All the parts of a device, with a card that has a file system and no files.
 #[derive(Clone)]
@@ -79,6 +79,7 @@ pub struct Device {
     pub beacons: Beacons,
     pub header: Header,
     pub backlight: Backlight,
+    pub speaker: Speaker,
     pub links: Links,
 }
 
@@ -105,6 +106,7 @@ impl Device {
             beacons: Beacons::new(),
             header: Header::default(),
             backlight: Backlight::new(),
+            speaker: Speaker::new(),
             links: Links::new(),
             clock,
         }
