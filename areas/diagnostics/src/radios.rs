@@ -343,8 +343,7 @@ impl Page for Subghz {
         let packets = Text::<12>::from_format(format_args!("{}", self.air.packets()));
         let code = Text::<12>::from_format(format_args!("{:08X}", self.code));
         let frequency = Text::<12>::from_format(format_args!("{}", decimal(self.kilohertz, 3, sight.language())));
-        let misfit: Text<32> =
-            fill(sight.say(Both("Not for {} MHz", "Não serve para {} MHz")), &[&(self.kilohertz / 1000)]);
+        let misfit: Text<32> = fill(sight.say(Both("for {} MHz", "para {} MHz")), &[&(self.kilohertz / 1000)]);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let choice = |name: Both, now: &str, show: &mut dyn FnMut(Row<'_>)| {
                 show(Row::new(sight.say(name), change).detail(Detail::Choice(now.into())));
@@ -388,7 +387,7 @@ impl Page for Subghz {
                     };
                     choice(Both("Antenna", "Antena"), sight.say(now), show);
                 }
-                SubghzRow::Misfit => show(Row::fact(misfit.as_str(), "")),
+                SubghzRow::Misfit => show(Row::fact(sight.say(Both("Not made", "Não serve")), misfit.as_str())),
                 SubghzRow::Radio => {
                     let now = if self.is_outside { Both("Outside", "Externo") } else { Both("Inside", "Interno") };
                     choice(Both("Radio", "Rádio"), sight.say(now), show);

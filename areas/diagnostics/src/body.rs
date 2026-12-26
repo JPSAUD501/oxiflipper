@@ -413,9 +413,7 @@ impl Page for Sound {
                 _ => words,
             }));
             show(match at {
-                0 => {
-                    Row::new(sight.say(Both("Test tune", "Música teste")), act).detail(Detail::Chosen(is_playing))
-                }
+                0 => Row::new(sight.say(Both("Test tune", "Música teste")), act).detail(Detail::Chosen(is_playing)),
                 1 => Row::new(sight.say(Both("Tone", "Tom")), act).detail(Detail::Choice(tone.as_str().into())),
                 2 => {
                     let detail = if is_playing { Detail::Chosen(true) } else { Detail::More };
@@ -543,13 +541,13 @@ impl Page for Battery {
             let reading = sight.say(Both("Reading the battery", "Lendo a bateria"));
             return to.view("battery", &View::new(sight.say(BATTERY), Content::Loading(reading)));
         };
-        const NOTHING: Both = Both("", "");
         const MILLIAMPS: Both = Both("{} mA", "{} mA");
-        let (heading, body) = match power {
+        // Lying down there is one line under the number and the bar, so the title says how it is.
+        let (title, body) = match power {
             Power { state: Charging::Charges, .. } => (Both("Charging", "Carregando"), MILLIAMPS),
             Power { state: Charging::Full, is_limited: true, .. } => (
                 Both("Full at its limit", "Cheia até o limite"),
-                Both("It stops at {}% to last longer", "Para em {}% para durar mais"),
+                Both("So that it lasts longer", "Para ela durar mais"),
             ),
             Power { state: Charging::Full, .. } => {
                 (Both("Full", "Cheia"), Both("You can unplug it", "Pode tirar o cabo"))
@@ -557,24 +555,22 @@ impl Page for Battery {
             Power { percent: 0..Self::EMPTY, .. } => {
                 (Both("Almost empty", "Quase vazia"), Both("Plug in the cable", "Ligue o cabo"))
             }
-            Power { milliamps: 0..=Self::LITTLE, .. } => (NOTHING, Both("Using {} mA", "Gastando {} mA")),
+            Power { milliamps: 0..=Self::LITTLE, .. } => (BATTERY, Both("Using {} mA", "Gastando {} mA")),
             _ => (Both("Using a lot", "Gastando muito"), MILLIAMPS),
         };
-        let is_full = power.state == Charging::Full;
-        let number: &dyn core::fmt::Display = if is_full { &power.percent } else { &power.milliamps };
-        let body: Text<64> = fill(sight.say(body), &[number]);
+        let body: Text<64> = fill(sight.say(body), &[&power.milliamps]);
         let percent = Text::<4>::from_format(format_args!("{}%", power.percent));
         // Something only goes through the bar while something goes into the battery.
         let is_charging = power.state == Charging::Charges;
         let bar = if is_charging { Progress::Known(power.percent) } else { Progress::Paused(power.percent) };
         let content = Content::Message(Message {
             picture: Picture::Number(percent.as_str()),
-            heading: sight.say(heading),
+            heading: "",
             body: body.as_str(),
             progress: Some(bar),
         });
         let more = Some(sight.say(Both("All values", "Valores")));
-        to.view("battery", &View { more, ..View::new(sight.say(BATTERY), content) });
+        to.view("battery", &View { more, ..View::new(sight.say(title), content) });
     }
 
     fn touch(&mut self, touch: Touch, _: bool, _: &mut Around<'_, '_, Options>) -> Then {

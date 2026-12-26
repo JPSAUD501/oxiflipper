@@ -24,11 +24,11 @@ pub(crate) const CARD: Both = Both("Smart card", "Smart card");
 const LOOKING: Both = Both("Looking at the cable", "Vendo o cabo");
 
 const ROLES: [(Both, Role); 5] = [
-    (Both("1 serial port", "1 porta serial"), Role::OnePort),
-    (Both("2 serial ports", "2 portas seriais"), Role::TwoPorts),
+    (Both("1 serial", "1 serial"), Role::OnePort),
+    (Both("2 serials", "2 seriais"), Role::TwoPorts),
     (Both("Keyboard", "Teclado"), Role::Keyboard),
     (Both("Another ID", "Outro ID"), Role::OtherId),
-    (Both("Login key", "Chave de login"), Role::LoginKey),
+    (Both("Login key", "Login"), Role::LoginKey),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -149,9 +149,8 @@ impl Page for Usb {
         let using = Action::press(sight.say(common::USE)).commits();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             show(match Self::row_at(at) {
-                UsbRow::Now => {
-                    Row::fact(sight.say(Both("Computer", "Computador")), "").detail(Detail::News(sight.say(state).into()))
-                }
+                UsbRow::Now => Row::fact(sight.say(Both("Computer", "Computador")), "")
+                    .detail(Detail::News(sight.say(state).into())),
                 UsbRow::Connected => {
                     let change = Action::press(sight.say(common::CHANGE)).commits();
                     Row::new(sight.say(Both("Connected", "Conectado")), change).detail(Detail::Switch(now.is_connected))

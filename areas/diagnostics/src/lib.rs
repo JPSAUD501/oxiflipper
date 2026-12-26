@@ -226,9 +226,7 @@ const fn why(code: ProblemCode) -> (Both, Both) {
             Both("Close it and try again", "Feche e tente de novo"),
         ),
         ProblemCode::TooManyOpen => (Both("It does not open", "Não abre"), common::TOO_MANY),
-        ProblemCode::Unsupported => {
-            (Both("This device cannot do it", "Este aparelho não faz isso"), Both("", ""))
-        }
+        ProblemCode::Unsupported => (Both("This device cannot do it", "Este aparelho não faz isso"), Both("", "")),
         _ => (
             Both("It does not answer", "Não responde"),
             Both("Turn the Flipper off and on", "Desligue e ligue o Flipper"),
