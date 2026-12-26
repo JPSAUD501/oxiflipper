@@ -239,7 +239,7 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 
 **`with.log(LogLevel::Info, format_args!(..))` writes a line,** for whoever looks for a fault, and never for the person: what they need to know is on the screen. The firmware puts the time and the name of the app before it, and one line never looks like two. A line has at most 128 bytes, and the rest is cut. Bytes are `{:02x?}`.
 
-**The person decides what is kept and where it goes,** in Settings and from the terminal, so an app has no call for it. A line below their level is not even put into words, so a `Trace` in a loop costs next to nothing. The firmware writes by itself why an app ended, with the place in its source.
+**The person decides what is kept and where it goes,** with `sysctl log_level` and what they set for the log in Momentum, so an app has no call for it. A line below their level is not even put into words, so a `Trace` in a loop costs next to nothing. The firmware writes by itself why an app ended, with the place in its source.
 
 **`Device::micros` measures work,** such as how long a picture takes to decode. It counts microseconds and goes round after 71 minutes. For all that happens on a screen there is `With::now`.
 
