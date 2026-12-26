@@ -7,22 +7,26 @@ use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_pretend::Heap;
 use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, ScreenRow};
-use oxiflipper_ui::{Condition, Date, Ending, Language, Order, Place, Settings, Shell, Ticket, Told, Yes};
+use oxiflipper_ui::{Condition, Date, Ending, Language, Memory, Order, Place, Settings, Shell, Ticket, Told, Yes};
 
+#[allow(dead_code, reason = "each file of tests is a program of its own, and one of them has another memory")]
 pub type System = oxiflipper_catalog::System<Heap>;
-#[allow(dead_code, reason = "each file of tests is a program of its own, and not all of them do work that keeps things")]
+#[allow(
+    dead_code,
+    reason = "each file of tests is a program of its own, and not all of them do work that keeps things"
+)]
 pub type Held = oxiflipper_catalog::Held<Heap>;
 
-pub struct Device {
-    pub shell: Shell<System>,
+pub struct Device<M: Memory + 'static = Heap> {
+    pub shell: Shell<oxiflipper_catalog::System<M>>,
     /// In milliseconds.
     pub now: u32,
     /// The part of its area whose code does the last thing that was wanted.
     pub part: u8,
 }
 
-impl Device {
-    pub fn new(system: System, turn: Turn, language: Language) -> Self {
+impl<M: Memory> Device<M> {
+    pub fn new(system: oxiflipper_catalog::System<M>, turn: Turn, language: Language) -> Self {
         let settings = Settings::new(language, turn);
         let mut shell = Shell::of_scene(system, settings);
         shell.condition = Some(Condition {

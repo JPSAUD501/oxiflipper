@@ -44,7 +44,10 @@ mod wires;
 pub use asking::Asking;
 pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
-pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, serve};
+pub use card::{
+    Answer, Ask, Card, Desk, Disk, Files, Folder, Image, ImageSlot, Images, Listed, Path, ROOM, Saving, Slot, serve,
+    with_image,
+};
 pub use clock::Clock;
 pub use contact::{Answering, Contact};
 pub use ear::{Ear, Heard, Listening};
@@ -52,7 +55,9 @@ pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
 pub use header::{Drives, Fault, HeldPins, Holder, Modules, Pin, Pins, Power, Pull, Supply, Taken, Use};
 pub use key_cable::{KeyCable, NoComputer, Plugged, User};
 pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
-pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackKind, StackVersion, Which};
+pub use links::{
+    Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackKind, StackVersion, Which,
+};
 pub use person::{Battery, Charge, Person, Random};
 pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use reader::{AtDoor, DoorCode, DoorReader};

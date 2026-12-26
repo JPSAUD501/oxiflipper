@@ -7,7 +7,10 @@ use oxiflipper_protocol::oxi::{OnTaken, ProblemCode};
 use oxiflipper_ui::Both;
 use oxiflipper_ui::Stays;
 
-use crate::work::{Parts, Work};
+use crate::{
+    names::image_of,
+    work::{Parts, Work},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Task {
@@ -75,6 +78,11 @@ impl State {
 }
 
 impl Task {
+    /// From one place to another.
+    pub fn between(from: &Line, to: &Line, merges: bool) -> Self {
+        Self::Move { merges, is_copy: image_of(from.as_str()) != image_of(to.as_str()) }
+    }
+
     pub const fn on_screen(self) -> &'static str {
         match self {
             Self::Copy | Self::Move { .. } | Self::Unpack | Self::Pack => "job",
@@ -192,20 +200,23 @@ impl Job {
         Self { task, to, on_taken, favorite: None, state, number: 0, bytes: 0, now: None }
     }
 
+    pub fn begins(&mut self) {
+        (self.state, self.now) = (State::BEGINS, None);
+    }
+
     pub fn work(&self, path: &Line, parts: &Parts) -> Option<Work> {
         if !matches!(self.state, State::Going { .. } | State::Waiting) {
             return None;
         }
-        let (path, to, on_taken) = (path.clone(), self.to.clone(), self.on_taken);
-        let parts = parts.clone();
+        let (from, to, parts, on_taken) = (|| path.clone(), || self.to.clone(), || parts.clone(), self.on_taken);
         Some(match self.task {
-            Task::Copy => Work::Copy { from: path, to, parts, on_taken },
-            Task::Move { merges, .. } => Work::Move { from: path, to, parts, on_taken, merges },
-            Task::Rename => Work::Move { from: path, to, parts, on_taken, merges: false },
-            Task::Unpack => Work::Unpack { from: path, to },
-            Task::Pack => Work::Pack { from: path, to },
-            Task::ToTrash => Work::ToTrash { path, parts, favorite: self.favorite },
-            Task::Delete => Work::Delete { path, parts },
+            Task::Copy => Work::Copy { from: from(), to: to(), parts: parts(), on_taken },
+            Task::Move { merges, .. } => Work::Move { from: from(), to: to(), parts: parts(), on_taken, merges },
+            Task::Rename => Work::Move { from: from(), to: to(), parts: parts(), on_taken, merges: false },
+            Task::Unpack => Work::Unpack { from: from(), to: to() },
+            Task::Pack => Work::Pack { from: from(), to: to() },
+            Task::ToTrash => Work::ToTrash { path: from(), parts: parts(), favorite: self.favorite },
+            Task::Delete => Work::Delete { path: from(), parts: parts() },
             Task::Remove(id) => Work::Remove { id },
             Task::Restore(id) => Work::Restore { id },
             Task::Empty => Work::Empty,
