@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_kit::Both;
+
+pub struct Words {
+    pub title: &'static str,
+    pub go_on: &'static str,
+    pub sounds: &'static str,
+    pub no_sounds: &'static str,
+    pub card: &'static str,
+    pub nothing: &'static str,
+    pub open: &'static str,
+    pub repeat: &'static str,
+    pub change: &'static str,
+    pub over: &'static str,
+    pub again: &'static str,
+    pub other: &'static str,
+    pub not_wave: [&'static str; 2],
+    pub packed: [&'static str; 2],
+    pub rate: [&'static str; 2],
+    pub empty: [&'static str; 2],
+}
+
+pub const WORDS: Both<Words> = Both {
+    english: Words {
+        title: "WAV Player",
+        go_on: "Go on",
+        sounds: "My sounds",
+        no_sounds: "Put .wav files in the folder wav_player of the SD card",
+        card: "SD card",
+        nothing: "There is no .wav file here",
+        open: "Open",
+        repeat: "Repeat",
+        change: "Change",
+        over: "It is over",
+        again: "Play again",
+        other: "Another sound",
+        not_wave: ["It is not a WAV", "Only its name says so"],
+        packed: ["It does not play here", "Save it as WAV, PCM of 16 bits"],
+        rate: ["It does not play here", "Save it with 44,100 samples a second"],
+        empty: ["There is no sound in it", "The file may have been cut"],
+    },
+    portuguese: Words {
+        title: "Tocador WAV",
+        go_on: "Seguir",
+        sounds: "Meus sons",
+        no_sounds: "Coloque arquivos .wav na pasta wav_player do cartão SD",
+        card: "Cartão SD",
+        nothing: "Não há arquivo .wav aqui",
+        open: "Abrir",
+        repeat: "Repetir",
+        change: "Mudar",
+        over: "Acabou",
+        again: "De novo",
+        other: "Outro som",
+        not_wave: ["Não é um WAV", "Só o nome dele diz isso"],
+        packed: ["Ele não toca aqui", "Salve em WAV, PCM de 16 bits"],
+        rate: ["Ele não toca aqui", "Salve com 44.100 amostras por segundo"],
+        empty: ["Não há som nele", "O arquivo pode ter sido cortado"],
+    },
+};
