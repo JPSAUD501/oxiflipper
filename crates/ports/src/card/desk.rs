@@ -18,6 +18,8 @@ pub const ROOM: usize = 512;
 /// [`serve`] answers all of them.
 pub struct Desk {
     step: Cell<Step>,
+    /// Since when the question waits, once [`refuse_late`] saw it.
+    waits_since: Cell<Option<u64>>,
     /// Nobody waits for what is being done, or finishes what is being saved.
     is_given_up: Cell<bool>,
     is_saving: Cell<bool>,
@@ -78,6 +80,7 @@ impl Desk {
     pub const fn new() -> Self {
         Self {
             step: Cell::new(Step::Free),
+            waits_since: Cell::new(None),
             is_given_up: Cell::new(false),
             is_saving: Cell::new(false),
             paper: RefCell::new(Paper {
@@ -190,6 +193,7 @@ impl Card for Desk {
             Step::Free => {
                 self.paper.borrow_mut().put(ask);
                 self.step.set(Step::Asked);
+                self.waits_since.set(None);
                 self.server.wake();
             }
             // Also when it still is about a question that was given up.
@@ -474,5 +478,39 @@ where
             let _ = storage.rest().await;
             rests_at = None;
         }
+    }
+}
+
+/// Tells whoever waits too long that the card is [in use](Error::InUse), for as long as it is polled. It goes beside
+/// [`serve`], in the same task. Who saves has the card until the file is whole, and nothing limits how long that is.
+///
+/// Nobody is told while the card is being prepared. That has an end, and what comes then is the true answer.
+pub async fn refuse_late(desks: &[&Desk], clock: &dyn Clock, is_preparing: impl Fn() -> bool) -> ! {
+    /// In milliseconds. A starting point: longer than any answer of a card that works, but for the first count of what is
+    /// free on a large one.
+    const PATIENCE: u64 = 3000;
+
+    loop {
+        poll_fn(|cx| {
+            let now = clock.now();
+            let mut next = None::<u64>;
+            for desk in desks {
+                desk.server.register(cx.waker());
+                // Whoever saves has the card.
+                if desk.step.get() != Step::Asked || desk.is_saving.get() {
+                    continue;
+                }
+                let since = desk.waits_since.get().filter(|_| !is_preparing()).unwrap_or(now);
+                desk.waits_since.set(Some(since));
+                let end = since.saturating_add(PATIENCE);
+                if now >= end {
+                    desk.answer(Some(Err(Error::InUse)));
+                } else {
+                    next = Some(next.map_or(end, |next| next.min(end)));
+                }
+            }
+            next.map_or(Poll::Pending, |moment| clock.poll_until(cx, moment))
+        })
+        .await;
     }
 }

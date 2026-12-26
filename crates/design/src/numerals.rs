@@ -2,7 +2,14 @@
 
 //! Large digits, for the one number a screen is about.
 
-use crate::{Drawing, canvas::Canvas, drawing, frame::Fit};
+use crate::{
+    Drawing,
+    canvas::Canvas,
+    drawing,
+    frame::Fit,
+    letters::Align,
+    theme::{Face, Room},
+};
 
 pub const NUMERAL_HEIGHT: i32 = 14;
 const GAP: i32 = 2;
@@ -293,8 +300,22 @@ const fn numeral(character: char) -> Option<&'static Drawing<'static>> {
     })
 }
 
+/// How wide each one is with the gap after it, by its code up to that of "°", which is the last one that there is.
+static WIDTHS: [u8; '°' as usize + 1] = {
+    let mut widths = [0; '°' as usize + 1];
+    let mut code = 0;
+    while code < widths.len() {
+        if let Some(drawing) = numeral(code as u8 as char) {
+            widths[code] = (drawing.width() + GAP) as u8;
+        }
+        code += 1;
+    }
+    widths
+};
+
 pub fn numerals_width(text: &str) -> i32 {
-    text.chars().filter_map(numeral).map(|drawing| drawing.width() + GAP).sum::<i32>().max(GAP) - GAP
+    let width_of = |letter: char| WIDTHS.get(letter as usize).map_or(0, |width| i32::from(*width));
+    text.chars().map(width_of).sum::<i32>().max(GAP) - GAP
 }
 
 /// One number over the words of a screen, as large as there is room for: at twice the size when it can be. When the
@@ -338,18 +359,23 @@ impl Canvas<'_> {
     /// Writes a number in this size, around the middle of a place as wide as this one.
     pub(crate) fn write_number(&mut self, text: &str, size: Size, width: i32, y: i32) {
         let large = |canvas: &mut Self, text: &str, y| {
+            if canvas.write_double_in_theme(text, width, y) {
+                return;
+            }
             let mut left = (width - 2 * numerals_width(text)) / 2;
             for drawing in text.chars().map(numeral) {
                 let Some(drawing) = drawing else {
                     canvas.worsen(Fit::Broken);
                     continue;
                 };
-                canvas.draw_large(drawing, left, y);
+                if left < canvas.width() {
+                    canvas.draw_large(drawing, left, y);
+                }
                 left += 2 * (drawing.width() + GAP);
             }
         };
         match size {
-            Size::Plain => self.write_numerals(text, (width - numerals_width(text)) / 2, y),
+            Size::Plain => self.write_numerals_within(text, (width - numerals_width(text)) / 2, y, width),
             Size::Double => large(self, text, y),
             Size::Stacked => {
                 for (part, row) in text.split(PARTS).zip(0..) {
@@ -361,6 +387,18 @@ impl Canvas<'_> {
 
     /// Writes the digits from this corner. A character with no large form is left out, and breaks the picture.
     pub fn write_numerals(&mut self, text: &str, x: i32, y: i32) {
+        self.write_numerals_within(text, x, y, 0);
+    }
+
+    /// The same for digits that are alone in the middle of a place, which has this much room for wider ones.
+    pub(crate) fn write_numerals_within(&mut self, text: &str, x: i32, y: i32, room: i32) {
+        if self.fits_in_theme(text.chars(), Face::Numerals, i32::MAX) {
+            let own = numerals_width(text);
+            let room = Room { x: x + own / 2, align: Align::Center, top: y, own, most: room.max(own) };
+            if self.write_in_theme(text.chars(), Face::Numerals, room) {
+                return;
+            }
+        }
         let mut left = x;
         let sight = self.columns_in_sight();
         for character in text.chars() {
@@ -369,10 +407,13 @@ impl Canvas<'_> {
                 continue;
             };
             if left < sight.end && left + drawing.width() > sight.start {
-                drawing.dots().for_each(|(column, row)| self.letter_dot(left + column, y + row));
+                self.draw_letter(drawing, left, y);
             } else {
-                // Each of its dots is lost.
+                // Each of its dots is lost, and so are all that come after it.
                 self.worsen(Fit::Broken);
+                if left >= sight.end {
+                    return;
+                }
             }
             left += drawing.width() + GAP;
         }

@@ -11,6 +11,7 @@ use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Line, List, Meaning, Message, Moment,
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
+    theme::Theme,
 };
 use oxiflipper_protocol::oxi::Effect;
 
@@ -153,6 +154,8 @@ enum Scene {
 pub struct Shell<A: App> {
     app: A,
     pub settings: Settings,
+    /// See [`Shell::wear`].
+    theme: Option<Theme<'static>>,
     pub favorites: Favorites,
     pub home: AtHome,
     pub condition: Option<Condition>,
@@ -290,6 +293,7 @@ impl<A: App> Shell<A> {
         Self {
             app,
             settings,
+            theme: None,
             favorites: Favorites::default(),
             home: AtHome::default(),
             condition: None,
@@ -750,6 +754,13 @@ impl<A: App> Shell<A> {
         } else if is_late {
             self.lock_by_itself();
         }
+    }
+
+    /// From here on, in the letters and with the icons of this theme, or in ours. What a key does stays the same. Where
+    /// the theme lies may only change after the next call of this one.
+    pub fn wear(&mut self, theme: Option<Theme<'static>>) {
+        self.theme = theme;
+        self.is_stale = true;
     }
 
     /// Whether [`Shell::picture`] could have another one. Whoever has to wait for the display asks this before, and goes
@@ -1809,7 +1820,7 @@ impl<A: App> Shell<A> {
     }
 
     fn paint(&self, frame: &mut Frame, moment: Moment, marks: Marks) {
-        let canvas = &mut Canvas::new(frame, self.settings.turn, moment);
+        let canvas = &mut Canvas::new(frame, self.settings.turn, moment).in_theme(self.theme.as_ref());
         match self.scene {
             Some((Scene::Start, since)) => system::draw_start(canvas, self.now.wrapping_sub(since)),
             scene => {

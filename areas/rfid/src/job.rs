@@ -12,7 +12,7 @@ use core::ops::ControlFlow;
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::{self as files, Fault, Field, Header, Place};
-use oxiflipper_ports::{Clock, Coil, Files, Folder, Path, Random, Saving, Stop, Stopped};
+use oxiflipper_ports::{Clock, Coil, Files, Folder, NoneLeft, Path, Random, Saving, Stop, Stopped};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_rfid::{Card, CardReader, KINDS, t5577::Password};
 use oxiflipper_storage::Error;
@@ -132,6 +132,14 @@ pub(crate) enum Trouble {
     Late,
     /// The SD card could not keep up with a recording.
     Slow,
+    /// The chip had no number of chance to give yet.
+    NoChance,
+}
+
+impl From<NoneLeft> for Trouble {
+    fn from(NoneLeft: NoneLeft) -> Self {
+        Self::NoChance
+    }
 }
 
 impl From<Error> for Trouble {
@@ -161,6 +169,7 @@ impl Trouble {
             Self::Damaged => ProblemCode::Damaged,
             Self::Late => ProblemCode::Failed,
             Self::Slow => ProblemCode::TooLong,
+            Self::NoChance => ProblemCode::Busy,
         }
     }
 }

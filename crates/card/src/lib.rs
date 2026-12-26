@@ -16,6 +16,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod news;
 mod speed;
 
 use core::ops::{Deref, DerefMut};
@@ -24,17 +25,14 @@ use embassy_futures::{
     join::join,
     select::{Either, select},
 };
-use embassy_sync::{
-    blocking_mutex::raw::RawMutex,
-    signal::Signal,
-    watch::{Receiver, Watch},
-};
+use embassy_sync::{blocking_mutex::raw::RawMutex, signal::Signal, watch::Watch};
 use oxiflipper_storage::{
     Error, Stamp, Storage, System,
     sd::{Card, Identity, Slot},
 };
 use oxiflipper_turns::{Rest, Turn, Turns};
 
+pub use news::{Listener, Seen};
 pub use speed::{SIZES, Speed};
 
 /// What the keeper needs to know of the world, besides the slot itself.
@@ -49,11 +47,14 @@ pub trait Outside {
     async fn wait(&self, millis: u32);
 }
 
+/// All that is known of the card. [`Seen`] is what most have to know of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Empty,
     /// There is a card, and it is being prepared.
     Starting,
+    /// Somebody formats it, which can take a while.
+    Formatting,
     /// The identity tells a card that came back from another one.
     Ready {
         system: System,
@@ -79,8 +80,8 @@ pub enum Step {
     FileSystem,
 }
 
-/// How many can wait to hear about a change of the state.
-const LISTENERS: usize = 4;
+/// How many can listen at once: the interface, two sessions with a program, and what is read again from a new card.
+const LISTENERS: usize = 8;
 
 /// In milliseconds. How often the contact is looked at, because it has no interrupt, and how long it has to stay the
 /// same to count, because it bounces.
@@ -98,6 +99,7 @@ const LABEL: &str = "Flipper SD";
 pub struct Keeper<M: RawMutex, S, O> {
     part: Turns<M, Part<S>>,
     outside: O,
+    /// There is none until somebody looked at the slot.
     state: Watch<M, State, LISTENERS>,
     /// Somebody used the card, or the contact changed.
     work: Signal<M, ()>,
@@ -145,7 +147,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         Self {
             part: Turns::new(Part { storage: Storage::new(Card::new(slot)), test_file: None }),
             outside,
-            state: Watch::new_with(State::Empty),
+            state: Watch::new(),
             work: Signal::new(),
         }
     }
@@ -154,20 +156,25 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         self.state.try_get().unwrap_or(State::Empty)
     }
 
-    /// To wait for the next change of the state. There are a few of these, and none when all are taken.
-    pub fn changes(&self) -> Option<Receiver<'_, M, State, LISTENERS>> {
-        self.state.receiver()
+    /// To hear of each change once. There are a few of these, and none when all are taken.
+    pub fn listen(&self) -> Option<Listener<'_, M>> {
+        self.state.receiver().map(Listener::new)
     }
 
     /// Waits for a turn with the files. While a card is prepared that can take some seconds, and [`Keeper::state`] says
     /// so before. When there is no card, every call of the storage gives [`Error::Gone`]. In the moment before that was
     /// noticed, one can still be answered with what was read before.
     pub async fn files(&self) -> Files<'_, M, S> {
+        // When the device starts, nobody hears that there is no card before the slot was looked at.
+        while self.state.try_get().is_none() {
+            self.outside.wait(BOUNCE).await;
+        }
         self.lend(self.part.take().await)
     }
 
     /// There is none while somebody has them or waits for them.
     pub fn try_files(&self) -> Option<Files<'_, M, S>> {
+        self.state.try_get()?;
         self.part.try_take().map(|part| self.lend(part))
     }
 
@@ -194,14 +201,14 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         if let (State::Ready { system, .. }, Some(_)) = (self.state(), files.system()) {
             return Ok(system);
         }
-        self.begin()?;
+        self.begin(State::Starting)?;
         self.mount(&mut files.part).await
     }
 
     /// Deletes everything on the card, and makes it ready for files. `progress` gets how much is done, up to 100.
     pub async fn format(&self, progress: &mut dyn FnMut(u8)) -> Result<System, Error> {
         let mut files = self.files().await;
-        self.begin()?;
+        self.begin(State::Formatting)?;
         // Two cards should not get the same one, and hardly can: it is made of the day and the microsecond.
         let date = self.outside.date();
         let day = u32::from(date.year) << 9 | u32::from(date.month) << 5 | u32::from(date.day);
@@ -221,20 +228,42 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
 
     /// Notices the cards that go in and out, and looks after the one that is there. Nothing works without it.
     pub async fn run(&self) -> ! {
-        join(self.watch_the_contact(), self.look_after_the_card()).await.0
+        let has_card = self.look_first().await;
+        join(self.watch_the_contact(has_card), self.look_after_the_card()).await.0
     }
 
-    async fn watch_the_contact(&self) -> ! {
-        let mut had_card = false;
+    /// Keeps the files until the card that was in the slot at the start is ready. So whoever asks meanwhile waits for it.
+    async fn look_first(&self) -> bool {
+        let mut part = self.part.take().await;
+        part.storage.set_now(self.outside.date());
+        let has_card = loop {
+            let has_card = self.outside.has_card();
+            if self.stays(has_card).await {
+                break has_card;
+            }
+        };
+        self.notice(has_card);
+        if has_card {
+            _ = self.mount(&mut part).await;
+        }
+        has_card
+    }
+
+    async fn watch_the_contact(&self, had_card: bool) -> ! {
+        let mut had_card = had_card;
         loop {
+            self.outside.wait(LOOK).await;
             let has_card = self.outside.has_card();
             if has_card != had_card && self.stays(has_card).await {
                 had_card = has_card;
-                self.say(if has_card { State::Starting } else { State::Empty });
-                self.work.signal(());
+                self.notice(has_card);
             }
-            self.outside.wait(LOOK).await;
         }
+    }
+
+    fn notice(&self, has_card: bool) {
+        self.say(if has_card { State::Starting } else { State::Empty });
+        self.work.signal(());
     }
 
     async fn stays(&self, has_card: bool) -> bool {
@@ -262,7 +291,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
             // Whatever is wrong with the card, the next one who asks is told.
             match (self.state(), part.storage.system()) {
                 (State::Empty | State::Released, Some(_)) => _ = part.storage.unmount().await,
-                (State::Starting, _) | (State::Ready { .. }, None) => {
+                (State::Starting | State::Formatting, _) | (State::Ready { .. }, None) => {
                     self.say(State::Starting);
                     _ = self.mount(part).await;
                 }
@@ -276,12 +305,12 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         }
     }
 
-    /// Says that the card is being prepared, if there is one.
-    fn begin(&self) -> Result<(), Error> {
+    /// Says what goes on with the card, if there is one.
+    fn begin(&self, state: State) -> Result<(), Error> {
         if self.state() == State::Empty {
             return Err(Error::Gone);
         }
-        self.say(State::Starting);
+        self.say(state);
         Ok(())
     }
 

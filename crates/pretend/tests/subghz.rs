@@ -699,7 +699,7 @@ fn every_kind_of_new_remote_is_heard_as_itself_with_the_numbers_it_was_given() {
             };
             assert_eq!(same.remote(&secret), Some(remote), "{what}");
         };
-        let numbers = recipe.roll(&random);
+        let numbers = recipe.roll(&random).expect("it has some");
         is_heard(numbers);
         // The largest that can be typed for each is one that it can have, or the keyboard does not take it.
         for (part, digits) in recipe.parts() {
@@ -775,7 +775,7 @@ fn a_new_remote_gets_what_only_the_old_one_of_its_gate_says() {
     let new = |stage: &mut Stage<'_>, maker: &str, protocol, name: &str| {
         let is_it = |model: &Model| model.brand().name() == maker && model.recipe().protocol == protocol;
         let model = Model::all().find(is_it).expect("it can be made");
-        let numbers = model.recipe().roll(&room.device.random);
+        let numbers = model.recipe().roll(&room.device.random).expect("it has some");
         assert_eq!(stage.does(save(What::New { model, numbers }, name)), (Ok(()), vec![]));
         numbers
     };

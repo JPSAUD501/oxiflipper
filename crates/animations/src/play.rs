@@ -131,8 +131,11 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
 
     fn chance(&self) -> [u8; 4] {
         let mut bytes = [0; 4];
-        self.tools.random.fill(&mut bytes);
-        bytes
+        match self.tools.random.fill(&mut bytes) {
+            Ok(()) => bytes,
+            // Which animation comes next is no secret.
+            Err(_) => self.now().to_le_bytes(),
+        }
     }
 
     async fn says(&self, piece: Piece) {

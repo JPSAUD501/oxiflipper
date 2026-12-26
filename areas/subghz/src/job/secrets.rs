@@ -58,11 +58,14 @@ pub async fn encrypt<'f>(
 ) -> Result<Saving<'f>, Trouble> {
     let mut file = files.open(place(from)?).await?;
     number(to, is_numbered, files, tell).await?;
-    let start = start.unwrap_or_else(|| {
-        let mut start = [0; 16];
-        random.fill(&mut start);
-        start
-    });
+    let start = match start {
+        Some(start) => start,
+        None => {
+            let mut start = [0; 16];
+            random.fill(&mut start)?;
+            start
+        }
+    };
     let (mut text, mut secrets, mut sealer) = (Reader::<256>::new(), SecretReader::default(), Sealer::new(start));
     let mut cipher = Chip(cipher);
     let mut saving = files.save(place(to.as_str())?).await?;

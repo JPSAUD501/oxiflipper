@@ -142,7 +142,7 @@ pub async fn roll(
 ) -> Result<(), Trouble> {
     let recipe = model.recipe();
     secret_of_new(files, cipher, recipe).await?;
-    tell.fact(Found::Rolled(recipe.roll(random))).await;
+    tell.fact(Found::Rolled(recipe.roll(random)?)).await;
     Ok(())
 }
 
@@ -161,7 +161,7 @@ pub async fn create<'f>(
     number(path, is_numbered, files, tell).await?;
     let recipe = model.recipe();
     let secret = secret_of_new(files, cipher, recipe).await?;
-    let numbers = recipe.given(recipe.roll(random), given).ok_or(Trouble::Invalid)?;
+    let numbers = recipe.given(recipe.roll(random)?, given).ok_or(Trouble::Invalid)?;
     let code = recipe.code(&numbers, &secret)?;
     Ok(write(files, place(path.as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }

@@ -143,9 +143,11 @@ static HAS_MODULE: CriticalSectionMutex<Cell<bool>> = CriticalSectionMutex::new(
 #[embassy_executor::task(pool_size = 2)]
 pub async fn run(port: Which, shared: &'static Shared) {
     match port {
-        Which::Usart => serve(port, shared, &shared.serial, |part| Header::new(None, Some(part), None, None)).await,
+        Which::Usart => {
+            serve(port, shared, &shared.serial, |part| Header::new(None, None, Some(part), None, None)).await
+        }
         Which::Lpuart => {
-            serve(port, shared, &shared.low_power_serial, |part| Header::new(None, None, Some(part), None)).await
+            serve(port, shared, &shared.low_power_serial, |part| Header::new(None, None, None, Some(part), None)).await
         }
     }
 }
@@ -229,7 +231,7 @@ async fn work(
         let Some(line) = log else { return Ok(()) };
         loop {
             send_log(header, port, line, reader).await?;
-            log::more().await;
+            log::more(reader).await;
         }
     }
 
@@ -306,7 +308,7 @@ async fn work(
                     if log.is_none() {
                         pending::<()>().await;
                     }
-                    log::more().await;
+                    log::more(reader).await;
                 };
                 match select3(CALLED.wait(), time, more).await {
                     Either3::First(()) => Event::Called,

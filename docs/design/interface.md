@@ -2,7 +2,7 @@
 
 The display has 128 by 64 dots, each on or off, and there are six keys. A person holds the device in one hand, often standing, often in a hurry, with a card or a remote in the other. These rules are for that moment.
 
-The pieces are in [`crates/design`](../../crates/design/src/lib.rs). Our screens and mods use the same ones. All of them are at work, in every way to hold the device, in the gallery: [landscape](gallery/landscape.en.png), [portrait](gallery/portrait.en.png), and the same in Portuguese, [landscape](gallery/landscape.pt-BR.png) and [portrait](gallery/portrait.pt-BR.png). The same pieces with more in them than anyone would like, or nothing, are in the extremes: [landscape](gallery/extremes.landscape.en.png) and [portrait](gallery/extremes.portrait.en.png). Everything that moves is there step by step: [landscape](gallery/motion.landscape.png) and [portrait](gallery/motion.portrait.png). What no screen uses yet is on sheets of its own: [landscape](gallery/pieces.landscape.en.png) and [portrait](gallery/pieces.portrait.en.png).
+The pieces are in [`crates/design`](../../crates/design/src/lib.rs). Our screens and mods use the same ones. All of them are at work, in every way to hold the device, in the gallery: [landscape](gallery/landscape.en.png), [portrait](gallery/portrait.en.png), and the same in Portuguese, [landscape](gallery/landscape.pt-BR.png) and [portrait](gallery/portrait.pt-BR.png). The same pieces with more in them than anyone would like, or nothing, are in the extremes: [landscape](gallery/extremes.landscape.en.png) and [portrait](gallery/extremes.portrait.en.png). Everything that moves is there step by step: [landscape](gallery/motion.landscape.png) and [portrait](gallery/motion.portrait.png). What no screen uses yet is on sheets of its own: [landscape](gallery/pieces.landscape.en.png) and [portrait](gallery/pieces.portrait.en.png). What an app draws by itself is on two more: [shapes and words](gallery/shapes.png), and [what moves](gallery/moving.png).
 
 ## Before drawing a screen
 
@@ -118,7 +118,7 @@ Pick by what the person is doing.
 | Using a remote | `Pad` | The keys, each with what it does. `Adjust` for more and less of one thing, `Pair` for two different ones, or only one when the remote has no other. Each `Side` of a `Pair` says whether its key sends `once`, such as Power, sends `repeated` while it is down, acts for as long as it is `held`, or only `shows` other keys, and the shell keeps to that. Until the name of the remote was read, a bar is in the place of OK and no arrow is there |
 | Setting one amount | `Value` | It is sent as it changes, and the screen says so. All four directions are taken, so OK opens a list with the rest. Whatever the values become, the keys stay: what has no room gives up its air, then its bold letters, and at last its middle, with "…", the one that Left and Right change after all the others. `pressed` shows the key that was used, also when the number is at its end |
 | Setting an exact number | `Dial` | Digit by digit. A sign at the start is a place too, and so is a word after the digits, such as AM or PM, which `with_words` gives. Digits that have no room as large ones are written small. The number is a part of what OK does: a key that went down for one never sends another. While the number cannot be used, a note says why and there is nothing on OK |
-| Waiting, or being told something | `Message` | One picture, one heading, one sentence, and how far it is. A held OK is for every word there, so what counts by itself goes in `progress`, never in the words. `Invite` is the same for how to use what is in the title. Both can have `more`, which Down opens. In landscape there is no room for it beside both Back and OK. A `Message` can have `right`, too, for what Right does. In the place of the icon there can be a `Picture::Number`, for a code to type somewhere else or for the time that an alarm rings, and `Picture::Pins`, for which wire goes to which pin |
+| Waiting, or being told something | `Message` | One picture, one heading, one sentence, and how far it is. A held OK is for every word there, so what counts by itself goes in `progress`, never in the words. `Invite` is the same for how to use what is in the title. Both can have `more`, which Down opens. In landscape there is no room for it beside both Back and OK. A `Message` can have `right`, too, for what Right does. In the place of the icon there can be a `Picture::Number`, for a code to type somewhere else or for the time that an alarm rings, `Picture::Pins`, for which wire goes to which pin, and `Picture::Moving`, which shows the person what to do with their hands |
 | Opening by its name a screen that writes or sends | `Message` or `Invite` | Nothing begins by itself. Its first state says that there is nothing yet, "Not measured yet", and what begins it is on OK, with a verb: "Measure" |
 | Waiting for something that is there in a moment | `Loading` | One short sentence. For the first 300 ms there is only the title, so what is quick does not flash |
 | Waiting for a long job with an end | `Journey` | An update, or anything that takes most of a minute. It says what is being done, and what not to do |
@@ -190,6 +190,28 @@ A name is never taken for another one:
 - **When it worked:** say what was found, with the next action on OK. A result that needs no decision leaves by itself after about a second.
 - **When it did not:** a heading with what happened, and a sentence with what to try. A code only helps when someone can look it up, and it goes in the details.
 
+### How long a picture takes
+
+A picture is drawn in one go, and nothing else in the same task gets its turn before it is done. So the goal is 8 ms for the longest texts that an app can send, which are 3,780 bytes on one screen.
+
+**A text is laid out once for each picture, and nothing is kept for the next one.** That one pass goes through the whole text, says how long it is, and remembers where some of its lines start. Pages and the lines in sight begin again from the closest of them. To keep it from one picture to the next would not help the first one, which is the one that a person waits for. It would also need a place for it in every text that scrolls, and a way to know that the text is still the same.
+
+[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 33 kinds of screen, with 25 texts in up to seven places, in every way to hold the device, in our letters and in those of a theme: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
+
+| | With what is mostly there | With the hardest texts |
+| --- | --- | --- |
+| Lists, menus and the launcher | 1.1 to 2.4 ms | 3.5 to 7.2 ms |
+| Messages, questions and what was found | 0.6 to 1.7 ms | 3.6 to 6.6 ms |
+| Pages and details to read | 1.1 to 2.2 ms | 4.6 to 7.7 ms |
+| Pages and details that OK runs or writes | 1.5 ms | 16.6 ms |
+| A number with facts, and a pad | 1.3 to 1.7 ms | 14.3 ms |
+| Words of several kinds in a bubble, and one along the edge | 2.7 ms | 16.4 ms |
+| Everything else | 0.1 to 2.9 ms | 0.1 to 8.0 ms |
+
+A shape as large as the picture takes from 0.4 ms for a box to 2.6 ms for a triangle, and ten of them together 11 ms.
+
+Three rows are over the goal. Where OK runs or writes a text, each letter that the display does not have is spelled by its number, and a text of nothing else has thousands of lines. A number with 48 facts, or a pad with hundreds of letters on each key, draws all of them although they do not fit, and says that the picture is broken. And a text of several kinds of words is measured to its end, however long it is.
+
 ## Held in landscape, in the left hand, or in portrait
 
 The device has nothing that feels which way is up, so the person chooses, in the quick panel or in the settings. Every screen works in all of them, text entry included. The keys turn with the picture: Up is always the key that is up.
@@ -215,7 +237,7 @@ Turning the picture keeps everything: the screen, the selection, what was typed,
 - Capitals are 7 dots tall, small letters 5, and tails 2. Accents have a place of their own, so a line is always 10 dots and nothing is ever cut.
 - Each letter is as wide as it needs. Digits are all the same, so a number does not move as it changes.
 - **Large digits,** 14 dots tall, are for the one number a screen is about: a temperature, a frequency, the time on the lock. As the picture of a `Message` they are twice that where there is room.
-- **Letters that are all as wide,** 6 dots with their gap, are for a file and for what a script prints, where columns have to stay columns.
+- **Letters that are all as wide,** 6 dots with their gap, are for a file and for what a script prints, where columns have to stay columns. They are the regular ones, each in a cell of its own: `Weight::Even`.
 - A letter the alphabet does not have shows as an empty box. No two letters, and no two pairs of them, look the same, which a test checks.
 
 ## Icons
@@ -225,6 +247,29 @@ They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a m
 - An icon in a row is there to tell things and places apart. When all would have the same one, there is none. A setting has none either, because its value needs the room.
 - What a mod, a script or a theme brings goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
 - An icon never stands alone, except on a tab, and there the title says its name.
+
+## Themes
+
+A theme has letters and icons that a person chose for their Flipper, out of an [asset pack](../architecture/packs.md). It changes how a picture looks, and nothing else.
+
+- **Our words always fit.** Where a line breaks, what is shortened and what a key does are always measured in our letters. A text is then written in those of the theme when it has all of its letters and they have room, and all of that text is in ours when not. So Portuguese has its accents with any theme, and a screen can have both kinds of letters.
+- **A theme never decides what a person is told.** A question, a passcode, a pairing and a permission are always in our letters and with our icons, and so is a row or a screen where OK sends, saves or deletes. An icon of a theme could be a check where it should warn.
+- **What is read letter by letter is in ours:** a page, a script, and the text that is being typed.
+- **Nobody has to do anything for it.** Whoever draws takes an icon by its name, with `Canvas::icon`, and writes with `Canvas::write`. Only a screen that decides something says so, with `Canvas::plain`.
+
+## Drawing
+
+A game, or a tool whose picture is its own, has a `Drawing`, and this is what the [`Canvas`](../../crates/design/src/canvas.rs) gives it. Everything else is a piece, and says what it shows instead of drawing it.
+
+![Shapes, turned things, inks and kinds of words](gallery/shapes.png)
+
+- **One call for one thing.** There are lines, triangles, circles, frames and boxes with corners of any radius, a bubble for what somebody says, and `dim` for what steps back behind something. A thick frame is a dark box with a clear one inside. A bar with words in it is the words, and then `fill` with `Ink::Flip` over what is done.
+- **Any number will do.** A shape is cut at the edge of its canvas, and what is left of it does not move, however large the numbers are. A dot is drawn only once, so `Ink::Flip` works for all of them. Nothing uses floating point, and only the rows in sight cost time.
+- **The ink belongs to a canvas,** and so does the side that is up. `with_ink` and `turned` give a canvas for as long as it is needed, so nobody has to put anything back. All that is drawn there is turned, words too, and the picture still knows when those do not fit. Light letters have to be on something dark, or the picture is broken.
+- **Words of several kinds in one text** are `Span`s, bold, even or light on dark, and they break into lines as one text. How a word looks is beside it and never a mark inside it, so a text from somewhere else cannot change how it looks. Bold and inverted are for a word or two.
+- **An app may bring its own letters,** a `Font` of small drawings, for a score or a sign that ours do not have. Ours are for everything that has to be read.
+- **A key is drawn with `Key::mark`,** so that a game that explains itself uses the marks that every screen has.
+- **A scroll bar** is along the right edge or the lower one of any canvas. A list and a page have theirs already.
 
 ## Marks
 
@@ -313,7 +358,15 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 - **It never delays a key.** What a key does is there on the next frame, whatever was moving. A result that shows its check for a moment can be left before it is written.
 - **What is done a hundred times a day does not move.** Going through a list, from tab to tab, into a screen and back, or into the quick panel is one frame.
 - **It says something.** Waves say which way a signal goes, the sea says how far, and the fin says that it did not hang. Nothing is there only to be pretty, except the dolphin in the moments that are its own.
-- **It ends.** Nothing goes on moving on a screen that waits for the person, except a name too long for it, and the dolphin on the screen of its own.
+- **It ends.** Nothing goes on moving on a screen that waits for the person, except a name too long for it, a picture that shows them what to do, and the dolphin on the screen of its own.
+
+![A picture that moves in a message, in a row and on a canvas](gallery/moving.png)
+
+An app moves a picture with an [`Animation`](../../crates/design/src/animation.rs): its drawings, all as large, and one time for all of them. Nobody starts it, stops it or hears about it. Which drawing shows comes from the clock of the shell, which draws again by itself, so the app does not wake for it.
+
+- **In a `Message`** it goes on for as long as the message is there, because it shows what to do, or what is going on.
+- **In a row** it goes once when the row is selected, and then rests at its first drawing. The others stand still, so a list never has more than one thing that moves.
+- **On a `Drawing`** it goes on with `Canvas::play`. For something that happens once, `Animation::at` takes an age that the app counts. From a package a `Drawing` crosses as the dots of one moment, so there it moves only when the app wakes ([Apps](../architecture/apps.md)).
 
 ## What belongs to the firmware
 

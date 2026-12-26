@@ -9,6 +9,7 @@ use crate::{
     frame::Ink,
     letters::{Align, LINE, Weight},
     line::Text,
+    theme::Face,
 };
 
 /// How the device is. It takes the width of what is in it. Where a title leaves too little room the clock goes first,
@@ -276,12 +277,12 @@ impl Battery {
         if let Some((number, width)) = self.words() {
             if self.gauge == Gauge::NumberOnBlack {
                 let body = Area::new(right - 1 - (width + 4), 0, width + 4, 9);
-                canvas.write(number.as_str(), body.x + 2, 1, Align::Left, Weight::Regular);
+                canvas.write_as(number.as_str(), body.x + 2, 1, Align::Left, Weight::Regular, Face::Percent);
                 canvas.select(body);
                 canvas.fill(Area::new(body.right(), 3, 1, 3), Ink::Dark);
                 (left, end) = (body.x - 2, Some(body.right()));
             } else {
-                canvas.write(number.as_str(), left, 1, Align::Right, Weight::Regular);
+                canvas.write_as(number.as_str(), left, 1, Align::Right, Weight::Regular, Face::Percent);
                 left -= width + 2;
             }
         }

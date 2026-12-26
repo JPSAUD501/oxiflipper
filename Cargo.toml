@@ -4,12 +4,13 @@ resolver = "3"
 # A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules", "firmware/rescue",
-    "tools/bundle", "tools/dolphin", "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
-    "tools/oracle/recorder", "tools/oxi",
+    "tools/budget", "tools/bundle", "tools/dolphin", "tools/libraries", "tools/modules", "tools/oracle/compare",
+    "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/bundle", "tools/dolphin", "tools/libraries", "tools/modules",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/dolphin", "tools/libraries",
+    "tools/modules",
     "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
 ]
 
@@ -40,10 +41,12 @@ oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-header = { path = "crates/header" }
 oxiflipper-keypad = { path = "crates/keypad" }
+oxiflipper-kept = { path = "crates/kept" }
 oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
+oxiflipper-packs = { path = "crates/packs" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-pretend = { path = "crates/pretend" }
@@ -57,10 +60,12 @@ oxiflipper-services = { path = "crates/services" }
 oxiflipper-shortcuts = { path = "crates/shortcuts" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-sketch = { path = "crates/sketch" }
+oxiflipper-speaker = { path = "crates/speaker" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-table = { path = "crates/table" }
 oxiflipper-tags = { path = "crates/tags" }
+oxiflipper-theme = { path = "crates/theme" }
 oxiflipper-themes = { path = "crates/themes" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
@@ -118,6 +123,14 @@ opt-level = "z"
 
 # It has milliseconds for each decision.
 [profile.release.package.oxiflipper-second-core]
+opt-level = "z"
+
+# It is asked once at the start, and then a few times in an hour.
+[profile.release.package.oxiflipper-kept]
+opt-level = "z"
+
+# It goes through a theme when the person chooses one, and once at the start.
+[profile.release.package.oxiflipper-theme]
 opt-level = "z"
 
 # Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.

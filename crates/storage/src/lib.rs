@@ -81,6 +81,8 @@ pub enum Error {
     TooLarge,
     /// The file is not where it was when it was opened: it was renamed or deleted, or the card is another one.
     Changed,
+    /// Somebody else had the card for too long. A [`Storage`] never says this, only who lends one to several.
+    InUse,
 }
 
 impl From<Fault> for Error {

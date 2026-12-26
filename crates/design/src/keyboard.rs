@@ -8,8 +8,9 @@ use crate::{
     canvas::{Area, Canvas},
     frame::Ink,
     keys::{Key, Touch, Turn},
-    letters::{Align, LINE, MORE, Name, Weight, more, number_of, started},
+    letters::{ABOVE, Align, LINE, MORE, Name, Weight, more, number_of, started},
     line::{LONGEST, Line, Text},
+    theme::{Face, Room},
 };
 
 const ROWS: usize = 4;
@@ -539,13 +540,14 @@ impl Keyboard {
             }
         }
         let hint = if self.is_offered { Some(Held::Nothing(words.taken)) } else { hint };
-        let is_whole = self.field(&mut canvas.part(field), name, hint.as_ref());
+        // What is typed, what is saved and what is erased are read in our letters. A theme has the keys.
+        let is_whole = self.field(&mut canvas.part(field).in_theme(None), name, hint.as_ref());
 
         let commands = if canvas.is_portrait() {
             let commands = area.take_bottom((self.commands().len() as i32 + 1) / 2 * ROW);
             // As wide as the field over it.
             let place = area.take_top(12).inset(1, 0);
-            self.hint(&mut canvas.part(place), hint.as_ref());
+            self.hint(&mut canvas.part(place).in_theme(None), hint.as_ref());
             let grid = area.take_top(((area.height - 1) / ROWS as i32).min(13) * ROWS as i32);
             self.middle(&mut canvas.part(grid), is_whole);
             canvas.rule(commands.y - 1);
@@ -572,7 +574,7 @@ impl Keyboard {
             return self.grid(canvas);
         }
         let room = canvas.area().inset(2, 1);
-        canvas.write_target(Name(self.text()).into(), room, Align::Left, Weight::Regular);
+        canvas.plain().write_target(Name(self.text()).into(), room, Align::Left, Weight::Regular);
     }
 
     /// Whether there was room for all of the text.
@@ -779,7 +781,10 @@ impl Keyboard {
             if *command == Command::Save && canvas.name_passed().is_some() {
                 draw_wait(canvas, Area { y: key.y + height / 2 - 3, height: 7, ..key }.inset(4, 0));
             } else {
-                canvas.write(label, key.x + width / 2, key.y + height / 2 - 3, Align::Center, Weight::Regular);
+                let canvas = &mut canvas.plain_if(matches!(command, Command::Save | Command::Erase));
+                let own = Weight::Regular.width(label);
+                let left = key.x + width / 2 - own / 2;
+                write_key(canvas, label, own, left, key.y + height / 2 - 3, width - 2);
             }
             if self.place == Place::Command(at as usize) {
                 // The rows are a dot short in landscape, and the next one starts with a dot of air.
@@ -797,11 +802,18 @@ impl Keyboard {
     }
 }
 
+/// What is on a key, with how wide it is in our letters. It is alone in the middle of it, where a theme has this much room.
+fn write_key(canvas: &mut Canvas<'_>, text: &str, own: i32, left: i32, y: i32, most: i32) {
+    let room = Room { x: left + own / 2, align: Align::Center, top: y - ABOVE, own, most };
+    if !canvas.write_in_theme(text.chars(), Face::Keys, room) {
+        canvas.write_ours(text, left, y, Align::Left, Weight::Regular);
+    }
+}
+
 fn key_cap(canvas: &mut Canvas<'_>, area: Area, letter: char, selected: bool) {
-    let mut text = Line::default();
-    text.push(letter);
-    let x = area.x + (area.width - Weight::Regular.width(text.as_str())) / 2;
-    canvas.write(text.as_str(), x, area.y + 2, Align::Left, Weight::Regular);
+    let own = Weight::Regular.width_of(letter);
+    let left = area.x + (area.width - own) / 2;
+    write_key(canvas, letter.encode_utf8(&mut [0; 4]), own, left, area.y + 2, area.width - 2);
     if selected {
         canvas.select(area);
     }

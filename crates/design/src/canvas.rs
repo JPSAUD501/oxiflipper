@@ -5,10 +5,12 @@ use core::ops::Range;
 use crate::{
     action::{Action, Aside},
     drawing::Drawing,
-    frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH, digest},
+    frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH},
     keys::{Key, Turn},
     letters::Weight,
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
+    theme::Theme,
+    toward::Toward,
 };
 
 /// A rectangle, in dots.
@@ -26,11 +28,11 @@ impl Area {
     }
 
     pub const fn right(self) -> i32 {
-        self.x + self.width
+        self.x.saturating_add(self.width)
     }
 
     pub const fn bottom(self) -> i32 {
-        self.y + self.height
+        self.y.saturating_add(self.height)
     }
 
     /// Takes this many rows off the top, and keeps the rest.
@@ -72,7 +74,12 @@ impl Area {
     fn common(self, other: Self) -> Self {
         let (x, y) = (self.x.max(other.x), self.y.max(other.y));
         let (right, bottom) = (self.right().min(other.right()), self.bottom().min(other.bottom()));
-        Self::new(x, y, (right - x).max(0), (bottom - y).max(0))
+        Self::new(x, y, right.saturating_sub(x).max(0), bottom.saturating_sub(y).max(0))
+    }
+
+    /// The same rectangle, this much further on.
+    const fn moved(self, x: i32, y: i32) -> Self {
+        Self { x: self.x.saturating_add(x), y: self.y.saturating_add(y), ..self }
     }
 
     /// Where a thing of this size sits in the middle.
@@ -107,45 +114,73 @@ pub struct Moment {
 /// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it.
 pub struct Canvas<'f> {
     frame: &'f mut Frame,
-    turn: Turn,
+    /// How the device is held.
+    held: Turn,
+    /// Where the top of this part is on the display as it is built.
+    top: Toward,
+    /// For letters and drawings.
+    ink: Ink,
     moment: Moment,
     /// Where it is on the display. It may go past `visible`.
     part: Area,
     visible: Area,
+    /// None for our own letters and icons.
+    pub(crate) theme: Option<&'f Theme<'f>>,
 }
 
-/// All of the picture, as the person sees it.
-const fn whole(turn: Turn) -> Area {
-    match turn {
-        Turn::Landscape | Turn::LeftHanded => Area::new(0, 0, WIDTH as i32, HEIGHT as i32),
-        Turn::Portrait => Area::new(0, 0, HEIGHT as i32, WIDTH as i32),
-    }
+/// Which way dots go, as the person sees them.
+#[derive(Clone, Copy)]
+enum Way {
+    Down,
+    Across,
 }
 
-/// From a place in the picture to the same place on the display as it is built.
-const fn turned(turn: Turn, x: usize, y: usize) -> (usize, usize) {
-    match turn {
-        Turn::Landscape => (x, y),
-        Turn::LeftHanded => (WIDTH - 1 - x, HEIGHT - 1 - y),
-        Turn::Portrait => (y, HEIGHT - 1 - x),
-    }
+/// How many of them go together.
+const MOST_DOTS: i32 = u16::BITS as i32;
+
+/// Which of as many dots are in sight, when the first one is here.
+fn seen(start: i32, sight: Range<i32>) -> u16 {
+    let before = |place: i32| ((1_u32 << (place - start).clamp(0, MOST_DOTS)) - 1) as u16;
+    before(sight.end) & !before(sight.start)
+}
+
+/// The first eight of these dots, each with a clear one after it.
+const fn apart(dots: u32) -> u16 {
+    let dots = dots & 0xff;
+    let dots = (dots << 4 | dots) & 0x0f0f;
+    let dots = (dots << 2 | dots) & 0x3333;
+    ((dots << 1 | dots) & 0x5555) as u16
 }
 
 impl<'f> Canvas<'f> {
     pub fn new(frame: &'f mut Frame, turn: Turn, moment: Moment) -> Self {
-        let whole = whole(turn);
-        Self { frame, turn, moment, part: whole, visible: whole }
+        let top = Toward::of(turn);
+        Self { frame, held: turn, top, ink: Ink::Dark, moment, part: top.whole(), visible: top.whole(), theme: None }
     }
 
     pub fn part(&mut self, area: Area) -> Canvas<'_> {
-        let part = Area { x: self.part.x + area.x, y: self.part.y + area.y, ..area };
-        Canvas { frame: self.frame, turn: self.turn, moment: self.moment, part, visible: self.visible.common(part) }
+        let part = area.moved(self.part.x, self.part.y);
+        Canvas { frame: self.frame, part, visible: self.visible.common(part), ..*self }
+    }
+
+    /// The same part for what is turned: a word along the side of a chart, an arrow that points down. All that is drawn
+    /// on it has its top toward this side, and its first place is the upper left corner of who looks from there.
+    pub fn turned(&mut self, area: Area, toward: Toward) -> Canvas<'_> {
+        let (whole, top) = (self.top.whole(), toward.from(self.top));
+        let seen = self.part(area);
+        Canvas { top, part: toward.turn(seen.part, whole), visible: toward.turn(seen.visible, whole), ..seen }
+    }
+
+    /// All of this part, for letters and drawings in another ink: [`Ink::Clear`] on something dark, and [`Ink::Flip`]
+    /// where nobody knows what is under them. What a shape or an area is filled with is said to each.
+    pub fn with_ink(&mut self, ink: Ink) -> Canvas<'_> {
+        Canvas { ink, ..self.part(self.area()) }
     }
 
     /// All of the display, as whoever holds it upright sees it, however it is held now. For what only has that shape:
     /// see [`Turn::upright`] for its keys.
     pub fn upright(&mut self) -> Canvas<'_> {
-        Canvas::new(self.frame, Turn::Portrait, self.moment)
+        Canvas::new(self.frame, Turn::Portrait, self.moment).in_theme(self.theme)
     }
 
     pub const fn area(&self) -> Area {
@@ -161,21 +196,32 @@ impl<'f> Canvas<'f> {
     }
 
     pub const fn turn(&self) -> Turn {
-        self.turn
+        self.held
     }
 
     pub const fn moment(&self) -> Moment {
         self.moment
     }
 
+    pub(crate) const fn ink(&self) -> Ink {
+        self.ink
+    }
+
     /// The columns of this part that anyone can see.
     pub(crate) const fn columns_in_sight(&self) -> Range<i32> {
-        self.visible.x - self.part.x..self.visible.right() - self.part.x
+        let from = self.part.x;
+        self.visible.x.saturating_sub(from)..self.visible.right().saturating_sub(from)
+    }
+
+    /// The same for its rows.
+    pub(crate) const fn rows_in_sight(&self) -> Range<i32> {
+        let from = self.part.y;
+        self.visible.y.saturating_sub(from)..self.visible.bottom().saturating_sub(from)
     }
 
     /// Whether the display is taller than it is wide, whatever the size of this part.
     pub const fn is_portrait(&self) -> bool {
-        matches!(self.turn, Turn::Portrait)
+        matches!(self.held, Turn::Portrait)
     }
 
     /// Puts a picture of the whole display here that was drawn somewhere else, for the same way to hold the device. These are
@@ -185,17 +231,67 @@ impl<'f> Canvas<'f> {
     }
 
     pub fn dot(&mut self, x: i32, y: i32, ink: Ink) {
-        let (x, y) = (self.part.x + x, self.part.y + y);
+        let (x, y) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y));
         if let Some((x, y)) = self.on_display(x, y) {
             self.frame.dot(x, y, ink);
         }
     }
 
-    /// A dot of a letter. One that is lost, or that falls on something dark, breaks the picture.
-    pub(crate) fn letter_dot(&mut self, x: i32, y: i32) {
-        match self.on_display(self.part.x + x, self.part.y + y) {
-            Some((x, y)) if !self.frame.is_dark(x, y) => self.frame.dot(x, y, Ink::Dark),
-            _ => self.frame.worsen(Fit::Broken),
+    /// The columns of a letter from here on, each with its top dot in the lowest bit. One that is lost, or that falls
+    /// where nobody can tell it from what is there, breaks the picture.
+    pub(crate) fn letter_columns(&mut self, x: i32, y: i32, columns: &[u16]) {
+        let (x, y) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y));
+        let sight = self.visible.x..self.visible.right();
+        let seen = seen(y, self.visible.y..self.visible.bottom());
+        let mut is_clean = true;
+        for (dots, x) in columns.iter().zip(x..) {
+            let shown = if sight.contains(&x) { dots & seen } else { 0 };
+            is_clean &= (shown == 0 || self.dots(x, y, shown, Way::Down)) && shown == *dots;
+        }
+        if !is_clean {
+            self.frame.worsen(Fit::Broken);
+        }
+    }
+
+    /// The same for one column of a theme. It is in sight, and where it falls on something dark the picture is not broken:
+    /// whether that can be is decided with our letters.
+    pub(crate) fn column(&mut self, x: i32, y: i32, dots: u16) {
+        let (x, y) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y));
+        if dots != 0 {
+            self.dots(x, y, dots, Way::Down);
+        }
+    }
+
+    /// Puts these dots of one row here, from the first one in the lowest bit on. Says whether all of them are in sight,
+    /// and changed something there.
+    pub(crate) fn dots_across(&mut self, x: i32, y: i32, dots: u16) -> bool {
+        let (x, y) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y));
+        let is_there = (self.visible.y..self.visible.bottom()).contains(&y);
+        let shown = if is_there { dots & seen(x, self.visible.x..self.visible.right()) } else { 0 };
+        (shown == 0 || self.dots(x, y, shown, Way::Across)) && shown == dots
+    }
+
+    /// Puts dots here that are in sight, and says whether each of them changed something. The place is that of the first
+    /// one in the whole picture, and may be before its edge.
+    ///
+    /// A picture has thousands of dots, and one by one they take longer than all else that it needs. A byte of the
+    /// display has eight of a column, so those go together, and the others at least share their place.
+    fn dots(&mut self, x: i32, y: i32, dots: u16, way: Way) -> bool {
+        use Toward::{Down, Left, Right, Up};
+        let (start, line) = if let Way::Down = way { (y, x as usize) } else { (x, y as usize) };
+        // Where they start on the display, and all of them from there on.
+        let from = |start: i32, dots: u16| if start < 0 { (0, dots >> -start) } else { (start as usize, dots) };
+        let back_from = |end: usize| from(end as i32 - MOST_DOTS - start, dots.reverse_bits());
+        let (first, dots) = match (self.top, way) {
+            (Up, _) | (Left, Way::Down) | (Right, Way::Across) => from(start, dots),
+            (Down, Way::Across) | (Right, Way::Down) => back_from(WIDTH),
+            (Down, Way::Down) | (Left, Way::Across) => back_from(HEIGHT),
+        };
+        match (self.top, way) {
+            (Up, Way::Down) | (Left, Way::Across) => self.frame.dots_down(line, first, dots, self.ink),
+            (Down, Way::Down) | (Right, Way::Across) => self.frame.dots_down(WIDTH - 1 - line, first, dots, self.ink),
+            (Up, Way::Across) | (Right, Way::Down) => self.frame.dots_across(first, line, dots, self.ink),
+            (Down, Way::Across) | (Left, Way::Down) => self.frame.dots_across(first, HEIGHT - 1 - line, dots, self.ink),
         }
     }
 
@@ -227,14 +323,14 @@ impl<'f> Canvas<'f> {
         self.frame.add_name(name);
     }
 
-    /// All of a long name went by.
-    pub(crate) fn finish_name(&mut self, name: &str) {
-        self.frame.finish_name(digest(0, name));
+    /// All of a long name went by. This is its [`digest`](crate::frame::digest).
+    pub(crate) fn finish_name(&mut self, name: u32) {
+        self.frame.finish_name(name);
     }
 
     /// Whether it did before, on another screen of the same thing.
-    pub(crate) fn is_name_read(&self, name: &str) -> bool {
-        self.moment.reads_all || self.moment.names_read.has(digest(0, name))
+    pub(crate) fn is_name_read(&self, name: u32) -> bool {
+        self.moment.reads_all || self.moment.names_read.has(name)
     }
 
     /// What OK acts on, whose name is drawn here.
@@ -262,8 +358,14 @@ impl<'f> Canvas<'f> {
     /// [`Fact`](crate::Fact) of [`Details`](crate::Details), which tell apart letters that we do not have and spaces
     /// that nobody would see. Here nothing does, so a picture where OK needs them is broken.
     pub(crate) fn need_clear(&mut self, words: &str) {
-        let is_clear = words.is_empty() || words.split([' ', '\n']).all(|word| !word.is_empty());
-        if !is_clear || words.chars().any(|letter| !matches!(letter, ' ' | '\n') && !Weight::Regular.has(letter)) {
+        let mut was_space = !words.is_empty();
+        let is_clear = words.chars().all(|letter| {
+            let is_space = matches!(letter, ' ' | '\n');
+            let is_seen = if is_space { !was_space } else { Weight::Regular.has(letter) };
+            was_space = is_space;
+            is_seen
+        });
+        if !is_clear || was_space && !words.is_empty() {
             self.frame.blur_words();
         }
     }
@@ -394,27 +496,32 @@ impl<'f> Canvas<'f> {
         if !self.visible.contains(x, y) {
             return None;
         }
-        Some(turned(self.turn, x as usize, y as usize))
+        Some(self.top.on_display(x as usize, y as usize))
     }
 
     /// Also just outside of this part.
     pub(crate) fn is_dark(&self, x: i32, y: i32) -> bool {
         let (x, y) = (self.part.x + x, self.part.y + y);
-        whole(self.turn).contains(x, y) && {
-            let (column, row) = turned(self.turn, x as usize, y as usize);
+        self.top.whole().contains(x, y) && {
+            let (column, row) = self.top.on_display(x as usize, y as usize);
             self.frame.is_dark(column, row)
         }
     }
 
     pub fn fill(&mut self, area: Area, ink: Ink) {
         // Only what is in sight, so that a wrong size costs nothing.
-        let visible = Area { x: self.visible.x - self.part.x, y: self.visible.y - self.part.y, ..self.visible };
-        let area = area.common(visible);
-        for y in area.y..area.bottom() {
-            for x in area.x..area.right() {
-                self.dot(x, y, ink);
-            }
+        let place = area.moved(self.part.x, self.part.y).common(self.visible);
+        if place.width == 0 || place.height == 0 {
+            return;
         }
+        let [left, top, right, bottom] = [place.x, place.y, place.right(), place.bottom()].map(|edge| edge as usize);
+        let (columns, rows) = match self.top {
+            Toward::Up => (left..right, top..bottom),
+            Toward::Right => (WIDTH - bottom..WIDTH - top, left..right),
+            Toward::Down => (WIDTH - right..WIDTH - left, HEIGHT - bottom..HEIGHT - top),
+            Toward::Left => (top..bottom, HEIGHT - right..HEIGHT - left),
+        };
+        self.frame.fill(columns, rows, ink);
     }
 
     /// Turns dark and clear around, leaving the four corner dots. It is what "selected" looks like.
@@ -428,7 +535,7 @@ impl<'f> Canvas<'f> {
 
     /// A line around the area, without its corner dots. The picture is broken when it is not whole in sight.
     pub fn outline(&mut self, area: Area) {
-        let place = Area { x: self.part.x + area.x, y: self.part.y + area.y, ..area };
+        let place = area.moved(self.part.x, self.part.y);
         if place.common(self.visible) != place {
             self.worsen(Fit::Broken);
         }
@@ -440,32 +547,54 @@ impl<'f> Canvas<'f> {
 
     /// A dotted line across, one dot tall. It leaves out the dots that would touch the tail of a letter over it.
     pub fn rule(&mut self, y: i32) {
+        let mut before = self.is_dark(-1, y - 1);
         for x in (0..self.part.width).step_by(2) {
-            if !(x - 1..=x + 1).any(|x| self.is_dark(x, y - 1)) {
+            let after = self.is_dark(x + 1, y - 1);
+            if !before && !after && !self.is_dark(x, y - 1) {
                 self.dot(x, y, Ink::Dark);
             }
+            before = after;
         }
     }
 
     pub fn draw(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
-        for (column, row) in drawing.dots() {
-            self.dot(x + column, y + row, Ink::Dark);
+        self.draw_dots(drawing, x, y);
+    }
+
+    /// The same for one that is read, as a large digit is: see [`Self::letter_columns`].
+    pub(crate) fn draw_letter(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
+        if !self.draw_dots(drawing, x, y) {
+            self.worsen(Fit::Broken);
         }
+    }
+
+    fn draw_dots(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) -> bool {
+        let mut is_clean = true;
+        for (row, below) in drawing.rows().zip(0..) {
+            for (column, dots) in row {
+                is_clean &= self.dots_across(x.saturating_add(column), y.saturating_add(below), dots);
+            }
+        }
+        is_clean
     }
 
     /// The drawing at twice its size, with its stairs smoothed.
     pub fn draw_large(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
-        for row in 0..drawing.height() {
-            for column in 0..drawing.width() {
-                let at = |dx, dy| drawing.is_dark(column + dx, row + dy);
-                let (up, down, left, right) = (at(0, -1), at(0, 1), at(-1, 0), at(1, 0));
-                let corner = |a: bool, b: bool| if a == b && up != down && left != right { a } else { at(0, 0) };
-                let corners = [(0, 0, left, up), (1, 0, right, up), (0, 1, left, down), (1, 1, right, down)];
-                for (dx, dy, a, b) in corners {
-                    if corner(a, b) {
-                        self.dot(x + 2 * column + dx, y + 2 * row + dy, Ink::Dark);
-                    }
+        for column in (0..drawing.width()).step_by(8) {
+            // With one more on each side.
+            let part = |row| drawing.part(column - 1, row);
+            let (mut up, mut here) = (0, part(0));
+            for row in 0..drawing.height() {
+                let down = part(row + 1);
+                let (left, right) = (here << 1, here >> 1);
+                for (edge, below) in [(up, 0), (down, 1)] {
+                    let half = |side: u32| {
+                        let is_smooth = !(side ^ edge) & (up ^ down) & (left ^ right);
+                        apart((side & is_smooth | here & !is_smooth) >> 1)
+                    };
+                    self.dots_across(x + 2 * column, y + 2 * row + below, half(left) | half(right) << 1);
                 }
+                (up, here) = (here, down);
             }
         }
     }

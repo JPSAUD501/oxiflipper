@@ -142,6 +142,10 @@ impl<const BYTES: usize> Text<BYTES> {
         str::from_utf8(&self.bytes[..self.length]).unwrap_or_default()
     }
 
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.length]
+    }
+
     /// Puts another character of one byte in the place of one. Used for digits.
     pub(crate) fn replace_ascii(&mut self, at: usize, with: u8) {
         if let Some(byte) = self.bytes[..self.length].get_mut(at).filter(|byte| byte.is_ascii() && with.is_ascii()) {

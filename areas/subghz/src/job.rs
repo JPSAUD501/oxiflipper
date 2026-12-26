@@ -12,7 +12,9 @@ use core::ops::ControlFlow;
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{self as files, Place, Update};
-use oxiflipper_ports::{Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Random, Saving, Stop, Untuned};
+use oxiflipper_ports::{
+    Barred, Clock, Files, Folder, Gps, NoneLeft, Path, Permit, Radio, Random, Saving, Stop, Untuned,
+};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_subghz::{
@@ -189,6 +191,14 @@ enum Trouble {
     Late,
     /// No remote of its kind can be so.
     Invalid,
+    /// The chip had no number of chance to give yet.
+    NoChance,
+}
+
+impl From<NoneLeft> for Trouble {
+    fn from(NoneLeft: NoneLeft) -> Self {
+        Self::NoChance
+    }
 }
 
 impl From<Error> for Trouble {
@@ -243,6 +253,7 @@ impl Trouble {
             Self::Unasked => (None, ProblemCode::Refused),
             Self::Late => (None, ProblemCode::Failed),
             Self::Invalid => (None, ProblemCode::Invalid),
+            Self::NoChance => (None, ProblemCode::Busy),
         };
         if let Some(found) = found {
             tell.fact(found).await;

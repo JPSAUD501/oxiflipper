@@ -15,7 +15,7 @@ pub const ROW: i32 = 11;
 const STEPS: u32 = 6;
 
 /// A dot is a press.
-const PRESS: Drawing = drawing!(
+pub(crate) const PRESS: Drawing = drawing!(
     ".###."
     "#####"
     "#####"
@@ -304,6 +304,8 @@ impl Foot<'_> {
         if canvas.height() == 0 {
             return;
         }
+        let actions = [self.action, self.left, self.right, self.held];
+        let canvas = &mut canvas.plain_if(actions.into_iter().flatten().any(|action| action.is_guarded()));
         let (portrait, width, bottom) = (canvas.is_portrait(), canvas.width(), canvas.height() - ROW);
         if self.has_rule {
             canvas.rule(0);

@@ -240,9 +240,7 @@ fn invert(area: Area, is_covered: bool, canvas: &mut Canvas<'_>) {
 }
 
 fn draw_over(drawing: &Drawing, area: Area, is_dark: bool, canvas: &mut Canvas<'_>) {
-    for (x, y) in drawing.dots() {
-        canvas.dot(area.x + x, area.y + y, if is_dark { Ink::Clear } else { Ink::Dark });
-    }
+    canvas.with_ink(if is_dark { Ink::Clear } else { Ink::Dark }).draw(drawing, area.x, area.y);
 }
 
 /// How many cards are dealt before the first of this column.

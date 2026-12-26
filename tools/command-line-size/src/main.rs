@@ -35,9 +35,11 @@ use oxiflipper_device::{
 };
 #[cfg(feature = "shell")]
 use oxiflipper_device::{DeviceCommands, FileCommands};
-#[cfg(feature = "messages")]
-use oxiflipper_link::Asked;
 use oxiflipper_link::{Area, Areas, Link, MOST_PAIRINGS, Manners, Order};
+#[cfg(feature = "messages")]
+use oxiflipper_link::{Asked, Ticket};
+#[cfg(feature = "messages")]
+use oxiflipper_protocol::pb::HeardMainContent;
 use oxiflipper_protocol::{
     gui::{InputKey, InputType},
     oxi::ActorWay,
@@ -309,7 +311,8 @@ async fn work(files: Files<'_>) {
     }
 }
 
-/// What has to be there all the time.
+/// What a session has all the time. On top of it comes the largest of the `WAIT_BYTES`, what the driver of the card needs
+/// while it waits, which is not here, and the link.
 #[cfg(feature = "shell")]
 #[unsafe(no_mangle)]
 static SHELL_BYTES: usize = size_of::<(Shell<Commands>, Commands)>();
@@ -318,10 +321,34 @@ type Commands = (FileCommands<Files<'static>>, DeviceCommands<Chip>);
 #[cfg(feature = "messages")]
 #[unsafe(no_mangle)]
 static MESSAGES_BYTES: usize = size_of::<Messages<2>>();
-/// With what the futures need while they wait.
-#[unsafe(no_mangle)]
-static WORK_BYTES: usize = size_of_result(&work);
 
+/// The future of the last thing that a shell does, which has the one of any command in it.
+#[cfg(feature = "shell")]
+#[unsafe(no_mangle)]
+static SHELL_WAIT_BYTES: usize =
+    size_of_result(&|(shell, commands): (&'static mut Shell<Commands>, &'static mut Commands)| {
+        shell.close(commands, 0)
+    });
+#[cfg(feature = "messages")]
+#[unsafe(no_mangle)]
+static HEAR_WAIT_BYTES: usize =
+    size_of_result(&|(ticket, asked, to): (Ticket, &'static HeardMainContent<'static>, &'static mut Session)| {
+        to.messages.hear(ticket, asked, false, &mut to.device, &mut to.files)
+    });
+#[cfg(feature = "messages")]
+#[unsafe(no_mangle)]
+static WORK_WAIT_BYTES: usize = size_of_result(&|(link, to): (&'static mut Link<2>, &'static mut Session)| {
+    to.messages.work(link, &mut to.device, &mut to.files)
+});
+/// What the messages are called with.
+#[cfg(feature = "messages")]
+struct Session {
+    messages: Messages<2>,
+    device: Chip,
+    files: Files<'static>,
+}
+
+#[cfg(any(feature = "shell", feature = "messages"))]
 const fn size_of_result<A, F>(_: &(impl Fn(A) -> F + Copy)) -> usize {
     size_of::<F>()
 }
@@ -334,11 +361,10 @@ fn panic(_: &PanicInfo) -> ! {
 // SAFETY: this program has no other function with that name, and nothing calls this one.
 #[unsafe(no_mangle)]
 extern "C" fn _start() -> ! {
-    black_box(&WORK_BYTES);
     #[cfg(feature = "shell")]
-    black_box(&SHELL_BYTES);
+    black_box((&SHELL_BYTES, &SHELL_WAIT_BYTES));
     #[cfg(feature = "messages")]
-    black_box(&MESSAGES_BYTES);
+    black_box((&MESSAGES_BYTES, &HEAR_WAIT_BYTES, &WORK_WAIT_BYTES));
     let storage = RefCell::new(Storage::new(Chip));
     let mut work = pin!(work(Files(&storage)));
     while work.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending() {}

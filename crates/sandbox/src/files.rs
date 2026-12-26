@@ -252,6 +252,7 @@ fn trouble(error: Error) -> Trouble {
         Error::NotFound | Error::Changed => Trouble::Gone,
         Error::Protected | Error::Locked | Error::NotEmpty => Trouble::Protected,
         Error::BadName | Error::NotAFolder | Error::IsAFolder | Error::Inside => Trouble::BadName,
-        Error::Damaged | Error::Corrupt => Trouble::Damaged,
+        // What the person reads is that the card did not do what was asked.
+        Error::Damaged | Error::Corrupt | Error::InUse => Trouble::Damaged,
     }
 }

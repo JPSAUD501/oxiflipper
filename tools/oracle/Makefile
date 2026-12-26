@@ -108,7 +108,7 @@ VARIANTS := ndef_slix ndef_t4t ndef_ul saflok_ul
 
 # Readers and cards, and the drivers of the radios, each with a radio of our own in the file of its name. A piece has a
 # door, `answer_` and its name, so that another radio can be beside this one.
-RADIOS := nfc_base nfc_chip nfc_felica nfc_ultralight cc1101
+RADIOS := nfc_base nfc_chip nfc_felica nfc_ultralight cc1101 old_settings
 both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
 	$(wildcard $(MOMENTUM)/lib/nfc/protocols/$(1)/*_$(side).c)))
 
@@ -143,6 +143,15 @@ $(nfc_chip_PARTS): THEIRS := -Ishim/chip $(THEIRS)
 cc1101_PARTS := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal_subghz targets/f7/furi_hal/furi_hal_region \
 	lib/drivers/cc1101 lib/subghz/devices/cc1101_configs applications/drivers/subghz/cc1101_ext/cc1101_ext \
 	applications/main/subghz/helpers/subghz_frequency_analyzer_worker)
+
+# This one is no radio. It is a piece because others have a `momentum_settings` of their own.
+old_settings_PARTS := $(patsubst %, $(OBJECTS)/theirs/%.o, $(addprefix applications/services/, input/input_settings \
+	desktop/desktop_settings power/power_service/power_settings) $(addprefix lib/, momentum/settings momentum/namespoof \
+	drivers/rgb_backlight toolbox/colors))
+$(old_settings_PARTS): THEIRS += -include shim/old_settings.h -I$(MOMENTUM)/lib/drivers
+# Half of it is Momentum's.
+$(OBJECTS)/ours/src/old_settings.o: OURS += $(CHECKS) -ftrivial-auto-var-init=$(UNSET) -include shim/old_settings.h \
+	-I$(OBJECTS) -I$(MOMENTUM)/lib/drivers
 
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
 	$(filter-out $(RADIOS:%=src/%.c) $(nfc_base_DOORS:%=src/%.c), $(wildcard src/*.c shim/*.c)))
@@ -213,6 +222,39 @@ $(OBJECTS)/cc1101/%.c: $(MOMENTUM)/%.c Makefile
 $(OBJECTS)/cc1101/%.o: $(OBJECTS)/cc1101/%.c
 	@gcc -Ishim/cc1101 $(THEIRS) -ffile-prefix-map=$(OBJECTS)/cc1101/= $(SYSROOT) -I$(MOMENTUM)/$(*D) \
 		-I$(MOMENTUM)/lib/drivers -MMD -c $< -o $@
+
+# It finds the real keys beside it before the shim's. Read from a pipe it has no folder.
+$(OBJECTS)/theirs/applications/services/input/input_settings.o: $(MOMENTUM)/applications/services/input/input_settings.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(THEIRS) $(SYSROOT) -iquote shim/input -iquote $(<D) -MMD -MF $(@:.o=.d) -x c -c - -o $@ < $<
+
+# The code that reads and writes a file of settings in the middle of something else. `whole` is a function, or a block, from
+# its first line to the brace that closes it.
+whole = -e '/^$(1)/,/^$(2)}/p'
+$(OBJECTS)/ours/src/old_settings.o: $(OBJECTS)/old_settings/cut.h
+$(OBJECTS)/old_settings/cut.h: $(addprefix $(MOMENTUM)/, applications/services/notification/notification_app.c \
+	applications/main/bad_usb/bad_usb_app_i.h applications/main/bad_usb/bad_usb_app.c applications/system/hid_app/hid.c \
+	applications/main/momentum_app/momentum_app.c targets/f7/furi_hal/furi_hal_version.c) Makefile
+	@mkdir -p $(@D)
+	@{ sed -n $(call whole,static bool notification_load_settings) $(call whole,static bool notification_save_settings) \
+			$(word 1, $^); \
+		echo 'static void notification_first_settings(NotificationApp* app) {'; \
+		sed -n '/^    app->settings\./p' $(word 1, $^); \
+		echo '}'; \
+		sed -n '/^#define BAD_USB_APP_/p' $(word 2, $^); \
+		sed -n -e '/^#define BAD_USB_SETTINGS/p' $(call whole,static void bad_usb_load_settings) \
+			$(call whole,static void bad_usb_save_settings) $(word 3, $^); \
+		sed -n -e '/^#define HID_BT_CFG/p' $(call whole,static void bt_hid_load_cfg) \
+			$(call whole,void bt_hid_save_cfg) $(word 4, $^); \
+		echo 'static void momentum_app_save(MomentumApp* app) {'; \
+		sed -n $(call whole,    if(app->save_subghz),    ) $(call whole,    if(app->save_name),    ) $(word 5, $^); \
+		echo '}'; \
+		echo 'static void momentum_app_load(MomentumApp* app) {'; \
+		echo '    FlipperFormat* file = flipper_format_file_alloc(app->storage);'; \
+		sed -n '/^    if(.*file_open_existing(file, "[^"]*extend_range.txt")/,/^    }/p' $(word 5, $^); \
+		echo '    flipper_format_free(file);'; \
+		echo '}'; \
+		sed -n $(call whole,void furi_hal_version_set_name) $(word 6, $^); } > $@
 
 $(HOME_SCREEN:%.c=$(OBJECTS)/theirs/%.o): THEIRS += -include shim/home.h
 
