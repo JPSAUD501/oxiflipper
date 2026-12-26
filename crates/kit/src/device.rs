@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{Icon, Message, Picture};
 
-use crate::{Both, Language};
+use crate::{Both, Language, LogLevel};
 
 /// What an app does with the device besides the screen and the speaker.
 ///
@@ -42,6 +42,17 @@ pub trait Device {
     /// Tells the dolphin what the person did here, once it is done. What that is worth, and how often on one day, only
     /// the dolphin knows. That the app was opened it knows by itself. It counts while something covers the screen too.
     fn did(&mut self, deed: Deed);
+
+    /// The last level that gets into the log now. None is that nothing does.
+    fn log_level(&mut self) -> Option<LogLevel>;
+
+    /// Puts a line in the log, of at most [`LONGEST_LOG`](crate::LONGEST_LOG) bytes. What an app calls is
+    /// [`With::log`](crate::With::log), which puts it together, and only when it is wanted.
+    fn log(&mut self, level: LogLevel, text: &str);
+
+    /// In microseconds, from a clock that goes round, and that goes on while the app works. It is to measure how long a
+    /// piece of work takes: [`With::now`](crate::With::now) stays as it is until the app is called again.
+    fn micros(&mut self) -> u32;
 }
 
 /// How many times on and off one [`Device::vibrate`] takes, both counted.

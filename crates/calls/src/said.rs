@@ -34,6 +34,18 @@ pub enum Did<'a> {
     Ask(Wish<'a>),
     /// There is nothing to go back to, and it has already saved what it had to.
     Closed,
+    /// The same, and this is to open next, as a [`Next`](oxiflipper_kit::Next).
+    Open {
+        file: &'a str,
+        comes_back: bool,
+    },
+}
+
+impl Did<'_> {
+    /// Whether it is over.
+    pub const fn has_closed(&self) -> bool {
+        matches!(self, Self::Closed | Self::Open { .. })
+    }
 }
 
 /// An [`Ask`](oxiflipper_kit::Ask), the same way.
@@ -132,6 +144,7 @@ crosses_as!(Did<'a> {
     7 => Returned,
     8 => Ask(wish),
     9 => Closed,
+    10 => Open { file, comes_back },
 });
 
 crosses_as!(Wish<'a> {

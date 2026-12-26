@@ -24,8 +24,8 @@ use oxiflipper_calls::{Answer, Did, Event, LONGEST_CARD};
 use oxiflipper_counter::Counter;
 use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Touch, Turn, View};
 use oxiflipper_kit::{
-    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, NoHardware,
-    NoRandom, Note, Order, Over, Random, Rgb, Sound, Trouble, Units, With, bluetooth::Name,
+    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, LogLevel,
+    NoHardware, NoRandom, Note, Order, Over, Random, Rgb, Sound, Trouble, Units, With, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
@@ -210,15 +210,16 @@ async fn compare<A: App>(
     let text = if A::ABOUT.id == QrCode::ABOUT.id { LINK } else { BOOK };
     let mut guest = open(arena, seat, A::ABOUT.id, Memory { text }, screen).await;
     let (mut random, mut files, mut sound, mut device) = (Random::new(RANDOM), Memory { text }, Mute, Mute);
+    let mut hardware = NoHardware;
     let mut now = u32::MAX - 3_000;
-    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut NoHardware));
+    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware));
     let mut opened = guest.tell(Event::Open { file: None, random: RANDOM }, at(now), |_| ()).await;
     let mut same = 0;
     for number in 0..steps {
         same += u32::from(opened.is_ok() && picture(screen) == picture_of(&here) && is_as(&here, screen));
         now = now.wrapping_add(170);
         let event = step(number);
-        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut NoHardware);
+        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware);
         match event {
             Event::Touch { touch, is_ok } => drop(here.touch(touch, is_ok, with)),
             Event::Wake => drop(here.wake(with)),
@@ -442,6 +443,16 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _: LogLevel, _: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
 }
 
 /// A folder with one file, that takes whatever is saved and keeps none of it.

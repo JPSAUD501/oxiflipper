@@ -53,6 +53,10 @@ There are three, and all are `svc 0` with a number in `r0` and a length in `r1`:
 
 The plan was five. What an app can ask for grows with every area, and a call for each kind would grow with it. As messages inside of `Ask` they all have one way in, which copies and checks, and one version. Time, the clock of the person, random numbers, the language, the units, the name of the device and the keys come with the event, so no call asks for them.
 
+**An app that ends says so in what it did,** and is not called again: it left, or it wants a file open next. The firmware knows which event it gave, so a wish to open something counts only after a key, Back or an answer. After anything else the app is closed, and nothing opens. [`Home::whole`](../../crates/sandbox/src/files.rs) turns the name into a place on the card, and refuses a file that the app itself may not read.
+
+**A line of the log is what the app says, between what the firmware says.** The time and the name are the firmware's, and whatever is no letter, such as the end of a line, becomes a space, so an app cannot write a line in the name of another. An app that ended in another way than by itself leaves an error there, with the reason and the place.
+
 **Sound goes both ways.** Notes, a stream and silence are requests, which whoever has the speaker answers. The samples of a stream are the other way round: the firmware tells the app `Samples`, a little before they are needed, and the answer is no screen. The strokes of an app that types on a computer come the same way, with `Strokes`. Light, vibration, random bytes and what the dolphin hears are requests too. All of it shares the one desk, so while a call of `Files` gives or takes something piece by piece, nothing else gets anything from in there.
 
 **A password is wiped on both sides of the desk.** The app's side clears the desk and its own copy as soon as the app has heard an `Answer::Secret`, and random bytes leave the desk as they are taken.
@@ -81,13 +85,17 @@ A file `.oxi`, of numbers with the lowest byte first:
 | --- | --- |
 | 8 | `OXIAPP`, a 0, and the version of the file format |
 | 2, 2 | The version of the calls, and the length of the card |
-| 4 each | The code, the stack, the data that starts with a value, the data that starts as zeros, and the moves |
-| 32 | The SHA-256 of all that is before it and after it, to the end of the moves |
+| 4 each | The code, the stack, the data that starts with a value, the data that starts as zeros, the moves, and the list of files |
+| 32 | The SHA-256 of all that is before it and after it, to the end of the list |
 | | The card, the code, the data and the [moves](modules.md#how-it-is-moved-to-where-there-is-room) |
+| | The list of files, when there are any: 4 bytes with how many bytes they have together, their SHA-256, and for each its name, after 2 bytes with the length of that, and 4 bytes with its size |
+| | What is in the files, one after the other |
 
 **The card is what the list of apps shows:** the names and the purpose in both languages, the icon, the version, who made it and after whose app, the license, the folder and the rights. It can be read without the rest of the file, and is worth nothing until the rest was read. A name has at most 30 letters, so that it can be read whole in a question.
 
-**The hash says that the file is whole, and not who made it.** Anybody can make a whole one. Nobody signs apps yet, so every maker is unknown, and it is up to the person to open one after a question. What follows the moves is not looked at, which leaves the place for a signature.
+**The hash says that the file is whole, and not who made it.** Anybody can make a whole one. Nobody signs apps yet, so every maker is unknown, and it is up to the person to open one after a question. What follows the files is not looked at, which leaves the place for a signature.
+
+**The files that come with an app are looked at once, and the program each time.** An app can bring a megabyte, which nobody wants to wait for at every start. So the first look, before the person is asked, reads all of it. A start reads the program and the list, with the hash of the files in it. Files that somebody changed on the card after that give the app other data, and no other code. An app has to take what it reads as it does any file.
 
 **The packer proves its own work,** as the one for modules does: it links an app twice at different places and compares.
 

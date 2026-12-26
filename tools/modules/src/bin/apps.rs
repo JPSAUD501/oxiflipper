@@ -9,6 +9,7 @@
 //! They are in `target/apps`. An app goes wherever its license does, so the notice of one that follows somebody's source is
 //! beside it.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use std::fs;
@@ -19,7 +20,7 @@ use object::{Object, ObjectSection};
 use oxiflipper_calls::{Card, DESK, VERSION};
 use oxiflipper_hash::sha256;
 use oxiflipper_pack::{Program, Workspace, run};
-use oxiflipper_sandbox::{Head, Sizes};
+use oxiflipper_sandbox::{Head, List, Listed, Sizes};
 
 /// Where the code and the data are linked. The two are far apart, because how far they are in memory depends on how large
 /// they are, and only the second time says whether every address was found.
@@ -62,6 +63,50 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// The list of the files that come with an app, as the firmware reads it, and all that is in them. Both are empty when there
+/// are none.
+fn shipped(section: &[u8]) -> Result<(Vec<u8>, Vec<u8>), Box<dyn Error>> {
+    const CUT: &str = "its files are cut";
+    let mut rest = section;
+    let mut take = |count: usize| {
+        let (taken, left) = rest.split_at_checked(count).ok_or(CUT)?;
+        rest = left;
+        Ok::<_, &str>(taken)
+    };
+    // By their names, so that all of one folder come one after the other.
+    let mut files = BTreeMap::new();
+    let mut at = 0;
+    while at < section.len() {
+        let mut size = || Ok::<_, Box<dyn Error>>(u32::from_le_bytes(take(4)?.try_into()?) as usize);
+        let (name, bytes) = (size()?, size()?);
+        at += 8 + name + bytes;
+        let (name, bytes) = (str::from_utf8(take(name)?)?, take(bytes)?);
+        if !name.split('/').all(is_plain) {
+            return Err(format!("{name} is not the name of a file").into());
+        }
+        if files.insert(name.to_lowercase(), (name, bytes)).is_some() {
+            return Err(format!("{name} is there twice").into());
+        }
+    }
+    if files.is_empty() {
+        return Ok(Default::default());
+    }
+    let all: Vec<u8> = files.values().flat_map(|(_, bytes)| *bytes).copied().collect();
+    let mut list = List { bytes: u32::try_from(all.len())?, hash: sha256(&[&all]) }.write().to_vec();
+    for (name, bytes) in files.values() {
+        let mut entry = [0; 512];
+        let length = Listed { name, bytes: bytes.len() as u32 }.write(&mut entry);
+        list.extend(&entry[..length.ok_or_else(|| format!("{name} is too long"))?]);
+    }
+    Ok((list, all))
+}
+
+/// Whether any card and any computer can have a file or a folder with this name.
+fn is_plain(name: &str) -> bool {
+    let is_letter = |letter: char| letter.is_ascii_alphanumeric() || "_- .".contains(letter);
+    !name.is_empty() && name.chars().all(is_letter) && !name.starts_with('.') && !name.ends_with(['.', ' '])
+}
+
 fn pack(name: &str, [file, other]: [&Path; 2], folder: &Path) -> Result<(), Box<dyn Error>> {
     let file = fs::read(file)?;
     let program = Program::read(&file, &LINKED[0])?;
@@ -69,7 +114,7 @@ fn pack(name: &str, [file, other]: [&Path; 2], folder: &Path) -> Result<(), Box<
         return Err("it is not the same when it is linked elsewhere".into());
     }
     let elf = ElfFile32::<object::Endianness>::parse(&*file)?;
-    // These two are for here, and no part of the program.
+    // These three are for here, and no part of the program.
     let section =
         |name| elf.section_by_name(name).ok_or("it was not made with `app!`")?.data().map_err(|why| why.to_string());
     let (length, card) = section(".card")?.split_first_chunk().ok_or("its card is empty")?;
@@ -79,6 +124,7 @@ fn pack(name: &str, [file, other]: [&Path; 2], folder: &Path) -> Result<(), Box<
         return Err(format!("it says that it is {}", said.id).into());
     }
     let notice = section(".notice")?;
+    let (list, files) = shipped(section(".files")?)?;
 
     let [code, data] = &program.pieces[..] else { return Err("it has other pieces".into()) };
     let sizes = Sizes {
@@ -97,11 +143,12 @@ fn pack(name: &str, [file, other]: [&Path; 2], folder: &Path) -> Result<(), Box<
     }
 
     let sizes = Sizes { moves: placed.moves.len() as u32, ..sizes };
-    let mut head = Head { calls: VERSION, card: card.len() as u16, sizes, hash: [0; 32] };
+    let mut head = Head { calls: VERSION, card: card.len() as u16, sizes, list: list.len() as u32, hash: [0; 32] };
     let body =
-        [card, &placed.image[..code.bytes.len()], &placed.image[places.desk.end as usize..], &placed.moves].concat();
+        [card, &placed.image[..code.bytes.len()], &placed.image[places.desk.end as usize..], &placed.moves, &list]
+            .concat();
     head.hash = sha256(&[&head.write()[..Head::HASHED], &body]);
-    let package = [&head.write()[..], &body].concat();
+    let package = [&head.write()[..], &body, &files].concat();
     fs::write(folder.join(format!("{name}.oxi")), &package)?;
     if !notice.is_empty() {
         fs::write(folder.join(format!("{name}.txt")), notice)?;

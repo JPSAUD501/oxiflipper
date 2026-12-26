@@ -3,8 +3,8 @@
 use oxiflipper_design::{Drawing, LONGEST, Line, Signal, Touch, Turn, View};
 
 use crate::{
-    About, Battery, Clock, Device, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke, Through,
-    Typed, Units,
+    About, Battery, Clock, Device, Files, Hardware, Language, News, Next, Random, Rights, Scene, Shipped, Sound,
+    Stroke, Through, Typed, Units,
 };
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
@@ -20,6 +20,8 @@ pub trait App: Sized {
     const OLD_FILE: Option<OldFile> = None;
     /// Every screen it has, and each one again when it is empty, too full or went wrong.
     const SCENES: &'static [Scene];
+    /// The files that come with it, which are not in memory while it runs.
+    const FILES: &'static [Shipped] = &[];
 
     /// `file` is one that the person chose elsewhere, to open with this app. Its name starts with `/`.
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self;
@@ -165,6 +167,11 @@ pub enum Change {
     /// The firmware asks the person for this, on a screen of its own, and then calls [`App::answered`]. There is one
     /// question at a time: another one takes the place of the one that is there, and only the last is answered.
     Ask(Ask),
+    /// The app closes, as when [`App::back`] has nothing to go back to, and [`App::leave`] is called.
+    Leave,
+    /// The same, and then the firmware opens this. It has to come from what the person did: from [`App::touch`],
+    /// [`App::back`] or [`App::answered`]. From anywhere else it is [`Change::Moved`], and the app stays.
+    Open(Next),
 }
 
 /// What the firmware asks a person for. It has the keyboard and the list of files, so they are the same everywhere and

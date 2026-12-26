@@ -18,7 +18,8 @@ mod speaker;
 
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
-    App, Card, Clock, DateTime, Deed, Hours, Language, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
+    App, Card, Clock, DateTime, Deed, Hours, Language, LogLevel, News, Next, Order, Part, Rgb, Rights, Scene, Step,
+    Stroke, Through,
 };
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
@@ -406,6 +407,17 @@ impl<A: App> Stage<A> {
     /// Whether the app closed.
     pub fn has_left(&self) -> bool {
         self.shell.app().has_left
+    }
+
+    /// What the firmware opens after the app, which has closed. None is that there is nothing, that the app may not read
+    /// it, or that it is not there.
+    pub fn next(&self) -> Option<&Next> {
+        self.shell.app().next.as_ref()
+    }
+
+    /// What the app put in the log.
+    pub fn log(&self) -> &[(LogLevel, String)] {
+        self.shell.app().world.body.log()
     }
 
     pub fn is_lit(&self) -> bool {

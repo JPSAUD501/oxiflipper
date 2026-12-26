@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Trouble};
+use oxiflipper_kit::{Deed, Entry, Glow, LogLevel, Over, Rgb, Trouble};
 
 use crate::device::Beats;
 use crate::sound::Tune;
@@ -87,6 +87,15 @@ pub enum Request<'a> {
         name: &'a str,
         size: u32,
     },
+    /// The answer has nothing.
+    Log {
+        level: LogLevel,
+        text: &'a str,
+    },
+    /// The answer has the last level that gets into the log, or none.
+    LogLevel,
+    /// The answer has the time in microseconds, as a `u32` that goes round.
+    Micros,
 }
 
 /// How the answer to each of them starts.
@@ -115,6 +124,9 @@ crosses_as!(Request<'a> {
     19 => RandomBytes { most },
     20 => Tell(deed),
     21 => Make { name, size },
+    22 => Log { level, text },
+    23 => LogLevel,
+    24 => Micros,
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });

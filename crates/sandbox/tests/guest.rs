@@ -8,8 +8,8 @@ use embassy_futures::select::select;
 use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
 use oxiflipper_design::{Signal, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
-    Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, LogLevel, NoRandom, Note, Order, Over, Pitch,
+    Rgb, Right, Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
@@ -177,6 +177,16 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _: LogLevel, _: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        0
+    }
 }
 
 struct Room {
@@ -630,4 +640,74 @@ fn an_app_gives_strokes_and_its_screen_stays() {
         assert_eq!(screen.wakes(), Some(9000));
         assert_eq!(guest.strokes(NOW, 9, &mut into).await, Err(End::Nonsense), "more than it was asked for");
     });
+}
+
+/// Writes down what gets into the log, up to what matters.
+struct Book<'a>(&'a RefCell<Vec<(LogLevel, String)>>);
+
+impl kit::Device for Book<'_> {
+    fn light(&mut self, _: Option<Glow>) {}
+
+    fn blink(&mut self, _: Rgb, _: u16) {}
+
+    fn vibrate(&mut self, _: &[u16]) -> usize {
+        0
+    }
+
+    fn backlight(&mut self, _: Option<u8>) {}
+
+    fn random_bytes(&mut self, _: &mut [u8]) -> Result<(), NoRandom> {
+        Err(NoRandom)
+    }
+
+    fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        Some(LogLevel::Info)
+    }
+
+    fn log(&mut self, level: LogLevel, text: &str) {
+        self.0.borrow_mut().push((level, text.to_owned()));
+    }
+
+    fn micros(&mut self) -> u32 {
+        0
+    }
+}
+
+/// A line that ends in the middle could look like one of the firmware, and a terminal does what some letters say.
+#[test]
+fn the_log_has_what_an_app_says_in_one_line_and_why_it_ended() {
+    let room = Room::new();
+    let says = |level, text| asks(Request::Log { level, text });
+    let fails: Step = Box::new(|desk, _| {
+        let length = write(desk, |to| to.raw(b"src/lib.rs:7"));
+        left(Call::Fail, length)
+    });
+    let steps = vec![says(LogLevel::Info, "one\r\n\x1b[31mtwo"), says(LogLevel::Debug, "too much"), fails];
+    let (log, screen) = (RefCell::new(Vec::new()), Screen::new());
+    let mut guest = Guest::new(script(steps), room.home(), Mute, Book(&log), &screen);
+    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Failed));
+    drop(guest);
+    let expected = [(LogLevel::Info, "one   [31mtwo"), (LogLevel::Error, "It failed at src/lib.rs:7")];
+    assert_eq!(log.into_inner(), expected.map(|(level, text)| (level, text.to_owned())));
+}
+
+/// Whatever the app says, only the person has something else opened, and only what the app may read.
+#[test]
+fn nothing_opens_by_itself() {
+    let room = Room::new();
+    let open = Did::Open { file: "old.txt", comes_back: true };
+    let screen = Screen::new();
+    for (event, wanted) in [(Event::Back, open), (Event::Wake, Did::Closed)] {
+        let mut guest = Guest::new(script(vec![says(open, None)]), room.home(), Mute, Mute, &screen);
+        assert_eq!(room.run(guest.tell(event, NOW, |did| did == wanted)), Ok(true));
+        assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Stopped));
+    }
+    let home = room.home();
+    let whole = |file| home.whole(file).map(|file| file.as_str().to_owned());
+    assert_eq!(whole("old.txt"), Ok("/ext/apps_data/mine/old.txt".to_owned()));
+    assert_eq!(whole("/ext/nfc/Casa.nfc"), Ok("/ext/nfc/Casa.nfc".to_owned()));
+    assert_eq!(whole("/ext/apps_data/other/secret.txt"), Err(Trouble::NotAllowed));
+    assert_eq!(whole("/assets/a.txt"), Err(Trouble::BadName));
 }

@@ -9,7 +9,8 @@ use crate::{Both, Language};
 /// is from the top of the card: `/ext/subghz/Gate.sub`. Outside of its own folder an app may read the file that the
 /// person chose last, in [`Ask::Browse`](crate::Ask::Browse) or to open the app with. Everything else there takes a
 /// right: [`Right::AllFiles`](crate::Right::AllFiles) to list and to read, and [`Right::Write`](crate::Right::Write) to
-/// change a file or to make one.
+/// change a file or to make one. One that starts with `/assets` is a file that [comes with the app](crate::Shipped),
+/// and is only read.
 ///
 /// Each call is over when it returns, however long the card takes, so an app has nothing to wait for. While one runs
 /// the device still answers Back.

@@ -25,6 +25,10 @@ mod time;
 mod typing;
 mod words;
 
+mod log;
+mod next;
+mod shipped;
+
 pub use about::{About, Group, License, Origin};
 pub use app::{Answer, App, Ask, Bytes, Change, OldFile, With};
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
@@ -56,3 +60,7 @@ pub use sound::{NOTES, Note, Pitch, RATES, SAMPLES, Sound};
 pub use time::{Clock, DateTime, Hours, Order, Weekday};
 pub use typing::{End, STROKES, Stroke, Through, Typed};
 pub use words::{Both, Language, Units};
+
+pub use log::{LONGEST_LOG, LogLevel};
+pub use next::Next;
+pub use shipped::{Shipped, shipped_name};

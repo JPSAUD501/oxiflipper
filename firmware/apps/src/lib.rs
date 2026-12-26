@@ -124,6 +124,40 @@ pub const fn bytes<const LENGTH: usize>(text: &str) -> [u8; LENGTH] {
     bytes
 }
 
+/// How long [`shipped`] is.
+#[doc(hidden)]
+pub const fn shipped_length<A: App>() -> usize {
+    let (mut at, mut length) = (0, 0);
+    while at < A::FILES.len() {
+        length += 8 + A::FILES[at].name.len() + A::FILES[at].bytes.len();
+        at += 1;
+    }
+    length
+}
+
+/// The files that come with an app, for the packer: how long the name and the file are, and then both.
+#[doc(hidden)]
+pub const fn shipped<A: App, const LENGTH: usize>() -> [u8; LENGTH] {
+    let mut all = [0; LENGTH];
+    let mut rest: &mut [u8] = &mut all;
+    let mut at = 0;
+    while at < A::FILES.len() {
+        let (name, bytes) = (A::FILES[at].name.as_bytes(), A::FILES[at].bytes);
+        rest = put(rest, &(name.len() as u32).to_le_bytes());
+        rest = put(rest, &(bytes.len() as u32).to_le_bytes());
+        rest = put(rest, name);
+        rest = put(rest, bytes);
+        at += 1;
+    }
+    all
+}
+
+const fn put<'a>(into: &'a mut [u8], bytes: &[u8]) -> &'a mut [u8] {
+    let (place, rest) = into.split_at_mut(bytes.len());
+    place.copy_from_slice(bytes);
+    rest
+}
+
 /// Makes a program the app of this type. The number is how much stack it gets, in bytes.
 #[macro_export]
 macro_rules! app {
@@ -135,6 +169,10 @@ macro_rules! app {
         #[used]
         #[unsafe(link_section = ".app_notice")]
         static NOTICE: [u8; $crate::notice::<$app>().len()] = $crate::bytes($crate::notice::<$app>());
+
+        #[used]
+        #[unsafe(link_section = ".app_files")]
+        static FILES: [u8; $crate::shipped_length::<$app>()] = $crate::shipped::<$app, _>();
 
         #[used]
         #[unsafe(link_section = ".bss.app_stack")]

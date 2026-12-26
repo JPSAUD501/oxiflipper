@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{BEATS, Battery, Deed, Device, Glow, NoRandom, Rgb, Units};
+use oxiflipper_kit::{BEATS, Battery, Deed, Device, Glow, LogLevel, NoRandom, Rgb, Units};
 
 /// The light, the motor, the light of the display, the battery and the chip's random numbers. It writes down what an app
 /// did with them.
@@ -20,6 +20,9 @@ pub struct Body {
     blink: Option<(Rgb, u32)>,
     shaken: Vec<Shaken>,
     deeds: Vec<Deed>,
+    /// Up to which level the log takes what the app says. A test gets all of it.
+    pub log_level: Option<LogLevel>,
+    log: Vec<(LogLevel, String)>,
 }
 
 /// When the device vibrated without a rest, in milliseconds since the app opened.
@@ -54,7 +57,20 @@ impl Body {
     pub fn new(battery: Battery, random: Vec<u8>) -> Self {
         let (shaken, deeds) = (Vec::new(), Vec::new());
         let (units, name) = (Units::Metric, "Flipper");
-        Self { battery, units, name, random, given: 0, glow: None, backlight: None, blink: None, shaken, deeds }
+        Self {
+            battery,
+            units,
+            name,
+            random,
+            given: 0,
+            glow: None,
+            backlight: None,
+            blink: None,
+            shaken,
+            deeds,
+            log_level: Some(LogLevel::Trace),
+            log: Vec::new(),
+        }
     }
 
     /// The color that the app shows while nothing covers it.
@@ -77,6 +93,10 @@ impl Body {
 
     pub(crate) fn deeds(&self) -> &[Deed] {
         &self.deeds
+    }
+
+    pub(crate) fn log(&self) -> &[(LogLevel, String)] {
+        &self.log
     }
 
     /// What was only for a moment is over.
@@ -145,6 +165,19 @@ impl Device for Hands<'_> {
     fn did(&mut self, deed: Deed) {
         self.body.deeds.push(deed);
     }
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        self.body.log_level
+    }
+
+    fn log(&mut self, level: LogLevel, text: &str) {
+        self.body.log.push((level, text.to_owned()));
+    }
+
+    /// Everything that an app does takes no time here.
+    fn micros(&mut self) -> u32 {
+        self.now.wrapping_mul(1000)
+    }
 }
 
 impl Device for Still {
@@ -164,4 +197,14 @@ impl Device for Still {
     }
 
     fn did(&mut self, _deed: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _level: LogLevel, _text: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        0
+    }
 }

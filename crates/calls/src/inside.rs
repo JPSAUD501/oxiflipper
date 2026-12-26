@@ -4,8 +4,8 @@ use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
-    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoHardware, NoRandom, Note,
-    Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
+    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, LogLevel, NoHardware,
+    NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
@@ -71,7 +71,7 @@ impl<A: App> Inside<A> {
         }
         let firmware = &RefCell::new(firmware);
         let (random, files) = (&mut self.random, &mut Card(firmware));
-        let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware));
+        let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware, None));
         // Each part of it needs requests of its own, and a driver in the firmware that answers them.
         let hardware = &mut NoHardware;
         let name = name.as_str();
@@ -86,6 +86,7 @@ impl<A: App> Inside<A> {
             (Kept::Strokes { from, most }, Some(app)) => return Ok(strokes(app, from, most, with, firmware)),
             (event, Some(app)) => {
                 let did = act(app, event, &word, with);
+                let did = close(app, did, with);
                 if matches!(event, Kept::Secret) {
                     word.wipe();
                 }
@@ -172,8 +173,8 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
         Kept::Secret => app.answered(Known::Secret(word.as_str()), with),
         Kept::Typed(typed) => app.answered(Known::Typed(typed), with),
         Kept::Nothing => app.answered(Known::Nothing, with),
-        Kept::Wake => app.wake(with),
-        Kept::ClockSet => app.clock_set(with),
+        Kept::Wake => app.wake(with).by_itself(),
+        Kept::ClockSet => app.clock_set(with).by_itself(),
         Kept::Pause => {
             app.pause(with);
             Change::Stay
@@ -183,6 +184,14 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
             return None;
         }
     })
+}
+
+/// One that ends by itself hears of it as of any other end.
+fn close<A: App>(app: &mut A, did: Option<Change>, with: &mut With<'_>) -> Option<Change> {
+    if matches!(did, Some(Change::Leave | Change::Open(_))) {
+        app.leave(with);
+    }
+    did
 }
 
 /// Apart from the rest, because these take a kilobyte of the stack, and most apps have no stream.
@@ -218,7 +227,8 @@ fn say<A: App>(
 ) -> Result<usize, TooMuch> {
     let letters = |count: usize| u16::try_from(count).unwrap_or(u16::MAX);
     let did = match &did {
-        None => Did::Closed,
+        None | Some(Change::Leave) => Did::Closed,
+        Some(Change::Open(next)) => Did::Open { file: next.file.as_str(), comes_back: next.comes_back },
         Some(Change::Stay) => Did::Stay,
         Some(Change::Progress) => Did::Progress,
         Some(Change::Moved) => Did::Moved,
@@ -436,8 +446,8 @@ impl Sound for Speaker<'_, '_> {
     }
 }
 
-/// All else that the device does for the app.
-struct Body<'a, 'f>(&'a Shared<'f>);
+/// All else that the device does for the app, and what gets into the log, once it asked for that.
+struct Body<'a, 'f>(&'a Shared<'f>, Option<Option<LogLevel>>);
 
 /// Of random bytes there are at most this many in an answer.
 const RANDOM: usize = 256;
@@ -487,5 +497,17 @@ impl Device for Body<'_, '_> {
 
     fn did(&mut self, deed: Deed) {
         self.act(Request::Tell(deed));
+    }
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        *self.1.get_or_insert_with(|| ask_beside(self.0, Request::LogLevel))
+    }
+
+    fn log(&mut self, level: LogLevel, text: &str) {
+        self.act(Request::Log { level, text });
+    }
+
+    fn micros(&mut self) -> u32 {
+        ask_beside(self.0, Request::Micros)
     }
 }

@@ -26,6 +26,8 @@ mod tests;
 mod view;
 mod wire;
 
+mod log;
+
 pub use card::{Card, LONGEST_CARD, Written};
 pub use device::{Beats, LONGEST_STROKES, read_strokes};
 pub use event::{Answer, Called, Event, LONGEST_NAME};

@@ -9,9 +9,9 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
-    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
-    Units, With, hid,
+    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License,
+    LogLevel, NOTES, Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke,
+    Through, Typed, Units, With, hid,
 };
 use proptest::prelude::*;
 
@@ -307,6 +307,9 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Vibrate(Beats::new(&[300, 50])),
         Request::Backlight(Some(40)),
         Request::RandomBytes { most: 256 },
+        Request::Log { level: LogLevel::Warning, text: "três" },
+        Request::LogLevel,
+        Request::Micros,
     ];
     let kinds = [Kind::SubGhz, Kind::Rfid, Kind::Nfc, Kind::Infrared, Kind::ContactKey];
     let with_kind = [
@@ -359,7 +362,8 @@ fn each_did() -> Vec<Vec<u8>> {
         Signal::ByteBroken,
     ];
     let others = [Did::Stay, Did::Progress, Did::Moved, Did::Felt, Did::Keys, Did::Opened, Did::Returned, Did::Closed];
-    let all = others.into_iter().chain(signals.map(Did::Says)).chain(wishes.map(Did::Ask));
+    let opens = [true, false].map(|comes_back| Did::Open { file: "/ext/subghz/Casa.sub", comes_back });
+    let all = others.into_iter().chain(signals.map(Did::Says)).chain(wishes.map(Did::Ask)).chain(opens);
     all.map(as_bytes).collect()
 }
 
@@ -386,7 +390,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["e927bf0d", "60353132", "df50ab35", "ba388f5a", "69a84cce"],
+        ["e927bf0d", "797b9909", "d6ec931e", "ba388f5a", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }

@@ -4,9 +4,11 @@ use core::{fmt::Write as _, future::Future, ops::ControlFlow};
 
 use oxiflipper_calls::REQUEST;
 use oxiflipper_design::{Line, is_same_name};
-use oxiflipper_kit::{Entry, Over, Right, Rights, Trouble};
+use oxiflipper_kit::{Entry, Over, Right, Rights, Trouble, shipped_name};
 use oxiflipper_ports::{Files as Card, Folder, Path};
 use oxiflipper_storage::{Error, Place};
+
+use crate::shipped::{Shelf, Shipped};
 
 /// The files that an app may have, as it knows them from [`oxiflipper_kit::Files`]. A name that it gives is a text from
 /// anywhere, and whoever has the files decides whether there is something of the app behind it.
@@ -66,6 +68,7 @@ pub struct Home<'c> {
     rights: Rights,
     /// As the app hears of it. It may always read this one.
     chosen: Option<Line>,
+    shipped: Option<Shipped>,
 }
 
 const ALL: &str = "apps_data";
@@ -82,7 +85,29 @@ impl<'c> Home<'c> {
             Some(chosen) => Some(Line::whole(chosen)?),
             None => None,
         };
-        Some(Self { card, folder: home, rights, chosen })
+        Some(Self { card, folder: home, rights, chosen, shipped: None })
+    }
+
+    /// Lets the app read what comes with it. `package` is the file that it was loaded from: `/ext/apps/Tools/totp.oxi`.
+    pub fn with_shipped(self, package: &str, shelf: Shelf) -> Option<Self> {
+        let package = Line::whole(package.strip_prefix(TOP)?.strip_prefix('/')?)?;
+        Some(Self { shipped: Some(Shipped { package, shelf }), ..self })
+    }
+
+    /// The whole path of a file that the app wants to have opened next, as [`Did::Open`](oxiflipper_calls::Did::Open) has
+    /// it: `/ext/apps_data/totp/keys.txt` for `keys.txt`. It is one that the app may read itself, and nobody knows yet
+    /// whether it is there.
+    pub fn whole(&self, file: &str) -> Result<Line, Trouble> {
+        let mut inner = Line::default();
+        let place = self.place_to_read(file, &mut inner)?;
+        let mut whole = Line::default();
+        write!(whole, "{TOP}/{}", place.rest()).map(|()| whole).map_err(|_| Trouble::BadName)
+    }
+
+    /// What comes with the app, and the name there. None is that the name is of something on the card.
+    fn shipped<'n>(&mut self, name: &'n str) -> Option<Result<(&Shipped, &mut Card<'c>, &'n str), Trouble>> {
+        let name = shipped_name(name)?;
+        Some(self.shipped.as_ref().map(|shipped| (shipped, &mut self.card, name)).ok_or(Trouble::Gone))
     }
 
     /// The person chose this file in a list of the whole card. From now on the app may read this one, and not the one from
@@ -129,6 +154,9 @@ impl<'c> Home<'c> {
 
     /// The same for something that is made, changed or taken away. The folder of the app and the card itself are not.
     fn place_to_change<'n>(&self, name: &str, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
+        if shipped_name(name).is_some() {
+            return Err(Trouble::Protected);
+        }
         let path = self.place(name, Right::Write, whole)?;
         let is_itself = path.rest().is_empty() || is_same_name(path.rest(), self.folder.as_str());
         if is_itself { Err(Trouble::BadName) } else { Ok(path) }
@@ -161,6 +189,10 @@ impl<'c> Home<'c> {
 
 impl Files for Home<'_> {
     async fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        if let Some(shipped) = self.shipped(folder) {
+            let (shipped, card, folder) = shipped?;
+            return shipped.list(card, folder, each).await;
+        }
         let mut whole = Line::default();
         let place = self.place(folder, Right::AllFiles, &mut whole)?;
         let is_home = is_same_name(place.rest(), self.folder.as_str());
@@ -180,6 +212,10 @@ impl Files for Home<'_> {
     }
 
     async fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {
+        if let Some(shipped) = self.shipped(name) {
+            let (shipped, card, name) = shipped?;
+            return shipped.read(card, name, from, into).await;
+        }
         let mut whole = Line::default();
         let mut file = self.card.open(self.place_to_read(name, &mut whole)?).await.map_err(trouble)?;
         self.card.read(&mut file, from.into(), into).await.map_err(trouble)
@@ -204,6 +240,10 @@ impl Files for Home<'_> {
     }
 
     async fn size(&mut self, name: &str) -> Result<u32, Trouble> {
+        if let Some(shipped) = self.shipped(name) {
+            let (shipped, card, name) = shipped?;
+            return shipped.size(card, name).await;
+        }
         let mut whole = Line::default();
         let info = self.card.stat(self.place_to_read(name, &mut whole)?).await.map_err(trouble)?;
         if info.is_folder { Err(Trouble::BadName) } else { Ok(u32::try_from(info.size).unwrap_or(u32::MAX)) }
@@ -268,7 +308,7 @@ impl Files for Home<'_> {
     }
 }
 
-fn trouble(error: Error) -> Trouble {
+pub(crate) fn trouble(error: Error) -> Trouble {
     match error {
         Error::Gone | Error::Unknown => Trouble::NoCard,
         Error::Full | Error::FolderFull | Error::TooLarge | Error::NoLog => Trouble::Full,
