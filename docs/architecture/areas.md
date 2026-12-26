@@ -70,7 +70,7 @@ An operation that has nothing to show gives its work with `Area::does`, and what
 
 **No area has words of its own for a card that is not there.** When a work fails, `CardTrouble::of` says whether the card is the reason, and the area gives that as `Step::Card`. A screen of [the shell](../../crates/ui/src/sdcard.rs) comes over it, with the name of the area or of the file as its title, and says what is wrong and what helps: no card, taken out, not read, full and by how much, the folder full, locked, or a file of somebody else in the way of the log. The area is as it was under it. What is about one file, such as one that is damaged or of another kind, is still for the area to say.
 
-- **What reads begins again by itself** when the card is back. What writes waits for a key: "Try again" calls `again`, and the work begins with that key.
+- **What reads begins again by itself** when the card is back. What writes waits for a key: "Try again" calls `again`, and the work begins with that key. A copy that already began is the exception: `areas/files` keeps its job, says that it waits, and goes on where it was when the same card is back. With another card it ends.
 - **With another card** the area opens from its start, unless something in it `is_unsaved`.
 - **`Shell::sd_card`** is how whoever has the card says how it is, and every open area hears it with `Area::sd_card`, for what it keeps, such as the room that is left.
 - **`Shell::lacks`** says how many bytes were missing, before the job ends with `FULL`. A program gets the same number as `missing_kb`.
@@ -138,11 +138,12 @@ Whoever still has an area of before brings it over with this table, with `needs`
 
 ## Parts
 
-An area that is large is cut in groups of scenes, and each is a part: reading keys and copying them. [`areas/ibutton`](../../areas/ibutton/src/copying.rs) has two.
+An area that is large is cut in groups of scenes, and each is a part: reading keys and copying them. [`areas/ibutton`](../../areas/ibutton/src/copying.rs) has two, and [`areas/files`](../../areas/files/src/lib.rs) has four: looking, the errands of the others, the jobs that write much, and unpacking, which is alone because it needs more memory than any other job.
 
 - **`PARTS`** is how many, `part()` says which one has the screen that is on, and `code()` gives the door of each where all of the code is in the program. The first part is the one of `Whole`. Each other one is a type of its own with the trait `Door`.
 - **To go to a scene of another part** is to put that scene in the area, as to any other. The code changes, the room does not, so what was read in one is there in the other.
 - **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes.
+- **What every part would bring along again is behind a port.** There is one file system, with whoever has the card. The files inside a disk image go through the same one, by the port [`Images`](../../crates/ports/src/card/image.rs), because a second one in a part takes more than half of its room.
 - **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. The errands that the area does and the kind of tag that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
 
 What is never in a part is what answers while no area is open: the guests of the card, the switches of `lasting`, and `does`. `areas/parts` is where parts are repaired.

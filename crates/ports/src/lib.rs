@@ -45,7 +45,10 @@ mod wires;
 pub use asking::Asking;
 pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
-pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, serve};
+pub use card::{
+    Answer, Ask, Card, Desk, Disk, Files, Folder, Image, ImageSlot, Images, Listed, Path, ROOM, Saving, Slot, serve,
+    with_image,
+};
 pub use clock::Clock;
 pub use coil::{Blanking, Coil, Loading, Reading};
 pub use contact::{Answering, Contact};

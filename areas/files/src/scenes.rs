@@ -90,6 +90,8 @@ fn lists(give: &mut dyn FnMut(&'static str, Files)) {
     give("many", browse("/ext/subghz", loading(Kind::Browse, 1200)));
     let far = List { first: 80, total: 1200, ..list(Kind::Browse, &SOME, 84) };
     give("far", browse("/ext/subghz", far));
+    let disk = [("DCIM", true), ("LEIAME.TXT", false)];
+    give("disk", browse("/ext/apps_data/mass_storage/Pendrive.img", list(Kind::Browse, &disk, 0)));
 
     let remotes = [("assets", true), ("Ar.ir", false), ("TV da sala.ir", false)];
     let which = || Title::Ours(Both("Which remote", "Qual controle").into());
@@ -109,6 +111,9 @@ fn lists(give: &mut dyn FnMut(&'static str, Files)) {
         give(words, Files { folder: Line::of(CARD), ..about(path, false, screen) });
     }
     give("folder", about(GATE, false, Screen::List(list(Kind::Place(Act::Copy), &SOME[..1], 0))));
+    let with_disk = [("Fotos da viagem", true), ("Pendrive.img", false)];
+    let disk = Screen::List(list(Kind::Place(Act::Copy), &with_disk, 2));
+    give("disk", Files { folder: Line::of(CARD), ..about(GATE, false, disk) });
     let new = Screen::List(list(Kind::Place(Act::Move), &SOME[..1], 1));
     give("new-folder", about(GATE, false, new));
 
@@ -137,7 +142,8 @@ fn things(give: &mut dyn FnMut(&'static str, Files)) {
     give("", menu("/ext/som.wav", false, Do::Open));
     give("text", menu(NOTES, false, Do::View));
     give("favorite", menu(NOTES, false, Do::Favorite));
-    give("archive", menu("/ext/fotos.tar", false, Do::Unpack));
+    give("archive", menu("/ext/fotos.tar.gz", false, Do::Unpack));
+    give("disk", menu("/ext/Pendrive.img", false, Do::Open));
     give("", menu("/ext/Fotos da viagem", true, Do::Find));
     give("root", menu(CARD, true, Do::Trash));
     give("", in_trash(menu(GATE, false, Do::Restore)));
@@ -207,14 +213,21 @@ fn jobs(give: &mut dyn FnMut(&'static str, Files)) {
     give("copied", copy(State::Done));
     give("stopped", copy(State::Stopped));
     give("copy-failed", copy(failed(ProblemCode::Failed)));
-    let to = Task::Move { merges: false };
+    give("card-out", copy(State::Waiting));
+    give("another-card", copy(failed(ProblemCode::Changed)));
+    let to = Task::Move { merges: false, is_copy: false };
     give("move", job(GATE, to, State::BEGINS));
     give("moved", job(GATE, to, State::Done));
     give("not-moved", job(GATE, to, failed(ProblemCode::Protected)));
+    let to_disk = Job { state: failed(ProblemCode::Full), ..Job::new(Task::Copy, Line::of("/ext/Pendrive.img/a")) };
+    give("disk-full", about(GATE, false, Screen::Job(to_disk)));
     let unpack = |state| job("/ext/fotos.tar", Task::Unpack, state);
     give("unpack", unpack(going));
     give("unpacked", unpack(State::Done));
     give("not-unpacked", unpack(failed(ProblemCode::Invalid)));
+    // The rest of what it shows is as with a copy.
+    give("pack", job("/ext/Fotos da viagem", Task::Pack, going));
+    give("packed", job("/ext/Fotos da viagem.tar", Task::Pack, State::Done));
     give("", job(BADGE, Task::Rename, State::Done));
 
     let photos = "/ext/Fotos da viagem";
@@ -250,6 +263,8 @@ fn problems(give: &mut dyn FnMut(&'static str, Files)) {
     let photos = |note| Files { folder: Line::of("/ext/Fotos"), ..new("/ext/Fotos", Screen::Note(note, After::Leave)) };
     give("", photos(Note::Gone));
     give("", photos(Note::FolderNotRead));
+    let screen = Screen::Note(Note::FolderNotRead, After::Leave);
+    give("disk", Files { folder: Line::of("/ext/Pendrive.img"), ..new("/ext/Pendrive.img", screen) });
     give("", note("/ext/som.wav", Note::NoMod));
     give("", note(GATE, Note::DoesNotOpen { is_full: false }));
     give("too-many", note(GATE, Note::DoesNotOpen { is_full: true }));

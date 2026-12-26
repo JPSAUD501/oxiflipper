@@ -3,24 +3,35 @@
 //! The area of files from the key to the blocks of the card, with keys and with a program. The card is a pretend one with
 //! a real file system on it, and who does each work is what runs on the device.
 
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    convert::Infallible,
+    rc::Rc,
+};
 
 use oxiflipper_app::{Job, Needs, News, Runner};
-use oxiflipper_area_files::{Found as Fact, Worker};
+use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_ports::{Desk, Slot, serve};
-use oxiflipper_pretend::{Device as Hardware, Tasks};
-use oxiflipper_protocol::oxi::{Effect, FileDelete, JobFound, ProblemCode, Request, ScreenContent, ScreenRow};
-use oxiflipper_storage::Storage;
-use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Told};
+use oxiflipper_ports::{Desk, ImageSlot, Slot, serve};
+use oxiflipper_pretend::{Card, Clock, Device as Hardware, Heap, Tasks, run};
+use oxiflipper_protocol::oxi::{
+    Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
+};
+use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
+use oxiflipper_ui::{App as _, Ending, Language, Order, Permit, SdCard, Told};
+use oxiflipper_update::Workspace;
 
 mod device;
 
 use device::{Device, Held, System};
 
+/// How long a part is on its way.
+const LOADS_MS: u32 = 150;
+
 struct Port {
     device: Device,
+    memory: Heap,
     world: World,
 }
 
@@ -29,6 +40,45 @@ struct World {
     jobs: u32,
     /// What did not end yet: it waits for a card.
     going: Option<Order<Work>>,
+    /// How many parts came, and since when the next one is on its way.
+    loads: (u32, Option<u32>),
+}
+
+/// The one storage engine of the device, for the card and for a disk image in it.
+struct Desks {
+    card: Desk,
+    of_image: Desk,
+    images: ImageSlot,
+}
+
+impl Desks {
+    fn new() -> Self {
+        Self { card: Desk::new(), of_image: Desk::new(), images: ImageSlot::new() }
+    }
+
+    async fn serve_card(&self, card: &Card, clock: &Clock) -> Infallible {
+        serve(&mut Storage::new(card.clone()), &[&self.card, &self.of_image], clock).await
+    }
+
+    async fn serve_image(&self, clock: &Clock) -> Infallible {
+        serve(&mut Storage::new(self.images.blocks(&self.of_image)), &[self.images.desk()], clock).await
+    }
+}
+
+/// Each part does its own works, and refuses any other.
+async fn does(
+    part: u8,
+    worker: &Worker<'_>,
+    work: &area::Work,
+    held: &mut area::Held,
+    permit: Option<&Permit>,
+) -> Ending {
+    match part {
+        0 => worker.look(work, held).await,
+        1 => worker.run_errand(work, held, permit).await,
+        2 => worker.run_job(work, permit).await,
+        _ => worker.run_unpacking(work, permit, &mut Box::new(Workspace::new())).await,
+    }
 }
 
 impl World {
@@ -45,7 +95,7 @@ impl World {
             });
             let Some(order) = order else { return };
             let mut held = device.shell.lend(order.place).expect("nobody else has it");
-            let (told, ending) = self.work(&order, &mut held);
+            let (told, ending) = self.work(device.part, &order, &mut held);
             device.shell.give_back(order.place, held);
             for told in told {
                 device.shell.tell(order.number, told);
@@ -57,27 +107,49 @@ impl World {
         }
     }
 
+    /// The same, and brings the code that is waited for.
+    fn run_all(&mut self, device: &mut Device, memory: &Heap) {
+        match (device.shell.loading().filter(|loading| loading.failed.is_none()), self.loads.1) {
+            (None, _) => self.loads.1 = None,
+            (Some(_), None) => self.loads.1 = Some(device.now),
+            (Some(_), Some(since)) if device.now - since >= LOADS_MS => {
+                let is_there = run(self.hardware.card.clone().start());
+                self.load(device, memory, is_there.map_err(|_| ProblemCode::NoCard));
+            }
+            _ => {}
+        }
+        self.run(device);
+    }
+
+    fn load(&mut self, device: &mut Device, memory: &Heap, how: Result<(), ProblemCode>) {
+        let part = device.shell.loading().expect("something waits").part;
+        if how.is_ok() {
+            memory.comes(part);
+        }
+        self.loads = (self.loads.0 + 1, None);
+        device.shell.arrived(how);
+    }
+
     /// Does it until it ends, or until only something from outside can help.
-    fn work(&mut self, order: &Order<Work>, held: &mut Held) -> (Vec<Told<Found>>, Option<Ending>) {
+    fn work(&mut self, part: u8, order: &Order<Work>, held: &mut Held) -> (Vec<Told<Found>>, Option<Ending>) {
         let (Work::Files(work), Held::Files(held)) = (&order.work, held) else { panic!("nothing else has any work") };
         let Hardware { card, clock, .. } = &self.hardware;
-        let (desk, runner) = (Desk::new(), Runner::<(), Fact, 4>::new());
+        let (desks, runner) = (Desks::new(), Runner::<(), Fact, 4>::new());
         let (told, ending) = (RefCell::new(Vec::new()), Cell::new(None));
         let job = Job { number: order.number, effect: Effect::Reads, needs: Needs::NOTHING, work: () };
         runner.start(job).expect("nothing else goes on");
         {
             let mut tasks = Tasks::new();
-            tasks.add(async {
-                let mut storage = Storage::new(card.clone());
-                serve(&mut storage, &[&desk], clock).await
-            });
+            tasks.add(desks.serve_card(card, clock));
+            tasks.add(desks.serve_image(clock));
             tasks.add(async {
                 // Without a card the work says so itself.
-                let _ = Slot::new(&desk).mount().await;
+                let _ = Slot::new(&desks.card).mount().await;
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
-                let worker = Worker { card: &desk, clock, stop: running.stop(), tell: &tell };
-                ending.set(running.run(clock, || worker.run(work, held, order.permit.as_ref())).await);
+                let Desks { card, images, .. } = &desks;
+                let worker = Worker { card, images, clock, stop: running.stop(), tell: &tell };
+                ending.set(running.run(clock, || does(part, &worker, work, held, order.permit.as_ref())).await);
             });
             tasks.add(async {
                 loop {
@@ -99,17 +171,27 @@ impl Port {
     fn new(files: &[(&str, &[u8])]) -> Self {
         let hardware = Hardware::new();
         files.iter().for_each(|(path, bytes)| hardware.card.put(path, bytes));
-        let world = World { hardware, jobs: 0, going: None };
-        let device = Device::new(System::default(), Turn::Landscape, Language::English);
-        let mut port = Self { device, world };
+        let world = World { hardware, jobs: 0, going: None, loads: (0, None) };
+        let memory = Heap::default();
+        memory.is_slow();
+        let system = System::new(memory.clone());
+        let device = Device::new(system, Turn::Landscape, Language::English);
+        let mut port = Self { device, memory, world };
         port.device.shell.favorites.fill(std::iter::empty());
+        assert_eq!(port.device.shell.open("files", None), Err(ProblemCode::Busy));
+        port.loads(Ok(()));
         port.device.shell.open("files", None).expect("it is there");
         port.wait(500);
         port
     }
 
     fn wait(&mut self, milliseconds: u32) {
-        self.device.wait_and(milliseconds, &mut |device| self.world.run(device));
+        self.device.wait_and(milliseconds, &mut |device| self.world.run_all(device, &self.memory));
+    }
+
+    /// What is waited for comes now, or never.
+    fn loads(&mut self, how: Result<(), ProblemCode>) {
+        self.world.load(&mut self.device, &self.memory, how);
     }
 
     fn press(&mut self, key: Key) {
@@ -117,9 +199,19 @@ impl Port {
         while self.device.shell.favorites.next().is_some() {
             self.device.shell.favorites.is_done();
         }
-        self.device.press_for(key, 50, &mut |device| self.world.run(device));
+        self.device.press_for(key, 50, &mut |device| self.world.run_all(device, &self.memory));
         // What changes something waits until there was time to read it.
         self.wait(500);
+    }
+
+    /// A program asks again when the code was not there.
+    fn ask(&mut self, number: u32, request: &Request<'_>) -> Result<Order<Work>, ProblemCode> {
+        let asked = self.device.ask(number, request, None);
+        if asked.as_ref().err() != Some(&ProblemCode::Busy) {
+            return asked;
+        }
+        self.loads(Ok(()));
+        self.device.ask(number, request, None)
     }
 
     fn screen(&mut self) -> String {
@@ -207,6 +299,33 @@ fn what_goes_to_the_trash_comes_back() {
     port.wait(1500);
     assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casa.nfc"));
     assert_eq!(port.world.hardware.card.file("nfc/Casa.nfc").as_deref(), Some(&b"card"[..]));
+}
+
+/// The code for the question, and then that of the copy, is on a card that is out. The person goes on from where they
+/// were, with what was read before, and what they said yes to is done.
+#[test]
+fn what_needs_other_code_waits_for_the_card_and_goes_on() {
+    let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), ("nfc/Work.nfc", b"other")]);
+    let choose_without_card = |port: &mut Port, words| {
+        port.world.hardware.card.pull_out();
+        port.choose(words);
+        let failed = port.device.shell.loading().and_then(|loading| loading.failed);
+        assert_eq!(failed, Some(ProblemCode::NoCard));
+        port.world.hardware.card.put_in();
+        port.press(Key::Ok);
+    };
+    port.choose("nfc");
+    port.choose("Casa.nfc");
+    choose_without_card(&mut port, "Delete");
+    assert_eq!(port.screen(), "files.delete");
+    port.choose("Keep");
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.item", "Delete"));
+
+    port.choose("Copy");
+    choose_without_card(&mut port, "Copy here");
+    port.wait(1500);
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casa.nfc"));
+    assert_eq!(port.world.hardware.card.file("Casa.nfc").as_deref(), Some(&b"card"[..]));
 }
 
 #[test]
@@ -314,12 +433,230 @@ fn a_card_that_is_pulled_out_is_asked_for_and_the_list_is_there_when_it_is_back(
 }
 
 #[test]
+fn a_folder_shows_as_the_options_say() {
+    let mut port = Port::new(&[(".int/level", b"1"), ("notes/b/deep.txt", b"b"), ("notes/a.txt", b"a")]);
+    let rows = |port: &mut Port| port.device.rows().into_iter().map(|(words, _)| words).collect::<Vec<_>>();
+    // From the folder to the options and back, with these keys there.
+    let change = |port: &mut Port, words, times| {
+        port.choose("More");
+        port.choose("Options");
+        port.choose(words);
+        (1..times).for_each(|_| port.press(Key::Ok));
+        port.press(Key::Back);
+        while port.screen() != "files.list" {
+            port.press(Key::Back);
+        }
+    };
+    let title = |port: &mut Port| {
+        port.device.shell.look(0).lend(|screen| screen.title.map(|title| title.text.to_owned())).unwrap_or_default()
+    };
+    assert_eq!(rows(&mut port), ["notes", "More"]);
+    change(&mut port, "Hidden", 1);
+    assert_eq!(rows(&mut port), [".int", "notes", "More"]);
+    port.choose(".int");
+    assert_eq!(rows(&mut port), ["level", "More"]);
+    port.press(Key::Back);
+
+    port.choose("notes");
+    assert_eq!(
+        (title(&mut port).as_str(), rows(&mut port)),
+        ("notes", ["b", "a.txt", "More"].map(String::from).into())
+    );
+    change(&mut port, "Order", 1);
+    assert_eq!(rows(&mut port), ["a.txt", "b", "More"]);
+    for shown in ["/e/notes", "/ext/notes", "Files"] {
+        change(&mut port, "Path", 1);
+        assert_eq!(title(&mut port), shown);
+    }
+}
+
+/// The blocks of a disk image.
+#[derive(Clone)]
+struct Disk(Rc<RefCell<Vec<Block>>>);
+
+impl Disk {
+    /// One of 1 MB with this file in it.
+    fn image_with(path: &str, bytes: &[u8]) -> Vec<u8> {
+        let disk = Self(Rc::new(RefCell::new(vec![[0; BLOCK]; 2048])));
+        let mut computer = Storage::new(disk.clone());
+        run(async {
+            computer.format("DISK", 1, &mut |_| {}).await?;
+            let mut save = computer.save(path).await?;
+            save.write(bytes).await?;
+            save.finish().await?;
+            computer.unmount().await
+        })
+        .expect("room for it");
+        disk.0.borrow().concat()
+    }
+
+    fn file_in(image: &[u8], path: &str) -> Option<Vec<u8>> {
+        let disk = Self(Rc::new(RefCell::new(image.as_chunks().0.to_vec())));
+        let mut computer = Storage::new(disk);
+        run(async {
+            computer.mount().await.expect("a disk");
+            let mut file = computer.open(path).await.ok()?;
+            let mut bytes = vec![0; file.size() as usize];
+            computer.read(&mut file, 0, &mut bytes).await.expect("the whole file");
+            Some(bytes)
+        })
+    }
+}
+
+impl Blocks for Disk {
+    async fn start(&mut self) -> Result<(), Fault> {
+        Ok(())
+    }
+
+    fn count(&self) -> u32 {
+        self.0.borrow().len() as u32
+    }
+
+    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+        into.copy_from_slice(&self.0.borrow()[first as usize..][..into.len()]);
+        Ok(())
+    }
+
+    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+        self.0.borrow_mut()[first as usize..][..from.len()].copy_from_slice(from);
+        Ok(())
+    }
+
+    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+        self.0.borrow_mut()[first as usize..][..count as usize].fill([0; BLOCK]);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_disk_image_is_a_folder_that_things_go_into_and_out_of() {
+    const PACK: &[u8] = include_bytes!("../../update/tests/momentum/package/resources.tar.gz");
+    let image = Disk::image_with("LEIAME.TXT", b"old");
+    let files = [("Old.img", &image[..]), ("nfc/Casa.nfc", b"card"), ("bad.img", b"nothing"), ("pack.tgz", PACK)];
+    let mut port = Port::new(&files);
+    port.choose("Old.img");
+    port.choose("Open");
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "LEIAME.TXT"));
+    port.choose("LEIAME.TXT");
+    port.choose("Copy");
+    port.choose("nfc");
+    port.choose("Copy here");
+    port.wait(1500);
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "LEIAME.TXT"));
+    assert_eq!(port.world.hardware.card.file("nfc/LEIAME.TXT").as_deref(), Some(&b"old"[..]));
+
+    port.press(Key::Up);
+    port.choose("Casa.nfc");
+    port.choose("Move to");
+    port.choose("Old.img");
+    port.choose("Put here");
+    port.wait(1500);
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casa.nfc"));
+    let file = |port: &Port| Disk::file_in(&port.world.hardware.card.file("Old.img").expect("the image"), "Casa.nfc");
+    assert_eq!((file(&port).as_deref(), port.names("nfc")), (Some(&b"card"[..]), vec!["LEIAME.TXT".to_owned()]));
+
+    // There is no trash in it.
+    port.choose("Casa.nfc");
+    port.choose("Delete");
+    port.choose("Delete");
+    port.wait(1500);
+    assert_eq!((port.selected().as_str(), file(&port)), ("LEIAME.TXT", None));
+    port.press(Key::Back);
+    assert_eq!(port.selected(), "Old.img");
+    port.choose("pack.tgz");
+    port.choose("Unpack");
+    port.choose("Old.img");
+    port.choose("Unpack here");
+    port.wait(1500);
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "pack"));
+    let image = port.world.hardware.card.file("Old.img").expect("the image");
+    let remote = Disk::file_in(&image, "pack/infrared/assets/tv.ir");
+    assert_eq!(remote, Some(b"Filetype: IR library file\nVersion: 1\n# Model\n".repeat(40)));
+    port.press(Key::Back);
+    port.choose("bad.img");
+    port.choose("Open");
+    assert_eq!(port.screen(), "files.not-read");
+}
+
+#[test]
+fn a_copy_waits_for_the_card_and_goes_on_with_it() {
+    let (one, two) = (vec![1; 40_000], vec![2; 40_000]);
+    let files = [("nfc/1.nfc", &one[..]), ("nfc/2.nfc", &two)];
+    let file = |port: &Port, path| port.world.hardware.card.file(path);
+    let port = copy_with_the_card_out(&files, "/ext/new");
+    assert_eq!((file(&port, "new/1.nfc"), file(&port, "new/2.nfc")), (Some(one.clone()), Some(two.clone())));
+
+    let image = Disk::image_with("a", b"");
+    let port = copy_with_the_card_out(&[files[0], files[1], ("a.img", &image)], "/ext/a.img/new");
+    let image = file(&port, "a.img").expect("the image");
+    assert_eq!((Disk::file_in(&image, "new/1.nfc"), Disk::file_in(&image, "new/2.nfc")), (Some(one), Some(two)));
+}
+
+/// A program copies "nfc" to this place. The card goes out in the middle, and is back later.
+fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
+    let mut port = Port::new(files);
+    let request = FileCopy { path: "/ext/nfc", to, on_taken: OnTaken::Refuse };
+    let order = port.ask(100, &Request::FileCopy(request)).expect("it is there");
+    let part = port.device.part;
+    let shell = &mut port.device.shell;
+    let Work::Files(work) = &order.work else { panic!("it is a work of files") };
+
+    let hardware = port.world.hardware.clone();
+    let Hardware { card, clock, .. } = &hardware;
+    let (desks, runner) = (Desks::new(), Runner::<(), Fact, 4>::new());
+    let (told, ending) = (RefCell::new(Vec::new()), Cell::new(None));
+    let job = Job { number: 100, effect: Effect::Reads, needs: Needs::NOTHING, work: () };
+    runner.start(job).expect("nothing else goes on");
+    let mut tasks = Tasks::new();
+    tasks.add(desks.serve_card(card, clock));
+    tasks.add(desks.serve_image(clock));
+    tasks.add(async {
+        Slot::new(&desks.card).mount().await.expect("a card");
+        // In the second file.
+        card.fail_after(120, Fault::Gone);
+        let (running, ()) = runner.next().await;
+        let tell = running.tell();
+        let worker = Worker { card: &desks.card, images: &desks.images, clock, stop: running.stop(), tell: &tell };
+        let mut held = area::Held::default();
+        ending.set(running.run(clock, || does(part, &worker, work, &mut held, order.permit.as_ref())).await);
+    });
+    tasks.add(async {
+        loop {
+            match runner.news().await.1 {
+                News::Fact(found) => told.borrow_mut().push(Told::Found(Found::Files(found))),
+                News::Progress(_) => {}
+                News::Ended(_) => break,
+            }
+        }
+    });
+    let mut hear = |ending: Option<Ending>| {
+        for told in told.take().into_iter().chain(ending.map(Told::Over)) {
+            shell.tell(100, told);
+        }
+        shell.look(0).lend(|screen| format!("{:?}", screen.content))
+    };
+    tasks.run_for(clock, 5000);
+    assert_eq!(ending.get(), None);
+    let out = hear(None);
+    assert!(out.contains("SD card taken out") && out.contains("Put it back"), "{out}");
+
+    card.heal();
+    tasks.add(async { Slot::new(&desks.card).mount().await.map(drop).expect("the card is back") });
+    tasks.run_for(clock, 1000);
+    assert_eq!(ending.get(), Some(Ending::Done));
+    let done = hear(ending.get());
+    assert!(done.contains("Copied"), "{done}");
+    drop(tasks);
+    port
+}
+
+#[test]
 fn a_program_deletes_with_a_way_back_and_hears_its_number() {
-    let mut port = Port::new(&[("nfc/Casa.nfc", b"card")]);
+    let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), (".int/nfc/Casa.nfc", b"old")]);
     let mut delete = |path| {
         let number = port.world.jobs + 1;
         let request = Request::FileDelete(FileDelete { path, for_good: false });
-        let order = port.device.ask(number, &request, None)?;
+        let order = port.ask(number, &request)?;
         port.world.jobs = number;
         port.world.going = Some(order);
         port.world.run(&mut port.device);
@@ -331,6 +668,7 @@ fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     };
     let id = delete("/ext/nfc/Casa.nfc").expect("it is there").expect("it went");
     assert_eq!(delete("/ext"), Err(ProblemCode::Protected));
-    assert!(port.names("nfc").is_empty());
+    assert!(delete("/int/nfc/Casa.nfc").is_ok_and(|number| number.is_some()));
+    assert!(port.names("nfc").is_empty() && port.names(".int/nfc").is_empty());
     assert!(port.names(".trash").contains(&id.to_string()));
 }

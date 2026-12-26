@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::ops::Range;
+
 use miniz_oxide::inflate::{
     TINFLStatus,
     core::{DecompressorOxide, decompress, inflate_flags::TINFL_FLAG_HAS_MORE_INPUT},
@@ -158,6 +160,17 @@ impl Workspace {
     /// The next bytes that an archive has for these.
     pub fn unpack<'w>(&'w mut self, unpacker: &mut Unpacker, input: &mut &[u8]) -> Result<&'w [u8], Damaged> {
         unpacker.next(input, &mut self.window, self.inflate.get())
+    }
+
+    /// As [`Workspace::unpack`], for whoever takes a part of it now and the rest later. This says where the bytes are in
+    /// [`Workspace::window`], and they stay there until the next call.
+    pub fn unpack_part(&mut self, unpacker: &mut Unpacker, input: &mut &[u8]) -> Result<Range<usize>, Damaged> {
+        let at = unpacker.at;
+        Ok(at..at + self.unpack(unpacker, input)?.len())
+    }
+
+    pub fn window(&self) -> &[u8] {
+        &self.window
     }
 
     pub(crate) fn parts(&mut self) -> (&mut [u8; INPUT], &mut [u8; WINDOW], &mut DecompressorOxide) {

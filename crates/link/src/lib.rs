@@ -1394,6 +1394,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TrashList(_)
             | Request::TrashRestore(_)
             | Request::TrashEmpty(_)
+            | Request::FilePack(_)
             | Request::LookThemes(_)
             | Request::LookCheck(_)
             | Request::LookUse(_)

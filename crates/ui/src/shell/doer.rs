@@ -35,24 +35,25 @@ impl<A: App> Shell<A> {
     }
 
     /// The code that something waits for is there, or does not come and why. What was asked for goes on from there. A key
-    /// that sends still does when that took no longer than a second, and when nobody pressed Back meanwhile.
+    /// that sends still does when that took no longer than a second, and one that changes something however long it took,
+    /// when nobody pressed Back meanwhile.
     pub fn arrived(&mut self, how: Result<(), ProblemCode>) {
         let before = self.before();
         let key = self.awaited.take();
         let change = self.with(|app, device| app.arrived(how, device));
-        if self.app.loading().is_some_and(|loading| loading.failed.is_none()) {
-            // It waits for another part now.
+        if self.app.loading().is_some() {
+            // It waits for another part now, or for the person to try again.
             self.awaited = key;
         }
         let by = key.map_or(By::Person, |key| key.by);
-        let is_in_time = |key: &Awaited| self.now.wrapping_sub(key.since) <= COUNTS_FOR;
+        let is_in_time = |key: &Awaited| !key.does.sends || self.now.wrapping_sub(key.since) <= COUNTS_FOR;
         let does = key.filter(is_in_time).map_or(Does::default(), |key| key.does);
         if self.is_covered() {
             return self.go_on_behind(change);
         }
         self.asked(by, &before, change);
         self.follow_touch(change, does.sends);
-        if does.sends {
+        if does.sends || does.commits {
             self.begin(does, change == Change::Sent, false, by);
         }
     }
