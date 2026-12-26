@@ -39,6 +39,7 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-kept.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
 oxiflipper-parts.workspace = true

@@ -2339,6 +2339,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
+ "oxiflipper-kept",
  "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-nfc",
