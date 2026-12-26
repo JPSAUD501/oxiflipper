@@ -8,7 +8,7 @@ use oxiflipper_design::{
     Action, Alphabet, Content, Detail, Details, Fact as Shows, Icon, Keyboard, List, Message, Name, Picture, Row,
     Touch, View,
 };
-use oxiflipper_ports::codes::Protocol;
+use oxiflipper_ports::codes::{Fact, Protocol};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Around, Both, Change, Errand, Route, Shown, Sight, Step, Target, Thing, words::common};
@@ -227,7 +227,10 @@ impl Subghz {
     pub(crate) fn press_edit(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
         let row = self.row();
         match self.screen() {
-            Screen::Details(about) => self.go(Screen::Edit(about)),
+            Screen::Details(about) => match self.only_edit(about) {
+                Some(Edit::Remove) => self.remove_heard(),
+                _ => self.go(Screen::Edit(about)),
+            },
             Screen::Edit(about) => match self.edits(about).nth(row) {
                 Some(Edit::WhatIsIt) => self.go(Screen::Decode { is_on: true }),
                 Some(Edit::Buttons) => self.go(Screen::Buttons),
@@ -255,11 +258,7 @@ impl Subghz {
                             .unwrap_or_else(|| self.fail(Problem::file(words::NOT_SAVED, code))),
                     }
                 }
-                Some(Edit::Remove) => {
-                    self.rows.remove(self.heard, true);
-                    self.leave_thing();
-                    self.go(Screen::Removed)
-                }
+                Some(Edit::Remove) => self.remove_heard(),
                 None => Change::Stay.into(),
             },
             Screen::Counter if row == 0 => {
@@ -284,6 +283,19 @@ impl Subghz {
             Screen::TypeCounter => self.type_on(touch, true, around),
             _ => Change::Stay.into(),
         }
+    }
+
+    /// What can be done with it, when that is one thing and a menu would have one row.
+    fn only_edit(&self, about: About) -> Option<Edit> {
+        let mut edits = self.edits(about);
+        edits.next().filter(|_| edits.next().is_none())
+    }
+
+    /// Out of the list, with a way back.
+    fn remove_heard(&mut self) -> Step {
+        self.rows.remove(self.heard, true);
+        self.leave_thing();
+        self.go(Screen::Removed)
     }
 
     pub(crate) fn mode(&self) -> Option<u32> {
@@ -427,9 +439,12 @@ impl Subghz {
             _ => all.get(at - first).map_or(Shows::new("", ""), |(name, value)| Shows::new(name, value.as_str())),
         });
         let details = Details { facts: &shown[..first + count], scroll: &self.scroll };
-        let words = if about == About::File { words::EDIT } else { words::MORE };
-        let action = Some(Action::press(sight.say(words)));
-        to.view("details", &View { action, ..View::new(name, Content::Details(details)) });
+        let action = match self.only_edit(about) {
+            Some(Edit::Remove) => Action::press(sight.say(words::REMOVE)).commits(),
+            _ if about == About::File => Action::press(sight.say(words::EDIT)),
+            _ => Action::press(sight.say(words::MORE)),
+        };
+        to.view("details", &View { action: Some(action), ..View::new(name, Content::Details(details)) });
     }
 
     fn each_fact(&self, about: About, opened: &Opened, sight: &Sight<'_, Options>, tell: &mut dyn FnMut(Both, Value)) {
@@ -437,24 +452,43 @@ impl Subghz {
         const BITS: Both = Both("Bits", "Bits");
         const FOLDER_NAME: Both = Both("Folder", "Pasta");
         let number = |number: u32| Value::from_format(format_args!("{number}"));
+        let tell_frequency = |tell: &mut dyn FnMut(Both, Value)| {
+            // The file of a page may leave it out.
+            if opened.frequency != 0 {
+                tell(words::FREQUENCY, Value::of(long(opened.frequency).as_str()));
+            }
+        };
         match &opened.kind {
             Kind::Code { code, means, .. } => {
                 tell(TYPE, Value::of(code.protocol().name()));
+                tell_frequency(tell);
                 let digits = usize::from(code.bits()).div_ceil(4).min(16);
                 tell(Both("Code", "Código"), Value::from_format(format_args!("{:0digits$X}", code.key())));
-                tell(BITS, number(code.bits().into()));
-                means.facts().for_each(|fact| {
-                    let (words, value) = facts::row(fact, code, sight.language());
-                    tell(words, value);
-                });
+                let place = |fact: &Fact| match fact {
+                    Fact::Button(..) => 0,
+                    Fact::Counter(_) => 1,
+                    Fact::Serial(_) => 2,
+                    _ => 3,
+                };
+                for at in 0..=3 {
+                    if at == 3 {
+                        tell(BITS, number(code.bits().into()));
+                    }
+                    means.facts().filter(|fact| place(fact) == at).for_each(|fact| {
+                        let (words, value) = facts::row(fact, code, sight.language());
+                        tell(words, value);
+                    });
+                }
             }
             Kind::Bits { bits, pulse } => {
                 tell(TYPE, Value::of(sight.say(words::UNKNOWN)));
+                tell_frequency(tell);
                 tell(BITS, number(*bits));
                 tell(Both("Pulse", "Pulso"), Value::from_format(format_args!("{pulse} µs")));
             }
             Kind::Recording { milliseconds, pulses } => {
                 tell(TYPE, Value::of(sight.say(words::RECORDING)));
+                tell_frequency(tell);
                 let length = seconds(milliseconds / 100, sight.language());
                 tell(Both("Length", "Duração"), Value::of(length.as_str()));
                 tell(Both("Pulses", "Pulsos"), number(*pulses));
@@ -462,11 +496,10 @@ impl Subghz {
             Kind::Report(report) => {
                 say::each_fact(report, sight.settings, tell);
                 tell(TYPE, Value::of(report.kind()));
+                tell_frequency(tell);
             }
         }
-        // The file of a page may leave both out.
         if opened.frequency != 0 {
-            tell(words::FREQUENCY, Value::of(long(opened.frequency).as_str()));
             tell(words::MODULATION, Value::of(opened.modulation.map_or("CUSTOM", oxiflipper_ui::Choice::key)));
         }
         if let Some(place) = opened.place {
