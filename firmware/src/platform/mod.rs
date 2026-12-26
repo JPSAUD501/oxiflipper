@@ -4,6 +4,8 @@
 
 #[expect(dead_code, reason = "nothing opens an area yet")]
 pub mod card;
+#[expect(dead_code, reason = "the shell does not apply the settings yet")]
+pub mod comfort;
 pub mod condition;
 #[expect(dead_code, reason = "the area with their screens is not here yet")]
 pub mod notices;
