@@ -15,7 +15,7 @@ mod tests;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Question, Row, Scroll, Touch,
-    View, step,
+    Turn, View, step,
 };
 use oxiflipper_files::Kind;
 use oxiflipper_kit::{
@@ -44,6 +44,8 @@ pub struct VideoPlayer {
     volume: u8,
     /// What the card has of it.
     saved: u8,
+    /// In portrait, whether a wide video has the whole display and lies along it.
+    is_whole: bool,
     /// Which list the last video came from.
     is_from_card: bool,
     /// It was opened with a file, so there is no first screen to go back to.
@@ -188,7 +190,14 @@ impl VideoPlayer {
 
     fn touch_player(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
         let Some(film) = &mut self.film else { return Change::Stay };
+        let can_turn = with.turn == Turn::Portrait && film.reel.video.is_wide();
+        if can_turn && touch == Touch::Hold(Key::Ok) {
+            self.is_whole = !self.is_whole;
+            return Change::Moved;
+        }
         let (Touch::Press(key) | Touch::Repeat(key)) = touch else { return Change::Stay };
+        // The person turned the device to see it, and the keys with it.
+        let key = if can_turn && self.is_whole { with.turn.pressed(key) } else { key };
         match key {
             Key::Up | Key::Down => {
                 self.volume =
@@ -257,6 +266,12 @@ impl App for VideoPlayer {
             steps: &[OK, OK, Step::Hold(Key::Down), Step::Hold(Key::Right), Step::Hold(Key::Down)],
         },
         Scene { name: "in its pause", card: FILMS, steps: &[OK, OK, OK] },
+        Scene { name: "over the whole display", card: FILMS, steps: &[OK, OK, WHOLE, Step::Wait(700)] },
+        Scene {
+            name: "it goes further there",
+            card: FILMS,
+            steps: &[OK, OK, WHOLE, Step::Hold(Key::Left), Step::Press(Key::Down)],
+        },
         Scene { name: "to go on with it", card: FILMS, steps: &[OK, OK, Step::Press(Key::Back)] },
         Scene { name: "at its end", card: FILMS, steps: &[OK, OK, Step::Wait(5_000)] },
         Scene { name: "how to make one", card: FILMS, steps: &[Step::Press(Key::Up), OK] },
@@ -272,7 +287,8 @@ impl App for VideoPlayer {
         let volume = KEPT.read(with.files)[0].min(LOUDEST);
         let has_no_home = file.is_some();
         let (screen, saved) = (Screen::Home, volume);
-        let mut app = Self { screen, home: 0, film: None, volume, saved, is_from_card: false, has_no_home };
+        let mut app =
+            Self { screen, home: 0, film: None, volume, saved, is_whole: false, is_from_card: false, has_no_home };
         if let Some(file) = file {
             app.load(file, with);
         }
@@ -298,6 +314,8 @@ impl App for VideoPlayer {
                     volume: self.volume,
                     shows_place: !plays || film.place_until.is_some(),
                     shows_volume: film.volume_until.is_some(),
+                    is_whole: self.is_whole && film.reel.video.is_wide(),
+                    hint: words.whole,
                 };
                 show(&View::new(Name(name), Content::Drawing(&|canvas: &mut Canvas<'_>| player.draw(canvas))));
             }
@@ -416,6 +434,8 @@ impl App for VideoPlayer {
 }
 
 const OK: Step = Step::Press(Key::Ok);
+/// In portrait. In landscape it has the whole display from the start.
+const WHOLE: Step = Step::Hold(Key::Ok);
 
 const FILMS: Card = Card::In(&[("Ball.bnd", example::BALL), ("Trip.bnd", example::BALL)]);
 const OTHER: Card = Card::In(&[("Film.bnd", "This is what a text looks like")]);

@@ -5,7 +5,7 @@ extern crate std;
 use std::string::String;
 use std::vec::Vec;
 
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{HOLD, Key, Turn};
 use oxiflipper_kit::{Card, Language};
 use oxiflipper_stage::{Slot, Stage};
 
@@ -83,6 +83,22 @@ fn it_winds_and_stays_where_it_was() {
     stage.press(Key::Ok);
     assert!(stage.is_sounding() && shown(&stage).0 > before.0);
     assert_eq!(stage.samples()[samples], ((i32::from(before.1) - 128) * 256 * 24 / 25) as i16);
+}
+
+/// The picture lies along the display in portrait, and whoever turned the device to see it has the keys on the right.
+#[test]
+fn the_keys_turn_with_the_picture() {
+    let mut slot = Slot::new(Card::In(&[]));
+    slot.choose(FILE, &film(200, 1470, 44_100, 64, 128));
+    let mut stage = Stage::<VideoPlayer>::with_file(slot, FILE, Language::English, Turn::Portrait);
+    stage.press(Key::Ok);
+    let start = shown(&stage).0;
+    stage.hold(Key::Ok, HOLD);
+    let mut goes = |pressed: Key| {
+        stage.press(Turn::Portrait.key(pressed));
+        (shown(&stage).0 - start, stage.app().volume)
+    };
+    assert_eq!([Key::Right, Key::Down, Key::Up, Key::Left].map(&mut goes), [(4, 25), (4, 24), (4, 25), (0, 25)]);
 }
 
 #[test]
