@@ -159,6 +159,7 @@ pub struct Catcher<'p> {
 }
 
 /// What came.
+#[allow(clippy::large_enum_variant, reason = "it is looked at at once, and there is no heap to put a text in")]
 pub enum Caught {
     Code(Code),
     Report(Report),
