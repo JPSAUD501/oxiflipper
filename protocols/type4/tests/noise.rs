@@ -7,7 +7,7 @@ use oxiflipper_nfc::air::{Harm, meet};
 use oxiflipper_nfc::blocks::{Answering, Application, Asking, Message, Talk, Work};
 use oxiflipper_nfc::file::{load, save};
 use oxiflipper_nfc::{Frame, Protocol, Technology, Trouble, a};
-use oxiflipper_type4::{Container, Emulated, Loading, Reading, Stop, Tag, Writing};
+use oxiflipper_type4::{Container, Emulated, Loading, Reading, Stop, Tag, Version, Writing};
 use proptest::prelude::*;
 
 /// Lets this talk to a card with that application, and says how it ended.
@@ -102,6 +102,39 @@ proptest! {
             prop_assert_eq!(card.command(&command, &mut answer), Work::Done);
             prop_assert!(!answer.is_cut() && answer.len() >= 2);
         }
+    }
+}
+
+/// It starts as one of an NTAG 424 does.
+const VERSION: [u8; 29] =
+    [4, 4, 2, 0x30, 0, 17, 5, 4, 4, 2, 1, 2, 17, 5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+
+/// A tag that also says which chip it is, when it has something to say. The other kind does not know the question, and
+/// refuses it.
+struct Chip<'r, 'a> {
+    tag: Emulated<'r, 'a>,
+    version: Option<[u8; 29]>,
+    sent: usize,
+}
+
+impl Application for Chip<'_, '_> {
+    fn chosen(&mut self) {
+        self.tag.chosen();
+    }
+
+    fn command(&mut self, command: &[u8], answer: &mut Message) -> Work {
+        let (Some(version), [0x90, code @ (0x60 | 0xAF), ..]) = (self.version, command) else {
+            return self.tag.command(command, answer);
+        };
+        let start = if *code == 0x60 { 0 } else { self.sent };
+        self.sent = if start == 14 { 29 } else { start + 7 };
+        answer.extend(&version[start..self.sent]);
+        answer.extend(&[0x91, if self.sent == 29 { 0 } else { 0xAF }]);
+        Work::Done
+    }
+
+    fn resume(&mut self, answer: &mut Message) -> Work {
+        self.tag.resume(answer)
     }
 }
 
@@ -210,4 +243,27 @@ fn a_tag_that_left_too_soon_is_not_an_empty_one() {
             assert_eq!(tag.is_whole(), tag.message().len() == 100, "after {leaves} frames");
         }
     }
+}
+
+#[test]
+fn a_chip_that_answers_in_noise_is_no_other_chip() {
+    let mut memory = [0; 100];
+    let mut tag = Tag::new(&mut memory);
+    tag.renew([1; 6]);
+    let card = (tag.identity, tag.ats.clone());
+    let mut memory = [0; 100];
+    let mut copy = Tag::new(&mut memory);
+    // Twice as often as a block is asked for.
+    let mut broken = 0;
+    let harm = |frame: &Frame| {
+        let is_version = frame.bytes().windows(3).any(|bytes| bytes == [5, 0x91, 0xAF]);
+        if is_version && broken < 8 {
+            broken += 1;
+            return Harm::Break;
+        }
+        Harm::None
+    };
+    let chip = Chip { tag: Emulated::new(&mut tag), version: Some(VERSION), sent: 0 };
+    let (result, _) = talk(Reading::new(&mut copy), &card, chip, harm);
+    assert_eq!((result, copy.version), (Ok(()), Some(Version(VERSION))));
 }

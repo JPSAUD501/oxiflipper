@@ -170,10 +170,12 @@ impl Talk for Reading<'_, '_> {
                 if self.losses == TRIES {
                     self.trouble = Some(trouble);
                 }
-                // A card can fall silent at a command that it does not know.
                 if self.stage == Stage::Version {
                     self.version = VersionReader::default();
-                    self.stage = if self.losses < TRIES - 1 { Stage::Version } else { Stage::Application };
+                    // A card can fall silent at a command that it does not know. Noise says nothing about that.
+                    if trouble == Trouble::Silent && self.losses == TRIES - 1 {
+                        self.stage = Stage::Application;
+                    }
                 }
             }
         }
