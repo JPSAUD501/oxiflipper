@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What is in a program for the chip: how large it is, its functions, and where each was written.
+
+use std::collections::HashMap;
+use std::error::Error;
+use std::ops::Range;
+use std::path::Path;
+
+use gimli::{AttributeValue, DwAt, EndianSlice, LittleEndian};
+use object::elf::SHF_ALLOC;
+use object::{Object, ObjectSection, ObjectSymbol, SectionFlags, SymbolKind};
+
+type Slice<'a> = EndianSlice<'a, LittleEndian>;
+
+/// Where memory starts.
+pub const MEMORY: u64 = 0x2000_0000;
+
+pub struct Program {
+    /// All that is in flash, with what static memory starts with.
+    pub flash: u64,
+    /// The memory that nothing static takes, with the stack at its end. Only the firmware has it.
+    pub free: Option<Range<u64>>,
+    /// The memory for what comes and goes. Only the firmware has it.
+    pub arena: Option<Range<u64>>,
+    /// By address.
+    pub functions: Vec<Function>,
+    /// The most bytes that an `async` function or block keeps while it waits.
+    pub largest_future: u64,
+    /// Where the vector table points, with a zero where it points nowhere. The first is where the program starts.
+    pub handlers: Vec<u64>,
+}
+
+pub struct Function {
+    pub name: String,
+    pub address: u64,
+    pub size: u64,
+    /// Where it was written, from the root of the checkout, or whole when it is somewhere else. Nothing when the compiler
+    /// did not describe it, as in its own helpers.
+    pub file: Option<String>,
+    /// Its instructions, without the numbers that stand between them.
+    pub code: Vec<(u64, Vec<u8>)>,
+}
+
+/// A function as the compiler described it.
+struct Entry {
+    file: Option<String>,
+    /// Another entry, which has what this one does not say.
+    origin: Option<usize>,
+    address: Option<u64>,
+}
+
+impl Program {
+    /// `root` is the checkout that it was built in.
+    pub fn read(bytes: &[u8], root: &Path) -> Result<Self, Box<dyn Error>> {
+        let file = object::File::parse(bytes)?;
+        let (entries, largest_future) = describe(&file, root)?;
+        let handlers = match file.section_by_name(".vector_table") {
+            // The first word is where the stack starts.
+            Some(table) => table.data()?.as_chunks::<4>().0.iter().skip(1).map(address_of).collect(),
+            None => Vec::new(),
+        };
+        let functions = functions(&file, &sources(&entries))?;
+        let place = |name| file.symbols().find(|symbol| symbol.name() == Ok(name)).map(|symbol| symbol.address());
+        // Both are from the linker script of cortex-m-rt.
+        let free = place("__sheap").zip(place("_stack_start")).map(|(start, end)| start..end);
+        // These from `firmware/memory.x`.
+        let arena = place("_arena_start").zip(place("_arena_end")).map(|(start, end)| start..end);
+        Ok(Self { flash: flash(&file), free, arena, functions, largest_future, handlers })
+    }
+}
+
+fn flash(file: &object::File<'_>) -> u64 {
+    let sections = file.sections().filter(|section| match section.flags() {
+        // What defmt keeps for the computer has no address.
+        SectionFlags::Elf { sh_flags, .. } => sh_flags.contains(SHF_ALLOC),
+        _ => false,
+    });
+    // What is in memory is also in flash when it does not start as zeros.
+    sections.map(|section| section.file_range().map_or(0, |(_, length)| length)).sum()
+}
+
+/// The address of a function, without the bit that says it is Thumb.
+fn address_of(word: &[u8; 4]) -> u64 {
+    u64::from(u32::from_le_bytes(*word) & !1)
+}
+
+fn functions(file: &object::File<'_>, sources: &HashMap<u64, String>) -> Result<Vec<Function>, Box<dyn Error>> {
+    // `$t` starts instructions, and `$d` the numbers that they load.
+    let mut marks: Vec<(u64, bool)> = file
+        .symbols()
+        .filter_map(|symbol| {
+            let name = symbol.name().ok()?;
+            let is_code = name.starts_with("$t");
+            (is_code || name.starts_with("$d")).then_some((symbol.address(), is_code))
+        })
+        .collect();
+    marks.sort_unstable();
+
+    let mut functions = Vec::new();
+    for symbol in file.symbols().filter(|symbol| symbol.kind() == SymbolKind::Text && symbol.size() > 0) {
+        let address = symbol.address() & !1;
+        let Some(index) = symbol.section_index() else { continue };
+        let section = file.section_by_index(index)?;
+        let bytes = section.data()?;
+        let end = address + symbol.size();
+        let first = marks.partition_point(|(at, _)| *at <= address).saturating_sub(1);
+        let mut code = Vec::new();
+        for (index, (at, is_code)) in marks.iter().enumerate().skip(first).take_while(|(_, (at, _))| *at < end) {
+            let from = (*at).max(address);
+            let to = marks.get(index + 1).map_or(end, |(next, _)| (*next).min(end));
+            if *is_code && from < to {
+                let within = (from - section.address()) as usize..(to - section.address()) as usize;
+                code.push((from, bytes[within].to_vec()));
+            }
+        }
+        let name = format!("{:#}", rustc_demangle::demangle(symbol.name()?));
+        functions.push(Function { name, address, size: symbol.size(), file: sources.get(&address).cloned(), code });
+    }
+    functions.sort_by_key(|function| function.address);
+    // Two names for the same code are one function.
+    functions.dedup_by_key(|function| function.address);
+    Ok(functions)
+}
+
+/// The file in which the function at each address was written. What the linker left out is described as if it were at 0.
+fn sources(entries: &HashMap<usize, Entry>) -> HashMap<u64, String> {
+    let mut sources = HashMap::new();
+    for entry in entries.values() {
+        let Some(address) = entry.address else { continue };
+        let mut from = entry;
+        while from.file.is_none()
+            && let Some(origin) = from.origin.and_then(|origin| entries.get(&origin))
+        {
+            from = origin;
+        }
+        if let Some(file) = &from.file {
+            sources.insert(address & !1, file.clone());
+        }
+    }
+    sources
+}
+
+/// Reads what the compiler wrote for a debugger: the functions, and how large the largest future is.
+fn describe(file: &object::File<'_>, root: &Path) -> Result<(HashMap<usize, Entry>, u64), Box<dyn Error>> {
+    let dwarf = gimli::Dwarf::load(|id| -> Result<_, object::Error> {
+        let data = file.section_by_name(id.name()).map_or(Ok(&[][..]), |section| section.data())?;
+        Ok(EndianSlice::new(data, LittleEndian))
+    })?;
+    let (mut found, mut largest) = (HashMap::new(), 0);
+    let mut units = dwarf.units();
+    while let Some(header) = units.next()? {
+        let start = header.debug_info_offset().map_or(0, |offset| offset.0);
+        let unit = dwarf.unit(header)?;
+        let files = files(&dwarf, &unit, root)?;
+        let mut cursor = unit.entries();
+        while let Some(entry) = cursor.next_dfs()? {
+            let get = |name: DwAt| entry.attr_value(name);
+            let name = match get(gimli::DW_AT_name) {
+                Some(name) => Some(dwarf.attr_string(&unit, name)?.to_string_lossy().into_owned()),
+                None => None,
+            };
+            let is_future = name.as_deref().is_some_and(|name| name.starts_with("{async_"));
+            if entry.tag() == gimli::DW_TAG_structure_type && is_future {
+                let bytes = get(gimli::DW_AT_byte_size).and_then(|bytes| bytes.udata_value());
+                largest = largest.max(bytes.unwrap_or(0));
+            }
+            if entry.tag() == gimli::DW_TAG_subprogram {
+                let file = match get(gimli::DW_AT_decl_file) {
+                    Some(AttributeValue::FileIndex(index)) => files.get(&index).cloned(),
+                    _ => None,
+                };
+                let origin = match get(gimli::DW_AT_specification).or(get(gimli::DW_AT_abstract_origin)) {
+                    Some(AttributeValue::UnitRef(offset)) => Some(start + offset.0),
+                    Some(AttributeValue::DebugInfoRef(offset)) => Some(offset.0),
+                    _ => None,
+                };
+                let address = match get(gimli::DW_AT_low_pc) {
+                    Some(value) => dwarf.attr_address(&unit, value)?,
+                    None => None,
+                };
+                found.insert(start + entry.offset().0, Entry { file, origin, address });
+            }
+        }
+    }
+    Ok((found, largest))
+}
+
+/// The paths of the files that a unit names by a number.
+fn files(
+    dwarf: &gimli::Dwarf<Slice<'_>>,
+    unit: &gimli::Unit<Slice<'_>>,
+    root: &Path,
+) -> Result<HashMap<u64, String>, Box<dyn Error>> {
+    let Some(program) = &unit.line_program else { return Ok(HashMap::new()) };
+    let header = program.header();
+    let home = unit.comp_dir.map(|home| home.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut files = HashMap::new();
+    for (index, file) in header.file_names().iter().enumerate() {
+        // They counted from 1 before version 5.
+        let index = index as u64 + u64::from(header.version() < 5);
+        let mut path = Path::new(&home).to_path_buf();
+        for part in [file.directory(header), Some(file.path_name())].into_iter().flatten() {
+            path.push(&*dwarf.attr_string(unit, part)?.to_string_lossy());
+        }
+        let path = path.strip_prefix(root).unwrap_or(&path);
+        files.insert(index, path.to_string_lossy().into_owned());
+    }
+    Ok(files)
+}

@@ -1,0 +1,56 @@
+# Every key of DTMF Dolphin. tools/codes/tones/dolphin.c says what is in the lines.
+# Made by tools/codes/tones/record.py, from Momentum-Apps 85b0cdb.
+
+[Dialer]
+key: 697 1209 0 0 0 1
+key: 697 1336 0 0 0 2
+key: 697 1477 0 0 0 3
+key: 697 1633 0 0 0 A
+key: 770 1209 0 0 0 4
+key: 770 1336 0 0 0 5
+key: 770 1477 0 0 0 6
+key: 770 1633 0 0 0 B
+key: 852 1209 0 0 0 7
+key: 852 1336 0 0 0 8
+key: 852 1477 0 0 0 9
+key: 852 1633 0 0 0 C
+key: 941 1209 0 0 0 *
+key: 941 1336 0 0 0 0
+key: 941 1477 0 0 0 #
+key: 941 1633 0 0 0 D
+
+[Bluebox]
+key: 700 900 0 0 0 1
+key: 700 1100 0 0 0 2
+key: 900 1100 0 0 0 3
+key: 700 1300 0 0 0 4
+key: 900 1300 0 0 0 5
+key: 1100 1300 0 0 0 6
+key: 700 1500 0 0 0 7
+key: 900 1500 0 0 0 8
+key: 1100 1500 0 0 0 9
+key: 1300 1500 0 0 0 0
+key: 1100 1700 0 0 0 KP
+key: 1500 1700 0 0 0 ST
+key: 2600 0 0 0 0 2600
+
+[Redbox (US)]
+key: 1700 2200 1 66 0 Nickel
+key: 1700 2200 2 66 66 Dime
+key: 1700 2200 5 33 33 Quarter
+key: 1700 2200 1 650 0 Dollar
+
+[Redbox (UK)]
+key: 1000 0 1 200 0 10p
+key: 1000 0 1 350 0 50p
+
+[Redbox (CA)]
+key: 2200 0 1 66 0 Nickel
+key: 2200 0 2 66 66 Dime
+key: 2200 0 5 33 33 Quarter
+
+[Misc]
+key: 700 1700 0 0 0 CCITT 11
+key: 900 1700 0 0 0 CCITT 12
+key: 1300 1700 0 0 0 CCITT KP2
+key: 853 960 0 0 0 EAS

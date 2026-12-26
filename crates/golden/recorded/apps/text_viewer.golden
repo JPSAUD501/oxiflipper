@@ -1,0 +1,80 @@
+# What the marks at the start of a paragraph say.
+# Made by tools/codes/viewers.py, from Momentum.
+
+[marks 0]
+text: "plain"
+font: plain
+side: left
+skips: 0
+
+[marks 1]
+text: "\x1B#Title"
+font: bold
+side: left
+skips: 2
+
+[marks 2]
+text: "\x1B*12 34"
+font: even
+side: left
+skips: 2
+
+[marks 3]
+text: "\x1Bcmiddle"
+font: plain
+side: center
+skips: 2
+
+[marks 4]
+text: "\x1Brright"
+font: plain
+side: right
+skips: 2
+
+[marks 5]
+text: "\x1B#\x1Bcboth"
+font: bold
+side: center
+skips: 4
+
+[marks 6]
+text: "\x1Bc\x1B#both"
+font: bold
+side: center
+skips: 4
+
+[marks 7]
+text: "\x1B#\x1B*last"
+font: even
+side: left
+skips: 4
+
+[marks 8]
+text: "\x1B*\x1B#last"
+font: bold
+side: left
+skips: 4
+
+[marks 9]
+text: "\x1Br\x1Bclast"
+font: plain
+side: center
+skips: 4
+
+[marks 10]
+text: "\x1B!nothing"
+font: plain
+side: left
+skips: 2
+
+[marks 11]
+text: "\x1B!\x1B#after"
+font: bold
+side: left
+skips: 4
+
+[marks 12]
+text: "a\x1B#inside"
+font: plain
+side: left
+skips: 0

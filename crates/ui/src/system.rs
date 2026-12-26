@@ -21,6 +21,7 @@ use crate::{
 
 /// How many areas have room at once, over the first screen.
 pub const OPEN: usize = 3;
+const _: () = assert!(OPEN < Place::MOST, "the shell does not know whose each of them is");
 /// How many more can be under them, of which only a [`Spot`] is left.
 const FOLDED: usize = 2;
 /// The most memory that one area may have, in bytes. All of them take the room of the largest, for each one that is open.
@@ -28,7 +29,6 @@ pub const LARGEST_AREA: usize = 4096;
 /// The same for what the works of an area keep: the timings of a long signal, or the dump of a card of 4 KB, with what
 /// says which parts of it are known.
 pub const LARGEST_HELD: usize = 5 * 1024;
-const _: () = assert!(OPEN < Place::MOST, "the shell does not know whose each of them is");
 
 /// One of each thing, made from all areas.
 pub trait Registry: Sized + 'static {
@@ -69,8 +69,8 @@ pub trait Screens<R: Registry> {
     fn end(&mut self, with: &mut With<'_, '_, R>) -> Step;
     fn stop(&mut self, with: &mut With<'_, '_, R>) -> Step;
     fn returned(&mut self, returned: Returned<'_>, with: &mut With<'_, '_, R>) -> Step;
-    fn fold(&self) -> Option<Spot>;
     fn is_unsaved(&self) -> bool;
+    fn fold(&self) -> Option<Spot>;
     fn work(&self) -> Option<R::Work>;
     fn begins(&mut self, work: &R::Work);
     fn heard(&mut self, work: &R::Work, told: Told<R::Found>, with: &mut With<'_, '_, R>) -> Step;
@@ -123,6 +123,16 @@ enum Room {
     },
 }
 
+/// What the card is in the way of, in the area of this place.
+struct Stood {
+    place: Place,
+    stand: Stand,
+    /// The card that was in as the last work of its screen began.
+    began_with: Option<u32>,
+    /// The card that can be read since then, while something else was over the area.
+    is_back: Option<u32>,
+}
+
 /// Where the person is in the areas of the device.
 ///
 /// An area that opens comes over the one before, which is still there on the way back. None of them is ever thrown away
@@ -143,8 +153,8 @@ pub struct System<R: Registry> {
     card: Option<SdCard>,
     /// The card that was in as the last work of a screen began.
     began_with: Option<u32>,
-    /// What the card is in the way of, and the area whose screen that is.
-    stand: Option<(Place, Stand)>,
+    /// One for each area that is open. That of one which is closed counts for nothing.
+    stood: [Option<Stood>; OPEN + 1],
     lacks: Option<u64>,
     pub options: R::Options,
 }
@@ -160,7 +170,7 @@ impl<R: Registry> Default for System<R> {
             is_asked: false,
             card: None,
             began_with: None,
-            stand: None,
+            stood: [const { None }; _],
             lacks: None,
             options: R::Options::default(),
         }
@@ -193,7 +203,9 @@ impl<R: Registry> System<R> {
             give(words, system);
         });
         Stand::scenes(&mut |words, card, stand| {
-            give(words, Self { card: Some(card), stand: Some((Place::default(), stand)), ..Self::default() });
+            let mut system = Self { card: Some(card), ..Self::default() };
+            system.stands(stand);
+            give(words, system);
         });
     }
 
@@ -264,36 +276,61 @@ impl<R: Registry> System<R> {
 
     /// What stands in for the screen that is on.
     fn stand(&self) -> Option<&Stand> {
-        self.stand.as_ref().filter(|(place, _)| *place == self.place()).map(|(_, stand)| stand)
+        let here = self.place();
+        self.stood[here.index()].as_ref().filter(|stood| stood.place == here).map(|stood| &stood.stand)
     }
 
-    fn stand_mut(&mut self) -> Option<&mut Stand> {
+    fn stood_mut(&mut self) -> Option<&mut Stood> {
         let here = self.place();
-        self.stand.as_mut().filter(|(place, _)| *place == here).map(|(_, stand)| stand)
+        self.stood[here.index()].as_mut().filter(|stood| stood.place == here)
+    }
+
+    /// This comes over the screen that is on.
+    fn stands(&mut self, stand: Stand) {
+        let place = self.place();
+        self.stood[place.index()] = Some(Stood { place, stand, began_with: self.began_with, is_back: None });
+    }
+
+    /// And goes again.
+    fn stands_no_more(&mut self) {
+        self.stood[self.place().index()] = None;
     }
 
     /// The area is on again after something that was over it. While the card is in its way it does not hear of that: only
     /// what stands in for it asked for anything.
     fn returned(&mut self, with: Returned<'_>, device: &mut Device<'_>) -> Change {
-        let Some(stand) = self.stand_mut() else {
+        let Some(stood) = self.stood_mut() else {
             let (top, options) = self.top_mut();
             let step = top.returned(with, &mut With { options, device });
             return self.follow_here(step, device);
         };
         match with {
             Returned::NotOpened(code) => {
-                stand.refuse(code);
+                stood.stand.refuse(code);
                 Change::Moved
             }
             // What was in the way is gone.
             Returned::Answer(Answer::Deleted | Answer::Trashed(_)) => self.go_on(device),
-            Returned::Left | Returned::Answer(_) => Change::Returned,
+            Returned::Left | Returned::Answer(_) => match stood.is_back.take() {
+                Some(serial) => self.can_read(serial, device),
+                None => Change::Returned,
+            },
+        }
+    }
+
+    /// The card that the area waited for is there.
+    fn can_read(&mut self, serial: u32, device: &mut Device<'_>) -> Change {
+        let began_with = self.stood_mut().and_then(|stood| stood.began_with);
+        if began_with.is_some_and(|before| before != serial) {
+            self.begin_on_another(device)
+        } else {
+            self.go_on(device)
         }
     }
 
     /// The card is not in the way any more. What reads begins again by itself, and what writes waits for a key.
     fn go_on(&mut self, device: &mut Device<'_>) -> Change {
-        self.stand = None;
+        self.stands_no_more();
         let is_let = self.top().work().is_none_or(|work| !needs_permit(&work));
         if is_let { Change::Returned } else { self.stop_under(device) }
     }
@@ -317,7 +354,7 @@ impl<R: Registry> System<R> {
         let name = self.top().card().name;
         let with = &mut With { options: &mut self.options, device };
         let Some(here) = R::Here::open(name, To::Screen(At::START), with) else { return self.go_on(device) };
-        self.stand = None;
+        self.stands_no_more();
         self.put(Room::Last(place.at), here, self.is_asked)
     }
 
@@ -388,6 +425,17 @@ impl<R: Registry> System<R> {
         room
     }
 
+    /// Apart from the others, because a first screen is large, and whoever opens another one needs no room for it.
+    #[inline(never)]
+    fn open_first(&mut self, to: To<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        let name = self.first.card().name;
+        let with = &mut With { options: &mut self.options, device };
+        let first = R::First::open(name, to, with).ok_or(ProblemCode::NotFound)?;
+        self.close(device);
+        self.first = first;
+        Ok(Change::Opened)
+    }
+
     /// `area` is empty for whoever opens this.
     fn open_in(
         &mut self,
@@ -405,11 +453,7 @@ impl<R: Registry> System<R> {
             if to == To::Screen(At::START) {
                 return Ok(self.close(device));
             }
-            let with = &mut With { options: &mut self.options, device };
-            let first = R::First::open(area, to, with).ok_or(ProblemCode::NotFound)?;
-            self.close(device);
-            self.first = first;
-            return Ok(Change::Opened);
+            return self.open_first(to, device);
         }
         let room = self.room(is_asking)?;
         let cards = Self::cards().filter(|card| match to {
@@ -448,7 +492,7 @@ impl<R: Registry> System<R> {
                     *bytes = bytes.or(self.lacks);
                 }
                 self.lacks = None;
-                self.stand = Some((self.place(), Stand::new(trouble, self.began_with.is_some())));
+                self.stands(Stand::new(trouble, self.began_with.is_some()));
                 Change::Opened
             }
             Step::Go(_) => {
@@ -494,7 +538,7 @@ impl<R: Registry> System<R> {
         self.folded = [const { None }; FOLDED];
         self.chain = [None; OPEN + FOLDED];
         self.is_asked = false;
-        self.stand = None;
+        self.stood = [const { None }; _];
         match self.first.returned(Returned::Left, &mut With { options: &mut self.options, device }) {
             Step::Here(change) => change,
             _ => Change::Returned,
@@ -525,13 +569,13 @@ impl<R: Registry> App for System<R> {
     fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         self.is_asked = false;
         let card = self.card;
-        if let Some(stand) = self.stand_mut() {
-            return match stand.touch(touch, is_ok, card, R::CARDS) {
+        if let Some(stood) = self.stood_mut() {
+            return match stood.stand.touch(touch, is_ok, card, R::CARDS) {
                 Next::Here(change) => change,
                 Next::Leaves => self.stop(device),
                 Next::Goes(route) => self.follow(Step::Go(route), device),
                 Next::Again => {
-                    self.stand = None;
+                    self.stands_no_more();
                     let (top, options) = self.top_mut();
                     let step = top.again(&mut With { options, device });
                     self.follow_here(step, device)
@@ -554,7 +598,7 @@ impl<R: Registry> App for System<R> {
 
     fn stop(&mut self, device: &mut Device<'_>) -> Change {
         if self.stand().is_some() {
-            self.stand = None;
+            self.stands_no_more();
             return if self.top().work().is_some() { self.stop_under(device) } else { Change::Returned };
         }
         let (top, options) = self.top_mut();
@@ -628,19 +672,22 @@ impl<R: Registry> App for System<R> {
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
         let before = self.card.replace(card);
         let step = self.tell_all(device, |here, with| here.sd_card(card, with));
-        let began_with = self.began_with;
-        let Some(stand) = self.stand_mut() else { return self.follow_here(step, device) };
-        let is_other = stand.hear(before, card);
-        match card {
-            SdCard::Ready { serial, .. } if stand.trouble.problem == CardProblem::Unusable => {
-                if began_with.is_some_and(|before| before != serial) {
-                    self.begin_on_another(device)
-                } else {
-                    self.go_on(device)
-                }
-            }
-            _ if is_other => Change::Opened,
-            _ => Change::Stay,
+        let on = self.place();
+        let mut is_other = false;
+        for stood in self.stood.iter_mut().flatten() {
+            let is_another = stood.stand.hear(before, card);
+            stood.is_back = match card {
+                SdCard::Ready { serial, .. } if stood.stand.trouble.problem == CardProblem::Unusable => Some(serial),
+                _ => None,
+            };
+            is_other |= is_another && stood.place == on;
+        }
+        // The ones below hear of it when the person comes back to them.
+        match self.stood_mut().map(|stood| stood.is_back.take()) {
+            None => self.follow_here(step, device),
+            Some(Some(serial)) => self.can_read(serial, device),
+            Some(None) if is_other => Change::Opened,
+            Some(None) => Change::Stay,
         }
     }
 
@@ -1009,15 +1056,15 @@ macro_rules! areas {
                 }
             }
 
-            fn fold(&self) -> Option<$crate::Spot> {
-                match self {
-                    $(Self::$Name(area) => $crate::Area::fold(area),)*
-                }
-            }
-
             fn is_unsaved(&self) -> bool {
                 match self {
                     $(Self::$Name(area) => $crate::Area::is_unsaved(area),)*
+                }
+            }
+
+            fn fold(&self) -> Option<$crate::Spot> {
+                match self {
+                    $(Self::$Name(area) => $crate::Area::fold(area),)*
                 }
             }
 

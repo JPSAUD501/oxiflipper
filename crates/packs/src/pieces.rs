@@ -90,8 +90,8 @@ pub const fn icon_names(icon: Icon) -> &'static [&'static str] {
         Icon::Dolphin => &["Oxi/Dolphin"],
         Icon::Dark => &["Oxi/Dark"],
         Icon::Tools => &["Oxi/Tools"],
-        Icon::Program => &["Oxi/Program"],
-        Icon::File => &["Oxi/File"],
+        Icon::Program => &["Oxi/Program", "Archive/js_script_10px"],
+        Icon::File => &["Oxi/File", "Archive/unknown_10px"],
         Icon::Disk => &["Oxi/Disk"],
     }
 }
