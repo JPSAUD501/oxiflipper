@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Every screen, and each way that it goes wrong, for the pictures and for the tests. Those that send or write are not
-//! here, because only the person gets to them: the shell leaves such a screen when no key opened it.
+//! Every screen, and each way that it goes wrong, for the pictures and for the tests. Those that send or write are here
+//! too, and do neither: nobody does the work of a scene.
 
 use oxiflipper_cards::{Currency, Date, Moment, Money, Time, lists::List};
 use oxiflipper_desfire::Generation;
@@ -9,14 +9,14 @@ use oxiflipper_design::{Alphabet, Keyboard, Line, Scroll, Text};
 use oxiflipper_files::{Error, Fault};
 use oxiflipper_ports::NearFault;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_tags::{Broken, Hearing, Naming};
+use oxiflipper_tags::{Broken, Hearing, Naming, Reader};
 use oxiflipper_ui::Both;
 use oxiflipper_ultralight::{Model, Outcome};
 
 use crate::{
     Answers, Classic, Commands, Copied, Data, Exchange, Fact, Hand, How, InHand, Kind, Level, Lines, LogWindow, Method,
-    Nfc, Note, Numbers, Opens, Paged, Part, Risk, Row, Secret, Style, Talked, There, Uid, Unlocked, Value, Wants, What,
-    Where, Window, Written,
+    Nfc, Note, Numbers, Opening, Opens, Paged, Part, Risk, Row, Secret, Style, Talked, There, Uid, Unlocked, Value,
+    Wants, What, Where, Window, Written,
     card::{Felica, Has, Secrets},
     screen::{Place, Purpose, Rows, SaveLog, Screen, Then, Undoing},
 };
@@ -129,6 +129,21 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("", of(&saved_tag, Screen::At(Place::Ready)));
     give("number", of(&number, Screen::At(Place::Ready)));
     give("long", of(&long, Screen::At(Place::Ready)));
+    let log = LogWindow { frames: 7, before: 0, after: 0, text: Text::of(LOG) };
+    let using = |reader, wrote| {
+        let log = log.clone();
+        Screen::Use { reader, wrote, log, shown: None, ends_after: 0, seconds: 0 }
+    };
+    give("", of(&saved_tag, using(Reader::Unknown, false)));
+    give("new", of(&tag, using(Reader::Unknown, false)));
+    give("number", of(&number, using(Reader::Unknown, false)));
+    give("near", of(&saved_tag, using(Reader::Near, false)));
+    give("asked", of(&saved_tag, using(Reader::Asked, false)));
+    give("wrote", of(&saved_tag, using(Reader::Asked, true)));
+    give("long", of(&long, using(Reader::Asked, false)));
+    let shown = Some(Scroll::default());
+    let said = Screen::Use { reader: Reader::Asked, wrote: false, log: log.clone(), shown, ends_after: 0, seconds: 0 };
+    give("", of(&saved_tag, said));
     give("", of(&with_link, details()));
     give("read", of(&part, details()));
     give("bank", of(&bank, details()));
@@ -247,8 +262,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("empty", of(&transit, data(false, Some(window(&[], 1, 0)))));
     give("lite", of(&lite, data(false, Some(window(&[0x10, 0x04, 0x01], 16, 448)))));
 
-    let window = Some(LogWindow { frames: 7, before: 0, after: 0, text: Text::of(LOG) });
-    give("", of(&saved_tag, Screen::Log { window, scroll: Scroll::default() }));
+    give("", of(&saved_tag, Screen::Log { window: Some(log), scroll: Scroll::default() }));
     give("", of(&saved_tag, Screen::SaveLog(SaveLog::Asked)));
     give("done", of(&saved_tag, Screen::SaveLog(SaveLog::Done)));
     give("failed", of(&saved_tag, Screen::SaveLog(SaveLog::Failed(ProblemCode::Exists))));
@@ -272,6 +286,15 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("one", of(&saved_tag, copy_ready(there(true))));
     give("another", of(&saved_tag, copy_ready(there(false))));
     give("missing", of(&part, Screen::CopyReady { there: None, is_looking: false }));
+    let to = There { uid, fits: true };
+    let copying = |place| Screen::Copying { to, place, done: 40, total: 135, over: None, is_asked: false };
+    for (words, place) in [("", Where::Here), ("away", Where::Away), ("another", Where::Another)] {
+        give(words, of(&saved_tag, copying(place)));
+    }
+    give("long", of(&long, copying(Where::Away)));
+    let nobody = There { uid: Uid::default(), fits: true };
+    let waits = Screen::Copying { to: nobody, place: Where::Here, done: 0, total: 0, over: None, is_asked: true };
+    give("wait", of(&saved_tag, waits));
     for (words, copied) in [
         ("", Copied::Done),
         ("partly", Copied::Partly(3)),
@@ -282,7 +305,6 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         ("another", Copied::Another),
         ("nobody", Copied::Nobody),
     ] {
-        let to = There { uid, fits: true };
         let over =
             Screen::Copying { to, place: Where::Here, done: 135, total: 135, over: Some(copied), is_asked: false };
         give(words, of(&saved_tag, over));
@@ -300,6 +322,15 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let typed = Nfc { method: Method::Typed(secret), ..of(&part, ready(Some((secret, Risk::LocksAfter(7))))) };
     give("locks", typed);
     give("unknown", of(&part, ready(Some((secret, Risk::Unknown)))));
+    for (words, says_nothing) in [("", false), ("nothing", true)] {
+        give(words, of(&part, Screen::Listening { says_nothing, seconds: 0 }));
+    }
+    for (words, is_here) in [("", true), ("wait", false)] {
+        let with = Opening::Ready(secret, Risk::NoLimit);
+        give(words, of(&part, Screen::Unlocking { with, is_here }));
+    }
+    let long_part = InHand { path: long.path.clone(), ..part.clone() };
+    give("long", of(&long_part, Screen::Unlocking { with: Opening::Ready(secret, Risk::NoLimit), is_here: true }));
     for (words, unlocked) in [
         ("", Unlocked::All { read: 135, total: 135 }),
         ("part", Unlocked::Some { read: 133, total: 135 }),
@@ -323,6 +354,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("", nothing(Screen::Speaks { lines: speaks, scroll: Scroll::default() }));
     if let Some(commands) = Commands::new("60 30A0 3000") {
         let exchange = Exchange { how: How::FramesA, commands, within: 50, has_checksum: true };
+        give("", nothing(Screen::Talking { exchange: exchange.clone(), over: None }));
         for (words, count, talked) in [
             ("", 3, Talked::All),
             ("nobody", 0, Talked::Nobody),
@@ -338,6 +370,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     }
     let bytes = [0x04, 0xA1, 0x7C, 0x51];
     let written = Written { bytes, password: None, for_good: false, over: None };
+    give("", nothing(Screen::Page { page: 41, write: None, over: None }));
+    give("write", nothing(Screen::Page { page: 41, write: Some(written), over: None }));
     for (words, write, paged) in [
         ("", None, Paged::Over(Outcome::Read(bytes))),
         ("hidden", None, Paged::Over(Outcome::Hidden)),
