@@ -46,17 +46,20 @@ pub struct Room<A: Area> {
     area: A,
     works: Works<<A as Area>::Work>,
     rests: Option<Rests>,
+    /// The part that led to the screen that is on, until the code of that one is there.
+    led: Option<u8>,
 }
 
 impl<A: Area> Default for Room<A> {
     fn default() -> Self {
-        Self { area: A::default(), works: Works::default(), rests: None }
+        Self { area: A::default(), works: Works::default(), rests: None, led: None }
     }
 }
 
 /// What its code said last before it went, for whoever has to know while it is not there.
 #[derive(Stays)]
 struct Rests {
+    /// None as well on the way to another part, which did not say anything yet.
     spot: Option<Spot>,
     is_unsaved: bool,
     /// The card went in or out since then.
@@ -118,20 +121,32 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
         Some(seat)
     }
 
-    /// Whether the code that is there is that of the screen that is on.
-    fn is_awake(&self) -> bool {
-        self.code.is_some() && self.room.area.part() == self.part
-    }
-
     /// Brings the code of the screen that is on, when it is not there. The code of another part goes first, because there
     /// may be no room for both.
     pub fn wake(&mut self, memory: &mut M) -> Result<(), Lack> {
-        if self.is_awake() {
-            return Ok(());
+        if !self.is_awake() {
+            if let Some(code) = &self.code {
+                let room = &mut *self.room;
+                room.rests = Some(Rests { spot: None, is_unsaved: code.is_unsaved(&room.area), has_card_news: false });
+                room.led = Some(self.part);
+            }
+            self.load(self.room.area.part(), memory)?;
         }
+        self.room.led = None;
+        Ok(())
+    }
+
+    /// Brings the code that led to the screen that is on, in the place of the one that does not come. There may be none,
+    /// because nothing did.
+    pub fn wake_before(&mut self, memory: &mut M) -> Option<Result<(), Lack>> {
+        let led = self.room.led?;
+        Some(self.load(led, memory))
+    }
+
+    fn load(&mut self, part: u8, memory: &mut M) -> Result<(), Lack> {
         self.code = None;
-        self.part = self.room.area.part();
-        self.code = Some(load(LINE as u8, self.part, memory)?);
+        self.part = part;
+        self.code = Some(load(LINE as u8, part, memory)?);
         Ok(())
     }
 
@@ -242,6 +257,9 @@ pub trait Screens<R: Registry> {
     fn returned(&mut self, returned: Returned<'_>, with: &mut With<'_, '_, R>) -> Step;
     fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step;
     fn again(&mut self, with: &mut With<'_, '_, R>) -> Step;
+    fn turn_back(&mut self, with: &mut With<'_, '_, R>) -> Step;
+    /// Whether the code that is there is that of the screen that is on.
+    fn is_awake(&self) -> bool;
     /// Where to begin it again when it makes room, or nothing when that would lose something.
     fn spot(&self) -> Option<Spot>;
     fn is_unsaved(&self) -> bool;
@@ -317,6 +335,14 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
 
     fn again(&mut self, with: &mut With<'_, '_, R>) -> Step {
         self.does(with, |code, area, around| code.again(area, around))
+    }
+
+    fn turn_back(&mut self, with: &mut With<'_, '_, R>) -> Step {
+        self.does(with, |code, area, around| code.turn_back(area, around))
+    }
+
+    fn is_awake(&self) -> bool {
+        self.code.is_some() && self.room.area.part() == self.part
     }
 
     fn spot(&self) -> Option<Spot> {

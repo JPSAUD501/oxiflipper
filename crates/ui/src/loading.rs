@@ -35,6 +35,9 @@ pub(crate) enum What {
     /// needed the memory, and hears what came of that. `is_back` is whether Back was pressed meanwhile. It goes to the
     /// screen once that is there, because only the screen knows what is before it.
     GoesOn { came: Option<Came>, is_back: bool },
+    /// The next screen did not come, and the person goes back from it. This is the part that led there, which knows what is
+    /// before.
+    TurnsBack,
     /// A program asked for it.
     Asked,
 }
@@ -73,6 +76,6 @@ impl Loading {
 
     /// Whether the area that is on has no code, so that nothing but the last picture says where the person is.
     pub(crate) const fn is_blank(&self) -> bool {
-        matches!(self.what, What::GoesOn { .. })
+        matches!(self.what, What::GoesOn { .. } | What::TurnsBack)
     }
 }

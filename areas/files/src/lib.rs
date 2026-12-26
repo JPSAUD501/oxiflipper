@@ -578,6 +578,14 @@ impl Files {
         };
     }
 
+    fn stop_typing(&mut self, naming: Naming) -> Step {
+        match self.after_typing(naming) {
+            After::Menu if self.begin == Begin::Find => Step::Leave,
+            After::Out(_) => Step::Leave,
+            after => self.go(after),
+        }
+    }
+
     fn after_typing(&self, naming: Naming) -> After {
         match naming {
             Naming::NewFolder(Some(act)) | Naming::New(act) => After::Place(act),
@@ -636,11 +644,7 @@ impl Files {
         let naming = *naming;
         match keyboard.touch(touch, is_ok, around.settings().turn, around.now) {
             Typing::Going => Change::Moved.into(),
-            Typing::Left => match self.after_typing(naming) {
-                After::Menu if self.begin == Begin::Find => Step::Leave,
-                After::Out(_) => Step::Leave,
-                after => self.go(after),
-            },
+            Typing::Left => self.stop_typing(naming),
             Typing::Saved => {
                 let name = Line::of(keyboard.text());
                 typed(self, naming, name, around)
@@ -1091,6 +1095,25 @@ impl Area for Files {
                 Change::Opened.into()
             }
             _ => Change::Returned.into(),
+        }
+    }
+
+    fn turn_back(&mut self, _: &mut Us<'_, '_>) -> Step {
+        match &self.screen {
+            Screen::Job(job) => self.go(self.after_no(job.task, ProblemCode::StoppedByPerson)),
+            Screen::Typing { naming, .. } => self.stop_typing(*naming),
+            Screen::Note(_, after) => self.go(*after),
+            Screen::List(List { kind: Kind::Pick | Kind::Place(_), .. }) | Screen::Ending { .. } | Screen::Weighing => {
+                self.back_to_menu()
+            }
+            Screen::Question { .. } => self.keep(),
+            // What led to the lists and to the menu is done.
+            Screen::List(_)
+            | Screen::Menu
+            | Screen::Reader(_)
+            | Screen::Details(_)
+            | Screen::Options { .. }
+            | Screen::Answer { .. } => Step::Leave,
         }
     }
 

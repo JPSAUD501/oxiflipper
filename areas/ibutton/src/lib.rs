@@ -1118,6 +1118,10 @@ impl Area for Ibutton {
         Change::Returned.into()
     }
 
+    fn turn_back(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
+        if self.part() == 0 { self.back(around.settings().language) } else { self.leave_copy() }
+    }
+
     fn fold(&self) -> Option<Spot> {
         let is_whole = matches!(
             self.screen,

@@ -842,6 +842,10 @@ impl Area for Rfid {
         }
     }
 
+    fn turn_back(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
+        self.back()
+    }
+
     fn fold(&self) -> Option<Spot> {
         if !self.way.is_empty() {
             return None;

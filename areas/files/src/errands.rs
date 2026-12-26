@@ -159,7 +159,7 @@ impl Files {
     }
 
     /// A no to the question.
-    fn keep(&mut self) -> Step {
+    pub(crate) fn keep(&mut self) -> Step {
         match (&self.screen, self.source) {
             (Screen::Question { ask: Ask::Empty { .. }, .. }, Source::Trash { row, .. }) => self.go(After::Trash(row)),
             _ => self.back_to_menu(),
