@@ -253,6 +253,47 @@ fn events_go_on_after_the_cable_was_out() {
 }
 
 #[test]
+fn a_program_sets_an_alarm_answers_it_and_turns_the_device_off() {
+    let (bench, device) = Bench::paired("alarm", false);
+    let (hears, heard) = mpsc::channel();
+    let follows = bench.device();
+    thread::spawn(move || {
+        for event in follows.with_patience(LONG).events(0).expect("it is paired").map_while(Result::ok) {
+            let _ = match event.what {
+                Some(What::Setting(setting)) => hears.send(format!("{} {}", setting.key, setting.value)),
+                Some(What::Alarms(alarms)) => hears.send(format!("rings {}", alarms.is_ringing)),
+                _ => continue,
+            };
+        }
+    });
+    let hear = || heard.recv_timeout(LONG).expect("something changed");
+
+    let set = json!({ "key": "display.light", "value": "40" });
+    assert_eq!(run(&device, "settings.set", set).expect("it can be that")["after"], "40");
+    // It says so once whoever set it is done with it.
+    bench.flipper.pass(3_000);
+    assert_eq!(hear(), "display.light 40");
+
+    let alarm = run(&device, "alarm.save", json!({ "hour": 12, "minute": 1 })).expect("there is room");
+    assert_eq!(alarm["rings_in"], 1);
+    bench.flipper.pass(3_000);
+    assert_eq!(hear(), "rings false");
+    bench.flipper.pass(60_000);
+    bench.sees(|notice| *notice == Notice::Rings { hour: 12, minute: 1 });
+    assert_eq!(hear(), "rings true");
+    let answered = run(&device, "alarm.answer", json!({ "answer": "LATER" })).expect("it rings");
+    assert_eq!(answered["rings_in"], 9);
+    assert_eq!(hear(), "rings false");
+
+    run(&device, "device.off", json!({})).expect("nothing goes on");
+    bench.flipper.pass(5_000);
+    bench.sees(|notice| *notice == Notice::TurnedOff);
+    bench.flipper.act(Act::Press(Key::Ok));
+    let light = run(&bench.device(), "settings.get", json!({ "key": "display.light" }));
+    assert_eq!(light.expect("it is on again")["value"], "40");
+}
+
+#[test]
 fn what_is_not_marked_as_planned_works() {
     let (_bench, device) = Bench::paired("promises", false);
     for operation in operations() {

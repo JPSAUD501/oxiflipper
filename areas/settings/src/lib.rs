@@ -21,6 +21,7 @@ use oxiflipper_ui::{
 
 mod agent;
 mod guests;
+mod news;
 mod passcode;
 mod ringer;
 mod rows;
@@ -30,8 +31,9 @@ mod work;
 
 use agent::Wanted;
 pub use agent::answer;
-pub use ringer::Ringer;
+pub use news::{Changed, News};
 use passcode::{After, Asking, Given};
+pub use ringer::Ringer;
 use rows::{ABOUT, BATTERY, DELETE_ALL, FORMAT, Item, NAME, Note, Page, RESET, SPEED, Seen, TURN_OFF};
 use say::short;
 pub use work::{Found, Topic, Work, run};

@@ -8436,6 +8436,8 @@ pub mod oxi {
         Job(Job<'a>),
         Lock(EventLockChanged),
         Card(EventCardChanged),
+        Setting(EventSettingChanged<'a>),
+        Alarms(EventAlarmsChanged),
         App(EventAppChanged<'a>),
         Notice(EventNoticeChanged<'a>),
         Battery(EventBatteryChanged),
@@ -8451,6 +8453,8 @@ pub mod oxi {
                 Self::Job(message) => (5, message),
                 Self::Lock(message) => (6, message),
                 Self::Card(message) => (7, message),
+                Self::Setting(message) => (260, message),
+                Self::Alarms(message) => (261, message),
                 Self::App(message) => (340, message),
                 Self::Notice(message) => (341, message),
                 Self::Battery(message) => (342, message),
@@ -8851,6 +8855,38 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.level));
             to.number(2, u64::from(self.is_ready));
+        }
+    }
+
+    /// A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that they go through.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventSettingChanged<'a> {
+        /// As "settings.get" knows it.
+        pub key: &'a str,
+        pub value: &'a str,
+    }
+
+    impl Write for EventSettingChanged<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.key, 48);
+            to.text(2, self.value, 96);
+        }
+    }
+
+    /// One of them rings or rings no more, or the list is another one.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventAlarmsChanged {
+        pub is_ringing: bool,
+        /// What the alarm that rings was set to. 0 when none does.
+        pub hour: u32,
+        pub minute: u32,
+    }
+
+    impl Write for EventAlarmsChanged {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_ringing));
+            to.number(2, u64::from(self.hour));
+            to.number(3, u64::from(self.minute));
         }
     }
 

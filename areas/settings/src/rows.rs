@@ -588,9 +588,9 @@ impl Rows<'_> {
             Item::Open(Page::Name) => open(NAME).detail(Detail::Text(Name(self.name()).into())),
             Item::Open(Page::Alarms) => {
                 let next = say::next_alarm(self.alarms, now);
-                text = next.map(say::rings_at).map_or(Short::of(say(NONE)), |(hour, minute)| {
-                    say::time(hour, minute, &settings.clock)
-                });
+                text = next
+                    .map(say::rings_at)
+                    .map_or(Short::of(say(NONE)), |(hour, minute)| say::time(hour, minute, &settings.clock));
                 open(Page::Alarms.title()).detail(Detail::Text(text.as_str().into()))
             }
             // Held upright its whole name has no room.

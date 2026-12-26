@@ -5,22 +5,26 @@
 
 use std::collections::VecDeque;
 
+use oxiflipper_area_home as home;
+use oxiflipper_area_settings as settings;
 use oxiflipper_catalog::System;
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
-    Ticket,
+    Ticket, problem,
 };
 use oxiflipper_protocol::{
+    Kept, LARGEST, Write as _, Writer,
     oxi::{
-        ActorWay, JobFound, Problem, ProblemCode, ProblemRetry, Reply, Request, ScreenImageResult,
-        ScreenImageResultTurn, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
+        ActorWay, JobFound, ProblemCode, Reply, Request, ScreenImageResult, ScreenImageResultTurn, SignalSendResult,
+        StatusResult, TagReadResult, TagReadTechnology,
     },
     pb::{CommandStatus as Status, HeardMainContent as Heard, SaidMainContent as Said},
     storage::{File, FileType, InfoResponse, ListResponse, Md5sumResponse, ReadResponse, StatResponse},
     system::DeviceInfoResponse,
 };
-use oxiflipper_ui::{Condition, Settings, Shell, settings::LockAfter};
+use oxiflipper_storage::Stamp;
+use oxiflipper_ui::{Condition, Has, Settings, Shell, settings::LockAfter};
 
 use super::card::{Card, Entry};
 use crate::picture::Picture;
@@ -93,11 +97,19 @@ pub enum Notice {
     Ended {
         job: u32,
     },
+    Rings {
+        hour: u8,
+        minute: u8,
+    },
+    TurnedOff,
 }
 
 pub struct Flipper {
     link: Link<SESSIONS>,
     shell: Shell<System>,
+    ringer: settings::Ringer,
+    rings: Option<(u8, u8)>,
+    news: settings::News,
     card: Card,
     /// The number of it. A program keeps the secret of a pairing by that.
     chip: String,
@@ -142,20 +154,37 @@ enum Content {
     Info(&'static str, String),
     Files(Vec<Entry>),
     Found(Entry),
-    Part { data: Vec<u8>, size: u32 },
+    Part {
+        data: Vec<u8>,
+        size: u32,
+    },
     Md5(String),
-    Space { total: u64, free: u64 },
-    Status { has_card: bool },
-    Image { revision: u32, picture: Picture },
-    Unsupported,
+    Space {
+        total: u64,
+        free: u64,
+    },
+    Status {
+        has_card: bool,
+    },
+    Image {
+        revision: u32,
+        picture: Picture,
+    },
+    /// A reply as its bytes.
+    Kept(Vec<u8>),
+    Problem(ProblemCode),
 }
 
 impl Flipper {
     /// Two that run at once need two chips. With `is_planned` it also pretends to do what no firmware does yet.
     pub fn new(chip: String, is_planned: bool) -> Self {
+        let shell = shell(settings_of_new());
         Self {
             link: Link::new(areas(is_planned), [None; MOST_PAIRINGS], number()),
-            shell: shell(),
+            ringer: settings::Ringer::new(&home::ALARM),
+            rings: None,
+            news: settings::News::new(&shell),
+            shell,
             card: Card::new(),
             chip,
             is_planned,
@@ -173,7 +202,12 @@ impl Flipper {
     }
 
     pub fn connect(&mut self) -> Option<SessionId> {
-        self.link.open(ActorWay::Simulator, MANNERS)
+        if self.is_off() { None } else { self.link.open(ActorWay::Simulator, MANNERS) }
+    }
+
+    /// Any key turns it on again.
+    pub fn is_off(&self) -> bool {
+        self.shell.is_off()
     }
 
     pub fn disconnect(&mut self, session: SessionId) {
@@ -201,6 +235,9 @@ impl Flipper {
     pub fn act(&mut self, act: Act) {
         let now = self.now as u32;
         match act {
+            Act::Press(_) | Act::Hold(_) if self.is_off() => self.act(Act::Restart),
+            Act::Restart => self.restart(),
+            _ if self.is_off() => {}
             Act::Yes | Act::No => {
                 let Some(question) = self.question.take() else { return };
                 let decision = if act == Act::Yes { Decision::Yes(token()) } else { Decision::No };
@@ -229,15 +266,18 @@ impl Flipper {
             }
             Act::FillCard => self.card.fill(),
             Act::Unplug => self.link.ask_again(ActorWay::Simulator),
-            Act::Restart => {
-                let pairings: [Option<Pairing>; MOST_PAIRINGS] = *self.link.pairings();
-                let card = std::mem::replace(&mut self.card, Card::new());
-                let chip = std::mem::take(&mut self.chip);
-                let notices = self.notices();
-                let link = Link::new(areas(self.is_planned), pairings, number());
-                *self = Self { link, card, notices, now: self.now, ..Self::new(chip, self.is_planned) };
-            }
         }
+    }
+
+    fn restart(&mut self) {
+        let pairings: [Option<Pairing>; MOST_PAIRINGS] = *self.link.pairings();
+        let card = std::mem::replace(&mut self.card, Card::new());
+        let chip = std::mem::take(&mut self.chip);
+        let notices = self.notices();
+        let link = Link::new(areas(self.is_planned), pairings, number());
+        let shell = shell(std::mem::replace(&mut self.shell.settings, settings_of_new()));
+        let news = settings::News::new(&shell);
+        *self = Self { link, card, notices, shell, news, now: self.now, ..Self::new(chip, self.is_planned) };
     }
 
     fn stops(&mut self) -> bool {
@@ -251,14 +291,27 @@ impl Flipper {
 
     /// Does all that there is to do by now. `now` is in milliseconds, and only goes up. Gives the sessions that are over.
     pub fn go_on(&mut self, now: u64) -> Vec<SessionId> {
+        let was_off = self.is_off();
         while self.now < now {
             self.now = now.min(self.now + TICK);
             self.shell.tick(self.now as u32);
+            if self.is_off() {
+                continue;
+            }
+            self.shell.condition = Some(condition(self.now));
+            self.ringer.tick(&mut self.shell, date(self.now));
             if let Some((key, _)) = self.held.take_if(|(_, until)| *until <= self.now) {
                 self.shell.up(key, self.now as u32);
             }
         }
+        if self.is_off() {
+            if !was_off {
+                self.notices.push(Notice::TurnedOff);
+            }
+            return Vec::new();
+        }
         self.link.set_locked(self.shell.is_locked());
+        self.follow_settings();
         self.work();
         let over = self.obey();
         self.answer();
@@ -271,10 +324,30 @@ impl Flipper {
         over
     }
 
+    /// Says what changed to the programs that follow it.
+    fn follow_settings(&mut self) {
+        let Self { link, shell, ringer, news, .. } = self;
+        let mut are_alarms_others = self.rings != ringer.rings();
+        if let Some(kept) = shell.has_settings_to_keep() {
+            news.look(shell, &mut |changed| match changed {
+                settings::Changed::Setting { key, value } => link.setting_changed(key, value),
+                settings::Changed::Alarms => are_alarms_others = true,
+            });
+            shell.settings_are_kept(kept);
+        }
+        if are_alarms_others {
+            link.alarms_changed(ringer.rings());
+        }
+        if self.rings != ringer.rings() {
+            self.rings = ringer.rings();
+            self.notices.extend(self.rings.map(|(hour, minute)| Notice::Rings { hour, minute }));
+        }
+    }
+
     fn obey(&mut self) -> Vec<SessionId> {
         let mut over = Vec::new();
         loop {
-            let Self { link, card, chip, .. } = self;
+            let Self { link, card, chip, shell, ringer, .. } = self;
             let Some(order) = link.next(self.now) else { return over };
             match order {
                 Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
@@ -292,8 +365,15 @@ impl Flipper {
                         Request::ScreenImage => {
                             Content::Image { revision: self.revision, picture: self.picture.clone() }
                         }
-                        // The shell can do these, and nothing here asks it to yet.
-                        _ => Content::Unsupported,
+                        // The settings answer theirs. The shell can do most of the others, and nothing here asks it to yet.
+                        _ => {
+                            let mut content = Content::Problem(ProblemCode::Unsupported);
+                            let give = &mut |reply: Reply<'_>| content = Content::Kept(written(&reply));
+                            match settings::answer((shell, ringer), &asked, date(self.now), give) {
+                                Ok(()) => content,
+                                Err(why) => Content::Problem(why),
+                            }
+                        }
                     };
                     self.answers.push_back((ticket, Answer::with(content)));
                 }
@@ -398,16 +478,49 @@ impl Flipper {
 }
 
 fn areas(is_planned: bool) -> Areas {
-    let areas = Areas::NONE.with(Area::Device).with(Area::Storage).with(Area::Screen);
+    let areas = Areas::NONE.with(Area::Device).with(Area::Storage).with(Area::Screen).with(Area::Settings);
     if is_planned { areas.with(Area::Tags).with(Area::Signals) } else { areas }
 }
 
-fn shell() -> Shell<System> {
+fn settings_of_new() -> Settings {
     let mut settings = Settings { sound: Some(false), ..Settings::default() };
     settings.lock.after = LockAfter::Never;
+    settings
+}
+
+fn shell(settings: Settings) -> Shell<System> {
     let mut shell = Shell::new(System::default(), settings);
-    shell.condition = Some(Condition { time: Text::of("12:00"), battery: Some(87), ..Condition::default() });
+    shell.condition = Some(condition(0));
+    shell.has = Has { turn_off: true, ..Has::default() };
     shell
+}
+
+/// It is always December of 2026 there, and each run begins on the first of it, a Tuesday, at 12:00.
+fn date(now: u64) -> Stamp {
+    let seconds = now / 1_000 + 12 * 60 * 60;
+    let of_day = seconds % (24 * 60 * 60);
+    Stamp {
+        year: 2026,
+        month: 12,
+        day: 1 + (seconds / (24 * 60 * 60) % 31) as u8,
+        hour: (of_day / 3_600) as u8,
+        minute: (of_day / 60 % 60) as u8,
+        second: (of_day % 60) as u8,
+    }
+}
+
+fn condition(now: u64) -> Condition {
+    let Stamp { hour, minute, .. } = date(now);
+    let time = Text::from_format(format_args!("{hour:02}:{minute:02}"));
+    Condition { time, battery: Some(87), ..Condition::default() }
+}
+
+fn written(reply: &Reply<'_>) -> Vec<u8> {
+    let mut room = [0; LARGEST];
+    let mut writer = Writer::new(&mut room);
+    reply.write(&mut writer);
+    let length = writer.finish().expect("no answer is longer than a message can be");
+    room[..length].into()
 }
 
 fn answers(card: &mut Card, chip: &str, asked: &Heard<'_>) -> Vec<Answer> {
@@ -501,9 +614,9 @@ impl Answer {
                 let image = ScreenImageResult { revision: *revision, turn, picture: &picture.dots };
                 return link.reply(ticket, Reply::ScreenImage(image));
             }
-            Content::Unsupported => {
-                let (code, retry) = (ProblemCode::Unsupported, ProblemRetry::Never);
-                return link.reply(ticket, Reply::Problem(Problem { code, retry, ..Problem::default() }));
+            Content::Kept(reply) => return link.reply_kept(ticket, Kept(reply)),
+            Content::Problem(code) => {
+                return link.reply(ticket, Reply::Problem(problem(*code)));
             }
         };
         link.say(ticket, self.status, content, self.has_more)

@@ -6014,7 +6014,7 @@ pub struct Event {
     /// There was more before this one, and it is gone. Read the state again.
     #[prost(bool, tag = "3")]
     pub is_after_loss: bool,
-    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344")]
+    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344, 260, 261")]
     pub what: ::core::option::Option<event::What>,
 }
 /// Nested message and enum types in `Event`.
@@ -6103,6 +6103,27 @@ pub mod event {
         #[prost(bool, tag = "2")]
         pub is_ready: bool,
     }
+    /// A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that
+    /// they go through.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct SettingChanged {
+        /// As "settings.get" knows it.
+        #[prost(string, tag = "1")]
+        pub key: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub value: ::prost::alloc::string::String,
+    }
+    /// One of them rings or rings no more, or the list is another one.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct AlarmsChanged {
+        #[prost(bool, tag = "1")]
+        pub is_ringing: bool,
+        /// What the alarm that rings was set to. 0 when none does.
+        #[prost(uint32, tag = "2")]
+        pub hour: u32,
+        #[prost(uint32, tag = "3")]
+        pub minute: u32,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum What {
         #[prost(message, tag = "4")]
@@ -6123,6 +6144,10 @@ pub mod event {
         Home(HomeChanged),
         #[prost(message, tag = "344")]
         Dolphin(DolphinChanged),
+        #[prost(message, tag = "260")]
+        Setting(SettingChanged),
+        #[prost(message, tag = "261")]
+        Alarms(AlarmsChanged),
     }
 }
 /// Sends each event as it happens, from the one after a number.

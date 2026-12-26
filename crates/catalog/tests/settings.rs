@@ -16,8 +16,8 @@ use oxiflipper_ports::{
 };
 use oxiflipper_pretend::{Clock, Machine, Tasks};
 use oxiflipper_protocol::oxi::{
-    AlarmAnswer, AlarmAnswerAnswer, AlarmDelete, AlarmSave, CardFormat, JobFound, Operation, ProblemCode, Reply, Request, ScreenContent, SettingsGet,
-    SettingsList, SettingsSet,
+    AlarmAnswer, AlarmAnswerAnswer, AlarmDelete, AlarmSave, CardFormat, JobFound, Operation, ProblemCode, Reply,
+    Request, ScreenContent, SettingsGet, SettingsList, SettingsSet,
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
@@ -569,13 +569,15 @@ fn a_program_gets_every_setting_once() {
             listed.extend(list.settings.iter().map(|setting| setting.key.to_owned()));
             next = list.next;
         };
-        settings::answer((&mut port.device.shell, &mut port.ringer), &request, NOW, give).expect("it can always be read");
+        settings::answer((&mut port.device.shell, &mut port.ringer), &request, NOW, give)
+            .expect("it can always be read");
         if next == 0 {
             break;
         }
         after = next;
     }
     assert_eq!(listed, there);
+    assert!(there.len() + Alarms::MOST <= settings::News::MOST, "nobody would hear of the last ones");
     for key in there {
         assert!(port.answer(&Request::SettingsGet(SettingsGet { key: &key })).is_ok(), "{key}");
     }

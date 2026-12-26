@@ -75,6 +75,11 @@ impl Ringer {
         }
     }
 
+    /// The time that the one that rings now was set to, for the programs that follow what changes.
+    pub fn rings(&self) -> Option<(u8, u8)> {
+        self.rings.as_ref().map(|rings| rings.at)
+    }
+
     /// Stops the one that rings, or puts it off, for a program. Gives how many minutes there are until it rings again.
     pub(crate) fn answer<A: App>(
         &mut self,

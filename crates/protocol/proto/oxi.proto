@@ -578,6 +578,20 @@ message Event {
     uint32 level = 1;
     bool is_ready = 2;
   }
+  // A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that
+  // they go through.
+  message SettingChanged {
+    // As "settings.get" knows it.
+    string key = 1 [(size) = {bytes: 48}];
+    string value = 2 [(size) = {bytes: 96}];
+  }
+  // One of them rings or rings no more, or the list is another one.
+  message AlarmsChanged {
+    bool is_ringing = 1;
+    // What the alarm that rings was set to. 0 when none does.
+    uint32 hour = 2;
+    uint32 minute = 3;
+  }
 
   // It only goes up, until the device starts again. A gap is fine: what something newer made useless is left out.
   uint32 number = 1;
@@ -594,6 +608,8 @@ message Event {
     BatteryChanged battery = 342;
     HomeChanged home = 343;
     DolphinChanged dolphin = 344;
+    SettingChanged setting = 260;
+    AlarmsChanged alarms = 261;
   }
 }
 

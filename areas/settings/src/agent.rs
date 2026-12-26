@@ -8,10 +8,11 @@ use core::fmt::Write as _;
 use oxiflipper_design::Text;
 use oxiflipper_ports::machine::{CardFacts, CardIs, Charging, Power, Speeds};
 use oxiflipper_protocol::oxi::{
-    self, AlarmAnswerAnswer, AlarmAnswerResult, AlarmListResult, AlarmSave, BatteryReadResult, BatteryReadResultState, CardFormatResult, CardMeasureResult,
-    CardMeasureResultSpeed, CardReadResult, CardReadResultState, CardReleaseResult, CardUseResult, JobFound, Operation,
-    ProblemCode, Reply, Request, SettingCounts, SettingsGetResult, SettingsGetResultKind, SettingsListResult,
-    SettingsListResultListed, SettingsSet, SettingsSetResult,
+    self, AlarmAnswerAnswer, AlarmAnswerResult, AlarmListResult, AlarmSave, BatteryReadResult, BatteryReadResultState,
+    CardFormatResult, CardMeasureResult, CardMeasureResultSpeed, CardReadResult, CardReadResultState,
+    CardReleaseResult, CardUseResult, JobFound, Operation, ProblemCode, Reply, Request, SettingCounts,
+    SettingsGetResult, SettingsGetResultKind, SettingsListResult, SettingsListResultListed, SettingsSet,
+    SettingsSetResult,
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
@@ -172,7 +173,7 @@ fn battery(power: Power, charge_up_to: u32) -> BatteryReadResult {
 /// How many settings one answer has.
 const LISTED: usize = 6;
 /// Longer than the name of any setting with its group.
-type Key = Text<48>;
+pub(crate) type Key = Text<48>;
 type Value = Text<LONGEST>;
 
 /// Answers what a program asks about the settings and the alarms, and turns the device off for one, whatever screen is on. `give` gets the answer once,
@@ -234,7 +235,7 @@ pub fn answer<A: App>(
 }
 
 /// The alarms have operations of their own, and what they are kept as says nothing to anybody.
-const ALARMS: &str = "alarms";
+pub(crate) const ALARMS: &str = "alarms";
 
 fn page_of(group: &'static str, setting: &Setting<'_>) -> &'static str {
     if setting.page.is_empty() { group } else { setting.page }

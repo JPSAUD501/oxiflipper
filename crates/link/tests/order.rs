@@ -810,6 +810,27 @@ fn a_slow_program_gets_the_last_event_of_each_thing() {
 }
 
 #[test]
+fn a_program_hears_that_it_missed_the_change_of_a_setting() {
+    let mut device = Device::new();
+    let id = device.paired();
+    device.ask(id, 2, "events.follow", json!({}));
+    let mut said = |changes: &[(&str, &str)]| -> Vec<_> {
+        changes.iter().for_each(|(key, value)| device.link.setting_changed(key, value));
+        let said = |event: event::What| match event {
+            event::What::Setting(setting) => format!("{} {}", setting.key, setting.value),
+            other => panic!("nothing else changed: {other:?}"),
+        };
+        let events = device.events(id).into_iter();
+        events.map(|event| (event.what.map(said).unwrap_or_default(), event.is_after_loss)).collect()
+    };
+    // The older value of the same one is worth nothing.
+    assert_eq!(said(&[("sound.volume", "20"), ("sound.volume", "30")]), [("sound.volume 30".into(), false)]);
+    let both = [("display.light", "40"), ("sound.volume", "10")];
+    assert_eq!(said(&both), [("sound.volume 10".into(), true)]);
+    assert_eq!(said(&[("display.light", "50")]), [("display.light 50".into(), false)]);
+}
+
+#[test]
 fn a_file_in_parts_is_answered_once() {
     let mut device = Device::new();
     let id = device.paired();

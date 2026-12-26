@@ -196,6 +196,10 @@ impl Board {
     fn go_on(&mut self, now: u64) {
         loop {
             let over = self.flipper.go_on(now);
+            if self.flipper.is_off() {
+                let numbers: Vec<_> = self.programs.keys().copied().collect();
+                numbers.into_iter().for_each(|number| self.leave(number));
+            }
             let mut went_on = false;
             for program in self.programs.values_mut() {
                 let mut room = [0; 4096];
@@ -292,6 +296,8 @@ impl fmt::Display for Notice {
             Self::Stopped(program) => write!(to, "\"{program}\" was stopped. It can only read until you say: go on"),
             Self::Started { job, operation } => write!(to, "Job {job} started: {operation}."),
             Self::Ended { job } => write!(to, "Job {job} ended."),
+            Self::Rings { hour, minute } => write!(to, "The alarm for {hour:02}:{minute:02} rings. ok stops it."),
+            Self::TurnedOff => to.write_str("It is off. Any key turns it on again."),
         }
     }
 }
