@@ -2,7 +2,7 @@
 
 A job is what the device does for a person or a program for a while: learn a signal, save a remote, send it for as long as a key is held. [`crates/app`](../../crates/app) runs them, [`crates/ports`](../../crates/ports) is what they may ask of the device, and [`crates/pretend`](../../crates/pretend) is a device in memory to test them on.
 
-Nothing here ran on a device yet. The ports that have a driver behind them are in [`firmware/src/ports`](../../firmware/src/ports), the card with them. No job runs in the firmware so far, so only examples ask them for something.
+Nothing here ran on a device yet. The ports that have a driver behind them are in [`firmware/src/ports`](../../firmware/src/ports), the card with them. No job runs in the firmware so far. The ones of [infrared](../../firmware/src/jobs/infrared.rs) run over the drivers in [an example](../../firmware/examples/infrared_test.rs).
 
 ## How a job lives
 
@@ -10,7 +10,7 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 
 **What is wanted is decided in one place, and that is the shell.** It gives each work once, and says after every key and every piece of news whether that is still wanted, by the screen that is on and the key that is held. So a way out of a screen that somebody adds later cannot forget to stop a job. The runner starts and stops what it is told and compares nothing. If it did, a held key would send a signal that has an end over and over, and a job that fails at once would start again without end. The two are not joined yet.
 
-**A key that is let go is not Back.** What sends ends the code that is on its way when the key goes up, because half a code is one that no receiver understands. That holds before the job had its first turn too, or it would be up to the order of the tasks whether a short tap opens the gate. Back, the lock and a lost link stop it at once, in the middle of a pulse if need be. Something that writes to a tag ends between two blocks. Whatever was told to stop has one second, a starting point, and is dropped then. Only a job that would leave the device or a tag broken is not stopped, and it is marked as `Critical` from the start. The link knows that too, so a program that wants to stop it hears that it goes on.
+**A key that is let go is not Back.** What sends ends the code that is on its way when the key goes up, because half a code is one that no receiver understands. That holds before the job had its first turn too, or it would be up to the order of the tasks whether a short tap opens the gate. Back, the lock and a lost link stop it at once, in the middle of a pulse if need be. The shell only says that a work is no longer wanted, so whoever joins it to the runner says why: `LetGo` when a key came up, and `Person` for Back and the lock. Something that writes to a tag ends between two blocks. Whatever was told to stop has one second, a starting point, and is dropped then. Only a job that would leave the device or a tag broken is not stopped, and it is marked as `Critical` from the start. The link knows that too, so a program that wants to stop it hears that it goes on.
 
 **One number for each job, whoever started it.** The link counts them, for a person with `Link::begin`. So a program that asks what goes on sees the person's job too, and is told `BUSY` with its number. It may also stop it, as it may do whatever a person can. When the link stops a job it says why, and that reason goes with the job to its end. So the screen and the program hear the same one. The lock and the end of a connection do not stop a person's job through the link, since only the shell knows whether they should.
 
@@ -68,4 +68,4 @@ The lengths of a raw signal, 4,112 bytes for the 1,024 that a file can have, are
 
 `crates/pretend` has a card with a real file system that can be pulled out, a clock that a test moves, pulses that are given and collected, and faults to plant. A job is stopped there after each step that it takes, in each way that it can be stopped. After every one, nothing may be sending or listening, and the remote on the card has to be the old one or the new one, whole.
 
-[`files-test`](../../scripts/files-test/run.py) runs the desks of the firmware in the emulator: five jobs that ask without a pause, a save that takes five seconds, and a card that is pulled out in the middle.
+[`files-test`](../../scripts/files-test/run.py) runs the desks of the firmware in the emulator: five jobs that ask without a pause, a save that takes five seconds, and a card that is pulled out in the middle. [`infrared-test`](../../scripts/infrared-test/run.py) has the shell, the runner, the real drivers and the area of infrared together, and presses the keys.

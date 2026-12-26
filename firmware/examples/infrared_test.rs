@@ -328,10 +328,8 @@ async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, rooms
         let ending = match &work {
             Work::Infrared(work) => {
                 let (held, tell) = (rooms.of(place).infrared(), running.tell());
-                let files = Card::new(desk.card());
-                let job = || {
-                    weighed(jobs::infrared::work(work, permit.as_ref(), shared, &mut rings, files, held, stop, &tell))
-                };
+                let lent = jobs::infrared::Lent { shared, rings: &mut rings, files: Card::new(desk.card()), held };
+                let job = || weighed(jobs::infrared::work(work, permit.as_ref(), lent, stop, &tell));
                 match select(running.run(clock, job), DROP.wait()).await {
                     Either::First(ending) => ending,
                     Either::Second(()) => None,

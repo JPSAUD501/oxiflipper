@@ -32,19 +32,20 @@ fn uses_light(work: &Work) -> bool {
     matches!(work.effect(), Effect::Listens | Effect::Sends)
 }
 
+/// What the task that runs the jobs lends to one of them.
+pub struct Lent<'a> {
+    pub shared: &'static Shared,
+    pub rings: &'a mut Rings<'static>,
+    pub files: Files<'a>,
+    /// The room of its area.
+    pub held: &'a mut Held,
+}
+
 /// Does one work of the area, from the moment that it is its turn. All that it takes rests again when this is dropped.
 ///
-/// `permit` is the one of the order, `held` is the room of its area, and `stop` and `tell` are of the job.
-pub async fn work(
-    work: &Work,
-    permit: Option<&Permit>,
-    shared: &'static Shared,
-    rings: &mut Rings<'static>,
-    files: Files<'_>,
-    held: &mut Held,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Ending {
+/// `permit` is the one of the order, and `stop` and `tell` are of the job.
+pub async fn work(work: &Work, permit: Option<&Permit>, lent: Lent<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
+    let Lent { shared, rings, files, held } = lent;
     let mut turn = None;
     if uses_light(work) {
         let Ok(bench) = stop.race(|| shared.bench.take()).await else { return Ending::Stopped };

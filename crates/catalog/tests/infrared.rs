@@ -734,10 +734,13 @@ fn what_has_the_pin_of_the_module_is_not_disturbed() {
 
 #[test]
 fn what_ends_the_light_of_a_module_while_a_key_is_held_is_told() {
-    let logger = || Taken { by: ports::Holder::of("Logger"), is_cable: false };
-    let harms: [(&dyn Fn(&oxiflipper_pretend::Header), _); 2] = [
-        (&|header| header.pins.use_by(logger()), "Pin 2 is in use"),
-        (&|header| header.power.fail(Some(ports::Fault::BatteryLow)), "The battery is too low"),
+    fn logger() -> Taken {
+        Taken { by: ports::Holder::of("Logger"), is_cable: false }
+    }
+    type Harm = fn(&oxiflipper_pretend::Header);
+    let harms: [(Harm, _); 2] = [
+        (|header| header.pins.use_by(logger()), "Pin 2 is in use"),
+        (|header| header.power.fail(Some(ports::Fault::BatteryLow)), "The battery is too low"),
     ];
     for (harm, says) in harms {
         let mut system = System::default();
