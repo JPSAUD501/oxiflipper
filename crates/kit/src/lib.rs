@@ -13,6 +13,7 @@
 
 mod about;
 mod app;
+mod day;
 mod device;
 mod disk;
 mod files;
@@ -32,6 +33,7 @@ mod words;
 pub use about::{About, Group, License, Origin};
 pub use app::MOST_FACTS;
 pub use app::{Answer, App, Ask, Bytes, Change, OldFile, With};
+pub use day::is_day;
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
 pub use disk::NewDisk;
 pub use files::{Entry, Fault, Files, Over, Space, Trouble, read_lines, save_lines};

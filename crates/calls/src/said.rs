@@ -34,6 +34,8 @@ pub enum Did<'a> {
     Ask(Wish<'a>),
     /// There is nothing to go back to, and it has already saved what it had to.
     Closed,
+    /// The answer will not do, and why.
+    Refused(&'a str),
 }
 
 /// An [`Ask`](oxiflipper_kit::Ask), the same way.
@@ -49,6 +51,9 @@ pub enum Wish<'a> {
     Secret { title: &'a str, longest: u16 },
     Several { title: &'a str, ends: Ends<'a>, empty: &'a str, top: &'a str, most: u8 },
     Type { title: &'a str, through: Through, count: u32 },
+    Optional { title: &'a str, longest: u16, text: &'a str },
+    Date { title: &'a str, date: [u16; 3] },
+    Time { title: &'a str, time: [u8; 2] },
 }
 
 impl Wish<'_> {
@@ -60,11 +65,17 @@ impl Wish<'_> {
                 (1..=most).contains(&least.into()) && most <= Bytes::MOST && bytes.len() <= most
             }
             Self::Number { least, most, .. } => least <= most,
-            Self::Text { longest, .. } | Self::Exact { longest, .. } | Self::Secret { longest, .. } => {
-                (1..=Ask::LONGEST).contains(&longest.into())
-            }
+            Self::Text { longest, .. }
+            | Self::Exact { longest, .. }
+            | Self::Secret { longest, .. }
+            | Self::Optional { longest, .. } => (1..=Ask::LONGEST).contains(&longest.into()),
             Self::Several { most, .. } => (1..=Ask::FILES).contains(&most.into()),
-            Self::Name { .. } | Self::File { .. } | Self::Browse { .. } | Self::Type { .. } => true,
+            Self::Name { .. }
+            | Self::File { .. }
+            | Self::Browse { .. }
+            | Self::Type { .. }
+            | Self::Date { .. }
+            | Self::Time { .. } => true,
         }
     }
 }
@@ -132,6 +143,7 @@ crosses_as!(Did<'a> {
     7 => Returned,
     8 => Ask(wish),
     9 => Closed,
+    10 => Refused(why),
 });
 
 crosses_as!(Wish<'a> {
@@ -145,6 +157,9 @@ crosses_as!(Wish<'a> {
     7 => Secret { title, longest },
     8 => Several { title, ends, empty, top, most },
     9 => Type { title, through, count },
+    10 => Optional { title, longest, text },
+    11 => Date { title, date },
+    12 => Time { title, time },
 });
 
 crosses_as!(Through { 0 => Cable, 1 => Bluetooth });

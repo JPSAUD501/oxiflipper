@@ -144,6 +144,8 @@ enum Kept {
     },
     Secret,
     Typed(Typed),
+    Date([u16; 3]),
+    Time([u8; 2]),
     Nothing,
     Wake,
     Pause,
@@ -177,6 +179,8 @@ impl Event<'_> {
             Event::Answered(Answer::OneOf { file, left }) => keep(file).map(|()| Kept::OneOf { left: left.into() })?,
             Event::Answered(Answer::Secret(secret)) => keep(secret).map(|()| Kept::Secret)?,
             Event::Answered(Answer::Typed(typed)) => Kept::Typed(typed),
+            Event::Answered(Answer::Date(date)) => Kept::Date(date),
+            Event::Answered(Answer::Time(time)) => Kept::Time(time),
             Event::Answered(Answer::Nothing) => Kept::Nothing,
             Event::Touch { touch, is_ok } => Kept::Touch { touch, is_ok },
             Event::Back => Kept::Back,
@@ -217,6 +221,8 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
         Kept::OneOf { left } => app.answered(Known::OneOf { file: word, left }, with),
         Kept::Secret => app.answered(Known::Secret(word.as_str()), with),
         Kept::Typed(typed) => app.answered(Known::Typed(typed), with),
+        Kept::Date(date) => app.answered(Known::Date(date), with),
+        Kept::Time(time) => app.answered(Known::Time(time), with),
         Kept::Nothing => app.answered(Known::Nothing, with),
         Kept::Wake => app.wake(with),
         Kept::ClockSet => app.clock_set(with),
@@ -309,6 +315,7 @@ fn say<A: App>(
         Some(Change::Says(signal)) => Did::Says(*signal),
         Some(Change::Opened) => Did::Opened,
         Some(Change::Returned) => Did::Returned,
+        Some(Change::Refused(why)) => Did::Refused(why),
         Some(Change::Ask(ask)) => Did::Ask(match ask {
             Ask::Text { title, longest, text } => Wish::Text { title, longest: letters(*longest), text: text.as_str() },
             Ask::Exact { title, longest, text } => {
@@ -327,6 +334,11 @@ fn say<A: App>(
                 let (ends, most) = (Ends::new(ends).ok_or(TooMuch)?, u8::try_from(*most).map_err(|_| TooMuch)?);
                 Wish::Several { title, ends, empty, top, most }
             }
+            Ask::Optional { title, longest, text } => {
+                Wish::Optional { title, longest: letters(*longest), text: text.as_str() }
+            }
+            Ask::Date { title, date } => Wish::Date { title, date: *date },
+            Ask::Time { title, time } => Wish::Time { title, time: *time },
             Ask::Type { title, through, count } => Wish::Type { title, through: *through, count: *count },
             Ask::Hex { title, least, most, bytes } => {
                 let size = |count: usize| u16::try_from(count).map_err(|_| TooMuch);

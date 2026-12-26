@@ -87,6 +87,8 @@ pub enum Answer<'a> {
     },
     Secret(&'a str),
     Typed(Typed),
+    Date([u16; 3]),
+    Time([u8; 2]),
 }
 
 crosses_whole!(Called<'a> { now, language, units, name, turn, clock, battery, naming, reached, event });
@@ -118,6 +120,8 @@ crosses_as!(Answer<'a> {
     6 => OneOf { file, left },
     7 => Secret(secret),
     8 => Typed(typed),
+    9 => Date(date),
+    10 => Time(time),
 });
 
 crosses_whole!(Typed { end, count, left_out });
