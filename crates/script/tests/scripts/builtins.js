@@ -9,14 +9,16 @@ let b = Uint8Array([1,2,3,4]).buffer; show(b.foo, b[0], b.length);
 
 //--
 let b = Uint8Array([1,2,3,4]).buffer; b[0] = 1;
+//> = 1
 
 //--
 let b = Uint8Array([1,2,3,4]).buffer; b.x = 1;
+//> = 1
 
 //--
 let v = Uint16Array([1, 70000, -1, 2.9, "a", true, null, {}]); show(v, v.length, v.byteLength, v[1], v[2], v[8], v[-1], v[0.5], v["1"], v.foo);
-//> = [] is not implemented
-//> at s.js:1
+//> view:buffer(01007011ffff02000000010000000000) 8 16 4464 65535 undefined undefined undefined 4464 undefined
+//> = undefined
 
 //--
 let v = Int8Array([200, -200, 127]); show(v[0], v[1], v[2], v);
@@ -49,7 +51,7 @@ for (let k in Uint8Array([1,2])) print(k);
 
 //--
 let v = Uint8Array([1]); show(v.slice, v.buffer.slice);
-//> undefined foreign_ptr
+//> function foreign_ptr
 //> = undefined
 
 //--
@@ -328,7 +330,7 @@ show(Object.defineProperty());
 //> = thrown: TypeError: it is not an object
 //> at objects.js:15
 //> at objects.js:17
-//> at objects.js:125
+//> at objects.js:126
 //> at s.js:1
 
 //--

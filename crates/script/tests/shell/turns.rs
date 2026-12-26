@@ -71,6 +71,18 @@ pub fn load_part<'m>(
         Part::Lists => include_bytes!("../../library/lists.js"),
         Part::Texts => include_bytes!("../../library/texts.js"),
         Part::Objects => include_bytes!("../../library/objects.js"),
+        Part::Maps => include_bytes!("../../library/maps.js"),
+        Part::Sets => include_bytes!("../../library/sets.js"),
+        Part::Groups => include_bytes!("../../library/groups.js"),
+        Part::Views => include_bytes!("../../library/views.js"),
+        Part::ViewMakers => include_bytes!("../../library/viewmakers.js"),
+        Part::DataViews => include_bytes!("../../library/dataviews.js"),
+        Part::Numbers => include_bytes!("../../library/numbers.js"),
+        Part::Letters => include_bytes!("../../library/letters.js"),
+        Part::Json => include_bytes!("../../library/json.js"),
+        Part::Bytes => include_bytes!("../../library/bytes.js"),
+        Part::Addresses => include_bytes!("../../library/addresses.js"),
+        Part::Clones => include_bytes!("../../library/clones.js"),
     };
     let source = Source { name: part.file(), bytes, names: Names::Global, page: PAGE, scratch };
     let mut script = read_in(script, classes, &source, pace);

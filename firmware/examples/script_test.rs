@@ -75,6 +75,18 @@ pub const SCRIPTS: &[(&str, &str)] = &[
     ("lists.js", include_str!("../../crates/script/library/lists.js")),
     ("texts.js", include_str!("../../crates/script/library/texts.js")),
     ("objects.js", include_str!("../../crates/script/library/objects.js")),
+    ("maps.js", include_str!("../../crates/script/library/maps.js")),
+    ("sets.js", include_str!("../../crates/script/library/sets.js")),
+    ("groups.js", include_str!("../../crates/script/library/groups.js")),
+    ("views.js", include_str!("../../crates/script/library/views.js")),
+    ("viewmakers.js", include_str!("../../crates/script/library/viewmakers.js")),
+    ("dataviews.js", include_str!("../../crates/script/library/dataviews.js")),
+    ("numbers.js", include_str!("../../crates/script/library/numbers.js")),
+    ("letters.js", include_str!("../../crates/script/library/letters.js")),
+    ("json.js", include_str!("../../crates/script/library/json.js")),
+    ("bytes.js", include_str!("../../crates/script/library/bytes.js")),
+    ("addresses.js", include_str!("../../crates/script/library/addresses.js")),
+    ("clones.js", include_str!("../../crates/script/library/clones.js")),
 ];
 
 /// The steps of the engine before everything else gets a turn.

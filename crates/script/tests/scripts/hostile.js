@@ -121,3 +121,31 @@ let A = class { static [Symbol.hasInstance](v) { return v instanceof A; } }; ({}
 let all = []; for (let i = 0; i < 2000; i++) { class A { #a = i; static has(o) { return #a in o; } get b() { return this.#a++; } } let a = new A(); a.b; if (i % 9 === 0) { all.push(a); } A.has(all[0] ?? a); }
 //-- symbols
 let o = {}; for (let i = 0; i < 3000; i++) { o[Symbol('a' + i)] = i; Symbol.for('b' + i); if (i % 300 === 0) { Object.getOwnPropertySymbols(o); } }
+//-- a map that grows
+let m = new Map(); let i = 0; while (true) { m.set(i, i++); m.set('k' + i.toString(), i + 0.5); }
+//-- a set whose keys come and go
+let s = new Set(); for (let i = 0; i < 30000; i++) { s.add(i); if (i % 3 > 0) { s.delete(i - 1); } if (i % 9000 === 8999) { s.clear(); } }
+//-- a map with keys that look the same
+let m = new Map(); let t = 'x'; while (t.length < 600) { t += t; } for (let i = 0; i < 2000; i++) { m.set(t + (10000 + i).toString(), i); }
+//-- walking over a set that is made anew
+let s = new Set([1, 2, 3]); let n = 0; s.forEach(k => { s.delete(k); s.delete(k + 1); s.add(k + 5); s.add(k + 6); if (n++ > 5000) { s.clear(); } });
+//-- walking over what was deleted
+let s = new Set(); for (let i = 0; i < 6000; i++) { s.add(i); } for (let i = 0; i < 5999; i++) { s.delete(i); } for (let i = 0; i < 20; i++) { s.forEach(k => k); }
+//-- a walk that finds the data gone
+let s = new Set(); for (let i = 0; i < 6000; i++) { s.add(i); } s.forEach(k => { if (k === 5999) { for (let i = 0; i < 9000; i++) { s.add(-i); } } });
+//-- JSON that is deep
+let t = '['; while (true) { t += t; try { JSON.parse(t); } catch (error) { } }
+//-- JSON that is long
+let a = []; while (true) { a.push({ n: a.length / 3, t: 'a"b' }); if (a.length % 50 === 0) { JSON.parse(JSON.stringify(a)); } }
+//-- JSON of long texts
+let t = 'ab\n"'; while (true) { t += t; JSON.parse(JSON.stringify(t)); try { JSON.parse('"' + t); } catch (error) { } }
+//-- JSON with spaces, and a number with many digits
+let t = ' '; while (t.length < 20000) { t += t; } JSON.parse(t + '1' + t); let n = '1'; while (n.length < 20000) { n += n; } try { JSON.parse(n); } catch (error) { } JSON.parse('0.' + n.slice(0, 1000));
+//-- texts and bytes
+let t = 'é😀a'; while (true) { t += t; let b = new TextEncoder().encode(t); new TextDecoder().decode(b); new TextDecoder().decode(new Uint16Array(b)); }
+//-- views of other kinds
+let n = 100; while (true) { let v = new Float64Array(n); v.fill(1.5); let u = new Uint8Array(v); v.set(u); u.set(u.subarray(1)); new Float32Array(v); n = n * 2; }
+//-- a view of what is no number
+let a = []; for (let i = 0; i < 2000; i++) { a.push('5'); } a[1999] = {}; for (let i = 0; i < 5; i++) { new Uint16Array(a); }
+//-- what was cloned
+let o = {}; for (let i = 0; i < 300; i++) { o = { o, m: new Map([[o, i]]), b: new Uint8Array(9) }; if (i % 50 === 0) { structuredClone(o); } }

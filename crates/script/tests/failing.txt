@@ -82,22 +82,12 @@ modern/library: texts from numbers, and halves of letters
 modern/library: the letters of a text
 modern/library: texts in order
 modern/library: JSON of values
-modern/library: JSON with spaces, a list of names, a function and toJSON
-modern/library: JSON of a circle
-modern/library: reading JSON
 modern/library: JSON that is wrong
 modern/library: a map
 modern/library: a set, and what two of them have
-modern/library: maps that hold their keys weakly
-modern/library: Map.groupBy
-modern/library: a buffer and what looks at it
-modern/library: what fits in a typed list
 modern/library: typed lists are lists
-modern/library: subarray shares, and slice does not
 modern/library: a typed list that does not fit
 modern/library: DataView
-modern/library: text and bytes
-modern/library: addresses
 modern/library: structuredClone
 modern/library: names and lengths of the library
 modern/library: a method on what it is not made for
@@ -106,15 +96,9 @@ modern/noticed: letters and not bytes
 modern/objects: a frozen object
 modern/objects: a sealed object, and one that does not grow
 modern/objects: a frozen list
-modern/objects: defineProperties and create
 modern/objects: a getter runs once for each time that it is read
-modern/objects: an error and a map of ours
-modern/objects: globalThis does not have the names of a file
 modern/ours: letters are counted, and not bytes
-modern/ours: an encoder makes bytes of letters, whatever the text is made of
-modern/ours: a buffer without new
 modern/ours: the lines of an error have the name of the file
-modern/ours: names of the script are not fields of globalThis, and are fields of global
 modern/parts: test and exec
 modern/parts: the flag g goes on where it was
 modern/parts: names of groups
@@ -155,13 +139,8 @@ modern/syntax: a division and a regular expression
 modern/syntax: a class, and all that is in one
 modern/syntax: with
 modern/values: a digit too many
-modern/values: questions about numbers
-modern/values: the borders of numbers
 modern/values: a symbol is no number and no text
-types: a call with types
-types: types without a call after them
 types: a tagged template with types
-types: signs that close more than one type
 types: async and types
 types: not nothing
 types: imports of types

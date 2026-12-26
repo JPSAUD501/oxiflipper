@@ -6,7 +6,7 @@ use core::ops::RangeInclusive;
 
 use crate::fault::{Fault, Missing, Raised};
 use crate::machine::{Hint, Machine};
-use crate::memory::{HEADROOM, Root, WORD};
+use crate::memory::{HEADROOM, Root, Shape};
 use crate::number::{self, Count, Digits};
 use crate::object::{Lets, Own, Symbol};
 use crate::text::OBJECT;
@@ -43,6 +43,8 @@ pub(crate) fn hint(word: Word, index: usize) -> Option<Hint> {
         | Word::ToExponential
         | Word::ArrayBuffer => [number, None, None],
         Word::AggregateError | Word::Own | Word::Define => [None, text, None],
+        Word::Peek | Word::Poke => [None, number, number],
+        word if word.view().is_some() => [None, number, number],
         Word::ErrorToString => [None, text, text],
         word if word.is_error() => [text, None, None],
         _ => [None, None, None],
@@ -96,11 +98,6 @@ impl Machine<'_> {
         if range.contains(&number) { Ok(Some(number as usize)) } else { Err(self.memory.raise(Fault::BadArgument(0))) }
     }
 
-    /// The first argument, as how long something new is to be.
-    fn size_of(&self, call: Call) -> Result<usize, Raised> {
-        usize::try_from(self.whole_or(call, 0, 0)?).map_err(|_| self.memory.raise(Fault::BadArgument(0)))
-    }
-
     fn this_of(&self, call: Call, wanted: Kind) -> Result<Value, Raised> {
         let this = self.unboxed(self.memory.stack(call.this));
         let given = self.kind(this);
@@ -151,7 +148,8 @@ impl Machine<'_> {
                 self.new_number(number)
             }
 
-            Word::ArrayBuffer => self.new_buffer(self.size_of(call)?),
+            Word::ArrayBuffer => self.new_buffer(self.size_from(self.argument_of(call, 0))?),
+            Word::IsView => Ok(Value::bool(self.block_of(self.argument_of(call, 0), Shape::View).is_some())),
             // One number says how long the list is.
             Word::Array => {
                 let list = self.new_array()?;
@@ -231,6 +229,11 @@ impl Machine<'_> {
                 }
             }
 
+            Word::Add | Word::Clear | Word::Delete | Word::Get | Word::Has | Word::Set => {
+                let [key, value] = [0, 1].map(|index| self.argument_of(call, index));
+                self.use_table(word, self.memory.stack(call.this), key, value)
+            }
+
             // What only the library calls.
             Word::Own => {
                 let key = self.key(self.argument_of(call, 1))?;
@@ -262,6 +265,39 @@ impl Machine<'_> {
                 self.set_parent(object, self.argument_of(call, 1))?;
                 Ok(object)
             }
+
+            // `$change(text or bytes, how)`
+            Word::Change => {
+                let how = self.argument_of(call, 1).as_int().unwrap_or(0);
+                self.change_for(self.argument_of(call, 0), how)
+            }
+            // What makes the values of the kind of this one, whatever the script did to it.
+            Word::Kin => Ok(match self.argument_of(call, 0) {
+                value if self.is_plain(value) || self.is_of_the_host(value) => Value::UNDEFINED,
+                value if self.trace_of(value).is_some() => Value::native(Word::Error),
+                value => Value::native(self.maker(value)),
+            }),
+            Word::Step => self.step_on(self.argument_of(call, 0)),
+            // `$seat(view, buffer)`
+            Word::Seat => {
+                let view = self.argument_of(call, 0);
+                self.seat_all(view, self.argument_of(call, 1));
+                Ok(view)
+            }
+            // `$copy(view, list or view, from which element on)`
+            Word::Copy => {
+                let [view, from, first] = [0, 1, 2].map(|index| self.argument_of(call, index));
+                self.write_elements(view, from, first.as_int().unwrap_or(0) as usize).map(Value::bool)
+            }
+            // `$peek(view, at, kind, is little)` and `$poke(view, at, value, kind, is little)`
+            Word::Peek | Word::Poke => {
+                let is_new = word == Word::Poke;
+                let more = is_new as usize;
+                let [view, at, kind, is_little] = [0, 1, 2 + more, 3 + more].map(|index| self.argument_of(call, index));
+                let new = is_new.then(|| self.argument_of(call, 2));
+                self.look_at(view, at, kind.as_int().unwrap_or(0) as u8, self.is_true(is_little), new)
+            }
+            Word::Parse => self.parse_json(self.argument_of(call, 0)),
 
             Word::ObjectToString => {
                 let this = self.memory.stack(call.this);
@@ -398,36 +434,15 @@ impl Machine<'_> {
                 self.splice(array, start..start + taken, call.this + 4, count.saturating_sub(2))
             }
 
-            _ => match word.view() {
-                Some((size, signed)) => self.make_view(call, size, signed),
-                None => Err(self.memory.raise(Fault::NotCallable)),
+            _ => match (word.view(), word.table()) {
+                (Some(kind), _) => self.make_view(kind, [0, 1, 2].map(|index| self.given(call, index))),
+                (_, Some(kind)) => {
+                    let table = self.new_table(kind)?;
+                    self.is_unfilled = !self.argument_of(call, 0).is_nothing();
+                    Ok(table)
+                }
+                _ => Err(self.memory.raise(Fault::NotCallable)),
             },
         }
-    }
-
-    /// A typed array over a buffer, of so many elements, or with the numbers of a list.
-    fn make_view(&mut self, call: Call, size: u8, signed: bool) -> Result<Value, Raised> {
-        let source = self.argument_of(call, 0);
-        let bytes = size as usize;
-        let length = match self.kind(source) {
-            Kind::Buffer => {
-                if !self.bytes(source).len().is_multiple_of(bytes) {
-                    return Err(self.memory.raise(Fault::BadArgument(0)));
-                }
-                return self.new_view(source, size, signed);
-            }
-            Kind::Array => self.array_length(source).unwrap_or(0),
-            _ if self.is_plain(source) => self.size_of(call)?,
-            given => return Err(self.memory.raise(Fault::WrongArgument { index: 0, wanted: Kind::Number, given })),
-        };
-        if length > usize::from(u16::MAX) * WORD {
-            return Err(self.memory.raise(Fault::Memory));
-        }
-        let buffer = self.new_buffer(length * bytes)?;
-        let view = self.new_view(buffer, size, signed)?;
-        if let (Kind::Array, Some(array), Some(buffer)) = (self.kind(source), source.as_block(), buffer.as_block()) {
-            self.write_elements(buffer, bytes, array, length)?;
-        }
-        Ok(view)
     }
 }

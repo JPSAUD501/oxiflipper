@@ -40,6 +40,7 @@
 extern crate std;
 
 mod builtin;
+mod change;
 #[cfg(test)]
 mod check;
 mod code;
@@ -48,6 +49,8 @@ mod door;
 mod doors;
 mod errors;
 mod fault;
+mod json;
+mod keyed;
 mod language;
 mod lexer;
 mod library;
@@ -64,6 +67,7 @@ mod table;
 mod task;
 mod text;
 mod value;
+mod view;
 mod word;
 
 pub use door::{

@@ -162,6 +162,8 @@ pub(crate) struct Machine<'m> {
     pub is_over: bool,
     /// What the last step gave up for.
     pub needs: Option<Part>,
+    /// Whether the library has to put into something new what it was made of. It is only set within a step.
+    pub is_unfilled: bool,
 
     pub classes: &'m Classes,
     /// Some members of the classes that were met: the key, the class, and the place there. It is empty after a collection,
@@ -215,6 +217,7 @@ impl<'m> Machine<'m> {
             look: 0,
             is_over: false,
             needs: None,
+            is_unfilled: false,
             classes,
             met: [NOT_MET; 8],
             mark: Cell::new(Mark::NONE),
@@ -736,8 +739,12 @@ impl<'m> Machine<'m> {
                         return Ok(None);
                     }
                 }
-                let this = self.below(count + 1);
+                let (this, given) = (self.below(count + 1), self.passed(count, 0));
+                if flags & IS_NEW == 0 && (word == Word::DataView || word.table().is_some()) {
+                    return Err(self.unknown(Value::known(word), Fault::NeedsNew));
+                }
                 let mut value = self.call_native(word, count)?;
+                let is_unfilled = core::mem::take(&mut self.is_unfilled);
                 if flags & IS_NEW != 0 {
                     if self.is_plain(value) {
                         value = self.new_boxed(value)?;
@@ -745,6 +752,17 @@ impl<'m> Machine<'m> {
                     if this != Value::UNDEFINED {
                         self.adopt(value, this)?;
                     }
+                }
+                if is_unfilled
+                    && let Some(part) = Part::that_fills(word)
+                    && let Some(fill) = self.method(part, Value::known(Word::Fill))?
+                {
+                    self.memory.depth -= count + 2;
+                    for value in [value, fill, given] {
+                        self.memory.push(value);
+                    }
+                    self.next = Some(Call { count: 1, flags });
+                    return Ok(None);
                 }
                 self.memory.depth -= count + 2;
                 return self.hand(value, flags);
@@ -773,6 +791,11 @@ impl<'m> Machine<'m> {
             self.make_own(self.function(self.frame), self.this());
         }
         Ok(())
+    }
+
+    /// Whether the function whose code is there makes the objects of a class.
+    fn is_class(&self, at: u16) -> bool {
+        self.code_part(Value::function(Spot { unit: self.unit, at }), BODY_KIND) & Function::CONSTRUCTOR != 0
     }
 
     /// Makes a function whose code is there.
@@ -811,9 +834,6 @@ impl<'m> Machine<'m> {
             let parent = if is_parent { parent } else { Value::prototype(kind.unwrap_or(Word::Object)) };
             match kind {
                 _ if is_own => self.set_below(count + 1, Value::UNDEFINED),
-                Some(word) if word == Word::ArrayBuffer || word.view().is_some() => {
-                    return Err(self.unknown(Value::known(word), Fault::Unsupported(Missing::NotYet)));
-                }
                 Some(word) if word != Word::Object => self.set_below(count + 1, parent),
                 _ => {
                     let object = self.new_object(parent)?;
@@ -1215,11 +1235,12 @@ impl<'m> Machine<'m> {
 
     /// The value of a name that the file does not have itself, if there is one, or the slot with its getter.
     fn look_up(&mut self, name: Value) -> Result<Option<Value>, Raised> {
-        if let Tag::Known(word) = name.tag()
-            && word.is_of_the_library()
-            && self.is_library(self.unit)
-        {
-            return Ok(Some(Value::native(word)));
+        // No name of a script hides one from the library.
+        if self.is_library(self.unit) {
+            return match name.tag() {
+                Tag::Known(word) if word.is_of_the_library() => Ok(Some(Value::native(word))),
+                _ => self.global(name),
+            };
         }
         match self.find_name(name)? {
             Some(Named::Top(top)) => self.checked(self.top_value(top.unit, top.index), name).map(Some),
@@ -1231,10 +1252,14 @@ impl<'m> Machine<'m> {
     /// What the engine and the host have under a name.
     pub fn global(&mut self, name: Value) -> Result<Option<Value>, Raised> {
         match name.tag() {
-            Tag::Known(Word::Global) => Ok(Some(self.memory.root(Root::Global))),
+            Tag::Known(Word::Global) => Ok(Some(Value::prototype(Word::Global))),
+            Tag::Known(Word::GlobalThis) => Ok(Some(self.memory.root(Root::Global))),
             Tag::Known(Word::NaN) => self.new_number(f64::NAN).map(Some),
             Tag::Known(Word::Infinity) => self.new_number(f64::INFINITY).map(Some),
-            Tag::Known(word) if word.is_global() => Ok(Some(Value::native(word))),
+            Tag::Known(word) if word.is_global() => match Part::of_global(word) {
+                Some(part) => self.method(part, name),
+                None => Ok(Some(Value::native(word))),
+            },
             _ => self.host_member(0, name),
         }
     }
@@ -2004,7 +2029,7 @@ impl<'m> Machine<'m> {
                 self.memory.set_stack(self.this_place(self.frame), this);
                 self.pc = half as usize;
             }
-            Step::Closure if self.is_part() => {
+            Step::Closure if self.is_part() && !self.is_class(half) => {
                 self.memory.push(Value::function(Spot { unit: self.unit, at: half }));
             }
             Step::Closure => self.new_function(half, Kin::PLAIN, Value::EMPTY)?,

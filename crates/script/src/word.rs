@@ -55,6 +55,7 @@ words! {
 
     // From here to `Value`, what a script finds without an object.
     Global "global"
+    GlobalThis "globalThis"
     NaN "NaN"
     Infinity "Infinity"
     Object "Object"
@@ -74,10 +75,18 @@ words! {
     ArrayBuffer "ArrayBuffer"
     Uint8Array "Uint8Array"
     Int8Array "Int8Array"
+    Uint8ClampedArray "Uint8ClampedArray"
     Uint16Array "Uint16Array"
     Int16Array "Int16Array"
     Uint32Array "Uint32Array"
     Int32Array "Int32Array"
+    Float32Array "Float32Array"
+    Float64Array "Float64Array"
+    DataView "DataView"
+    MapType "Map"
+    SetType "Set"
+    WeakMap "WeakMap"
+    WeakSet "WeakSet"
     Error "Error"
     TypeError "TypeError"
     RangeError "RangeError"
@@ -86,7 +95,20 @@ words! {
     EvalError "EvalError"
     UriError "URIError"
     AggregateError "AggregateError"
+    // From here to `Value`, what a part of the library has: see `Word::part`.
+    Json "JSON"
+    TextEncoder "TextEncoder"
+    TextDecoder "TextDecoder"
+    Btoa "btoa"
+    Atob "atob"
+    EncodeUriComponent "encodeURIComponent"
+    EncodeUri "encodeURI"
+    DecodeUriComponent "decodeURIComponent"
+    DecodeUri "decodeURI"
+    StructuredClone "structuredClone"
 
+    // What all typed arrays have in common. No script finds it by its name.
+    TypedArray "TypedArray"
     Value "value"
     Writable "writable"
     Enumerable "enumerable"
@@ -126,6 +148,14 @@ words! {
     Push "push"
     Splice "splice"
     ByteLength "byteLength"
+    ByteOffset "byteOffset"
+    BytesPerElement "BYTES_PER_ELEMENT"
+    IsView "isView"
+    Add "add"
+    Clear "clear"
+    Delete "delete"
+    Has "has"
+    Size "size"
     Buffer "buffer"
     Name "name"
     Message "message"
@@ -135,6 +165,7 @@ words! {
     Errors "errors"
     Stack "stack"
     ValueOf "valueOf"
+    With "with"
 
     // What only the files of the [library](crate::library) find, up to `Ffi`.
     Own "$own"
@@ -143,6 +174,16 @@ words! {
     Level "$level"
     Parent "$parent"
     Link "$link"
+    Fill "$fill"
+    LibraryWith "$with"
+    Change "$change"
+    Kin "$kin"
+    Step "$step"
+    Seat "$seat"
+    Copy "$copy"
+    Peek "$peek"
+    Poke "$poke"
+    Parse "$parse"
 
     // From here on, what reaches into the firmware on Momentum, and is not here.
     Ffi "ffi"
@@ -165,7 +206,7 @@ impl Word {
 
     /// Whether a script finds it without an object.
     pub fn is_global(self) -> bool {
-        self >= Self::Global && self < Self::Value
+        self >= Self::Global && self < Self::TypedArray
     }
 
     /// Whether it makes errors of a kind.
@@ -175,7 +216,9 @@ impl Word {
 
     /// Whether it makes values of a kind, and has a prototype for them.
     pub fn is_maker(self) -> bool {
-        self >= Self::Object && self <= Self::Symbol || self >= Self::ArrayBuffer && self <= Self::AggregateError
+        self >= Self::Object && self <= Self::Symbol
+            || self >= Self::ArrayBuffer && self <= Self::AggregateError
+            || self == Self::TypedArray
     }
 
     /// Whether it names a symbol that the language gives a meaning.
@@ -183,21 +226,25 @@ impl Word {
         self >= Self::Iterator && self <= Self::ToStringTag
     }
 
-    /// What makes the typed arrays.
-    pub const VIEWS: [Self; 6] =
-        [Self::Uint8Array, Self::Int8Array, Self::Uint16Array, Self::Int16Array, Self::Uint32Array, Self::Int32Array];
+    /// The kind of a view, if it makes one: see [`View`](crate::view::View).
+    pub fn view(self) -> Option<u8> {
+        (self >= Self::Uint8Array && self <= Self::DataView).then(|| self as u8 - Self::Uint8Array as u8)
+    }
 
-    /// The bytes of an element, and whether it has a sign, if it makes typed arrays.
-    pub fn view(self) -> Option<(u8, bool)> {
-        Some(match self {
-            Self::Uint8Array => (1, false),
-            Self::Int8Array => (1, true),
-            Self::Uint16Array => (2, false),
-            Self::Int16Array => (2, true),
-            Self::Uint32Array => (4, false),
-            Self::Int32Array => (4, true),
-            _ => return None,
-        })
+    /// Whether it makes typed arrays.
+    pub fn is_typed(self) -> bool {
+        self.view().is_some() && self != Self::DataView
+    }
+
+    /// The kind of a table, if it makes one: see [`Machine::new_table`](crate::machine::Machine::new_table).
+    pub fn table(self) -> Option<u8> {
+        (self >= Self::MapType && self <= Self::WeakSet).then(|| self as u8 - Self::MapType as u8)
+    }
+
+    /// Whether what it makes says its name to `Object.prototype.toString`.
+    pub fn is_tagged(self) -> bool {
+        matches!(self, Self::Symbol | Self::ArrayBuffer | Self::TypedArray)
+            || self >= Self::DataView && self <= Self::WeakSet
     }
 
     pub fn is_of_the_library(self) -> bool {

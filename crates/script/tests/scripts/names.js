@@ -22,8 +22,6 @@ let r = []; for (let i = 0; i < 3; i++) { let o = {i: i}; r.push(o); } show(r);
 
 //--
 let v = Uint8Array([1, "a", 3]);
-//> = [] is not implemented
-//> at s.js:1
 
 //--
 let v = Uint8Array([1, 2]); v[0] = "a"; v[1] = true; show(v); v[0] = null; v[1] = {}; show(v); v[0] = 7.9; v[1] = -1; show(v);
