@@ -1,0 +1,37 @@
+QEMU: a breakpoint does not move the clock of counted instructions.
+
+With `-icount sleep=off` a processor that sleeps lets the clock jump to the next timer. One that a debugger's breakpoint
+stopped looked like it: QEMU's main loop learns of the breakpoint, and before it says that the machine stands still, it
+asks whether the processor does anything. So every breakpoint took the clock to the next timer, up to 250 ms ahead, and
+whatever a debugger measured was the distance to that. Nothing changes without a breakpoint, or without `-icount`.
+
+It is a change to QEMU itself, so it goes in as one more of the emulator's own patches for that.
+
+diff --git a/qemu/patches/0027-accel-tcg-a-breakpoint-is-no-sleep.patch b/qemu/patches/0027-accel-tcg-a-breakpoint-is-no-sleep.patch
+new file mode 100644
+--- /dev/null
++++ b/qemu/patches/0027-accel-tcg-a-breakpoint-is-no-sleep.patch
+@@ -0,0 +1,23 @@
++Subject: [PATCH] accel/tcg: a vCPU at a breakpoint does not sleep
++
++cpu_handle_guest_debug() stops the vCPU and wakes the main loop, which
++calls icount_start_warp_timer() at the end of main_loop_wait() and stops
++the VM only after it.  In between the machine runs and its vCPU is idle,
++so with sleep=off the clock was warped to the next timer.
++
++--- a/accel/tcg/icount-common.c
+++++ b/accel/tcg/icount-common.c
++@@ -304,6 +304,13 @@ void icount_start_warp_timer(void)
++         return;
++     }
++
+++    /*
+++     * Stopped by a breakpoint, not asleep: the VM is about to stop too.
+++     */
+++    if (first_cpu->stopped) {
+++        return;
+++    }
+++
++     if (replay_mode != REPLAY_MODE_PLAY) {
++         if (!all_cpu_threads_idle()) {
++             return;
