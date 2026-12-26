@@ -2136,6 +2136,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "oxiflipper-protocol",
+ "oxiflipper-terminal",
 ]
 
 [[package]]
@@ -3298,6 +3299,13 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-terminal"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
 ]
 
 [[package]]

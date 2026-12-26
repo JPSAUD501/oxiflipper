@@ -45,6 +45,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid_tools settings` | the bits of each setting of both chips |
 | `lfrfid_tools open_raw FILE` | what a recording (`.ask.raw`, `.psk.raw`) has: each time that the signal is high, and that with the low one after it |
 | `lfrfid_tools save_raw FREQUENCY WAVES...` | a recording of those |
+| `library codes` | what goes to a terminal for each color, move of the cursor and the like. A move is by 3, and a place is row 3 and column 14 |
 | `library digest 8\|8-reflected\|16 GENERATOR KEY BYTES` | the sum with a key for each bit that some sensors send |
 | `library spread left\|right COUNT LENGTH BYTES` | so many bits as pulses. On the right, the last bit is the last one of its byte |
 | `library manchester HALF BITS` | bits, written as 0 and 1, in a Manchester code |
@@ -221,6 +222,7 @@ and one digit per pulse that says which value it is.
   files drops the last buffer when a person stops it. In the ones here that buffer is there.
 - **`library/digests`**, **`library/pulses`**: the name is the question, as in the table above. `join` keeps the last ones
   to itself, and `filter` starts with the silence before the first one.
+- **`library/codes`**: by their names in `cli_ansi.h`.
 - **`library/keys`**: `bytes` are those that came at once. A `key` is the sum of its modifiers (2 for Alt, 4 for Ctrl, 8 for
   Meta) and its code: a letter, or 81 to 86 for Left, Right, Up, Down, Home and End, and 00 for one without a name.
 - **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.

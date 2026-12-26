@@ -145,11 +145,49 @@ static void keys(Words* words) {
     close_list();
 }
 
+#define CODE(name)      put_text(#name, name)
+#define CODE_OF(name, ...) put_text(#name, name(__VA_ARGS__))
+#define COLORS(place)                                                                             \
+    CODE(ANSI_##place##_BLACK), CODE(ANSI_##place##_RED), CODE(ANSI_##place##_GREEN),             \
+        CODE(ANSI_##place##_YELLOW), CODE(ANSI_##place##_BLUE), CODE(ANSI_##place##_MAGENTA),     \
+        CODE(ANSI_##place##_CYAN), CODE(ANSI_##place##_WHITE)
+
+static void codes(Words* words) {
+    UNUSED(words);
+    CODE(ANSI_RESET);
+    CODE(ANSI_BOLD);
+    CODE(ANSI_FAINT);
+    CODE(ANSI_INVERT);
+    COLORS(FG);
+    COLORS(FG_BR);
+    COLORS(BG);
+    COLORS(BG_BR);
+    CODE(ANSI_FLIPPER_BRAND_ORANGE);
+    CODE_OF(ANSI_CURSOR_UP_BY, "3");
+    CODE_OF(ANSI_CURSOR_DOWN_BY, "3");
+    CODE_OF(ANSI_CURSOR_RIGHT_BY, "3");
+    CODE_OF(ANSI_CURSOR_LEFT_BY, "3");
+    CODE_OF(ANSI_CURSOR_DOWN_BY_AND_FIRST_COLUMN, "3");
+    CODE_OF(ANSI_CURSOR_UP_BY_AND_FIRST_COLUMN, "3");
+    CODE_OF(ANSI_CURSOR_HOR_POS, "3");
+    CODE_OF(ANSI_CURSOR_POS, "3", "14");
+    put_text("ANSI_ERASE_DISPLAY_AFTER", ANSI_ERASE_DISPLAY(ANSI_ERASE_FROM_CURSOR_TO_END));
+    put_text("ANSI_ERASE_DISPLAY_BEFORE", ANSI_ERASE_DISPLAY(ANSI_ERASE_FROM_START_TO_CURSOR));
+    put_text("ANSI_ERASE_DISPLAY_ALL", ANSI_ERASE_DISPLAY(ANSI_ERASE_ENTIRE));
+    put_text("ANSI_ERASE_LINE_AFTER", ANSI_ERASE_LINE(ANSI_ERASE_FROM_CURSOR_TO_END));
+    put_text("ANSI_ERASE_LINE_BEFORE", ANSI_ERASE_LINE(ANSI_ERASE_FROM_START_TO_CURSOR));
+    put_text("ANSI_ERASE_LINE_ALL", ANSI_ERASE_LINE(ANSI_ERASE_ENTIRE));
+    CODE(ANSI_ERASE_SCROLLBACK_BUFFER);
+    CODE(ANSI_INSERT_MODE_ENABLE);
+    CODE(ANSI_INSERT_MODE_DISABLE);
+}
+
 void answer_library(Words* words) {
     static const struct {
         const char* name;
         void (*answer)(Words* words);
     } questions[] = {
+        {"codes", codes},
         {"digest", digest},
         {"filter", filter},
         {"join", join},

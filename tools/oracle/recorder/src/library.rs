@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_golden::Case;
+use std::collections::BTreeMap;
+
+use oxiflipper_golden::{Case, quote};
 use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
@@ -26,6 +28,13 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
     book.write("library/digests", digests(oracle));
     book.write("library/pulses", pulses(oracle));
     book.write("library/keys", keys(oracle));
+
+    let codes: BTreeMap<String, String> = oracle.ask("library codes").expect("it has no troubles");
+    let mut case = Case::new("codes");
+    for (name, code) in codes {
+        case.add(&name, quote(code.as_bytes()));
+    }
+    book.write("library/codes", vec![case]);
 }
 
 fn hex(bytes: &[u8]) -> String {
