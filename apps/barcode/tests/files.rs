@@ -109,6 +109,24 @@ fn a_file_is_only_deleted_after_the_question() {
 }
 
 #[test]
+fn what_the_table_on_the_card_says_is_what_is_shown() {
+    let shown = |data: &str, tables: &[(&str, &str)]| {
+        let mut stage = stage(&[("Box.txt", &file("CODE-128", data))]);
+        stage.change_slot(|slot| tables.iter().for_each(|(name, text)| slot.put(name, text.as_bytes())));
+        press(&mut stage, &[Key::Ok, Key::Ok]);
+        stage
+    };
+    let table = "/ext/apps_assets/barcode_app/code128_encodings.txt";
+    let same = "# A comment\r\n : 000\r\n:: 026\nH#: 003\n\nENCODINGS: 000\n026: 11100100110\n";
+    assert!(shown("a: #", &[(table, same)]).draw() == shown("a: #", &[]).draw());
+    // An i, which has the value 73, is given the bars of another.
+    let other = shown("Box i", &[(table, "073: 10011010000\n")]);
+    assert!(other.draw() != shown("Box i", &[]).draw());
+    // The letter 127 is not in our table.
+    assert!(shown("Box \u{7f}", &[(table, "\u{7f}: 095\n")]).draw() != shown("Box \u{7f}", &[]).draw());
+}
+
+#[test]
 fn a_file_from_elsewhere_opens_and_back_closes_the_app() {
     let mut slot = Slot::new(Card::In(&[]));
     slot.choose("/ext/Book.txt", file("EAN-13", "9780306406157").as_bytes());

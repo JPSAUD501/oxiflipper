@@ -145,6 +145,12 @@ impl Inflate {
         matches!(self.now, Now::Over)
     }
 
+    /// Whether what stopped it is a copy from before the window, and not one from before the first byte.
+    pub(crate) fn looks_past(&self, window: &[u8]) -> bool {
+        matches!(self.now, Now::Copy { back, count: 1.. } if usize::from(back) > window.len())
+            && self.filled == window.len()
+    }
+
     /// A byte that was taken and belongs to what comes after the stream.
     pub(crate) fn left_over(&mut self) -> Option<u8> {
         self.take(self.held % 8);

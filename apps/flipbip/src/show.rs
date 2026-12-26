@@ -7,7 +7,7 @@ use oxiflipper_design::{
 use oxiflipper_kit::Language;
 
 use crate::{
-    After, Below, Doubt, Draft, EXTRAS, Entry, Extra, FlipBip, KEY_ROWS, Screen, There, draw,
+    After, Below, Doubt, Draft, EXTRAS, Entry, Extra, FlipBip, KEY_ROWS, Screen, Source, There, draw,
     phrase::{Phrase, Size, word},
     secret::Secret,
     spell::Choice,
@@ -57,12 +57,13 @@ impl FlipBip {
                 };
                 show_list(words.how_many, Size::ALL.len(), selected, &row, show);
             }
+            Screen::NoRandom(none) => show(&View::new(words.new, Content::Message(none.message(language)))),
             Screen::Die(size) => {
                 let [before, after] = words.die_body;
                 let rolls = crate::dice::Rolls::new(size).needed();
                 let body = Line::from_format(format_args!("{before}{rolls}{after}"));
                 let content = message(Icon::Game, (words.die, body.as_str()));
-                show(&View { action: Some(Action::press(words.begin)), ..View::new(words.new, content) });
+                show(&View { action: Some(Action::press(words.begin)), ..View::new(words.with_die, content) });
             }
             Screen::Roll(face) => {
                 let rolls = &self.rolls;
@@ -149,8 +150,14 @@ impl FlipBip {
                     Row::new(words.passphrase, Action::press(words.change)).detail(Detail::Text(state.into()))
                 }
                 Entry::Save => Row::of(Action::press(words.save)),
-                Entry::New => Row::new(words.new, Action::press(words.begin)),
-                Entry::Enter => Row::new(words.enter, Action::press(words.begin)),
+                Entry::Other(source) => {
+                    let name = match source {
+                        Source::Chip => words.new,
+                        Source::Die => words.with_die,
+                        Source::Person => words.enter,
+                    };
+                    Row::new(name, Action::press(words.begin))
+                }
                 Entry::Delete => Row::of(Action::press(words.delete)),
                 Entry::Safety => Row::new(words.safety, open),
             });
@@ -303,9 +310,9 @@ fn show_draft(draft: &Draft, selected: usize, words: &Words, show: Show<'_>) {
     let row = |at: usize, show: ShowRow<'_>| match at.checked_sub(draft.count) {
         None => {
             let text = numbered(at, draft.words[at]);
-            show(match draft.is_new {
-                true => Row::fact(text.as_str(), ""),
-                false => Row::new(text.as_str(), Action::press(words.change)),
+            show(match draft.source {
+                Source::Chip | Source::Die => Row::fact(text.as_str(), ""),
+                Source::Person => Row::new(text.as_str(), Action::press(words.change)),
             });
         }
         Some(place) => show(match after[place] {
@@ -317,7 +324,7 @@ fn show_draft(draft: &Draft, selected: usize, words: &Words, show: Show<'_>) {
             After::Use => Row::new(words.do_not_save, Action::press(words.go_on)),
         }),
     };
-    let title = if draft.is_new { words.write_down } else { words.check };
+    let title = if draft.source == Source::Person { words.check } else { words.write_down };
     show_list(title, draft.count + after.len(), selected, &row, show);
 }
 

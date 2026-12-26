@@ -9,7 +9,7 @@ use md5::{Digest as _, Md5};
 use crate::{bytes::Bytes, method::Method, sha2};
 
 /// None for a method that is no hash. `key` is for SipHash, the only one that has a key.
-pub fn hash(method: Method, key: [u8; 16], text: &[u8], out: &mut Bytes) -> Option<()> {
+pub fn hash(method: Method, key: &[u8; 16], text: &[u8], out: &mut Bytes) -> Option<()> {
     match method {
         Method::Blake2s => out.hex(&blake2s(text)),
         Method::Fnv1a => write!(out, "0x{:08x}", fnv_1a(text)).ok()?,
@@ -123,8 +123,8 @@ fn sip_rounds([a, b, c, d]: &mut [u64; 4], count: usize) {
 }
 
 /// SipHash-2-4 with 64 bits.
-fn sip_hash(key: [u8; 16], text: &[u8]) -> u64 {
-    let (one, two) = (u64::from_le_bytes(first(&key)), u64::from_le_bytes(first(&key[8..])));
+fn sip_hash(key: &[u8; 16], text: &[u8]) -> u64 {
+    let (one, two) = (u64::from_le_bytes(first(key)), u64::from_le_bytes(first(&key[8..])));
     let mut state = [
         one ^ 0x736F_6D65_7073_6575,
         two ^ 0x646F_7261_6E64_6F6D,

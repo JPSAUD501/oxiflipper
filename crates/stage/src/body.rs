@@ -25,6 +25,8 @@ pub struct Body {
     /// What the chip gives as random bytes, in this order, and from the first one on again after the last. With none in
     /// it the chip gives nothing.
     pub random: Vec<u8>,
+    /// The number of its chip, as [`Fact::Chip`] gives it.
+    pub chip: &'static str,
     /// None is that the chip that counts the battery does not answer.
     pub details: Option<BatteryDetails>,
     pub modules: Modules,
@@ -93,6 +95,7 @@ impl Body {
             name,
             naming,
             random,
+            chip: "0123456789ABCDEF",
             details,
             modules: Modules::default(),
             own_key,
@@ -106,6 +109,11 @@ impl Body {
             log_level: Some(LogLevel::Trace),
             log: Vec::new(),
         }
+    }
+
+    /// The device as an app has it, for a test that calls the inside of an app and not the app on a stage.
+    pub fn device(&mut self, rights: Rights) -> impl Device {
+        Hands { body: self, now: 0, is_on: true, rights }
     }
 
     /// The color that the app shows while nothing covers it.
@@ -208,7 +216,7 @@ impl Device for Hands<'_> {
                 Fact::Firmware => "Oxiflipper",
                 // The same with each release, so that a picture is too.
                 Fact::Version => "1.0",
-                Fact::Chip => "0123456789ABCDEF",
+                Fact::Chip => self.body.chip,
             })
         })
     }

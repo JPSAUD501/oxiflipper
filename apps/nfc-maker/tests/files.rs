@@ -115,3 +115,22 @@ fn a_new_tag_never_takes_the_place_of_another() {
     assert!(stage.is_typing(), "the name is taken, so another one is offered");
     assert_eq!(stage.slot().text("/ext/nfc/Garden.nfc"), Some("the key of the garden"));
 }
+
+#[test]
+fn a_field_that_may_be_empty_is_emptied() {
+    let contact = |last: &[&str]| {
+        let mut stage = stage();
+        press(&mut stage, &[Key::Down, Key::Down, Key::Ok]);
+        stage.type_text("Ana");
+        for (at, text) in last.iter().enumerate() {
+            press(&mut stage, &[Key::Up, Key::Ok][usize::from(at == 0)..]);
+            stage.type_text(text);
+        }
+        // Save is above the first row, and the last answer was for the second one or the third.
+        press(&mut stage, &[Key::Up, Key::Up, Key::Up, Key::Ok][usize::from(last.len() != 1)..]);
+        stage.type_text("Ana");
+        read(stage.slot().bytes("/ext/nfc/Ana.nfc").expect("it is saved")).0
+    };
+    assert!(contact(&[]) != contact(&["Silva"]));
+    assert!(contact(&[]) == contact(&["Silva", ""]));
+}

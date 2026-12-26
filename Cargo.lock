@@ -27,6 +27,7 @@ dependencies = [
  "cipher",
  "cpubits",
  "cpufeatures",
+ "zeroize",
 ]
 
 [[package]]
@@ -309,6 +310,7 @@ dependencies = [
  "block-buffer",
  "crypto-common",
  "inout",
+ "zeroize",
 ]
 
 [[package]]
@@ -2786,6 +2788,7 @@ dependencies = [
  "oxiflipper-stage",
  "rc4",
  "sha1",
+ "zeroize",
 ]
 
 [[package]]
@@ -3037,6 +3040,7 @@ dependencies = [
 name = "oxiflipper-image-viewer"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-golden",
  "oxiflipper-kit",

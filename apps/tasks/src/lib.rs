@@ -20,8 +20,8 @@ use oxiflipper_kit::{
 use lists::{Kind, Lists, Problem, Task};
 use words::{WORDS, Words};
 
-/// As many letters as the keyboard takes.
-const LONGEST: usize = 64;
+/// As many letters as the keyboard of Momentum's app takes.
+const LONGEST: usize = 127;
 
 pub struct Tasks {
     lists: Lists,
@@ -102,13 +102,15 @@ impl Tasks {
 
     fn ask(&mut self, asked: Asked, words: &'static Words) -> Change {
         let task = self.task();
-        let (title, text) = match asked {
-            Asked::New => (words.name, Line::default()),
-            Asked::Name => (words.name, line(task.name)),
-            Asked::About => (words.about, line(task.about)),
+        // One that was written on a computer may be longer, and all of it is there to be changed.
+        let longest = |text: &str| LONGEST.max(text.chars().count()).min(Ask::LONGEST);
+        let ask = match asked {
+            Asked::New => Ask::Text { title: words.name, longest: LONGEST, text: Line::default() },
+            Asked::Name => Ask::Text { title: words.name, longest: longest(task.name), text: line(task.name) },
+            Asked::About => Ask::Optional { title: words.about, longest: longest(task.about), text: line(task.about) },
         };
         self.asked = Some(asked);
-        Change::Ask(Ask::Text { title, longest: LONGEST, text })
+        Change::Ask(ask)
     }
 
     fn mark(&mut self, with: &mut With<'_>) -> Change {

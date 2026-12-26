@@ -61,7 +61,6 @@ pub struct Words {
     pub both: &'static str,
     pub keyboard: &'static str,
     pub wait: &'static str,
-    pub profile: &'static str,
     pub set_pin: &'static str,
     pub change_pin: &'static str,
     pub remove_pin: &'static str,
@@ -81,8 +80,6 @@ pub struct Words {
     pub yes: &'static str,
     pub all_accounts: &'static str,
 
-    pub make_key: Told,
-    pub make: &'static str,
     pub qr: Told,
     pub show: &'static str,
 
@@ -97,9 +94,6 @@ pub struct Words {
     pub saving: &'static str,
     pub locking: Told,
     pub stops: &'static str,
-    pub plug_in: Told,
-    pub pair: Told,
-    pub typing: &'static str,
     pub in_use: Told,
 
     pub pin_changed: &'static str,
@@ -111,9 +105,8 @@ pub struct Words {
     /// In the order of the numbers in the file.
     pub layouts: [&'static str; 7],
 
-    pub not_ready: Told,
-    pub failed: Told,
     pub other_device: Told,
+    pub old_key: Told,
     pub long_secret: Told,
     pub bad_secret: Told,
     pub no_secret: &'static str,
@@ -178,7 +171,6 @@ pub const WORDS: Both<Words> = Both {
         both: "Both",
         keyboard: "Keys",
         wait: "Wait",
-        profile: "Profile",
         set_pin: "Set a PIN",
         change_pin: "Change PIN",
         remove_pin: "Remove PIN",
@@ -198,8 +190,6 @@ pub const WORDS: Both<Words> = Both {
         yes: "Yes",
         all_accounts: "All accounts",
 
-        make_key: ("Make a key?", "It locks your secrets and stays in this device for good"),
-        make: "Make key",
         qr: ("Show the secret?", "Who sees the QR code can make your codes too"),
         show: "Show",
 
@@ -214,9 +204,6 @@ pub const WORDS: Both<Words> = Both {
         saving: "Saving",
         locking: ("Locking", "Your secrets get a new lock"),
         stops: "Stop",
-        plug_in: ("Plug in the cable", "It types as soon as the computer is there"),
-        pair: ("Pair the computer", "Look for"),
-        typing: "Typing",
         in_use: ("In use", "A computer is working on the accounts"),
 
         pin_changed: "PIN changed",
@@ -227,13 +214,12 @@ pub const WORDS: Both<Words> = Both {
 
         layouts: ["QWERTY", "AZERTY", "QWERTZ", "Czech", "Dvorak", "Hungarian", "Slovak"],
 
-        not_ready: ("Not ready yet", "This firmware cannot open the keys of the device"),
-        failed: ("It did not work", "The device refused. Try again"),
         other_device: ("Locked elsewhere", "These accounts only open on the device that saved them"),
+        old_key: ("From an old version", "Open them once in Momentum's Authenticator, and then here"),
         long_secret: ("Too long", "A secret in the file has too many letters"),
         bad_secret: ("Not a secret", "It has only letters and the digits from 2 to 7"),
         no_secret: "No secret here",
-        no_computer: ("No computer", "None was there in time"),
+        no_computer: ("It was cut off", "The computer went away, or there was none"),
         qr_too_long: ("Too long", "This account does not fit in a QR code"),
     },
     portuguese: Words {
@@ -292,7 +278,6 @@ pub const WORDS: Both<Words> = Both {
         both: "Ambos",
         keyboard: "Teclas",
         wait: "Espera",
-        profile: "Perfil",
         set_pin: "Pôr um PIN",
         change_pin: "Mudar PIN",
         remove_pin: "Tirar PIN",
@@ -312,8 +297,6 @@ pub const WORDS: Both<Words> = Both {
         yes: "Sim",
         all_accounts: "Todas as contas",
 
-        make_key: ("Criar uma chave?", "Ela tranca seus segredos e fica neste aparelho para sempre"),
-        make: "Criar",
         qr: ("Ver o segredo?", "Quem vir o QR code também pode gerar seus códigos"),
         show: "Ver",
 
@@ -328,9 +311,6 @@ pub const WORDS: Both<Words> = Both {
         saving: "Salvando",
         locking: ("Trancando", "Seus segredos ganham uma nova tranca"),
         stops: "Parar",
-        plug_in: ("Ligue o cabo", "Digita assim que o computador aparecer"),
-        pair: ("Pareie o computador", "Procure por"),
-        typing: "Digitando",
         in_use: ("Em uso", "Um computador está mexendo nas contas"),
 
         pin_changed: "PIN mudado",
@@ -341,13 +321,12 @@ pub const WORDS: Both<Words> = Both {
 
         layouts: ["QWERTY", "AZERTY", "QWERTZ", "Tcheco", "Dvorak", "Húngaro", "Eslovaco"],
 
-        not_ready: ("Ainda não dá", "Este firmware não abre as chaves do aparelho"),
-        failed: ("Não deu certo", "O aparelho recusou. Tente de novo"),
         other_device: ("De outro aparelho", "Estas contas só abrem no aparelho que as salvou"),
+        old_key: ("De uma versão antiga", "Abra uma vez no Authenticator do Momentum, e depois aqui"),
         long_secret: ("Longo demais", "Um segredo do arquivo tem letras demais"),
         bad_secret: ("Não é um segredo", "Só tem letras e dígitos de 2 a 7"),
         no_secret: "Sem segredo",
-        no_computer: ("Sem computador", "Nenhum apareceu a tempo"),
+        no_computer: ("Ficou pela metade", "O computador sumiu, ou não havia nenhum"),
         qr_too_long: ("Longo demais", "Esta conta não cabe num QR code"),
     },
 };

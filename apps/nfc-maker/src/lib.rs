@@ -40,11 +40,6 @@ enum Screen {
     Form {
         row: usize,
     },
-    /// What to do with a text that need not be there.
-    Text {
-        row: usize,
-        selected: usize,
-    },
     Tags {
         selected: usize,
     },
@@ -103,7 +98,9 @@ impl NfcMaker {
                 };
                 let text = Line::from_format(format_args!("{text}"));
                 let (title, longest) = ((words.field)(field), field.longest());
-                Change::Ask(if field.is_exact() {
+                Change::Ask(if !self.draft.is_needed(field) {
+                    Ask::Optional { title, longest, text }
+                } else if field.is_exact() {
                     Ask::Exact { title, longest, text }
                 } else {
                     Ask::Text { title, longest, text }
@@ -187,10 +184,6 @@ impl NfcMaker {
                 return Change::Opened;
             }
             Some(Entry::Save) if is_ok => return self.save(language),
-            Some(entry @ Entry::Text(field)) if is_ok && self.draft.is_given(entry) && !self.draft.is_needed(field) => {
-                self.screen = Screen::Text { row, selected: 0 };
-                return Change::Opened;
-            }
             Some(entry) if is_ok => return self.ask(entry, language),
             _ => self.screen = Screen::Form { row: step(row, self.draft.count(), touch) },
         }
@@ -202,9 +195,12 @@ impl NfcMaker {
         let Some(entry) = self.draft.entry(row) else { return Change::Returned };
         let was_given = self.draft.is_given(entry);
         match (entry, answer) {
-            // A country's plus is only there to begin with.
-            (Entry::Text(Field::Phone), Answer::Text("+")) => return Change::Returned,
             (Entry::Text(field), Answer::Text(text)) => {
+                // A country's plus is only there to begin with.
+                let text = if field == Field::Phone && text == "+" { "" } else { text };
+                if text.is_empty() && self.draft.is_needed(field) {
+                    return Change::Returned;
+                }
                 self.draft.set(field, text);
                 self.changed(language);
                 if self.is_network_too_long() {
@@ -387,20 +383,6 @@ impl App for NfcMaker {
             ],
         },
         Scene { name: "a contact", card: EMPTY, steps: CONTACT },
-        Scene {
-            name: "a text that need not be there",
-            card: EMPTY,
-            steps: &[
-                CONTACT[0],
-                CONTACT[1],
-                CONTACT[2],
-                CONTACT[3],
-                CONTACT[4],
-                CONTACT[5],
-                Step::Press(Key::Up),
-                Step::Press(Key::Ok),
-            ],
-        },
         Scene { name: "a network", card: EMPTY, steps: NETWORK_STEPS },
         Scene {
             name: "its security",
@@ -512,15 +494,6 @@ impl App for NfcMaker {
         match self.screen {
             Screen::Home => self.show_home(words, show),
             Screen::Form { row } => self.show_form(row, words, show),
-            Screen::Text { row, selected } => {
-                let Some(Entry::Text(field)) = self.draft.entry(row) else {
-                    return self.show_form(row, words, show);
-                };
-                let answers = [Action::press(words.change), Action::press(words.remove)];
-                let thing = Name(self.draft.text(field));
-                let question = Question { icon: Icon::Pencil, thing, words: "", by: "", answers: &answers, selected };
-                show(&View::new((words.field)(field), Content::Question(question)));
-            }
             Screen::Tags { selected } => self.show_tags(selected, words, show),
             Screen::Sure { selected } => {
                 let answers = [Action::press(words.go_on), Action::press(words.leave)];
@@ -549,22 +522,6 @@ impl App for NfcMaker {
                 Change::Moved
             }
             Screen::Form { row } => self.touch_form(row, touch, is_ok, with.language),
-            Screen::Text { row, selected } if is_ok => {
-                self.screen = Screen::Form { row };
-                match self.draft.entry(row) {
-                    Some(entry) if selected == 0 => self.ask(entry, with.language),
-                    Some(Entry::Text(field)) => {
-                        self.draft.set(field, "");
-                        self.changed(with.language);
-                        Change::Returned
-                    }
-                    _ => Change::Returned,
-                }
-            }
-            Screen::Text { row, selected } => {
-                self.screen = Screen::Text { row, selected: step(selected, 2, touch) };
-                Change::Moved
-            }
             Screen::Tags { selected } if is_ok => {
                 self.draft.tag = selected.checked_sub(1).and_then(|at| Tag::ALL.get(at)).copied();
                 self.draft.has_changed = true;
@@ -608,10 +565,6 @@ impl App for NfcMaker {
             }
             Screen::Form { .. } => {
                 self.screen = Screen::Home;
-                Change::Returned
-            }
-            Screen::Text { row, .. } => {
-                self.screen = Screen::Form { row };
                 Change::Returned
             }
             Screen::Tags { .. } => self.return_to(Entry::Tag),

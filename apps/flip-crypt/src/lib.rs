@@ -264,8 +264,7 @@ impl FlipCrypt {
 
     fn ask_phrase(&mut self, phrase: Phrase, words: &Words) -> Change {
         self.asked = Asked::Phrase(phrase);
-        let text = self.keys.phrase(phrase).clone();
-        Change::Ask(Ask::Text { title: words.phrase(phrase), longest: oxiflipper_design::LONGEST, text })
+        Change::Ask(Ask::Secret { title: words.phrase(phrase), longest: oxiflipper_design::LONGEST })
     }
 
     fn ask_text(&mut self, title: &'static str, part: Range<usize>, text: Line) -> Change {
@@ -453,7 +452,13 @@ impl FlipCrypt {
                     let row = Row::new(words.number(number), Action::press(words.change));
                     show(row.detail(Detail::Choice(value.as_str().into())));
                 }
-                Need::Key(key @ Key::Phrase(phrase)) => given(words.key(key), self.keys.phrase(phrase).as_str(), show),
+                // How long it is tells who typed it whether all of it is there.
+                Need::Key(key @ Key::Phrase(phrase)) => {
+                    let count = self.keys.phrase(phrase).as_str().chars().count();
+                    let letters = words.letters[usize::from(count != 1)];
+                    let length = Line::from_format(format_args!("{count} {letters}"));
+                    given(words.key(key), if count == 0 { "" } else { length.as_str() }, show);
+                }
                 Need::Text => given(words.text, self.beginning().as_str(), show),
                 Need::More => show(Row::new(words.write_more, Action::press(words.write))),
                 Need::File => show(Row::new(words.from_file, Action::press(words.open))),
@@ -792,8 +797,8 @@ impl App for FlipCrypt {
                 }
                 Err(problem) => self.fail(problem, After::Setup(job)),
             },
-            (Answer::Text(text), Asked::Phrase(phrase)) => {
-                self.keys.set_phrase(*phrase, line(text));
+            (Answer::Secret(text), Asked::Phrase(phrase)) => {
+                self.keys.set_phrase(*phrase, text);
                 self.screen = self.setup(job);
                 Change::Returned
             }
