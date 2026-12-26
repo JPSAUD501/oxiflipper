@@ -235,13 +235,14 @@ impl<'a> Row<'a> {
     }
 
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_selected: bool) {
+        let canvas = &mut canvas.plain_if(self.is_guarded());
         let (width, portrait) = (canvas.width(), canvas.is_portrait());
         let places = self.places(width, portrait, is_selected);
         let Places { name, has_label, is_label_last, is_under } = places;
-        if let Some(picture) = self.picture.or(self.icon.map(Icon::drawing)) {
+        if let Some(picture) = self.picture.copied().or(self.icon.map(|icon| canvas.icon(icon))) {
             let place = Area::new(2, 1, Icon::SIZE, Icon::SIZE);
             let middle = Area { x: 0, y: 0, ..place }.center(picture.width(), picture.height());
-            canvas.part(place).draw(picture, middle.x, middle.y);
+            canvas.part(place).draw(&picture, middle.x, middle.y);
         }
         let detail = (!is_under).then(|| self.detail_beside(portrait, is_selected));
         if !is_selected {
@@ -262,7 +263,13 @@ impl<'a> Row<'a> {
         let value = if is_under { self.detail.lines(width).min(most_value) } else { 0 };
         let most = all - value;
         let own = i32::from(self.needs_line(&places, most));
-        let lines = Area { y: 1, height: (most - own) * LINE, ..name };
+        // What a press does is there beside what a held key does, when the name leaves room for both.
+        let press = self
+            .action
+            .filter(|_| self.held.is_some() && !portrait && has_label)
+            .filter(|press| name.x + Weight::Regular.width_or_more(self.name.text) + press.width() + 9 <= name.right());
+        let beside = press.map_or(0, |press| press.width() + 6);
+        let lines = Area { y: 1, width: name.width - beside, height: (most - own) * LINE, ..name };
         if self.name.rule == Rule::Name {
             canvas.aim_at_name(self.name.text);
         } else {
@@ -293,11 +300,8 @@ impl<'a> Row<'a> {
             }
             _ => canvas.offer(action),
         };
-        if let Some(press) = self.action.filter(|_| self.held.is_some() && !portrait && has_label) {
-            let x = name.x + Weight::Regular.width_or_more(self.name.text) + 6;
-            if x + press.width() + 3 <= name.right() {
-                press.draw(canvas, name.right() - press.width() - 2, 0, true);
-            }
+        if let Some(press) = press {
+            press.draw(canvas, name.right() - press.width() - 2, 0, true);
         }
         // An answer that is held fills its whole row. Anything else fills its own mark and word.
         let fills_row = is_offered && self.is_action && action.is_filling(canvas);
@@ -370,7 +374,9 @@ impl Detail<'_> {
     fn draw(&self, canvas: &mut Canvas<'_>, selected: bool, acts: Option<Aside<'_>>, is_target: bool) {
         let right = canvas.width() - 1;
         let write = |canvas: &mut Canvas<'_>, text: Label<'_>, right| {
-            self.write(canvas, text, Area::new(0, 1, right, LINE), Align::Right, is_target);
+            // No more than it needs, because the name is beside it.
+            let width = (text.width(Weight::Regular) + 1).min(right);
+            self.write(canvas, text, Area::new(right - width, 1, width, LINE), Align::Right, is_target);
         };
         match self {
             Self::Text(text) | Self::News(text) => write(canvas, *text, right),

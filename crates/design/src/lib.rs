@@ -29,6 +29,7 @@ mod signal;
 mod status;
 mod steps;
 pub mod system;
+pub mod theme;
 mod typewriter;
 mod value;
 mod view;

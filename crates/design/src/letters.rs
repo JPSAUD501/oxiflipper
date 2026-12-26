@@ -10,11 +10,13 @@ use crate::{
     canvas::{Area, Canvas},
     frame::{Fit, WIDTH, digest},
     line::{Line, Text},
+    theme::Room,
 };
 
 /// From the top of an accent to the end of a tail.
 pub const LINE: i32 = 10;
-const ABOVE: i32 = 1;
+/// The row of a line that the capitals start on.
+pub(crate) const ABOVE: i32 = 1;
 const MOST_COLUMNS: usize = 7;
 const FIRST: u8 = b'!';
 const COUNT: usize = 94;
@@ -310,6 +312,12 @@ struct Piece<'a> {
     /// [`SPLIT`] after a part of a word, and a space that is seen after a "-" or a dot. A name with a space there is
     /// another name than one without it, and their lines are the same.
     sign: &'static str,
+}
+
+impl<'a> Piece<'a> {
+    fn letters(&self) -> impl Iterator<Item = char> + Clone + use<'a> {
+        self.line.chars().chain(self.sign.chars())
+    }
 }
 
 /// The lines of a text no wider than this, broken between words when it can be.
@@ -773,8 +781,8 @@ fn end_of(text: &str, room: i32, weight: Weight) -> &str {
 }
 
 impl Canvas<'_> {
-    /// Writes with the top of the capitals at `y`.
-    pub fn write(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight) {
+    /// As [`Canvas::write`], in our own letters.
+    pub(crate) fn write_ours(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight) {
         let left = if align == Align::Left { x } else { align.left(x, weight.width(text)) };
         self.write_from(text, left, y, weight);
     }
@@ -913,7 +921,17 @@ impl Canvas<'_> {
             row += 1;
         };
         if count <= most {
-            pieces[..count as usize].iter().for_each(|piece| write(self, [piece.line, piece.sign, ""]));
+            let pieces = &pieces[..count as usize];
+            let fits = |piece: &Piece<'_>| self.fits_in_theme(piece.letters(), weight.face(), area.width);
+            // All of a text is in the same letters.
+            if self.theme.is_some() && is_whole && pieces.iter().all(fits) {
+                for (piece, row) in pieces.iter().zip(0..) {
+                    let place = Area { y: area.y + row * LINE, height: LINE, ..area };
+                    self.write_piece(piece, place, align, weight);
+                }
+            } else {
+                pieces.iter().for_each(|piece| write(self, [piece.line, piece.sign, ""]));
+            }
             return count;
         }
         self.worsen(Fit::Shortened);
@@ -946,6 +964,15 @@ impl Canvas<'_> {
         let end = longest_end(rest, area.width, after, weight);
         wrap(end, area.width, weight).for_each(|line| write(self, ["", line, ""]));
         most
+    }
+
+    /// One line of a text, in the letters of the theme.
+    fn write_piece(&mut self, piece: &Piece<'_>, area: Area, align: Align, weight: Weight) {
+        let own = piece.letters().map(|letter| weight.width_of(letter) + 1).sum::<i32>().max(1) - 1;
+        let room = Room { x: align.point(area), align, top: area.y, own, most: area.width };
+        if !self.write_in_theme(piece.letters(), weight.face(), room) {
+            self.write_row([piece.line, piece.sign, ""], area, align, weight);
+        }
     }
 
     /// Up to three parts of one line, with the gap of a letter between them.
@@ -1040,7 +1067,7 @@ impl Align {
         }
     }
 
-    const fn left(self, x: i32, width: i32) -> i32 {
+    pub(crate) const fn left(self, x: i32, width: i32) -> i32 {
         match self {
             Self::Left => x,
             Self::Center => x - width / 2,

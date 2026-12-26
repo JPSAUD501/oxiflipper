@@ -9,6 +9,7 @@ use crate::{
     keys::{Key, Turn},
     letters::Weight,
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
+    theme::Theme,
 };
 
 /// A rectangle, in dots.
@@ -112,6 +113,8 @@ pub struct Canvas<'f> {
     /// Where it is on the display. It may go past `visible`.
     part: Area,
     visible: Area,
+    /// None for our own letters and icons.
+    pub(crate) theme: Option<&'f Theme<'f>>,
 }
 
 /// All of the picture, as the person sees it.
@@ -158,18 +161,19 @@ const fn apart(dots: u32) -> u16 {
 impl<'f> Canvas<'f> {
     pub fn new(frame: &'f mut Frame, turn: Turn, moment: Moment) -> Self {
         let whole = whole(turn);
-        Self { frame, turn, moment, part: whole, visible: whole }
+        Self { frame, turn, moment, part: whole, visible: whole, theme: None }
     }
 
     pub fn part(&mut self, area: Area) -> Canvas<'_> {
         let part = Area { x: self.part.x + area.x, y: self.part.y + area.y, ..area };
-        Canvas { frame: self.frame, turn: self.turn, moment: self.moment, part, visible: self.visible.common(part) }
+        let visible = self.visible.common(part);
+        Canvas { frame: self.frame, turn: self.turn, moment: self.moment, part, visible, theme: self.theme }
     }
 
     /// All of the display, as whoever holds it upright sees it, however it is held now. For what only has that shape:
     /// see [`Turn::upright`] for its keys.
     pub fn upright(&mut self) -> Canvas<'_> {
-        Canvas::new(self.frame, Turn::Portrait, self.moment)
+        Canvas::new(self.frame, Turn::Portrait, self.moment).in_theme(self.theme)
     }
 
     pub const fn area(&self) -> Area {
@@ -234,6 +238,12 @@ impl<'f> Canvas<'f> {
         if !is_clean {
             self.frame.worsen(Fit::Broken);
         }
+    }
+
+    /// The same for one column of a theme. It is in sight, and where it falls on something dark the picture is not broken:
+    /// whether that can be is decided with our letters.
+    pub(crate) fn column(&mut self, x: i32, y: i32, dots: u16) {
+        self.darken(self.part.x + x, self.part.y + y, dots, Way::Down);
     }
 
     /// Makes these dots of one row dark, from the first one in the lowest bit on. Says whether all of them are in sight,
