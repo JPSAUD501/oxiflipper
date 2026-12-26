@@ -141,3 +141,15 @@ None of this is known, and none of it shows in the emulator:
 - **How long the field needs.** Upstream waits 450 ms before it believes what it hears. Note after how many the first right card comes. The comparator gets 1 ms before the first edge counts.
 - **A reader that turns its field off now and then.** Whether 100 ms without waves are enough for the ones that people have.
 - **TIM2 with no field at all.** We make it go around by hand while its clock stands still (`EGR.UG` with `SMCR.ECE`), so that a card is ready when the reader comes. The manual does not say that this works without a wave.
+
+## Cards and keys for an app
+
+[`app-cards`](../../crates/app-cards/src/lib.rs) gives an app the antenna, the contact and 1-Wire on a pin of the header. Its order and its times are tested on a computer, and [`app_cards.rs`](../../firmware/src/ports/app_cards.rs) gives it the hardware. The right and the key are looked at [before](sandbox.md#what-an-app-may-do) anything gets here. This is what is decided here:
+
+- **A call only begins a job.** The task that waits for news does the jobs, whether the app runs, hangs or floods it with calls. So the end of the app, Back or the panel stops one at any point, and dropping its driver leaves the antenna and the line at rest.
+- **One part of the app has the bench at a time,** because the contact is on the antenna and both use the same timers. The other one is refused and hears that the app itself has it. Asking a chip on a pin of the header needs no bench, and goes on beside both. Being a chip needs it.
+- **Somebody else who waits for the bench gets it at once,** and the app hears `Ended`. In the emulator that took a quarter of a millisecond.
+- **What an app plays on the bare coil is off after 5 ms at the latest, and for a quarter of the time at least,** also where it begins again. Without waves that is a direct current, and only the wire of the coil holds it back. A stripe of a card, pulled slowly, turns every 2 to 3 ms. That the coil stands this for long is **Assumed**.
+- **What came too late is sent again, three times in all,** when it has an end. Edges that nobody could take are `News::Broken`, and never a pulse that is too long.
+
+[`run.py`](../../scripts/app-cards-test/run.py) plays the other side of all of it, and opens an app that wants more than it may. Everybody else waited there for 3.5 ms at most, and for 16 ms after a reader at [overdrive speed](hardware.md#pulses-in-and-out). A reader that leaves only 1 µs between two bits, right as the app begins to be a chip, had to ask twice.

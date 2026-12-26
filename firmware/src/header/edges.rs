@@ -39,8 +39,11 @@ type Codes = [Option<(Pin, Code)>; NUMBERS.len()];
 
 static CODES: CriticalSectionMutex<Cell<Codes>> = CriticalSectionMutex::new(Cell::new([None; NUMBERS.len()]));
 
-/// The line that cannot wait for a look at all the others, with what runs for it. That forgets the edge by itself.
-static URGENT: CriticalSectionMutex<Cell<Option<(u8, fn())>>> = CriticalSectionMutex::new(Cell::new(None));
+/// The number of a line, and what runs for it. That forgets the edge by itself.
+type Urgent = (u8, fn());
+
+/// The line that cannot wait for a look at all the others.
+static URGENT: CriticalSectionMutex<Cell<Option<Urgent>>> = CriticalSectionMutex::new(Cell::new(None));
 
 /// The handler of the lines of this interrupt that are the header's.
 pub struct Told;

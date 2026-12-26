@@ -237,7 +237,7 @@ impl InAir {
         let now = self.now();
         let said = self.said.get_or_insert_with(|| card.encoder());
         while let Some(place) = into.get_mut(count) {
-            let mut next = said.clone();
+            let mut next = *said;
             let Some(pulse) = next.next().filter(|pulse| self.until + u64::from(pulse.length()) <= now) else { break };
             (*place, *said) = (pulse, next);
             self.until += u64::from(pulse.length());

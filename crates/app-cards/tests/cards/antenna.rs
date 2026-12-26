@@ -22,7 +22,7 @@ fn a_card_is_told_once_while_it_stays() {
     room.things.air.hold(Some(tag(1)));
     room.wait(20_000);
     let is_there = format!("Tag({:?})", tag(1));
-    assert_eq!(room.news(), [is_there.clone()]);
+    assert_eq!(room.news(), std::slice::from_ref(&is_there));
 
     // It is a card for a while, and the other one never left.
     does(&mut room, RfidUse::Be(tag(2)), &[]).expect("it has it");

@@ -259,6 +259,7 @@ async fn begin(parts: Parts) {
 }
 
 /// Room in the arena, which stays for that. The stack needs what is left beside it.
+#[expect(clippy::mut_from_ref, reason = "each call takes another piece of it")]
 fn room<T>(arena: &Arena) -> &mut MaybeUninit<T> {
     let block = defmt::unwrap!(arena.block(Layout::new::<T>()));
     let place = block.start().cast::<MaybeUninit<T>>();
