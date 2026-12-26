@@ -94,6 +94,7 @@ protocol = "run --quiet --package oxiflipper-protocol-gen"
 oxi = "run --quiet --package oxiflipper-oxi --"
 modules = "run --quiet --package oxiflipper-pack --bin oxiflipper-pack --"
 apps = "run --quiet --package oxiflipper-pack --bin apps --"
+crash = "run --quiet --package oxiflipper-crash --"
 budget = "run --quiet --package oxiflipper-budget --"
 bundle = "run --quiet --package oxiflipper-bundle --"
 

@@ -21,6 +21,7 @@ use oxiflipper_ui::{
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
 
 mod doing;
+mod guests;
 mod packages;
 mod scenes;
 mod show;
@@ -29,6 +30,7 @@ mod work;
 
 use doing::MOST_CHANGED;
 pub use doing::{Asker, Ports, work};
+pub use guests::INSTALLS;
 pub use packages::{Package, Packages, Place, Radios, Version};
 pub use work::{Asked, Found, Last, Outcome, Work};
 
@@ -808,7 +810,7 @@ impl Area for Update {
             Operation::SettingsRestore,
             Operation::DeviceRecovery,
         ],
-        guests: &[],
+        guests: &[&INSTALLS],
     };
     type Options = NoOptions;
     type Work = Work;
