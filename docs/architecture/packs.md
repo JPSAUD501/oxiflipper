@@ -39,12 +39,25 @@ Animations are not in it, only how many can play. They are read from their own f
 
 ## Made on a computer
 
-`oxi theme pack` turns a folder of PNG pictures and letters into a pack, and `oxi theme check` says what is wrong with one. They take what Momentum's packer takes, and need nothing else installed.
+`oxi theme pack` turns a folder of PNG pictures and letters into a pack, and `oxi theme check` says what is wrong with one. An agent has the same two through MCP. All of it is in [`crates/themes`](../../crates/themes/src/lib.rs), and needs nothing else installed.
 
-- **The check is that of the device.** The program runs the same code on a card that it makes up, so what it says is what the Flipper will say.
-- **What would never be used is left out, and named.** An animation that is not in `manifest.txt` is one.
-- **What is transparent in a PNG is light.** Momentum's packer takes the color that the file has under it, which is most often black, so an icon drawn on nothing comes out as a black box.
-- **Grays become dots** by spreading the error to the dots around, as Momentum's packer does. The two were not compared dot by dot.
+- **The same files as Momentum's packer, byte by byte,** from the folder that a maker of themes has today. Its answers are [recorded](../../tools/oracle/README.md), dots of grays included.
+- **So what is transparent in a PNG takes the color that the file has under it,** which is most often black. An icon drawn on nothing comes out as a black box in both, and here that is said.
+- **The check is that of the device.** The program runs the same code on a card that it makes up, and says the answer about the file that the person drew, not about the one that was packed.
+- **What is too large is packed all the same,** because Momentum may show it, and the check says that this device will not.
+- **What would never be used is named.** An animation that is not in `manifest.txt` is one, and is left out.
+- **A folder that `oxi` did not make stays,** and so does one that was changed since, until the person says `--over`. A hidden file, `.oxi-packed`, has what was made. The old theme goes only when the new one is whole. The folder that is read is never written, whatever is asked.
+- **The preview is the home screen of our own shell,** with the pictures of each animation. Letters and icons stand below it by themselves, because no screen draws with them yet.
+
+Where Momentum's packer goes wrong, ours does not follow:
+
+- The pictures of an icon that moves go by their numbers, 2 before 10. There they go by letters.
+- `frame_01.png` of an animation is its picture 1. There it is packed under a name that no device looks for.
+- A PNG with grays of 16 bits keeps its grays. There nearly all of them become white.
+- `.PNG` is a picture too.
+- Everything that cannot be read is listed at once. There the first one ends it all.
+
+A firmware with themes in its package needs no other tool: `oxi theme pack THEMES FILES/asset_packs`, and then `cargo bundle --files FILES`.
 
 ## What is too large, or damaged
 

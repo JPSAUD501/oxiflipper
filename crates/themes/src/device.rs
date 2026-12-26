@@ -78,7 +78,7 @@ impl Room {
         settings.home.opens_on = OpensOn::Dolphin;
         settings.home.knows_arrows = true;
         let mut shell = Shell::of_scene(System::default(), settings);
-        shell.condition = Some(Condition::default());
+        shell.condition = Some(Condition { time: Text::of("14:32"), battery: Some(78), ..Condition::default() });
         shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
         shell
     }
