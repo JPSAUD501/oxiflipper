@@ -78,7 +78,8 @@ const GO_UP: Both = Both("Go up", "Subir");
 /// How long the picture of a new level stands, in milliseconds.
 const CELEBRATES: u32 = 3_000;
 
-const ALARM_PAGE: &str = "settings.clock";
+const ALARM_PAGE: &str = "settings.alarms";
+const CLOCK_PAGE: &str = "settings.clock";
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const TURN_OFF_PAGE: &str = "settings.battery.off";
 
@@ -380,20 +381,19 @@ impl Home {
     }
 
     fn show_clock(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let has_page = sight.has(ALARM_PAGE);
-        let action = |words| has_page.then(|| Action::press(sight.say(words)));
+        let action = |words, page| sight.has(page).then(|| Action::press(sight.say(words)));
         let Some(condition) = sight.condition().filter(|condition| !condition.time.as_str().is_empty()) else {
             let message =
                 Message { picture: Picture::Icon(Icon::Clock), heading: sight.say(NOT_SET), body: "", progress: None };
             let view = View::new(sight.say(CLOCK), Content::Message(message));
-            return to.view("clock", &View { action: action(SET_IT), ..view });
+            return to.view("clock", &View { action: action(SET_IT, CLOCK_PAGE), ..view });
         };
         let date = condition.date.map(|date| date.say(sight.language()));
         let heading = date.as_ref().map_or("", |date| date.as_str());
         let picture = Picture::Number(condition.time.as_str());
         let message = Message { picture, heading, body: condition.half(), progress: None };
         let view = View::new(sight.say(CLOCK), Content::Message(message));
-        to.view("clock", &View { action: action(ALARMS), ..view });
+        to.view("clock", &View { action: action(ALARMS, ALARM_PAGE), ..view });
     }
 
     fn show_passport(&self, shows_all: bool, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -635,7 +635,10 @@ impl Area for Home {
                 around.change_device().home.knows_arrows = true;
                 self.goes(Screen::Dolphin)
             }
-            Screen::Clock { .. } if is_ok => Step::Go(Route::to(ALARM_PAGE)),
+            Screen::Clock { .. } if is_ok => {
+                let is_set = around.condition().is_some_and(|condition| !condition.time.as_str().is_empty());
+                Step::Go(Route::to(if is_set { ALARM_PAGE } else { CLOCK_PAGE }))
+            }
             // Its portrait moves for as long as OK is held. When it can go up, a slow press does that as any other.
             Screen::Passport { .. } if touch == Touch::Hold(Key::Ok) && !around.home().dolphin.is_ready() => {
                 Change::Stay.into()
