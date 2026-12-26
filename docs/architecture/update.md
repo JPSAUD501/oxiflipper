@@ -63,7 +63,7 @@ What this build has no setting for is left out and not asked for again. The two 
 
 ## The updater
 
-It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It takes 117 KB, and Momentum's takes 118 KB. The place has room for 128 KB, and the stack and 54 KB of work have to fit behind it.
+It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It takes 120 KB, and Momentum's takes 118 KB. The place has room for 128 KB, and the stack and 54 KB of work have to fit behind it.
 
 **The updater of another firmware is never started.** Its last part would write the option bytes and ST's radio stack. Our updater reads the package of the other firmware and writes its flash itself. What comes after that is up to the other firmware, which does it when it starts: it brings back the settings that we saved for it and puts its files on the card. A copy of our updater stays in `update/.updater`, because the package of another firmware has none that could go on after a cut.
 

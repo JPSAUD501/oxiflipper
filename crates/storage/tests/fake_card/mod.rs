@@ -14,7 +14,7 @@ use std::{
 
 use oxiflipper_storage::{
     BLOCK, Block, Fault,
-    sd::{Cause, Line, Pace, Slot, Turn},
+    sd::{Cause, Detail, Line, Pace, Slot, Turn},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -408,6 +408,7 @@ async fn wait(fake: &RefCell<Fake>, micros: u32) -> Result<(), Fault> {
 
 impl Slot for Socket {
     type Turn<'a> = Bus;
+    type Reason = Detail;
 
     async fn turn(&mut self) -> Bus {
         Pause(false).await;
