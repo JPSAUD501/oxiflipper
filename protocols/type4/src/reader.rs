@@ -20,6 +20,8 @@ pub struct Reading<'r, 'a> {
     stage: Stage,
     version: VersionReader,
     losses: u8,
+    /// How much of the message was read at most, so that a card that has to start over each time comes to an end.
+    most: u16,
     wakes: bool,
     trouble: Option<Trouble>,
     stop: Option<Stop>,
@@ -45,6 +47,7 @@ impl<'r, 'a> Reading<'r, 'a> {
             stage: Stage::Version,
             version: VersionReader::default(),
             losses: 0,
+            most: 0,
             wakes: false,
             trouble: None,
             stop: None,
@@ -112,7 +115,9 @@ impl<'r, 'a> Reading<'r, 'a> {
             },
             Stage::Message if is_done && !data.is_empty() => {
                 self.tag.keep(data);
-                self.losses = 0;
+                if self.tag.known > self.most {
+                    (self.most, self.losses) = (self.tag.known, 0);
+                }
                 Stage::Message
             }
             Stage::Message => self.end(Stop::Locked),
@@ -127,12 +132,17 @@ impl Talk for Reading<'_, '_> {
             self.trouble = Some(Trouble::OtherKind);
             return;
         };
-        if self.tag.is_empty() {
-            (self.tag.identity, self.tag.ats) = (*identity, ats.clone());
-        } else if self.tag.is_other(identity) {
+        if !self.tag.is_empty() && self.tag.is_other(identity) {
             self.trouble = Some(Trouble::OtherCard);
+            return;
         }
-        if !matches!(self.stage, Stage::Version | Stage::Over) {
+        let is_as_before = self.tag.identity.uid == identity.uid;
+        (self.tag.identity, self.tag.ats) = (*identity, ats.clone());
+        if !is_as_before {
+            // It may be another phone that made up its number too, and its message has nothing to do with that of before.
+            self.tag.clear();
+            (self.stage, self.version) = (Stage::Version, VersionReader::default());
+        } else if !matches!(self.stage, Stage::Version | Stage::Over) {
             self.stage = Stage::Application;
         }
     }

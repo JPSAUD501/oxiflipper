@@ -6,7 +6,7 @@
 use oxiflipper_nfc::air::{Harm, meet};
 use oxiflipper_nfc::blocks::{Answering, Application, Asking, Message, Talk, Work};
 use oxiflipper_nfc::file::{load, save};
-use oxiflipper_nfc::{Frame, Protocol, Technology, Trouble, a};
+use oxiflipper_nfc::{Card, Frame, Protocol, Reply, Technology, Trouble, a};
 use oxiflipper_type4::{Container, Emulated, Loading, Reading, Stop, Tag, Version, Writing};
 use proptest::prelude::*;
 
@@ -138,6 +138,26 @@ impl Application for Chip<'_, '_> {
     }
 }
 
+/// The first one is taken away after that many frames, and the other one is there as soon as the field was off.
+struct Phones<C> {
+    all: [C; 2],
+    left: usize,
+}
+
+impl<C: Card> Card for Phones<C> {
+    fn heard(&mut self, frame: &Frame) -> Reply<'_> {
+        if self.left == 0 {
+            return self.all[1].heard(frame);
+        }
+        self.left -= 1;
+        self.all[0].heard(frame)
+    }
+
+    fn field_lost(&mut self) {
+        self.all.iter_mut().for_each(Card::field_lost);
+    }
+}
+
 fn text(tag: &Tag<'_>) -> String {
     let mut writer = save(tag);
     let mut text = Vec::new();
@@ -218,6 +238,39 @@ fn locks_hold_and_are_told() {
     tag.container = Some(open);
     let (result, writing) = talk(Writing::new(&[1; 101], false), &card, Emulated::new(&mut tag), |_| Harm::None);
     assert_eq!((result, writing.stop()), (Ok(()), Some(Stop::TooLong)));
+}
+
+/// Both make up a new number each time that they get a field, so nothing but the number tells them apart.
+#[test]
+fn two_phones_never_become_one() {
+    for moves in 0..60 {
+        let lengths = [700, 300];
+        let (mut first, mut second) = ([1; 700], [2; 700]);
+        let (mut first, mut second) = (Tag::new(&mut first), Tag::new(&mut second));
+        first.renew([0; 6]);
+        second.renew([0; 6]);
+        first.write_message(|_| lengths[0]);
+        second.write_message(|_| lengths[1]);
+        let ats = first.ats.clone();
+        let number = |last| a::Identity { uid: a::Uid::Four([8, 0, 0, last]), atqa: [0, 4], sak: 0x20 };
+        let mut phones = Phones {
+            all: [
+                a::Chip::new(number(1), Answering::new(ats.clone(), Emulated::new(&mut first))),
+                a::Chip::new(number(2), Answering::new(ats, Emulated::new(&mut second))),
+            ],
+            left: moves,
+        };
+        let mut memory = [0; 700];
+        let mut copy = Tag::new(&mut memory);
+        let mut reader = a::Reader::new(Asking::new(Reading::new(&mut copy)));
+        assert!(meet(&mut reader, &mut [(Technology::A, &mut phones)], |_| Harm::None, 50_000));
+        assert_eq!(reader.result(), Some(Ok(())));
+        let whose = copy.identity.uid.bytes()[3];
+        assert!(
+            copy.is_whole() && copy.message() == vec![whose; lengths[usize::from(whose) - 1]],
+            "after {moves} frames"
+        );
+    }
 }
 
 #[test]
