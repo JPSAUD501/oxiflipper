@@ -82,9 +82,12 @@ fn assert_same(read: &Card, tag: &Card) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+fn harm() -> impl Strategy<Value = Harm> {
+    prop_oneof![Just(Harm::Lose), Just(Harm::Break), (0..2100_usize).prop_map(Harm::Flip)]
+}
+
 fn harms() -> impl Strategy<Value = Vec<Harm>> {
-    let harm = prop_oneof![Just(Harm::Lose), Just(Harm::Break), (0..2100_usize).prop_map(Harm::Flip)];
-    prop::collection::vec(prop_oneof![4 => Just(Harm::None), 1 => harm], 0..300)
+    prop::collection::vec(prop_oneof![4 => Just(Harm::None), 1 => harm()], 0..300)
 }
 
 fn text(card: &Card) -> String {
@@ -160,6 +163,37 @@ proptest! {
             }
         }
         prop_assert!(card.is_whole());
+    }
+
+    /// What it says it read is all of it, and the file says the same. The harms are fewer than the times that a question is
+    /// asked: nobody can tell a tag that is silent from one of which every answer is lost.
+    #[test]
+    fn a_loss_is_no_answer(
+        model in model(),
+        seed in 1..=255_u8,
+        harms in prop::collection::vec((0..200_usize, harm()), 0..5),
+        leaves in prop::option::of(0..200_usize),
+    ) {
+        let mut original = tag(model, seed, None);
+        let secret = secret(&original);
+        let mut card = Card::new();
+        let mut at = 0;
+        let ending = read(&mut card, &mut original, secret, |_| {
+            at += 1;
+            if leaves.is_some_and(|leaves| at > leaves) {
+                return Harm::Lose;
+            }
+            harms.iter().find(|(place, _)| *place == at).map_or(Harm::None, |(_, harm)| *harm)
+        });
+        if ending.result == Ok(()) && ending.login != Login::Unheard {
+            assert_same(&card, &original)?;
+        }
+        if !card.is_empty() {
+            prop_assert_eq!(card.model(), model);
+            let again = reopened(&card);
+            prop_assert_eq!(text(&again), text(&card));
+            prop_assert!(again.missing().eq(card.missing()));
+        }
     }
 
     #[test]
