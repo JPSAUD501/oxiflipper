@@ -63,6 +63,19 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 12. **The timer of the speaker counts, and asks DMA for its samples.** TIM16 could only be read back, which was enough for tones. Now it is the same model as TIM17, with its repetition counter and with its own number at the DMAMUX, 34 (**Read** in RM0434, the chapters on TIM16 and TIM17 and on DMAMUX). **If that number, or that the request comes once for each sample and not for each pulse, is wrong, samples are silent or have the wrong speed on a device,** and tones are right all the same. To know, play a stream of a known tone on one and hear how high it is.
 13. **A torn piece of the flash can be put there.** The property `torn` names pieces that a lost battery left half written. Reading one gives wrong bytes, the error `ECCD` with its address, and the interrupt that cannot be masked (**Read** in RM0434, 3.3.4). Assumed is that the error comes at every read, while on a chip a weak piece can read as right once and as wrong the next time, and that a write over such a piece is refused. **If the patch is wrong, a start after a lost battery can still crash on a device.** To know, take the power of one away in the middle of an erase and read the page.
 
+<!-- The numbers are those of the files. This comment lets the list go on at another one. -->
+
+31. **A breakpoint does not move the clock.** Where instructions are counted and a sleep takes no time, each breakpoint took the clock to the next timer, up to 250 ms ahead, so whatever a debugger measured was wrong. It is a mistake of QEMU, and says nothing about the chip. The walk rests on it.
+
+## The walk
+
+[`run.py`](../../scripts/platform-test/run.py) presses the six keys on every screen that they reach, in both languages and both ways to hold it, and says for each screen how much of the stack was left, how long the other tasks waited for a turn, when the picture answered and what Back does. It has no list of screens: it reads their words from the picture, with the letters of the design system, so a new area is walked as soon as the menu has it. Its top says when it fails. What it cannot say:
+
+- **How long a turn takes on a chip.** An instruction counts 16 ns, and flash, a multiplication and a division take longer on one. The wire to the display is added, and nothing else that a turn waits for. So 8 ms here are more there.
+- **What only comes from outside,** such as a card at the reader, a phone, or an SD card that is pulled out.
+- **What it leaves out:** what sends, writes or erases, by its words. What comes after such a key is not walked, and the list at the end says where that is.
+- **How deep the stack can get.** It says how deep it got. `cargo budget` works out the rest.
+
 ## The header
 
 [`run.py`](../../scripts/header-test/run.py) plugs things into the header and tells [an example of the firmware](../../firmware/examples/header_console.rs) what to do with them, over the serial port that is on trial itself. Run it when a file in `firmware/src/header`, the board or the revision of Embassy changes. What it cannot say:
