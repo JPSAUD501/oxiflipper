@@ -1,0 +1,320 @@
+The radio chips hear pins that a program moves by hand.
+
+The CC1101 and the ST25R3916 only heard SPI1. Our resident part and our updater have no use for a peripheral, and stop both
+chips over the same pins as plain outputs: PA5 is the clock, PB5 what the chips hear, PB4 what they say, and PD0 and PE4
+select one of them. So nobody could see whether that works.
+
+A model of its own looks at the pins after each write to their ports, and hands each byte to the chip that is selected.
+/machine/radio-wires has a line for each time that one was, with its bytes and the shortest times on the wires, so a trial
+can hold them against the data sheets. While SPI1 has the pins it does nothing.
+
+Assumed about the chips, from their data sheets: the CC1101 takes a bit when the clock rises (TI SWRS061I, 10), and the
+ST25R3916 when it falls (ST DS12484, SPI mode 1). If that is wrong, a trial says that a chip was stopped, and on a device it
+goes on.
+
+Not there: what a chip answers does not get to PB4. Only that the CC1101 is ready does, as the board has it, and with
+"silent" nobody is on that wire, as with a chip that is broken.
+
+diff --git a/qemu/hw/arm/flipper/flipper.h b/qemu/hw/arm/flipper/flipper.h
+--- a/qemu/hw/arm/flipper/flipper.h
++++ b/qemu/hw/arm/flipper/flipper.h
+@@ -579,4 +579,8 @@ void flipper_vm_release(void);
+ struct WB55IpccState;
+ void flipper_enclave_setup(struct WB55IpccState *fus);
+ 
++/* the radio chips hear pins that the firmware moves by hand */
++struct WB55SocState;
++void flipper_wires_create(Object *machine, struct WB55SocState *soc);
++
+ #endif
+diff --git a/qemu/hw/arm/flipper/flipper_wires.c b/qemu/hw/arm/flipper/flipper_wires.c
+new file mode 100644
+--- /dev/null
++++ b/qemu/hw/arm/flipper/flipper_wires.c
+@@ -0,0 +1,242 @@
++/*
++ * The wires of the two radio chips, for a program that moves them by hand.
++ *
++ * The CC1101 (CS=PD0) and the ST25R3916 (CS=PE4) share PA5 as their clock,
++ * PB5 as what they hear and PB4 as what they say.  SPI1 is not the only way
++ * to speak to them: a program that has no use for a peripheral sets the pins
++ * as plain outputs and moves them itself.  This looks at the pins after each
++ * write to their ports, and gives the chip that is selected its bytes.
++ *
++ * The CC1101 looks at the wire when the clock rises, and the ST25R3916 when
++ * it falls, as their data sheets have it.  While SPI1 has the pins, nothing
++ * here moves.
++ *
++ * What a chip answers to such bytes is not put on PB4.  That the CC1101 is
++ * ready is, and that is all that can be read by hand.
++ *
++ * QOM, on /machine/radio-wires:
++ *   silent  (bool)       nobody is on PB4, as with a CC1101 that is broken:
++ *                        the pin has its own pull and nothing else.  Only
++ *                        from the start: -global flipper-wires.silent=on
++ *   heard   (str, RO)    a line for each time that a chip was selected and
++ *                        its clock moved, with a ';' after it:
++ *                        "FROM TO CHIP LEAD SETUP HOLD HIGH LOW TRAIL HEX+BITS"
++ *     The times are in ns: when its select fell and when it rose, from there
++ *     to the first edge of the clock, the shortest that a bit was there
++ *     before and after the chip looked at it, the shortest time that the
++ *     clock was high and that it was low, and from its last edge to the end.
++ *     One that never came is -1.  BITS are those after the last whole byte.
++ *
++ * SPDX-License-Identifier: GPL-3.0-only
++ */
++#include "qemu/osdep.h"
++#include "qemu/timer.h"
++#include "qapi/error.h"
++#include "hw/core/irq.h"
++#include "hw/core/qdev-properties.h"
++#include "hw/ssi/ssi.h"
++#include "wb55.h"
++#include "flipper.h"
++
++#define TYPE_FLIPPER_WIRES "flipper-wires"
++OBJECT_DECLARE_SIMPLE_TYPE(FlipperWiresState, FLIPPER_WIRES)
++
++#define KEPT 256                        /* lines, and then the oldest goes */
++
++enum { PORT_A = 0, PORT_B = 1, PORT_D = 3, PORT_E = 4 };
++
++static const struct {
++    const char *name;
++    int port, pin;
++    bool falls;                         /* it looks when the clock falls */
++} chips[] = {
++    { "cc1101", PORT_D, 0, false },     /* TI SWRS061I, 10 */
++    { "st25r3916", PORT_E, 4, true },   /* ST DS12484: SPI mode 1 */
++};
++
++struct FlipperWiresState {
++    DeviceState parent_obj;
++
++    WB55SocState *soc;
++    /* who listened to the ports before, and still does */
++    void (*before)(void *opaque, int port, hwaddr reg, uint32_t data);
++
++    bool silent;
++    GQueue lines;                       /* of char *, the oldest first */
++
++    int chip;                           /* the one that is selected, or -1 */
++    bool clock, data;
++    uint8_t shift;
++    int bits;
++    GString *bytes;
++    int64_t from, edge, moved, looked;  /* the last time of each, or -1 */
++    int64_t lead, setup, hold, high, low;
++};
++
++/* Whether the firmware has this pin as a plain output, and how it is.  A
++ * reset takes them all away, and the next write to a port finds that. */
++static bool wires_drives(FlipperWiresState *s, int port, int pin, bool *level)
++{
++    *level = s->soc->gpio[port].odr >> pin & 1;
++    return (s->soc->gpio[port].moder >> (2 * pin) & 3) == 1;
++}
++
++static void wires_begin(FlipperWiresState *s, int chip, int64_t now)
++{
++    s->chip = chip;
++    s->bits = 0;
++    g_string_truncate(s->bytes, 0);
++    s->from = s->moved = now;
++    s->edge = s->looked = -1;
++    s->lead = s->setup = s->hold = s->high = s->low = -1;
++}
++
++static void wires_end(FlipperWiresState *s, int64_t now)
++{
++    if (s->chip < 0 || s->edge < 0) {
++        return;
++    }
++    if (g_queue_get_length(&s->lines) == KEPT) {
++        g_free(g_queue_pop_head(&s->lines));
++    }
++    g_queue_push_tail(&s->lines, g_strdup_printf(
++        "%" PRId64 " %" PRId64 " %s %" PRId64 " %" PRId64 " %" PRId64
++        " %" PRId64 " %" PRId64 " %" PRId64 " %s+%d",
++        s->from, now, chips[s->chip].name, s->lead, s->setup, s->hold,
++        s->high, s->low, now - s->edge, s->bytes->str, s->bits));
++}
++
++static void wires_shortest(int64_t *least, int64_t time)
++{
++    *least = *least < 0 ? time : MIN(*least, time);
++}
++
++static void wires_look(FlipperWiresState *s)
++{
++    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    int chip = -1, selected = 0;
++    bool clock, data, level;
++
++    for (int i = 0; i < ARRAY_SIZE(chips); i++) {
++        if (wires_drives(s, chips[i].port, chips[i].pin, &level) && !level) {
++            chip = i;
++            selected++;
++        }
++    }
++    /* Both at once would talk over each other, and without the clock or the
++     * data as an output, somebody else has the bus. */
++    if (!wires_drives(s, PORT_A, 5, &clock) ||
++        !wires_drives(s, PORT_B, 5, &data) || selected > 1) {
++        chip = -1;
++    }
++    if (chip != s->chip) {
++        wires_end(s, now);
++        wires_begin(s, chip, now);
++        s->clock = clock;
++        s->data = data;
++        return;
++    }
++    if (chip < 0) {
++        return;
++    }
++    if (data != s->data) {
++        s->data = data;
++        s->moved = now;
++        if (s->looked >= 0) {
++            wires_shortest(&s->hold, now - s->looked);
++            s->looked = -1;
++        }
++    }
++    if (clock == s->clock) {
++        return;
++    }
++    s->clock = clock;
++    if (s->edge < 0) {
++        s->lead = now - s->from;
++    } else {
++        wires_shortest(clock ? &s->low : &s->high, now - s->edge);
++    }
++    s->edge = now;
++    if (clock == chips[chip].falls) {
++        return;
++    }
++    s->looked = now;
++    wires_shortest(&s->setup, now - s->moved);
++    s->shift = s->shift << 1 | data;
++    if (++s->bits == 8) {
++        s->bits = 0;
++        g_string_append_printf(s->bytes, "%02x", s->shift);
++        ssi_transfer(s->soc->spi[0].bus, s->shift);
++    }
++}
++
++static FlipperWiresState *wires;
++
++static void wires_out_written(void *opaque, int port, hwaddr reg, uint32_t data)
++{
++    FlipperWiresState *s = wires;
++
++    s->before(opaque, port, reg, data);
++    if (port == PORT_A || port == PORT_B || port == PORT_D || port == PORT_E) {
++        wires_look(s);
++    }
++}
++
++static char *wires_get_heard(Object *obj, Error **errp)
++{
++    FlipperWiresState *s = FLIPPER_WIRES(obj);
++    GString *all = g_string_new(NULL);
++
++    for (GList *at = s->lines.head; at; at = at->next) {
++        g_string_append_printf(all, "%s;", (char *)at->data);
++    }
++    return g_string_free(all, false);
++}
++
++static void wires_init(Object *obj)
++{
++    FlipperWiresState *s = FLIPPER_WIRES(obj);
++
++    s->bytes = g_string_new(NULL);
++    g_queue_init(&s->lines);
++    wires_begin(s, -1, 0);
++    object_property_add_str(obj, "heard", wires_get_heard, NULL);
++    object_property_set_description(obj, "heard",
++        "What the radio chips heard on pins that the firmware moves by hand");
++}
++
++static const Property wires_props[] = {
++    DEFINE_PROP_BOOL("silent", FlipperWiresState, silent, false),
++};
++
++static void wires_class_init(ObjectClass *klass, const void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(klass);
++
++    dc->user_creatable = false;
++    device_class_set_props(dc, wires_props);
++}
++
++void flipper_wires_create(Object *machine, struct WB55SocState *soc)
++{
++    DeviceState *dev = qdev_new(TYPE_FLIPPER_WIRES);
++
++    wires = FLIPPER_WIRES(dev);
++    wires->soc = soc;
++    wires->before = soc->out_written;
++    soc->out_written = wires_out_written;
++    object_property_add_child(machine, "radio-wires", OBJECT(dev));
++    qdev_realize_and_unref(dev, NULL, &error_fatal);
++    soc->cut = wires->silent ? wb55_pin('B', 4) : -1;
++}
++
++static const TypeInfo wires_types[] = {
++    {
++        .name = TYPE_FLIPPER_WIRES,
++        .parent = TYPE_DEVICE,
++        .instance_size = sizeof(FlipperWiresState),
++        .instance_init = wires_init,
++        .class_init = wires_class_init,
++    },
++};
++DEFINE_TYPES(wires_types)
+diff --git a/qemu/hw/arm/flipper/flipper_zero.c b/qemu/hw/arm/flipper/flipper_zero.c
+--- a/qemu/hw/arm/flipper/flipper_zero.c
++++ b/qemu/hw/arm/flipper/flipper_zero.c
+@@ -2873,6 +2873,7 @@ static void flipper_zero_init(MachineState *machine)
+     s->soc.comp.en_opaque = s;
+     s->soc.comp.val_read = flipper_comp_val_read;
+     s->soc.comp.val_opaque = s;
++    flipper_wires_create(OBJECT(machine), &s->soc);
+ 
+     if (!machine->kernel_filename && !drive_get(IF_PFLASH, 0, 0)) {
+         warn_report("flipper-zero: no firmware (-kernel) and no flash image "
+diff --git a/qemu/hw/arm/flipper/meson.build b/qemu/hw/arm/flipper/meson.build
+--- a/qemu/hw/arm/flipper/meson.build
++++ b/qemu/hw/arm/flipper/meson.build
+@@ -37,4 +37,5 @@ arm_common_ss.add(when: 'CONFIG_FLIPPER_ZERO', if_true: files(
+   't5577.c',
+   'flipper_enclave.c',
+   'flipper_zero.c',
++  'flipper_wires.c',
+ ))
+diff --git a/qemu/hw/arm/flipper/stm32wb55_soc.c b/qemu/hw/arm/flipper/stm32wb55_soc.c
+--- a/qemu/hw/arm/flipper/stm32wb55_soc.c
++++ b/qemu/hw/arm/flipper/stm32wb55_soc.c
+@@ -123,6 +123,9 @@ static void soc_gpio_in(void *opaque, int n, int level)
+ {
+     WB55SocState *s = opaque;
+ 
++    if (n == s->cut) {
++        return;
++    }
+     qemu_set_irq(qdev_get_gpio_in(DEVICE(&s->gpio[n / 16]), n % 16), level);
+ }
+ 
+diff --git a/qemu/hw/arm/flipper/wb55.h b/qemu/hw/arm/flipper/wb55.h
+--- a/qemu/hw/arm/flipper/wb55.h
++++ b/qemu/hw/arm/flipper/wb55.h
+@@ -1088,6 +1088,7 @@ struct WB55SocState {
+         MemoryRegion mr;
+     } gpio_tap_mr[WB55_NUM_PORTS];
+     uint8_t pin_level[WB55_PINS];
++    int cut;                         /* nothing outside reaches this pin */
+ };
+ /* a circular DMA channel on this request, about to enter a half of its
+  * buffer: has the firmware's interrupt handler taken the half before? */
