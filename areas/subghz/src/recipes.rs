@@ -6,8 +6,8 @@
 //! `applications/main/subghz/helpers/subghz_gen_info.c`), so that a receiver takes this remote as it takes that one.
 
 use oxiflipper_ports::Random;
+use oxiflipper_ports::codes::{Code, Codes, Extra, New, Owner, Pace, Preset, Protocol, Radio, Refused, Remote, Secret};
 use oxiflipper_protocol::oxi::{ProblemCode, SubghzKind, SubghzMaker};
-use oxiflipper_subghz::{Code, Extra, New, Owner, Pace, Preset, Protocol, Radio, Refused, Remote, Secret};
 use oxiflipper_ui::{Both, Choice, Stays};
 
 use crate::Modulation;
@@ -534,11 +534,11 @@ impl Recipe {
     }
 
     /// Numbers that no other remote has, as far as chance goes.
-    pub fn roll(&self, random: &dyn Random) -> Numbers {
+    pub fn roll(&self, codes: &dyn Codes, random: &dyn Random) -> Numbers {
         match self.begins {
             Begins::Code(dice, _) => {
                 let key = dice.roll(random);
-                Numbers { first: self.whole(key).map_or(key, |code| code.key()), ..Numbers::default() }
+                Numbers { first: self.whole(codes, key).map_or(key, |code| code.key()), ..Numbers::default() }
             }
             Begins::Remote { serial, button, counter, seed } => {
                 let seed = seed.map_or(0, |bits| Dice::Bits { chance: bits.into(), always: 0 }.roll(random) as u32);
@@ -625,7 +625,8 @@ impl Recipe {
     }
 
     /// The same numbers with this one in them. None when no remote of this kind can have it. What follows from the others,
-    /// such as a checksum, is worked out.
+    /// such as a checksum, is for
+    /// [`Recipe::checked`].
     pub fn with(&self, numbers: Numbers, part: Part, value: u64) -> Option<Numbers> {
         let small = || u32::try_from(value).ok();
         Some(match part {
@@ -635,7 +636,8 @@ impl Recipe {
             {
                 return None;
             }
-            Part::Code => Numbers { first: self.whole(value)?.key(), ..numbers },
+            Part::Code if value.checked_shr(self.bits.into()).unwrap_or(0) != 0 => return None,
+            Part::Code => Numbers { first: value, ..numbers },
             Part::Serial => {
                 let first = match self.protocol {
                     Protocol::PhoenixV2 => value & !0xF,
@@ -657,25 +659,32 @@ impl Recipe {
         })
     }
 
+    /// The same with what follows from the others, such as a checksum. None when no remote of this kind has such numbers.
+    pub fn checked(&self, codes: &dyn Codes, numbers: Numbers) -> Option<Numbers> {
+        Some(match self.begins {
+            Begins::Code(..) => Numbers { first: self.whole(codes, numbers.first)?.key(), ..numbers },
+            Begins::Remote { .. } => numbers,
+        })
+    }
+
     /// The code that never changes, with the checksum that some of them have.
-    fn whole(&self, key: u64) -> Option<Code> {
+    fn whole(&self, codes: &dyn Codes, key: u64) -> Option<Code> {
         let code = Code::new(self.protocol, self.bits, key)?;
-        let fits = key.checked_shr(self.bits.into()).unwrap_or(0) == 0;
-        code.with_remote(&code.remote(&Secret::None).filter(|_| fits)?, &Secret::None).ok()
+        codes.with_remote(&code, &codes.remote(&code, &Secret::None)?, &Secret::None).ok()
     }
 
     /// The remote with these numbers. The secret is the one of its maker.
-    pub fn code(&self, numbers: &Numbers, secret: &Secret) -> Result<Code, Refused> {
+    pub fn code(&self, codes: &dyn Codes, numbers: &Numbers, secret: &Secret) -> Result<Code, Refused> {
         match self.begins {
             Begins::Code(_, pace) => {
-                let code = self.whole(numbers.first).ok_or(Refused::CannotBeSent)?;
+                let code = self.whole(codes, numbers.first).ok_or(Refused::CannotBeSent)?;
                 Ok(pace.map_or(code, |pace| code.with(Extra::Pace(pace))))
             }
             Begins::Remote { seed, .. } => {
                 let Numbers { first: serial, button, counter, .. } = *numbers;
                 let remote = Remote { serial, button, counter: Some(counter) };
                 let seed = seed.map(|_| numbers.seed);
-                New { protocol: self.protocol, bits: self.bits, remote, seed }.code(secret)
+                codes.create(&New { protocol: self.protocol, bits: self.bits, remote, seed }, secret)
             }
         }
     }

@@ -37,10 +37,6 @@ impl Kind for Elplast {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 18
-    }
-
     fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
         Ok(*code)
     }

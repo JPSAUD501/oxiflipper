@@ -38,7 +38,7 @@ use oxiflipper_files::Writer;
 use oxiflipper_infrared::Decoder;
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse, Source};
-use oxiflipper_subghz::{Receiver, Selection};
+use oxiflipper_subghz::{Codes, Engine, Selection};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
@@ -410,15 +410,16 @@ async fn hear_subghz(bench: &mut Bench) {
     // The chip gives its data to the pin as it comes, on 433.92 MHz, and listens. None of it sends.
     order_the_chip(bench, &[&[0x02, 0x0d], &[0x4d, 0x10, 0xb0, 0x71], &[0x34]]);
     let mut air = subghz::Air::new(bench.timer_2.reborrow(), dma!(bench), bench.subghz_data.reborrow());
-    let mut receiver = Receiver::new(Selection::ALL);
+    let mut codes = Engine::default();
+    codes.listen(Selection::ALL);
     loop {
         let Some(heard) = unless_ok(air.hear()).await else {
-            receiver = Receiver::new(Selection::ALL);
+            codes.listen(Selection::ALL);
             continue;
         };
         let found = match heard {
-            Heard::Pulse(pulse) => receiver.feed(pulse),
-            Heard::Silence => receiver.silence(),
+            Heard::Pulse(pulse) => codes.hear(pulse),
+            Heard::Silence => codes.silence(),
             Heard::Lost => None,
         };
         if let Some(code) = found {

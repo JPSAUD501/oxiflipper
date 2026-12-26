@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::{Code, Learning, MakerKey, Name, protocols};
 use oxiflipper_stays::Stays;
+
+use crate::{Code, Codes, Learning, MakerKey, Name};
 
 /// What a protocol needs from the card to read or make its codes. [`Protocol::needs`](crate::Protocol::needs) says which.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
@@ -32,7 +33,7 @@ pub struct Owner {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub(crate) enum Lock {
+pub enum Lock {
     /// Some makers encrypt nothing.
     Open,
     /// How it is used is known by now, also when the card did not say it.
@@ -59,7 +60,7 @@ impl Owner {
         is_known.then(|| Self::new(key.name, Lock::Key(key.learning, key.key)))
     }
 
-    pub(crate) const fn new(name: Name, lock: Lock) -> Self {
+    pub const fn new(name: Name, lock: Lock) -> Self {
         Self { name, lock }
     }
 
@@ -67,15 +68,15 @@ impl Owner {
         &self.name
     }
 
-    pub(crate) const fn lock(&self) -> &Lock {
+    pub const fn lock(&self) -> &Lock {
         &self.lock
     }
 }
 
 impl Search {
     /// Some codes say it themselves, and some files. So look at [`is_over`](Self::is_over) before the first key.
-    pub fn new(code: &Code) -> Self {
-        Self { code: *code, found: protocols::owner_without_key(code) }
+    pub fn new(codes: &dyn Codes, code: &Code) -> Self {
+        Self { code: *code, found: codes.owner(code, None) }
     }
 
     pub fn is_over(&self) -> bool {
@@ -83,9 +84,9 @@ impl Search {
     }
 
     /// Whether that was the last key it needs. A file that says who made the remote only takes a key of that maker.
-    pub fn offer(&mut self, key: &MakerKey) -> bool {
+    pub fn offer(&mut self, codes: &dyn Codes, key: &MakerKey) -> bool {
         if !self.is_over() && self.code.maker().name.is_none_or(|name| name == key.name) {
-            self.found = protocols::owner(&self.code, key);
+            self.found = codes.owner(&self.code, Some(key));
         }
         self.is_over()
     }
@@ -93,8 +94,8 @@ impl Search {
     /// The secret, and the code as its file keeps it from now on.
     ///
     /// When no key fits and the file had a name, it stays. The key may only be missing on this card.
-    pub fn finish(self) -> (Code, Secret) {
-        let code = protocols::owned(&self.code, self.found.as_ref());
+    pub fn finish(self, codes: &dyn Codes) -> (Code, Secret) {
+        let code = codes.owned(&self.code, self.found.as_ref());
         (code, self.found.map_or(Secret::None, Secret::Maker))
     }
 }

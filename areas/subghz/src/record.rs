@@ -5,8 +5,8 @@
 use oxiflipper_design::{
     Action, Content, Detail, Found as Choices, Graph, Icon, Line, List, Marks, Name, Row, Text, View,
 };
+use oxiflipper_ports::codes::Strength;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_subghz::Strength;
 use oxiflipper_ui::{
     Around, Both, CardTrouble, Change, Choice, Errand, Kinds, Language, Route, Shown, Sight, Stays, Step, Thing,
     words::common,

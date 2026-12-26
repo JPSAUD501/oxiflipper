@@ -3,7 +3,7 @@
 use core::num::NonZeroU8;
 
 use oxiflipper_design::Line;
-use oxiflipper_subghz::Protocol;
+use oxiflipper_ports::codes::Protocol;
 use oxiflipper_ui::{Language, Stays};
 
 use crate::{Heard, words};

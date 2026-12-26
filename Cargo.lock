@@ -1926,7 +1926,6 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
- "oxiflipper-subghz",
  "oxiflipper-ui",
 ]
 
@@ -2087,6 +2086,15 @@ dependencies = [
  "protox",
  "serde_json",
  "serialport",
+]
+
+[[package]]
+name = "oxiflipper-codes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-signal",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -2453,6 +2461,7 @@ name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-codes",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-hid",
@@ -2667,10 +2676,10 @@ dependencies = [
 name = "oxiflipper-subghz"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
- "oxiflipper-stays",
  "proptest",
 ]
 

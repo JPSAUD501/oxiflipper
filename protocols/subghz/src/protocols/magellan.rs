@@ -51,10 +51,6 @@ impl Kind for Magellan {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let [_, what, high, low] = (bits::reversed(code.key() >> 8 & 0xFF_FFFF, 24) as u32).to_be_bytes();
         tell(Fact::PrintedSerial(u32::from(high) * 1000 + u32::from(low)));

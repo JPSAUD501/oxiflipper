@@ -49,13 +49,9 @@ impl Kind for Hollarm {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let Some(remote) = Self::remote(code, secret) else { return };
-        tell(Fact::Serial(remote.serial));
+        tell(Fact::serial(remote.serial));
         let key = code.key();
         tell(Fact::Checksum(key as u8, Some(sum(key) == key as u8)));
         let action = match remote.button {

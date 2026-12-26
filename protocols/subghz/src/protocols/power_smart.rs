@@ -74,13 +74,9 @@ impl Kind for PowerSmart {
     type Listener = Ears;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
-        tell(Fact::Serial(key >> 33 & 0x3F_FF00 | key >> 32 & 0xFF));
+        tell(Fact::serial(key >> 33 & 0x3F_FF00 | key >> 32 & 0xFF));
         let button = (key >> 54) as u8 & 2 | (key >> 40) as u8 & 1;
         let action = [None, Some(Action::Down), Some(Action::Up), Some(Action::Stop)][usize::from(button)];
         tell(Fact::Button(button, action));

@@ -38,10 +38,6 @@ impl Kind for Smc5326 {
     type Listener = EarsForTwo<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key() as u32;
         tell(Fact::Switches(Switches::three(8, key >> 9)));

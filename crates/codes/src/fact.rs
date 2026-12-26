@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::Name;
+use oxiflipper_stays::Stays;
 
 /// One thing that a code says about its remote.
 ///
 /// None of it is text: how it is put into words, and in which language, is up to the screen. Where a value came over the
 /// air and means nothing that is known, it is there as a number.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Fact {
     /// The name on the remote, when another brand uses the signal of this protocol.
     Model(Model),
     /// Usually read in hexadecimal.
-    Serial(u64),
+    Serial(Serial),
     /// A serial that is printed on the thing in decimal digits.
     PrintedSerial(u32),
     /// What came as the button, and what it does where that is known.
@@ -22,8 +22,9 @@ pub enum Fact {
     Counter(u32),
     /// How long the button is held, in codes or in what the remote counts.
     Held(u32),
-    /// None when no key on the card fits, and its file does not say it either.
-    Maker(Option<Name>),
+    /// Here a person reads who made it, which [`Code::known_maker`](crate::Code::known_maker) says. A name in each fact would make
+    /// all of them more than twice as long.
+    Maker,
     /// None when it has one that is not known.
     Seed(Option<u32>),
     /// The part of a rolling code that stays the same.
@@ -62,7 +63,22 @@ pub enum Fact {
     Programming,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// The number of a remote in two halves, which make every fact a quarter smaller than a whole one would.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub struct Serial([u32; 2]);
+
+impl Serial {
+    pub const fn new(serial: u64) -> Self {
+        Self([(serial >> 32) as u32, serial as u32])
+    }
+
+    pub const fn get(self) -> u64 {
+        let Self([high, low]) = self;
+        (high as u64) << 32 | low as u64
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Model {
     Prastel,
     Airforce,
@@ -76,7 +92,7 @@ pub enum Model {
 }
 
 /// What a button does.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Action {
     On,
     Off,
@@ -119,7 +135,7 @@ pub enum Action {
     SetVibration,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Channel {
     Number(u8),
     /// From 0 for A.
@@ -129,7 +145,7 @@ pub enum Channel {
     All,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Device {
     Door,
     Motion,
@@ -138,7 +154,7 @@ pub enum Device {
     Remote(u8),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Event {
     Sealed,
     Alarm,
@@ -154,7 +170,7 @@ pub enum Event {
 }
 
 /// What a sensor says about itself, which is or is not so.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum State {
     /// What the sensor is on, such as a window.
     Open,
@@ -170,14 +186,14 @@ pub enum State {
     SecretKnock,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Alert {
     Normal,
     High,
     Full,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum PinKey {
     Enter,
     Hash,
@@ -185,7 +201,7 @@ pub enum PinKey {
 }
 
 /// A row of switches with two or three positions.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Switches {
     pub count: u8,
     /// The first switch is the lowest bit of each of these. One that is in none of them is where no switch can be, so
@@ -195,11 +211,20 @@ pub struct Switches {
     pub off: u16,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Switch {
     On,
     Middle,
     Off,
+}
+
+impl Fact {
+    /// How many a code has at the most.
+    pub const MOST: usize = 8;
+
+    pub const fn serial(serial: u64) -> Self {
+        Self::Serial(Serial::new(serial))
+    }
 }
 
 impl Switches {
@@ -210,7 +235,7 @@ impl Switches {
     }
 
     /// Up to 16 switches with three positions, of two bits each. The first one is the highest.
-    pub(crate) fn three(count: u8, pairs: u32) -> Self {
+    pub fn three(count: u8, pairs: u32) -> Self {
         (0..count).fold(Self { count, on: 0, middle: 0, off: 0 }, |mut switches, switch| {
             let bit = 1 << switch;
             match pairs >> ((count - 1 - switch) * 2) & 3 {

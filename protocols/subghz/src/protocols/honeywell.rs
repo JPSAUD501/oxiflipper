@@ -44,13 +44,9 @@ impl Kind for Honeywell {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
-        tell(Fact::Serial(key >> 28 & 0xF_FFFF));
+        tell(Fact::serial(key >> 28 & 0xF_FFFF));
         match key >> 20 & 3 {
             1 => tell(Fact::Device(Device::Motion)),
             2 => tell(Fact::Device(Device::Doorbell)),

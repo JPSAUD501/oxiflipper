@@ -12,6 +12,7 @@ device-lint = [
     "--package=oxiflipper-bluetooth",
     "--package=oxiflipper-catalog",
     "--package=oxiflipper-cc1101",
+    "--package=oxiflipper-codes",
     "--package=oxiflipper-edges",
     "--package=oxiflipper-expansion",
     "--package=oxiflipper-files",

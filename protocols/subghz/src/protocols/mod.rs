@@ -9,7 +9,7 @@ use core::fmt::Debug;
 
 use oxiflipper_signal::Pulse;
 
-use crate::{Code, Fact, Key, MakerKey, Owner, Press, Protocol, Refused, Remote, Secret, Selection, remote};
+use crate::{Code, Fact, Key, MakerKey, Owner, Press, Protocol, Refused, Remote, Secret, Selection, count};
 
 mod alutech_at_4n;
 mod ansonic;
@@ -56,7 +56,7 @@ mod nice_flor_s;
 mod pairs;
 mod phoenix_v2;
 mod power_smart;
-pub(crate) mod princeton;
+mod princeton;
 mod revers_rb2;
 mod roger;
 mod rolling;
@@ -76,11 +76,6 @@ pub(crate) trait Kind {
     /// What [`pulse`](Self::pulse) needs: the code itself, or what is slow to work out from it.
     type Frame: Copy + Debug;
 
-    /// Whether a code can have that many bits.
-    fn fits(_bits: u16) -> bool {
-        true
-    }
-
     fn facts(_code: &Code, _secret: &Secret, _tell: &mut dyn FnMut(Fact)) {}
 
     fn remote(_code: &Code, _secret: &Secret) -> Option<Remote> {
@@ -98,7 +93,7 @@ pub(crate) trait Kind {
     }
 
     fn count(counter: u32, press: &Press) -> u32 {
-        remote::next(counter, press.step)
+        count::next(counter, press.step)
     }
 
     /// Whether the counter does not move when this key sends this button, which shows the remote to a receiver and opens
@@ -196,8 +191,14 @@ impl Bits {
 /// Writes out a question once for each protocol.
 macro_rules! protocols {
     ($($file:ident: $Name:ident,)+) => {
-        /// In the order in which they hear.
-        pub(crate) const ALL: [Protocol; Protocol::COUNT] = [$(Protocol::$Name),+];
+        const _: () = {
+            let mut at = 0;
+            $(
+                assert!(Protocol::ALL[at] as u8 == Protocol::$Name as u8, "they hear in another order");
+                at += 1;
+            )+
+            assert!(at == Protocol::COUNT);
+        };
 
         #[derive(Clone, Default, Debug)]
         pub(crate) struct Listeners {
@@ -229,12 +230,6 @@ macro_rules! protocols {
                 $(if finder != Some(Protocol::$Name) {
                     self.$file.reset();
                 })+
-            }
-        }
-
-        pub(crate) fn fits(protocol: Protocol, bits: u16) -> bool {
-            match protocol {
-                $(Protocol::$Name => $file::$Name::fits(bits),)+
             }
         }
 

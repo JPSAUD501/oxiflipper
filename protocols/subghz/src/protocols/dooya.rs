@@ -38,13 +38,9 @@ impl Kind for Dooya {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 40
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
-        tell(Fact::Serial(key >> 16));
+        tell(Fact::serial(key >> 16));
         let button = key as u8;
         let action = match button {
             0x11 => Some(Action::UpLong),

@@ -18,10 +18,8 @@ const BITS: u8 = 24;
 const SHORT: u32 = 390;
 const LONG: u32 = 1170;
 const TOLERANCE: u32 = 300;
-/// The silence between two codes, in short pulses, when the one that was heard cannot be it.
-pub(crate) const GUARD: u8 = 30;
 /// How fast a new remote is that upstream makes, in microseconds.
-const NEW: Pace = Pace { pulse: 400, guard: Some(GUARD) };
+const NEW: Pace = Pace { pulse: 400, guard: Some(Pace::GUARD) };
 
 impl Paired for Princeton {
     const PROTOCOL: Protocol = Protocol::Princeton;
@@ -42,27 +40,19 @@ impl Repeated for Princeton {
     }
 }
 
-/// How many short pulses the silence lasts, if that can be: 15 to 72.
+/// How many short pulses the silence lasts, if that can be.
 fn guard(silence: u32, pace: u32) -> u8 {
     let guard = (silence + pace / 2).checked_div(pace);
-    guard.and_then(checked_guard).unwrap_or(GUARD)
-}
-
-pub(crate) fn checked_guard(guard: u32) -> Option<u8> {
-    u8::try_from(guard).ok().filter(|guard| (15..=72).contains(guard))
+    guard.and_then(Pace::guard).unwrap_or(Pace::GUARD)
 }
 
 impl Kind for Princeton {
     type Listener = EarsForTwo<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::Serial(remote.serial));
+            tell(Fact::serial(remote.serial));
             tell(Fact::Button(remote.button, None));
         }
         if let Extra::Pace(pace) = code.extra() {
@@ -139,5 +129,5 @@ impl Kind for Princeton {
 }
 
 fn silence(pace: &Pace) -> u8 {
-    pace.guard.and_then(|guard| checked_guard(guard.into())).unwrap_or(GUARD)
+    pace.guard.and_then(|guard| Pace::guard(guard.into())).unwrap_or(Pace::GUARD)
 }

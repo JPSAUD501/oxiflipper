@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_signal::{Decoder as _, Pulse};
-use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{
-    BinRaw, Code, Debounce, Extra, Maker, Name, Pace, Preset, Protocol, Radio, Receiver, Registers, Secret, Selection,
+use oxiflipper_ports::codes::{
+    BinRaw, Code, Codes, Debounce, Extra, Maker, Name, Pace, Preset, Protocol, Radio, Registers, Secret, Selection,
     Strength,
 };
+use oxiflipper_signal::Pulse;
+use oxiflipper_storage::Stamp;
 use oxiflipper_ui::Stays;
 
 use crate::{Found, Heard, Modulation, Of, Repeats, WhenFull, Where, heard::Rows};
@@ -286,13 +286,13 @@ impl Held {
     }
 
     /// What a list says about this one.
-    pub(crate) fn heard(&self, at: u8, strength: Strength) -> Option<Heard> {
+    pub(crate) fn heard(&self, codes: &dyn Codes, at: u8, strength: Strength) -> Option<Heard> {
         let item = self.items.get(usize::from(at))?.as_ref()?;
         let code = self.code(at.into());
         Some(Heard {
             at,
             protocol: item.protocol,
-            tail: code.map_or_else(|| self.tail_of_bits(), |code| tail(&code)),
+            tail: code.map_or_else(|| self.tail_of_bits(), |code| tail(codes, &code)),
             maker: code.and_then(|code| code.maker().name).filter(|name| *name != Name::UNKNOWN),
             strength,
             times: item.times,
@@ -313,6 +313,7 @@ impl Held {
     /// it, and what it is.
     pub fn keep(
         &mut self,
+        codes: &dyn Codes,
         code: &Code,
         moment: &Moment,
         repeats: Repeats,
@@ -322,7 +323,7 @@ impl Held {
         let same = (0..Rows::MOST).find(|at| {
             repeats == Repeats::OneRow
                 && self.items[*at].is_some_and(|item| item.mark.is_of(moment.of))
-                && self.code(*at).is_some_and(|other| is_same_remote(&other, code))
+                && self.code(*at).is_some_and(|other| is_same_remote(codes, &other, code))
         });
         let before = same.and_then(|at| self.items[at]);
         let Some(at) = same.or_else(|| self.place(when_full, moment.of, found)) else {
@@ -336,7 +337,7 @@ impl Held {
         let slim = self.slim(code.extra());
         self.items[at] = Some(Item { slim, ..Item::new(moment, tuning).with(code) }.after(before));
         self.last = at as u8;
-        let heard = self.heard(at as u8, moment.strength)?;
+        let heard = self.heard(codes, at as u8, moment.strength)?;
         found(Found::Heard(Heard {
             // It may be one that had no room above.
             maker: code.maker().name.filter(|name| *name != Name::UNKNOWN),
@@ -346,14 +347,14 @@ impl Held {
         Some(at as u8)
     }
 
-    /// The bits that a [`BinRawFinder`](oxiflipper_subghz::BinRawFinder) finds go here. Those of the one before are gone
+    /// The bits that a [`BinRawFinder`](oxiflipper_ports::codes::BinRawFinder) finds go here. Those of the one before are gone
     /// with that, so tell [`Held::keep_bits`] in any case.
     pub const fn bits(&mut self) -> &mut BinRaw {
         &mut self.bits
     }
 
     /// There are new bits, in the place of those before.
-    pub fn keep_bits(&mut self, moment: &Moment, when_full: WhenFull, found: &mut dyn FnMut(Found)) {
+    pub fn keep_bits(&mut self, codes: &dyn Codes, moment: &Moment, when_full: WhenFull, found: &mut dyn FnMut(Found)) {
         let before = self.items.iter().position(|item| item.is_some_and(|item| item.protocol.is_none()));
         if let Some(before) = before {
             self.items[before] = None;
@@ -363,20 +364,20 @@ impl Held {
         let Some((at, tuning)) = place.zip(self.tuning(moment)) else { return found(Found::Full) };
         self.items[at] = Some(Item::new(moment, tuning));
         self.last = at as u8;
-        if let Some(heard) = self.heard(at as u8, moment.strength) {
+        if let Some(heard) = self.heard(codes, at as u8, moment.strength) {
             found(Found::Heard(heard));
         }
     }
 
     /// Makes one of this one and the next that is the same remote, and gives the place that is free now. What is left has
     /// the last code of the two, where the older one was.
-    pub(crate) fn join(&mut self, at: u8) -> Option<u8> {
+    pub(crate) fn join(&mut self, codes: &dyn Codes, at: u8) -> Option<u8> {
         let into = usize::from(at);
         let (item, code) = ((*self.items.get(into)?)?, self.code(into)?);
         let is_it = |other: &usize| {
             *other != into
                 && self.items[*other].is_some_and(|other| other.mark.list() == item.mark.list())
-                && self.code(*other).is_some_and(|other| is_same_remote(&other, &code))
+                && self.code(*other).is_some_and(|other| is_same_remote(codes, &other, &code))
         };
         let gone = (0..self.items.len()).find(is_it)?;
         let other = self.items[gone].take()?;
@@ -470,32 +471,35 @@ impl Held {
 }
 
 /// The part of a rolling code that stays, and its button.
-fn serial(code: &Code) -> Option<(u64, u8)> {
-    let remote = code.remote(&Secret::None).filter(|_| code.protocol().is_rolling())?;
+fn serial(codes: &dyn Codes, code: &Code) -> Option<(u64, u8)> {
+    let remote = codes.remote(code, &Secret::None).filter(|_| code.protocol().is_rolling())?;
     Some((remote.serial, remote.button))
 }
 
 /// The end of what tells it from the others of its kind.
-fn tail(code: &Code) -> u16 {
-    serial(code).map_or(code.key(), |(serial, _)| serial) as u16
+fn tail(codes: &dyn Codes, code: &Code) -> u16 {
+    serial(codes, code).map_or(code.key(), |(serial, _)| serial) as u16
 }
 
 /// A rolling code is another one with each press, and still the same remote.
-pub(crate) fn is_same_remote(one: &Code, other: &Code) -> bool {
-    let is_alike = || one.protocol() == other.protocol() && serial(one).is_some() && serial(one) == serial(other);
-    one.is_same(other) || is_alike()
+pub(crate) fn is_same_remote(codes: &dyn Codes, one: &Code, other: &Code) -> bool {
+    let is_alike = || {
+        let (serial, its_serial) = (serial(codes, one), serial(codes, other));
+        one.protocol() == other.protocol() && serial.is_some() && serial == its_serial
+    };
+    codes.is_same(one, other) || is_alike()
 }
 
 /// Some remotes also count how often they said it, so no two of their codes are the same.
-pub(crate) fn is_same_press(one: &Code, other: &Code) -> bool {
-    let counted = |code: &Code| code.remote(&Secret::None).filter(|remote| remote.counter.is_some());
-    one.is_same(other) || one.protocol() == other.protocol() && counted(one).is_some() && counted(one) == counted(other)
+pub(crate) fn is_same_press(codes: &dyn Codes, one: &Code, other: &Code) -> bool {
+    let counted = |code: &Code| codes.remote(code, &Secret::None).filter(|remote| remote.counter.is_some());
+    codes.is_same(one, other)
+        || one.protocol() == other.protocol() && counted(one).is_some() && counted(one) == counted(other)
 }
 
-/// Turns pulses into codes, and says each press once.
+/// Says each press once, of what the codes hear. They listen for this and for nothing else until it is over.
 pub struct Hearing {
     debounce: Debounce,
-    receiver: Receiver,
     /// The last codes, and when each came again, in milliseconds.
     recent: [Option<(Code, u64)>; Hearing::RECENT],
     next: usize,
@@ -507,36 +511,32 @@ impl Hearing {
     /// In milliseconds. A remote that is held says the same again in less (Read, `subghz_history.c`).
     const HELD: u64 = 600;
 
-    pub fn new(selection: Selection) -> Self {
-        Self {
-            debounce: Debounce::default(),
-            receiver: Receiver::new(selection),
-            recent: [None; Self::RECENT],
-            next: 0,
-        }
+    pub fn new(codes: &mut dyn Codes, selection: Selection) -> Self {
+        codes.listen(selection);
+        Self { debounce: Debounce::default(), recent: [None; Self::RECENT], next: 0 }
     }
 
-    pub fn hear(&mut self, pulse: Pulse, now: u64) -> Option<Code> {
+    pub fn hear(&mut self, codes: &mut dyn Codes, pulse: Pulse, now: u64) -> Option<Code> {
         let pulse = self.debounce.feed(pulse)?;
-        let code = self.receiver.feed(pulse)?;
-        self.is_new(&code, now).then_some(code)
+        let code = codes.hear(pulse)?;
+        self.is_new(codes, &code, now).then_some(code)
     }
 
-    /// Nothing came for [`SILENCE`](oxiflipper_subghz::SILENCE).
-    pub fn silence(&mut self, now: u64) -> Option<Code> {
-        let last = self.debounce.silence().and_then(|pulse| self.receiver.feed(pulse));
-        let code = last.or(self.receiver.silence())?;
-        self.is_new(&code, now).then_some(code)
+    /// Nothing came for [`SILENCE`](oxiflipper_ports::codes::SILENCE).
+    pub fn silence(&mut self, codes: &mut dyn Codes, now: u64) -> Option<Code> {
+        let last = self.debounce.silence().and_then(|pulse| codes.hear(pulse));
+        let code = last.or(codes.silence())?;
+        self.is_new(codes, &code, now).then_some(code)
     }
 
     /// Some of it was lost, or the radio is somewhere else now.
-    pub fn reset(&mut self) {
+    pub fn reset(&mut self, codes: &mut dyn Codes) {
         self.debounce = Debounce::default();
-        self.receiver.reset();
+        codes.reset();
     }
 
-    fn is_new(&mut self, code: &Code, now: u64) -> bool {
-        let known = self.recent.iter_mut().flatten().find(|(other, _)| is_same_press(other, code));
+    fn is_new(&mut self, codes: &dyn Codes, code: &Code, now: u64) -> bool {
+        let known = self.recent.iter_mut().flatten().find(|(other, _)| is_same_press(codes, other, code));
         if let Some((_, last)) = known {
             let is_held = now.saturating_sub(*last) < Self::HELD;
             *last = now;

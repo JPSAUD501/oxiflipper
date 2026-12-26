@@ -38,10 +38,6 @@ impl Kind for NeroSketch {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 40
-    }
-
     fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {
         Ok(*code)
     }
