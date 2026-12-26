@@ -12,7 +12,7 @@ It needs no device, no probe and nobody's yes, and a debugger sees all of it. Wi
 ./flipperemu run --coverage ...  # then `flipperemu coverage`: which functions and lines ran
 ```
 
-We tried this with gdb 15.1: a breakpoint, the stack with our files and lines, `compare-sections` to know that the program is the one on the computer, and the coverage by file.
+It needs a gdb for ARM, such as `gdb-multiarch`. We tried this with gdb 15.1: a breakpoint, the stack with our files and lines, `compare-sections` to know that the program is the one on the computer, and the coverage by file.
 
 - **Most functions are not there by name.** The whole firmware is optimized as one program, and what is called from one place is a part of its caller. So `break crates/ui/src/shell.rs:120` finds more than the name of a function does.
 - **A crash is `break oxiflipper::crash::keep`,** which each of them goes through before the restart.
