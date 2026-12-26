@@ -33,7 +33,7 @@ impl Do {
     pub const fn words(self) -> Both {
         match self {
             Self::Open => common::OPEN,
-            Self::ToComputer => Both("To the PC", "No computador"),
+            Self::ToComputer => Both("To the PC", "Usar no PC"),
             Self::View => Both("View", "Ver"),
             Self::Unpack => Both("Unpack", "Extrair"),
             Self::Find => Both("Find", "Procurar"),

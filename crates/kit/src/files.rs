@@ -157,7 +157,7 @@ impl Trouble {
             },
             Self::InUse => Both {
                 english: message(Icon::Warning, "This file is in use", "A computer may have it"),
-                portuguese: message(Icon::Warning, "Este arquivo está em uso", "Pode estar no computador"),
+                portuguese: message(Icon::Warning, "Este arquivo está em uso", "Pode estar no PC"),
             },
         };
         *words.of(language)

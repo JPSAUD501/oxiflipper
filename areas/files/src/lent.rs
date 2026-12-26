@@ -26,12 +26,12 @@ use crate::{
 const STILL_WRITES: u32 = 3_000;
 
 const PLUG_IN: Both = Both("Plug in the cable", "Ligue o cabo");
-const WAITS: Both = Both("Waiting for the computer", "Esperando o computador");
+const WAITS: Both = Both("Waiting for the computer", "Esperando o PC");
 const NO_ROOM: Both = Both("Waiting for memory", "Esperando memória");
-const OUT: Both = Both("On the computer", "No computador");
+const OUT: Both = Both("On the computer", "No PC");
 const EJECT: Both = Both("Eject it there first", "Ejete lá antes de parar");
 const ENDING: Both = Both("Ending", "Encerrando");
-const LEAVE_ON: Both = Both("Leave it on", "Deixar ligado");
+const LEAVE_ON: Both = Both("Leave it on", "Manter");
 const MISSING: Both = Both("The last changes may be missing", "As últimas mudanças podem faltar");
 const NOTHING: Both = Both("", "");
 
@@ -116,7 +116,7 @@ impl Over {
         match self {
             Self::Ejected => (Both("Ejected", "Ejetado"), Both("All is saved", "Tudo foi salvo")),
             Self::Stopped => (Both("Stopped", "Parado"), NOTHING),
-            Self::StillWriting => (Both("The computer was still writing", "O computador ainda gravava"), MISSING),
+            Self::StillWriting => (Both("The computer was still writing", "O PC ainda gravava"), MISSING),
             Self::Unplugged => (Both("The cable came out", "O cabo saiu"), NOTHING),
             Self::UnpluggedWritten => (Both("The cable came out", "O cabo saiu"), MISSING),
             Self::Taken => (Both("Something else uses the cable", "Outra coisa usa o cabo"), NOTHING),

@@ -136,7 +136,7 @@ const DELETE_IN_IT: Both = Both("Delete something in it first", "Apague algo del
 const BLOCKED: Both = Both("A file is in the way", "Um arquivo atrapalha");
 const DELETE_IT: Both = Both("Delete OXIFLIP.LOG to save again", "Apague OXIFLIP.LOG para salvar");
 const IN_USE: Both = Both("This file is in use", "Este arquivo está em uso");
-const COMPUTER_MAY: Both = Both("A computer may have it", "Pode estar no computador");
+const COMPUTER_MAY: Both = Both("A computer may have it", "Pode estar no PC");
 const DELETE: Both = Both("Delete", "Apagar");
 
 const IN_THE_WAY: &str = "OXIFLIP.LOG";
