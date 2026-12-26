@@ -91,12 +91,12 @@ fn find(
         return Ok((length <= held).then_some((usize::from(quick / 16), length)));
     }
     let (mut code, mut first, mut at) = (0, 0, 0);
-    for length in 1..=LONGEST {
+    for (length, count) in counts.iter().enumerate().skip(1) {
         if length as u32 > held {
             return Ok(None);
         }
         code |= (bits >> (length - 1)) as usize & 1;
-        let count = usize::from(counts[length]);
+        let count = usize::from(*count);
         if code < first + count {
             return Ok(Some((usize::from(symbols[at + code - first]), length as u32)));
         }
