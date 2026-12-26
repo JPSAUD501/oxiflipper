@@ -2241,6 +2241,8 @@ version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.9.1",
  "object",
+ "oxiflipper-modules",
+ "oxiflipper-pack",
  "oxiflipper-rescue",
  "oxiflipper-update",
 ]
@@ -2627,6 +2629,10 @@ dependencies = [
  "embassy-time-queue-utils",
  "embedded-hal 1.0.0",
  "heapless",
+ "oxiflipper-app",
+ "oxiflipper-area-badusb",
+ "oxiflipper-area-pins",
+ "oxiflipper-badusb",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-calls",
@@ -2641,6 +2647,7 @@ dependencies = [
  "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-firmware-modules",
+ "oxiflipper-hash",
  "oxiflipper-header",
  "oxiflipper-hid",
  "oxiflipper-infrared",
@@ -2650,6 +2657,7 @@ dependencies = [
  "oxiflipper-nfc",
  "oxiflipper-parts",
  "oxiflipper-ports",
+ "oxiflipper-protocol",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
@@ -2687,12 +2695,11 @@ dependencies = [
 name = "oxiflipper-firmware-modules"
 version = "0.1.0"
 dependencies = [
- "embassy-futures",
- "oxiflipper-badusb",
- "oxiflipper-design",
- "oxiflipper-files",
- "oxiflipper-infrared",
- "oxiflipper-signal",
+ "oxiflipper-app",
+ "oxiflipper-area-badusb",
+ "oxiflipper-area-pins",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
  "oxiflipper-ui",
 ]
 

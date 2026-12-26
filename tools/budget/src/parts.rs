@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The parts of the firmware that come from the card, and how large each may be. A part is a group of screens with their
-//! work, and one program in `firmware/modules`.
+//! work, and one line in `firmware/modules`.
 //!
 //! With a program connected, the session takes 16,794 bytes of the arena, the room of Home 5,148, the room of the area that
 //! is open 9,216, and its job 10,240. Some more stay free for the gaps between them. What is left is for the code of one

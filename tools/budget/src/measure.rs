@@ -4,13 +4,11 @@
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
-use std::env;
 use std::error::Error;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::Path;
 
-use oxiflipper_pack::{TARGET, Workspace, run};
+use oxiflipper_pack::{Parts, TARGET, Workspace, run};
 use oxiflipper_services::record::guard;
 use serde::{Deserialize, Serialize};
 
@@ -70,14 +68,14 @@ pub struct Part {
     pub memory: u64,
     /// On top of who calls it.
     pub stack: Depth,
-    pub future: u64,
+    /// What a work of it takes besides, while it goes on.
+    pub work: u64,
 }
 
 /// What was just built.
 pub struct Programs {
-    root: PathBuf,
-    /// The memory of each part, by its name.
-    parts: BTreeMap<String, u64>,
+    workspace: Workspace,
+    parts: Parts,
 }
 
 impl Layers {
@@ -91,44 +89,35 @@ impl Programs {
     pub fn build() -> Result<Self, Box<dyn Error>> {
         let workspace = Workspace::find()?;
         run(workspace.build("oxiflipper-firmware").arg("--target-dir").arg(workspace.root.join("target")))?;
-        let mut modules = Command::new(env::var_os("CARGO").unwrap_or("cargo".into()));
-        run(modules.current_dir(&workspace.root).arg("modules").stdout(Stdio::null()))?;
-
-        let mut parts = BTreeMap::new();
-        for line in fs::read_to_string(workspace.root.join("target/modules/manifest"))?.lines() {
-            if let ["module", name, _, image, zeros, _] = line.split(' ').collect::<Vec<_>>()[..] {
-                parts.insert(name.to_owned(), image.parse::<u64>()? + zeros.parse::<u64>()?);
-            }
-        }
-        Ok(Self { root: workspace.root, parts })
+        let parts = workspace.parts()?;
+        Ok(Self { workspace, parts })
     }
 
     pub fn crates_of(&self, part: &str) -> Result<Crates, Box<dyn Error>> {
-        if !self.parts.contains_key(part) {
-            let names: Vec<_> = self.parts.keys().map(String::as_str).collect();
+        let mut parts = self.parts.all.iter();
+        let Some(found) = parts.find(|one| one.stem() == part) else {
+            let names: Vec<_> = self.parts.all.iter().map(|part| part.stem()).collect();
             return Err(format!("there is no part {part}, only {}", names.join(", ")).into());
-        }
-        Ok(crates(&self.part(part)?))
-    }
-
-    fn part(&self, name: &str) -> Result<Program, Box<dyn Error>> {
-        self.read(&Path::new("target/modules/at-0").join(TARGET).join("release").join(name))
+        };
+        Ok(crates(&self.read(&self.workspace.described(&found.name)?)?))
     }
 
     fn read(&self, path: &Path) -> Result<Program, Box<dyn Error>> {
-        Program::read(&fs::read(self.root.join(path))?, &self.root)
+        Program::read(&fs::read(path)?, &self.workspace.root)
     }
 }
 
 impl Measure {
     pub fn of(programs: &Programs) -> Result<Self, Box<dyn Error>> {
-        let firmware = programs.read(&Path::new("target").join(TARGET).join("release/oxiflipper"))?;
+        let target = programs.workspace.root.join("target");
+        let firmware = programs.read(&target.join(TARGET).join("release/oxiflipper"))?;
         let mut parts = BTreeMap::new();
-        for (name, memory) in &programs.parts {
-            let program = programs.part(name)?;
+        for part in &programs.parts.all {
+            let program = programs.read(&programs.workspace.program_of(part))?;
             let stack = Stack::of(&program, is_panic);
             let stack = Depth::deepest(program.functions.iter().map(|function| stack.from(function.address)));
-            parts.insert(name.clone(), Part { memory: *memory, stack, future: program.largest_future });
+            let memory = part.image as u64 + u64::from(part.zeros);
+            parts.insert(part.stem().to_owned(), Part { memory, stack, work: part.work.into() });
         }
         Ok(Self { image: image(&firmware)?, crates: crates(&firmware), parts })
     }

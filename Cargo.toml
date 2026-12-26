@@ -44,6 +44,7 @@ oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
+oxiflipper-pack = { path = "tools/modules" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-player = { path = "crates/player" }
 oxiflipper-ports = { path = "crates/ports" }
@@ -133,5 +134,10 @@ opt-level = "z"
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.
 [profile.rescue]
+inherits = "release"
+opt-level = "z"
+
+# For the parts that are loaded from the card. They share the RAM with all that is open, and wait for a person.
+[profile.parts]
 inherits = "release"
 opt-level = "z"
