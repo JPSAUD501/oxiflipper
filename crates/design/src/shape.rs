@@ -24,18 +24,23 @@ pub(crate) fn round(number: f32) -> i32 {
 /// Each dot of which at least half is in the shape, whichever way its corners go around it.
 pub(crate) fn fill(canvas: &mut Canvas<'_>, corners: &[Corner], ink: Ink) {
     let Some(last) = corners.last() else { return };
-    let rows = corners.iter().map(|corner| i32::from(corner.1));
-    let (top, bottom) = (rows.clone().min().unwrap_or(0), rows.max().unwrap_or(0));
-    let width = canvas.width().min(WIDTH as i32);
-    for row in top.div_euclid(DOT).max(0)..=bottom.div_euclid(DOT).min(canvas.height() - 1) {
+    // Only the dots where it can be. The display shows many of these pictures one after the other.
+    let ends = |way: fn(&Corner) -> i16, most: i32| {
+        let ends = corners.iter().map(way).fold((i16::MAX, i16::MIN), |(low, high), at| (low.min(at), high.max(at)));
+        (i32::from(ends.0).div_euclid(DOT).clamp(0, most), (i32::from(ends.1).div_euclid(DOT) + 1).clamp(0, most))
+    };
+    let (left, right) = ends(|corner| corner.0, canvas.width().min(WIDTH as i32));
+    let (top, bottom) = ends(|corner| corner.1, canvas.height());
+    for row in top..bottom {
         // How much more of each dot is covered than of the one before it, over all the lines of this row.
         let mut more = [0i16; WIDTH + 1];
         let (from, to) = (row * DOT, (row + 1) * DOT);
         let mut before = last;
         for corner in corners {
-            let [(x0, y0), (x1, y1)] = [*before, *corner].map(|(x, y)| (i32::from(x), i32::from(y)));
+            let (y0, y1) = (i32::from(before.1), i32::from(corner.1));
+            let (x0, x1) = (i32::from(before.0), i32::from(corner.0));
             before = corner;
-            if y0.max(y1) <= from || y0.min(y1) > to || y0 == y1 {
+            if y0 == y1 || y0.max(y1) <= from || y0.min(y1) > to {
                 continue;
             }
             for line in 0..LINES {
@@ -43,7 +48,7 @@ pub(crate) fn fill(canvas: &mut Canvas<'_>, corners: &[Corner], ink: Ink) {
                 if (y0 <= y) == (y1 <= y) {
                     continue;
                 }
-                let x = (x0 + (x1 - x0) * (y - y0) / (y1 - y0)).clamp(0, width * DOT);
+                let x = (x0 + (x1 - x0) * (y - y0) / (y1 - y0)).clamp(left * DOT, right * DOT);
                 let (column, inside) = ((x / DOT) as usize, x % DOT);
                 let way = if y1 > y0 { 1 } else { -1 };
                 more[column] += (way * (DOT - inside)) as i16;
@@ -53,8 +58,8 @@ pub(crate) fn fill(canvas: &mut Canvas<'_>, corners: &[Corner], ink: Ink) {
             }
         }
         let mut covered = 0;
-        for (column, more) in (0..width).zip(more) {
-            covered += i32::from(more);
+        for column in left..right {
+            covered += i32::from(more[column as usize]);
             if 2 * covered.abs() >= DOT * LINES {
                 canvas.dot(column, row, ink);
             }
