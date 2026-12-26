@@ -2368,6 +2368,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-tetris",
+ "oxiflipper-theme",
  "oxiflipper-turns",
  "oxiflipper-type4",
  "oxiflipper-ui",
@@ -3405,6 +3406,21 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-viewer",
+]
+
+[[package]]
+name = "oxiflipper-theme"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embassy-sync",
+ "oxiflipper-design",
+ "oxiflipper-kept",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
 ]
 
 [[package]]

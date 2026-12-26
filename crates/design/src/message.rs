@@ -113,16 +113,16 @@ impl Picture<'_> {
             Self::Icon(Icon::Warning) => {
                 // It shakes its head.
                 let aside = [2, -2, 1].get((canvas.moment().age / STEP) as usize).copied().unwrap_or(0);
-                canvas.draw_large(Icon::Warning.drawing(), x + aside, y);
+                canvas.draw_large(&canvas.icon(Icon::Warning), x + aside, y);
             }
-            Self::Icon(icon) => canvas.draw_large(icon.drawing(), x, y),
+            Self::Icon(icon) => canvas.draw_large(&canvas.icon(*icon), x, y),
             Self::Dolphin => motion::draw_mark(canvas, x, y, canvas.moment().age),
             Self::Large(drawing) => canvas.draw(drawing, x, y),
             Self::Moving(animation) => canvas.draw(&animation.at(canvas.moment().age), x, y),
             // They are over their words, and not beside them: see `Message::draw_under`.
             Self::Number(_) | Self::Pins(_) => {}
             Self::Emitting(icon) | Self::Receiving(icon) => {
-                canvas.draw_large(icon.drawing(), x, y);
+                canvas.draw_large(&canvas.icon(*icon), x, y);
                 let comes_in = matches!(self, Self::Receiving(_));
                 let step = (canvas.moment().age / (3 * STEP) % 3) as i32;
                 // The one beside the picture, both, and the one far from it. It is the other way round when they come
@@ -146,7 +146,8 @@ impl Picture<'_> {
 fn draw_check(canvas: &mut Canvas<'_>, x: i32, y: i32) {
     let step = (canvas.moment().age / STEP) as i32;
     let seen = [7, 13].get(step as usize).copied().unwrap_or(2 * Icon::SIZE);
-    canvas.part(Area::new(x, y, seen, 2 * Icon::SIZE)).draw_large(Icon::Check.drawing(), 0, 0);
+    let check = canvas.icon(Icon::Check);
+    canvas.part(Area::new(x, y, seen, 2 * Icon::SIZE)).draw_large(&check, 0, 0);
     if (2..5).contains(&step) {
         for (left, top, dx, dy) in BURST {
             for at in step - 2..step {

@@ -44,6 +44,8 @@ pub struct Store {
     changed: Signal<NoopRawMutex, ()>,
     /// From [`run`], when it has nothing more to do.
     rests: Signal<NoopRawMutex, ()>,
+    /// For [`Store::still`].
+    let_go: Signal<NoopRawMutex, ()>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,21 +59,22 @@ enum Clearing {
 #[must_use = "it counts only until it is dropped"]
 pub struct Counted<'s> {
     count: &'s Cell<u32>,
-    changed: &'s Signal<NoopRawMutex, ()>,
+    store: &'s Store,
 }
 
 impl<'s> Counted<'s> {
-    fn new(count: &'s Cell<u32>, changed: &'s Signal<NoopRawMutex, ()>) -> Self {
+    fn new(count: &'s Cell<u32>, store: &'s Store) -> Self {
         count.update(|count| count + 1);
-        changed.signal(());
-        Self { count, changed }
+        store.changed.signal(());
+        Self { count, store }
     }
 }
 
 impl Drop for Counted<'_> {
     fn drop(&mut self) {
         self.count.update(|count| count - 1);
-        self.changed.signal(());
+        self.store.changed.signal(());
+        self.store.let_go.signal(());
     }
 }
 
@@ -87,6 +90,7 @@ impl Store {
             clearing: Cell::new(Clearing::No),
             changed: Signal::new(),
             rests: Signal::new(),
+            let_go: Signal::new(),
         }
     }
 
@@ -170,7 +174,7 @@ impl Store {
     /// Nothing is written or erased while this is there. What is written now stops after the page or the eight bytes that
     /// it is at, and begins again later.
     pub fn hold_still(&self) -> Counted<'_> {
-        Counted::new(&self.timed, &self.changed)
+        Counted::new(&self.timed, self)
     }
 
     /// Writes all that waits now, without a look at the keys, and says whether it is in the flash. What [`hold_still`]
@@ -179,7 +183,7 @@ impl Store {
     /// [`hold_still`]: Self::hold_still
     pub async fn all_written(&self, limit: Duration) -> bool {
         self.waiting.borrow_mut().try_again();
-        let _awaited = Counted::new(&self.awaited, &self.changed);
+        let _awaited = Counted::new(&self.awaited, self);
         self.until(limit, || self.waiting.borrow().is_over()).await && self.waiting.borrow().is_empty()
     }
 
@@ -209,9 +213,24 @@ impl Store {
         }
     }
 
+    /// Until nothing goes on whose time counts, and no key was pressed for a while. It is for the one other who writes
+    /// the flash, and erases pages of their own.
+    pub async fn still(&self) {
+        loop {
+            let quiet = self.last_key.get().map_or(Instant::MIN, |key| key + Duration::from_millis(kept::QUIET));
+            if self.timed.get() > 0 {
+                self.let_go.wait().await;
+            } else if Instant::now() < quiet {
+                Timer::at(quiet).await;
+            } else {
+                return;
+            }
+        }
+    }
+
     /// Goes on with it until something begins whose time counts. Then it is `None`, and what was begun is dropped, which
     /// `kept` allows at any moment.
-    async fn unless_timed<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+    pub async fn unless_timed<T>(&self, work: impl Future<Output = T>) -> Option<T> {
         let mut work = pin!(work);
         // It has a turn after everything that it writes, so there it sees that.
         poll_fn(|cx| if self.timed.get() > 0 { Poll::Ready(None) } else { work.as_mut().poll(cx).map(Some) }).await

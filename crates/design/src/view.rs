@@ -121,6 +121,7 @@ impl<'a> View<'a> {
             }
             content => content,
         };
+        let canvas = &mut canvas.plain_if(self.is_plain());
         let portrait = canvas.is_portrait();
         let mut area = canvas.area();
         if let (Some(tabs), false) = (&self.tabs, portrait) {
@@ -190,6 +191,17 @@ impl<'a> View<'a> {
     fn is_guarded(&self) -> bool {
         let actions = [self.action, self.left, self.right, self.held];
         actions.into_iter().flatten().any(|action| action.is_guarded())
+    }
+
+    /// Whether all of it is in our letters, with any theme: what a person answers, sends or changes here is only told by
+    /// us. In a list that is for each row to say.
+    fn is_plain(&self) -> bool {
+        let is_sent = match self.content {
+            Content::Question(_) | Content::Found(_) | Content::Pad(_) | Content::Typewriter { .. } => true,
+            Content::Value(value) => value.sends,
+            _ => false,
+        };
+        is_sent || self.is_guarded()
     }
 
     /// Gives the foot of this screen to whoever draws it.
@@ -282,6 +294,8 @@ impl<'a> View<'a> {
             canvas.write(count.as_str(), room.right(), room.y + 1, Align::Right, Weight::Regular);
             room.take_right(Weight::Regular.width(count.as_str()) + 4);
         }
+        // In a menu every row is about it.
+        let canvas = &mut canvas.plain_if(is_menu && self.title.rule == Rule::Name);
         // Where OK acts on the thing in the title, its name has the lines it needs. Any name typed here fits whole.
         // Where it only says what goes on, the rest of the picture matters more.
         let is_target = self.is_guarded();
@@ -366,7 +380,7 @@ impl Tabs<'_> {
                 Area::new(0, at * height / count, width - 1, (at + 1) * height / count - at * height / count)
             };
             let middle = place.center(Icon::SIZE, Icon::SIZE);
-            canvas.draw(icon.drawing(), middle.x, middle.y);
+            canvas.draw(&canvas.icon(*icon), middle.x, middle.y);
             if at as usize == self.selected {
                 canvas.fill(place, Ink::Flip);
             }

@@ -64,6 +64,7 @@ pub struct Prompt<'a> {
 
 impl Prompt<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let canvas = &mut canvas.plain();
         const BAND: i32 = 17;
         let mut area = canvas.area();
         let band = if canvas.is_portrait() { area.take_top(BAND) } else { area.take_left(BAND) };
@@ -227,7 +228,7 @@ impl Lock<'_> {
             status.draw_over(canvas);
         }
         let left = place.x + (place.width - time) / 2;
-        canvas.write_numerals(numerals, left, y);
+        canvas.write_numerals_within(numerals, left, y, if is_beside { time } else { place.width });
         if !self.time.is_empty() && is_beside {
             canvas.write(self.half, left + time, y + NUMERAL_HEIGHT - 7, Align::Right, Weight::Bold);
         } else if !self.time.is_empty() {
@@ -255,6 +256,7 @@ pub struct Passcode<'a> {
 
 impl Passcode<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let canvas = &mut canvas.plain();
         let whole = canvas.area();
         let x = whole.width / 2;
         const SLOT: i32 = 10;

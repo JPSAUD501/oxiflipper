@@ -23,6 +23,7 @@ flowchart LR
     ports["crates/ports<br>what a job may ask of the device"]
     whole["crates/whole<br>how the device ends"]
     pretend["crates/pretend<br>a device in memory, for tests"]
+    theme["crates/theme<br>the letters and icons that were chosen"]
     apps["apps/*<br>one crate per external app"]
     kit["crates/kit<br>what an app is written with"]
     stage["crates/stage<br>runs an app on a computer"]
@@ -57,6 +58,9 @@ flowchart LR
   fw --> ports
   fw --> whole
   whole --> ports
+  fw --> theme
+  theme --> design
+  theme --> ports
   card --> storage
   app --> ports
   pretend --> ports

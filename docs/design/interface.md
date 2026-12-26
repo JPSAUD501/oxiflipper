@@ -196,17 +196,17 @@ A picture is drawn in one go, and nothing else in the same task gets its turn be
 
 **A text is laid out once for each picture, and nothing is kept for the next one.** That one pass goes through the whole text, says how long it is, and remembers where some of its lines start. Pages and the lines in sight begin again from the closest of them. To keep it from one picture to the next would not help the first one, which is the one that a person waits for. It would also need a place for it in every text that scrolls, and a way to know that the text is still the same.
 
-[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 33 kinds of screen, with 25 texts in up to seven places and in every way to hold the device: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
+[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 33 kinds of screen, with 25 texts in up to seven places, in every way to hold the device, in our letters and in those of a theme: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
 
 | | With what is mostly there | With the hardest texts |
 | --- | --- | --- |
-| Lists, menus and the launcher | 0.9 to 2.0 ms | 3.5 to 7.1 ms |
-| Messages, questions and what was found | 0.5 to 1.4 ms | 3.6 to 6.6 ms |
-| Pages and details to read | 1.1 to 2.1 ms | 4.6 to 7.5 ms |
-| Pages and details that OK runs or writes | 1.5 ms | 16.3 ms |
-| A number with facts, and a pad | 1.3 to 1.7 ms | 14.2 ms |
-| Words of several kinds in a bubble, and one along the edge | 2.3 ms | 16.1 ms |
-| Everything else | 0.1 to 2.9 ms | 0.1 to 7.9 ms |
+| Lists, menus and the launcher | 1.1 to 2.4 ms | 3.5 to 7.2 ms |
+| Messages, questions and what was found | 0.6 to 1.7 ms | 3.6 to 6.6 ms |
+| Pages and details to read | 1.1 to 2.2 ms | 4.6 to 7.7 ms |
+| Pages and details that OK runs or writes | 1.5 ms | 16.6 ms |
+| A number with facts, and a pad | 1.3 to 1.7 ms | 14.3 ms |
+| Words of several kinds in a bubble, and one along the edge | 2.7 ms | 16.4 ms |
+| Everything else | 0.1 to 2.9 ms | 0.1 to 8.0 ms |
 
 A shape as large as the picture takes from 0.4 ms for a box to 2.6 ms for a triangle, and ten of them together 11 ms.
 
@@ -247,6 +247,15 @@ They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a m
 - An icon in a row is there to tell things and places apart. When all would have the same one, there is none. A setting has none either, because its value needs the room.
 - What a mod, a script or a theme brings goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
 - An icon never stands alone, except on a tab, and there the title says its name.
+
+## Themes
+
+A theme has letters and icons that a person chose for their Flipper, out of an [asset pack](../architecture/packs.md). It changes how a picture looks, and nothing else.
+
+- **Our words always fit.** Where a line breaks, what is shortened and what a key does are always measured in our letters. A text is then written in those of the theme when it has all of its letters and they have room, and all of that text is in ours when not. So Portuguese has its accents with any theme, and a screen can have both kinds of letters.
+- **A theme never decides what a person is told.** A question, a passcode, a pairing and a permission are always in our letters and with our icons, and so is a row or a screen where OK sends, saves or deletes. An icon of a theme could be a check where it should warn.
+- **What is read letter by letter is in ours:** a page, a script, and the text that is being typed.
+- **Nobody has to do anything for it.** Whoever draws takes an icon by its name, with `Canvas::icon`, and writes with `Canvas::write`. Only a screen that decides something says so, with `Canvas::plain`.
 
 ## Drawing
 

@@ -304,6 +304,8 @@ impl Foot<'_> {
         if canvas.height() == 0 {
             return;
         }
+        let actions = [self.action, self.left, self.right, self.held];
+        let canvas = &mut canvas.plain_if(actions.into_iter().flatten().any(|action| action.is_guarded()));
         let (portrait, width, bottom) = (canvas.is_portrait(), canvas.width(), canvas.height() - ROW);
         if self.has_rule {
             canvas.rule(0);
