@@ -155,6 +155,7 @@ impl Asking {
             None => sight.say(ARROWS_AND_OK),
         };
         let (length, given) = (self.length(sight.settings), self.given);
-        to.passcode(name, &Passcode { heading: sight.say(heading), length, given, refused_for: None, hint });
+        let heading = sight.say(heading);
+        to.passcode(name, &Passcode { heading, length, given, refused_for: None, waits: self.wait, hint });
     }
 }

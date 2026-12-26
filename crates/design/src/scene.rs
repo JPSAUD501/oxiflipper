@@ -95,11 +95,9 @@ pub struct Past {
     now: Option<Act>,
     /// The scene that this came out of.
     before: Option<Scene>,
-    /// When it began, by the clock of the device. An age would make each picture another one, even at rest, and the
-    /// display would get the same dots again and again.
+    /// When it began, by the clock of the device. The age of the screen begins again when a key goes to another row, and
+    /// nobody has to see an end come twice.
     began: u32,
-    /// It began again, because a key went to another row or did the same once more. Nobody has to see it come twice.
-    is_over: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -111,22 +109,37 @@ enum Act {
 }
 
 impl Past {
-    pub const NOTHING: Self = Self { now: None, before: None, began: 0, is_over: false };
+    pub const NOTHING: Self = Self { now: None, before: None, began: 0 };
 
-    /// The same after a picture with this on it.
-    fn then(self, act: Act, began: u32) -> Self {
-        if self.now == Some(act) {
-            return Self { began, is_over: self.is_over || began != self.began, ..self };
+    /// The same after a picture with this on it. `came` is when its screen did.
+    fn then(self, act: Act, now: u32, came: u32) -> Self {
+        match self.now {
+            Some(before) if before == act => self,
+            Some(Act::Goes(scene)) => Self { now: Some(act), before: Some(scene), began: now },
+            Some(_) => Self { now: Some(act), before: None, began: now },
+            None => Self { now: Some(act), before: None, began: came },
         }
-        let before = if let Some(Act::Goes(scene)) = self.now { Some(scene) } else { None };
-        Self { now: Some(act), before, began, is_over: false }
+    }
+
+    /// What came with this picture waits for so long, until the picture is there.
+    pub(crate) const fn wait(&mut self, now: u32, time: u32) {
+        if self.began == now {
+            self.began = now.wrapping_add(time);
+        }
+    }
+
+    /// How long ago it began. It may not have begun yet.
+    const fn age(self, now: u32) -> u32 {
+        let age = now.wrapping_sub(self.began);
+        if age > u32::MAX / 2 { 0 } else { age }
     }
 }
 
 /// How long the hands of a person need to see what to do, and how often they are shown it.
 const GESTURE: u32 = 1_800;
 const TIMES: u32 = 3;
-/// With less motion a scene goes on in steps this long, and a third as fast.
+/// With less motion a scene goes on in steps this long, and a third as fast. It has to go on: what stands still while
+/// the device is at work looks like one that hangs.
 const SLOW: u32 = 3 * STEP;
 /// By now all is there that comes once.
 const LATE: u32 = 60_000;
@@ -156,6 +169,12 @@ impl Time {
 
     const fn rests(self) -> bool {
         self.age >= LATE
+    }
+
+    /// The same for something that is over at its end.
+    fn since(canvas: &Canvas<'_>, seen: Past) -> u32 {
+        let time = Self::of(canvas);
+        if time.rests() { LATE } else { seen.age(time.now) }
     }
 
     /// Where a gesture is that shows the person what to do, from 0 to [`GESTURE`], and nothing once they saw it often
@@ -255,11 +274,12 @@ impl Scene {
 /// Draws what goes on in this place, with its middle in the row `middle`.
 pub(crate) fn play(canvas: &mut Canvas<'_>, place: Area, middle: i32, scene: Scene, progress: Option<Progress>) {
     canvas.show(Act::Goes(scene));
+    canvas.hold_scene(place);
     // What the person stopped stands still.
     let is_paused = matches!(progress, Some(Progress::Paused(_)));
     let time = if is_paused { Time::REST } else { Time::of(canvas) };
     if !is_paused && !(scene.is_for_hands() && time.gesture().is_none()) {
-        canvas.moves(FRAME);
+        canvas.moves(if canvas.moment().motion == Motion::Full { FRAME } else { SLOW - canvas.moment().now % SLOW });
     }
     scene.draw(&mut Stage::new(canvas, place, middle), time, progress);
 }
@@ -268,7 +288,8 @@ pub(crate) fn play(canvas: &mut Canvas<'_>, place: Area, middle: i32, scene: Sce
 /// before showed.
 pub(crate) fn end(canvas: &mut Canvas<'_>, place: Area, middle: i32, ending: Ending, of: Option<Scene>) {
     let seen = canvas.show(Act::Ended(ending));
-    let age = if seen.is_over { LATE } else { Time::of(canvas).age };
+    canvas.hold_scene(place);
+    let age = Time::since(canvas, seen);
     let deed = of.filter(|scene| scene.is_a_deed() && seen.before != Some(*scene));
     let of = seen.before.or(of);
     if age < ends::length(deed.is_some()) {
@@ -289,8 +310,8 @@ pub(crate) fn shake(canvas: &mut Canvas<'_>) -> i32 {
 /// Something was found: it shines as it comes out of the search or the reading. The icon is drawn already.
 pub(crate) fn shine(canvas: &mut Canvas<'_>, place: Area, middle: i32) {
     let seen = canvas.show(Act::Found);
-    let age = Time::of(canvas).age;
-    if seen.before.is_some() && !seen.is_over && age < ends::SHINE {
+    let age = Time::since(canvas, seen);
+    if seen.before.is_some() && age < ends::SHINE {
         canvas.moves(FRAME);
         ends::shine(&mut Stage::new(canvas, place, middle), age);
     }
@@ -300,7 +321,7 @@ impl Canvas<'_> {
     /// Notes what this picture shows, for the next one, and gives what came before it.
     fn show(&mut self, act: Act) -> Past {
         let moment = self.moment();
-        let seen = moment.past.then(act, moment.now.wrapping_sub(moment.age));
+        let seen = moment.past.then(act, moment.now, moment.now.wrapping_sub(moment.age));
         self.pass_on(seen);
         seen
     }

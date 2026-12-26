@@ -8,7 +8,7 @@ use crate::{
     Icon,
     action::{Action, Foot, ROW},
     brand::MARK,
-    canvas::{Area, Canvas},
+    canvas::{Area, Canvas, Motion},
     frame::{Fit, Ink},
     glide::{Part, SLIDES},
     letters::{Align, LINE, Label, Rule, Weight, count_lines},
@@ -150,6 +150,7 @@ pub fn draw_acting(canvas: &mut Canvas<'_>, now: u32) {
         .chain((0..right).map(|x| (right - x, bottom)))
         .chain((0..bottom).map(|y| (0, bottom - y)));
     let step = (now / STEP % (2 * DASH) as u32) as i32;
+    canvas.moves(STEP - now % STEP);
     for ((x, y), at) in around.zip(0..) {
         let touches = (y - 1..=y + 1)
             .flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y)))
@@ -177,6 +178,8 @@ pub struct Lock<'a> {
     pub behind: Option<&'a dyn Fn(&mut Canvas<'_>)>,
     /// For how long Back is down, in milliseconds, when that opens it. The hint fills as it gets to the end.
     pub down_for: u32,
+    /// How long ago a key was tried that does nothing here. The hint nods, because it says which one does.
+    pub tried_for: Option<u32>,
 }
 
 impl Lock<'_> {
@@ -233,14 +236,25 @@ impl Lock<'_> {
             canvas.write(self.half, whole.width / 2, y + NUMERAL_HEIGHT + 3, Align::Center, Weight::Bold);
         }
         place.take_top(clock);
+        let nods = shaken(canvas, self.tried_for, [-1, 0, -1, 0]);
         for ((words, weight), height) in words.into_iter().zip(heights).filter(|(_, height)| *height > 0) {
-            canvas.write_lines(words, place.take_top(height).inset(1, 0), Align::Center, weight);
+            let area = place.take_top(height).inset(1, 0);
+            let up = if words == self.hint { nods } else { 0 };
+            canvas.write_lines(words, Area { y: area.y + up, ..area }, Align::Center, weight);
         }
         let width = Weight::Regular.width(self.hint) + 4;
         let hint = Area::new(area.x + (area.width - width) / 2, y + tall - LINE - 1, width, ROW);
         let full = canvas.filled(width, self.down_for);
         canvas.fill_to(hint, full);
     }
+}
+
+/// How far from its place something is that shakes because of what was done so long ago, one step after the other.
+fn shaken(canvas: &mut Canvas<'_>, age: Option<u32>, steps: [i32; 4]) -> i32 {
+    let step = age.filter(|_| canvas.moment().motion == Motion::Full).map(|age| (age / STEP) as usize);
+    let Some(aside) = step.and_then(|step| steps.get(step)) else { return 0 };
+    canvas.moves(STEP);
+    *aside
 }
 
 /// How many of the steps of the passcode were given. Which ones is never shown.
@@ -250,6 +264,8 @@ pub struct Passcode<'a> {
     pub given: usize,
     /// How long ago a wrong one was given, in milliseconds. It shakes for a moment.
     pub refused_for: Option<u32>,
+    /// For how long none is taken yet, in milliseconds. The hint counts that in seconds.
+    pub waits: u32,
     pub hint: &'a str,
 }
 
@@ -263,8 +279,10 @@ impl Passcode<'_> {
         // A long one takes two rows.
         let in_row = if length * SLOT > whole.width { (length + 1) / 2 } else { length };
         let slots = whole.center(in_row * SLOT - 2, if in_row < length { 2 * SLOT - 2 } else { SLOT - 2 });
-        let step = self.refused_for.map_or(usize::MAX, |age| (age / STEP) as usize);
-        let aside = [3, -3, 2, -1].get(step).copied().unwrap_or(0);
+        let aside = shaken(canvas, self.refused_for, [3, -3, 2, -1]);
+        if self.waits > 0 {
+            canvas.moves((self.waits - 1) % 1000 + 1);
+        }
         canvas.draw(Icon::Lock.drawing(), x - Icon::SIZE / 2 + aside, slots.y - 24);
         canvas.write(self.heading, x, slots.y - 11, Align::Center, Weight::Bold);
         // The one that came last grows into its place, and one that is taken back goes the same way.

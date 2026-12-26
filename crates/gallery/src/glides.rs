@@ -84,7 +84,8 @@ pub const GLIDES: &[Glide] = &[
         View::new(Name("Computer"), Content::Typewriter { typewriter: &typewriter, words }).draw(canvas);
     }),
     one("passcode", &[(FRAME, Key::Up), (6 * FRAME, Key::Up)], |canvas, keys| {
-        Passcode { heading: "Passcode", length: 4, given: 1 + keys.len(), refused_for: None, hint: "" }.draw(canvas);
+        Passcode { heading: "Passcode", length: 4, given: 1 + keys.len(), refused_for: None, waits: 0, hint: "" }
+            .draw(canvas);
     }),
     one("details", DOWN, |canvas, keys| {
         let scroll = scrolled(keys);

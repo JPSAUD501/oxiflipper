@@ -197,6 +197,8 @@ pub(crate) struct Locked {
     touched: u32,
     /// When the last wrong one was.
     refused: Option<u32>,
+    /// When a key was down last that does not open it.
+    tried: Option<u32>,
 }
 
 impl Locked {
@@ -209,6 +211,8 @@ impl Locked {
         match (self.screen, touch, &self.code) {
             (Screen::Erases(_), ..) => {}
             (Screen::Closed, Touch::Hold(Key::Back), None) => return Did::Opens,
+            (Screen::Closed, Touch::Press(_), None) => self.tried = Some(now),
+            (Screen::Closed, Touch::Press(key), Some(_)) if key != Key::Back => self.tried = Some(now),
             (Screen::Closed, Touch::Press(Key::Back), Some(_)) => self.screen = Screen::Asks(Steps::default()),
             (Screen::Closed, Touch::Hold(Key::Back), Some(_)) => {
                 let has_rows = quick(settings, turns_off).next().is_some();
@@ -289,7 +293,8 @@ impl Locked {
                 };
                 let refused_for = self.refused.filter(|_| is_new).map(|since| now.wrapping_sub(since));
                 let (heading, given, hint) = (say(words::PASSCODE), given.count(), hint.as_str());
-                let passcode = Passcode { heading, length: code.count(), given, refused_for, hint };
+                let waits = settings.tries.wait(now);
+                let passcode = Passcode { heading, length: code.count(), given, refused_for, waits, hint };
                 to.see("", "lock.passcode", Seen::Passcode(&passcode));
             }
             (Screen::Panel(selected), _) => {
@@ -307,11 +312,11 @@ impl Locked {
                 let journey = Journey { heading: say(words::ERASING), body: say(words::TEN_WRONG), percent };
                 to.see("", "lock.erasing", Seen::View(&View::new("", Content::Journey(journey))));
             }
-            _ => self.show_closed(to, state),
+            _ => self.show_closed(to, state, now),
         }
     }
 
-    fn show_closed(&self, to: &mut dyn Eye, state: &State<'_>) {
+    fn show_closed(&self, to: &mut dyn Eye, state: &State<'_>, now: u32) {
         let (settings, shows) = (state.settings, &state.settings.lock_shows);
         let say = |words: words::Both| words.of(settings.language);
         let known = state.known.condition;
@@ -329,6 +334,7 @@ impl Locked {
             note: if state.is_waiting { say(words::WAITING) } else { "" },
             hint: if shows.hint { say(hint) } else { "" },
             down_for,
+            tried_for: self.tried.map(|since| now.wrapping_sub(since)),
             ..Lock::default()
         };
         with_status(state, shows.line, |status| to.see("", "lock", Seen::Lock(&Lock { status, ..lock })));

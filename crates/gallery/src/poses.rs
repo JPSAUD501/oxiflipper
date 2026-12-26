@@ -607,8 +607,15 @@ pub const EXTREMES: &[Extreme] = &[
     ("long-work", START, work),
     ("passcode-ten", START, |canvas, language| {
         let hint = say(language, "Wrong. Wait 240 s", "Errado. Espere 240 s");
-        Passcode { heading: say(language, "Passcode", "Código"), length: 10, given: 7, refused_for: None, hint }
-            .draw(canvas);
+        Passcode {
+            heading: say(language, "Passcode", "Código"),
+            length: 10,
+            given: 7,
+            hint,
+            refused_for: None,
+            waits: 0,
+        }
+        .draw(canvas);
     }),
 ];
 

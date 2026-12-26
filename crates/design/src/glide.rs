@@ -11,6 +11,7 @@ use crate::{
     Text,
     action::{ROW, filled},
     canvas::{Area, Canvas},
+    curve::{fall, mix, part as part_of, settle},
     frame::Ink,
     keys::{HOLD, Key, Turn},
     motion::FRAME,
@@ -18,20 +19,21 @@ use crate::{
 };
 
 /// How long each thing is on its way, in milliseconds. All of them are assumed, until somebody sees them on a device.
+/// What a key moves is at rest as soon as a passage would be.
 ///
 /// The edge of the bar that goes first. The other one comes after it, so the bar stretches and pulls itself together.
-const LEADS: u32 = 130;
-const FOLLOWS: u32 = 200;
-/// Rows, lines and what they uncover.
-const SCROLLS: u32 = 200;
-/// The place of a row that went, or of a new one.
-const CLOSES: u32 = 260;
-pub(crate) const SLIDES: u32 = 180;
+const LEADS: u32 = 3 * FRAME;
+const FOLLOWS: u32 = 5 * FRAME;
+/// Rows, lines and what they uncover. They come to rest with the bar.
+const SCROLLS: u32 = FOLLOWS;
+/// The place of a row that went, or of a new one. The person did not move anything there, and has to see which it was.
+const CLOSES: u32 = 7 * FRAME;
+pub(crate) const SLIDES: u32 = 5 * FRAME;
 /// The bar of a job. The next number of a fast one comes before this, and then it does not stop in between.
-pub(crate) const RUNS: u32 = 320;
-pub(crate) const LANDS: u32 = 160;
-const DRAINS: u32 = 140;
-const FLOWS: u32 = 260;
+pub(crate) const RUNS: u32 = 9 * FRAME;
+pub(crate) const LANDS: u32 = 4 * FRAME;
+const DRAINS: u32 = 4 * FRAME;
+const FLOWS: u32 = 6 * FRAME;
 /// Something that goes on the same way, because its key is held or its numbers keep coming, gets to each place this long
 /// after the next one is due. So it never stops in between, and always keeps up.
 const BEHIND: u32 = 30;
@@ -57,6 +59,8 @@ pub(crate) enum Part {
     Shuts,
     Gap,
     Choice,
+    /// The arrow at the left of a choice, which goes with the width of its value.
+    Arrow,
     Switch,
     Number,
     Percent,
@@ -93,17 +97,21 @@ impl Glide {
         Self { of, to, left: 0, since: 0, lasts: 0, is_even: true, is_seen: true }
     }
 
+    /// How long it is on its way, unless it still waits: see [`Trail::hold`].
+    fn age(&self, now: u32) -> Option<u32> {
+        Some(now.wrapping_sub(self.since)).filter(|age| *age <= u32::MAX / 2)
+    }
+
     fn is_moving(&self, now: u32) -> bool {
-        self.left != 0 && now.wrapping_sub(self.since) < u32::from(self.lasts)
+        self.left != 0 && self.age(now).is_none_or(|age| age < self.lasts.into())
     }
 
     fn place(&self, now: u32) -> i32 {
         if !self.is_moving(now) {
             return self.to;
         }
-        let rest = 256 - (now.wrapping_sub(self.since) * 256 / u32::from(self.lasts)) as i32;
-        let rest = if self.is_even { rest } else { rest * rest / 256 * rest / 256 };
-        self.to - (self.left * rest + self.left.signum() * 128) / 256
+        let gone = part_of(self.age(now).unwrap_or(0), 0, self.lasts.into());
+        mix(self.to - self.left, self.to, if self.is_even { gone } else { settle(gone) })
     }
 }
 
@@ -245,6 +253,17 @@ impl Trail {
         self.asked = Some((key, now));
     }
 
+    /// What is on its way waits for so long, because the whole picture is on its way there. One thing moves after the
+    /// other, and the person sees both. Says whether there was any.
+    pub fn hold(&mut self, time: u32) -> bool {
+        let now = self.now;
+        let moving = self.glides.iter_mut().flatten().filter(|glide| glide.is_moving(now));
+        moving.fold(false, |_, glide| {
+            glide.since = now.wrapping_add(time);
+            true
+        })
+    }
+
     /// Whether the next picture, [`FRAME`] from this one, is another one.
     pub fn is_moving(&self) -> bool {
         self.is_busy || self.glides.iter().flatten().any(|glide| glide.is_moving(self.now))
@@ -274,9 +293,9 @@ impl Trail {
             Some(before) if before.of == of && before.to == to => Glide { is_seen: true, ..before },
             Some(before) if before.of == of => {
                 let left = to.saturating_sub(before.place(now)).clamp(-most, most);
-                let age = now.wrapping_sub(before.since);
-                let goes_on = left.signum() == before.left.signum() && age < lasts + FRAME + BEHIND;
-                if goes_on {
+                let is_same_way = left.signum() == before.left.signum();
+                let goes_on = before.age(now).filter(|age| is_same_way && *age < lasts + FRAME + BEHIND);
+                if let Some(age) = goes_on {
                     let lasts = (age.max(FRAME) + BEHIND) as u16;
                     Glide { of, to, left, since: now, lasts, is_even: true, is_seen: true }
                 } else {
@@ -433,6 +452,7 @@ impl Canvas<'_> {
         if rest != now {
             self.select(rest);
             self.select(now);
+            self.move_focus(now);
         }
     }
 
@@ -485,7 +505,7 @@ impl Canvas<'_> {
         let Some(trail) = self.trail() else { return filled(width, down_for) };
         if (1..HOLD).contains(&down_for) {
             trail.is_busy = true;
-            let full = heavy(width, down_for);
+            let full = heavy(width, FRAME + down_for * (HOLD - FRAME) / HOLD);
             trail.glides[Part::Fill as usize] = Some(Glide::at_rest(trail.row, full));
             full
         } else if down_for > 0 {
@@ -616,9 +636,9 @@ impl Canvas<'_> {
 
 /// Begins as something that is hard to move, and gets there at the end of the hold.
 fn heavy(width: i32, down_for: u32) -> i32 {
-    let time = (down_for.min(HOLD) * 256 / HOLD) as i32;
+    let time = part_of(down_for, 0, HOLD);
     // Half of it goes with the time, so that it is seen to begin at once.
-    width * (time + time * time / 256) / 512
+    mix(0, width, (time + fall(time)) / 2)
 }
 
 #[cfg(test)]

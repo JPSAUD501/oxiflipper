@@ -66,8 +66,6 @@ const BLINK: u32 = 160;
 const LIT: u32 = 30_000;
 /// How long the lock waits before it calls the person again for the same, in milliseconds.
 const ALONE: u32 = 5 * 60_000;
-/// How often the picture is drawn again while no key changes it, in milliseconds. A hold fills in steps this long.
-const PAUSE: u32 = 80;
 /// How long the picture says that a program did something, in milliseconds.
 const ACTED: u32 = 2_000;
 /// How long a program that the person stopped is refused, in milliseconds. What tries again by itself, with pauses of 1, 2
@@ -577,6 +575,9 @@ impl<A: App> Shell<A> {
             {
                 self.fingers.keys.let_go();
             }
+        } else {
+            // What it is on its way to shows at once that it is.
+            self.is_stale = true;
         }
     }
 
@@ -699,7 +700,9 @@ impl<A: App> Shell<A> {
         let before = core::mem::replace(&mut self.now, now);
         self.check_pending();
         self.forget_what_came();
+        let was_acting = self.is_acting();
         self.acted = self.acted.filter(|since| now.wrapping_sub(*since) < ACTED);
+        self.is_stale |= was_acting != self.is_acting();
         self.refused = self.refused.filter(|since| now.wrapping_sub(*since) < REFUSED_FOR);
         let touch = self.fingers.keys.tick(now);
         self.take(touch);
@@ -761,13 +764,7 @@ impl<A: App> Shell<A> {
 
     /// The picture, when there is another one for the display.
     pub fn picture(&mut self) -> Option<&Frame> {
-        // A locked device has little to say, until somebody gives the passcode.
-        let is_idle = self.scene.is_none()
-            && !self.fingers.keys.is_down()
-            && self.locked.as_ref().is_some_and(|lock| !lock.is_asking());
-        let next = self.next_drawing();
-        let pause = if is_idle && next == PAUSE { 10 * PAUSE } else { next };
-        self.is_stale |= self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked;
+        self.is_stale |= self.is_picture_due() || self.marks() != self.marked;
         self.catch_up();
         self.passing_picture()
     }
@@ -1756,7 +1753,7 @@ impl<A: App> Shell<A> {
             self.shown.as_ref().is_some_and(|shown| shown.held().is_some() && shown.held() != frame.held());
         let is_other = is_other(Key::Ok) || is_other_held || self.fingers.keys.armed().is_some_and(is_other);
         let is_new = self.shown.as_ref() != Some(&frame);
-        let before = if is_new { self.shown.replace(frame) } else { None };
+        let before = self.shown.replace(frame).filter(|_| is_new);
         self.is_new |= is_new;
         self.passes(before);
         is_other
@@ -1790,8 +1787,9 @@ impl<A: App> Shell<A> {
         let mut frame = Frame::new();
         let is_program = by == By::Agent;
         let (too_early, armed) = if is_program { ([false; 6], None) } else { self.marks() };
-        let down_for =
-            |key| self.fingers.keys.holding(self.now).filter(|(down, _)| *down == key).map_or(0, |(_, time)| time);
+        let down_for = |key| {
+            self.fingers.keys.holding(self.now).filter(|(down, _)| *down == key).map_or(0, |(_, time)| time.max(1))
+        };
         // The mark only fills for what was there as the key went down.
         let held = self.shown.as_ref().and_then(Frame::held);
         let is_for_held = held.is_none() || held == self.fingers.guards.began_held();
@@ -1804,12 +1802,12 @@ impl<A: App> Shell<A> {
             reads_all: is_program,
             too_early,
             armed,
-            motion: if is_program { Motion::Less } else { self.settings.display.motion },
+            motion: if trail.is_some() { Motion::Full } else { Motion::Less },
             hides_hold: self
                 .tapped
                 .map(|tapped| self.now.wrapping_sub(tapped) / BLINK)
                 .is_some_and(|part| part < 4 && part % 2 == 0),
-            past: self.shown.as_ref().map(Frame::past).unwrap_or_default(),
+            past: self.past(),
         };
         let marks = if self.is_covered() { Marks::default() } else { Marks::default().goes(self.goes()) };
         self.paint(&mut frame, moment, marks, trail.as_deref_mut());

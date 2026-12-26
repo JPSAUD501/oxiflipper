@@ -376,12 +376,21 @@ impl Detail<'_> {
                     let left = right - text.width(Weight::Regular) - 10;
                     canvas.draw_arrow(Key::Left, left, 3, acts);
                     canvas.draw_arrow(Key::Right, right - 3, 3, acts);
-                    let window = Area::new(left + 4, 1, right - left - 8, LINE);
+                    let end = right - 4;
+                    let now = canvas.glide_in_row(Part::Arrow, left, SLIDES);
+                    if now != left {
+                        let from = now.min(left);
+                        canvas.again(Area::new(from, 1, end - from, LINE), |canvas| {
+                            canvas.draw_arrow(Key::Left, now, 3, acts);
+                            canvas.write(text.text, right - 5, 2, Align::Right, Weight::Regular);
+                        });
+                    }
+                    let window = Area::new(now + 4, 1, end - now - 4, LINE);
                     canvas.slide_choice(text.text, window, &|canvas, text, aside| {
                         canvas.write(text, right - 5 + aside, 2, Align::Right, Weight::Regular);
                     });
                     // To the end of the row and past it, so that no edge touches the arrow.
-                    press_choice_in(canvas, acts, Area::new(left - 2, 1, canvas.width(), canvas.height() - 2));
+                    press_choice_in(canvas, acts, Area::new(now - 2, 1, canvas.width(), canvas.height() - 2));
                 }
             }
             Self::Switch(on) => {

@@ -17,7 +17,7 @@ use crate::{
 /// Assumed: nobody measured yet how fast this display follows.
 pub const FRAME: u32 = 33;
 /// The same for what goes on slowly, or with less motion.
-pub(crate) const STEP: u32 = 80;
+pub const STEP: u32 = 80;
 
 /// How long the start takes, in milliseconds.
 pub const START: u32 = 19 * STEP;

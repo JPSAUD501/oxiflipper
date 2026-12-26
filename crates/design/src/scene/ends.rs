@@ -7,18 +7,18 @@
 use crate::{
     Icon,
     curve::{WHOLE, fall, mix, part, settle},
-    motion::STEP,
+    motion::{FRAME, STEP},
 };
 
 use super::{Ending, LATE, Scene, Time, stage::Stage};
 
 /// How long a deed is seen before its end, such as a page that falls into the trash.
-const DEED: u32 = 440;
+const DEED: u32 = 13 * FRAME;
 /// How long it takes to become a line, and the line to become the mark.
-const FOLDS: u32 = 130;
-const GROWS: u32 = 170;
+const FOLDS: u32 = 4 * FRAME;
+const GROWS: u32 = 5 * FRAME;
 /// How long a check shines, and a warning shakes.
-pub(super) const SHINE: u32 = 260;
+pub(super) const SHINE: u32 = 8 * FRAME;
 
 /// How long the longest of them takes.
 pub(super) const fn length(has_deed: bool) -> u32 {

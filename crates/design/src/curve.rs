@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! How far a movement is, in whole numbers. All of it goes by the clock, so a picture that comes late is further along,
-//! and nothing goes in slow motion.
+//! and nothing goes in slow motion. A passage from one picture to the next, a bar of a list and the end of a scene all
+//! move by these few curves, so they look like one thing.
 
 /// How much of a movement there is, whatever its length.
 pub(crate) const WHOLE: i32 = 1024;
@@ -11,10 +12,11 @@ pub(crate) fn part(age: u32, from: u32, takes: u32) -> i32 {
     (age.saturating_sub(from).min(takes) * WHOLE as u32 / takes.max(1)) as i32
 }
 
-/// Fast at first, and settles: for what comes.
+/// Fast at first, and settles: for what comes. It brakes evenly. What there is of a movement is five pictures, and one
+/// that brakes harder stands still for the last two.
 pub(crate) const fn settle(part: i32) -> i32 {
     let left = WHOLE - part;
-    WHOLE - left * left / WHOLE * left / WHOLE
+    WHOLE - left * left / WHOLE
 }
 
 /// Slow at first, and fast at its end: for what falls or leaves.

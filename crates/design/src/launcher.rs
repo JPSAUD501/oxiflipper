@@ -7,7 +7,7 @@
 use crate::{
     Drawing, Icon,
     action::Action,
-    canvas::{Area, Canvas},
+    canvas::{Area, Canvas, Moment, Motion},
     frame::Ink,
     glide::{Part, SLIDES},
     keys::{Key, Touch, Turn},
@@ -256,7 +256,8 @@ impl Launcher<'_> {
             }
             // Half of the display is less than most names need, so the one that is selected has its name under all.
             let place = cell.center(LARGE, LARGE);
-            large(canvas, place.x, place.y - spot.lift(canvas), launch.drawing());
+            let lift = spot.lift(canvas);
+            large(canvas, place.x, place.y - lift, launch.drawing());
             if is_selected {
                 canvas.select_cursor(cell);
                 let top = LINES * height;
@@ -286,7 +287,9 @@ impl Launcher<'_> {
             name_under(canvas, Area { y: 0, height: middle.y - 1, ..area }, launch.name, true);
             canvas.outline(middle);
             canvas.outline(middle.inset(1, 1));
-            large(canvas, middle.x + (middle.width - LARGE) / 2, middle.y + 4 - lift(canvas), launch.drawing());
+            let lift = lift(canvas);
+            large(canvas, middle.x + (middle.width - LARGE) / 2, middle.y + 4 - lift, launch.drawing());
+            canvas.focus(middle);
             let y = middle.bottom() - LINE - 2;
             canvas.write(self.open, middle.x + middle.width / 2, y + 1, Align::Center, Weight::Regular);
         });
@@ -479,7 +482,8 @@ impl Launcher<'_> {
         }
         self.at(selected as i32, &mut |launch| {
             let inside = (size - LARGE) / 2;
-            large(canvas, middle.x + inside, middle.y + inside - lift(canvas), launch.drawing());
+            let lift = lift(canvas);
+            large(canvas, middle.x + inside, middle.y + inside - lift, launch.drawing());
             canvas.select(middle);
             let top = middle.bottom() + 1;
             name_under(canvas, Area { y: top, height: area.height - top, ..area }, launch.name, portrait);
@@ -677,7 +681,7 @@ impl Spot {
         Area { y, height: height.min(area.bottom() - y), ..area }
     }
 
-    fn lift(&self, canvas: &Canvas<'_>) -> i32 {
+    fn lift(&self, canvas: &mut Canvas<'_>) -> i32 {
         if self.is_selected { lift(canvas) } else { 0 }
     }
 
@@ -732,7 +736,8 @@ impl Spot {
         }
         let height = label.lines(place.width - 4, self.weight).min(lines(place)) * LINE;
         let y = place.y + (place.height - ABOVE - height + 1) / 2;
-        large(canvas, place.x + (place.width - LARGE) / 2, y + 1 - self.lift(canvas), launch.drawing());
+        let lift = self.lift(canvas);
+        large(canvas, place.x + (place.width - LARGE) / 2, y + 1 - lift, launch.drawing());
         let words = Area::new(place.x + 2, y + ABOVE, place.width - 4, height);
         canvas.write_lines(label, words, Align::Center, self.weight);
         if self.is_selected {
@@ -742,9 +747,13 @@ impl Spot {
 }
 
 /// Whether the icon that is selected is up now. It rests after a while.
-fn lift(canvas: &Canvas<'_>) -> i32 {
-    let hop = canvas.moment().age / HOP;
-    i32::from(hop < HOPS && hop % 2 == 1)
+fn lift(canvas: &mut Canvas<'_>) -> i32 {
+    let Moment { age, motion, .. } = canvas.moment();
+    if motion == Motion::Less || age / HOP >= HOPS {
+        return 0;
+    }
+    canvas.moves(HOP - age % HOP);
+    i32::from(age / HOP % 2 == 1)
 }
 
 /// The name of the selected one, on lines of its own in the middle of a place.

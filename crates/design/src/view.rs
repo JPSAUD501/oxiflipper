@@ -344,7 +344,8 @@ impl<'a> View<'a> {
 const PATIENCE: u32 = 4 * STEP;
 
 fn load(canvas: &mut Canvas<'_>, words: &str) {
-    let Some(age) = canvas.moment().age.checked_sub(PATIENCE) else { return };
+    let age = canvas.moment().age;
+    let Some(age) = age.checked_sub(PATIENCE) else { return canvas.moves(PATIENCE - age) };
     let mut area = canvas.area().inset(2, 0);
     let height = count_lines(words, area.width, Weight::Regular) * LINE;
     area.take_top((area.height - height - 16) / 2);

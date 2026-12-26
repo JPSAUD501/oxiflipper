@@ -52,7 +52,7 @@ pub use letters::{Align, LINE, Label, Name, Weight, wrap};
 pub use line::{LONGEST, Line, Text, free_name, is_same_name};
 pub use list::{Detail, List, Row, Rows, leap, step, within};
 pub use message::{Found, Journey, Message, Picture, Progress, Question};
-pub use motion::FRAME;
+pub use motion::{FRAME, STEP};
 pub use numerals::{NUMERAL_HEIGHT, numerals_width};
 pub use pad::{Axis, Pad, Side};
 pub use page::{Bytes, Page, Reading};

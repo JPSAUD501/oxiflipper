@@ -3,13 +3,17 @@
 //! Which way one picture becomes the next. Only the display knows of it: what the keys do, what a program reads and what
 //! every test of a screen looks at is the picture at rest, from the first step on.
 
-use oxiflipper_design::{FRAME, Frame, From, Key, Motion, Passage, Turn, Way, Went};
+use oxiflipper_design::{FRAME, Frame, From, Key, Motion, Passage, Past, STEP, Turn, Way, Went};
 
-use super::{PAUSE, Scene, Shell};
+use super::{BLINK, Scene, Shell};
 use crate::{
     app::{App, Change},
     lock::Locked,
 };
+
+/// How often a picture on which nothing moves is looked at again, in milliseconds. It has the time and the battery on it,
+/// and nobody tells the shell of those.
+const REST: u32 = 1_000;
 
 /// Whose the picture is, from what is under the others to what is over them.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -38,11 +42,13 @@ pub(super) struct Passing {
     pub key: Option<Key>,
     /// How the app got to a screen that no picture shows yet.
     went: Option<Went>,
+    /// What went on in the area as something came over it. What had ended there does not end again under the panel.
+    covered: Past,
 }
 
 impl Passing {
     pub const fn new(turn: Turn) -> Self {
-        Self { passage: None, layer: Layer::Area, turn, key: None, went: None }
+        Self { passage: None, layer: Layer::Area, turn, key: None, went: None, covered: Past::NOTHING }
     }
 
     /// Another screen is there: this is [`Change::Returned`] when it is one from before.
@@ -72,11 +78,20 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// What the picture before this one showed of the same thing.
+    pub(super) fn past(&self) -> Past {
+        let is_uncovered = self.passing.layer != Layer::Area && self.layer() == Layer::Area;
+        if is_uncovered { self.passing.covered } else { self.shown.as_ref().map(Frame::past).unwrap_or_default() }
+    }
+
     /// The picture that is there took the place of `before`, or is still the same one when there is none.
     pub(super) fn passes(&mut self, before: Option<Frame>) {
         let (layer, turn, went) = (self.layer(), self.settings.turn, self.passing.went.take());
         let from = core::mem::replace(&mut self.passing.layer, layer);
         let held = core::mem::replace(&mut self.passing.turn, turn);
+        if let Some(before) = before.as_ref().filter(|_| from == Layer::Area && layer != Layer::Area) {
+            self.passing.covered = before.past();
+        }
         let (Some(before), Some(after)) = (before, &self.shown) else { return };
         // Who sends has to see it at once, and an alarm does not come slowly.
         let is_sending = layer == Layer::Area && self.app.nature().is_sending();
@@ -85,12 +100,26 @@ impl<A: App> Shell<A> {
             self.passing.passage = None;
             return;
         }
+        // Where it only says something else, the way that it is on leads there.
         let way = if held != turn { Some(Way::turn(held, turn)) } else { way(from, layer, went, &before, after) };
-        match (way, &mut self.passing.passage) {
-            // It only says something else, and the way that it is on leads there.
-            (None, _) => {}
-            (Some(way), Some(passage)) => passage.turn_to(&before, way, turn, self.now),
-            (Some(way), passage) => *passage = Some(Passage::new(before, way, turn, self.now)),
+        let Some(way) = way else { return };
+        let passage = match self.passing.passage.take() {
+            Some(mut passage) => {
+                passage.turn_to(&before, way, turn, self.now);
+                passage
+            }
+            None => Passage::new(before, way, turn, self.now),
+        };
+        // First the picture comes, and then what moves on it.
+        let time = passage.left(self.now);
+        let keeps_scene = passage.keeps_scene(after);
+        let goes_along = passage.goes_along();
+        self.passing.passage = Some(passage);
+        if !goes_along && self.trail.get_mut().hold(time) {
+            self.shown = Some(self.draw_moving());
+        }
+        if let Some(shown) = self.shown.as_mut().filter(|_| !keeps_scene) {
+            shown.wait_with_end(self.now, time);
         }
     }
 
@@ -104,21 +133,37 @@ impl<A: App> Shell<A> {
             return Some(shown);
         }
         match passage {
-            Some(passage) => (is_new || passage.is_due(self.now)).then(|| passage.step(shown, self.now)),
+            Some(passage) => (is_new || passage.next_in(self.now) == 0).then(|| passage.step(shown, self.now)),
             None => is_new.then_some(shown),
         }
     }
 
-    /// How soon the picture may be another one without a key, in milliseconds: at the next step of a way to it, or of
-    /// what goes on.
-    pub fn next_picture(&self) -> u32 {
-        if self.passing.passage.is_some() { FRAME } else { self.next_drawing() }
+    /// In how many milliseconds the picture may be another one without a key, an event or a change of what is told here:
+    /// at the next step of a way to it, of what a key moved, or of what goes on. Without one nothing moves, and nobody has
+    /// to draw.
+    pub fn next_picture(&self) -> Option<u32> {
+        let passage = self.passing.passage.as_ref().map(|passage| passage.next_in(self.now));
+        let drawing = self.next_drawing().map(|every| every.saturating_sub(self.now.wrapping_sub(self.drawn)));
+        passage.into_iter().chain(drawing).min()
     }
 
-    pub(super) fn next_drawing(&self) -> u32 {
-        let is_moving =
-            self.shown.as_ref().is_some_and(|shown| shown.next_in() == Some(FRAME)) || self.trail.borrow().is_moving();
-        if is_moving { FRAME } else { PAUSE }
+    /// The same for what is drawn once the passage is over, counted from when it was drawn last.
+    fn next_drawing(&self) -> Option<u32> {
+        let (marks, _) = self.marks();
+        let step = if self.settings.display.motion == Motion::Full { FRAME } else { STEP };
+        let is_moving = self.trail.borrow().is_moving()
+            || self.fingers.keys.is_down()
+            // They come as soon as they may.
+            || marks.contains(&true)
+            // The mark of a held key blinks after a tap.
+            || self.tapped.is_some_and(|tapped| self.now.wrapping_sub(tapped) < 5 * BLINK);
+        let moves = self.shown.as_ref().and_then(Frame::next_in);
+        let waits = self.is_stale.then_some(STEP);
+        [moves, is_moving.then_some(step), waits].into_iter().flatten().min()
+    }
+
+    pub(super) fn is_picture_due(&self) -> bool {
+        self.now.wrapping_sub(self.drawn) >= self.next_drawing().unwrap_or(REST).min(REST)
     }
 }
 

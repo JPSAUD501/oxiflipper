@@ -7,6 +7,7 @@
 
 use crate::{
     canvas::{Area, Canvas, Motion},
+    curve::{WHOLE, mix, part, settle},
     frame::{Frame, HEIGHT, Ink, WIDTH},
     keys::Turn,
     motion::{FRAME, WAVES},
@@ -21,9 +22,6 @@ const LASTS: u32 = 4 * FRAME;
 const TIDE: u32 = 6 * FRAME;
 /// How long the picture takes to close when the device goes off, in milliseconds.
 pub const CLOSING: u32 = 9 * FRAME;
-
-/// All of a way, of which a passage has gone a part.
-const WHOLE: i32 = 256;
 
 /// A rectangle of the display as it is built, whichever way it is held.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,7 +65,7 @@ impl Place {
 
     /// Between this one and another.
     fn toward(self, other: Self, gone: i32) -> Self {
-        let on_way = |from: u8, to: u8| (i32::from(from) + (i32::from(to) - i32::from(from)) * gone / WHOLE) as u8;
+        let on_way = |from: u8, to: u8| mix(from.into(), to.into(), gone) as u8;
         Self {
             left: on_way(self.left, other.left),
             top: on_way(self.top, other.top),
@@ -99,10 +97,8 @@ impl Place {
 
     /// The rows of it in this column.
     fn rows(self, x: usize) -> u64 {
-        if !(self.left..self.right).contains(&(x as u8)) || self.top >= self.bottom {
-            return 0;
-        }
-        (u64::MAX >> (HEIGHT as u32 - self.height() as u32)) << self.top
+        let is_here = (self.left..self.right).contains(&(x as u8));
+        if is_here { from_row(self.top.into()) & !from_row(self.bottom.into()) } else { 0 }
     }
 }
 
@@ -147,6 +143,8 @@ pub(crate) struct Stage {
     focus: Option<Place>,
     /// The words under it that say what OK does.
     ok: Option<Place>,
+    /// What goes on, or how it ended.
+    scene: Option<Place>,
     /// Which tab this is, and of how many.
     tab: Option<(u8, u8)>,
     is_sheet: bool,
@@ -155,7 +153,7 @@ pub(crate) struct Stage {
 
 impl Stage {
     pub const NONE: Self =
-        Self { body: Place::ALL, focus: None, ok: None, tab: None, is_sheet: false, has_more: false };
+        Self { body: Place::ALL, focus: None, ok: None, scene: None, tab: None, is_sheet: false, has_more: false };
 
     /// What OK opens comes out of here: the thing that is selected, or the words of OK.
     fn origin(&self) -> Option<Place> {
@@ -187,6 +185,17 @@ impl Canvas<'_> {
         if place.is_in(stage.body) && stage.focus.is_none_or(|before| size(before) < size(place)) {
             stage.focus = Some(place);
         }
+    }
+
+    /// The same for a bar that is still on its way there: the screen comes out of what the person sees.
+    pub(crate) fn move_focus(&mut self, area: Area) {
+        let place = self.place(area);
+        let focus = &mut self.stage().focus;
+        *focus = focus.map(|_| place);
+    }
+
+    pub(crate) fn hold_scene(&mut self, area: Area) {
+        self.stage().scene = Some(self.place(area));
     }
 
     pub(crate) fn hold_ok(&mut self, area: Area) {
@@ -346,16 +355,34 @@ impl Passage {
     }
 
     pub const fn is_over(&self, now: u32) -> bool {
-        now.wrapping_sub(self.since) >= self.way.lasts()
+        self.left(now) == 0
     }
 
-    /// Whether it is time for the next step.
-    pub fn is_due(&self, now: u32) -> bool {
-        self.stepped.is_none_or(|stepped| now.wrapping_sub(stepped) >= FRAME)
+    /// How long it takes yet, in milliseconds.
+    pub const fn left(&self, now: u32) -> u32 {
+        self.way.lasts().saturating_sub(now.wrapping_sub(self.since))
+    }
+
+    /// When the next step is due, in milliseconds.
+    pub fn next_in(&self, now: u32) -> u32 {
+        self.stepped.map_or(0, |stepped| FRAME.saturating_sub(now.wrapping_sub(stepped))).min(self.left(now))
+    }
+
+    /// Whether the scene goes on in its place while the words around it change. Then its end comes out of it at once, and
+    /// not after the passage.
+    pub fn keeps_scene(&self, next: &Frame) -> bool {
+        self.way == Way::Change && self.picture.stage().scene.is_some() && next.stage().scene.is_some()
+    }
+
+    /// Whether what the person moves goes with it, and does not wait for its end: the mark goes to the next tab as the
+    /// tab comes.
+    pub const fn goes_along(&self) -> bool {
+        matches!(self.way, Way::Aside(_))
     }
 
     /// The picture for the display now, on the way to `next`, which may have changed since the last step.
     pub fn step(&mut self, next: &Frame, now: u32) -> &Frame {
+        let keeps_scene = self.keeps_scene(next);
         self.stepped = Some(now);
         let (new, gone) = (next.stage(), gone(now.wrapping_sub(self.since), self.way.lasts()));
         let Self { picture, turn, way, from, .. } = self;
@@ -370,26 +397,40 @@ impl Passage {
             Way::Away(to) => (Place::ALL, Place::ALL, Place::ALL.side(to.side(turn)), false),
             Way::Lift => (Place::ALL, Place::ALL, Place::ALL.side(From::Above.side(turn)), false),
             Way::Change => {
+                let scene = new.scene.filter(|_| keeps_scene);
                 let rows = |x: usize| {
                     let row = |y: usize| if DITHER[y][x % 4] < gone * 16 / WHOLE { 0x1111 << y } else { 0 };
-                    Rows { next: (0..4).map(row).sum::<u64>() * 0x0001_0001_0001_0001, ..Rows::OLD }
+                    let some = (0..4).map(row).sum::<u64>() * 0x0001_0001_0001_0001;
+                    Rows { next: some | scene.map_or(0, |scene| scene.rows(x)), dark: 0, clear: 0 }
                 };
                 return picture.mix(next, &rows);
             }
             Way::Turn { is_clockwise } => {
-                return picture.mix(next, &|x| Rows::behind(BLADE, BLADE, &|y| swept(x as i32, y, gone, is_clockwise)));
+                return picture.mix(next, &|x| Rows::behind(BLADE, BLADE, &|far| swept(x, gone - far, is_clockwise)));
             }
             Way::Tide => {
                 let most = if turn == Turn::Portrait { WIDTH } else { HEIGHT } as i32;
                 let level = most - (most + 3) * gone / WHOLE;
                 let step = (now / FRAME % WAVES.len() as u32) as usize;
-                let wave = |along: usize| level + WAVES[(along + step) % WAVES.len()];
-                let depth = |x: usize, y: i32| match turn {
-                    Turn::Landscape => y - wave(x),
-                    Turn::LeftHanded => HEIGHT as i32 - 1 - y - wave(x),
-                    Turn::Portrait => x as i32 - wave(y as usize),
+                let wave = |along: usize| WAVES[(along + step) % WAVES.len()];
+                // Upright the water rises from one side of the display to the other, so a column of it is all at one depth
+                // but for the waves. This is where they are at least so high.
+                let waves: [u64; 2] = if turn == Turn::Portrait {
+                    [1, 2].map(|high| (0..HEIGHT).fold(0, |rows, y| rows | u64::from(wave(y) >= high) << y))
+                } else {
+                    [0; 2]
                 };
-                return picture.mix(next, &|x| Rows::behind(1, 2, &|y| depth(x, y)));
+                let under = |x: usize, far: i32| match turn {
+                    Turn::Landscape => from_row(level + wave(x) + far),
+                    Turn::LeftHanded => !from_row(HEIGHT as i32 - level - wave(x) - far),
+                    Turn::Portrait => match x as i32 - level - far {
+                        ..0 => 0,
+                        0 => !waves[0],
+                        1 => !waves[1],
+                        2.. => u64::MAX,
+                    },
+                };
+                return picture.mix(next, &|x| Rows::behind(1, 2, &|far| under(x, far)));
             }
         };
         let part = from.toward(to, gone);
@@ -410,30 +451,26 @@ struct Rows {
 }
 
 impl Rows {
-    const OLD: Self = Self { next: 0, dark: 0, clear: 0 };
-
-    /// Something goes over the picture with a line at its front, some air behind that, and then the next picture. `far`
-    /// is how far behind the front a row is.
-    fn behind(line: i32, air: i32, far: &dyn Fn(i32) -> i32) -> Self {
-        (0..HEIGHT as i32).fold(Self::OLD, |mut rows, y| {
-            let far = far(y);
-            let place = match far {
-                ..0 => return rows,
-                _ if far < line => &mut rows.dark,
-                _ if far < line + air => &mut rows.clear,
-                _ => &mut rows.next,
-            };
-            *place |= 1 << y;
-            rows
-        })
+    /// Something goes over the picture with a line at its front, some air behind that, and then the next picture. `over`
+    /// gives the rows that it is this far over by now.
+    fn behind(line: i32, air: i32, over: &dyn Fn(i32) -> u64) -> Self {
+        let [front, inside, next] = [0, line, line + air].map(over);
+        Self { next, dark: front & !inside, clear: inside & !next }
     }
 }
 
-/// How much of the way it has gone after this time, from 0 to [`WHOLE`]. It starts fast and settles, and its first
-/// picture is already on the way.
+/// This row and all under it.
+const fn from_row(row: i32) -> u64 {
+    match row {
+        ..=0 => u64::MAX,
+        64.. => 0,
+        _ => u64::MAX << row,
+    }
+}
+
+/// How much of the way it has gone after this time, from 0 to [`WHOLE`]. Its first picture is already on the way.
 fn gone(age: u32, lasts: u32) -> i32 {
-    let left = WHOLE * lasts.saturating_sub(age) as i32 / (lasts + FRAME) as i32;
-    WHOLE - left * left / WHOLE
+    settle(part(age + FRAME, 0, lasts + FRAME))
 }
 
 /// In which order the dots of each four by four change.
@@ -442,14 +479,22 @@ const DITHER: [[i32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15
 /// How wide a blade is, as a part of its way.
 const BLADE: i32 = WHOLE / 14;
 
-/// How far behind them the four blades of a propeller left this dot, a quarter of a turn each.
-fn swept(x: i32, y: i32, gone: i32, is_clockwise: bool) -> i32 {
-    // From the middle of the display, which is between two dots.
-    let (across, down) = (2 * x + 1 - WIDTH as i32, 2 * y + 1 - HEIGHT as i32);
-    let is_first = ((across > 0) == (down > 0)) == is_clockwise;
-    let over = if is_first { down } else { across }.abs();
-    // Along a square on its corner, which is near enough to an angle.
-    gone - over * WHOLE / (across.abs() + down.abs())
+/// The rows of a column that the four blades of a propeller went over, a quarter of a turn each.
+fn swept(x: usize, gone: i32, is_clockwise: bool) -> u64 {
+    const MIDDLE: i32 = HEIGHT as i32 / 2;
+    if !(1..WHOLE).contains(&gone) {
+        return from_row(if gone > 0 { 0 } else { HEIGHT as i32 });
+    }
+    // In halves of a dot, because the middle of the display is between two of them. The angle goes along a square on its
+    // corner, which is near enough. In half of the column a blade begins at the middle, and in the other at the edge.
+    let across = 2 * x as i32 + 1 - WIDTH as i32;
+    let near = (across.abs() * gone / (WHOLE - gone) + 1) / 2;
+    let far = (across.abs() * (WHOLE - gone) + gone - 1) / gone / 2;
+    if (across > 0) == is_clockwise {
+        !from_row(MIDDLE - far) | from_row(MIDDLE) & !from_row(MIDDLE + near)
+    } else {
+        from_row(MIDDLE - near) & !from_row(MIDDLE) | from_row(MIDDLE + far)
+    }
 }
 
 impl Frame {

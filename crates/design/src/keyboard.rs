@@ -589,9 +589,15 @@ impl Keyboard {
             line.write_lines(name, place, Align::Left, Weight::Bold);
         }
 
+        /// How long the letter of a password that was just written is seen, in milliseconds.
+        const SEEN: u32 = 1000;
         let now = line.moment().now;
+        let left = self.new_letter.and_then(|then| SEEN.checked_sub(now.wrapping_sub(then))).filter(|left| *left > 0);
+        if let Some(left) = left.filter(|_| self.alphabet == Alphabet::Password) {
+            line.moves(left);
+        }
         let shown = |at: usize, letter: char| {
-            let is_new = at + 1 == self.cursor && self.new_letter.is_some_and(|then| now.wrapping_sub(then) <= 1000);
+            let is_new = at + 1 == self.cursor && left.is_some();
             if self.alphabet == Alphabet::Password && !is_new { '•' } else { letter }
         };
         let width_of = |(at, letter): (usize, char)| Weight::Regular.width_of(shown(at, letter)) + 1;

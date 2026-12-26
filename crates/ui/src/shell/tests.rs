@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Axis, Graph, HOLD, Message, Name, Pad, Picture, Progress, Value, step, system::ASKING};
+use oxiflipper_design::{Axis, Graph, HOLD, Message, Name, Pad, Picture, Progress, STEP, Value, step, system::ASKING};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::*;
@@ -333,7 +333,7 @@ fn the_end_of_a_name_stays_as_long_as_the_rest_of_it() {
         wait(&mut shell, 10);
     }
     // The mark of OK says that the end was there for long enough to be read.
-    wait(&mut shell, SETTLE + PAUSE);
+    wait(&mut shell, SETTLE + STEP);
     let end = shell.draw();
     wait(&mut shell, 500);
     assert!(shell.draw() == end);
@@ -1457,28 +1457,18 @@ fn a_key_does_the_same_whatever_is_moving() {
             turned += u32::from(full.settings.turn != Turn::ALL[round % Turn::ALL.len()]);
         }
         for (shell, shown) in shells.iter_mut().zip(&mut shown) {
-            for _ in 0..40 {
+            // The longest name went by, and a passcode is taken again.
+            for _ in 0..20_000 {
                 *shown = shell.picture().cloned().or(shown.take());
+                if shell.next_picture().is_none() {
+                    break;
+                }
                 shell.tick(shell.now + 10);
             }
-            *shown = shell.picture().cloned().or(shown.take());
-            assert!(*shown == shell.shown, "{round}: the last picture is the one at rest");
+            assert!(shell.next_picture().is_none(), "{round}: the display is left alone at the end");
+            assert!(*shown == Some(shell.draw()), "{round}: the last picture is the one at rest");
         }
         assert!(shown[0] == shown[1], "{round}");
     }
     assert!(moved > 1000 && turned > 0, "{moved} and {turned}: most keys came while something moved");
-}
-
-#[test]
-fn what_a_key_moved_comes_to_rest_and_then_the_display_is_left_alone() {
-    let mut shell = shell(Screen::Gate);
-    wait(&mut shell, 1_000);
-    shell.down(Key::Ok, shell.now);
-    wait(&mut shell, HOLD / 2);
-    shell.up(Key::Ok, shell.now);
-    assert!(shell.picture().is_some());
-    assert!(shell.shown != Some(shell.draw()), "what was full runs out, and is not gone at once");
-    wait(&mut shell, 1_000);
-    assert!(!shell.trail.get_mut().is_moving());
-    assert!(shell.shown == Some(shell.draw()));
 }

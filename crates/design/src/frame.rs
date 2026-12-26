@@ -47,9 +47,23 @@ pub struct Frame {
     is_answered: bool,
     are_arrows_held: bool,
     stage: Stage,
+    time: Time,
+}
+
+/// What a picture says of the time. Two that look and do the same are the same picture, whenever they were drawn.
+#[derive(Clone, Copy)]
+struct Time {
     next_in: Option<u32>,
     past: Past,
 }
+
+impl PartialEq for Time {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Time {}
 
 /// What OK will do, as far as it matters before the person can tell what it acts on.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -117,8 +131,7 @@ pub(crate) struct Said {
     name_passed: Option<u8>,
     names_read: NamesRead,
     stage: Stage,
-    next_in: Option<u32>,
-    past: Past,
+    time: Time,
 }
 
 impl Frame {
@@ -142,28 +155,33 @@ impl Frame {
             is_answered: false,
             are_arrows_held: false,
             stage: Stage::NONE,
-            next_in: None,
-            past: Past::NOTHING,
+            time: Time { next_in: None, past: Past::NOTHING },
         }
     }
 
     /// When something on it looks different again, in milliseconds. Without one, nothing moves until something happens.
     /// What a [`Trail`](crate::Trail) has on its way is not counted here.
     pub const fn next_in(&self) -> Option<u32> {
-        self.next_in
+        self.time.next_in
     }
 
     pub(crate) fn moves(&mut self, every: u32) {
-        self.next_in = Some(self.next_in.map_or(every, |next| next.min(every)));
+        self.time.next_in = Some(self.time.next_in.map_or(every, |next| next.min(every)));
     }
 
     /// What it showed, for the next [`Moment`](crate::Moment).
     pub const fn past(&self) -> Past {
-        self.past
+        self.time.past
+    }
+
+    /// How something ended is seen from its beginning once the picture is there, which takes so long: see
+    /// [`Passage`](crate::Passage).
+    pub const fn wait_with_end(&mut self, now: u32, time: u32) {
+        self.time.past.wait(now, time);
     }
 
     pub(crate) const fn pass_on(&mut self, past: Past) {
-        self.past = past;
+        self.time.past = past;
     }
 
     pub fn fit(&self) -> Fit {
@@ -440,24 +458,22 @@ impl Frame {
             is_answered,
             are_arrows_held,
             stage,
-            next_in,
-            past,
+            time,
         } = *self;
         let marks = [is_name_cut, are_words_unclear, has_named_target, is_answered, are_arrows_held];
         let digests = [target, values, names, title];
-        Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, next_in, past }
+        Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, time }
     }
 
     pub(crate) const fn say(&mut self, said: Said) {
-        let Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, next_in, past } =
-            said;
+        let Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, time } = said;
         (self.fit, self.offer, self.waiting) = (fit, offer, waiting);
         (self.held, self.arrows) = (held, arrows);
         [self.target, self.values, self.names, self.title] = digests;
         [self.is_name_cut, self.are_words_unclear, self.has_named_target, self.is_answered, self.are_arrows_held] =
             marks;
         (self.name_passed, self.names_read) = (name_passed, names_read);
-        (self.stage, self.next_in, self.past) = (stage, next_in, past);
+        (self.stage, self.time) = (stage, time);
     }
 
     /// The strips from top to bottom.
