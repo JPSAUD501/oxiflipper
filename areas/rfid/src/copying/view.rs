@@ -18,8 +18,9 @@ const TYPE_IT: Both = Both("Type it", "Digitar");
 const PASSWORD: Both = Both("Password", "Senha");
 
 const LOCK_WITH: Both = Both("Lock it with", "Travar com");
-const NEW: Both = Both("New", "Nova");
-const LAST: Both = Both("Last", "Última");
+const CHOOSE: Both = Both("Choose", "Escolher");
+const NEW: Both = Both("New password", "Senha nova");
+const LAST: Both = Both("The last one", "A última");
 const COPIERS_KNOW: Both = Both("Too common", "Muito comum");
 
 const UNLOCK: Both = Both("Unlock a T5577", "Destravar T5577");
@@ -29,11 +30,13 @@ const NO_CARD_THERE: Both = Both("No card there", "Nenhum cartão");
 const TRY_ON_BACK: Both = Both("Hold it to the back and try again", "Encoste atrás e repita");
 const ANOTHER_CARD: Both = Both("Another card", "É outro cartão");
 const AS_IT_WAS: Both = Both("It was left as it is", "Ficou como estava");
-const NO_PASSWORD: Both = Both("No password now", "Já está sem senha");
-const IS_EMPTY: Both = Both("It is an empty card now", "Agora está vazio");
+const TRYING: Both = Both("Trying passwords", "Tentando senhas");
+const UNLOCKED: Both = Both("Unlocked", "Destravado");
+const HAS_NO_NUMBER: Both = Both("It has no number now", "Ficou sem número");
+const HAD_NONE: Both = Both("It had no password", "Não tinha senha");
+const NOTHING_CHANGED: Both = Both("Nothing was changed", "Nada mudou");
 const NONE_OPENED: Both = Both("None opened it", "Nenhuma abriu");
 const IF_YOU_KNOW: Both = Both("Type it if you know it", "Digite se souber");
-const ALREADY_OPEN: Both = Both("It was open already", "Já estava aberto");
 const COPY_TO_IT: Both = Both("Copy to it", "Copiar nele");
 
 /// Which blank has a place for this card. No other one can have a password.
@@ -75,14 +78,14 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         }
         Screen::Unlocking { done, total, .. } => {
             let count: Line = match (total, language) {
-                (0, _) => Line::default(),
-                (_, Language::English) => Line::from_format(format_args!("{done} of {total}")),
-                (_, Language::Portuguese) => Line::from_format(format_args!("{done} de {total}")),
+                (0, _) => Line::of(sight.say(HOLD_STILL)),
+                (_, Language::English) => Line::from_format(format_args!("{done} of {total}. Hold it still")),
+                (_, Language::Portuguese) => Line::from_format(format_args!("{done} de {total}. Não tire")),
             };
             let percent = (u64::from(*done) * 100 / u64::from((*total).max(1))).min(100) as u8;
             let message = Message {
                 progress: Some(Progress::Known(percent)),
-                ..message(Picture::Emitting(Icon::Lock), sight.say(HOLD_STILL), count.as_str())
+                ..message(Picture::Emitting(Icon::Lock), sight.say(TRYING), count.as_str())
             };
             let back = Some(sight.say(common::STOP));
             to.view("unlock", &View { back, ..View::new(sight.say(UNLOCK), Content::Message(message)) });
@@ -98,14 +101,14 @@ fn show_locks(selected: usize, offered: Option<u32>, to: &mut Shown<'_>, sight: 
         return to.view("lock", &View::new(title, Content::Loading(sight.say(LOADING))));
     }
     let known = Rfid::locks(offered, password_of(sight.options.password.as_str()));
-    let next = Action::press(sight.say(NEXT));
+    let choose = Action::press(sight.say(CHOOSE));
     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match known.iter().flatten().nth(at) {
         Some((password, is_new)) => {
             let digits = Text::<8>::from_format(format_args!("{password:08X}"));
             let words = if *is_new { NEW } else { LAST };
-            show(Row::new(Name(digits.as_str()), next).detail(Detail::Text(sight.say(words).into())));
+            show(Row::new(sight.say(words), choose).detail(Detail::Text(Name(digits.as_str()).into())));
         }
-        None => show(Row::new(sight.say(TYPE_IT), next).icon(Icon::Pencil)),
+        None => show(Row::new(sight.say(TYPE_IT), choose).icon(Icon::Pencil)),
     };
     to.view("lock", &View::new(title, list(known.iter().flatten().count() + 1, selected, &row)));
 }
@@ -115,17 +118,17 @@ fn show_unlocked(unlocked: Unlocked, to: &mut Shown<'_>, sight: &Sight<'_, Optio
     let (icon, heading, body, action) = match unlocked {
         Unlocked::Opened { password, is_empty } => {
             let body = if is_empty {
-                sight.say(IS_EMPTY)
+                sight.say(HAS_NO_NUMBER)
             } else {
                 was = match sight.language() {
-                    Language::English => Text::<24>::from_format(format_args!("It was {password:08X}")),
-                    Language::Portuguese => Text::from_format(format_args!("Era {password:08X}")),
+                    Language::English => Text::<32>::from_format(format_args!("It was {password:08X}")),
+                    Language::Portuguese => Text::from_format(format_args!("A senha era {password:08X}")),
                 };
                 was.as_str()
             };
-            (Icon::Check, NO_PASSWORD, body, COPY_TO_IT)
+            (Icon::Check, UNLOCKED, body, COPY_TO_IT)
         }
-        Unlocked::Already => (Icon::Check, NO_PASSWORD, sight.say(ALREADY_OPEN), COPY_TO_IT),
+        Unlocked::Already => (Icon::Check, HAD_NONE, sight.say(NOTHING_CHANGED), COPY_TO_IT),
         Unlocked::NoneThere => (Icon::Eye, NO_CARD_THERE, sight.say(TRY_ON_BACK), common::TRY_AGAIN),
         Unlocked::Another => (Icon::Card, ANOTHER_CARD, sight.say(AS_IT_WAS), common::TRY_AGAIN),
         Unlocked::NoneOpened => (Icon::Lock, NONE_OPENED, sight.say(IF_YOU_KNOW), TYPE_IT),
