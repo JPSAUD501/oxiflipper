@@ -11,7 +11,7 @@ use oxiflipper_bundle::{archive, dfu, gzip};
 use oxiflipper_pretend::run as finish;
 use oxiflipper_rescue::{Crc, PAGE, PackageReader, Page};
 use oxiflipper_storage::Storage;
-use oxiflipper_update::{Checked, Device, Part, Problem, Reason, Step, Unpacker, Workspace, check};
+use oxiflipper_update::{Checked, Device, Part, Problem, Reason, Step, Unpacker, Workspace, check, check_files};
 use proptest::prelude::*;
 
 type Files = BTreeMap<String, Vec<u8>>;
@@ -25,7 +25,9 @@ fn checked(files: &Files, device: &Device) -> Result<Checked, Problem> {
     let mut work = Box::new(Workspace::new());
     finish(async {
         storage.mount().await.expect("a card");
-        check(&mut storage, "update/it/update.fuf", device, &mut work).await
+        let mut checked = check(&mut storage, "update/it/update.fuf", device, &mut work.desk()).await?;
+        check_files(&mut storage, &mut checked, &mut work).await?;
+        Ok(checked)
     })
 }
 

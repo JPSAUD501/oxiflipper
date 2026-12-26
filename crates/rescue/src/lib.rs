@@ -32,8 +32,8 @@ pub use find::{find_updater, on_card};
 pub use flash::{Flash, NotWritten, PAGE, PIECES, Page, Piece, Torn, Vectors};
 pub use journal::{Journal, Path, State};
 pub use package::{Options, Package, PackageReader, Radio, Unread};
-pub use program::Program;
-pub use text::Text;
+pub use program::{Marked, Program};
+pub use text::{Digits, Text};
 pub use wait::finish;
 
 /// The file in the root of the card that says which package to install. Upstream has the same one.

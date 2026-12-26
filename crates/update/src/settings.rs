@@ -3,9 +3,9 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_rescue::Path;
-use oxiflipper_storage::{Blocks, Error, File, Place, Storage};
+use oxiflipper_storage::{Error, File, Place};
 
-use crate::{Event, Reason, Sink, Workspace, header, read_archive, tar::BLOCK};
+use crate::{Event, Files, Reason, Sink, Workspace, header, read_archive, tar::BLOCK};
 
 /// The folder that Momentum shows as `/int`. Every setting is in it, and nobody else's files are.
 pub const SETTINGS: &str = ".int";
@@ -18,12 +18,12 @@ const ONCE_WITHOUT_A_DOT: [&str; 6] =
     [".bt.settings", ".bt.keys", ".desktop.settings", ".notification.settings", ".slideshow", ".dolphin.state"];
 
 /// Writes the settings to an archive that Momentum takes back, and gives its size. What `leave_out` says yes to is not
-/// in it. The file is there whole or not at all.
-pub async fn save_settings<B: Blocks>(
-    files: &mut Storage<B>,
+/// in it. The file is there whole or not at all. Each file goes through `room`.
+pub async fn save_settings<F: Files>(
+    files: &mut F,
     to: &str,
     leave_out: impl Fn(&str) -> bool,
-    work: &mut Workspace,
+    room: &mut [u8],
 ) -> Result<u64, Reason> {
     const NEW: &str = ".new";
     let new = Path::of(&[to, NEW]).ok_or(Reason::CardWrite)?;
@@ -35,13 +35,11 @@ pub async fn save_settings<B: Blocks>(
         // A list and an open file take turns with the card, so it goes one name at a time.
         let mut entry = None;
         let found = files
-            .list(SETTINGS, place, &mut |found| {
+            .list(SETTINGS, place, &mut |name, info| {
                 if entry.is_some() {
                     return ControlFlow::Break(());
                 }
-                let mut text = [0; 255];
-                entry =
-                    Some(found.name.text(&mut text).and_then(|name| Path::of(&[name])).map(|name| (name, found.info)));
+                entry = Some(Path::of(&[name]).filter(|name| !name.is_empty()).map(|name| (name, info)));
                 ControlFlow::Continue(())
             })
             .await;
@@ -58,11 +56,11 @@ pub async fn save_settings<B: Blocks>(
         let mut file = files.open(&path).await.map_err(Reason::reading)?;
         let mut from = 0;
         while from < info.size {
-            let count = files.read(&mut file, from, &mut work.input).await.map_err(Reason::reading)?;
+            let count = files.read(&mut file, from, room).await.map_err(Reason::reading)?;
             if count == 0 {
                 return Err(Reason::CardRead);
             }
-            append(files, &mut copy, &mut at, &work.input[..count]).await?;
+            append(files, &mut copy, &mut at, &room[..count]).await?;
             from += count as u64;
         }
         let filling = (info.size.next_multiple_of(BLOCK as u64) - info.size) as usize;
@@ -73,8 +71,8 @@ pub async fn save_settings<B: Blocks>(
     Ok(at)
 }
 
-pub(crate) async fn append<B: Blocks>(
-    files: &mut Storage<B>,
+pub(crate) async fn append<F: Files>(
+    files: &mut F,
     file: &mut File,
     at: &mut u64,
     mut bytes: &[u8],
@@ -91,7 +89,7 @@ pub(crate) async fn append<B: Blocks>(
 }
 
 /// Deletes a file, if there is one.
-pub(crate) async fn remove<B: Blocks>(files: &mut Storage<B>, path: &str) -> Result<(), Reason> {
+pub(crate) async fn remove<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
     match files.delete(path).await {
         Ok(()) | Err(Error::NotFound) => Ok(()),
         Err(error) => Err(Reason::writing(error)),
@@ -100,11 +98,7 @@ pub(crate) async fn remove<B: Blocks>(files: &mut Storage<B>, path: &str) -> Res
 
 /// Puts the settings of a copy in the place of the ones that are there, and gives how many files that were. The copy is
 /// read to its end first, so one that is damaged changes nothing. Settings that it does not have stay.
-pub async fn restore_settings<B: Blocks>(
-    files: &mut Storage<B>,
-    from: &str,
-    work: &mut Workspace,
-) -> Result<u32, Reason> {
+pub async fn restore_settings<F: Files>(files: &mut F, from: &str, work: &mut Workspace) -> Result<u32, Reason> {
     let mut look = Restore { writes: false, file: None, count: 0 };
     read_archive(files, from, work, &mut look).await?;
     match files.make_folder(SETTINGS).await {
@@ -126,15 +120,15 @@ struct Restore {
 /// A file is written under this name, and then takes the place of the one that is there.
 const HALF: &str = ".int/.half";
 
-impl<B: Blocks> Sink<B> for Restore {
-    async fn take(&mut self, files: &mut Storage<B>, event: Event<'_>) -> Result<(), Reason> {
+impl<F: Files> Sink<F> for Restore {
+    async fn take(&mut self, files: &mut F, event: Event<'_>) -> Result<(), Reason> {
         match event {
             Event::Folder(_) => {}
             Event::File(name, _) => {
                 let once = ONCE_WITHOUT_A_DOT.iter().any(|now| now.strip_prefix('.') == Some(name));
                 let path = Path::of(&[SETTINGS, "/", if once { "." } else { "" }, name]).ok_or(Reason::Damaged)?;
                 // Momentum keeps no folder in there, so this is no copy of settings.
-                if name.contains('/') {
+                if name.bytes().any(|letter| letter == b'/') {
                     return Err(Reason::Damaged);
                 }
                 if self.writes {

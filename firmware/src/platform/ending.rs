@@ -81,6 +81,7 @@ pub async fn run(store: &'static Store, keeper: &'static Keeper, shared: &'stati
         }
         Next::Again => restart(Mode::Normal),
         Next::Bootloader => restart(Mode::Rom),
+        Next::Recovery => restart(Mode::Recovery),
         Next::Updater => restart(Mode::Update),
     }
 }
