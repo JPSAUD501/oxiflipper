@@ -1,6 +1,6 @@
 # External apps
 
-Momentum ships 234 external apps, and all of them are written again here, on a platform of our own. The [sandbox](sandbox.md) that runs them and opens them from the card is there, on trial. The screen that lists them is not. This page is about writing one: a crate that runs on a computer, and that the sandbox runs as it is.
+Momentum ships 234 external apps, and all of them are written again here, on a platform of our own. The [sandbox](sandbox.md) that runs them and opens them from the card is there, on trial. So is [the screen that lists them](../../areas/mods/src/lib.rs), and the firmware that people get does not start it yet. This page is about writing one: a crate that runs on a computer, and that the sandbox runs as it is.
 
 ## The shape
 
@@ -64,6 +64,8 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **Only a person opens something.** It takes a key, or an answer to a question. From a timer or from what a radio heard, `Open` counts as `Moved`, and `Leave` always counts. It takes no right either, because nothing is sent by it: the area opens as it does from Files, and asks for its own keys. But the app has to be able to read the file itself. Otherwise it could give a file of the person to another app that they allowed less.
 
+**An app says in `App::OPENS` which files it opens:** `.wav` for all that end so, or `subghz/playlist/*.txt` for those in a folder of the card. It is in the package, so the person sees the app for such a file before anything of it runs. Files opens a kind that no area knows with it, and asks which one when there are several. For a kind that an area opens, it is behind "Open with" in the menu of the file, because the area stays the first choice. An app that takes any file, such as one that shows its bytes, names none: it would be offered everywhere, and Files shows them itself.
+
 **There is no more of it than that.** Momentum's loader has a line of apps, locks, signals and events for whoever starts and stops others. Of its external apps one opens something, and that is a file and then itself. When the file does not open, the person reads the reason from the firmware, so no app has to say it.
 
 ## When something else is on the screen
@@ -86,7 +88,7 @@ The panel and the lock cover an app at any time, and its own questions do when i
 
 The light that goes off covers nothing. Nothing says that the person is back, because no app needed it so far: a game waits for a key, and what beats, such as a metronome, plays its next beat when it wakes.
 
-**The shell of the firmware lacks two things for this.** It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. And nobody tells an app that the card came or went. `Ask::Type` is not there either: the app hears that no computer came.
+**The shell of the firmware lacks one thing for this.** It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. `Ask::Type` is not there either: the app hears that no computer came.
 
 ## Sound
 
@@ -288,7 +290,7 @@ To hold the charge back is `Glow::holding_charge`, with the light.
 
 **A card that an app makes up has its answers ready before it is asked.** A reader waits for less than a tenth of a millisecond in type A. That is over before an app hears of the question, also one that is built in. So `Nfc::prepare` says what the answer is to all that starts with some bytes, and an app that hears `News::Frame` gets ready for the next time. What needs the question to work out the answer, such as a login, is only for `Role::Program`, whose card can ask the reader to wait. When an answer starts is not for the app either: the standards say it, and the device keeps to them. The card goes to sleep when the reader says so, and an app that wants to be nobody any more stops it. A card of type B cannot be made at all, because the chip does not hear its readers.
 
-**An app explains a card without being open.** It names the families in `App::EXPLAINS`, which are in its package too. When one of them was read, the device gives `App::explain` the file and shows the facts that it says with the card. An app that does not know the card says nothing. This is what the parsers of Momentum are on its SD card. The difference is that it is an app as all others: the person allowed it, it runs in the sandbox, and it has nothing of the hardware meanwhile. One that has to ask the card for more does that open, as a reader.
+**An app explains a card without being open.** It names the families in `App::EXPLAINS`, which are in its package too. When one of them was read, the device gives `App::explain` the file and shows the facts that it says with the card. An app that does not know the card says nothing, and then the next one is asked, in the order of the list. The first that says something is the only one, so two that know the same city do not say it twice. This is what the parsers of Momentum are on its SD card. The difference is that it is an app as all others: the person allowed it, it runs in the sandbox, and it has nothing of the hardware meanwhile. One that has to ask the card for more does that open, as a reader.
 
 **A test feeds all of it and asks afterwards.** `Stage::news` gives the app what comes from outside, and says whether it listens. `Stage::change_bench` plugs in a radio, puts a level or a voltage on a pin, says what a chip or a card answers, and changes the frequencies that the person can choose. Cards of ours in `Bench::near` answer a reader of the app, and `Stage::reader_says` asks the card that it is. `Stage::done` is what the app did, on which pin and when. A scene has `Step::News`, `Step::Answers`, `Step::Level` and `Step::Millivolts` for its pictures. There is an app for each group in [`crates/stage/tests`](../../crates/stage/tests).
 
@@ -310,6 +312,10 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 
 **What an older version left elsewhere is taken over once.** `About::old_folder` is for a whole folder, and `App::OLD_FILE` for one file, such as `apps/Games/game15.save`. The platform moves it before the app opens, and only when the app does not have the new one. It does so for the places in [`old.rs`](../../crates/sandbox/src/shelf/old.rs) and no others, because a package could name any: an app that needs a new place adds it there. When that goes wrong the app opens as a new one, and the old file is still there for the next time.
 
+**Two files with the same app are one app.** The one that was saved last is in the list, and the other is as if it was not there. The version in a package says nothing here, because anybody can write any number.
+
+**An app is deleted with its folder, or without.** Both go to the trash as one thing, and come back as one. Without its folder the files wait for the app to be put back.
+
 **Nobody loses a file.** A save says whether it may take the place of something: `Over::Nothing` or `Over::Itself`. When it cannot be written whole, the one from before is still there, also when the card goes away in the middle. What is too large to be written at once has more calls, and `Files` says for each what is there after the card went away: `add` to the end, as a log does, `write` over a part, as a hex editor does, `make`, which gives a new file its size at once, for the image of a disk or for pieces that come in any order, and `replace`, which puts a file that was made piece by piece in the place of another. Only `write` can leave a file half new and half old, and it says where the one ends and the other begins. Whoever converts a file makes a new one with `add`, and gives it the name at the end.
 
 **What takes many calls of the card is a value that goes in pieces.** `Walk` looks through a folder and those in it, and asks before it goes into each. `Copying` copies a file or a whole folder, `Erasing` deletes one, and `NewDisk` makes the image of an empty disk for a computer. An app does one `step` in each `wake`, so the screen says how far it is, Back stops it at any moment, and after a trouble the next `step` goes on where it was. A copy puts nothing in the place of anything: a folder that is there gets the new files beside its own, and a name that is taken gets a number. Until a copy or an image is whole its file ends in `.part`, and `stop` takes that one away. `Files::delete` never takes a folder that has something in it, so nobody deletes one by a slip.
@@ -322,14 +328,14 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 
 - **Who the card is.** An app reads how much room it has and how much is free. The label, the maker and the serial number would tell one person from another, and the file system and the size of its blocks change nothing that an app can do. The person sees who the card is in the terminal of the device.
 - **What is inside the image of a disk.** An app makes one and gives it to a computer, which opens it. To look into one on the device is for the area of the files, which has all kinds of files for it.
-- **The cause below a trouble.** An app hears a `Trouble`, which has a sentence and something to do. Which command of the card failed helps only whoever repairs the firmware, so its place is a log of the firmware.
+- **The cause below a trouble.** An app hears a `Trouble`, which has a sentence and something to do. Which command of the card failed helps only whoever repairs the firmware, so its place is a log of the firmware. That the person did not allow it is a trouble of its own, `NotAllowed`, and never looks like a file that is not there.
 - **The settings of the person,** also as one file. To save them and to bring them back is for the firmware.
 
 ## The log
 
 **`with.log(LogLevel::Info, format_args!(..))` writes a line,** for whoever looks for a fault, and never for the person: what they need to know is on the screen. The firmware puts the time and the name of the app before it, and one line never looks like two. A line has at most 128 bytes, and the rest is cut. Bytes are `{:02x?}`.
 
-**The person decides what is kept and where it goes,** with `sysctl log_level` and what they set for the log in Momentum, so an app has no call for it. A line below their level is not even put into words, so a `Trace` in a loop costs next to nothing. The firmware writes by itself why an app ended, with the place in its source.
+**The person decides what is kept and where it goes,** with `sysctl log_level` and what they set for the log in Momentum, so an app has no call for it. A line below their level is not even put into words, so a `Trace` in a loop costs next to nothing. The firmware writes by itself why an app ended, with the place in its source. What apps say is in 4 KB of its own, so one that logs in a loop pushes out what apps said, and not what the firmware did.
 
 **`Device::micros` measures work,** such as how long a picture takes to decode. It counts microseconds and goes round after 71 minutes. For all that happens on a screen there is `With::now`.
 
