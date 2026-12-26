@@ -121,7 +121,10 @@ impl Layers {
             Some(Use::Full) => Some(Color::Green),
             _ => None,
         };
-        let says = |color| Rgb::from(light::mix(color));
+        let says = |color| {
+            let [red, green, blue] = light::mix(color);
+            Rgb { red, green, blue }
+        };
         let display = match self.alarm {
             Some(is_lit) => {
                 if is_lit {

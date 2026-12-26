@@ -22,12 +22,13 @@ mod dfu;
 mod files;
 mod install;
 mod list;
-mod md5;
 mod problem;
 mod run;
 mod settings;
-mod tar;
-mod unpack;
+mod work;
+
+pub use oxiflipper_archive::{Damaged, Event, Unpacker, header};
+pub use oxiflipper_hash::Md5;
 
 pub use archive::{Sink, read_archive};
 pub use card::Files;
@@ -36,9 +37,7 @@ pub use dfu::Image;
 pub use files::{Repaired, STAGING, TRASH, put_files, repair_files};
 pub use install::{Act, Install, Way, write};
 pub use list::{LIST, Line, Lines};
-pub use md5::Md5;
 pub use problem::{Part, Problem, Reason, Step};
 pub use run::{End, LAST, run};
 pub use settings::{BACKUP, SETTINGS, restore_settings, save_settings};
-pub use tar::{Event, Tar, header};
-pub use unpack::{Damaged, Unpacker, Workspace};
+pub use work::Workspace;

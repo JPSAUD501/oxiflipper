@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! SHA-256, for the security key, for the keys of a tag that is looked for and for the modules of the firmware. The chip
+//! The sums of a whole file: [`Sha256`], [`Md5`] and [`Crc32`]. The bytes come in pieces of any size. The short sums at the
+//! end of a message are in `crates/signal`.
+//!
+//! SHA-256 is for the security key, for the keys of a tag that is looked for and for the modules of the firmware. The chip
 //! has no peripheral for it, and the usual crate takes 7 KB there because it writes out every round. It does not branch on
 //! what it is given.
-//!
-//! And MD5, which only tells files apart: see [`Md5`].
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod crc32;
 mod md5;
 
+pub use crc32::Crc32;
 pub use md5::Md5;
 
 const START: [u32; 8] =

@@ -9,18 +9,26 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
-    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
-    Units, With, hid,
+    About, App, AppIdentity, Ban, Battery, BluetoothProfile, BluetoothRole, BluetoothService, Both, By, Change, Clock,
+    DateTime, Deed, End, Ending, Fact as KitFact, Family, Glow, Group, Hours, Kind, Language, License, LogLevel,
+    Missing, NOTES, NamedBy, Naming, News, Note, OldFile, Order, Origin, Over, Part, Pitch, Refusal, Rgb, Right,
+    Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed, Units, With,
+    bluetooth::{
+        self, Address, AddressKind, Beacon, Characteristic, Pace, Power, Properties, ReportReference, Security, Size,
+        Uuid,
+    },
+    hid::{self, AppAddress},
 };
 use proptest::prelude::*;
 
 use crate::{
-    Answer, Beats, Called, Card, DESK, Did, Ends, Event, Reader, Request, Said, Tune, Wish, Writer, Written,
-    read_samples, read_strokes,
+    Answer, Beats, Called, Card, DESK, Did, Ends, Event, OnBluetooth, Reader, Request, Rest, RoleBytes, Said, Told,
+    Tune, Wish, Writer, Written, put_news, read_samples, read_strokes,
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
+
+mod nfc;
 
 const TURNS: [Turn; 3] = [Turn::Landscape, Turn::LeftHanded, Turn::Portrait];
 const LONG: &str =
@@ -172,7 +180,7 @@ fn draw(view: &View<'_>, turn: Turn) -> Frame {
     frame
 }
 
-fn as_bytes<'a>(value: impl Crosses<'a>) -> Vec<u8> {
+pub fn as_bytes<'a>(value: impl Crosses<'a>) -> Vec<u8> {
     let mut desk = [0; DESK];
     let mut to = Writer::new(&mut desk);
     to.put(value);
@@ -209,10 +217,11 @@ impl App for Sample {
             notice: "",
         },
     };
-    const RIGHTS: Rights = Rights::NONE.with(Right::Radio);
+    const RIGHTS: Rights = Rights::NONE.with(Right::Radio).with(Right::Card).with(Right::Pins);
     const ICON: Option<Drawing<'static>> = Some(DOTS);
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/sample.save", to: "best.txt" });
     const SCENES: &'static [Scene] = &[];
+    const EXPLAINS: &'static [Family] = &[Family::Felica, Family::PicoPass];
 
     fn open(_: Option<&str>, _: &mut With<'_>) -> Self {
         Self
@@ -255,9 +264,14 @@ fn each_event() -> Vec<Vec<u8>> {
         Event::Answered(Answer::Number(-5)),
         Event::Answered(Answer::OneOf { file: "c/d.txt", left: 31 }),
         Event::Answered(Answer::Secret("s")),
+        Event::Answered(Answer::Date([1945, 12, 31])),
+        Event::Answered(Answer::Time([23, 59])),
         Event::ClockSet,
         Event::Samples,
         Event::Strokes { from: 70_000, most: 32 },
+        Event::CardChanged,
+        Event::News(Rest::FOLLOWS),
+        Event::Explain { file: "/ext/nfc/Casa.nfc" },
     ];
     for end in [End::Whole, End::Stopped, End::Lost, End::NotAllowed] {
         events.push(Event::Answered(Answer::Typed(Typed { end, count: 70_000, left_out: 2 })));
@@ -274,15 +288,75 @@ fn each_event() -> Vec<Vec<u8>> {
     let battery = Battery { percent: Some(80), is_charging: true };
     let called = |event, clock| {
         let (language, units, turn) = (Language::Portuguese, Units::Imperial, Turn::Portrait);
-        Called { now: 77, language, units, name: "Flipper", turn, clock, battery, reached, event }
+        let naming = Naming { by: NamedBy::Words, is_word_first: false };
+        Called { now: 77, language, units, name: "Flipper", turn, clock, battery, naming, reached, event }
     };
     let events = events.into_iter().map(|event| as_bytes(called(event, CLOCK)));
     events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock)))).collect()
 }
 
+/// Those that all of the hardware has in common, and then those of each part.
+fn each_news() -> Vec<Vec<u8>> {
+    let refusals = [
+        Refusal::InUse(By::App(Part::Usb)),
+        Refusal::InUse(By::Module),
+        Refusal::InUse(By::Other),
+        Refusal::Missing(Missing::Chip),
+        Refusal::NotAllowed(Ban::Right(Right::Keyboard)),
+        Refusal::NotAllowed(Ban::Key),
+        Refusal::NotAllowed(Ban::Locked),
+        Refusal::NotPossible,
+        Refusal::Damaged,
+        Refusal::Overloaded,
+        Refusal::Card(oxiflipper_kit::nfc::Trouble::Gone),
+        Refusal::Broken,
+    ];
+    let news = [
+        News::Connected(Part::Bluetooth, true),
+        News::Bytes(Part::Bluetooth, 1, b"oi"),
+        News::Broken(Part::Bluetooth, 1),
+        News::Lamps(hid::Lamps { caps_lock: true, ..Default::default() }),
+        News::Ended(Part::Beacon, Ending::Whole),
+        News::Ended(Part::Pins, Ending::Stopped),
+        News::Ended(Part::Power, Ending::Refused(Refusal::Overloaded)),
+    ];
+    let lost = refusals.map(|refusal| News::Lost(Part::I2c, refusal));
+    let common = news.iter().chain(&lost).map(news_as_bytes);
+    common.chain(nfc::each_news()).chain(crate::wires::tests::each_news()).collect()
+}
+
+/// They are read as an app hears them that has every right.
+pub fn news_as_bytes(news: &News<'_>) -> Vec<u8> {
+    let mut desk = [0; DESK];
+    let mut to = Writer::new(&mut desk);
+    assert!(put_news(news, &mut to), "{news:?}");
+    let length = to.finish().expect("it is short");
+    let told: Told<'_> = Reader::new(&desk[..length]).take().expect("it was just written");
+    assert_eq!(told.tell::<Sample, _>(|heard| assert_eq!(heard, *news)), Ok(Some(())));
+    desk[..length].to_vec()
+}
+
 fn each_request() -> Vec<Vec<u8>> {
     let notes = [Note::new(Pitch::hertz(440), 200), Note::held(Pitch::key(60)).at(40).fading()];
-    let (one, other) = (&mut [0; _], &mut [0; _]);
+    let (one, other, room) = (&mut [0; _], &mut [0; _], &mut [0; _]);
+    let parts = [Characteristic {
+        uuid: Uuid::Long(9),
+        properties: Properties::NOTIFY,
+        security: Security::Encrypted,
+        size: Size::UpTo(20),
+        report: Some(ReportReference::Input(1)),
+    }];
+    let services = [BluetoothService { uuid: Uuid::Short(0xFF00), parts: &parts }];
+    let who = AppIdentity {
+        name: bluetooth::Name::new("Relógio"),
+        address: AppAddress::Numbered(1),
+        ..AppIdentity::default()
+    };
+    let profile = BluetoothProfile { who, service: Uuid::Short(0xFF00), appearance: 0x0540, services: &services };
+    let role = BluetoothRole::Profile(&profile);
+    let address = Address([0xC1, 2, 3, 4, 5, 6]);
+    let (pace, power) = (Pace::between(1000, 1100), Power::up_to_dbm(0));
+    let beacon = Beacon::new(address, AddressKind::RandomStatic, pace, power, &[2, 0xFF, 7]).expect("it fits");
     let requests = [
         Request::List { folder: "loja", from: 300 },
         Request::Read { name: "Livro.txt", from: 70_000, most: 512 },
@@ -297,6 +371,10 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Add { name: "a", bytes: b"fim" },
         Request::Replace { name: "a", to: "b" },
         Request::Make { name: "a", size: 70_000 },
+        Request::MakeFolder { name: "a/b" },
+        Request::Shorten { name: "a", size: 70_000 },
+        Request::AddFrom { name: "a", from: "b", at: 70_000, most: 8192 },
+        Request::Space,
         Request::Play(Tune::new(&notes, one)),
         Request::PlayNext(Tune::new(&notes[..1], other)),
         Request::Stream { rate: 44_100 },
@@ -307,7 +385,25 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Vibrate(Beats::new(&[300, 50])),
         Request::Backlight(Some(40)),
         Request::RandomBytes { most: 256 },
+        Request::Fact(KitFact::Firmware),
+        Request::Fact(KitFact::Version),
+        Request::Fact(KitFact::Chip),
+        Request::BatteryDetails,
+        Request::Modules,
+        Request::Stop(Part::Beacon),
+        Request::KeepSending(Part::Nfc),
+        Request::Log { level: LogLevel::Warning, text: "três" },
+        Request::LogLevel,
+        Request::Micros,
     ];
+    let bluetooth = [
+        OnBluetooth::Be(RoleBytes::new(&role, room).expect("it is small")),
+        OnBluetooth::Press(hid::Report::Mouse(hid::Mouse { x: -1, ..Default::default() })),
+        OnBluetooth::Send { channel: 1, bytes: b"oi" },
+        OnBluetooth::Forget,
+        OnBluetooth::Beacon(beacon),
+    ];
+    let bluetooth = bluetooth.map(|ask| [as_bytes(Request::Bluetooth(Rest::FOLLOWS)), as_bytes(ask)].concat());
     let kinds = [Kind::SubGhz, Kind::Rfid, Kind::Nfc, Kind::Infrared, Kind::ContactKey];
     let with_kind = [
         Deed::Looked,
@@ -323,7 +419,8 @@ fn each_request() -> Vec<Vec<u8>> {
     ];
     let deeds = [Deed::FoundFrequency, Deed::Bridged, Deed::LoggedIn, Deed::Typed, Deed::Ran, Deed::Played, Deed::Won];
     let deeds = kinds.map(Deed::Looked).into_iter().chain(with_kind.map(|deed| deed(Kind::Nfc))).chain(deeds);
-    requests.map(as_bytes).into_iter().chain(deeds.map(|deed| as_bytes(Request::Tell(deed)))).collect()
+    let all = requests.map(as_bytes).into_iter().chain(deeds.map(|deed| as_bytes(Request::Tell(deed))));
+    all.chain(bluetooth).chain(nfc::each_request()).chain(crate::wires::tests::each_request()).collect()
 }
 
 fn each_did() -> Vec<Vec<u8>> {
@@ -345,6 +442,9 @@ fn each_did() -> Vec<Vec<u8>> {
         Wish::Several { title: "Juntar", ends: Ends::default(), empty: "Nenhum", top: "/ext", most: 32 },
         Wish::Type { title: "Digitar", through: Through::Cable, count: 70_000 },
         Wish::Type { title: "Digitar", through: Through::Bluetooth, count: 1 },
+        Wish::Optional { title: "Fone", longest: 20, text: "" },
+        Wish::Date { title: "Validade", date: [2026, 12, 25] },
+        Wish::Time { title: "Hora", time: [14, 32] },
     ];
     let signals = [
         Signal::Done,
@@ -359,8 +459,9 @@ fn each_did() -> Vec<Vec<u8>> {
         Signal::ByteBroken,
     ];
     let others = [Did::Stay, Did::Progress, Did::Moved, Did::Felt, Did::Keys, Did::Opened, Did::Returned, Did::Closed];
+    let opens = [true, false].map(|comes_back| Did::Open { file: "/ext/subghz/Casa.sub", comes_back });
     let all = others.into_iter().chain(signals.map(Did::Says)).chain(wishes.map(Did::Ask));
-    all.map(as_bytes).collect()
+    all.chain([Did::Refused("Não é uma chave")]).chain(opens).map(as_bytes).collect()
 }
 
 fn card() -> Vec<u8> {
@@ -383,11 +484,12 @@ fn what_version_1_says_stays_as_it_is() {
         let messages: Vec<&[u8]> = messages.iter().map(Vec::as_slice).collect();
         sha256(&messages)[..4].iter().map(|byte| format!("{byte:02x}")).collect::<String>()
     };
-    let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
+    let found =
+        [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["e927bf0d", "60353132", "df50ab35", "ba388f5a", "69a84cce"],
-        "what it hears, asks for, did and shows, and its card"
+        ["7e431fa4", "7c0b4a5e", "af2346ca", "73703392", "ba388f5a", "d4df17fd", "8e319559"],
+        "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }
 
@@ -463,6 +565,7 @@ fn a_card_says_what_the_app_says() {
     assert_eq!((card.version, card.maker), ("2.1", "Someone else"));
     assert_eq!((card.after, card.source), (Some("Someone"), Some("https://example.com")));
     assert_eq!((card.license, card.rights), (Some(License::Mit), Sample::RIGHTS));
+    assert_eq!(card.explains.iter().collect::<Vec<_>>(), Sample::EXPLAINS);
     assert_eq!(card.icon.map(|icon| icon.bits().to_vec()), Some(DOTS.bits().to_vec()));
 }
 

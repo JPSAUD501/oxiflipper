@@ -17,11 +17,13 @@ use std::{
 };
 
 use oxiflipper_kit::{
-    Ban, BitShape, Bluetooth, By, CardId, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c, Infrared, Lasts,
-    Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right, Rights,
-    Serial, SerialPort, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
+    AppIdentity, Ban, BitShape, Bluetooth, By, CardId, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c, Infrared,
+    Lasts, Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right,
+    Rights, Serial, SerialPort, SerialSettings, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
+    bluetooth::Beacon,
     hid::Report,
     infrared::Message,
+    nfc::{Front, Prepared},
     rfid,
     signal::{Carrier, Level, Pulse},
     subghz::{Code, Settings, Strength},
@@ -51,6 +53,10 @@ pub struct Bench {
     pub chips: Vec<[u8; 8]>,
     /// Whether the 5 V are there without the app: the person turned them on, or a cable gives them.
     pub has_power: bool,
+    /// The cards that a reader of the app's own finds, all in its field at once.
+    pub near: Vec<nfc::Near>,
+    /// The one of [`Role::Frames`](oxiflipper_kit::Role::Frames).
+    card: Option<Prepared>,
     pub(crate) named: Rights,
     /// The key that the app hears of right now `sends` on the picture.
     pub(crate) has_key: bool,
@@ -61,11 +67,11 @@ pub struct Bench {
     pins: HashMap<Pin, PinUse>,
     /// The second of each two is what the first is not.
     opposites: HashMap<Pin, Pin>,
-    /// Those that are open, and whether the app also talks there.
-    ports: HashMap<SerialPort, bool>,
+    ports: HashMap<SerialPort, Open>,
     /// The parts that have a computer or a phone at the other end.
     connected: HashSet<Part>,
     is_sampling: bool,
+    beacon: Option<Beacon>,
     news: VecDeque<News<'static>>,
     /// What will come at these times.
     later: Vec<(u32, News<'static>)>,
@@ -89,6 +95,14 @@ enum PinDoes {
     Bus {
         is_driven: bool,
     },
+}
+
+/// A serial port in use.
+#[derive(Clone, Copy)]
+struct Open {
+    hears: bool,
+    talks: bool,
+    settings: SerialSettings,
 }
 
 /// Something that the app did.
@@ -156,6 +170,15 @@ pub enum Act {
     /// It turned the 5 V off for so many milliseconds.
     RestartsPower(u32),
     Prints(String),
+    /// By Bluetooth, and who it says that it is.
+    IsKnownAs(AppIdentity),
+    /// It forgets who paired with it.
+    Forgets,
+    Beacon(Beacon),
+    /// It is a reader of its own. What it says is an [`Act::Says`] each time.
+    IsReader,
+    /// It is a card with answers that it gets ready.
+    IsFront(Front),
 }
 
 /// What an app does with one part.
@@ -201,6 +224,10 @@ enum Does {
     /// The app drives pins.
     Drives,
     Power,
+    /// The app is a reader, frame by frame.
+    Reads,
+    /// The app got the answers to a reader ready.
+    Frames,
 }
 
 /// What a key began.
@@ -234,12 +261,15 @@ impl Default for Bench {
             millivolts: HashMap::new(),
             chips: Vec::new(),
             has_power: false,
+            near: Vec::new(),
+            card: None,
             levels: HashMap::new(),
             pins: HashMap::new(),
             opposites: HashMap::new(),
             ports: HashMap::new(),
             connected: HashSet::new(),
             is_sampling: false,
+            beacon: None,
             later: Vec::new(),
             now: 0,
             named: Rights::NONE,
@@ -337,13 +367,26 @@ impl Bench {
             News::Pulses(part, _) | News::Silence(part) => hears(part) == Some(Hears::Raw),
             News::Code(..) => hears(Part::SubGhz) == Some(Hears::Signals),
             News::Packet(..) => hears(Part::SubGhz) == Some(Hears::Packets),
+            News::Field(Part::Nfc, field)
+                if self.does(Part::Nfc, Does::Answers) || self.does(Part::Nfc, Does::Frames) =>
+            {
+                if field.is_none() {
+                    self.reader_left();
+                }
+                true
+            }
+            News::Chosen => self.does(Part::Nfc, Does::Answers) || self.does(Part::Nfc, Does::Frames),
+            News::Frame(_) => self.does(Part::Nfc, Does::Frames),
+            News::ReadInPart(..) => hears(Part::Nfc) == Some(Hears::Cards),
             News::Card(_) => hears(Part::Nfc) == Some(Hears::Cards) || self.does(Part::Nfc, Does::Talks),
             News::Gone(part) => hears(part) == Some(Hears::Cards) || self.does(part, Does::Talks),
             News::Asked(_) => self.does(Part::Nfc, Does::Answers),
             News::Field(part, _) => hears(part) == Some(Hears::Field),
             News::Tag(_) => hears(Part::Rfid) == Some(Hears::Cards),
             News::ContactKey(_) => hears(Part::ContactKey) == Some(Hears::Cards),
-            News::Progress(part, _) => self.does(part, Does::Works),
+            News::Progress(part, _) => {
+                self.does(part, Does::Works) || part == Part::Nfc && hears(part) == Some(Hears::Cards)
+            }
             // The test says how it went: a card was written, the computer went away.
             News::Ended(part, _) => {
                 let has_begun = self.uses.get(&part).is_some_and(|with| with.begun.is_some());
@@ -378,11 +421,14 @@ impl Bench {
             News::Port { .. } => self.connected.contains(&Part::Usb) && self.does(Part::Usb, Does::Serial),
             News::Disk { .. } => self.does(Part::Usb, Does::Works),
             News::Bytes(part, channel, _) | News::Broken(part, channel) => match part {
-                Part::Serial => self.has_port(channel) && !self.is_locked,
+                Part::Serial => self.has_port(channel, |open| open.hears) && !self.is_locked,
                 Part::Spi => self.does(part, Does::Own) && channel == 0,
                 _ => self.connected.contains(&part) && (self.does(part, Does::Serial) || self.does(part, Does::Own)),
             },
-            News::Pause(channel) => self.has_port(channel) && !self.is_locked,
+            News::Pause(channel) | News::Flawed(channel, _) => {
+                self.has_port(channel, |open| open.hears) && !self.is_locked
+            }
+            News::Sent(Part::Serial, channel) => self.has_port(channel, |open| open.talks),
             News::Request(..) => self.does(Part::Usb, Does::Own),
             News::Pin(pin, level, _) => {
                 self.levels.insert(pin, level);
@@ -397,8 +443,8 @@ impl Bench {
         }
     }
 
-    fn has_port(&self, channel: u8) -> bool {
-        self.ports.keys().any(|port| port.channel() == channel)
+    fn has_port(&self, channel: u8, which: impl Fn(&Open) -> bool) -> bool {
+        self.ports.iter().any(|(port, open)| port.channel() == channel && which(open))
     }
 
     /// Something outside makes a pin high or low.
@@ -424,11 +470,18 @@ impl Bench {
         self.part_opposites();
         self.connected.remove(&part);
         if part == Part::Serial {
-            self.ports.retain(|_, talks| !*talks);
+            self.ports.retain(|_, open| !open.talks);
+            self.forget_sent();
         }
         if self.uses.get_mut(&part).and_then(|with| with.begun.take()).is_some() {
             self.log(now, Act::Ends(part));
         }
+    }
+
+    /// What a closed port did not send is not sent.
+    fn forget_sent(&mut self) {
+        let is_open = |channel| self.ports.iter().any(|(port, open)| port.channel() == channel && open.talks);
+        self.later.retain(|(_, news)| !matches!(news, News::Sent(Part::Serial, channel) if !is_open(*channel)));
     }
 
     /// One that is not driven any more has no opposite.

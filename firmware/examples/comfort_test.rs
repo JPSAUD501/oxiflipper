@@ -251,11 +251,11 @@ async fn feel(shared: &Shared, found: &mut Findings) {
 }
 
 async fn color(shared: &Shared, found: &mut Findings) {
-    let look = [Rgb::ORANGE, [0, 0, 255].into(), [255, 255, 255].into()];
+    let look = [ORANGE, Rgb { blue: 255, ..Rgb::default() }, Rgb { red: 255, green: 255, blue: 255 }];
     apply(&Comfort { colors: Some(Look::Still(look)), ..dimmer() });
     Timer::after(SETTLED).await;
     let sent = || strip::SENT.lock(|sent| *sent);
-    let dimmed = look.map(|light| light.dimmed(127));
+    let dimmed = look.map(|light| dimmed(light, 127));
     found.is("the three LEDs show what was chosen", sent() == Some(dimmed));
     found.check("in the place of the white one", number(lights(shared).await), number([0, 102, 0, 0]));
     feedback::play(Signal::Done.pattern());

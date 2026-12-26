@@ -14,12 +14,15 @@ mod subghz;
 mod terminal;
 mod usb;
 
-pub use bluetooth::{Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService};
-pub use buses::{I2c, OnBus, OneWire, Parity, Power, Serial, SerialPort, SerialSettings, Spi, SpiMode, SpiSettings};
+pub use bluetooth::{AppIdentity, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService};
+pub use buses::{
+    DataBits, Flaw, I2C_STEPS, I2c, I2cAddress, I2cStep, ON_BUS, OnBus, OneWire, Parity, Power, Serial, SerialPort,
+    SerialSettings, Spi, SpiMode, SpiSettings, Stops,
+};
 pub use contact_key::{ContactKey, ContactKeys, KeyRole};
 pub use infrared::Infrared;
 pub use news::{Ending, News};
-pub use nfc::{CardId, Family, Layer, Nfc, NfcCard, Role, Technology};
+pub use nfc::{Came, CardId, Family, LONGEST_COMMAND, Layer, Nfc, NfcCard, Role, Technology};
 pub use none::NoHardware;
 pub use pins::{BitShape, Drive, PULSES, Pin, Pins, Pull, Shift};
 pub use refusal::{Ban, By, Missing, Refusal};
@@ -85,6 +88,8 @@ pub enum Part {
     /// The 5 V on pin 1.
     Power,
     Terminal,
+    /// The signal of [`Bluetooth::beacon`], which goes on beside [`Part::Bluetooth`].
+    Beacon,
 }
 
 impl Part {
@@ -99,6 +104,7 @@ impl Part {
                 Rights::NONE.with(Right::Pins)
             }
             Self::Terminal => Rights::NONE.with(Right::Terminal),
+            Self::Beacon => Rights::NONE.with(Right::Accessory),
         }
     }
 }

@@ -8,9 +8,9 @@ mod plain;
 
 use oxiflipper_design::{HOLD, Key};
 use oxiflipper_kit::{
-    Ban, BluetoothProfile, BluetoothRole, BluetoothService, DiskIdentity, Ending, Endpoint, EndpointKind, Missing,
-    News, Part, Refusal, Request, Right, Rights, Trouble, UsbClass, UsbInterface, UsbRole, Way, With,
-    bluetooth::{Characteristic, Name, Pairing, Properties, Security, Size, Uuid},
+    AppIdentity, Ban, BluetoothProfile, BluetoothRole, BluetoothService, DiskIdentity, Ending, Endpoint, EndpointKind,
+    Missing, News, Part, Refusal, Request, Right, Rights, Trouble, UsbClass, UsbInterface, UsbRole, Way, With,
+    bluetooth::{Characteristic, Name, Properties, Security, Size, Uuid},
     hid::{self, Keyboard, Report, Slots, UsbIdentity},
 };
 use oxiflipper_stage::Act;
@@ -176,10 +176,9 @@ impl Does for Sensor {
         let parts = [part(0xFF01, Properties::READ.and(Properties::NOTIFY)), part(0xFF02, Properties::WRITE)];
         let services = [BluetoothService { uuid: Uuid::Short(0xFF00), parts: &parts }];
         let profile = BluetoothProfile {
-            name: Name::new("Sensor"),
+            who: AppIdentity { name: Name::new("Sensor"), ..AppIdentity::default() },
             service: Uuid::Short(0xFF00),
             appearance: 0x0540,
-            pairing: Pairing::CompareCodes,
             services: &services,
         };
         let bluetooth = with.hardware.bluetooth();

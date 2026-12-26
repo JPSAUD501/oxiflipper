@@ -347,10 +347,10 @@ impl Worker<'_> {
                 let mut bytes = [0; 512];
                 let count = files.read(&mut file, at, &mut bytes).await?;
                 if count == 0 {
-                    self.tell.fact(Found::Md5(sum.finish())).await;
+                    self.tell.fact(Found::Md5(sum.sum())).await;
                     return Ok(());
                 }
-                sum.update(&bytes[..count]);
+                sum.add(&bytes[..count]);
                 at += count as u64;
             }
         }

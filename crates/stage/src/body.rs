@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{BEATS, Battery, Deed, Device, Glow, NoRandom, Rgb, Units};
+use oxiflipper_design::Line;
+use oxiflipper_kit::{
+    BEATS, Battery, BatteryDetails, Deed, Device, Fact, Glow, LogLevel, Modules, Naming, NoRandom, Rgb, Rights, Units,
+};
 
 /// The light, the motor, the light of the display, the battery and the chip's random numbers. It writes down what an app
 /// did with them.
@@ -10,9 +13,14 @@ pub struct Body {
     pub units: Units,
     /// What the device is called.
     pub name: &'static str,
+    /// How the person wants new files to be called.
+    pub naming: Naming,
     /// What the chip gives as random bytes, in this order, and from the first one on again after the last. With none in
     /// it the chip gives nothing.
     pub random: Vec<u8>,
+    /// None is that the chip that counts the battery does not answer.
+    pub details: Option<BatteryDetails>,
+    pub modules: Modules,
     given: usize,
     glow: Option<Glow>,
     backlight: Option<u8>,
@@ -20,6 +28,9 @@ pub struct Body {
     blink: Option<(Rgb, u32)>,
     shaken: Vec<Shaken>,
     deeds: Vec<Deed>,
+    /// Up to which level the log takes what the app says. A test gets all of it.
+    pub log_level: Option<LogLevel>,
+    log: Vec<(LogLevel, String)>,
 }
 
 /// When the device vibrated without a rest, in milliseconds since the app opened.
@@ -47,14 +58,40 @@ pub(crate) struct Hands<'a> {
     pub now: u32,
     /// Whether the screen is the app's own.
     pub is_on: bool,
+    /// What the person gave the app.
+    pub rights: Rights,
 }
 
 impl Body {
     /// `random` is what the chip gives: see [`Body::random`].
     pub fn new(battery: Battery, random: Vec<u8>) -> Self {
         let (shaken, deeds) = (Vec::new(), Vec::new());
-        let (units, name) = (Units::Metric, "Flipper");
-        Self { battery, units, name, random, given: 0, glow: None, backlight: None, blink: None, shaken, deeds }
+        let (units, name, naming) = (Units::Metric, "Flipper", Naming::default());
+        let details = Some(BatteryDetails {
+            millivolts: 3987,
+            milliamperes: -28,
+            temperature: 246,
+            left: 1604,
+            fits: 2005,
+            health: 95,
+        });
+        Self {
+            battery,
+            units,
+            name,
+            naming,
+            random,
+            details,
+            modules: Modules::default(),
+            given: 0,
+            glow: None,
+            backlight: None,
+            blink: None,
+            shaken,
+            deeds,
+            log_level: Some(LogLevel::Trace),
+            log: Vec::new(),
+        }
     }
 
     /// The color that the app shows while nothing covers it.
@@ -77,6 +114,10 @@ impl Body {
 
     pub(crate) fn deeds(&self) -> &[Deed] {
         &self.deeds
+    }
+
+    pub(crate) fn log(&self) -> &[(LogLevel, String)] {
+        &self.log
     }
 
     /// What was only for a moment is over.
@@ -145,6 +186,39 @@ impl Device for Hands<'_> {
     fn did(&mut self, deed: Deed) {
         self.body.deeds.push(deed);
     }
+
+    fn fact(&mut self, fact: Fact) -> Option<Line> {
+        let may_know = fact.right().is_none_or(|right| self.rights.has(right));
+        may_know.then(|| {
+            Line::of(match fact {
+                Fact::Firmware => "Oxiflipper",
+                // The same with each release, so that a picture is too.
+                Fact::Version => "1.0",
+                Fact::Chip => "0123456789ABCDEF",
+            })
+        })
+    }
+
+    fn battery_details(&mut self) -> Option<BatteryDetails> {
+        self.body.details
+    }
+
+    fn modules(&mut self) -> Modules {
+        self.body.modules
+    }
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        self.body.log_level
+    }
+
+    fn log(&mut self, level: LogLevel, text: &str) {
+        self.body.log.push((level, text.to_owned()));
+    }
+
+    /// Everything that an app does takes no time here.
+    fn micros(&mut self) -> u32 {
+        self.now.wrapping_mul(1000)
+    }
 }
 
 impl Device for Still {
@@ -164,4 +238,14 @@ impl Device for Still {
     }
 
     fn did(&mut self, _deed: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _level: LogLevel, _text: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        0
+    }
 }

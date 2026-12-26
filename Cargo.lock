@@ -1574,12 +1574,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "md5"
-version = "0.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ebb8d8732c6a6df3d8f032a82911cfc747e00efb95cc46e8d0acd5b5b88570c"
-
-[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1873,6 +1867,16 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-archive"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "oxiflipper-golden",
+ "oxiflipper-hash",
+ "proptest",
 ]
 
 [[package]]
@@ -2231,6 +2235,7 @@ version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.9.1",
  "object",
+ "oxiflipper-archive",
  "oxiflipper-rescue",
  "oxiflipper-update",
 ]
@@ -2352,6 +2357,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-ccid"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-chess"
 version = "0.1.0"
 dependencies = [
@@ -2433,6 +2446,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "oxiflipper-protocol",
+ "oxiflipper-terminal",
 ]
 
 [[package]]
@@ -2457,6 +2471,9 @@ dependencies = [
 [[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+]
 
 [[package]]
 name = "oxiflipper-device"
@@ -2465,6 +2482,7 @@ dependencies = [
  "oxiflipper-client",
  "oxiflipper-console",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-link",
  "oxiflipper-protocol",
  "oxiflipper-storage",
@@ -2879,7 +2897,7 @@ dependencies = [
 name = "oxiflipper-hash"
 version = "0.1.0"
 dependencies = [
- "md5",
+ "oxiflipper-golden",
  "proptest",
  "sha2",
 ]
@@ -2965,8 +2983,10 @@ dependencies = [
 name = "oxiflipper-iconedit"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-kit",
  "oxiflipper-stage",
  "png",
@@ -3050,11 +3070,18 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-design",
+ "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-hid",
  "oxiflipper-infrared",
+ "oxiflipper-iso15693",
+ "oxiflipper-nfc",
  "oxiflipper-rfid",
+ "oxiflipper-rfid-words",
  "oxiflipper-signal",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
+ "oxiflipper-storage",
  "oxiflipper-subghz",
 ]
 
@@ -3284,6 +3311,7 @@ dependencies = [
 name = "oxiflipper-packs"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
@@ -3461,6 +3489,7 @@ dependencies = [
 name = "oxiflipper-recorder"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bundle",
  "oxiflipper-client",
  "oxiflipper-golden",
  "oxiflipper-oracle",
@@ -3474,6 +3503,7 @@ name = "oxiflipper-rescue"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
+ "oxiflipper-hash",
  "oxiflipper-pretend",
  "oxiflipper-storage",
  "proptest",
@@ -3509,6 +3539,14 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-rfid-words"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-rfid",
 ]
 
 [[package]]
@@ -3624,6 +3662,7 @@ dependencies = [
 name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-golden",
  "proptest",
 ]
 
@@ -3742,8 +3781,10 @@ dependencies = [
 name = "oxiflipper-stage"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-kit",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -3836,6 +3877,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-terminal"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-tetris"
 version = "0.1.0"
 dependencies = [
@@ -3902,6 +3950,7 @@ name = "oxiflipper-tones"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-golden",
  "oxiflipper-kit",
 ]
 
@@ -4029,9 +4078,10 @@ dependencies = [
 name = "oxiflipper-update"
 version = "0.1.0"
 dependencies = [
- "miniz_oxide 0.9.1",
+ "oxiflipper-archive",
  "oxiflipper-bundle",
  "oxiflipper-files",
+ "oxiflipper-hash",
  "oxiflipper-pretend",
  "oxiflipper-rescue",
  "oxiflipper-storage",

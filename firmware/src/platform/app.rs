@@ -370,7 +370,7 @@ impl Body {
         let flash = self.flash.get().map(|(color, _)| color);
         let color = flash.or(glow.map(|glow| glow.color));
         light::lend(glow::Guest {
-            color: color.map(|Rgb { red, green, blue }| [red, green, blue].into()),
+            color,
             display: self.backlight.get().filter(|_| is_on).map(|percent| (u16::from(percent) * 255 / 100) as u8),
             is_alone: false,
         });

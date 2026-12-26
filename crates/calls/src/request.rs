@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Trouble};
+use oxiflipper_kit::{Deed, Entry, Fact, Glow, LogLevel, Over, Part, Rgb, Space, Trouble};
 
-use crate::device::Beats;
-use crate::sound::Tune;
-use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
+use crate::{
+    device::Beats,
+    hardware::Rest,
+    sound::Tune,
+    wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole},
+};
 
 /// What an app asks for while it works, and waits for. A name is as [`Files`](oxiflipper_kit::Files) has it. A new area
 /// brings a new case, and [`VERSION`](crate::VERSION) goes up with it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Request<'a> {
-    /// What is in a folder, from the entry with this number on. The answer has [`entries`].
+    /// What is in a folder, from this [`place`](Entry::place) on. The answer has where the list goes on, or
+    /// [`NO_MORE`], and then [`entries`].
     List {
         folder: &'a str,
-        from: u16,
+        from: u32,
     },
     /// The bytes from here on, and at most so many. None is the end.
     Read {
@@ -87,9 +91,53 @@ pub enum Request<'a> {
         name: &'a str,
         size: u32,
     },
+    /// Fine for one that is there.
+    MakeFolder {
+        name: &'a str,
+    },
+    /// Takes away what a file has after this size.
+    Shorten {
+        name: &'a str,
+        size: u32,
+    },
+    /// Puts a part of another file at the end of this one. The answer has how much that was, as a `u16`.
+    AddFrom {
+        name: &'a str,
+        from: &'a str,
+        at: u32,
+        most: u16,
+    },
+    /// The answer has a [`Space`].
+    Space,
+    /// The answer has a text, or none.
+    Fact(Fact),
+    /// The answer has the [`BatteryDetails`](oxiflipper_kit::BatteryDetails), or none.
+    BatteryDetails,
+    /// The answer has the [`Modules`](oxiflipper_kit::Modules).
+    Modules,
+    /// Ends all that the app does with this part of the hardware. This one and those after it are answered with
+    /// [`put_answer`](crate::put_answer).
+    Stop(Part),
+    /// See [`Hardware::keep_sending`](oxiflipper_kit::Hardware::keep_sending).
+    KeepSending(Part),
+    /// It has an [`NfcRequest`](crate::NfcRequest).
+    Nfc(Rest<'a>),
+    /// It has an [`OnBluetooth`](crate::OnBluetooth).
+    Bluetooth(Rest<'a>),
+    /// It has a [`Wired`](crate::Wired).
+    Wired(Rest<'a>),
+    /// The answer has nothing.
+    Log {
+        level: LogLevel,
+        text: &'a str,
+    },
+    /// The answer has the last level that gets into the log, or none.
+    LogLevel,
+    /// The answer has the time in microseconds, as a `u32` that goes round.
+    Micros,
 }
 
-/// How the answer to each of them starts.
+/// How the answer to each of them starts, but for those of the hardware.
 pub type Reply = Result<(), Trouble>;
 
 crosses_as!(Request<'a> {
@@ -115,7 +163,24 @@ crosses_as!(Request<'a> {
     19 => RandomBytes { most },
     20 => Tell(deed),
     21 => Make { name, size },
+    22 => MakeFolder { name },
+    23 => Shorten { name, size },
+    24 => AddFrom { name, from, at, most },
+    25 => Space,
+    26 => Fact(fact),
+    27 => BatteryDetails,
+    28 => Modules,
+    29 => Stop(part),
+    30 => KeepSending(part),
+    31 => Nfc(ask),
+    32 => Bluetooth(ask),
+    33 => Wired(ask),
+    34 => Log { level, text },
+    35 => LogLevel,
+    36 => Micros,
 });
+
+crosses_whole!(Space { total, free });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });
 
@@ -130,7 +195,10 @@ crosses_as!(Trouble {
     7 => NotAllowed,
 });
 
-crosses_whole!(Entry<'a> { name, is_folder, size });
+crosses_whole!(Entry<'a> { name, is_folder, size, changed, place });
+
+/// Where a list goes on that is over.
+pub const NO_MORE: u32 = u32::MAX;
 
 pub fn put_reply(to: &mut Writer<'_>, reply: Reply) {
     to.put(reply.err());
@@ -145,7 +213,7 @@ pub fn put_entry(to: &mut Writer<'_>, entry: Entry<'_>) -> bool {
     to.try_to(|to| entry.write(to))
 }
 
-/// What a [`Request::List`] found, after its reply and a byte that says whether that was all.
+/// What a [`Request::List`] found, after its reply and the number that says where it goes on.
 pub fn entries<'a>(from: &mut Reader<'a>) -> impl Iterator<Item = Result<Entry<'a>, Bad>> {
     core::iter::from_fn(|| (!from.rest().is_empty()).then(|| from.take()))
 }

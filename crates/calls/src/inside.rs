@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod bluetooth;
+mod hardware;
+mod nfc;
+mod wires;
+
 use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
-    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoHardware, NoRandom, Note,
-    Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
+    Answer as Known, App, Ask, BatteryDetails, Bytes, Change, Deed, Device, Entry, Fact, Files, Glow, Language,
+    LogLevel, MOST_FACTS, Modules, NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Space, Stroke, Trouble,
+    Typed, With, bluetooth::Name,
 };
 
 use crate::{
-    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, Request, Tune, Wish, entries, read_reply,
+    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_FACTS, LONGEST_NAME, NO_MORE, REQUEST, ROW, Request, Told,
+    Tune, Wish, entries, read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -52,7 +59,7 @@ impl<A: App> Inside<A> {
         let called: Called<'_> =
             desk.get(..length).ok_or(TooMuch).and_then(|bytes| Reader::new(bytes).take().map_err(|Bad| TooMuch))?;
         let event = called.event.keep(&mut word)?;
-        let Called { now, language, units, name, turn, clock, battery, reached, .. } = called;
+        let Called { now, language, units, name, turn, clock, battery, naming, reached, .. } = called;
         let name = &Name::<LONGEST_NAME>::new(name);
         if matches!(event, Kept::Secret) {
             desk[..length].fill(0);
@@ -71,21 +78,42 @@ impl<A: App> Inside<A> {
         }
         let firmware = &RefCell::new(firmware);
         let (random, files) = (&mut self.random, &mut Card(firmware));
-        let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware));
-        // Each part of it needs requests of its own, and a driver in the firmware that answers them.
-        let hardware = &mut NoHardware;
+        let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware, None));
+        let hardware = &mut hardware::Outer::<A>::new(firmware);
         let name = name.as_str();
-        let with =
-            &mut With { now, language, units, name, turn, clock, battery, random, files, sound, device, hardware };
+        let with = &mut With {
+            now,
+            language,
+            units,
+            name,
+            turn,
+            clock,
+            battery,
+            naming,
+            random,
+            files,
+            sound,
+            device,
+            hardware,
+        };
         let (app, did) = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
                 (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))
             }
+            (Kept::Explain, _) => return Ok(explain::<A>(&word, with, firmware)),
             (_, None) => return Err(TooMuch),
             (Kept::Samples, Some(app)) => return Ok(samples(app, with, firmware)),
             (Kept::Strokes { from, most }, Some(app)) => return Ok(strokes(app, from, most, with, firmware)),
+            (Kept::News, Some(app)) => {
+                // An app without rights hears none, and then these take no room in it.
+                let has_none = const { A::RIGHTS.bits() == 0 };
+                let did = if has_none { Change::Stay } else { news(app, length, with, firmware)? };
+                let did = close(app, Some(did.by_itself()), with);
+                (&*app, did)
+            }
             (event, Some(app)) => {
                 let did = act(app, event, &word, with);
+                let did = close(app, did, with);
                 if matches!(event, Kept::Secret) {
                     word.wipe();
                 }
@@ -99,17 +127,27 @@ impl<A: App> Inside<A> {
 /// An [`Event`] with its text somewhere else.
 #[derive(Clone, Copy)]
 enum Kept {
-    Open { has_file: bool, random: u32 },
-    Touch { touch: oxiflipper_design::Touch, is_ok: bool },
+    Open {
+        has_file: bool,
+        random: u32,
+    },
+    Touch {
+        touch: oxiflipper_design::Touch,
+        is_ok: bool,
+    },
     Back,
     Text,
     Name,
     File,
     Hex(Bytes),
     Number(i32),
-    OneOf { left: usize },
+    OneOf {
+        left: usize,
+    },
     Secret,
     Typed(Typed),
+    Date([u16; 3]),
+    Time([u8; 2]),
     Nothing,
     Wake,
     Pause,
@@ -117,7 +155,14 @@ enum Kept {
     Leave,
     ClockSet,
     Samples,
-    Strokes { from: u32, most: u8 },
+    Strokes {
+        from: u32,
+        most: u8,
+    },
+    CardChanged,
+    /// It is still on the desk.
+    News,
+    Explain,
 }
 
 impl Event<'_> {
@@ -136,6 +181,8 @@ impl Event<'_> {
             Event::Answered(Answer::OneOf { file, left }) => keep(file).map(|()| Kept::OneOf { left: left.into() })?,
             Event::Answered(Answer::Secret(secret)) => keep(secret).map(|()| Kept::Secret)?,
             Event::Answered(Answer::Typed(typed)) => Kept::Typed(typed),
+            Event::Answered(Answer::Date(date)) => Kept::Date(date),
+            Event::Answered(Answer::Time(time)) => Kept::Time(time),
             Event::Answered(Answer::Nothing) => Kept::Nothing,
             Event::Touch { touch, is_ok } => Kept::Touch { touch, is_ok },
             Event::Back => Kept::Back,
@@ -146,6 +193,9 @@ impl Event<'_> {
             Event::ClockSet => Kept::ClockSet,
             Event::Samples => Kept::Samples,
             Event::Strokes { from, most } => Kept::Strokes { from, most },
+            Event::CardChanged => Kept::CardChanged,
+            Event::News(_) => Kept::News,
+            Event::Explain { file } => keep(file).map(|()| Kept::Explain)?,
         })
     }
 }
@@ -153,8 +203,10 @@ impl Event<'_> {
 /// None when the app is over.
 fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
     Some(match event {
-        // It is open, and the samples and the strokes were given before.
-        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } => Change::Stay,
+        // It is open, and the samples, the strokes and the news were given before.
+        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } | Kept::News | Kept::Explain => {
+            Change::Stay
+        }
         Kept::Touch { touch, is_ok } => app.touch(touch, is_ok, with),
         Kept::Back => match app.back(with) {
             Some(change) => change,
@@ -171,9 +223,12 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
         Kept::OneOf { left } => app.answered(Known::OneOf { file: word, left }, with),
         Kept::Secret => app.answered(Known::Secret(word.as_str()), with),
         Kept::Typed(typed) => app.answered(Known::Typed(typed), with),
+        Kept::Date(date) => app.answered(Known::Date(date), with),
+        Kept::Time(time) => app.answered(Known::Time(time), with),
         Kept::Nothing => app.answered(Known::Nothing, with),
-        Kept::Wake => app.wake(with),
-        Kept::ClockSet => app.clock_set(with),
+        Kept::Wake => app.wake(with).by_itself(),
+        Kept::ClockSet => app.clock_set(with).by_itself(),
+        Kept::CardChanged => app.card_changed(with).by_itself(),
         Kept::Pause => {
             app.pause(with);
             Change::Stay
@@ -183,6 +238,14 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
             return None;
         }
     })
+}
+
+/// One that ends by itself hears of it as of any other end.
+fn close<A: App>(app: &mut A, did: Option<Change>, with: &mut With<'_>) -> Option<Change> {
+    if matches!(did, Some(Change::Leave | Change::Open(_))) {
+        app.leave(with);
+    }
+    did
 }
 
 /// Apart from the rest, because these take a kilobyte of the stack, and most apps have no stream.
@@ -207,6 +270,41 @@ fn strokes<A: App>(app: &mut A, from: u32, most: u8, with: &mut With<'_>, firmwa
     to.length()
 }
 
+/// How long a message with news is at most. In front of them is what every event has.
+const LONGEST_NEWS: usize = ROW + 128;
+
+#[inline(never)]
+fn news<A: App>(app: &mut A, length: usize, with: &mut With<'_>, firmware: &Shared<'_>) -> Result<Change, TooMuch> {
+    let mut bytes = [0; LONGEST_NEWS];
+    let bytes = bytes.get_mut(..length).ok_or(TooMuch)?;
+    // Out of the desk, because the app may ask for something while it is at it.
+    bytes.copy_from_slice(&firmware.borrow_mut().desk()[..length]);
+    let Ok(Called { event: Event::News(told), .. }) = Reader::new(bytes).take::<Called<'_>>() else {
+        return Err(TooMuch);
+    };
+    let told: Told<'_> = told.open().map_err(|Bad| TooMuch)?;
+    let did = told.tell::<A, _>(|news| app.news(news, with)).map_err(|Bad| TooMuch)?;
+    Ok(did.unwrap_or(Change::Stay))
+}
+
+/// The facts wait here, because the app reads its file through the desk between two of them.
+#[inline(never)]
+fn explain<A: App>(file: &Line, with: &mut With<'_>, firmware: &Shared<'_>) -> usize {
+    if const { A::EXPLAINS.is_empty() } {
+        return 0;
+    }
+    let mut facts = [0; LONGEST_FACTS];
+    let (mut to, mut count) = (Writer::new(&mut facts), 0);
+    A::explain(file.as_str(), with, &mut |fact| {
+        if count < MOST_FACTS && to.try_to(|to| to.put(fact)) {
+            count += 1;
+        }
+    });
+    let length = to.length();
+    firmware.borrow_mut().desk()[..length].copy_from_slice(&facts[..length]);
+    length
+}
+
 /// Writes a [`Said`](crate::Said).
 fn say<A: App>(
     app: &A,
@@ -218,7 +316,8 @@ fn say<A: App>(
 ) -> Result<usize, TooMuch> {
     let letters = |count: usize| u16::try_from(count).unwrap_or(u16::MAX);
     let did = match &did {
-        None => Did::Closed,
+        None | Some(Change::Leave) => Did::Closed,
+        Some(Change::Open(next)) => Did::Open { file: next.file.as_str(), comes_back: next.comes_back },
         Some(Change::Stay) => Did::Stay,
         Some(Change::Progress) => Did::Progress,
         Some(Change::Moved) => Did::Moved,
@@ -227,6 +326,7 @@ fn say<A: App>(
         Some(Change::Says(signal)) => Did::Says(*signal),
         Some(Change::Opened) => Did::Opened,
         Some(Change::Returned) => Did::Returned,
+        Some(Change::Refused(why)) => Did::Refused(why),
         Some(Change::Ask(ask)) => Did::Ask(match ask {
             Ask::Text { title, longest, text } => Wish::Text { title, longest: letters(*longest), text: text.as_str() },
             Ask::Exact { title, longest, text } => {
@@ -245,6 +345,11 @@ fn say<A: App>(
                 let (ends, most) = (Ends::new(ends).ok_or(TooMuch)?, u8::try_from(*most).map_err(|_| TooMuch)?);
                 Wish::Several { title, ends, empty, top, most }
             }
+            Ask::Optional { title, longest, text } => {
+                Wish::Optional { title, longest: letters(*longest), text: text.as_str() }
+            }
+            Ask::Date { title, date } => Wish::Date { title, date: *date },
+            Ask::Time { title, time } => Wish::Time { title, time: *time },
             Ask::Type { title, through, count } => Wish::Type { title, through: *through, count: *count },
             Ask::Hex { title, least, most, bytes } => {
                 let size = |count: usize| u16::try_from(count).map_err(|_| TooMuch);
@@ -270,7 +375,7 @@ fn say<A: App>(
 }
 
 /// The files, the speaker and the device of the app all ask the firmware, and they do it one after the other.
-type Shared<'f> = RefCell<&'f mut dyn Firmware>;
+pub(crate) type Shared<'f> = RefCell<&'f mut dyn Firmware>;
 
 /// No answer is like this. The firmware is broken, and the card may as well be.
 fn odd(_: Bad) -> Trouble {
@@ -308,21 +413,23 @@ impl Card<'_, '_> {
 
 impl Files for Card<'_, '_> {
     fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
-        let mut firmware = self.0.borrow_mut();
-        let mut from = 0;
+        self.list_from(folder, 0, each)
+    }
+
+    fn list_from(&mut self, folder: &str, from: u32, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        let (mut firmware, mut from) = (self.0.borrow_mut(), from);
         loop {
             let mut answer = ask(&mut **firmware, Request::List { folder, from })?;
-            let is_all = answer.take().map_err(odd)?;
-            let before = from;
+            let next = answer.take().map_err(odd)?;
             for entry in entries(&mut answer) {
-                from += 1;
                 if !each(entry.map_err(odd)?) {
                     return Ok(());
                 }
             }
-            if is_all || from == before {
+            if next == NO_MORE || next == from {
                 return Ok(());
             }
+            from = next;
         }
     }
 
@@ -390,6 +497,26 @@ impl Files for Card<'_, '_> {
         others.chunks(BLOCK).try_for_each(|bytes| self.act(Request::Add { name, bytes }))
     }
 
+    fn add_from(&mut self, name: &str, from: &str, at: u32, most: u32) -> Result<u32, Trouble> {
+        let mut done = 0;
+        while done < most
+            && let Some(at) = at.checked_add(done)
+        {
+            let most = u16::try_from(most - done).unwrap_or(u16::MAX);
+            let mut firmware = self.0.borrow_mut();
+            let count: u16 = ask(&mut **firmware, Request::AddFrom { name, from, at, most })?.take().map_err(odd)?;
+            done += u32::from(count.min(most));
+            if count < most {
+                break;
+            }
+        }
+        Ok(done)
+    }
+
+    fn shorten(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        self.act(Request::Shorten { name, size })
+    }
+
     fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
         self.act(Request::Make { name, size })
     }
@@ -404,6 +531,14 @@ impl Files for Card<'_, '_> {
 
     fn delete(&mut self, name: &str) -> Result<(), Trouble> {
         self.act(Request::Delete { name })
+    }
+
+    fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
+        self.act(Request::MakeFolder { name })
+    }
+
+    fn space(&mut self) -> Result<Space, Trouble> {
+        ask(&mut **self.0.borrow_mut(), Request::Space)?.take().map_err(odd)
     }
 }
 
@@ -436,8 +571,8 @@ impl Sound for Speaker<'_, '_> {
     }
 }
 
-/// All else that the device does for the app.
-struct Body<'a, 'f>(&'a Shared<'f>);
+/// All else that the device does for the app, and what gets into the log, once it asked for that.
+struct Body<'a, 'f>(&'a Shared<'f>, Option<Option<LogLevel>>);
 
 /// Of random bytes there are at most this many in an answer.
 const RANDOM: usize = 256;
@@ -487,5 +622,31 @@ impl Device for Body<'_, '_> {
 
     fn did(&mut self, deed: Deed) {
         self.act(Request::Tell(deed));
+    }
+
+    fn fact(&mut self, fact: Fact) -> Option<Line> {
+        let mut firmware = self.0.try_borrow_mut().ok()?;
+        let mut answer = ask(&mut **firmware, Request::Fact(fact)).ok()?;
+        Line::whole(answer.take::<Option<&str>>().ok()??)
+    }
+
+    fn battery_details(&mut self) -> Option<BatteryDetails> {
+        ask_beside(self.0, Request::BatteryDetails)
+    }
+
+    fn modules(&mut self) -> Modules {
+        ask_beside(self.0, Request::Modules)
+    }
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        *self.1.get_or_insert_with(|| ask_beside(self.0, Request::LogLevel))
+    }
+
+    fn log(&mut self, level: LogLevel, text: &str) {
+        self.act(Request::Log { level, text });
+    }
+
+    fn micros(&mut self) -> u32 {
+        ask_beside(self.0, Request::Micros)
     }
 }

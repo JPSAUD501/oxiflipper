@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_archive::WINDOW;
 use oxiflipper_files::Reader;
 use oxiflipper_rescue::{Crc, Options, PAGE, Package, PackageReader, Page, Path, Program, Vectors};
 
-use crate::{Event, Files, Image, LIST, Part, Problem, Reason, Sink, Step, Workspace, read_archive, unpack::WINDOW};
+use crate::{Event, Files, Image, LIST, Part, Problem, Reason, Sink, Step, Workspace, read_archive};
 
 /// What the device says about itself.
 #[derive(Clone, Copy, Debug)]
@@ -140,7 +141,7 @@ impl Checked {
                 return Err(Reason::NotWhole);
             }
             let number = usize::from(page.number());
-            if let Some(there) = work.window.as_chunks_mut::<PAGE>().0.get_mut(number)
+            if let Some(there) = work.memory.window().as_chunks_mut::<PAGE>().0.get_mut(number)
                 && number < resident
             {
                 *there = work.page;
@@ -149,7 +150,7 @@ impl Checked {
                 return Err(Reason::Damaged);
             }
             if number + 1 == resident {
-                self.is_ours = Program::Resident.is(&work.window[..Program::RESIDENT]);
+                self.is_ours = Program::Resident.is(&work.memory.window()[..Program::RESIDENT]);
             }
             if page.number() == Page::FIRMWARE && self.is_ours && !starts_well(&work.page, page, image.end()) {
                 return Err(Reason::Damaged);

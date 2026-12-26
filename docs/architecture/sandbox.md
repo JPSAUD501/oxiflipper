@@ -55,7 +55,11 @@ There are three, and all are `svc 0` with a number in `r0` and a length in `r1`:
 
 The plan was five. What an app can ask for grows with every area, and a call for each kind would grow with it. As messages inside of `Ask` they all have one way in, which copies and checks, and one version. Time, the clock of the person, random numbers, the language, the units, the name of the device and the keys come with the event, so no call asks for them.
 
-**Sound goes both ways.** Notes, a stream and silence are requests, which whoever has the speaker answers. The samples of a stream are the other way round: the firmware tells the app `Samples`, a little before they are needed, and the answer is no screen. The strokes of an app that types on a computer come the same way, with `Strokes`. Light, vibration, random bytes and what the dolphin hears are requests too. All of it shares the one desk, so while a call of `Files` gives or takes something piece by piece, nothing else gets anything from in there.
+**An app that ends says so in what it did,** and is not called again: it left, or it wants a file open next. The firmware knows which event it gave, so a wish to open something counts only after a key, Back or an answer. After anything else the app is closed, and nothing opens. [`Home::whole`](../../crates/sandbox/src/files.rs) turns the name into a place on the card, and refuses a file that the app itself may not read.
+
+**A line of the log is what the app says, between what the firmware says.** The time and the name are the firmware's, and whatever is no letter, such as the end of a line, becomes a space, so an app cannot write a line in the name of another. An app that ended in another way than by itself leaves an error there, with the reason and the place.
+
+**Sound goes both ways.** Notes, a stream and silence are requests, which whoever has the speaker answers. The samples of a stream are the other way round: the firmware tells the app `Samples`, a little before they are needed, and the answer is no screen. The strokes of an app that types on a computer come the same way, with `Strokes`. Light, vibration, random bytes and what the dolphin hears are requests too. What comes by a radio or a cable is an event, `News`, with at most 512 bytes, which the app's side copies off the desk first, because the app may answer at once. All of it shares the one desk, so while a call of `Files` gives or takes something piece by piece, nothing else gets anything from in there.
 
 **A password is wiped on both sides of the desk.** The app's side clears the desk and its own copy as soon as the app has heard an `Answer::Secret`, and random bytes leave the desk as they are taken.
 
@@ -69,7 +73,15 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 ## What an app may do
 
-**Without asking: a screen, and files in one folder of its own** in `/ext/apps_data`, and the one file that the person chose last, only to read: what they opened the app with, or took from the list of the whole card. A name that leads anywhere else has nothing behind it. [`Right`](../../crates/kit/src/rights.rs) is what it can ask for besides that. The files answer to theirs: [`Home`](../../crates/sandbox/src/files.rs) lists and reads the rest of the card with `AllFiles`, and changes it with `Write`. To the others nothing answers yet. In a package [`NoHardware`](../../crates/kit/src/hardware/none.rs) says of every radio, card, pin and cable that it is not possible. Each call of [`Hardware`](../../crates/kit/src/hardware.rs) needs a request of its own, and whoever answers it checks the right there.
+**Without asking: a screen, and files in one folder of its own** in `/ext/apps_data`, and the one file that the person chose last, only to read: what they opened the app with, or took from the list of the whole card. A name that leads anywhere else has nothing behind it. [`Right`](../../crates/kit/src/rights.rs) is what it can ask for besides that. The files answer to theirs: [`Home`](../../crates/sandbox/src/files.rs) lists and reads the rest of the card with `AllFiles`, and changes it with `Write`. Whoever answers [`Device::fact`](../../crates/kit/src/device.rs) checks `Identity`. The calls of [`Hardware`](../../crates/kit/src/hardware.rs) cross as a value for each part of it, such as [`NfcRequest`](../../crates/calls/src/nfc.rs), [`Wired`](../../crates/calls/src/wires.rs) or [`OnBluetooth`](../../crates/calls/src/bluetooth.rs), and what comes by itself crosses as [`Told`](../../crates/calls/src/news.rs). Of what does not cross yet [`NoHardware`](../../crates/kit/src/hardware/none.rs) says in the app that it is not possible.
+
+**The firmware decides, and not the shim in the app.** [`Guard`](../../crates/sandbox/src/guard.rs) sees each request before a driver does. It goes by the rights that the app names and that the person gave, by whether the device is locked, by whether the key that the app is hearing of `sends` on the picture, and by what such a key began before. What the key does it reads from the last screen of the app itself, which it draws once more for that. What the hardware can never do stops there as well, so a driver only gets what is possible. Whoever has them gives them as one [`Drivers`](../../crates/sandbox/src/drivers.rs), and nobody does yet, so in a package all of it is refused.
+
+**A long thing crosses in pieces.** A row of pulses or bits is longer than the desk between the two sides. The app sends it 512 bytes at a time, each with whether more follow, and the driver begins only with the last one. An app that leaves its row unfinished began nothing.
+
+**An app has no code for hardware that it never names.** Both messages carry what they are about as a [`Rest`](../../crates/calls/src/hardware.rs), which nobody reads who does not want it. As plain cases of `Request` and `Event` they put up to 7 KB in the package of an app that has no right to any. Whatever else crosses for one part of the hardware does it the same way.
+
+**An app that explains a card is not open.** The firmware loads it, tells it `Explain` and nothing before that, and the answer is a few facts and no screen. The file with the card is the one that it may read, every request to the hardware is refused, and it is over with the answer.
 
 **There is no right to send.** An app that listens to a radio says so with a right, and one that sends gets a key of the person for each signal. The firmware makes the event of a key, so it knows whether the person just pressed one, on which screen, and that it is not used up. The answer to a request to send has to go by that, and a setting for one yes for a session belongs in the same place. An app that says that it is sending is not believed either: the light for that only comes from whoever sends.
 
@@ -99,13 +111,17 @@ A file `.oxi`, of numbers with the lowest byte first:
 | --- | --- |
 | 8 | `OXIAPP`, a 0, and the version of the file format |
 | 2, 2 | The version of the calls, and the length of the card |
-| 4 each | The code, the stack, the data that starts with a value, the data that starts as zeros, and the moves |
-| 32 | The SHA-256 of all that is before it and after it, to the end of the moves |
+| 4 each | The code, the stack, the data that starts with a value, the data that starts as zeros, the moves, and the list of files |
+| 32 | The SHA-256 of all that is before it and after it, to the end of the list |
 | | The card, the code, the data and the [moves](modules.md#how-it-is-moved-to-where-there-is-room) |
+| | The list of files, when there are any: 4 bytes with how many bytes they have together, their SHA-256, and for each its name, after 2 bytes with the length of that, and 4 bytes with its size |
+| | What is in the files, one after the other |
 
-**The card is what the list of apps shows:** the names and the purpose in both languages, the icon, the version, who made it and after whose app, the license, the folder and the rights. It can be read without the rest of the file, and is worth nothing until the rest was read. A name has at most 30 letters, so that it can be read whole in a question.
+**The card is what the list of apps shows:** the names and the purpose in both languages, the icon, the version, who made it and after whose app, the license, the folder and the rights, and which cards it can explain. It can be read without the rest of the file, and is worth nothing until the rest was read. A name has at most 30 letters, so that it can be read whole in a question.
 
-**The hash says that the file is whole, and not who made it.** Anybody can make a whole one. Nobody signs apps yet, so every maker is unknown, and it is up to the person to open one after a question. What follows the moves is not looked at, which leaves the place for a signature.
+**The hash says that the file is whole, and not who made it.** Anybody can make a whole one. Nobody signs apps yet, so every maker is unknown, and it is up to the person to open one after a question. What follows the files is not looked at, which leaves the place for a signature.
+
+**The files that come with an app are looked at once, and the program each time.** An app can bring a megabyte, which nobody wants to wait for at every start. So the first look, before the person is asked, reads all of it. A start reads the program and the list, with the hash of the files in it. Files that somebody changed on the card after that give the app other data, and no other code. An app has to take what it reads as it does any file.
 
 **The packer proves its own work,** as the one for modules does: it links an app twice at different places and compares.
 
