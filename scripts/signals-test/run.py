@@ -35,6 +35,8 @@ HEARD = SAID = 8192
 SILENCE, LOST = 0, -(1 << 31)
 BEATS = 64
 """Of the clock, in a microsecond."""
+LONG = 150
+"""How many milliseconds a key is held to count beside the longest page. Who looks at the keys waits 60 for that one."""
 AHEAD = 40, 50
 """How many milliseconds of a signal the light has at least while it asks for more, and how many it wants at most."""
 
@@ -199,8 +201,8 @@ class Signals(Trial):
         if fault := self.fault():
             raise Stuck(f"the program stopped: {fault}")
 
-    def touch(self, key: str) -> None:
-        self.ask(f"sendkey {'ret' if key == 'ok' else key} 30")
+    def touch(self, key: str, millis: int = 30) -> None:
+        self.ask(f"sendkey {'ret' if key == 'ok' else key} {millis}")
 
     def pass_time(self, millis: int) -> Report:
         """With some keys that no trial wants."""
@@ -211,7 +213,7 @@ class Signals(Trial):
 
     def leave(self) -> None:
         before = self.report()
-        self.touch("right")
+        self.touch("right", LONG)
         after = self.until(lambda report: report.trial == before.trial + 1, "the next trial")
         said = [line for line in after.said(before.said_length).splitlines() if "at rest" in line]
         self.tell("all is at rest after it", not said, "; ".join(said))
@@ -221,7 +223,7 @@ class Signals(Trial):
         """Has the example send, or whatever else it does with OK, and gives what it said."""
         before = self.report()
         self.trace_starts = self.trace.stat().st_size
-        self.touch("ok")
+        self.touch("ok", LONG)
         time.sleep(0.05)
         while True:
             for key in ("up", "left", "down"):
@@ -266,7 +268,7 @@ class Signals(Trial):
     def forget(self) -> None:
         """Has the example start with a decoder that knows nothing. One that goes on knows a key that is held."""
         before = self.report()
-        self.touch("ok")
+        self.touch("ok", LONG)
         self.until(lambda report: report.done > before.done, "a new decoder")
 
     def play_in(self, part: str, pulses: Pulses, millis: int) -> tuple[list[int], str]:
@@ -369,7 +371,7 @@ class Signals(Trial):
 
     def hear_cards(self, demodulation: str) -> None:
         self.trace_starts = self.trace.stat().st_size
-        self.touch("ok")
+        self.touch("ok", LONG)
         start = self.pass_time(100)
         hertz, duty = (125_000, 0.5) if demodulation == "ASK" else (62_500, 0.25)
         field, wave = self.look_at("rfid", "field"), self.played(1)[-1]
@@ -405,9 +407,6 @@ class Signals(Trial):
         for name, wanted, sent in talking_keys():
             before = self.report()
             round_ = joined(sent)
-            # It goes round and round, so its end and its start are one pulse.
-            if (round_[0] > 0) == (round_[-1] > 0):
-                round_[0] += round_.pop()
             self.give("ibutton", "key", "type wave\nwave " + ",".join(f"{pulse:+d}" for pulse in round_) + "\n")
             now = self.pass_time(400)
             heard = [pulse for pulse in now.heard(max(0, now.heard_length - HEARD)) if pulse][-2 * len(round_) - 1 : -1]
@@ -467,36 +466,33 @@ class Signals(Trial):
         number = bytes.fromhex("0C 12 34 56 78 9A BC 05") + bytes(at * 7 & 0xFF for at in range(32))
         wanted = [byte >> bit & 1 for byte in number for bit in range(8)]
 
-        def write(byte: int, one: int, zero: int, slot: int, gap: int) -> Pulses:
-            row: Pulses = []
-            for bit in range(8):
-                row += [-one, slot - one + gap] if byte >> bit & 1 else [-zero, max(slot - zero, 0) + gap]
-            return row
+        def write(byte: int, one: Pulses, zero: Pulses) -> Pulses:
+            return [part for bit in range(8) for part in (one if byte >> bit & 1 else zero)]
 
-        self.touch("ok")
-        self.pass_time(100)
+        self.ok()
         # The shortest and the longest that a reader may take: a reset, a one, a zero, and the start of a bit it reads. Then
         # one at overdrive speed, with the times of upstream's own, which looks at a bit 2 us after it pulled the wire.
-        fast = [100, -480, 480, *write(0x3C, 6, 60, 60, 10)]
-        for words, before, reset, rest, one, zero, slot, gap, look, presence in (
-            ("a fast reader", [100], 480, 480, 1, 60, 60, 1, 15, 68),
-            ("a slow one", [100], 960, 480, 15, 120, 60, 10, 15, 68),
-            ("one at overdrive speed", fast, 70, 49, 1, 8, 9, 1, 2, 9),
+        fast = [100, -480, 480, *write(0x3C, [-6, 64], [-60, 10])]
+        for words, before, reset, rest, one, zero, look, presence in (
+            ("a fast reader", [100], 480, 480, [-1, 60], [-60, 1], 15, 68),
+            ("a slow one", [100], 960, 480, [-15, 55], [-120, 10], 15, 68),
+            ("one at overdrive speed", fast, 70, 49, [-1, 8], [-8, 3], 2, 9),
         ):
             line = [*before, -reset, rest]
             bits = []
             # Its number, and then its memory from the start on.
             for command, count in (([0x33], 64), ([0xF0, 0, 0], len(wanted) - 64)):
                 for byte in command:
-                    line += write(byte, one, zero, slot, gap)
+                    line += write(byte, one, zero)
                 for _ in range(count):
                     bits.append(len(line))
-                    line += [-one, slot - one + gap]
+                    line += one
             start = self.report()
             self.give("ibutton", "line", ",".join(map(str, line)))
+            self.touch("up", LONG)
             while (said := self.look_at("ibutton", "line")) == "busy":
-                self.touch("up")
-            self.tell_load(start, self.pass_time(50))
+                self.touch("up", LONG)
+            self.tell_load(start, self.pass_time(400))
             moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
             pulls = [(moves[at][0], moves[at + 1][0]) for at in range(0, len(moves) - 1, 2)]
             at_reset = sum(map(abs, before)) + reset
@@ -532,8 +528,10 @@ class Signals(Trial):
             # One tick of rest in front of a signal is the price of a pin that nothing moves by accident.
             played = without_ends(played)
             wanted = without_ends(wanted)
-        elif played[-1] > 0:
-            played, wanted = played[: len(wanted)], wanted
+        else:
+            # Nobody can tell the rest from a pulse that is high, so that tick is one, and so is what comes at the end.
+            wanted = wanted[: len(wanted) - (wanted[-1] > 0)]
+            played = played[played[0] > 0 > wanted[0] :][: len(wanted)]
         if len(played) != len(wanted):
             self.tell(name, False, f"{len(played)} pulses, and not {len(wanted)}")
             return
@@ -651,10 +649,13 @@ class Signals(Trial):
             self.judge(f"pulses from {shortest} us, in waves of the field", played, made(4000, shortest, span), 4, "us")
 
     def be_a_key_that_talks(self) -> None:
-        sent = {name: joined(pulses) for name, _, pulses in talking_keys()}
+        sent = {name: pulses * 50 for name, _, pulses in talking_keys()}
+        gap = 125
+        metakom = [-gap, *sent["Metakom 12355678"]]
+        metakom[-1] += gap
         for page in ("no page", "a long page"):
-            for name, wanted in (("pulses", made(2000, 38, 200)), ("Cyfral 1234", sent["Cyfral 1234"] * 50),
-                                 ("Metakom 12355678", sent["Metakom 12355678"] * 50)):
+            for name, wanted in (("pulses", made(2000, 38, 200)), ("Cyfral 1234", sent["Cyfral 1234"]),
+                                 ("Metakom 12355678", metakom)):
                 _, said = self.ok()
                 is_out, waits = said.split()
                 self.tell(f"{name} beside {page}, which keeps the others waiting for {int(waits) / 1000:.1f} ms",
@@ -702,7 +703,7 @@ class Signals(Trial):
                 part(self)
                 self.leave()
             else:
-                self.touch("right")
+                self.touch("right", LONG)
                 self.until(lambda report, number=number: report.trial == number + 1, "the next trial")
         self.check()
 
@@ -714,7 +715,10 @@ def talking_keys() -> Iterator[tuple[str, str, Pulses]]:
         heard = parts.get(f"{name}, as it is sent", {}).get("heard")
         if "sent" in fields and heard and heard != "nothing":
             kind, number = heard.split()
-            yield name, f"{kind} {bytes.fromhex(number).hex(' ').upper()}", unpack(fields["sent"])
+            pulses = unpack(fields["sent"])
+            # Of a Metakom it has the start of the next round too, and the gap before the first one, which is in its end.
+            round_ = pulses[1 : 1 + 2 * 35] if kind == "Metakom" else pulses
+            yield name, f"{kind} {bytes.fromhex(number).hex(' ').upper()}", round_
 
 
 def with_highest_bit(message: str) -> str:

@@ -742,6 +742,7 @@ fn a_ds1996(memory: &mut Memory) -> Emulated<'_> {
 async fn be_a_key(bench: &mut Bench, rings: &mut Rings<'static>, memory: &mut Memory) {
     let permit = pressed().await;
     LETTERS.store(PAGE.len() as u32, Relaxed);
+    REPORT.done.fetch_add(1, Relaxed);
     ibutton!(bench, rings).be(&permit, &mut a_ds1996(memory)).await;
 }
 

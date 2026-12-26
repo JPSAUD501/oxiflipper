@@ -194,6 +194,7 @@ impl<K: Key> Responder<K> {
                     alarm = Some((wire.now(), time));
                 }
             }
+            let is_fast = self.is_fast();
             action = loop {
                 let now = wire.now();
                 if let Some(is_high) = wire.moved() {
@@ -206,7 +207,7 @@ impl<K: Key> Responder<K> {
                         break self.ring();
                     }
                     Some(_) => {}
-                    None if !self.is_fast() || is_over(now, moved, Self::PATIENCE) => return Action::None,
+                    None if !is_fast || is_over(now, moved, Self::PATIENCE) => return Action::None,
                     None if is_over(now, start, Self::LONGEST_STAY) => {
                         self.is_resting = true;
                         self.fell = None;
