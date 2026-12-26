@@ -35,6 +35,7 @@ pub use guests::{Arrival, Guest, Rank, Reply, Yes};
 pub use lock::Code;
 pub use look::Look;
 pub use options::{Choice, Groups, NoOptions, Options};
+pub use oxiflipper_protocol::REFUSED_FOR;
 pub use settings::Settings;
 pub use shell::{Has, Lets, Shell, Unchanged};
 pub use shown::Shown;

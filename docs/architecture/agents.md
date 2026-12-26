@@ -34,7 +34,9 @@ The `.proto` files say it all: the messages, how large each text can be, and for
 | micropb 0.8.0 | 44.5 KB | 6,584 bytes |
 | Ours | 16.3 KB | 48 bytes |
 
-Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 45.7 KB, in a test program that calls everything, and 9.4 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 4.1 KB off.
+Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 45.7 KB, in a test program that calls everything, and 12.2 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 4.1 KB off.
+
+**A link is made in the memory where it stays.** Whoever has the memory gives a `Room`, and `Link::new` makes each part in its place there. A link that is given back by value takes 15 KB of stack while it is made. This way it takes less than 1 KB, by the frames in the code for the chip.
 
 ## Who may act
 

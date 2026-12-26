@@ -12,7 +12,7 @@ use oxiflipper_design::{
     Needs, Pattern, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
-use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_protocol::{REFUSED_FOR, oxi::Effect};
 
 use crate::{
     app::{App, Change, Device, End, Says, Wish},
@@ -56,9 +56,6 @@ const ALONE: u32 = 5 * 60_000;
 const PAUSE: u32 = 80;
 /// How long the picture says that a program did something, in milliseconds.
 const ACTED: u32 = 2_000;
-/// How long a program that the person stopped is refused, in milliseconds. What tries again by itself, with pauses of 1, 2
-/// and 4 seconds, has given up by then.
-const REFUSED_FOR: u32 = 10_000;
 /// Under a question there may be work, and under that some more.
 const DEEPEST: usize = 4;
 

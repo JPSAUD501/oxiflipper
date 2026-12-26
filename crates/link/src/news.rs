@@ -75,7 +75,14 @@ impl News {
     }
 
     /// The first event after a number, for the program at a place. That Back stopped it is for no other one.
-    pub fn after<'j>(&self, number: u32, jobs: &'j Jobs, stops: &Stops, place: Place, now: u64) -> Option<Event<'j>> {
+    pub fn after<'j>(
+        &self,
+        number: u32,
+        jobs: &'j Jobs<'_>,
+        stops: &Stops<'_>,
+        place: Place,
+        now: u64,
+    ) -> Option<Event<'j>> {
         let Self { screen, lock, card, .. } = self;
         let of_jobs = jobs.iter().map(|job| job.event);
         let stop = stops.event(place, now);

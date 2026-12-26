@@ -35,7 +35,7 @@ use oxiflipper_device::{
 };
 #[cfg(feature = "shell")]
 use oxiflipper_device::{DeviceCommands, FileCommands};
-use oxiflipper_link::{Area, Areas, Link, MOST_PAIRINGS, Manners, Order};
+use oxiflipper_link::{Area, Areas, Link, MOST_PAIRINGS, Manners, Order, Room};
 #[cfg(feature = "messages")]
 use oxiflipper_link::{Asked, Ticket};
 #[cfg(feature = "messages")]
@@ -264,7 +264,8 @@ async fn work(files: Files<'_>) {
         .with(Area::Storage)
         .with(Area::Keys)
         .with(Area::Lock);
-    let mut link = Link::<2>::new(areas, [None; MOST_PAIRINGS], some(1));
+    let mut room = Room::<2>::new();
+    let mut link = Link::new(&mut room, areas, [None; MOST_PAIRINGS], some(1));
     #[cfg(feature = "messages")]
     let mut messages = Messages::<2>::new();
     #[cfg(feature = "shell")]
