@@ -29,6 +29,8 @@ use crate::{
 pub const OPEN: usize = 3;
 /// How many more can be under them, of which only a [`Spot`] is left, or which are on the card.
 const FOLDED: usize = 2;
+/// How many can be over the first screen.
+pub(crate) const DEEPEST_CHAIN: usize = OPEN + FOLDED;
 /// How many scenes of one part Back goes by to come out of it. None of them leads that deep.
 const FURTHEST_BACK: usize = 16;
 const _: () = assert!(OPEN < Place::MOST, "the shell does not know whose each of them is");
@@ -123,7 +125,7 @@ pub struct System<R: Registry + OnLine<0>, M: Memory> {
     rooms: [Option<(u32, R::Here<M>)>; OPEN],
     folded: [Option<Left<R, M>>; FOLDED],
     /// The last one is on, and always has a room.
-    chain: [Option<Link>; OPEN + FOLDED],
+    chain: [Option<Link>; DEEPEST_CHAIN],
     /// How many have opened so far.
     openings: u32,
     /// A program opened the last one, and nobody did anything on it since. The next one that a program opens takes its
@@ -196,7 +198,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             first: R::first(),
             rooms: [const { None }; OPEN],
             folded: [const { None }; FOLDED],
-            chain: [None; OPEN + FOLDED],
+            chain: [None; DEEPEST_CHAIN],
             openings: 0,
             is_asked: false,
             loading: None,
@@ -571,7 +573,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         (self.folded[place], self.chain[link]) = (Some(left), Some(Link::Folded(place)));
         if let Some((lowest, _)) = lowest {
             self.chain[lowest..].rotate_left(1);
-            self.chain[OPEN + FOLDED - 1] = None;
+            self.chain[DEEPEST_CHAIN - 1] = None;
         }
         true
     }
@@ -736,7 +738,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     fn clear(&mut self) {
         self.rooms.fill_with(|| None);
         self.folded.fill_with(|| None);
-        self.chain = [None; OPEN + FOLDED];
+        self.chain = [None; DEEPEST_CHAIN];
         self.is_asked = false;
         (self.stand, self.loading) = (None, None);
     }

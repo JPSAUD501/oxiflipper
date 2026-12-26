@@ -30,6 +30,7 @@ use crate::{
     sdcard::SdCard,
     settings::{Lock, Settings},
     shown::{Eye, Known, Painter, Seen, Shown},
+    system::DEEPEST_CHAIN,
     words::{self, common},
     work::{By, Order, Permit, Place, Told, Work, is_same, needs_permit},
 };
@@ -69,8 +70,8 @@ const ACTED: u32 = 2_000;
 /// How long a program that the person stopped is refused, in milliseconds. What tries again by itself, with pauses of 1, 2
 /// and 4 seconds, has given up by then.
 pub const REFUSED_FOR: u32 = 10_000;
-/// Under a question there may be work, and under that some more.
-const DEEPEST: usize = 4;
+/// Under a question there may be work, and that in each area that can be open, and on the first screen.
+const DEEPEST: usize = 2 * (DEEPEST_CHAIN + 1);
 
 /// What the lock calls the person for, from less to more.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
