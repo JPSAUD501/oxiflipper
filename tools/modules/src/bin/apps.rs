@@ -3,6 +3,7 @@
 //! Makes the package of each app, for the folder `apps` of the SD card.
 //!
 //!     cargo apps                             only the packages, with what each takes
+//!     cargo apps counter tetris              only these
 //!     cargo apps --example app_test          also this, with the packages in it for a trial. What comes here is for
 //!                                            `cargo build`
 //!
@@ -29,12 +30,17 @@ const ELSEWHERE: u32 = 0x2001_E000;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let workspace = Workspace::find()?;
+    let mut only: Vec<String> = env::args().skip(1).collect();
+    let more = only.split_off(only.iter().position(|word| word.starts_with('-')).unwrap_or(only.len()));
     let folder = workspace.root.join("target/apps");
     let link = |[code, data]: [u32; 2]| {
         let starts = [("_code", code), ("_data", data)];
         // The apps, and those that are only for a trial.
-        let all = ["--bins", "--examples"];
-        workspace.link("oxiflipper-firmware-apps", "firmware/apps/app.x", &folder, &starts, &all)
+        let these: Vec<&str> = match &only[..] {
+            [] => vec!["--bins", "--examples"],
+            only => only.iter().flat_map(|name| ["--bin", name]).collect(),
+        };
+        workspace.link("oxiflipper-firmware-apps", "firmware/apps/app.x", &folder, &starts, &these)
     };
     let programs = [link(LINKED[0])?, link(LINKED[1])?];
 
@@ -48,6 +54,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let path = file?.path();
             names.push(path.file_stem().and_then(|name| name.to_str()).ok_or("an app has no name")?.to_owned());
         }
+        names.retain(|name| only.is_empty() || only.contains(name));
         names.sort();
         for name in names {
             let files = programs.each_ref().map(|folder| folder.join(among).join(&name));
@@ -55,7 +62,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    let more: Vec<_> = env::args_os().skip(1).collect();
     if !more.is_empty() {
         run(workspace.build("oxiflipper-firmware").env("OXIFLIPPER_APPS", &folder).args(more))?;
     }
