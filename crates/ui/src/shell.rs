@@ -784,7 +784,8 @@ impl<A: App> Shell<A> {
         // A locked device has little to say, until somebody gives the passcode.
         let is_idle = self.scene.is_none()
             && !self.fingers.keys.is_down()
-            && self.locked.as_ref().is_some_and(|lock| !lock.is_asking());
+            && self.locked.as_ref().is_some_and(|lock| !lock.is_asking())
+            && !self.goes_on(Beside::Lock);
         let pause = if is_idle { 10 * PAUSE } else { PAUSE };
         self.is_stale || self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked
     }
@@ -1804,6 +1805,7 @@ impl<A: App> Shell<A> {
             now: self.now,
             age: self.now.wrapping_sub(self.changed),
             ok_down_for: if is_for_held { down_for(Key::Ok) } else { 0 },
+            ok_held_for: self.fingers.keys.ok_held_for(self.now),
             name_late: self.now.wrapping_sub(self.changed).saturating_sub(self.now.wrapping_sub(self.named)),
             names_read: self.names_read,
             reads_all: is_program,
@@ -1861,7 +1863,8 @@ impl<A: App> Shell<A> {
             let down_for = holding.map_or(0, |(_, time)| time);
             let (settings, known) = (&self.settings, self.known());
             let (is_waiting, turns_off) = (self.is_waiting(), self.has.turn_off);
-            locked.show(eye, &lock::State { settings, known, is_waiting, down_for, turns_off });
+            let behind = self.backdrop();
+            locked.show(eye, &lock::State { settings, known, is_waiting, down_for, turns_off, behind });
         } else if let Some(selected) = self.panel {
             self.show_panel(eye, selected);
         } else if let Some(lent) = &self.lent {

@@ -91,6 +91,8 @@ pub struct Moment {
     pub name_late: u32,
     /// For how long OK is down, on its way to a hold.
     pub ok_down_for: u32,
+    /// For how long OK is held since then. There is none while it is not.
+    pub ok_held_for: Option<u32>,
     /// The long names that the person already read: see [`Frame::names_read`]. They rest at their end from the start.
     pub names_read: NamesRead,
     /// Whoever looks reads all of a name at once, as a program does. None has to go by first.

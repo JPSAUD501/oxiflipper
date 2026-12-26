@@ -29,6 +29,8 @@ const ARROWS: Both = Both("Arrows", "Setas");
 const RESET: Both = Both("Reset", "Restaurar");
 const RESETS: Both = Both("Reset?", "Restaurar?");
 const MOVE: Both = Both("Move", "Mover");
+/// Why "Move" does nothing: there is nothing to move it past.
+const ONLY_ONE: Both = Both("Only one", "Só há um");
 const DROP: Both = Both("Drop", "Soltar");
 const NOTHING: Both = Both("Nothing", "Nada");
 /// What is there already is not put there twice.
@@ -381,14 +383,13 @@ impl Home {
             },
             Page::Item { target, selected } => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    show(if at == 0 && self.can_move() {
-                        Row::of(press(MOVE)).icon(Icon::Move)
-                    } else {
-                        Row::of(press(REMOVE)).icon(Icon::Cross)
+                    show(match at {
+                        0 if self.can_move() => Row::of(press(MOVE)).icon(Icon::Move),
+                        0 => Row::fact(sight.say(MOVE), sight.say(ONLY_ONE)).icon(Icon::Move),
+                        _ => Row::of(press(REMOVE)).icon(Icon::Cross),
                     });
                 };
-                let count = 1 + usize::from(self.can_move());
-                let list = Rows { count, selected: *selected, row: &row, empty: None };
+                let list = Rows { count: 2, selected: *selected, row: &row, empty: None };
                 to.view("edit.item", &View::new(label(target, language), Content::Menu(list)));
             }
             Page::Carries { target, from, at } => {
@@ -511,7 +512,10 @@ impl Home {
                 let can_move = self.rows.count.unwrap_or(0) > 1;
                 if is_ok {
                     let target = target.clone();
-                    if can_move && *selected == 0 {
+                    if *selected == 0 {
+                        if !can_move {
+                            return Change::Stay.into();
+                        }
                         let from = self.editor.index();
                         self.screen = Screen::Edit(Page::Carries { target, from, at: from });
                         return Change::Opened.into();
@@ -519,7 +523,7 @@ impl Home {
                     let What::List(list) = self.editor.what else { return Change::Stay.into() };
                     return self.remove(Under::Editor, list, target, around);
                 }
-                (1 + usize::from(can_move), selected)
+                (2, selected)
             }
             Page::Carries { target, from, at } => {
                 if is_ok {
@@ -734,6 +738,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
     give("held", filled(What::Arrows, 7, Page::Rows, &mut core::iter::empty()));
     let badge = || thing("/ext/nfc/Crachá do escritório.nfc");
     give("", filled(list, 2, Page::Item { target: badge(), selected: 0 }, &mut favorites()));
+    give("alone", filled(list, 1, Page::Item { target: badge(), selected: 0 }, &mut core::iter::once(badge())));
     give("", filled(list, 2, Page::Carries { target: badge(), from: 1, at: 0 }, &mut favorites()));
     give("", filled(more, 0, kinds(), &mut menu()));
     give("an-arrow", filled(What::Arrows, 7, Page::Kinds(2), &mut core::iter::empty()));

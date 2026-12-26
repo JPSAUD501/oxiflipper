@@ -3,9 +3,9 @@
 use std::{format, string::String, vec, vec::Vec};
 
 use oxiflipper_design::{
-    Action, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Fact, Found, Frame, Graph, Icon,
-    Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture, Progress, Question, Reached, Reading, Row,
-    Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
+    Action, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face, Fact, Found, Frame, Graph,
+    Grown, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait, Progress, Question,
+    Reached, Reading, Row, Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
@@ -87,11 +87,12 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
         Picture::Number("07:30"),
         Picture::Pins(&pins),
         Picture::Pins(&[(9, "3,3 V")]),
+        Picture::Portrait(Portrait { grown: Grown::Old, face: Face::Angry }),
     ] {
         say(Content::Message(message(picture)));
         say(Content::Invite(message(picture)));
     }
-    for progress in [Progress::Known(40), Progress::Paused(70), Progress::Unknown] {
+    for progress in [Progress::Known(40), Progress::Paused(70), Progress::Unknown, Progress::Left(30)] {
         say(Content::Message(Message { progress: Some(progress), ..message(Picture::Icon(Icon::Update)) }));
     }
     say(Content::Journey(Journey { heading: "Quase", body: "Não desligue", percent: 80 }));

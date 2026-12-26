@@ -590,7 +590,8 @@ impl Flipper {
                     Err(code) => End::Failed(code),
                 }
             }
-            Some((_, Answered::No)) => End::Failed(ProblemCode::Refused),
+            // Only a guest with a third answer has Right, and this question has two.
+            Some((_, Answered::No | Answered::Right)) => End::Failed(ProblemCode::Refused),
             Some((_, Answered::NotAnswered)) => End::Failed(ProblemCode::NotAnswered),
             Some((_, Answered::Locked)) => End::Failed(ProblemCode::Locked),
             Some((_, Answered::NotDone(code))) => End::Failed(code),

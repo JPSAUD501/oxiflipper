@@ -6,7 +6,7 @@ use oxiflipper_animations::{Act, Piece, Play, balloon, balloon_size};
 use oxiflipper_design::{Action, Align, Area, Canvas, Content, Ink, LINE, Text, View, Weight, brand::MARK};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
-use oxiflipper_ui::{Around, Both, NoOptions, SdCard, Shown, Sight, settings::NextOne};
+use oxiflipper_ui::{Around, Backdrop, Both, NoOptions, SdCard, Shown, Sight, settings::NextOne};
 
 use crate::{CELEBRATES, DOLPHIN, say_level};
 
@@ -141,8 +141,16 @@ impl Stage {
 
     /// It goes on where it stood when the screen is there again.
     pub fn work(&self) -> Option<Play> {
-        let plays = self.has_card && !self.is_over && matches!(self.saying, None | Some(Saying::CardWorks));
-        plays.then(|| Play { goes_on: self.act.paused(), ..self.play.clone() })
+        self.plays().filter(|_| matches!(self.saying, None | Some(Saying::CardWorks)))
+    }
+
+    /// Behind the lock it says nothing of its own, so it plays there whatever it has to say here.
+    pub fn plays(&self) -> Option<Play> {
+        (self.has_card && !self.is_over).then(|| Play { goes_on: self.act.paused(), ..self.play.clone() })
+    }
+
+    pub fn has_picture(&self) -> bool {
+        self.act.has_picture()
     }
 
     /// The picture, and nothing to do. What the arrows open is for the person to know, who chose it.
@@ -201,6 +209,12 @@ impl Stage {
         let tail = Some(Tail::LeftCenter);
         give(Piece::Bubble(Some(Bubble { slot: 0, x: 76, y: 16, text, tail, first: 0, last: 0, next: Place::START })));
         give(Piece::Shows { is_other: true, speaks: true, stood: Stood::default() });
+    }
+}
+
+impl Backdrop for Stage {
+    fn draw(&self, canvas: &mut Canvas<'_>) {
+        self.act.draw(canvas);
     }
 }
 

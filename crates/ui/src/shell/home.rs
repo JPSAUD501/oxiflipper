@@ -79,8 +79,8 @@ impl<A: App> Shell<A> {
         for (arrival, since) in self.guests.unanswered() {
             let mut look = Look::new(0, ScreenSays::Nothing, false);
             let reader = &mut Reader { look: &mut look, first: 0 };
-            let guest = arrival.guest();
-            guest.show(arrival, 0, &mut Shown::to(reader, self.known()).of(guest.area()), self.settings.language);
+            let to = &mut Shown::to(reader, self.known());
+            arrival.guest().show(arrival, 0, &mut to.of_guest(arrival, since, self.now), self.settings.language);
             give(look.name(), self.now.wrapping_sub(since));
         }
     }

@@ -108,7 +108,7 @@ fn updater(folder: &Path, language: Language, suffix: &str, turn: Turn, held: &s
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 28] = [
+const POSES: [Pose; 29] = [
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -120,6 +120,18 @@ const POSES: [Pose; 28] = [
         hand.press(Key::Back, HOLD);
     }),
     ("", true, |hand| hand.shell.lock()),
+    ("over-the-dolphin", true, |hand| {
+        // One that plays already, because nothing reads the card here.
+        System::scenes(&mut |words, system| {
+            if words == "an-animation" {
+                let settings = Settings::new(hand.shell.settings.language, hand.shell.settings.turn);
+                hand.shell = Shell::of_scene(system, settings);
+            }
+        });
+        hand.shell.condition = Some(condition());
+        hand.shell.settings.lock_shows.dolphin = true;
+        hand.shell.lock();
+    }),
     ("", true, |hand| {
         hand.lock_with_code();
         hand.press(Key::Back, TAP);

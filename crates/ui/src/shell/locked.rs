@@ -8,6 +8,7 @@ use oxiflipper_design::Signal;
 use super::Shell;
 use crate::{
     app::App,
+    area::Backdrop,
     lock::{Erase, Erased, LockRecord, Locked, Tries},
 };
 
@@ -35,6 +36,22 @@ impl Keeper {
 }
 
 impl<A: App> Shell<A> {
+    /// What is behind the words of the lock, when the person wants it there.
+    pub(super) fn backdrop(&self) -> Option<&dyn Backdrop> {
+        self.app.backdrop().filter(|_| self.settings.lock_shows.dolphin)
+    }
+
+    /// Whether that goes on now: while there is light, and the lock has nothing to ask. Where nothing is to move it only
+    /// goes on until there is a picture.
+    pub(super) fn moves_behind_the_lock(&self) -> bool {
+        let shows = &self.settings.lock_shows;
+        let is_in_sight = self.locked.as_ref().is_some_and(Locked::is_closed)
+            && self.scene.is_none()
+            && !self.guests.is_on()
+            && self.is_awake();
+        is_in_sight && shows.dolphin && (shows.motion || self.app.backdrop().is_none())
+    }
+
     /// What was kept, when the device starts, and before [`Shell::start_up`] and [`Shell::ask_to_forget`]. Without a record
     /// it starts as a new device does.
     pub fn bring_back_lock(&mut self, record: LockRecord, now: u32) {

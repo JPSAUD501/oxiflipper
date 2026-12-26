@@ -7,7 +7,7 @@ use oxiflipper_design::Mark;
 use crate::words::Both;
 
 /// All that can go on beside what the screen itself does. The list is closed, so the person can always see each of them:
-/// it has a mark in the status line, and one that stays on after its screen has a row in the quick panel, too. There is
+/// it is what they look at, or it has a mark in the status line, and one that stays on after its screen has a row in the quick panel, too. There is
 /// one of each kind at a time.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Beside {
@@ -19,12 +19,14 @@ pub enum Beside {
     Listening,
     /// The place from a GPS, for the area that puts it beside what it hears.
     Gps,
+    /// What moves behind the lock, when the person chose that. It only goes on while the lock is what they see.
+    Lock,
     /// An operation that a program asked for and that has no screen. Whatever is open stays open.
     Asked,
 }
 
 impl Beside {
-    pub const ALL: [Self; 5] = [Self::FiveVolts, Self::Beacon, Self::Listening, Self::Gps, Self::Asked];
+    pub const ALL: [Self; 6] = [Self::FiveVolts, Self::Beacon, Self::Listening, Self::Gps, Self::Lock, Self::Asked];
 
     /// Whether it is a switch of the device: it is on until somebody turns it off, whatever is open, also behind the panel
     /// and the lock.
@@ -43,6 +45,8 @@ impl Beside {
             Self::Beacon => Some(Mark::Beacon),
             Self::Listening => Some(Mark::Listening),
             Self::Gps => Some(Mark::Gps),
+            // It is a picture, and in sight.
+            Self::Lock => None,
             // The edge of the display says that a program acts.
             Self::Asked => None,
         }
@@ -53,7 +57,7 @@ impl Beside {
         match self {
             Self::FiveVolts => Both("5 V", "5 V"),
             Self::Beacon => Both("Find me", "Achar"),
-            Self::Listening | Self::Gps | Self::Asked => Both("", ""),
+            Self::Listening | Self::Gps | Self::Lock | Self::Asked => Both("", ""),
         }
     }
 }

@@ -22,14 +22,15 @@ mod tabs;
 mod work;
 
 use oxiflipper_design::{
-    Action, Content, Details, Icon, Key, Line, Message, Name, Picture, Progress, Scroll, Signal, Style, Text, Touch,
-    Turn, View, brand::MARK, within,
+    Action, Content, Details, Face, Grown, Icon, Key, Line, Message, Name, Picture, Portrait, Progress, Scroll, Signal,
+    Style, Text, Touch, Turn, View, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, List, find, label};
 use oxiflipper_ui::{
-    Area, Around, Arrow, At, Both, Card, CardProblem, CardTrouble, Change, End, Ending, Entry, Language, Mood, Nature,
-    NoOptions, Returned, Route, Says, SdCard, Settings, Shown, Sight, Spot, Step, Target, Title, To, Told, Wish,
+    Area, Around, Arrow, At, Backdrop, Beside, Both, Card, CardProblem, CardTrouble, Change, Dolphin, End, Ending,
+    Entry, Language, Mood, Nature, NoOptions, Returned, Route, Says, SdCard, Settings, Shown, Sight, Spot, Step,
+    Target, Title, To, Told, Wish,
     settings::OpensOn,
     words::{card, common},
 };
@@ -440,7 +441,7 @@ impl Home {
         };
         let is_out = sight.card() == Some(SdCard::Missing);
         let message = Message {
-            picture: Picture::Large(&MARK),
+            picture: Picture::Portrait(portrait(dolphin)),
             heading: if is_ready { sight.say(NEW_LEVEL) } else { level.as_str() },
             body: if is_out && !shows_all { sight.say(card::MISSING) } else { body.as_str() },
             progress: percent.filter(|_| !is_out).map(Progress::Known),
@@ -503,6 +504,21 @@ fn say_all(language: Language, points: u32) -> Line {
         Language::English => Line::from_format(format_args!("{points} points in all")),
         Language::Portuguese => Line::from_format(format_args!("{points} pontos ao todo")),
     }
+}
+
+/// It grows up in three pictures, ten levels for each, and the face is its mood.
+fn portrait(dolphin: &Dolphin) -> Portrait {
+    let grown = match dolphin.level() {
+        0..=10 => Grown::Calf,
+        11..=20 => Grown::Adult,
+        _ => Grown::Old,
+    };
+    let face = match dolphin.mood() {
+        Mood::Happy => Face::Happy,
+        Mood::Calm => Face::Calm,
+        Mood::Angry => Face::Angry,
+    };
+    Portrait { grown, face }
 }
 
 fn say_points(language: Language, mood: Mood, now: u32, all: u32) -> Line {
@@ -676,6 +692,10 @@ impl Area for Home {
                 self.goes(Screen::Dolphin)
             }
             Screen::Clock { .. } if is_ok => Step::Go(Route::to(ALARM_PAGE)),
+            // Its portrait moves for as long as OK is held. When it can go up, a slow press does that as any other.
+            Screen::Passport { .. } if touch == Touch::Hold(Key::Ok) && !around.home().dolphin.is_ready() => {
+                Change::Stay.into()
+            }
             Screen::Passport { from, shows_all } if is_ok => {
                 let from = *from;
                 if around.home().dolphin.go_up() {
@@ -816,6 +836,14 @@ impl Area for Home {
             Screen::Record { is_read: false, .. } => Some(Work::Record),
             _ => None,
         }
+    }
+
+    fn beside(&self, beside: Beside) -> Option<Work> {
+        self.stage.plays().filter(|_| beside == Beside::Lock).map(Work::Play)
+    }
+
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
+        self.stage.has_picture().then_some(&self.stage as &dyn Backdrop)
     }
 
     fn begins(&mut self, work: &Work) {

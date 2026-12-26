@@ -57,6 +57,8 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 - **Nobody answers a question on a locked device.** One that was there as it locks is answered with `Locked`, and one that comes later at once. A notice waits, and the lock says that something does.
 - **An alarm rings over the lock, also in silent mode, and opens nothing.** Its vibration and its notes come again with each round, and the display blinks with them. Any key ends it, because who reaches for it in the dark does not look. Back is for a little later. A held Back opens the quick panel as always, and on a locked device nothing more.
 - **A question stands for a minute.** Whoever asked may also not wait that long. In both cases the display says "Expired", so nobody thinks that their yes came in time.
+- **One that counts down shows how much time is left,** with a bar that gets shorter and with no number: in a `Message` a held OK is for every word, so none changes by itself. Its time goes on while the lock or an alarm is over it, and what happens at the end is up to whoever let it come. An empty battery is the first.
+- **A guest can take a third answer, with Right,** when a no would be read in two ways. For an empty battery OK turns the device off, Right keeps it on, and Back puts the notice away while the time goes on. Back has no word there, because it only does what it does everywhere.
 - **After a yes the display says so for a moment,** unless whoever asked still has something to do for it: a phone that is pairing decides too, so what is said then is how that ended. A guest says which of the two it is.
 - **The key that says yes is the key for what it opens.** When a yes leads to a screen that begins something, its permit goes there with it.
 
@@ -66,6 +68,7 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 - **A switch has a row in the panel, right after the lock,** while it is on. The row stays until the panel closes, so a second press turns it on again and nothing else moves under the thumb.
 - **5 V and "Find Flipper" go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen.
 - **What an agent turned on ends with Back and with the lock,** as all that it does. What the person turned on, Back never ends.
+- **The dolphin behind the lock is a picture and nothing more.** It is there when the person chose that, and moves when they chose that too and somebody can see it. It never lights the display or keeps it lit, it reads nothing in the dark, and a question or the passcode over it stops it. When it may not move, its first picture is read once and stands. Upright it is above the words, because they would cover half of it. A cover does not slide down over the display as in upstream: the lock is there on the next frame.
 
 ## The SD card
 

@@ -3,9 +3,10 @@
 use core::ops::Range;
 
 use oxiflipper_design::{
-    Action, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Fact, Found, Frame, Graph, HEIGHT,
-    Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Progress, Question, ROW,
-    Reached, Reading, Row, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn, Value, View, WIDTH, within,
+    Action, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face, Fact, Found, Frame, Graph,
+    Grown, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait,
+    Progress, Question, ROW, Reached, Reading, Row, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn, Value, View,
+    WIDTH, within,
 };
 
 use crate::VERSION;
@@ -104,7 +105,10 @@ crosses_as!(Detail<'a> {
     7 => Carried,
     8 => Strength(level),
 });
-crosses_as!(Progress { 0 => Known(percent), 1 => Paused(percent), 2 => Unknown });
+crosses_as!(Progress { 0 => Known(percent), 1 => Paused(percent), 2 => Unknown, 3 => Left(percent) });
+crosses_as!(Grown { 0 => Calf, 1 => Adult, 2 => Old });
+crosses_as!(Face { 0 => Happy, 1 => Calm, 2 => Angry });
+crosses_whole!(Portrait { grown, face });
 crosses_whole!(Journey<'a> { heading, body, percent });
 crosses_whole!(Fact<'a> { name, value, sideways });
 crosses_whole!(Graph<'a> { number, unit, samples, threshold, marks });
@@ -272,6 +276,10 @@ fn put_message(to: &mut Writer<'_>, message: &Message<'_>) {
             to.put::<u8>(6);
             to.many(pins, MOST_PINS);
         }
+        Picture::Portrait(portrait) => {
+            to.put::<u8>(7);
+            to.put(portrait);
+        }
     }
     to.put(message.heading);
     to.put(message.body);
@@ -298,6 +306,7 @@ enum Shown<'a> {
     Number(&'a str),
     /// So many of the pins beside it.
     Pins(usize),
+    Portrait(Portrait),
 }
 
 impl<'a> Told<'a> {
@@ -311,6 +320,7 @@ impl<'a> Told<'a> {
             4 => Shown::Large(from.take()?),
             5 => Shown::Number(from.take()?),
             6 => Shown::Pins(from.many(&mut pins)?.len()),
+            7 => Shown::Portrait(from.take()?),
             _ => return Err(Bad),
         };
         Ok(Self { picture, pins, heading: from.take()?, body: from.take()?, progress: from.take()? })
@@ -325,6 +335,7 @@ impl<'a> Told<'a> {
             Shown::Large(drawing) => Picture::Large(drawing),
             Shown::Number(number) => Picture::Number(number),
             Shown::Pins(count) => Picture::Pins(&self.pins[..*count]),
+            Shown::Portrait(portrait) => Picture::Portrait(*portrait),
         };
         Message { picture, heading: self.heading, body: self.body, progress: self.progress }
     }
