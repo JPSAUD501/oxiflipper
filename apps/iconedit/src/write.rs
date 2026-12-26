@@ -189,8 +189,3 @@ pub fn typed(bytes: impl Iterator<Item = u8>) -> impl Iterator<Item = u8> {
     });
     digits.chain(*b"\n\n")
 }
-
-/// The name of a file, or of an animation, before what is in it.
-pub fn typed_name(name: &str) -> impl Iterator<Item = u8> {
-    name.bytes().chain(*b"\n\n")
-}
