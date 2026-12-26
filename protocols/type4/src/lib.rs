@@ -28,7 +28,7 @@ pub use container::Container;
 pub use emulated::Emulated;
 pub use file::Loading;
 pub use reader::Reading;
-pub use tag::Tag;
+pub use tag::{Rest, Tag};
 pub use version::{Chip, Program, Version};
 pub use writer::Writing;
 

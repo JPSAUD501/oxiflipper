@@ -34,7 +34,7 @@ pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
 pub use log::Log;
-pub use near::{Guise, Near, NearFault};
+pub use near::{Field, Guise, Near, NearFault, Reach};
 pub use person::{Battery, Charge, Person};
 pub use random::{NoneLeft, Pool, Random};
 pub use settings::{Settings, Store, Stored, Unkept};

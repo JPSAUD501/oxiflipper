@@ -63,6 +63,12 @@ impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
         }
     }
 
+    /// Turns the field on for this technology, and says nothing in it.
+    pub async fn on(&mut self, technology: Technology) -> Result<(), Fault> {
+        self.job.prepare().await?;
+        self.settle(technology).await
+    }
+
     async fn turn_off(&mut self, off: Cycles) -> Result<(), Fault> {
         let radio = &mut *self.job.0;
         self.technology = None;
@@ -97,8 +103,11 @@ impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
         let radio = &mut *self.job.0;
         radio.bus.command(Command::Stop)?;
         radio.bus.command(Command::ResetGain)?;
-        // Without a moment, somebody was dropped while the air was not quiet, and it is quiet from here on.
-        let ready = self.quiet.take().unwrap_or_else(|| radio.line.now()).plus(send.gap);
+        // Without a moment, somebody was dropped while the air was not quiet, and it is quiet from here on. One that is
+        // minutes ago would look as if it was still to come.
+        let now = radio.line.now();
+        let quiet = self.quiet.take().unwrap_or(now);
+        let ready = if now.since(quiet) >= send.gap { now } else { quiet.plus(send.gap) };
 
         let question = Question::new(send);
         radio.bus.write(Register::TypeA, &[question.type_a(send.listen.receive)])?;

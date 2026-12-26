@@ -4,7 +4,7 @@ use core::convert::Infallible;
 
 use embedded_hal::spi::SpiDevice;
 use oxiflipper_nfc::a::{Identity, Uid};
-use oxiflipper_nfc::{Card, Cycles, Frame, Reply};
+use oxiflipper_nfc::{Card, Cycles, Frame, Front as Guise, Reply};
 
 use crate::bus::Bus;
 use crate::load::Coding;
@@ -25,24 +25,6 @@ const NEXT_ANSWER: u32 = 128;
 
 /// How long an ISO15693 reader is silent before the driver looks whether its field is still there.
 const SILENT: Cycles = Cycles::millis(50);
-
-/// What the chip has to know about a card before a reader comes. There is none of type B, because the chip cannot be one.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Guise {
-    /// The chip lets itself be chosen, and then says so with [`Card::chosen`]. It cannot with a number of ten bytes: the
-    /// card is told every question then.
-    A(Identity),
-    /// The chip answers the question who is there, and then says so with [`Card::chosen`].
-    F {
-        /// As it goes over the air, with the high byte first.
-        system: [u8; 2],
-        /// Its number, which the standard calls IDm.
-        number: [u8; 8],
-        /// What it can do and how fast, which the standard calls PMm.
-        abilities: [u8; 8],
-    },
-    V,
-}
 
 /// Who gets what a reader says.
 #[derive(Clone, Copy, PartialEq, Eq)]

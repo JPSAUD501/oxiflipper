@@ -12,7 +12,7 @@ use model::{Answers, Door, Echo, Script, Shared, beside, chip, frame, meet, pass
 use oxiflipper_nfc::a::{self, Identity, Uid};
 use oxiflipper_nfc::blocks::{Answering, Application, Asking, Ats, Introduced, Message, Next, Talk, Work};
 use oxiflipper_nfc::{Checksum, Cycles, Frame, Reader, Receive, Technology, Trouble, b};
-use oxiflipper_st25r3916::{Guise, Radio};
+use oxiflipper_st25r3916::{Guise, Line, Radio};
 use proptest::prelude::*;
 
 const FOUR: Uid = Uid::Four([0xDE, 0xAD, 0xBE, 0xEF]);
@@ -228,6 +228,30 @@ fn iso15693_goes_both_ways() {
     assert_eq!(card.heard, questions.each_ref().map(text));
     assert_eq!(reader.heard, answers.each_ref().map(text));
     assert_eq!(card.lost, 1);
+}
+
+/// Whoever talks frame by frame can think for longer than two moments can be compared.
+#[test]
+fn a_field_stays_on_for_a_reader_that_thinks_for_minutes() {
+    let world = world();
+    let (reader_door, card_door) = (chip(&world), chip(&world));
+    let mut card = Answers::new(Cycles(4352), [frame("01"), frame("02")]);
+    let mut other = started(&reader_door);
+    let mut last = Script::new(Technology::V, [frame("260100")]);
+    let talking = async {
+        let mut reading = other.reading();
+        reading.on(Technology::V).await.expect("the chip is well");
+        reading.talk(&mut Script::new(Technology::V, [frame("02")])).await.expect("the chip is well");
+        for _ in 0..4 {
+            pass(&reader_door, Cycles::millis(50_000)).await;
+        }
+        let start = reader_door.now();
+        reading.talk(&mut last).await.expect("the chip is well");
+        reader_door.now().since(start)
+    };
+    let took = beside((&card_door, &Guise::V, &mut card), talking);
+    assert!(took < Cycles::millis(20), "{took:?}");
+    assert_eq!((last.heard, card.lost), (vec!["02/8".to_owned()], 0));
 }
 
 /// A reader can ask for an answer at a quarter of the rate, where each part of it takes four times as long.

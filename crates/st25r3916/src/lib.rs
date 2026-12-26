@@ -47,10 +47,11 @@ use oxiflipper_nfc::{Cycles, Frame};
 use bus::Bus;
 use registers::{Command, Interrupts, Register, display, operation};
 
-pub use card::Guise;
 pub use doors::{Line, Moment, Wires};
 pub use field::Watching;
 pub use load::Load;
+/// What the chip has to know about a card before a reader comes. There is none of type B, because the chip cannot be one.
+pub use oxiflipper_nfc::Front as Guise;
 pub use reader::Reading;
 
 /// Why the chip cannot go on. Whatever goes wrong with a card is not here: the reader is told about that.
