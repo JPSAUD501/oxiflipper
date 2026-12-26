@@ -160,6 +160,14 @@ impl<A: App> Shell<A> {
             }
         }
         if is_wanted {
+            let unheard = match &told {
+                Told::Found(found) if beside.lasts() => self.app.unheard(&work, found),
+                _ => None,
+            };
+            if let Some(arrival) = unheard {
+                // With no room left there are others that the person has to see first.
+                let _ = self.come(arrival);
+            }
             self.go_on_with(|app, device| app.heard_beside(&work, place, told, device));
         }
         Some(is_wanted)
