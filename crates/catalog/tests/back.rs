@@ -40,7 +40,7 @@ const SCENE: &str = "scene";
 enum Wanted {
     /// By an area, in this scene.
     Real(u32, Ticket),
-    MadeUp(Work),
+    MadeUp(Box<Work>),
 }
 
 impl oxiflipper_ui::Work for Wanted {
@@ -161,7 +161,7 @@ impl App for Stage {
             Beside::Gps => look_in("/ext/gps"),
             _ => return None,
         };
-        is_listening.then_some((Wanted::MadeUp(work), place))
+        is_listening.then_some((Wanted::MadeUp(Box::new(work)), place))
     }
 
     fn lasting(&self, beside: Beside) -> Option<Wanted> {
@@ -169,7 +169,7 @@ impl App for Stage {
         let what = infrared::What::Named { path, name: Default::default() };
         let work =
             Work::Infrared(infrared::Work::Send { what, how: infrared::How::Held, from: infrared::Through::Inside });
-        beside.lasts().then_some(Wanted::MadeUp(work))
+        beside.lasts().then_some(Wanted::MadeUp(Box::new(work)))
     }
 
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
@@ -177,7 +177,7 @@ impl App for Stage {
     }
 
     fn does(&mut self, request: &Request<'_>, _: &mut Device<'_>) -> Option<Result<Wanted, ProblemCode>> {
-        matches!(request, Request::TagRead(_)).then(|| Ok(Wanted::MadeUp(look_in("/ext/nfc"))))
+        matches!(request, Request::TagRead(_)).then(|| Ok(Wanted::MadeUp(Box::new(look_in("/ext/nfc")))))
     }
 
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
@@ -374,7 +374,7 @@ impl Play {
     fn begin(&mut self, order: Order<Wanted>) {
         let Order { number, work, by, permit, place, beside } = order;
         let order = match work {
-            Wanted::MadeUp(work) => Order { number, work, by, permit, place, beside },
+            Wanted::MadeUp(work) => Order { number, work: *work, by, permit, place, beside },
             Wanted::Real(_, work) => {
                 let ticket = Order { number, work, by, permit, place, beside };
                 let work = self.shell.app().system.work_of(&ticket).expect("its screen is on");

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
 use core::num::NonZeroU8;
 
 use oxiflipper_design::Line;
 use oxiflipper_subghz::Protocol;
-use oxiflipper_ui::Language;
+use oxiflipper_ui::{Language, Stays};
 
 use crate::{Heard, words};
 

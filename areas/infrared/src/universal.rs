@@ -4,8 +4,8 @@
 //! is made of what did.
 
 use oxiflipper_design::{
-    Action, Axis, Content, Detail, Icon, Key, Line, Message, Name, Pad, Picture, Progress, Row, Side, Text,
-    Touch, View, Weight, leap, step,
+    Action, Axis, Content, Detail, Icon, Key, Line, Message, Name, Pad, Picture, Progress, Row, Side, Text, Touch,
+    View, Weight, leap, step,
 };
 use oxiflipper_protocol::oxi::{ProblemCode, Request};
 use oxiflipper_ui::{Around, At, Both, Change, Language, Shown, Step, words::common};
@@ -27,16 +27,16 @@ pub(crate) struct Universal;
 impl Scenes for Universal {
     const PART: u8 = 2;
 
-    fn open(at: At<'_>, options: &Options) -> Option<Infrared> {
+    fn open(area: &mut Infrared, at: At<'_>, _: &Options) -> Option<()> {
         let At { entry: "universal", row, .. } = at else { return None };
-        Some(Infrared::empty(Screen::Universal { selected: row.unwrap_or(0).min(LIBRARIES.len()) }, options))
+        area.screen = Screen::Universal { selected: row.unwrap_or(0).min(LIBRARIES.len()) };
+        Some(())
     }
 
-    fn ask(request: &Request<'_>, options: &Options) -> Result<Infrared> {
+    fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<()> {
         match request {
             Request::InfraredLibraries(asked) => {
-                let screen = Screen::Asked(Asked::Libraries { from: asked.from.max(1) });
-                Ok(Infrared { screen, ..Infrared::at("", options)? })
+                area.is_asked("", Screen::Asked(Asked::Libraries { from: asked.from.max(1) }))
             }
             Request::InfraredTry(asked) => {
                 let mut names = Names::default();
@@ -47,8 +47,8 @@ impl Scenes for Universal {
                 if to.is_some_and(|to| to < from) {
                     return Err(ProblemCode::Invalid);
                 }
-                let screen = Screen::Trying { at: 0, from, sent: from - 1, to, model: Line::default() };
-                Ok(Infrared { screen, keys: Keys::Library(names), ..Infrared::at(asked.path, options)? })
+                area.keys = Keys::Library(names);
+                area.is_asked(asked.path, Screen::Trying { at: 0, from, sent: from - 1, to, model: Line::default() })
             }
             _ => Err(ProblemCode::Unsupported),
         }

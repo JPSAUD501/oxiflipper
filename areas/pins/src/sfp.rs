@@ -3,9 +3,8 @@
 //! An SFP module for a network: who made it, what it can do, and how warm and how bright it is right now. The places of
 //! the fields are those of SFF-8472.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Content, Details, Fact, Icon, Line, Name, Picture, Scroll, Signal, Text, Touch, View};
-use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     options::{Options, same},

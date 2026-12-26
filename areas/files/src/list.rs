@@ -3,8 +3,8 @@
 //! A list of things as the person goes through it. Only a part of it is at hand, and the next one comes before they get
 //! there.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_ui::Stays;
 
 use crate::{
     rows::{Row, Rows},

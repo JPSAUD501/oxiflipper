@@ -16,7 +16,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Found, Gave, Infrared, Options, Reason, Work,
+    Found, Infrared, Options, Reason, Work,
     button::Kind,
     editing::Editing,
     keys::{Keys, Learned, Names},
@@ -32,8 +32,9 @@ use crate::{
 pub(crate) trait Scenes {
     const PART: u8;
 
-    fn open(at: At<'_>, options: &Options) -> Option<Infrared>;
-    fn ask(request: &Request<'_>, options: &Options) -> Result<Infrared, ProblemCode>;
+    /// Nothing in the area is another than its [`Default`] yet, but what the options say.
+    fn open(area: &mut Infrared, at: At<'_>, options: &Options) -> Option<()>;
+    fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<(), ProblemCode>;
     fn see(area: &Infrared, to: &mut Shown<'_>, sight: &Sight<'_, Options>);
     /// A key that is neither OK nor Back.
     fn arrow(area: &mut Infrared, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step;
@@ -168,25 +169,28 @@ impl<S: Scenes> Part<S> {
 }
 
 impl<S: Scenes> Door<Infrared> for Part<S> {
-    fn open(&self, to: Opens<'_>, into: &mut Option<Infrared>, around: &mut Around<'_, '_, Options>) {
+    fn open(&self, area: &mut Infrared, to: Opens<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         let at = match to {
             Opens::Screen(at) => at,
             Opens::File(path) => At { about: path, ..At::START },
             // A remote has many buttons, so none is meant.
-            Opens::Use(_) | Opens::Errand(_) => return,
+            Opens::Use(_) | Opens::Errand(_) => return None,
         };
-        *into = S::open(at, around.options).map(|area| Infrared { on: S::PART, ..area });
+        Self::is_on(area);
+        area.goes_by(around.options);
+        S::open(area, at, around.options)
     }
 
     fn ask(
         &self,
+        area: &mut Infrared,
         request: &Request<'_>,
-        into: &mut Option<Infrared>,
         around: &mut Around<'_, '_, Options>,
     ) -> Result<(), ProblemCode> {
-        let gave = Gave { operation: request.operation(), ..Gave::default() };
-        *into = Some(Infrared { on: S::PART, gave, ..S::ask(request, around.options)? });
-        Ok(())
+        Self::is_on(area);
+        area.goes_by(around.options);
+        area.gave.operation = request.operation();
+        S::ask(area, request)
     }
 
     fn nature(&self, area: &Infrared) -> Nature {
@@ -227,13 +231,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
         S::see(area, to, sight);
     }
 
-    fn touch(
-        &self,
-        area: &mut Infrared,
-        touch: Touch,
-        is_ok: bool,
-        around: &mut Around<'_, '_, Options>,
-    ) -> Step {
+    fn touch(&self, area: &mut Infrared, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         Self::is_on(area);
         area.gave.operation = None;
         let step = if let Some(step) = S::types(area, touch, is_ok, around) {

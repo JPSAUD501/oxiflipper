@@ -25,10 +25,9 @@ use crate::{
 /// What does the works is not in here. A job borrows what it holds while it waits, and a safe crate cannot keep such a
 /// job in the room that it borrows from.
 pub trait Door<A: Area> {
-    /// Puts the area in its place, or nothing when it does not have this.
-    fn open(&self, to: To<'_>, into: &mut Option<A>, around: &mut Around<'_, '_, A::Options>);
+    fn open(&self, area: &mut A, to: To<'_>, around: &mut Around<'_, '_, A::Options>) -> Option<()>;
 
-    fn ask(&self, _: &Request<'_>, _: &mut Option<A>, _: &mut Around<'_, '_, A::Options>) -> Result<(), ProblemCode> {
+    fn ask(&self, _: &mut A, _: &Request<'_>, _: &mut Around<'_, '_, A::Options>) -> Result<(), ProblemCode> {
         Err(ProblemCode::Unsupported)
     }
 
@@ -97,18 +96,17 @@ pub trait Door<A: Area> {
 pub struct Whole;
 
 impl<A: Area> Door<A> for Whole {
-    fn open(&self, to: To<'_>, into: &mut Option<A>, around: &mut Around<'_, '_, A::Options>) {
-        *into = A::open(to, around);
+    fn open(&self, area: &mut A, to: To<'_>, around: &mut Around<'_, '_, A::Options>) -> Option<()> {
+        area.open(to, around)
     }
 
     fn ask(
         &self,
+        area: &mut A,
         request: &Request<'_>,
-        into: &mut Option<A>,
         around: &mut Around<'_, '_, A::Options>,
     ) -> Result<(), ProblemCode> {
-        *into = Some(A::ask(request, around)?);
-        Ok(())
+        area.ask(request, around)
     }
 
     fn nature(&self, area: &A) -> Nature {

@@ -2,13 +2,12 @@
 
 //! What the screens want done, and what comes of it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{Antenna, Barred, Limits, Region};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
-use oxiflipper_ui::Needs;
+use oxiflipper_ui::{Needs, Stays};
 
 use crate::{Modulation, Module, Options, Repeats, WhenFull};
 

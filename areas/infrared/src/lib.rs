@@ -40,7 +40,7 @@ pub use light::{Light, Out};
 pub use screen::Layer;
 pub use work::{Edit, Found, Given, HearAs, How, Looks, Reason, Through, To, Trouble, What, Which, Work};
 
-use keys::{Keys, Names};
+use keys::Keys;
 use screen::{Goal, Screen, Used};
 use work::ROWS;
 
@@ -142,6 +142,13 @@ const FOLDER: &str = "/ext/infrared";
 const ASSETS: &str = "/ext/infrared/assets/";
 const REMOTE: &str = ".ir";
 
+/// Nothing is open or learned yet.
+impl Default for Infrared {
+    fn default() -> Self {
+        Self::new(Screen::Root { selected: 0, waits: None }, Keys::Learned(Learned::new(Kind::Any)))
+    }
+}
+
 impl Infrared {
     fn new(screen: Screen, keys: Keys) -> Self {
         Self {
@@ -165,22 +172,8 @@ impl Infrared {
         }
     }
 
-    /// Where nothing was opened or learned yet.
-    fn empty(screen: Screen, options: &Options) -> Self {
-        Self::new(screen, Keys::Learned(Learned::new(options.kind))).with(options)
-    }
-
-    fn with(mut self, options: &Options) -> Self {
-        self.goes_by(options);
-        self
-    }
-
     const fn goes_by(&mut self, options: &Options) {
         (self.through, self.hear_as, self.layer) = (options.through(self.takes_over), options.hear_as, options.layer);
-    }
-
-    fn of(path: Line, then: Goal) -> Self {
-        Self { path, ..Self::new(Screen::Opening { then }, Keys::Saved(Names::default())) }
     }
 }
 
@@ -238,10 +231,8 @@ impl Area for Infrared {
     }
 
     /// This and the ones below are for whoever has all of the code.
-    fn open(to: Opens<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
-        let mut area = None;
-        Self::code(0).open(to, &mut area, around);
-        area
+    fn open(&mut self, to: Opens<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
+        Self::code(0).open(self, to, around)
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

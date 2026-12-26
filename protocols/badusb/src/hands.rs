@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_hid::{Buttons, Key, Keyboard, Media, Modifiers, Mouse, Report, Slots};
+use oxiflipper_stays::Stays;
 
 use crate::command::{Chord, Code, Command, Doubt, Fault, Press};
 

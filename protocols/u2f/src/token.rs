@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_files::{Error, Fault};
 use oxiflipper_hash::sha256;
+use oxiflipper_stays::Stays;
 
 use crate::certificate::{self, Pen, Signature};
 use crate::doors::{Card, Chip, ChipFault};

@@ -8,8 +8,8 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::Carrier;
 
 use crate::{
-    Gave, Held, Infrared, Options,
-    screen::Goal,
+    Gave, Held, Infrared,
+    screen::Screen,
     work::{Given, Lengths, ROWS},
 };
 
@@ -60,9 +60,10 @@ impl Said<'_> {
 }
 
 impl Infrared {
-    /// What a program asks for of this file. The screen comes from what it asks.
-    pub fn at(path: &str, options: &Options) -> Result<Self> {
-        Ok(Self::of(whole(path, ProblemCode::Invalid)?, Goal::Leave).with(options))
+    /// What a program asks for of this file.
+    pub fn is_asked(&mut self, path: &str, screen: Screen) -> Result<()> {
+        (self.path, self.screen) = (whole(path, ProblemCode::Invalid)?, screen);
+        Ok(())
     }
 }
 

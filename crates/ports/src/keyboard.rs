@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::future::poll_fn;
 use core::task::{Context, Poll};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Address, Lamps, Name, Pairing, Report, UsbIdentity};

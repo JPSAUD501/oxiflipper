@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::cell::Cell;
 use core::ops::ControlFlow;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::{Line, free_name};
 use oxiflipper_ports::{Files, Path};

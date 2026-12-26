@@ -39,7 +39,11 @@ struct Pretend {
 impl Links for Pretend {
     fn stack(&self) -> Stack {
         let version = |kind| StackVersion { major: 1, minor: 20, patch: 0, kind };
-        Stack { found: self.has_stack.then_some(version(StackKind::Light)), needed: version(StackKind::Light), is_fit: self.has_stack }
+        Stack {
+            found: self.has_stack.then_some(version(StackKind::Light)),
+            needed: version(StackKind::Light),
+            is_fit: self.has_stack,
+        }
     }
 
     fn peer(&self, at: usize) -> Option<Peer> {

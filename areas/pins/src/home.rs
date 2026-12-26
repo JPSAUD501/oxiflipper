@@ -2,9 +2,8 @@
 
 //! The first list: what a person does with the header, in the order of how many do it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Content, Detail, List, Name, Row, Signal, Touch, View, step};
-use oxiflipper_ui::{Change, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Change, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     options::Options,

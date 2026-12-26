@@ -3,11 +3,10 @@
 //! The pages that are lists: which rows each one has, when a row is there, and what it says. What a row changes is a
 //! setting of the device, so its words, its values and who may change it come from there.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Detail, Name, Row, Text};
 use oxiflipper_ports::machine::CardIs;
-use oxiflipper_ui::{Words, 
-    Both, By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Target,
+use oxiflipper_ui::{
+    Both, By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Stays, Target, Words,
     options::{Kind, LONGEST, NoOptions, Setting},
     settings::{Alarms, DateOrder, Hours, NamesBy},
     words::{LANGUAGE, card, common},
@@ -457,9 +456,13 @@ impl Page {
                 Item::Set(Named::LineFrame),
                 Item::Set(Named::LineDarkBand),
             ],
-            Self::Dolphin => {
-                &[Item::Level, Item::Points, Item::Anger, Item::Set(Named::DolphinAngrierAfter), Item::Set(Named::DolphinAlwaysHappy)]
-            }
+            Self::Dolphin => &[
+                Item::Level,
+                Item::Points,
+                Item::Anger,
+                Item::Set(Named::DolphinAngrierAfter),
+                Item::Set(Named::DolphinAlwaysHappy),
+            ],
             Self::Sound => &[
                 Item::Set(Named::DeviceSound),
                 Item::Set(Named::VibrationKeys),

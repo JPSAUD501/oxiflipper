@@ -10,6 +10,8 @@ use cortex_m::asm;
 use embassy_executor::InterruptExecutor;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 
+#[allow(dead_code, reason = "the loader uses the rest of it")]
+mod arena;
 mod bench;
 mod board;
 mod bus;
@@ -22,6 +24,7 @@ mod interrupts;
 mod keys;
 mod light;
 mod power;
+mod rooms;
 mod semaphore;
 mod shared;
 mod signals;

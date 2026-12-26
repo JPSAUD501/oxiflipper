@@ -28,30 +28,30 @@ pub(crate) struct Learning;
 impl Scenes for Learning {
     const PART: u8 = 1;
 
-    fn open(at: At<'_>, options: &Options) -> Option<Infrared> {
-        Some(Infrared::empty(
-            match at.entry {
-                "learn" => Infrared::listen(0),
-                "learn.kind" => Infrared::kinds(options.kind),
-                "learned" => Screen::Opening { then: Goal::Learned },
-                _ => return None,
-            },
-            options,
-        ))
+    fn open(area: &mut Infrared, at: At<'_>, options: &Options) -> Option<()> {
+        area.screen = match at.entry {
+            "learn" => {
+                area.keys = Keys::Learned(Learned::new(options.kind));
+                Infrared::listen(0)
+            }
+            "learn.kind" => Infrared::kinds(options.kind),
+            "learned" => Screen::Opening { then: Goal::Learned },
+            _ => return None,
+        };
+        Some(())
     }
 
-    fn ask(request: &Request<'_>, options: &Options) -> Result<Infrared> {
+    fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<()> {
         let Request::InfraredListen(asked) = request else { return Err(ProblemCode::Unsupported) };
         let hear_as = match asked.hear_as {
-            InfraredListenHearAs::Chosen => options.hear_as,
+            InfraredListenHearAs::Chosen => area.hear_as,
             InfraredListenHearAs::Automatic => HearAs::Automatic,
             InfraredListenHearAs::Known => HearAs::Known,
             InfraredListenHearAs::Raw => HearAs::Raw,
         };
         let most = u8::try_from(asked.count.max(1)).ok().filter(|most| usize::from(*most) <= Learned::EXTRA);
-        let most = Some(most.ok_or(ProblemCode::Invalid)?);
-        let keys = Keys::Learned(Learned::new(Kind::Any));
-        Ok(Infrared { screen: Infrared::listen(0), keys, hear_as, most, ..Infrared::at("", options)? })
+        (area.hear_as, area.most) = (hear_as, Some(most.ok_or(ProblemCode::Invalid)?));
+        area.is_asked("", Infrared::listen(0))
     }
 
     fn see(area: &Infrared, to: &mut Shown<'_>, sight: &See<'_>) {
@@ -170,7 +170,8 @@ impl Scenes for Learning {
                 let (hear_as, session, most) = (area.hear_as, area.session, area.most);
                 // Of what a program asks for nobody lost anything, and another signal for one button is over with the
                 // first one.
-                let is_kept = most.is_none() && learned.count() > 0 && !matches!(learned.purpose(), Purpose::Replace(_));
+                let is_kept =
+                    most.is_none() && learned.count() > 0 && !matches!(learned.purpose(), Purpose::Replace(_));
                 let is_added = is_kept && learned.purpose() == Purpose::Add;
                 let path = if is_added { area.path.clone() } else { Line::default() };
                 Some(Work::Learn { hear_as, session, most, learned: is_kept.then(|| learned.clone()), path })

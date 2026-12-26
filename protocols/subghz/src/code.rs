@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::{fmt, str};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_files::{Data, Items, Line};
 use oxiflipper_signal::bits;

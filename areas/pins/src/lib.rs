@@ -9,12 +9,10 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Signal, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, Ending, Entry, Errand, Nature, Says, Shown, Sight, Spot, Step, To, Told,
-    Work as _,
+    Area, Around, At, Card, Change, Ending, Entry, Nature, Says, Shown, Sight, Spot, Stays, Step, To, Told, Work as _,
 };
 
 mod agent;
@@ -146,6 +144,12 @@ impl Current {
             Self::Door(_) => Place::Door,
             Self::Modules(_) => Place::Modules,
         })))
+    }
+}
+
+impl Default for Pins {
+    fn default() -> Self {
+        Self::new(Current::Home(Home::new(0)))
     }
 }
 
@@ -282,11 +286,11 @@ impl Area for Pins {
     type Found = Found;
     type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         let options = &*around.options;
         let To::Screen(At { entry, about: "", row }) = to else { return None };
-        let tool = match entry {
-            "" => return Some(Self::new(Current::Home(Home::new(row.unwrap_or(0))))),
+        self.tool = match entry {
+            "" => Current::Home(Home::new(row.unwrap_or(0))),
             // Only a key that says so makes it begin.
             "serial" => Current::Serial(Serial::new(options)),
             "pin" => Current::open(Place::Control, options),
@@ -298,7 +302,8 @@ impl Area for Pins {
             "modules" => Current::open(Place::Modules, options),
             _ => return None,
         };
-        Some(Self { is_direct: true, ..Self::new(tool) })
+        self.is_direct = !entry.is_empty();
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -409,10 +414,10 @@ impl Area for Pins {
             }
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let (tool, until) = agent::open(request, around.options)?;
-        let asked = request.operation().map(Asked::new);
-        Ok(Self { is_direct: true, until, asked, ..Self::new(tool) })
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        (self.tool, self.until) = agent::open(request, around.options)?;
+        (self.is_direct, self.asked) = (true, request.operation().map(Asked::new));
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {

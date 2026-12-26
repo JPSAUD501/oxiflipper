@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::fmt::Write as _;
 use core::ops::ControlFlow;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Data, Line as Written, Place as TextPlace, header};

@@ -11,8 +11,9 @@ use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::Ending;
 
 use super::{
-    FNV, Failure, Kept, OTHER, Ports, Result, buttons, digest, ending, go_out, is_free,
-    kind, library::{Shelf, Signals}, next, path_of, play, remotes,
+    FNV, Failure, Kept, OTHER, Ports, Result, buttons, digest, ending, go_out, is_free, kind,
+    library::{Shelf, Signals},
+    next, path_of, play, remotes,
 };
 use crate::{
     ASSETS, Found, Held, Reason,

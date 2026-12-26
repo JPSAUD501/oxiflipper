@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_signal::Crc;
+use oxiflipper_stays::Stays;
 
 /// The number that a key of Dallas has from the factory, in the order in which it is sent, shown and kept: its family,
 /// a serial number of six bytes, and a check.

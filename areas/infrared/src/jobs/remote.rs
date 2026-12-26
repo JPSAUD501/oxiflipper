@@ -12,13 +12,7 @@ use crate::{
 };
 
 /// Does a work of the first part to its end, or until it is told to stop.
-pub async fn run(
-    work: &Work,
-    ports: Ports<'_>,
-    held: &mut Held,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Ending {
+pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
     let Ports { mut files, out, pins, clock, .. } = ports;
     let result = match work {
         Work::Open { path } => stop.race(|| open(&mut files, path.as_str(), held, tell)).await,

@@ -2,7 +2,6 @@
 
 //! The five tabs: what can be read, the favorites, the remotes, the cards, and the main menu.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Picture, Row, Tabs, Text, Touch, View, step,
     within,
@@ -10,7 +9,7 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, MENU, TABS, icon, label};
 use oxiflipper_ui::{
-    Around, Both, Change, NoOptions, Route, SdCard, Shown, Sight, Step, Target, Wish,
+    Around, Both, Change, NoOptions, Route, SdCard, Shown, Sight, Stays, Step, Target, Wish,
     words::{card, common},
 };
 

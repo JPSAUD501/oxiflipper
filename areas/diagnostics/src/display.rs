@@ -2,13 +2,12 @@
 
 //! The test of every dot of the display, of its voltages, and of how fast it draws.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Align, Area, Canvas, Content, Detail, Icon, Ink, Key, List, Row, Text, Touch, View, Weight, step,
 };
 use oxiflipper_ports::bench::Panel;
 use oxiflipper_protocol::oxi::{DisplayTest, DisplayTestPattern, DisplayTestResult, JobFound};
-use oxiflipper_ui::{Around, Both, Change, Choice as _, End, Nature, Shown, Sight, words::common};
+use oxiflipper_ui::{Around, Both, Change, Choice as _, End, Nature, Shown, Sight, Stays, words::common};
 
 use crate::{
     Bias, Give, Options, Place, Screen, What,

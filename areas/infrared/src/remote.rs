@@ -4,20 +4,18 @@
 //! smallest one, because it is there between a favorite and the light.
 
 use oxiflipper_design::{
-    Action, Axis, Content, Detail, Fact, Icon, Key, Line, Message, Name, Pad, Picture, Row, Scroll, Side, Text,
-    Touch, Value, View, leap, step, within,
+    Action, Axis, Content, Detail, Fact, Icon, Key, Line, Message, Name, Pad, Picture, Row, Scroll, Side, Text, Touch,
+    Value, View, leap, step, within,
 };
 use oxiflipper_protocol::oxi::{InfraredSend, ProblemCode, Request};
-use oxiflipper_ui::{
-    Around, At, Both, Change, Choice, Language, Route, Shown, Step, words::common,
-};
+use oxiflipper_ui::{Around, At, Both, Change, Choice, Language, Route, Shown, Step, words::common};
 
 use crate::{
     Found, HearAs, Infrared, Options, SendFrom,
     act::beside,
     ask::{Result, Said, whole},
     button::Button,
-    keys::Learned,
+    keys::{Keys, Learned, Names},
     part::Scenes,
     screen::{Does, Goal, HORIZONTAL, KeysRow, Layer, OPTIONS, Pressed, ROOT, Screen, Sent, Used, VERTICAL, Wanted},
     show::{Give, See, choice, kilohertz, list, message, reader},
@@ -33,27 +31,30 @@ pub(crate) struct Remote;
 impl Scenes for Remote {
     const PART: u8 = 0;
 
-    fn open(at: At<'_>, options: &Options) -> Option<Infrared> {
-        let empty = |screen| Infrared::empty(screen, options);
-        Some(match at {
+    fn open(area: &mut Infrared, at: At<'_>, _: &Options) -> Option<()> {
+        area.screen = match at {
             At { entry: "", about: "", row } => {
-                let selected = row.unwrap_or(0).min(ROOT - 1);
-                Infrared { is_rooted: true, ..empty(Screen::Root { selected, waits: None }) }
+                area.is_rooted = true;
+                Screen::Root { selected: row.unwrap_or(0).min(ROOT - 1), waits: None }
             }
-            At { entry: "options", .. } => empty(Screen::Options { selected: 0, is_looking: false }),
-            At { entry: "", about: path, .. } => Infrared::of(Line::whole(path)?, Goal::Remote).with(options),
+            At { entry: "options", .. } => Screen::Options { selected: 0, is_looking: false },
+            At { entry: "", about: path, .. } => {
+                (area.path, area.keys) = (Line::whole(path)?, Keys::Saved(Names::default()));
+                Screen::Opening { then: Goal::Remote }
+            }
             At { .. } => return None,
-        })
+        };
+        Some(())
     }
 
-    fn ask(request: &Request<'_>, options: &Options) -> Result<Infrared> {
+    fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<()> {
         match request {
             Request::SignalSend(asked) => {
                 let what = Wanted::Named(whole(asked.button, ProblemCode::NotFound)?);
                 let how = How::Times(asked.times.max(1));
-                Ok(Infrared { screen: Screen::Sending { what, how }, ..Infrared::at(asked.path, options)? })
+                area.is_asked(asked.path, Screen::Sending { what, how })
             }
-            Request::InfraredSend(asked) => Ok(Infrared { screen: sending(asked)?, ..Infrared::at("", options)? }),
+            Request::InfraredSend(asked) => area.is_asked("", sending(asked)?),
             _ => Err(ProblemCode::Unsupported),
         }
     }

@@ -8,7 +8,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_bluetooth::Address;
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Icon, Key, Keyboard, Line, List, Message, Name, Page, Picture, Row,
@@ -20,7 +19,7 @@ use oxiflipper_ports::Silent;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Errand, Kinds, Nature, Pick, Returned,
-    Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options, options::Number, words::common,
+    Route, Says, Shown, Sight, Spot, Stays, Step, Title, To, Told, options, options::Number, words::common,
 };
 
 mod keeper;
@@ -323,6 +322,12 @@ impl Typed {
     }
 }
 
+impl Default for Find {
+    fn default() -> Self {
+        Self::new(Screen::Rows { selected: Item::Active, turns: None })
+    }
+}
+
 impl Find {
     fn new(screen: Screen) -> Self {
         Self { screen, standing: None, is_told: true, row: None, typed: None, file: Line::default(), is_typed: false }
@@ -590,10 +595,10 @@ impl Area for Find {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
         let To::Screen(At { entry: "", row, .. }) = to else { return None };
-        let row = Some(row.unwrap_or(0));
-        Some(Self { row, ..Self::new(Screen::Rows { selected: Item::Active, turns: None }) })
+        self.row = Some(row.unwrap_or(0));
+        Some(())
     }
 
     fn nature(&self) -> Nature {

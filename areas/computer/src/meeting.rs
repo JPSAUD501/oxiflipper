@@ -2,9 +2,8 @@
 
 //! The keys that each program for meetings has, on each system.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_hid::{Key, Modifiers};
-use oxiflipper_ui::{Both, Choice};
+use oxiflipper_ui::{Both, Choice, Stays};
 
 use crate::{
     settings::System,

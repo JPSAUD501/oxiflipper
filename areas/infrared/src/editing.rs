@@ -27,12 +27,12 @@ pub(crate) struct Editing;
 impl Scenes for Editing {
     const PART: u8 = 3;
 
-    fn open(_: At<'_>, _: &Options) -> Option<Infrared> {
+    fn open(_: &mut Infrared, _: At<'_>, _: &Options) -> Option<()> {
         // Whoever edits a remote comes from it.
         None
     }
 
-    fn ask(request: &Request<'_>, options: &Options) -> Result<Infrared> {
+    fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<()> {
         let (path, asked, edit) = match request {
             Request::InfraredFacts(asked) => {
                 let name = whole(asked.button, ProblemCode::NotFound)?;
@@ -43,9 +43,10 @@ impl Scenes for Editing {
             Request::InfraredEdit(asked) => (asked.path, Asked::Edit(asked.revision), Some(edit(asked)?)),
             _ => return Err(ProblemCode::Unsupported),
         };
-        let area = Infrared::at(path, options)?;
-        let keys = edit.map_or(area.keys, Keys::Asked);
-        Ok(Infrared { screen: Screen::Asked(asked), keys, ..area })
+        if let Some(edit) = edit {
+            area.keys = Keys::Asked(edit);
+        }
+        area.is_asked(path, Screen::Asked(asked))
     }
 
     fn see(area: &Infrared, to: &mut Shown<'_>, sight: &See<'_>) {
@@ -252,9 +253,7 @@ impl Scenes for Editing {
         };
         match &area.screen {
             Screen::Opening { .. } => Some(Work::Open { path: path() }),
-            Screen::Key { at, is_sending: true, .. } => {
-                Some(area.sends(area.keys.what(*at, &area.path)?, How::Held))
-            }
+            Screen::Key { at, is_sending: true, .. } => Some(area.sends(area.keys.what(*at, &area.path)?, How::Held)),
             Screen::Key { at, looks: None, .. }
             | Screen::KeyDetails { at, looks: None, .. }
             | Screen::DeleteKey { at, looks: None, .. } => Some(Work::Look { path: path(), place: place(*at)? }),

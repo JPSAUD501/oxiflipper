@@ -2,22 +2,18 @@
 
 //! What the keys and the works have in common in all parts: where each screen leads, and what a remote offers.
 
-use oxiflipper_design::{
-    Alphabet, Key, Keyboard, LONGEST, Line, Scroll, Touch, Typing, is_same_name, within,
-};
+use oxiflipper_design::{Alphabet, Key, Keyboard, LONGEST, Line, Scroll, Touch, Typing, is_same_name, within};
 use oxiflipper_infrared::Message;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{
-    Around, CardTrouble, Change, Choice, Kinds, Language, Step, Target, Thing, Title,
-};
+use oxiflipper_ui::{Around, CardTrouble, Change, Choice, Kinds, Language, Step, Target, Thing, Title};
 
 use crate::{
     ASSETS, FOLDER, Infrared, Options, REMOTE, Reason, Trouble,
     button::{Button, Climate, Kind, Mode},
     keys::{Heard, Keys, Learned, Mark, Names, Purpose, Slot, State},
     screen::{
-        Asked, Does, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library,
-        Naming, ROOT, SECOND, Screen, Sent, Source, Used, VERTICAL, Write,
+        Asked, Does, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library, Naming, ROOT, SECOND,
+        Screen, Sent, Source, Used, VERTICAL, Write,
     },
     words,
     work::{Edit, How, What, Work},
@@ -343,8 +339,6 @@ impl Infrared {
         self.learn(learned);
         self.opened(Self::listen(next))
     }
-
-
 
     /// The names that a button may get, by their row.
     pub fn offer(&self, what: Naming, row: usize) -> Option<Offer> {
