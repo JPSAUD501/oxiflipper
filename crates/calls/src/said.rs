@@ -36,6 +36,18 @@ pub enum Did<'a> {
     Closed,
     /// The answer will not do, and why.
     Refused(&'a str),
+    /// The same as [`Did::Closed`], and this is to open next, as a [`Next`](oxiflipper_kit::Next).
+    Open {
+        file: &'a str,
+        comes_back: bool,
+    },
+}
+
+impl Did<'_> {
+    /// Whether it is over.
+    pub const fn has_closed(&self) -> bool {
+        matches!(self, Self::Closed | Self::Open { .. })
+    }
 }
 
 /// An [`Ask`](oxiflipper_kit::Ask), the same way.
@@ -144,6 +156,7 @@ crosses_as!(Did<'a> {
     8 => Ask(wish),
     9 => Closed,
     10 => Refused(why),
+    11 => Open { file, comes_back },
 });
 
 crosses_as!(Wish<'a> {

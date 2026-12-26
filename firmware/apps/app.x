@@ -16,6 +16,7 @@ SECTIONS
   /* Only for the packer. */
   .card 0 (INFO) : { KEEP(*(.app_card)) }
   .notice 0 (INFO) : { KEEP(*(.app_notice)) }
+  .files 0 (INFO) : { KEEP(*(.app_files)) }
   /* Nobody unwinds a stack here. */
   /DISCARD/ : { *(.ARM.exidx .ARM.exidx.*) *(.ARM.extab .ARM.extab.*) }
 }

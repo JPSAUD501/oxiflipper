@@ -9,7 +9,8 @@ use oxiflipper_design::{
 };
 use oxiflipper_kit::{
     Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, MOST_FACTS,
-    News, OldFile, Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With, file_named, name_of,
+    News, Next, OldFile, Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With, file_named,
+    name_of, shipped_name,
 };
 use oxiflipper_ui::{
     App as Screen, Change as Shown, Device, End, Favorites, Language as Spoken, Nature, NoWork, Says, Settings,
@@ -39,6 +40,8 @@ pub struct Host<A> {
     unheard: Cell<Option<Signal>>,
     /// How often the person felt something.
     pub felt: u32,
+    /// What opens after the app.
+    pub next: Option<Next>,
 }
 
 /// All that comes from outside of the app.
@@ -59,6 +62,8 @@ pub struct World {
     clock: Clock,
     set: u32,
     pub opened: u32,
+    /// The files that come with the app, by their names.
+    shipped: Slot,
 }
 
 struct Asking {
@@ -206,6 +211,7 @@ impl World {
             clock,
             set: now,
             opened: now,
+            shipped: Slot::default(),
         }
     }
 
@@ -234,7 +240,12 @@ impl World {
             battery: self.body.battery,
             naming: self.body.naming,
             random: &mut self.random,
-            files: &mut Reach { slot: &mut self.slot, rights: self.rights, chosen: self.chosen.as_ref() },
+            files: &mut Reach {
+                slot: &mut self.slot,
+                rights: self.rights,
+                chosen: self.chosen.as_ref(),
+                shipped: &mut self.shipped,
+            },
             sound: &mut Mouth { speaker: &mut self.speaker, now, is_on },
             device: &mut Hands { body: &mut self.body, now, is_on, rights: self.rights },
             hardware: &mut Tools { bench: &mut self.bench, given: self.rights, now },
@@ -253,6 +264,12 @@ impl World {
             });
         });
         facts
+    }
+
+    /// Whether there is such a file on the card, and the app may read it.
+    fn may_open(&mut self, next: &Next) -> bool {
+        let file = next.file.as_str();
+        shipped_name(file).is_none() && self.lend(false, |with| with.files.size(file)).is_ok()
     }
 
     /// Something is over the screen of the app now.
@@ -309,6 +326,7 @@ impl<A: App> Host<A> {
         world.rights = A::RIGHTS;
         world.bench.named = A::RIGHTS;
         world.slot.give_to(A::ABOUT.folder);
+        A::FILES.iter().for_each(|file| world.shipped.put(file.name, file.bytes));
         if let Some(OldFile { from, to }) = A::OLD_FILE {
             // It refuses a name that is taken. Whatever else goes wrong, the next time is another chance.
             let _ = world.slot.rename(&format!("/ext/{from}"), to);
@@ -316,7 +334,7 @@ impl<A: App> Host<A> {
         world.chosen = file.map(|file| file_named(file, "", None).expect("its name is too long"));
         let app = world.lend(true, |with| A::open(file, with));
         let (is_covered, unheard) = (Cell::new(false), Cell::new(None));
-        Self { app, world, asking: None, is_refused: false, has_left: false, is_covered, unheard, felt: 0 }
+        Self { app, world, asking: None, is_refused: false, has_left: false, is_covered, unheard, felt: 0, next: None }
     }
 
     /// Whether the screen is the app's own.
@@ -331,7 +349,7 @@ impl<A: App> Host<A> {
 
     pub fn wake(&mut self) -> Shown {
         let change = self.call(A::wake);
-        self.follow_unseen(change)
+        self.follow_unseen(change.by_itself())
     }
 
     /// One stroke more is typed, when the shell says that anything may be sent.
@@ -378,7 +396,7 @@ impl<A: App> Host<A> {
             return Shown::Stay;
         }
         let change = self.call(|app, with| app.news(news, with));
-        self.follow_unseen(change)
+        self.follow_unseen(change.by_itself())
     }
 
     pub fn set_clock(&mut self, change: impl FnOnce(&mut Clock)) -> Shown {
@@ -386,7 +404,7 @@ impl<A: App> Host<A> {
         change(&mut clock);
         (self.world.clock, self.world.set) = (clock, self.world.now);
         let change = self.call(A::clock_set);
-        self.follow_unseen(change)
+        self.follow_unseen(change.by_itself())
     }
 
     /// The card is this one now.
@@ -394,7 +412,7 @@ impl<A: App> Host<A> {
         self.world.slot = slot;
         self.world.slot.give_to(A::ABOUT.folder);
         let change = self.call(A::card_changed);
-        self.follow_unseen(change)
+        self.follow_unseen(change.by_itself())
     }
 
     /// Asks for the samples that the speaker needs by now.
@@ -485,7 +503,7 @@ impl<A: App> Host<A> {
                 self.unheard.set(before.or(Some(signal)));
                 Shown::Opened
             }
-            Change::Says(_) | Change::Ask(_) => self.follow(change),
+            Change::Says(_) | Change::Ask(_) | Change::Leave | Change::Open(_) => self.follow(change),
             _ if is_asking => Shown::Stay,
             _ => self.follow(change),
         }
@@ -561,6 +579,11 @@ impl<A: App> Host<A> {
                     }
                 };
                 self.ask(ask, way)
+            }
+            Change::Leave => self.leave(),
+            Change::Open(next) => {
+                self.next = self.world.may_open(&next).then_some(next);
+                self.leave()
             }
         }
     }

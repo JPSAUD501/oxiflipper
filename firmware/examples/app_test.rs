@@ -41,8 +41,8 @@ use oxiflipper_calls::{Answer, Did, Event, LONGEST_CARD};
 use oxiflipper_counter::Counter;
 use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Touch, Turn, View};
 use oxiflipper_kit::{
-    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, Naming,
-    NoHardware, NoRandom, Note, Order, Over, Random, Rgb, Sound, Space, Trouble, Units, With, bluetooth::Name,
+    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, LogLevel,
+    Naming, NoHardware, NoRandom, Note, Order, Over, Random, Rgb, Sound, Space, Trouble, Units, With, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
@@ -662,6 +662,16 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _: LogLevel, _: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
 }
 
 /// A folder with one file, that takes whatever is saved and keeps none of it.

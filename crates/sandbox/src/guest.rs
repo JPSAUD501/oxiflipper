@@ -7,10 +7,10 @@ use oxiflipper_calls::{
     REQUEST, Reader, Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply, read_facts, read_samples,
     read_strokes, show,
 };
-use oxiflipper_design::{Canvas, Fact, Frame, Key, Line, Moment, Scroll, Signal, Touch, Turn, View};
+use oxiflipper_design::{Canvas, Fact, Frame, Key, Line, Moment, Scroll, Signal, Text, Touch, Turn, View};
 use oxiflipper_kit::{
-    Battery, Clock, Device, Entry, Language, Leaves, NOTES, Naming, News, Note, Rights, SAMPLES, STROKES, Sound,
-    Stroke, Trouble, Units, bluetooth::Name,
+    Battery, Clock, Device, Entry, LONGEST_LOG, Language, Leaves, LogLevel, NOTES, Naming, News, Note, Rights, SAMPLES,
+    STROKES, Sound, Stroke, Trouble, Units, bluetooth::Name,
 };
 
 use crate::{
@@ -135,7 +135,7 @@ impl Last {
         let said = self.said().map_err(|Bad| End::Nonsense)?;
         show(said.view, &Scroll::default(), &mut |_| {}).map_err(|Bad| End::Nonsense)?;
         let Said { reached, wakes, did, .. } = said;
-        let has_closed = did == Did::Closed;
+        let has_closed = did.has_closed();
         self.scroll = Scroll::default();
         if let Some(reached) = reached {
             self.scroll.reach(reached);
@@ -225,8 +225,9 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
     /// Tells the app what happened, and `hear` what it did. Everything else goes on meanwhile. When this is dropped before
     /// it is over, so is the app.
     pub async fn tell<T>(&mut self, event: Event<'_>, now: Now, hear: impl FnOnce(Did<'_>) -> T) -> Result<T, End> {
+        let is_from_person = matches!(event, Event::Touch { .. } | Event::Back | Event::Answered(_));
         let length = self.answer(event, None, now).await?;
-        self.hear(length, now, hear)
+        self.hear(length, now, is_from_person, hear)
     }
 
     /// The same for what came of the hardware. Whoever has the drivers gives only what the app listens to, as the bench of
@@ -242,17 +243,27 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
             return Ok(None);
         }
         let length = self.answer(Event::News(Rest::FOLLOWS), Some(news), now).await?;
-        self.hear(length, now, hear).map(Some)
+        self.hear(length, now, false, hear).map(Some)
     }
 
-    fn hear<T>(&mut self, length: usize, now: Now, hear: impl FnOnce(Did<'_>) -> T) -> Result<T, End> {
+    fn hear<T>(
+        &mut self,
+        length: usize,
+        now: Now,
+        is_from_person: bool,
+        hear: impl FnOnce(Did<'_>) -> T,
+    ) -> Result<T, End> {
         let mut last = self.screen.0.borrow_mut();
         let taken = last.take(&mut self.cage, length, now.time);
-        let has_closed = taken.inspect_err(|end| last.end = Some(*end))?;
+        let has_closed = taken.inspect_err(|end| over(&mut last, &mut self.device, *end))?;
         last.end = has_closed.then_some(End::Stopped);
-        let did = last.said().map_err(|Bad| End::Nonsense)?.did;
-        // That something is sent is for the firmware to say, and only when it is so.
-        Ok(hear(if did == Did::Says(Signal::Sending) { Did::Moved } else { did }))
+        Ok(hear(match last.said().map_err(|Bad| End::Nonsense)?.did {
+            // That something is sent is for the firmware to say, and only when it is so.
+            Did::Says(Signal::Sending) => Did::Moved,
+            // Nothing opens by itself. It has closed all the same.
+            Did::Open { .. } if !is_from_person => Did::Closed,
+            did => did,
+        }))
     }
 
     /// Asks the app for the next samples of its stream, a while before they are heard, and says how many it gave. Fewer than
@@ -262,7 +273,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
         let mut bytes = [0; LONGEST_SAMPLES];
         let given = copy(&mut self.cage, &mut bytes, length);
         let count = given.and_then(|bytes| read_samples(bytes, into).map_err(|Bad| End::Nonsense));
-        count.inspect_err(|end| self.screen.0.borrow_mut().end = Some(*end))
+        count.inspect_err(|end| over(&mut self.screen.0.borrow_mut(), &mut self.device, *end))
     }
 
     /// Asks the app for what is typed from this stroke on, as many as there is room for, which is at most [`STROKES`]. Fewer
@@ -274,7 +285,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
         let mut bytes = [0; LONGEST_STROKES];
         let given = copy(&mut self.cage, &mut bytes, length);
         let strokes = given.and_then(|bytes| read_strokes(bytes, into).map_err(|Bad| End::Nonsense));
-        strokes.inspect_err(|end| self.screen.0.borrow_mut().end = Some(*end))
+        strokes.inspect_err(|end| over(&mut self.screen.0.borrow_mut(), &mut self.device, *end))
     }
 
     /// How long its answer is, which is on the desk now.
@@ -298,7 +309,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
                     End::Failed
                 }
             };
-            last.end = Some(end);
+            over(&mut last, &mut self.device, end);
             end
         })
     }
@@ -360,6 +371,27 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
             };
         }
     }
+}
+
+/// It goes on never again. Whoever wrote it reads why in the log.
+fn over(last: &mut Last, device: &mut impl Device, end: End) {
+    last.end = Some(end);
+    let place = last.said[..last.length].utf8_chunks().next().map_or("", |chunk| chunk.valid());
+    let text = match end {
+        End::Hung => Text::of("It took too long and was closed"),
+        End::Broke(fault) => Text::from_format(format_args!("It was closed: {fault:?}")),
+        End::Nonsense => Text::of("It said what no app says and was closed"),
+        End::Failed => Text::from_format(format_args!("It failed at {place}")),
+        End::Stopped => return,
+    };
+    log(device, LogLevel::Error, &text);
+}
+
+/// Letters that a terminal takes for an order, or for the start of another line, are not the app's to send there.
+fn log(device: &mut impl Device, level: LogLevel, text: &Text<LONGEST_LOG>) {
+    let mut line = Text::<LONGEST_LOG>::default();
+    text.as_str().chars().all(|letter| line.push(if letter.is_control() { ' ' } else { letter }));
+    device.log(level, line.as_str());
 }
 
 /// An app came out by itself and goes on. It wrote this many bytes on the desk.
@@ -476,6 +508,20 @@ fn serve(cage: &mut impl Cage, device: &mut impl Device, request: Request<'_>) -
             let modules = device.modules();
             return Some(with_reply(cage, |to| to.put(modules)));
         }
+        Request::Log { level, text } => {
+            // The app asked for this before, unless it does as it likes.
+            if device.log_level().is_some_and(|most| level <= most) {
+                log(device, level, &Text::of(text));
+            }
+        }
+        Request::LogLevel => {
+            let level = device.log_level();
+            return Some(with_reply(cage, |to| to.put(level)));
+        }
+        Request::Micros => {
+            let time = device.micros();
+            return Some(with_reply(cage, |to| to.put(time)));
+        }
         _ => return None,
     }
     Some(answer(cage, Ok(())))
@@ -541,6 +587,9 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::Fact(_)
         | Request::BatteryDetails
         | Request::Modules
+        | Request::Log { .. }
+        | Request::LogLevel
+        | Request::Micros
         | Request::Stop(_)
         | Request::KeepSending(_)
         | Request::Nfc(_)

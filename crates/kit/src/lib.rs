@@ -20,35 +20,38 @@ mod files;
 mod folders;
 mod hardware;
 mod known;
+mod log;
 mod naming;
+mod next;
 mod path;
 mod random;
 mod rights;
 mod scene;
+mod shipped;
 mod sound;
 mod time;
 mod typing;
 mod words;
 
 pub use about::{About, Group, License, Origin};
-pub use app::MOST_FACTS;
-pub use app::{Answer, App, Ask, Bytes, Change, OldFile, With};
+pub use app::{Answer, App, Ask, Bytes, Change, MOST_FACTS, OldFile, With};
 pub use day::is_day;
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
 pub use disk::NewDisk;
 pub use files::{Entry, Fault, Files, Over, Space, Trouble, read_lines, save_lines};
 pub use folders::{Copying, Erasing, Walk, free_file, path_in};
 pub use hardware::{
-    AppIdentity, Ban, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, By, CardId, ContactKey,
-    ContactKeys, DiskIdentity, Drive, Ending, Endpoint, EndpointKind, Family, Frequency, Hardware, I2c, Infrared,
-    KeyRole, Lasts, Layer, Leaves, Missing, Nature, News, Nfc, NfcCard, NoHardware, OnBus, OneWire, PULSES, Parity,
-    Part, Pin, Pins, Power, Pull, Radio, Refusal, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift,
-    Spi, SpiMode, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
+    AppIdentity, Ban, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, By, Came, CardId,
+    ContactKey, ContactKeys, DataBits, DiskIdentity, Drive, Ending, Endpoint, EndpointKind, Family, Flaw, Frequency,
+    Hardware, I2C_STEPS, I2c, I2cAddress, I2cStep, Infrared, KeyRole, LONGEST_COMMAND, Lasts, Layer, Leaves, Missing,
+    Nature, News, Nfc, NfcCard, NoHardware, ON_BUS, OnBus, OneWire, PULSES, Parity, Part, Pin, Pins, Power, Pull,
+    Radio, Refusal, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift, Spi, SpiMode, SpiSettings,
+    Stops, SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
 };
-pub use hardware::{Came, LONGEST_COMMAND};
-pub use hardware::{DataBits, Flaw, I2C_STEPS, I2cAddress, I2cStep, ON_BUS, Stops};
 pub use known::{BatteryDetails, Fact, Modules};
+pub use log::{LONGEST_LOG, LogLevel};
 pub use naming::{NamedBy, Naming};
+pub use next::Next;
 /// Names, pairings and characteristics, for [`Bluetooth`].
 pub use oxiflipper_bluetooth as bluetooth;
 /// The keys of a computer, for [`Stroke`], and what is pressed, for [`Usb`] and [`Bluetooth`].
@@ -70,6 +73,7 @@ pub use path::{file_named, name_of};
 pub use random::Random;
 pub use rights::{Right, Rights};
 pub use scene::{Card, Reply, Scene, Step};
+pub use shipped::{Shipped, shipped_name};
 pub use sound::{NOTES, Note, Pitch, RATES, SAMPLES, Sound};
 pub use time::{Clock, DateTime, Hours, Order, Weekday};
 pub use typing::{End, STROKES, Stroke, Through, Typed};

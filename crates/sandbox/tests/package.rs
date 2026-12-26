@@ -2,14 +2,18 @@
 
 //! A package on its way from the card into memory, whole and in every way that it can be wrong.
 
-use std::convert::Infallible;
+use std::{cell::RefCell, convert::Infallible};
 
 use oxiflipper_calls::{DESK, LONGEST_CARD, VERSION, Writer};
 use oxiflipper_hash::sha256;
-use oxiflipper_kit::{Right, Rights};
+use oxiflipper_kit::{Over, Right, Rights, Trouble};
 use oxiflipper_modules::{Bytes, Moves};
-use oxiflipper_pretend::run;
-use oxiflipper_sandbox::{Allowed, Checked, Head, Package, Placed, Refusal, Sizes, load};
+use oxiflipper_ports::{Desk, Files as Card, Slot, serve};
+use oxiflipper_pretend::{Device, Tasks, run};
+use oxiflipper_sandbox::{
+    Allowed, Checked, Files as _, Head, Home, List, Listed, Package, Piece, Pieces, Placed, Refusal, Sizes, load,
+};
+use oxiflipper_storage::Storage;
 
 const BASE: u32 = 0x2001_0000;
 const CODE: [u8; 40] = [0x11; 40];
@@ -52,6 +56,24 @@ fn card() -> Vec<u8> {
     bytes[..length].to_vec()
 }
 
+/// The files that come with the app, by name. There are more of them than fit in one look at the list.
+fn files() -> Vec<(String, Vec<u8>)> {
+    let many = (0..30).map(|at| (format!("many/{at:02}.txt"), format!("number {at}").into_bytes()));
+    let first = ("a.txt".to_owned(), b"first".to_vec());
+    [first].into_iter().chain(many).chain([("two/b.txt".to_owned(), b"second".to_vec())]).collect()
+}
+
+fn shipped() -> (Vec<u8>, Vec<u8>) {
+    let all = files().into_iter().flat_map(|(_, bytes)| bytes).collect::<Vec<u8>>();
+    let mut list = List { bytes: all.len() as u32, hash: sha256(&[&all]) }.write().to_vec();
+    for (name, bytes) in files() {
+        let mut entry = [0; 64];
+        let length = Listed { name: &name, bytes: bytes.len() as u32 }.write(&mut entry).expect("it is short");
+        list.extend(&entry[..length]);
+    }
+    (list, all)
+}
+
 fn package(change: impl FnOnce(&mut Head)) -> Vec<u8> {
     let (placed, _) = SIZES.place().expect("it is small");
     let card = card();
@@ -59,11 +81,13 @@ fn package(change: impl FnOnce(&mut Head)) -> Vec<u8> {
     code[AT..AT + 4].copy_from_slice(&placed.desk.end.to_le_bytes());
     let mut moves = Vec::new();
     Moves::Whole.write(AT as u32, |word| moves.extend(word.to_le_bytes()));
-    let mut head = Head { calls: VERSION, card: card.len() as u16, sizes: SIZES, hash: [0; 32] };
+    let (list, files) = shipped();
+    let list_length = list.len() as u32;
+    let mut head = Head { calls: VERSION, card: card.len() as u16, sizes: SIZES, list: list_length, hash: [0; 32] };
     change(&mut head);
-    let body = [&card[..], &code, &DATA, &moves].concat();
+    let body = [&card[..], &code, &DATA, &moves, &list].concat();
     head.hash = sha256(&[&head.write()[..Head::HASHED], &body]);
-    [&head.write()[..], &body].concat()
+    [&head.write()[..], &body, &files].concat()
 }
 
 fn check(file: &[u8]) -> Result<Allowed, Refusal<Infallible>> {
@@ -98,16 +122,20 @@ fn a_package_is_put_in_its_place() {
 fn a_file_that_is_not_as_it_was_made_never_runs() {
     let file = package(|_| {});
     let allowed = check(&file).expect("it is whole");
+    // What comes with the app never runs, so it is looked at once, and not each time that the app opens.
+    let program = file.len() - shipped().1.len();
     for at in 0..file.len() {
         let cut = &file[..at];
         let refusal = if at < 4 { Refusal::NotAnApp } else { Refusal::Cut };
         assert_eq!(check(cut), Err(refusal), "cut at {at}");
-        assert_eq!(put(cut, &allowed).0, Err(refusal), "cut at {at}");
+        if at < program {
+            assert_eq!(put(cut, &allowed).0, Err(refusal), "cut at {at}");
+        }
         for bit in [1, 0x80] {
             let mut changed = file.clone();
             changed[at] ^= bit;
             assert!(check(&changed).is_err(), "byte {at}");
-            assert!(put(&changed, &allowed).0.is_err(), "byte {at}");
+            assert_eq!(put(&changed, &allowed).0.is_err(), at < program, "byte {at}");
         }
     }
 }
@@ -150,6 +178,64 @@ fn an_app_gets_no_right_that_it_did_not_ask_for() {
     let checked = run(Checked::new(&mut File(&file), &mut room)).expect("it is whole");
     let given = checked.allow(Rights::NONE.with(Right::Pins).with(Right::AllFiles)).rights();
     assert_eq!(given, Rights::NONE.with(Right::Pins));
+}
+
+/// Gives nothing to save.
+struct Nothing;
+
+impl Pieces for Nothing {
+    async fn next(&mut self) -> Piece<'_> {
+        Piece::End
+    }
+}
+
+#[test]
+fn an_app_reads_what_comes_with_it() {
+    let file = package(|_| {});
+    let mut room = [0; LONGEST_CARD];
+    let shelf = run(Package::look(&mut File(&file), &mut room)).expect("it is whole").shelf().expect("it has files");
+    let device = Device::new();
+    device.card.put("apps/Tools/sample.oxi", &file);
+    let desks = [Desk::new(), Desk::new()];
+    let everything = Rights::NONE.with(Right::AllFiles).with(Right::Write);
+    let home = Home::new(Card::new(&desks[0]), "sample", everything, None).expect("the name is short");
+    let mut home = home.with_shipped("/ext/apps/Tools/sample.oxi", shelf).expect("the name is short");
+    let mut tasks = Tasks::new();
+    tasks.add(async {
+        let storage = RefCell::new(Storage::new(device.card.clone()));
+        serve(async || storage.borrow_mut(), &[&desks[0], &desks[1]], &device.clock).await
+    });
+    let is_done = RefCell::new(false);
+    tasks.add(async {
+        Slot::new(&desks[1]).mount().await.expect("a card");
+        for (name, bytes) in files() {
+            let name = format!("/assets/{name}");
+            let mut into = [0; 16];
+            assert_eq!(home.size(&name).await, Ok(bytes.len() as u32), "{name}");
+            // Never into the file that comes after it.
+            let count = home.read(&name, 2, &mut into).await.expect("it is there");
+            assert_eq!(into[..count], bytes[2..], "{name}");
+            assert_eq!(home.read(&name, 90, &mut into).await, Ok(0), "{name}");
+        }
+        let mut found = Vec::new();
+        for folder in ["/assets", "/assets/two"] {
+            let each = &mut |entry: oxiflipper_kit::Entry<'_>| {
+                found.push((entry.name.to_owned(), entry.is_folder, entry.size));
+                true
+            };
+            assert_eq!(home.list(folder, 0, each).await, Ok(()));
+        }
+        let expected = [("a.txt", false, 5), ("many", true, 0), ("two", true, 0), ("b.txt", false, 6)];
+        assert_eq!(found, expected.map(|(name, is_folder, size)| (name.to_owned(), is_folder, size)));
+        assert_eq!(home.size("/assets/c.txt").await, Err(Trouble::Gone));
+        assert_eq!(home.list("/assets/tw", 0, &mut |_| true).await, Err(Trouble::Gone));
+        assert_eq!(home.save("/assets/a.txt", Over::Itself, &mut Nothing).await, Err(Trouble::Protected));
+        assert_eq!(home.delete("/assets/a.txt").await, Err(Trouble::Protected));
+        *is_done.borrow_mut() = true;
+    });
+    tasks.settle();
+    drop(tasks);
+    assert!(is_done.into_inner());
 }
 
 /// A list of apps reads the start of each file and no more.

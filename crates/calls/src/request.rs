@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Fact, Glow, Over, Part, Rgb, Space, Trouble};
+use oxiflipper_kit::{Deed, Entry, Fact, Glow, LogLevel, Over, Part, Rgb, Space, Trouble};
 
 use crate::{
     device::Beats,
@@ -126,6 +126,15 @@ pub enum Request<'a> {
     Bluetooth(Rest<'a>),
     /// It has a [`Wired`](crate::Wired).
     Wired(Rest<'a>),
+    /// The answer has nothing.
+    Log {
+        level: LogLevel,
+        text: &'a str,
+    },
+    /// The answer has the last level that gets into the log, or none.
+    LogLevel,
+    /// The answer has the time in microseconds, as a `u32` that goes round.
+    Micros,
 }
 
 /// How the answer to each of them starts, but for those of the hardware.
@@ -166,6 +175,9 @@ crosses_as!(Request<'a> {
     31 => Nfc(ask),
     32 => Bluetooth(ask),
     33 => Wired(ask),
+    34 => Log { level, text },
+    35 => LogLevel,
+    36 => Micros,
 });
 
 crosses_whole!(Space { total, free });

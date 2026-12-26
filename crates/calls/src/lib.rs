@@ -20,6 +20,7 @@ mod device;
 mod event;
 mod hardware;
 mod inside;
+mod log;
 mod news;
 mod nfc;
 mod report;

@@ -10,9 +10,9 @@ use oxiflipper_design::{
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
     About, App, AppIdentity, Ban, Battery, BluetoothProfile, BluetoothRole, BluetoothService, Both, By, Change, Clock,
-    DateTime, Deed, End, Ending, Fact as KitFact, Family, Glow, Group, Hours, Kind, Language, License, Missing, NOTES,
-    NamedBy, Naming, News, Note, OldFile, Order, Origin, Over, Part, Pitch, Refusal, Rgb, Right, Rights, SAMPLES,
-    STROKES, Scene, Stroke, Through, Typed, Units, With,
+    DateTime, Deed, End, Ending, Fact as KitFact, Family, Glow, Group, Hours, Kind, Language, License, LogLevel,
+    Missing, NOTES, NamedBy, Naming, News, Note, OldFile, Order, Origin, Over, Part, Pitch, Refusal, Rgb, Right,
+    Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed, Units, With,
     bluetooth::{
         self, Address, AddressKind, Beacon, Characteristic, Pace, Power, Properties, ReportReference, Security, Size,
         Uuid,
@@ -392,6 +392,9 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Modules,
         Request::Stop(Part::Beacon),
         Request::KeepSending(Part::Nfc),
+        Request::Log { level: LogLevel::Warning, text: "três" },
+        Request::LogLevel,
+        Request::Micros,
     ];
     let bluetooth = [
         OnBluetooth::Be(RoleBytes::new(&role, room).expect("it is small")),
@@ -456,8 +459,9 @@ fn each_did() -> Vec<Vec<u8>> {
         Signal::ByteBroken,
     ];
     let others = [Did::Stay, Did::Progress, Did::Moved, Did::Felt, Did::Keys, Did::Opened, Did::Returned, Did::Closed];
+    let opens = [true, false].map(|comes_back| Did::Open { file: "/ext/subghz/Casa.sub", comes_back });
     let all = others.into_iter().chain(signals.map(Did::Says)).chain(wishes.map(Did::Ask));
-    all.chain([Did::Refused("Não é uma chave")]).map(as_bytes).collect()
+    all.chain([Did::Refused("Não é uma chave")]).chain(opens).map(as_bytes).collect()
 }
 
 fn card() -> Vec<u8> {
@@ -484,7 +488,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["ba41d5e4", "7c0b4a5e", "8b96d3c4", "df50ab35", "ba388f5a", "d4df17fd", "8e319559"],
+        ["7e431fa4", "7c0b4a5e", "af2346ca", "73703392", "ba388f5a", "d4df17fd", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }

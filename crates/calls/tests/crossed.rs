@@ -20,10 +20,11 @@ use oxiflipper_calls::{
 };
 use oxiflipper_design::{Action, Content, Drawing, Fact, Key, Line, Message, Picture, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Bytes, Card, Change, Device, Family, Files, Group, Hardware, Language, News, Note,
-    OldFile, Origin, Over, Rights, SAMPLES, Scene, Sound, Step, Stroke, Trouble, With, file_named,
+    About, Answer, App, Ask, Both, Bytes, Card, Change, Device, Family, Files, Group, Hardware, Language, LogLevel,
+    News, Next, Note, OldFile, Origin, Over, Rights, SAMPLES, Scene, Shipped, Sound, Step, Stroke, Trouble, With,
+    file_named,
 };
-use oxiflipper_stage::Stage;
+use oxiflipper_stage::{Slot, Stage};
 
 /// An app behind the wall, for whoever takes an app.
 struct Crossed<A> {
@@ -175,6 +176,9 @@ impl Firmware for Outside<'_> {
             | Request::Bluetooth(_)) => {
                 self.act(request, to).expect("the app follows the rules");
             }
+            Request::Log { level, text } => put_done(to, || self.device.log(level, text)),
+            Request::LogLevel => put_found(to, Ok(self.device.log_level())),
+            Request::Micros => put_found(to, Ok(self.device.micros())),
         }
         let length = to.length();
         self.desk[..length].copy_from_slice(&answer[..length]);
@@ -266,6 +270,10 @@ impl<A: App> Crossed<A> {
                 self.has_left = true;
                 return None;
             }
+            Did::Open { file, comes_back } => {
+                self.has_left = true;
+                Change::Open(Next { file: line(file), comes_back })
+            }
         })
     }
 
@@ -274,10 +282,13 @@ impl<A: App> Crossed<A> {
     }
 }
 
+fn line(text: &str) -> Line {
+    file_named(text, "", None).unwrap_or_default()
+}
+
 fn asked(wish: Wish<'_>) -> Ask {
     // Only an app built into the firmware has words that stay.
     let stays = |text: &str| -> &'static str { text.to_owned().leak() };
-    let line = |text: &str| file_named(text, "", None).unwrap_or_default();
     let all = |ends: Ends<'_>| &*ends.as_slice().iter().map(|end| stays(end)).collect::<Vec<_>>().leak();
     match wish {
         Wish::Text { title, longest, text } => {
@@ -326,6 +337,7 @@ impl<A: App> App for Crossed<A> {
     const OLD_FILE: Option<OldFile> = A::OLD_FILE;
     const SCENES: &'static [Scene] = A::SCENES;
     const EXPLAINS: &'static [Family] = A::EXPLAINS;
+    const FILES: &'static [Shipped] = A::FILES;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
         let mut app = Self::new();
@@ -339,7 +351,7 @@ impl<A: App> App for Crossed<A> {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        self.call(Event::Touch { touch, is_ok }, with).expect("only Back closes it")
+        self.call(Event::Touch { touch, is_ok }, with).unwrap_or(Change::Leave)
     }
 
     fn is_playing(&self) -> bool {
@@ -365,7 +377,7 @@ impl<A: App> App for Crossed<A> {
             Answer::Nothing => Known::Nothing,
             _ => panic!("an answer that does not cross"),
         };
-        self.call(Event::Answered(answer), with).expect("only Back closes it")
+        self.call(Event::Answered(answer), with).unwrap_or(Change::Leave)
     }
 
     fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
@@ -377,7 +389,7 @@ impl<A: App> App for Crossed<A> {
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
-        self.call(Event::Wake, with).expect("only Back closes it")
+        self.call(Event::Wake, with).unwrap_or(Change::Leave)
     }
 
     fn samples(&mut self, into: &mut [i16], with: &mut With<'_>) -> usize {
@@ -397,7 +409,7 @@ impl<A: App> App for Crossed<A> {
     }
 
     fn clock_set(&mut self, with: &mut With<'_>) -> Change {
-        self.call(Event::ClockSet, with).expect("only Back closes it")
+        self.call(Event::ClockSet, with).unwrap_or(Change::Leave)
     }
 
     fn card_changed(&mut self, with: &mut With<'_>) -> Change {
@@ -488,6 +500,83 @@ fn what_an_app_asks_and_refuses_crosses() {
         let crossed = Stage::<Crossed<Form>>::play(&Form::SCENES[0], Language::English, turn);
         assert_eq!(here.app().heard, "Text(\"Ana\") Text(\"Bia\") Date([1945, 12, 31]) Time([23, 59]) ");
         assert!(here.draw().strips().eq(crossed.draw().strips()), "{turn:?}");
+    }
+}
+
+/// It says how long it took to read what comes with it. OK opens a file, and Left ends it.
+struct Sample(u32);
+
+impl App for Sample {
+    const ABOUT: About = About {
+        id: "sample",
+        name: Both { english: "Sample", portuguese: "Exemplo" },
+        purpose: Both { english: "Ends by itself", portuguese: "Termina sozinho" },
+        group: Group::Tools,
+        folder: "sample",
+        old_folder: None,
+        origin: Origin::Behavior { source: "", authors: "" },
+    };
+    const SCENES: &'static [Scene] = &[];
+    const FILES: &'static [Shipped] = &[Shipped::new("a.txt", b"first")];
+
+    fn open(_: Option<&str>, with: &mut With<'_>) -> Self {
+        let size = with.files.size("/assets/a.txt").expect("it comes with the app");
+        let time = with.device.micros();
+        with.log(LogLevel::Info, format_args!("{size} bytes at {time}"));
+        Self(size)
+    }
+
+    fn show(&self, _: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let title = self.0.to_string();
+        let message = Message { picture: Picture::Dolphin, heading: &title, body: "", progress: None };
+        show(&View { action: Some(Action::press("Go")), ..View::new("Sample", Content::Message(message)) });
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+        let now = with.now;
+        with.log(LogLevel::Trace, format_args!("{touch:?} at {now}"));
+        match touch {
+            _ if is_ok => Change::Open(Next::new(line("a.txt")).and_back()),
+            Touch::Press(Key::Left) => Change::Leave,
+            _ => Change::Stay,
+        }
+    }
+
+    fn back(&mut self, _: &mut With<'_>) -> Option<Change> {
+        None
+    }
+
+    fn leave(&mut self, with: &mut With<'_>) {
+        with.files.add("a.txt", b"x").expect("there is room");
+    }
+}
+
+#[test]
+fn an_app_that_ends_by_itself_crosses_as_it_is() {
+    #[derive(PartialEq, Debug)]
+    struct Ended {
+        has_left: bool,
+        next: Option<Next>,
+        log: Vec<(LogLevel, String)>,
+        saved: Option<String>,
+    }
+    fn ends<A: App>(key: Key) -> Ended {
+        let slot = Slot::new(oxiflipper_kit::Card::In(&[("a.txt", "")]));
+        let mut stage = Stage::<A>::new(slot, Language::English, Turn::Landscape);
+        stage.press(key);
+        Ended {
+            has_left: stage.has_left(),
+            next: stage.next().cloned(),
+            log: stage.log().to_vec(),
+            saved: stage.slot().text("a.txt").map(str::to_owned),
+        }
+    }
+    for key in [Key::Ok, Key::Left, Key::Down, Key::Back] {
+        let here = ends::<Sample>(key);
+        assert_eq!(here, ends::<Crossed<Sample>>(key), "{key:?}");
+        assert_eq!((here.has_left, here.next.is_some()), (key != Key::Down, key == Key::Ok));
+        let saved = if here.has_left { "x" } else { "" };
+        assert_eq!(here.saved.as_deref(), Some(saved), "it saves once, and only at its end");
     }
 }
 
