@@ -60,7 +60,7 @@ pub struct Maker {
 }
 
 /// A short name, which does not need the text it comes from.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub struct Name {
     bytes: [u8; Name::LONGEST],
     length: u8,

@@ -146,6 +146,13 @@ fn rolling() -> Option<Kind> {
     Some(Kind::Code { code, secret, mode: 0 })
 }
 
+/// One whose buttons have words.
+fn alarm() -> Option<Kind> {
+    let remote = Remote { serial: 0x2A7, button: 0xE, counter: None };
+    let code = New { protocol: Protocol::GangQi, bits: 34, remote, seed: None }.code(&Secret::None).ok()?;
+    Some(Kind::Code { code, secret: Secret::None, mode: 0 })
+}
+
 const RECORDING: Option<Kind> = Some(Kind::Recording { milliseconds: 3_200, pulses: 1_284 });
 
 fn recording(mut area: Subghz) -> Subghz {
@@ -429,6 +436,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("", tape(Screen::Gate));
     give("after", done(tape(Screen::Gate)));
     give("", rolls(Screen::Buttons));
+    give("alarm", known(blank(Screen::Buttons), About::File, alarm()));
     give("", file(Screen::Done(Asked::Send { times: 1 })));
 
     let asked = |asked| file(Screen::Asked(asked));
@@ -608,6 +616,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("not-sent", problem(Problem::sending(None, ProblemCode::Invalid)));
     give("gone", problem(Problem::sending(None, ProblemCode::NotFound)));
     give("radio", problem(Problem::radio(Some(&Why::NoRadio))));
+    give("modulation", problem(Problem::radio(Some(&Why::NoModulation))));
     let mut wrong_numbers = asked(Asked::Edit);
     wrong_numbers.was_done(Asked::Edit, Some(ProblemCode::Invalid));
     give("wrong-numbers", wrong_numbers);

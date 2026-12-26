@@ -9,7 +9,7 @@ use oxiflipper_files::Decimal;
 use oxiflipper_pocsag::{self as pocsag, Call};
 use oxiflipper_signal::{Decoder as _, Pulse};
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{Debounce, Protocol};
+use oxiflipper_subghz::{Debounce, Preset, Protocol};
 use oxiflipper_weather::{self as weather, FromSensor as _, Reading, Sensor, Temperature, Tire, TireReceiver};
 
 use crate::{Hearing, Modulation, Options, Repeats};
@@ -182,6 +182,7 @@ impl Celsius {
 
 /// Hears sensors and pages beside the [`Hearing`] of the remotes. A modulation only has the receivers whose signals it
 /// lets through: weather and tires come in AM, and pages in FM.
+#[derive(Default)]
 pub(crate) struct Senses {
     debounce: Debounce,
     ears: Ears,
@@ -190,9 +191,14 @@ pub(crate) struct Senses {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put a receiver in")]
+#[derive(Default)]
 enum Ears {
+    #[default]
     None,
-    Amplitude { weather: Option<weather::Receiver>, tires: Option<TireReceiver> },
+    Amplitude {
+        weather: Option<weather::Receiver>,
+        tires: Option<TireReceiver>,
+    },
     Frequency(pocsag::Receiver),
 }
 
@@ -235,13 +241,15 @@ impl Ears {
 }
 
 impl Senses {
-    pub fn new(modulation: Modulation, wanted: Reports) -> Self {
-        let ears = match modulation {
-            Modulation::Am650 | Modulation::Am270 if wanted.weather || wanted.tires => Ears::Amplitude {
+    pub fn new(preset: &Preset, wanted: Reports) -> Self {
+        // The kind of modulation is in MDMCFG2, where 3 is on and off (datasheet of the CC1101).
+        let is_amplitude = preset.registers().pairs().any(|(register, value)| register == 0x12 && value & 0x70 == 0x30);
+        let ears = match Modulation::of(preset) {
+            _ if is_amplitude && (wanted.weather || wanted.tires) => Ears::Amplitude {
                 weather: wanted.weather.then(weather::Receiver::new),
                 tires: wanted.tires.then(TireReceiver::new),
             },
-            Modulation::Fm95 | Modulation::Pagers if wanted.pages => Ears::Frequency(pocsag::Receiver::new()),
+            Some(Modulation::Fm95 | Modulation::Pagers) if wanted.pages => Ears::Frequency(pocsag::Receiver::new()),
             _ => Ears::None,
         };
         Self { debounce: Debounce::default(), ears, last: None }

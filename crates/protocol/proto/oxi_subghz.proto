@@ -115,8 +115,9 @@ message SubghzListen {
   option (operation) = {effect: LISTENS, is_job: true, longest_ms: 120000, tool: LISTEN, is_planned: true};
   // In hertz, such as 433920000. 0 for the one that the person has set.
   uint32 frequency = 1;
-  // Such as "AM650" or "FM476". Empty for the one that the person has set.
-  string modulation = 2 [(size) = {bytes: 16}];
+  // Such as "AM650" or "FM476", or the name of one that the person has in "/ext/subghz/assets/setting_user", which is
+  // NOT_FOUND when it is not there. Empty for the one that the person has set.
+  string modulation = 2 [(size) = {bytes: 31}];
   // To take a weather sensor, a tire or a page, too. They speak by themselves, so one of them may come before a remote.
   // Weather sensors and tires are in AM, and most send once or twice each minute. Pages are in "FM95" and "Pagers".
   bool takes_sensors = 3;
@@ -183,7 +184,7 @@ message SubghzKeep {
   uint32 which = 3;
   // As in "subghz.listen", and the next one too. They are only for that.
   uint32 frequency = 4;
-  string modulation = 5 [(size) = {bytes: 16}];
+  string modulation = 5 [(size) = {bytes: 31}];
   // To take a signal that no protocol knows, too, as its bits. Something else that sends nearby may come first then.
   bool takes_unknown = 6;
   // As in "subghz.listen". The apps of Momentum for such sensors and pages open the file.
@@ -224,7 +225,7 @@ message SubghzRecord {
   uint32 seconds = 2 [(size) = {is_required: true}];
   // As in "subghz.listen", and the next one too.
   uint32 frequency = 3;
-  string modulation = 4 [(size) = {bytes: 16}];
+  string modulation = 4 [(size) = {bytes: 31}];
 }
 
 message SubghzRecordResult {
@@ -321,7 +322,7 @@ message SubghzRepeat {
   option (operation) = {effect: SENDS, is_job: true, longest_ms: 86400000, tool: SEND, is_planned: true};
   // As in "subghz.listen", and the next one too.
   uint32 frequency = 1;
-  string modulation = 2 [(size) = {bytes: 16}];
+  string modulation = 2 [(size) = {bytes: 31}];
   // How often each signal goes out, up to 100. 0 for what the person has set.
   uint32 times = 3;
   // For how long. 0 until it is stopped.

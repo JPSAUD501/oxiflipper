@@ -48,6 +48,8 @@ struct Air {
     dice: Option<Numbers>,
     /// What got a name.
     made: Vec<(Model, Numbers, String)>,
+    /// The modulations of the person.
+    own: Vec<&'static str>,
     /// So many signals are left from the last time.
     on_card: u8,
     /// What the next sending says before it fails.
@@ -136,6 +138,12 @@ impl Air {
             },
             Work::Save { what: What::New { model, numbers }, name } => {
                 self.made.push((*model, *numbers, name.as_str().to_owned()));
+            }
+            Work::ReadOwn => {
+                for name in &self.own {
+                    let name = Name::new(name).expect("it is short");
+                    tell(Told::Found(catalog::Found::Subghz(Found::Own(name))));
+                }
             }
             Work::LookBack => {
                 let waiting = Found::Waiting { heard: self.on_card, has_recording: false };
@@ -346,6 +354,23 @@ fn the_light_says_that_it_listens_under_what_was_opened_from_there() {
     port.press_for(Key::Back, 50);
     assert_eq!(port.device.screen(), "subghz.listen");
     assert!(port.air.going.is_some(), "Back is the way back, and does not end it");
+}
+
+#[test]
+fn a_modulation_of_the_person_comes_after_ours() {
+    let mut port = Port::open("subghz.listen", None);
+    port.air.own = vec!["Wide", "Slow"];
+    port.press_for(Key::Down, 50);
+    let set = |port: &Port| match port.air.going.as_ref().map(|order| &order.work) {
+        Some(catalog::Work::Subghz(Work::Listen(how))) => how.setting.modulation.as_str().to_owned(),
+        _ => panic!("it does not listen"),
+    };
+    port.press_for(Key::Down, 50);
+    port.press_for(Key::Down, 50);
+    for name in ["Slow", "Wide", "Pagers"] {
+        port.press_for(Key::Left, 50);
+        assert_eq!(set(&port), name);
+    }
 }
 
 #[test]

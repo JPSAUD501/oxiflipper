@@ -9,7 +9,7 @@ use oxiflipper_subghz::{self as subghz, Cipher, Code, Secret, Selection};
 
 use super::air::{Catcher, Caught, LONGEST_UNKNOWN, There, Tuner, keep, keep_bits, late, whole};
 use super::{Trouble, secret};
-use crate::{Found, Held, Moment, Of, Repeating, Repeats, Reports, WhenFull, held::is_same_press, report::Senses};
+use crate::{Found, Held, Moment, Of, Repeating, Repeats, WhenFull, held::is_same_press, report::Senses};
 
 /// Whatever says the same so soon after we did is an echo of it, in milliseconds.
 const ECHO: u64 = 100;
@@ -46,8 +46,7 @@ pub async fn repeat(
     held.forget(Of::Repeated);
     let ends = how.seconds.map(|seconds| clock.now() + u64::from(seconds) * 1_000);
     let mut pulses = [Pulse::low(0); LONGEST_UNKNOWN];
-    let senses = Senses::new(how.setting.modulation, Reports::NONE);
-    let mut catcher = Catcher::new(how.setting.frequency, Selection::ALL, senses, true, &mut pulses);
+    let mut catcher = Catcher::new(how.setting.frequency, Selection::ALL, Senses::default(), true, &mut pulses);
     if let Some(over) = how.hop {
         // Where it may not send there is nothing to repeat.
         let may_send = |frequency| radio.may_send(frequency, how.limits).is_ok();
@@ -57,7 +56,8 @@ pub async fn repeat(
     }
     radio.may_send(catcher.frequency, how.limits)?;
 
-    let mut tuner = Tuner::new(&how.setting, tell);
+    let Ok(tuner) = stop.race(|| Tuner::new(&how.setting, files, held, tell)).await else { return Ok(()) };
+    let mut tuner = tuner?;
     let mut echo = Echo { code: None, until: 0 };
     let sent = Cell::new(0);
     loop {
@@ -80,7 +80,7 @@ pub async fn repeat(
         };
         let moment = Moment {
             frequency: catcher.frequency,
-            modulation: how.setting.modulation,
+            modulation: tuner.modulation,
             strength: there.loudness(),
             when: clock.date(),
             place: None,

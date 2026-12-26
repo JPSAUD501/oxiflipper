@@ -20,9 +20,9 @@ use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Valu
 use oxiflipper_weather::{Battery, Temperature};
 
 use crate::{
-    Brand, Celsius, Changes, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module,
-    Numbers, Of, Opened, Options, Origin, Page, Place, Problem, Repeats, Report, Reports, STAY, Screen, Sheet, Sky,
-    Strongest, Subghz, What, WhenFull, Where, Which, Why, Work,
+    Brand, Celsius, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation,
+    Module, Numbers, Of, Opened, Options, Origin, Page, Place, Problem, Repeats, Report, Reports, STAY, Screen, Sheet,
+    Sky, Strongest, Subghz, What, WhenFull, Where, Which, Why, Work,
     finder::{self, Find},
     job::said_seed,
     lessons::{Course, Lesson, Task},
@@ -99,8 +99,9 @@ pub(crate) enum Asked {
         is_numbered: bool,
     },
     Steps {
-        /// Nothing is the first one.
-        way: &'static str,
+        /// The first of any maker that has the name of the way, because a whole name in each screen takes much room. Nothing
+        /// is the first one that the remote has.
+        way: Option<Lesson>,
     },
     Region,
     /// What to encrypt is in the sheet.
@@ -252,10 +253,10 @@ impl Subghz {
                 Ok(Self { sheet: Sheet::New { given, free: None }, ..new(asked, request.path)? })
             }
             Request::SubghzSteps(request) => {
-                let mut ways = Course::all().flat_map(Course::lessons).map(|lesson| lesson.told().name);
+                let mut ways = Course::all().flat_map(Course::lessons);
                 let way = match request.way {
-                    "" => "",
-                    name => ways.find(|way| *way == name).ok_or(ProblemCode::Invalid)?,
+                    "" => None,
+                    name => Some(ways.find(|way| way.told().name == name).ok_or(ProblemCode::Invalid)?),
                 };
                 new(Asked::Steps { way }, request.path)
             }
@@ -300,7 +301,7 @@ impl Subghz {
             listening.hop = None;
         }
         if !modulation.is_empty() {
-            listening.setting.modulation = Modulation::read(modulation).ok_or(ProblemCode::Invalid)?;
+            listening.setting.modulation = Chosen::read(modulation).ok_or(ProblemCode::Invalid)?;
         }
         Ok(())
     }
@@ -411,7 +412,7 @@ impl Subghz {
             (Asked::Encrypt { .. }, Sheet::Plain { free, .. }) => {
                 self.path = free.take().unwrap_or_else(|| self.path.clone());
             }
-            (Asked::Steps { way }, _) => self.sheet = self.lesson(way),
+            (Asked::Steps { way }, _) => self.sheet = self.lesson(way.map_or("", |way| way.told().name)),
             (Asked::Find, _) => {
                 // The time was up while somebody was still at it.
                 let is_new = |now: &Strongest| self.finder.finds().next().is_none_or(|last| last.hertz != now.hertz);

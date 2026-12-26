@@ -13,8 +13,8 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Step, words::common};
 
 use crate::{
-    About, Brand, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, STAY, Screen,
-    Sending, Sent, Setting, Sheet, Subghz, Wants, What, Which, Work,
+    About, Brand, Chosen, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, STAY,
+    Screen, Sending, Sent, Setting, Sheet, Subghz, Wants, What, Which, Work,
     finder::NOTHING_YET,
     lessons::{Course, Does, Ear, Lesson, Task, Whose},
     make::{CHOOSE, KEYS_ARE_THERE, NO_KEYS, NOT_ON_CARD},
@@ -226,7 +226,7 @@ impl Subghz {
                 let opened = self.facts()?;
                 let setting = Setting {
                     frequency: opened.frequency,
-                    modulation: opened.modulation.unwrap_or(Modulation::Am650),
+                    modulation: Chosen::Ours(opened.modulation.unwrap_or(Modulation::Am650)),
                     antenna: self.radio.module.antenna(),
                     has_sound: false,
                 };

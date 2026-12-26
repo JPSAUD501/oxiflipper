@@ -216,7 +216,7 @@ impl Subghz {
             _ if row == 0 => self.go(Screen::Frequency(For::Listening)),
             _ => {
                 match row {
-                    1 => options.modulation = next(options.modulation, true),
+                    1 => options.modulation = self.next_modulation(options.modulation, true),
                     2 => options.above = next(options.above, true),
                     _ => options.sound = !options.sound,
                 }
@@ -228,7 +228,7 @@ impl Subghz {
     pub(crate) fn change_record_option(&mut self, key: Key, options: &mut Options) -> Option<Step> {
         let is_next = key == Key::Right;
         match self.row() {
-            1 => options.modulation = next(options.modulation, is_next),
+            1 => options.modulation = self.next_modulation(options.modulation, is_next),
             2 => options.above = next(options.above, is_next),
             _ => return None,
         }
@@ -287,7 +287,7 @@ impl Subghz {
                         0 => Row::new(sight.say(words::FREQUENCY), change)
                             .detail(Detail::Text(frequency.as_str().into())),
                         1 => Row::new(sight.say(words::MODULATION), change)
-                            .detail(Detail::Choice(sight.say(options.modulation.words()).into())),
+                            .detail(Detail::Choice(options.modulation.as_str().into())),
                         2 => Row::new(sight.say(words::ABOVE), change)
                             .detail(Detail::Choice(sight.say(options.above.words()).into())),
                         _ => Row::new(sight.say(words::SOUND), change).detail(Detail::Switch(options.sound)),

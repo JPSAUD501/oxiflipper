@@ -6645,7 +6645,7 @@ pub mod oxi {
     pub struct SubghzListen<'a> {
         /// In hertz, such as 433920000. 0 for the one that the person has set.
         pub frequency: u32,
-        /// Such as "AM650" or "FM476". Empty for the one that the person has set.
+        /// Such as "AM650" or "FM476", or the name of one that the person has in "/ext/subghz/assets/setting_user", which is NOT_FOUND when it is not there. Empty for the one that the person has set.
         pub modulation: &'a str,
         /// To take a weather sensor, a tire or a page, too. They speak by themselves, so one of them may come before a remote. Weather sensors and tires are in AM, and most send once or twice each minute. Pages are in "FM95" and "Pagers".
         pub takes_sensors: bool,
@@ -6655,7 +6655,7 @@ pub mod oxi {
         fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
             match number {
                 1 => self.frequency = value.uint32()?,
-                2 => self.modulation = value.text(16)?,
+                2 => self.modulation = value.text(31)?,
                 3 => self.takes_sensors = value.number()? != 0,
                 _ => {}
             }
@@ -6808,7 +6808,7 @@ pub mod oxi {
                 2 => self.from = value.text(255)?,
                 3 => self.which = value.uint32()?,
                 4 => self.frequency = value.uint32()?,
-                5 => self.modulation = value.text(16)?,
+                5 => self.modulation = value.text(31)?,
                 6 => self.takes_unknown = value.number()? != 0,
                 7 => self.takes_sensors = value.number()? != 0,
                 _ => {}
@@ -6893,7 +6893,7 @@ pub mod oxi {
                 1 => self.path = value.text(255)?,
                 2 => self.seconds = value.uint32()?,
                 3 => self.frequency = value.uint32()?,
-                4 => self.modulation = value.text(16)?,
+                4 => self.modulation = value.text(31)?,
                 _ => {}
             }
             Ok(())
@@ -7098,7 +7098,7 @@ pub mod oxi {
         fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
             match number {
                 1 => self.frequency = value.uint32()?,
-                2 => self.modulation = value.text(16)?,
+                2 => self.modulation = value.text(31)?,
                 3 => self.times = value.uint32()?,
                 4 => self.seconds = value.uint32()?,
                 _ => {}

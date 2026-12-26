@@ -4437,7 +4437,8 @@ pub struct SubghzListen {
     /// In hertz, such as 433920000. 0 for the one that the person has set.
     #[prost(uint32, tag = "1")]
     pub frequency: u32,
-    /// Such as "AM650" or "FM476". Empty for the one that the person has set.
+    /// Such as "AM650" or "FM476", or the name of one that the person has in "/ext/subghz/assets/setting_user", which is
+    /// NOT_FOUND when it is not there. Empty for the one that the person has set.
     #[prost(string, tag = "2")]
     pub modulation: ::prost::alloc::string::String,
     /// To take a weather sensor, a tire or a page, too. They speak by themselves, so one of them may come before a remote.

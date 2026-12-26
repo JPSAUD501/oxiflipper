@@ -162,7 +162,7 @@ impl Subghz {
         let change = Action::press(sight.say(common::CHANGE));
         let is_asked = self.wanted_for().is_some() || self.unsure_of().is_some();
         let use_it = if is_asked { common::USE } else { words::LISTEN };
-        let use_it = Action::press(sight.say(use_it));
+        let use_it = self.wanted_for().unwrap_or(For::Listening).taken_by(Action::press(sight.say(use_it)));
         match self.screen() {
             Screen::Analyzer { is_on } => self.show_search(is_on, use_it, to, sight),
             Screen::Others => {

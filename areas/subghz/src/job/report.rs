@@ -30,7 +30,7 @@ pub async fn make_room(
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) {
-    while let Some(gone) = held.make_room(report, repeats, of) {
+    while let Some(gone) = held.make_room_for(report, repeats, of) {
         // Without a card there is nothing to forget.
         let _ = log::forget(files, held, gone).await;
         tell.fact(Found::Forgotten(gone)).await;

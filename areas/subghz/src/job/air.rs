@@ -13,7 +13,7 @@ use oxiflipper_ports::{
 use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_subghz::{
-    BinRaw, BinRawFinder, Cipher, Code, Gate, Hopper, Key, Needs, Player, Press, Radio as Tuned, Recorder,
+    BinRaw, BinRawFinder, Cipher, Code, Gate, Hopper, Key, Needs, Player, Preset, Press, Radio as Tuned, Recorder,
     Recording as Tape, SILENCE, Selection, Settings, SettingsReader, Signal, Strength,
 };
 
@@ -99,32 +99,50 @@ impl<'r> There<'r> {
     }
 }
 
-fn tune(radio: &mut dyn Radio, setting: &Setting, hertz: u32) -> Result<Used, Untuned> {
-    let preset = setting.modulation.preset();
+fn tune(radio: &mut dyn Radio, setting: &Setting, preset: &Preset, hertz: u32) -> Result<Used, Untuned> {
     let registers = preset.registers().bytes();
     radio.tune(&Tuning { hertz, registers, from: setting.antenna, has_sound: setting.has_sound })
 }
 
 /// The radio of one work, and which one the person was told that it is.
 pub struct Tuner<'a> {
-    pub setting: &'a Setting,
+    setting: &'a Setting,
+    preset: Preset,
+    /// As a [`Moment`] has it.
+    pub modulation: Option<Modulation>,
     tell: &'a Tell<'a, Found>,
     is_outside: bool,
 }
 
 impl<'a> Tuner<'a> {
-    pub const fn new(setting: &'a Setting, tell: &'a Tell<'a, Found>) -> Self {
-        Self { setting, tell, is_outside: false }
+    pub async fn new(
+        setting: &'a Setting,
+        files: &mut Files<'_>,
+        held: &mut Held,
+        tell: &'a Tell<'a, Found>,
+    ) -> Result<Self, Trouble> {
+        let preset = card::preset_of(&setting.modulation, files).await?;
+        let modulation = hold(&preset, files, held, tell).await;
+        Ok(Self { setting, preset, modulation, tell, is_outside: false })
     }
 
     pub async fn go(&mut self, radio: &mut dyn Radio, hertz: u32) -> Result<(), Untuned> {
-        let is_outside = tune(radio, self.setting, hertz)? == Used::Outside;
+        let is_outside = tune(radio, self.setting, &self.preset, hertz)? == Used::Outside;
         if is_outside != self.is_outside {
             self.is_outside = is_outside;
             self.tell.fact(if is_outside { Found::IsOutside } else { Found::IsInside }).await;
         }
         Ok(())
     }
+}
+
+/// The modulation of what is heard with this from now on, for a [`Moment`].
+async fn hold(preset: &Preset, files: &mut Files<'_>, held: &mut Held, tell: &Tell<'_, Found>) -> Option<Modulation> {
+    while let Some(gone) = held.make_room(preset) {
+        tell.fact(Found::Forgotten(gone)).await;
+        let _ = log::forget(files, held, gone).await;
+    }
+    held.tune(preset)
 }
 
 /// What makes signals out of the pulses, and says which frequency is next.
@@ -284,14 +302,14 @@ pub async fn listen(
             }
         }
     }
+    let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     let mut pulses = [Pulse::low(0); LONGEST_UNKNOWN];
-    let senses = Senses::new(how.setting.modulation, how.reports);
+    let senses = Senses::new(&tuner.preset, how.reports);
     let mut catcher = Catcher::new(how.setting.frequency, how.selection, senses, how.finds_unknown, &mut pulses);
     if let Some(over) = how.hop {
         catcher.hop(over, files, |_| true).await;
     }
     let mut watcher = how.gps.map(|on| Watcher::new(gps, on, held.gps_speed, clock.now()));
-    let mut tuner = Tuner::new(&how.setting, tell);
     loop {
         tuner.go(radio, catcher.frequency).await?;
         let mut there = There::new(radio, clock);
@@ -306,7 +324,7 @@ pub async fn listen(
             }
             let moment = Moment {
                 frequency: catcher.frequency,
-                modulation: how.setting.modulation,
+                modulation: tuner.modulation,
                 strength: there.loudness(),
                 when: clock.date(),
                 place: watcher.as_ref().and_then(|watcher| watcher.place(now)),
@@ -462,12 +480,7 @@ impl<'p> Draft<'p> {
         }))
     }
 
-    async fn begin(
-        path: &'p str,
-        seconds: Option<u32>,
-        setting: &Setting,
-        files: &mut Files<'_>,
-    ) -> Result<Self, Trouble> {
+    async fn begin(path: &'p str, seconds: Option<u32>, radio: &Tuned, files: &mut Files<'_>) -> Result<Self, Trouble> {
         // One that nobody gave a name is not lost.
         if path == crate::DRAFT
             && let Ok(old) = files.stat(place(path)?).await
@@ -484,7 +497,6 @@ impl<'p> Draft<'p> {
         let recorder = Recorder::default();
         let mut draft =
             Self { path, seconds, file, size: 0, text: [0; 512], filled: 0, recorder, length: 0, is_new: true };
-        let radio = Tuned { frequency: setting.frequency, preset: setting.modulation.preset(), position: None };
         let mut writer = Writer::new(radio.recording_lines());
         loop {
             draft.filled = writer.fill(&mut draft.text);
@@ -555,26 +567,32 @@ pub async fn record(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    Tuner::new(&how.setting, tell).go(radio, how.setting.frequency).await?;
+    let Ok(tuner) = stop.race(|| Tuner::new(&how.setting, files, held, tell)).await else { return Ok(()) };
+    let mut tuner = tuner?;
+    tuner.go(radio, how.setting.frequency).await?;
+    let (preset, modulation) = (tuner.preset, tuner.modulation);
     let begin = async || {
         if let Some(tenths) = how.after
             && let Some(draft) = Draft::go_on(path, tenths, files).await?
         {
             return Ok(draft);
         }
-        Draft::begin(path, seconds, &how.setting, files).await
+        let radio = Tuned { frequency: how.setting.frequency, preset, position: None };
+        Draft::begin(path, seconds, &radio, files).await
     };
     let Ok(draft) = stop.race(begin).await else { return Ok(()) };
     let mut draft: Draft<'_> = draft?;
-    let recorded = stop.race(|| fill(&mut draft, how, files, clock, radio, held, tell)).await;
+    let recorded = stop.race(|| fill(&mut draft, how, modulation, files, clock, radio, held, tell)).await;
     let ended = draft.end(files).await;
     recorded.unwrap_or(Ok(()))?;
     Ok(ended?)
 }
 
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
 async fn fill(
     draft: &mut Draft<'_>,
     how: &Recording,
+    modulation: Option<Modulation>,
     files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -629,7 +647,7 @@ async fn fill(
             }
         };
         if let Some(code) = code {
-            let Setting { frequency, modulation, .. } = how.setting;
+            let frequency = how.setting.frequency;
             let (strength, when) = (there.loudness(), clock.date());
             let moment = Moment { frequency, modulation, strength, when, place: None, of: Of::Air };
             // The recording goes on without a place for what is in it.
@@ -736,7 +754,7 @@ pub async fn decode(
     let Signal::Raw(from) = saved.signal else { return Err(Trouble::Gone) };
     let moment = Moment {
         frequency: saved.radio.frequency,
-        modulation: Modulation::of(&saved.radio.preset).unwrap_or(Modulation::Am650),
+        modulation: hold(&saved.radio.preset, files, held, tell).await,
         // A file does not say it.
         strength: Strength(0),
         when,
@@ -744,7 +762,7 @@ pub async fn decode(
         of: Of::Recording,
     };
     let mut hearing = Hearing::new(Selection::ALL);
-    let mut senses = Senses::new(moment.modulation, Reports::ALL);
+    let mut senses = Senses::new(&saved.radio.preset, Reports::ALL);
     let mut news = Numbered { next: 0, wanted: opens, at: None };
     let mut keep = async |code: Option<Code>, report: Option<Report>| {
         let kept = match (code, report) {

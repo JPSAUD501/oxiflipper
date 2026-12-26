@@ -12,7 +12,9 @@ use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{self as subghz, Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
 
-use crate::{Brand, Gist, Given, Model, Modulation, Module, Numbers, Options, Repeats, Report, Reports, WhenFull};
+use crate::{
+    Brand, Chosen, Gist, Given, Model, Modulation, Module, Numbers, Options, Repeats, Report, Reports, WhenFull,
+};
 
 /// The name of a folder in the one that the area has.
 pub type Inside = Text<64>;
@@ -110,6 +112,8 @@ pub enum Work {
     },
     /// Where the device may send.
     ReadRegion,
+    /// The modulations of the person, each one as [`Found::Own`].
+    ReadOwn,
     /// The frequencies of the person.
     ReadLists,
     /// Gives them as they are after it, too.
@@ -120,7 +124,7 @@ pub enum Work {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Setting {
     pub frequency: u32,
-    pub modulation: Modulation,
+    pub modulation: Chosen,
     pub antenna: Antenna,
     pub has_sound: bool,
 }
@@ -365,6 +369,8 @@ pub enum ListEdit {
     Remove(List, u32),
     /// Whether the ones that come with the firmware are there too.
     Ours(bool),
+    /// Where listening begins, for the other firmware as well.
+    First(u32),
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -389,6 +395,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::List { .. }
             | Self::Others { .. }
             | Self::ReadRegion
+            | Self::ReadOwn
             | Self::ReadLists => Effect::Reads,
             Self::Listen(_) | Self::Record(_) | Self::Find(_) | Self::Learn(_) => Effect::Listens,
             Self::Save { .. }
@@ -425,6 +432,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Change { .. } => "subghz.edit",
             Self::List { .. } | Self::Others { .. } => "subghz.list",
             Self::ReadRegion => "subghz.region",
+            Self::ReadOwn => "subghz.modulations",
             Self::ReadLists | Self::ChangeLists(_) => "subghz.frequencies",
         }
     }
@@ -497,6 +505,8 @@ pub enum Found {
     NoModule,
     /// The radio did not get to its frequency.
     NoRadio,
+    /// The person does not have a modulation of that name any more.
+    NoModulation,
     Fault(Fault),
     /// None when nobody told the device where it is.
     Region(Option<Region>),
@@ -506,6 +516,7 @@ pub enum Found {
     /// One bit for each kind of a maker, when the card has what it needs.
     Known(u8),
     Lists(Lists),
+    Own(Name),
 }
 
 /// A frequency, and how strong it was there.

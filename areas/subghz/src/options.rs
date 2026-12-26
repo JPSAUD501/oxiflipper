@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{Signal, Text};
 use oxiflipper_ports::{Limits, SerialPins};
-use oxiflipper_subghz::{Group, Hidden, Preset, Selection, Settings, Step, Strength, is_frequency};
+use oxiflipper_subghz::{Group, Hidden, Name, Preset, Selection, Settings, Step, Strength, is_frequency};
 use oxiflipper_ui::{
     Both, Choice, options,
     options::{Kind, Number, Value},
@@ -14,7 +14,7 @@ options! {
     /// What a person chose for listening, for recordings and for the radio itself.
     pub struct Options {
         pub frequency: Hertz = Hertz(433_920_000) => words::FREQUENCY,
-        pub modulation: Modulation = Modulation::Am650 => words::MODULATION,
+        pub modulation: Chosen = Chosen::Ours(Modulation::Am650) => words::MODULATION,
         /// It goes from one frequency to the next until something is louder than this.
         pub hop: Loud<0> = Loud(0) => words::HOP,
         /// The bits of what no protocol knows are listed too.
@@ -255,6 +255,36 @@ impl Modulation {
     /// None for one that was made for a file.
     pub fn of(preset: &Preset) -> Option<Self> {
         Self::ALL.iter().copied().find(|modulation| modulation.preset() == *preset)
+    }
+}
+
+/// A modulation to listen with.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Chosen {
+    Ours(Modulation),
+    /// One that the person has in `setting_user`, by its name there.
+    Own(Name),
+}
+
+impl Chosen {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Ours(modulation) => modulation.key(),
+            Self::Own(name) => name.as_str(),
+        }
+    }
+}
+
+impl Value for Chosen {
+    const KIND: Kind = Kind::Text { least: 1, most: Name::LONGEST };
+
+    fn say(&self, give: &mut dyn FnMut(&str)) {
+        give(self.as_str());
+    }
+
+    fn read(text: &str) -> Option<Self> {
+        let own = || Name::new(text).filter(|_| !text.is_empty() && !text.contains(char::is_control));
+        Modulation::read(text).map(Self::Ours).or_else(|| own().map(Self::Own))
     }
 }
 

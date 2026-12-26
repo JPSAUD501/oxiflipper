@@ -20,7 +20,7 @@
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Touch, leap};
 use oxiflipper_ports::{Limits, Region};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
-use oxiflipper_subghz::{Step as CounterMoves, Strength};
+use oxiflipper_subghz::{Name, Step as CounterMoves, Strength};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, Change, Choice, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot,
     Step, To, Told,
@@ -65,13 +65,13 @@ pub use held::{Hearing, Held, Kept, Moment};
 pub use job::{Tools, work};
 use lessons::Does;
 pub use options::{
-    CounterStep, Each, FindAbove, Gps, GpsPins, Hertz, Loud, Modulation, Module, ModulePin, Options, Repeats, TellBy,
-    WhenFull,
+    Chosen, CounterStep, Each, FindAbove, Gps, GpsPins, Hertz, Loud, Modulation, Module, ModulePin, Options, Repeats,
+    TellBy, WhenFull,
 };
 pub use recipes::{Brand, Given, Model, Numbers, Part, Recipe};
 use record::Samples;
 pub use report::{Celsius, Gist, Page, Report, Reports};
-use sheet::Sheet;
+use sheet::{Few, Sheet};
 use teach::Stage;
 use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
@@ -118,6 +118,9 @@ pub struct Subghz {
     sky: Option<Sky>,
     /// None until somebody looked for the radio outside.
     has_module: Option<bool>,
+    /// The modulations of the person, once they were read.
+    own: Few<Name, 8>,
+    has_own: bool,
     /// What a program was told of the card.
     tables: Tables,
     /// What the last time left.
@@ -238,6 +241,8 @@ impl Subghz {
             hears_from: HearsFrom::Inside,
             sky: None,
             has_module: None,
+            own: Few::default(),
+            has_own: false,
             tables: Tables::default(),
             waiting: Waiting::default(),
             from_card: FromCard::No,
@@ -520,6 +525,19 @@ impl Subghz {
         if is_without_place { Signal::Waiting } else { Signal::Working }
     }
 
+    /// The modulation after this one, or the one before it: ours, and then those of the person.
+    fn next_modulation(&self, now: Chosen, is_next: bool) -> Chosen {
+        let own = || self.own.all().iter().copied().map(Chosen::Own);
+        let all = || Modulation::ALL.iter().copied().map(Chosen::Ours).chain(own());
+        let count = all().count();
+        let at = match (all().position(|other| other == now), is_next) {
+            (Some(at), true) => (at + 1) % count,
+            (None, true) => 0,
+            (at, false) => at.unwrap_or(0).checked_sub(1).unwrap_or(count - 1),
+        };
+        all().nth(at).unwrap_or(now)
+    }
+
     /// As the options of the radio want it.
     fn sending(&self, what: What, which: Which, how: How) -> Sending {
         let Radio { moves, limits, module, .. } = self.radio;
@@ -624,6 +642,12 @@ impl Subghz {
                 if self.sheet.region().is_none() {
                     self.sheet = Sheet::NO_REGION;
                 }
+                Change::Moved.into()
+            }
+            // Nobody wants the recording that comes after it any more.
+            Work::ReadOwn if matches!((ending, self.screen()), (Ending::Stopped, Screen::Record)) => self.leave(),
+            Work::ReadOwn => {
+                self.has_own = true;
                 Change::Moved.into()
             }
             Work::ReadLists => {
@@ -919,6 +943,8 @@ impl Area for Subghz {
             Screen::Names(About::New) if !self.has_numbers() => self.making().map(|(model, _)| Work::Roll(model)),
             Screen::Signals if !self.waiting.is_read => Some(Work::LookBack),
             Screen::Listen { is_on: false } if self.from_card == FromCard::Wanted => Some(Work::Recall),
+            // Before the recording begins, which would be cut in two by it.
+            Screen::Record | Screen::Options | Screen::RepeaterOptions if !self.has_own => Some(Work::ReadOwn),
             Screen::Analyzer { is_on: true } => Some(Work::Find(self.radio.finding)),
             Screen::Repeater { is_on: true } => Some(Work::Repeat(self.radio.repeating())),
             Screen::Teach(stage) => self.stage_work(stage),
@@ -979,6 +1005,7 @@ impl Area for Subghz {
             Work::Others { .. } => self.sheet = Sheet::Copies(Folder::default()),
             Work::Send(_) => self.sent = 0,
             Work::Change { .. } => self.is_old = true,
+            Work::ReadOwn => self.own = Few::default(),
             _ => {}
         }
     }
@@ -1120,6 +1147,14 @@ impl Area for Subghz {
             Found::NoRadio => {
                 self.why = Some(Why::NoRadio);
                 Change::Stay.into()
+            }
+            Found::NoModulation => {
+                self.why = Some(Why::NoModulation);
+                Change::Stay.into()
+            }
+            Found::Own(name) => {
+                self.own.add(name);
+                Change::Moved.into()
             }
             Found::Fault(fault) => {
                 self.why = Some(Why::Fault(fault));
