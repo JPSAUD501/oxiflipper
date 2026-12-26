@@ -117,6 +117,18 @@ What it can do and what it is refused is in [Agents](../architecture/agents.md#t
 - **That one Back does not leave the screen, too.** It counts for an agent that acts, and for two seconds after: who sees the device do something by itself reaches for Back, and may be a moment late. Held, it still opens the panel. After it nothing of the agent is left that could take another Back, so the next one is the person's and leads on. For ten seconds nothing that the agent asks for is done.
 - **What an agent began does not go on after the lock,** as only Back opens it.
 
+## A display that a program has
+
+A program that was let in can draw on the display by itself: an app on a phone, a Video Game Module, or `oxi screen draw`.
+
+- **The person reads who has it before the first picture,** for a second and a half that they see, whatever the program sends meanwhile. No key is for the program before that. One that never said its name is "By cable", "By Bluetooth" or "A module", which is all that the device knows.
+- **The outer ring stays the device's,** with the dashes of an agent. So nothing that a program draws passes for a screen of the device.
+- **Back takes it back as the key goes down,** and the screen is there where the person was. Held, it still opens the panel. The program is held off as any that Back stops.
+- **The other keys are the program's,** with the long press and the repeat that programs know from upstream. Its picture and its keys stay in landscape also when the device is in portrait, as it was made that way.
+- **The lock, an alarm and an empty battery come over it,** and Back is for those then. A key that was down is let go for the program. A question or a notice waits, and the person feels it once.
+- **None gets it while something goes on,** or while something of the device covers the screens. The program hears that the device is busy.
+- **Pictures do not keep the light on.** Only keys do, so a program that is left alone does not empty the battery or hold off the lock.
+
 ## In the dark
 
 - **A key lights the display and does what it says,** because the picture is there without the light.

@@ -69,6 +69,8 @@ const SEEN_FOR: u64 = 2_000;
 const ROOM_TO_ANSWER: usize = 400;
 
 const WAYS: usize = 4;
+/// How many bytes a picture for the display has: 128 by 64 dots, row by row, with the first dot in the lowest bit.
+pub const PICTURE: usize = 1024;
 const KEYS: [InputKey; 6] =
     [InputKey::Up, InputKey::Down, InputKey::Right, InputKey::Left, InputKey::Ok, InputKey::Back];
 
@@ -154,7 +156,8 @@ pub enum Order<'a> {
     /// Nobody leads the app any more, also one that is still starting. It stops what it does and closes, and says so with
     /// [`Link::app_is`].
     LeaveApp,
-    /// Show a picture on the display that a program has. While the device is locked its own screen stays in front.
+    /// Show a picture on the display that a program has. It has [`PICTURE`] bytes, and each row is whole before the next
+    /// one, unlike in what [`Link::show_picture`] sends. While the device is locked its own screen stays in front.
     Draw(ScreenFrame<'a>),
     /// The display is the device's again.
     EndDisplay,
@@ -250,6 +253,8 @@ struct Hold {
 struct Display {
     hold: Hold,
     wants_keys: bool,
+    /// The keys that its program heard go down, and not come up.
+    is_down: [bool; KEYS.len()],
 }
 
 /// A program as the person can stop it. It outlives the session.
@@ -665,7 +670,7 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
     /// False when there was nothing to stop, and then Back is a key like any other. So it is for a program that was stopped
     /// already, whose time only starts again when it still ends its job or tried a moment ago: it must not keep the key
     /// from the person. And so it is for an old program that never said what it is: an app that it leads has Back on its
-    /// own screen, and [`Link::key`] says what Back does while it has the display.
+    /// own screen. Only the display is taken from that one too, as nothing else on it would say how to get it back.
     pub fn stop(&mut self, now: u64) -> bool {
         let state = &mut self.state;
         state.now = now;
@@ -776,22 +781,34 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         }
     }
 
-    /// A key of the device, for the program that has the display. True when it was for that, and then it is not for the
-    /// device. While the device is locked every key is the device's, or the passcode would go to the program. Back that is
-    /// held is not for the program either: it takes the display from it, also when it hears nothing any more.
+    /// A key of the device, for the program that has the display and wants the keys. True when it was for that, and then it
+    /// is not for the device. While the device is locked every key is the device's, or the passcode would go to the program:
+    /// it only hears that a key came up that it saw go down. Back is never for it, as that takes the display from it with
+    /// [`Link::stop`].
     pub fn key(&mut self, key: InputKey, r#type: InputType) -> Result<bool, NotSaid> {
-        let state = &mut self.state;
-        let Some(display) = state.display.filter(|_| !state.is_locked) else { return Ok(false) };
-        if (key, r#type) == (InputKey::Back, InputType::Long) {
-            state.display = None;
-            state.is_display_over = true;
-        } else if display.wants_keys {
-            let event = SendInputEventRequest { key, r#type };
-            self.say_unasked(display.hold.session, SaidMainContent::GuiSendInputEventRequest(event))?;
-        } else {
+        let Some(display) = self.state.display.filter(|display| display.wants_keys) else { return Ok(false) };
+        let is_end = r#type == InputType::Release && display.is_down[key as usize];
+        if key == InputKey::Back || self.state.is_locked && !is_end {
             return Ok(false);
         }
+        let event = SendInputEventRequest { key, r#type };
+        self.say_unasked(display.hold.session, SaidMainContent::GuiSendInputEventRequest(event))?;
+        if let Some(display) = &mut self.state.display {
+            display.is_down[key as usize] = r#type != InputType::Release;
+        }
         Ok(true)
+    }
+
+    /// Whether a program is connected this way, for the marks of the status line.
+    pub fn is_connected(&self, way: ActorWay) -> bool {
+        self.state.sessions.iter().any(|session| session.is_open && !session.is_ending && session.way == way)
+    }
+
+    /// Whether a program gets the pictures of the display as they come. The person has to see that.
+    pub fn is_watched(&self) -> bool {
+        let is_locked = self.state.is_locked;
+        let watches = |session: &Session| session.mirrors.is_some() && !session.is_shut_out(is_locked);
+        self.state.sessions.iter().any(|session| session.is_open && !session.is_ending && watches(session))
     }
 
     /// What was done from outside, or went wrong, after an [`Entry::change`], in the order in which that came. It is how
@@ -1171,10 +1188,15 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         if self.answer_old(index, main)? {
             return Ok(Heard::Done);
         }
-        if let HeardMainContent::GuiScreenFrame(_) = main.content {
-            // Without a display to draw on it is ignored, as upstream does.
+        if let HeardMainContent::GuiScreenFrame(picture) = main.content {
+            // Without a display to draw on it is ignored, as upstream does. One of another size is too: no program waits
+            // for the answer to a picture.
             let has_display = self.display.is_some_and(|display| display.hold.session == id);
-            return Ok(if has_display { Heard::Order(Step::Draw { index }) } else { Heard::Done });
+            return Ok(if has_display && picture.data.len() == PICTURE {
+                Heard::Order(Step::Draw { index })
+            } else {
+                Heard::Done
+            });
         }
 
         let ticket = match goes_on {
@@ -1199,7 +1221,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             }
             HeardMainContent::AppStartRequest(asked) if asked.args == LED => self.app = self.app.or(Some(hold)),
             HeardMainContent::GuiStartVirtualDisplayRequest(asked) => {
-                self.display = Some(Display { hold, wants_keys: asked.send_input });
+                self.display = Some(Display { hold, wants_keys: asked.send_input, is_down: [false; _] });
             }
             _ => {}
         }
@@ -1247,6 +1269,11 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             HeardMainContent::GuiStopScreenStreamRequest => {
                 session.status(command_id, CommandStatus::Ok)?;
                 session.mirrors = None;
+            }
+            HeardMainContent::GuiStartVirtualDisplayRequest(asked)
+                if asked.first_frame.is_some_and(|picture| ![0, PICTURE].contains(&picture.data.len())) =>
+            {
+                session.status(command_id, CommandStatus::ErrorInvalidParameters)?;
             }
             HeardMainContent::GuiStartVirtualDisplayRequest(_) if self.display.is_some() => {
                 session.status(command_id, CommandStatus::ErrorVirtualDisplayAlreadyStarted)?;
@@ -1642,9 +1669,12 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             && !session.is_shut_out(self.is_locked)
     }
 
-    /// Who acts, and whether Back stops it. One that it can stop comes first, so that a program that takes its time to end
-    /// does not keep the person from the next one.
+    /// Who acts, and whether Back stops it. Before all others is the one that the person sees, as it has the display. Then
+    /// comes one that Back can stop, so that a program that takes its time to end does not keep the person from the next.
     fn acting(&self) -> Option<(Actor, bool)> {
+        if let Some(display) = &self.display {
+            return Some((self.actor(display.hold.session.index), true));
+        }
         let mut first = None;
         for place in 0..SESSIONS + 3 {
             let Some((by, is_over)) = self.acting_at(place) else { continue };

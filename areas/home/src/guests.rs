@@ -102,6 +102,10 @@ impl Guest for Notice {
         }
     }
 
+    fn cannot_wait(&self) -> bool {
+        matches!(self.0, Kind::Alarm | Kind::BatteryEmpty)
+    }
+
     fn signal(&self) -> Signal {
         match self.0 {
             Kind::Alarm => Signal::Alarm,

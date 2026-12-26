@@ -8,15 +8,16 @@ use std::{collections::VecDeque, ops::ControlFlow};
 use oxiflipper_area_connection as connection;
 use oxiflipper_area_home as home;
 use oxiflipper_area_settings as settings;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, System, Work, tv_colors};
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
-    Ticket, problem,
+    Ticket, Who, problem,
 };
 use oxiflipper_ports::Permit;
 use oxiflipper_protocol::{
     Kept, LARGEST, Write as _, Writer,
+    gui::{ScreenFrame, ScreenOrientation},
     oxi::{
         ActorWay, ConnectionForget, EventHomeChangedList, JobFound, ProblemCode, Reply, Request, ScreenImageResult,
         ScreenImageResultTurn, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
@@ -29,7 +30,7 @@ use oxiflipper_shortcuts::{List, bring, each, edit, keep_arrows, keep_dolphin};
 use oxiflipper_storage::Stamp;
 use oxiflipper_trash::room;
 use oxiflipper_ui::{
-    Condition, Ending, Favorites, Has, Order as Ordered, Reply as Answered, SdCard, Settings, Shell, Told,
+    Condition, Ending, Favorites, Has, Order as Ordered, Programs, Reply as Answered, SdCard, Settings, Shell, Told,
     settings::LockAfter,
 };
 
@@ -346,6 +347,10 @@ impl Flipper {
                 self.shell.up(key, now);
             }
             Act::Hold(key) => {
+                // A display that a program has is taken as the key goes down, and the rest is as for any held key.
+                if key == Key::Back && self.link.acting().is_some() {
+                    self.stops();
+                }
                 self.shell.down(key, now);
                 self.held = Some((key, self.now + HELD));
             }
@@ -379,10 +384,14 @@ impl Flipper {
     }
 
     fn stops(&mut self) -> bool {
+        // An alarm, or the lock, is over the display that a program has, and Back is for that.
+        if self.shell.is_over_lent() {
+            return false;
+        }
         let acting = self.link.acting();
         let has_stopped = self.link.stop(self.now);
         if let Some(who) = acting.filter(|_| has_stopped) {
-            self.notices.push(Notice::Stopped(who.program.as_str().into()));
+            self.notices.push(Notice::Stopped(name_of(who)));
         }
         has_stopped
     }
@@ -414,8 +423,10 @@ impl Flipper {
         self.hear();
         let over = self.obey();
         self.answer();
+        let Self { shell, link, .. } = self;
+        shell.give_keys(|key, r#type| link.key(key, r#type) != Err(NotSaid::Full));
         self.look();
-        let acting = self.link.acting().map_or(String::new(), |who| who.program.as_str().into());
+        let acting = self.link.acting().map_or(String::new(), name_of);
         if acting != self.acting {
             self.acting = acting;
             self.notices.push(Notice::Acts(self.acting.clone()));
@@ -462,6 +473,21 @@ impl Flipper {
             let Self { link, card, chip, shell, ringer, .. } = self;
             let Some(order) = link.next(self.now) else { return over };
             match order {
+                Order::Do { ticket, who, asked: Asked::Old(Heard::GuiStartVirtualDisplayRequest(asked)), .. } => {
+                    let is_lent = shell.lends(who.program.as_str(), who.way).is_ok();
+                    let first = asked.first_frame.and_then(|frame| frame.data.try_into().ok());
+                    if let Some(first) = first.filter(|_| is_lent) {
+                        shell.draws(first);
+                    }
+                    let status = if is_lent { Status::Ok } else { Status::ErrorBusy };
+                    self.answers.push_back((ticket, Answer::of(status)));
+                }
+                Order::Draw(frame) => {
+                    if let Ok(picture) = frame.data.try_into() {
+                        shell.draws(picture);
+                    }
+                }
+                Order::EndDisplay => shell.lent_is_over(),
                 Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
                     if let Heard::StorageWriteRequest(part) = asked {
                         let (path, data) = (part.path.to_owned(), part.file.unwrap_or_default().data.to_owned());
@@ -528,7 +554,7 @@ impl Flipper {
                 }
                 Order::Close(session) => over.push(session),
                 // They belong to areas that this device does not have.
-                Order::Release(_) | Order::LeaveApp | Order::Draw(_) | Order::EndDisplay => {}
+                Order::Release(_) | Order::LeaveApp => {}
             }
         }
     }
@@ -636,6 +662,13 @@ impl Flipper {
     }
 
     fn look(&mut self) {
+        if let Some(condition) = &mut self.shell.condition {
+            condition.programs = Programs {
+                by_cable: self.link.is_connected(ActorWay::Simulator),
+                by_module: false,
+                is_watching: self.link.is_watched(),
+            };
+        }
         let frame = self.shell.draw();
         let dots = frame.strips().flatten().copied().collect();
         let picture = Picture { dots, turn: self.shell.settings.turn };
@@ -643,14 +676,34 @@ impl Flipper {
             self.picture = picture;
             self.revision += 1;
             self.link.screen_changed(self.revision);
+            self.link.drawn();
+        }
+        if self.link.wants_picture() {
+            let colors = tv_colors(self.shell.app(), &self.shell.settings.look);
+            self.link.show_picture(ScreenFrame {
+                data: &self.picture.dots,
+                orientation: match self.picture.turn {
+                    Turn::Landscape => ScreenOrientation::Horizontal,
+                    Turn::LeftHanded => ScreenOrientation::HorizontalFlip,
+                    Turn::Portrait => ScreenOrientation::Vertical,
+                },
+                bg_color: colors.background,
+                fg_color: colors.drawing,
+            });
         }
     }
 }
 
 fn areas(is_planned: bool) -> Areas {
-    let areas = Areas::NONE.with(Area::Device).with(Area::Storage).with(Area::Screen);
-    let areas = areas.with(Area::Home).with(Area::Lock).with(Area::Settings);
+    let areas = [Area::Device, Area::Storage, Area::Screen, Area::Display, Area::Mirror];
+    let areas = areas.into_iter().chain([Area::Home, Area::Lock, Area::Settings]).fold(Areas::NONE, Areas::with);
     if is_planned { areas.with(Area::Tags).with(Area::Signals).with(Area::Connection) } else { areas }
+}
+
+/// An old app never says its name.
+fn name_of(who: Who) -> String {
+    let name = who.program.as_str();
+    if name.is_empty() { "A program".into() } else { name.into() }
 }
 
 fn settings_of_new() -> Settings {

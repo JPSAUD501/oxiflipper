@@ -31,3 +31,10 @@ oxiflipper_ui::areas! {
     settings: Settings = oxiflipper_area_settings::Settings;
     diagnostics: Diagnostics = oxiflipper_area_diagnostics::Diagnostics, begun;
 }
+
+pub use oxiflipper_area_pins::TvColors;
+
+/// The colors that go out with each picture of the display, for the TV of a Video Game Module.
+pub fn tv_colors(system: &System, look: &oxiflipper_ui::settings::Look) -> TvColors {
+    oxiflipper_area_pins::ForTv::tv_colors(&system.options.pins, look)
+}

@@ -31,13 +31,22 @@ impl<'a> Known<'a> {
         self.marks_with(settings, false, false)
     }
 
+    /// The marks that also come over a screen without a line of its own: that somebody looks along, and what goes on.
+    pub(crate) fn marks_beside(&self) -> Marks {
+        self.add_beside(Marks::default())
+    }
+
+    fn add_beside(&self, marks: Marks) -> Marks {
+        let is_watched = self.condition.is_some_and(|condition| condition.programs.is_watching);
+        marks.add(is_watched.then_some(Mark::Watched)).goes(self.goes)
+    }
+
     pub(crate) fn marks_with(&self, settings: &Settings, is_locked: bool, is_waiting: bool) -> Marks {
         // Whoever holds it has to know that a cable can use it, whatever the line is to show.
         let is_open = is_locked && (settings.lock.usb || settings.lock.bluetooth);
-        let marks = Marks::default()
-            .add(is_waiting.then_some(Mark::Waiting))
-            .add(is_open.then_some(Mark::OpenWhileLocked))
-            .goes(self.goes);
+        let marks =
+            Marks::default().add(is_waiting.then_some(Mark::Waiting)).add(is_open.then_some(Mark::OpenWhileLocked));
+        let marks = self.add_beside(marks);
         if !settings.line.marks {
             return marks;
         }
@@ -47,11 +56,14 @@ impl<'a> Known<'a> {
             None | Some(SdCard::Ready { .. }) => None,
         };
         let is_connected = self.condition.is_some_and(|condition| condition.is_connected);
+        let programs = self.condition.map(|condition| condition.programs).unwrap_or_default();
         marks
             .add(is_locked.then_some(Mark::Locked))
             .add(card)
             .add((settings.sound == Some(false)).then_some(Mark::Silent))
             .add(is_connected.then_some(Mark::Connected))
+            .add(programs.by_cable.then_some(Mark::Cable))
+            .add(programs.by_module.then_some(Mark::Module))
     }
 
     /// The line at the top, with these marks. While nobody knows the time and the battery it has nothing else in it, and

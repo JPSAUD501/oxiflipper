@@ -3456,6 +3456,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-gallery",
  "oxiflipper-kit",
+ "oxiflipper-protocol",
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
