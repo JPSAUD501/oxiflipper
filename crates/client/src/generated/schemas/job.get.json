@@ -2253,6 +2253,384 @@
               "wrong"
             ]
           },
+          "subghz_listen": {
+            "type": "object",
+            "properties": {
+              "signal": {
+                "type": "object",
+                "properties": {
+                  "protocol": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                  },
+                  "bits": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "key": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "maxLength": 12,
+                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                  },
+                  "frequency": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "In hertz."
+                  },
+                  "modulation": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"AM650\". Empty for one that was made for this file."
+                  },
+                  "pulse": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "The length of a short pulse, in microseconds, where the remote does not always have the same."
+                  },
+                  "maker": {
+                    "type": "string",
+                    "maxLength": 31,
+                    "description": "Who made the remote, where that is known."
+                  },
+                  "serial": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "What tells this remote from others of its kind: the last 32 bits of it."
+                  },
+                  "button": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "is_rolling": {
+                    "type": "boolean",
+                    "description": "The code is another one with each press. `counter` says how far it is, when it can be read."
+                  },
+                  "has_counter": {
+                    "type": "boolean"
+                  },
+                  "counter": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "milliseconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "How long a recording is, and how much is in it."
+                  },
+                  "pulses": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "protocol",
+                  "bits",
+                  "key",
+                  "frequency",
+                  "modulation",
+                  "pulse",
+                  "maker",
+                  "serial",
+                  "button",
+                  "is_rolling",
+                  "has_counter",
+                  "counter",
+                  "milliseconds",
+                  "pulses"
+                ]
+              }
+            }
+          },
+          "subghz_facts": {
+            "type": "object",
+            "properties": {
+              "signal": {
+                "type": "object",
+                "properties": {
+                  "protocol": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                  },
+                  "bits": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "key": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "maxLength": 12,
+                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                  },
+                  "frequency": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "In hertz."
+                  },
+                  "modulation": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"AM650\". Empty for one that was made for this file."
+                  },
+                  "pulse": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "The length of a short pulse, in microseconds, where the remote does not always have the same."
+                  },
+                  "maker": {
+                    "type": "string",
+                    "maxLength": 31,
+                    "description": "Who made the remote, where that is known."
+                  },
+                  "serial": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "What tells this remote from others of its kind: the last 32 bits of it."
+                  },
+                  "button": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "is_rolling": {
+                    "type": "boolean",
+                    "description": "The code is another one with each press. `counter` says how far it is, when it can be read."
+                  },
+                  "has_counter": {
+                    "type": "boolean"
+                  },
+                  "counter": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "milliseconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "How long a recording is, and how much is in it."
+                  },
+                  "pulses": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "protocol",
+                  "bits",
+                  "key",
+                  "frequency",
+                  "modulation",
+                  "pulse",
+                  "maker",
+                  "serial",
+                  "button",
+                  "is_rolling",
+                  "has_counter",
+                  "counter",
+                  "milliseconds",
+                  "pulses"
+                ]
+              }
+            }
+          },
+          "subghz_save": {
+            "type": "object",
+            "properties": {}
+          },
+          "subghz_edit": {
+            "type": "object",
+            "properties": {}
+          },
+          "subghz_record": {
+            "type": "object",
+            "properties": {
+              "milliseconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How much was recorded. With 0 nothing came, and there is no file."
+              },
+              "is_cut": {
+                "type": "boolean",
+                "description": "The card was too slow for some of it."
+              }
+            },
+            "required": [
+              "milliseconds",
+              "is_cut"
+            ]
+          },
+          "subghz_decode": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "signal": {
+                "type": "object",
+                "properties": {
+                  "protocol": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                  },
+                  "bits": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "key": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "maxLength": 12,
+                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                  },
+                  "frequency": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "In hertz."
+                  },
+                  "modulation": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"AM650\". Empty for one that was made for this file."
+                  },
+                  "pulse": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "The length of a short pulse, in microseconds, where the remote does not always have the same."
+                  },
+                  "maker": {
+                    "type": "string",
+                    "maxLength": 31,
+                    "description": "Who made the remote, where that is known."
+                  },
+                  "serial": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "What tells this remote from others of its kind: the last 32 bits of it."
+                  },
+                  "button": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "is_rolling": {
+                    "type": "boolean",
+                    "description": "The code is another one with each press. `counter` says how far it is, when it can be read."
+                  },
+                  "has_counter": {
+                    "type": "boolean"
+                  },
+                  "counter": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "milliseconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "How long a recording is, and how much is in it."
+                  },
+                  "pulses": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "protocol",
+                  "bits",
+                  "key",
+                  "frequency",
+                  "modulation",
+                  "pulse",
+                  "maker",
+                  "serial",
+                  "button",
+                  "is_rolling",
+                  "has_counter",
+                  "counter",
+                  "milliseconds",
+                  "pulses"
+                ],
+                "description": "Nothing when there is no such one."
+              }
+            },
+            "required": [
+              "count"
+            ]
+          },
+          "subghz_frequencies": {
+            "type": "object",
+            "properties": {
+              "mine": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "hertz": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "hertz"
+                  ]
+                }
+              },
+              "hopping": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "hertz": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "hertz"
+                  ]
+                }
+              },
+              "has_ours": {
+                "type": "boolean",
+                "description": "Those of the firmware are there too."
+              }
+            },
+            "required": [
+              "mine",
+              "hopping",
+              "has_ours"
+            ]
+          },
           "registers_read": {
             "type": "object",
             "properties": {

@@ -50,7 +50,7 @@ pub const MENU: [Place; 9] = [
     place("mods", Both("Mods", "Mods"), Icon::Mod),
     place("mods.games", Both("Games", "Jogos"), Icon::Game),
     place("files", Both("Files", "Arquivos"), Icon::Folder),
-    place("subghz.signals", Both("Signals", "Sinais"), Icon::Radio),
+    Place { name: "subghz.signals", words: Both("Signals", "Sinais"), icon: Icon::Radio, screen: "subghz" },
     place("computer", Both("PC/phone", "PC/celular"), Icon::Computer),
     place("scripts", Both("Scripts", "Scripts"), Icon::Program),
     place("pins", Both("Pins", "Pinos"), Icon::Pins),

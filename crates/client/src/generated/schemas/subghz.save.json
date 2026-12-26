@@ -1,0 +1,60 @@
+{
+  "name": "subghz.save",
+  "description": "Saves a remote, such as one that \"subghz.listen\" heard. EXISTS when there is something with that name.",
+  "effect": "CHANGES",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Such as \"/ext/subghz/Gate.sub\"."
+      },
+      "protocol": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED."
+      },
+      "bits": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "key": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 12
+      },
+      "frequency": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "modulation": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "Empty for \"AM650\"."
+      },
+      "pulse": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "path",
+      "protocol",
+      "bits",
+      "key",
+      "frequency"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

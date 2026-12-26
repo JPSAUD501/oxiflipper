@@ -38,6 +38,7 @@ import "oxi_options.proto";
 import "oxi_pins.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
+import "oxi_subghz.proto";
 import "oxi_tag.proto";
 import "oxi_update.proto";
 
@@ -145,6 +146,13 @@ message Request {
     TagCopy tag_copy = 285;
     IbuttonKinds ibutton_kinds = 286;
     IbuttonSearch ibutton_search = 287;
+    SubghzListen subghz_listen = 300;
+    SubghzFacts subghz_facts = 301;
+    SubghzSave subghz_save = 302;
+    SubghzEdit subghz_edit = 303;
+    SubghzRecord subghz_record = 304;
+    SubghzDecode subghz_decode = 305;
+    SubghzFrequencies subghz_frequencies = 306;
     RegistersRead registers_read = 320;
     MemoryRead memory_read = 321;
     TasksRead tasks_read = 322;
@@ -478,6 +486,13 @@ message Job {
       TagCopyResult tag_copy = 285;
       IbuttonKindsResult ibutton_kinds = 286;
       IbuttonSearchResult ibutton_search = 287;
+      SubghzListenResult subghz_listen = 300;
+      SubghzFactsResult subghz_facts = 301;
+      SubghzSaveResult subghz_save = 302;
+      SubghzEditResult subghz_edit = 303;
+      SubghzRecordResult subghz_record = 304;
+      SubghzDecodeResult subghz_decode = 305;
+      SubghzFrequenciesResult subghz_frequencies = 306;
       RegistersReadResult registers_read = 320;
       MemoryReadResult memory_read = 321;
       TasksReadResult tasks_read = 322;

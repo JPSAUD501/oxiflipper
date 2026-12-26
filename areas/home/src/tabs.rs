@@ -119,7 +119,7 @@ impl Reads {
     const fn screens(self) -> &'static [&'static str] {
         match self {
             Self::Card => &["tag.read", "nfc.read", "rfid.read"],
-            Self::Gate => &["subghz.read"],
+            Self::Gate => &["subghz.listen"],
             Self::Remote => &["infrared.learn"],
             Self::Contact => &["ibutton.read"],
         }

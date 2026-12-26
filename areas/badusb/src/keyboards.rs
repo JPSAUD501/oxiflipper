@@ -33,7 +33,7 @@ const NAMES: [Both; COUNT] = [
     Both("Italian", "Italiano"),
     Both("Italian Mac", "Italiano Mac"),
     Both("Dutch", "Holandês"),
-    Both("Danish", "Dinamarquês"),
+    Both("Danish", "Danês"),
     Both("Norwegian", "Norueguês"),
     Both("Swedish", "Sueco"),
     Both("Finnish", "Finlandês"),

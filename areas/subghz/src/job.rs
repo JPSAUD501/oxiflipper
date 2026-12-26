@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Does the [`Work`] of the area over the ports of the device.
+//!
+//! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear.
+//! - `card` is what only uses files.
+
+use core::ops::ControlFlow;
+
+use oxiflipper_app::Tell;
+use oxiflipper_design::Text;
+use oxiflipper_files::{self as files, Place, Update};
+use oxiflipper_ports::{Barred, Clock, Files, Folder, Path, Permit, Radio, Saving, Stop, Untuned};
+use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_storage::{Error, File};
+use oxiflipper_subghz::{
+    BinRaw, Cipher, Code, Needs, Refused, Saved, Search, Secret, SecretReader, Secrets, SubReader,
+};
+use oxiflipper_ui::{Language, card_code};
+
+use crate::{Fault, Found, Held, What, Work, Wrong};
+
+mod air;
+mod card;
+
+/// What the device lends to a work.
+pub struct Tools<'t, P> {
+    pub files: Files<'t>,
+    pub clock: &'t dyn Clock,
+    pub radio: &'t mut dyn Radio,
+    /// Reads the keys of the makers, which are on the card and only open with a key of the chip.
+    pub cipher: &'t mut dyn Cipher,
+    /// None for a work that sends nothing.
+    pub permit: Option<&'t P>,
+    /// In which the names that the device proposes are looked for.
+    pub language: Language,
+}
+
+/// Does it to its end, or until it is told to stop. What there is to say about a failure was told before this gives its
+/// code.
+pub async fn work<P: Permit>(
+    work: &Work,
+    tools: Tools<'_, P>,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let Tools { mut files, clock, radio, cipher, permit, language } = tools;
+    let files = &mut files;
+    let done = match work {
+        Work::Listen(how) => stop.race(|| air::listen(how, files, clock, radio, cipher, held, tell)).await,
+        Work::Record(how) => Ok(air::record(how, crate::DRAFT, None, files, clock, radio, held, stop, tell).await),
+        Work::RecordTo { how, path, seconds } => {
+            Ok(air::record(how, path.as_str(), Some(*seconds), files, clock, radio, held, stop, tell).await)
+        }
+        Work::Decode { what, opens } => stop.race(|| air::decode(what, *opens, files, cipher, held, tell)).await,
+        Work::Send(how) => Ok(air::send(how, files, radio, cipher, permit, held, stop, tell).await),
+        Work::Open { what } => stop.race(|| card::open(what, files, cipher, held, tell)).await,
+        Work::LookForNames => stop.race(|| card::look_for_names(files, language, tell)).await,
+        Work::Save { what, name } => match stop.race(|| card::check_name(name.as_str(), files, tell)).await {
+            Ok(Ok(())) if *what == What::Draft => Ok(card::name_draft(name.as_str(), files).await),
+            Ok(Ok(())) => card::finish(stop.race(|| card::save(what, name.as_str(), files, held)).await).await,
+            other => other,
+        },
+        Work::Make { path, radio, code } => {
+            card::finish(stop.race(|| card::make(path.as_str(), radio, code, files)).await).await
+        }
+        Work::Change { path, to } => {
+            card::finish(stop.race(|| card::change(path.as_str(), *to, files, cipher)).await).await
+        }
+        Work::List { folder } => stop.race(|| card::list(folder.as_str(), files, tell)).await,
+        Work::ReadRegion => {
+            tell.fact(Found::Region(radio.region())).await;
+            Ok(Ok(()))
+        }
+        Work::ReadLists => stop.race(|| card::read_lists(files, tell)).await,
+        Work::ChangeLists(edit) => match card::finish(stop.race(|| card::change_lists(*edit, files)).await).await {
+            Ok(Ok(())) => stop.race(|| card::read_lists(files, tell)).await,
+            other => other,
+        },
+    };
+    match done {
+        Ok(Err(trouble)) => Err(trouble.tell(tell).await),
+        // Stopped, or done.
+        _ => Ok(()),
+    }
+}
+
+/// Why a work could not be done.
+#[derive(Debug)]
+enum Trouble {
+    Card(Error),
+    File(files::Error),
+    Radio(Untuned),
+    Barred(Barred),
+    Refused(Refused),
+    /// There is no such signal any more, or none that this can be done with.
+    Gone,
+    /// Nobody who may send asked for it.
+    Unasked,
+    /// The card was slower than the signal.
+    Late,
+}
+
+impl From<Error> for Trouble {
+    fn from(error: Error) -> Self {
+        Self::Card(error)
+    }
+}
+
+impl From<files::Error> for Trouble {
+    fn from(error: files::Error) -> Self {
+        Self::File(error)
+    }
+}
+
+impl From<Untuned> for Trouble {
+    fn from(untuned: Untuned) -> Self {
+        Self::Radio(untuned)
+    }
+}
+
+impl From<Barred> for Trouble {
+    fn from(barred: Barred) -> Self {
+        Self::Barred(barred)
+    }
+}
+
+impl From<Refused> for Trouble {
+    fn from(refused: Refused) -> Self {
+        Self::Refused(refused)
+    }
+}
+
+impl Trouble {
+    async fn tell(self, tell: &Tell<'_, Found>) -> ProblemCode {
+        let (found, code) = match self {
+            Self::Card(error) => (None, card_code(error)),
+            Self::File(error) => {
+                let fault = fault(error);
+                let code = match fault.wrong {
+                    Wrong::OtherFile | Wrong::Newer | Wrong::Unknown => ProblemCode::Unsupported,
+                    Wrong::Missing | Wrong::Value => ProblemCode::Damaged,
+                };
+                (Some(Found::Fault(fault)), code)
+            }
+            Self::Radio(Untuned::NoModule) => (Some(Found::NoModule), ProblemCode::Unsupported),
+            Self::Radio(Untuned::NoRadio) => (Some(Found::NoRadio), ProblemCode::Failed),
+            Self::Radio(Untuned::OutOfReach) => (Some(Found::Barred(Barred::OutOfReach)), ProblemCode::Region),
+            Self::Barred(barred) => (Some(Found::Barred(barred)), ProblemCode::Region),
+            Self::Refused(Refused::NoSuchButton) | Self::Gone => (None, ProblemCode::NotFound),
+            Self::Refused(_) => (None, ProblemCode::Unsupported),
+            Self::Unasked => (None, ProblemCode::Refused),
+            Self::Late => (None, ProblemCode::Failed),
+        };
+        if let Some(found) = found {
+            tell.fact(found).await;
+        }
+        code
+    }
+}
+
+fn fault(error: files::Error) -> Fault {
+    let (wrong, field) = match error.fault {
+        files::Fault::OtherKind => (Wrong::OtherFile, ""),
+        files::Fault::OtherVersion(_) => (Wrong::Newer, ""),
+        files::Fault::Missing(field) => (Wrong::Missing, field),
+        files::Fault::Unknown => (Wrong::Unknown, ""),
+        _ => (Wrong::Value, ""),
+    };
+    Fault { line: error.line, field: Text::of(field), wrong }
+}
+
+const SIGNALS: Folder = Folder::new("subghz");
+/// What nobody gave a name.
+const AUTOSAVE: Folder = Folder::new("subghz/Autosave");
+const ASSETS: Folder = Folder::new("subghz/assets");
+
+/// A path as the screens and programs have it, in the innermost of our folders, so that this one is made when it is
+/// missing.
+fn place(path: &str) -> Result<Path<'_>, Error> {
+    let rest = path.strip_prefix("/ext/").ok_or(Error::BadName)?;
+    for (folder, start) in [(AUTOSAVE, "subghz/Autosave/"), (ASSETS, "subghz/assets/"), (SIGNALS, "subghz/")] {
+        if let Some(rest) = rest.strip_prefix(start) {
+            return folder.path(rest);
+        }
+    }
+    Folder::CARD.path(rest)
+}
+
+/// All that a file says, and the file to read a recording on from. `bits` gets those of an unknown signal.
+async fn read(files: &mut Files<'_>, path: &str, bits: &mut BinRaw) -> Result<(Saved, File), Trouble> {
+    let mut file = files.open(place(path)?).await?;
+    let mut reader = SubReader::new(bits);
+    let flow = files.read_text(&mut file, Place::START, |part| match reader.read(&part) {
+        Ok(false) => ControlFlow::Continue(()),
+        Ok(true) => ControlFlow::Break(Ok(())),
+        Err(error) => ControlFlow::Break(Err(error)),
+    });
+    if let ControlFlow::Break(Err(error)) = flow.await? {
+        return Err(error.into());
+    }
+    Ok((reader.finish()?, file))
+}
+
+/// Puts what changed in a code into its file. It is there once the answer is finished.
+async fn update<'f>(files: &'f mut Files<'_>, path: &str, code: &Code) -> Result<Saving<'f>, Trouble> {
+    let path = place(path)?;
+    let mut file = files.open(path).await?;
+    let mut update: Update<'_, 2> = code.update();
+    let _: ControlFlow<()> = files
+        .read_text(&mut file, Place::START, |part| {
+            update.scan(&part);
+            ControlFlow::Continue(())
+        })
+        .await?;
+    let mut saving = files.save(path).await?;
+    saving.write_pieces(&mut file, &mut update.pieces()).await?;
+    Ok(saving)
+}
+
+/// What a protocol needs to read or make its codes, and the code with the name of who made the remote. Without the file
+/// it is as if the card did not know that maker.
+async fn secret(files: &mut Files<'_>, cipher: &mut dyn Cipher, code: Code) -> (Code, Secret) {
+    let table = match code.protocol().needs() {
+        Needs::Nothing => return (code, Secret::None),
+        Needs::Maker => {
+            let mut search = Search::new(&code);
+            for path in ["/ext/subghz/assets/keeloq_mfcodes", "/ext/subghz/assets/keeloq_mfcodes_user"] {
+                if search.is_over() {
+                    break;
+                }
+                let offer = |secrets| matches!(secrets, Secrets::Key(key) if search.offer(&key));
+                read_secrets(files, cipher, path, offer).await;
+            }
+            return search.finish();
+        }
+        Needs::NiceFlorSTable => "/ext/subghz/assets/nice_flor_s",
+        Needs::AlutechAt4nTable => "/ext/subghz/assets/alutech_at_4n",
+    };
+    let mut secret = Secret::None;
+    read_secrets(files, cipher, table, |secrets| {
+        if let Secrets::Table(table) = secrets {
+            secret = Secret::Table(table);
+        }
+        true
+    })
+    .await;
+    (code, secret)
+}
+
+/// Gives each secret of a file, until one was the last that somebody needs.
+async fn read_secrets(
+    files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    path: &str,
+    mut is_last: impl FnMut(Secrets) -> bool,
+) {
+    struct Chip<'c>(&'c mut dyn Cipher);
+    impl Cipher for Chip<'_> {
+        fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+            self.0.decrypt(block)
+        }
+    }
+
+    let Ok(path) = place(path) else { return };
+    let Ok(mut file) = files.open(path).await else { return };
+    let mut reader = SecretReader::default();
+    let mut cipher = Chip(cipher);
+    // A line that is wrong is only about its own key.
+    let _ = files
+        .read_text(&mut file, Place::START, |part| match reader.read(&part, &mut cipher) {
+            Ok(Some(secrets)) if is_last(secrets) => ControlFlow::Break(()),
+            _ => ControlFlow::Continue(()),
+        })
+        .await;
+}
+
+/// The file of something that is not only in memory.
+fn path_of(what: &What) -> Option<&str> {
+    match what {
+        What::Heard(_) => None,
+        What::File(path) => Some(path.as_str()),
+        What::Draft => Some(crate::DRAFT),
+    }
+}

@@ -1440,7 +1440,14 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TagUse(_)
             | Request::TagCopy(_)
             | Request::IbuttonKinds
-            | Request::IbuttonSearch(_) => {
+            | Request::IbuttonSearch(_)
+            | Request::SubghzListen(_)
+            | Request::SubghzFacts(_)
+            | Request::SubghzSave(_)
+            | Request::SubghzEdit(_)
+            | Request::SubghzRecord(_)
+            | Request::SubghzDecode(_)
+            | Request::SubghzFrequencies(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

@@ -6443,6 +6443,291 @@ pub mod oxi {
         }
     }
 
+    /// What a radio heard, or what is in a file.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzSignal<'a> {
+        /// Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording.
+        pub protocol: &'a str,
+        pub bits: u32,
+        /// The code. There is none for "BinRAW" and "RAW".
+        pub key: &'a [u8],
+        /// In hertz.
+        pub frequency: u32,
+        /// Such as "AM650". Empty for one that was made for this file.
+        pub modulation: &'a str,
+        /// The length of a short pulse, in microseconds, where the remote does not always have the same.
+        pub pulse: u32,
+        /// Who made the remote, where that is known.
+        pub maker: &'a str,
+        /// What tells this remote from others of its kind: the last 32 bits of it.
+        pub serial: u32,
+        pub button: u32,
+        /// The code is another one with each press. `counter` says how far it is, when it can be read.
+        pub is_rolling: bool,
+        pub has_counter: bool,
+        pub counter: u32,
+        /// How long a recording is, and how much is in it.
+        pub milliseconds: u32,
+        pub pulses: u32,
+    }
+
+    impl Write for SubghzSignal<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.protocol, 32);
+            to.number(2, u64::from(self.bits));
+            to.bytes(3, self.key);
+            to.number(4, u64::from(self.frequency));
+            to.text(5, self.modulation, 16);
+            to.number(6, u64::from(self.pulse));
+            to.text(7, self.maker, 31);
+            to.number(8, u64::from(self.serial));
+            to.number(9, u64::from(self.button));
+            to.number(10, u64::from(self.is_rolling));
+            to.number(11, u64::from(self.has_counter));
+            to.number(12, u64::from(self.counter));
+            to.number(13, u64::from(self.milliseconds));
+            to.number(14, u64::from(self.pulses));
+        }
+    }
+
+    /// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a few times, close to the Flipper.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzListen<'a> {
+        /// In hertz, such as 433920000. 0 for the one that the person has set.
+        pub frequency: u32,
+        /// Such as "AM650" or "FM476". Empty for the one that the person has set.
+        pub modulation: &'a str,
+    }
+
+    impl<'a> Read<'a> for SubghzListen<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.frequency = value.uint32()?,
+                2 => self.modulation = value.text(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzListenResult<'a> {
+        pub signal: Option<SubghzSignal<'a>>,
+    }
+
+    impl Write for SubghzListenResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.signal {
+                to.message(1, message);
+            }
+        }
+    }
+
+    /// Says what a file of a remote or a recording has.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFacts<'a> {
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for SubghzFacts<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFactsResult<'a> {
+        pub signal: Option<SubghzSignal<'a>>,
+    }
+
+    impl Write for SubghzFactsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.signal {
+                to.message(1, message);
+            }
+        }
+    }
+
+    /// Finds the remotes that are in a recording.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzDecode<'a> {
+        pub path: &'a str,
+        /// Which of them to say all about. 0 for the first.
+        pub which: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzDecode<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.which = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzDecodeResult<'a> {
+        pub count: u32,
+        /// Nothing when there is no such one.
+        pub signal: Option<SubghzSignal<'a>>,
+    }
+
+    impl Write for SubghzDecodeResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.count));
+            if let Some(message) = &self.signal {
+                to.message(2, message);
+            }
+        }
+    }
+
+    /// Saves a remote, such as one that "subghz.listen" heard. EXISTS when there is something with that name.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzSave<'a> {
+        /// Such as "/ext/subghz/Gate.sub".
+        pub path: &'a str,
+        /// The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED.
+        pub protocol: &'a str,
+        pub bits: u32,
+        pub key: &'a [u8],
+        pub frequency: u32,
+        /// Empty for "AM650".
+        pub modulation: &'a str,
+        pub pulse: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.protocol = value.text(32)?,
+                3 => self.bits = value.uint32()?,
+                4 => self.key = value.bytes(8)?,
+                5 => self.frequency = value.uint32()?,
+                6 => self.modulation = value.text(16)?,
+                7 => self.pulse = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Records what the radio hears into a new file, exactly as it comes. EXISTS when there is something with that name.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzRecord<'a> {
+        pub path: &'a str,
+        /// For how long, up to 600.
+        pub seconds: u32,
+        /// As in "subghz.listen", and the next one too.
+        pub frequency: u32,
+        pub modulation: &'a str,
+    }
+
+    impl<'a> Read<'a> for SubghzRecord<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.seconds = value.uint32()?,
+                3 => self.frequency = value.uint32()?,
+                4 => self.modulation = value.text(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzRecordResult {
+        /// How much was recorded. With 0 nothing came, and there is no file.
+        pub milliseconds: u32,
+        /// The card was too slow for some of it.
+        pub is_cut: bool,
+    }
+
+    impl Write for SubghzRecordResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.milliseconds));
+            to.number(2, u64::from(self.is_cut));
+        }
+    }
+
+    /// Changes the counter of a saved remote whose code is another one with each press. It sends nothing. A receiver that is far from the new number no longer opens for this remote.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzEdit<'a> {
+        pub path: &'a str,
+        pub counter: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzEdit<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.counter = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Says which frequencies the person added to those of the firmware, and changes that list. Without a frequency it only says it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFrequencies {
+        /// In hertz, and so is the next.
+        pub add: u32,
+        pub remove: u32,
+        /// They are for the list to go through while it listens, and not for the one to choose from.
+        pub is_for_hopping: bool,
+    }
+
+    impl Read<'_> for SubghzFrequencies {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.add = value.uint32()?,
+                2 => self.remove = value.uint32()?,
+                3 => self.is_for_hopping = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFrequency {
+        pub hertz: u32,
+    }
+
+    impl Write for SubghzFrequency {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.hertz));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFrequenciesResult<'a> {
+        pub mine: &'a [SubghzFrequency],
+        pub hopping: &'a [SubghzFrequency],
+        /// Those of the firmware are there too.
+        pub has_ours: bool,
+    }
+
+    impl Write for SubghzFrequenciesResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.mine.iter().take(16) {
+                to.message(1, item);
+            }
+            for item in self.hopping.iter().take(16) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.has_ours));
+        }
+    }
+
     /// Reads the tag that is on the back of the device.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagRead {
@@ -7310,6 +7595,13 @@ pub mod oxi {
         TagCopy(TagCopy<'a>),
         IbuttonKinds,
         IbuttonSearch(IbuttonSearch),
+        SubghzListen(SubghzListen<'a>),
+        SubghzFacts(SubghzFacts<'a>),
+        SubghzSave(SubghzSave<'a>),
+        SubghzEdit(SubghzEdit<'a>),
+        SubghzRecord(SubghzRecord<'a>),
+        SubghzDecode(SubghzDecode<'a>),
+        SubghzFrequencies(SubghzFrequencies),
         RegistersRead(RegistersRead),
         MemoryRead,
         TasksRead(TasksRead),
@@ -7532,6 +7824,13 @@ pub mod oxi {
                     Self::IbuttonKinds
                 }
                 287 => Self::IbuttonSearch(value.message()?),
+                300 => Self::SubghzListen(value.message()?),
+                301 => Self::SubghzFacts(value.message()?),
+                302 => Self::SubghzSave(value.message()?),
+                303 => Self::SubghzEdit(value.message()?),
+                304 => Self::SubghzRecord(value.message()?),
+                305 => Self::SubghzDecode(value.message()?),
+                306 => Self::SubghzFrequencies(value.message()?),
                 320 => Self::RegistersRead(value.message()?),
                 321 => {
                     value.nothing()?;
@@ -8312,6 +8611,13 @@ pub mod oxi {
         TagCopy(TagCopyResult<'a>),
         IbuttonKinds(IbuttonKindsResult<'a>),
         IbuttonSearch(IbuttonSearchResult<'a>),
+        SubghzListen(SubghzListenResult<'a>),
+        SubghzFacts(SubghzFactsResult<'a>),
+        SubghzSave,
+        SubghzEdit,
+        SubghzRecord(SubghzRecordResult),
+        SubghzDecode(SubghzDecodeResult<'a>),
+        SubghzFrequencies(SubghzFrequenciesResult<'a>),
         RegistersRead(RegistersReadResult<'a>),
         MemoryRead(MemoryReadResult<'a>),
         TasksRead(TasksReadResult<'a>),
@@ -8398,6 +8704,13 @@ pub mod oxi {
                 Self::TagCopy(message) => (285, message),
                 Self::IbuttonKinds(message) => (286, message),
                 Self::IbuttonSearch(message) => (287, message),
+                Self::SubghzListen(message) => (300, message),
+                Self::SubghzFacts(message) => (301, message),
+                Self::SubghzSave => (302, &Nothing),
+                Self::SubghzEdit => (303, &Nothing),
+                Self::SubghzRecord(message) => (304, message),
+                Self::SubghzDecode(message) => (305, message),
+                Self::SubghzFrequencies(message) => (306, message),
                 Self::RegistersRead(message) => (320, message),
                 Self::MemoryRead(message) => (321, message),
                 Self::TasksRead(message) => (322, message),
@@ -8685,6 +8998,13 @@ pub mod oxi {
         TagCopy,
         IbuttonKinds,
         IbuttonSearch,
+        SubghzListen,
+        SubghzFacts,
+        SubghzSave,
+        SubghzEdit,
+        SubghzRecord,
+        SubghzDecode,
+        SubghzFrequencies,
         RegistersRead,
         MemoryRead,
         TasksRead,
@@ -8827,6 +9147,13 @@ pub mod oxi {
                 Self::TagCopy => "tag.copy",
                 Self::IbuttonKinds => "ibutton.kinds",
                 Self::IbuttonSearch => "ibutton.search",
+                Self::SubghzListen => "subghz.listen",
+                Self::SubghzFacts => "subghz.facts",
+                Self::SubghzSave => "subghz.save",
+                Self::SubghzEdit => "subghz.edit",
+                Self::SubghzRecord => "subghz.record",
+                Self::SubghzDecode => "subghz.decode",
+                Self::SubghzFrequencies => "subghz.frequencies",
                 Self::RegistersRead => "registers.read",
                 Self::MemoryRead => "memory.read",
                 Self::TasksRead => "tasks.read",
@@ -8908,6 +9235,8 @@ pub mod oxi {
                 | Self::TagFacts
                 | Self::TagContents
                 | Self::IbuttonKinds
+                | Self::SubghzFacts
+                | Self::SubghzDecode
                 | Self::RegistersRead
                 | Self::MemoryRead
                 | Self::TasksRead
@@ -8931,6 +9260,7 @@ pub mod oxi {
                 | Self::SfpRead
                 | Self::DoorRead
                 | Self::IbuttonSearch
+                | Self::SubghzListen
                 | Self::KeysFollow
                 | Self::RadioListen => Effect::Listens,
                 Self::JobStop
@@ -8951,6 +9281,9 @@ pub mod oxi {
                 | Self::CardUse
                 | Self::CardMeasure
                 | Self::TagSave
+                | Self::SubghzSave
+                | Self::SubghzRecord
+                | Self::SubghzFrequencies
                 | Self::LightSet
                 | Self::VibrationSet
                 | Self::SoundPlay
@@ -8982,6 +9315,7 @@ pub mod oxi {
                 | Self::DeviceReset
                 | Self::DeviceWipe
                 | Self::TagEdit
+                | Self::SubghzEdit
                 | Self::MenuReset
                 | Self::ArrowsReset
                 | Self::CrashDelete => Effect::Replaces,
@@ -9078,6 +9412,13 @@ pub mod oxi {
                 Self::TagCopy => Some(300000),
                 Self::IbuttonKinds => Some(1000),
                 Self::IbuttonSearch => Some(60000),
+                Self::SubghzListen => Some(120000),
+                Self::SubghzFacts => Some(60000),
+                Self::SubghzSave => Some(10000),
+                Self::SubghzEdit => Some(10000),
+                Self::SubghzRecord => Some(660000),
+                Self::SubghzDecode => Some(120000),
+                Self::SubghzFrequencies => Some(10000),
                 Self::RegistersRead => Some(5000),
                 Self::MemoryRead => Some(5000),
                 Self::TasksRead => Some(6000),
@@ -9200,6 +9541,13 @@ pub mod oxi {
                 Self::TagCopy(_) => Operation::TagCopy,
                 Self::IbuttonKinds => Operation::IbuttonKinds,
                 Self::IbuttonSearch(_) => Operation::IbuttonSearch,
+                Self::SubghzListen(_) => Operation::SubghzListen,
+                Self::SubghzFacts(_) => Operation::SubghzFacts,
+                Self::SubghzSave(_) => Operation::SubghzSave,
+                Self::SubghzEdit(_) => Operation::SubghzEdit,
+                Self::SubghzRecord(_) => Operation::SubghzRecord,
+                Self::SubghzDecode(_) => Operation::SubghzDecode,
+                Self::SubghzFrequencies(_) => Operation::SubghzFrequencies,
                 Self::RegistersRead(_) => Operation::RegistersRead,
                 Self::MemoryRead => Operation::MemoryRead,
                 Self::TasksRead(_) => Operation::TasksRead,
@@ -9268,6 +9616,11 @@ pub mod oxi {
                 Self::TagSave(request) => request.path,
                 Self::TagEdit(request) => request.path,
                 Self::TagContents(request) => request.path,
+                Self::SubghzFacts(request) => request.path,
+                Self::SubghzSave(request) => request.path,
+                Self::SubghzEdit(request) => request.path,
+                Self::SubghzRecord(request) => request.path,
+                Self::SubghzDecode(request) => request.path,
                 Self::FavoritesAdd(request) => request.to,
                 Self::MenuAdd(request) => request.to,
                 Self::HomeOpen(request) => request.to,

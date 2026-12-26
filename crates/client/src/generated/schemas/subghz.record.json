@@ -1,0 +1,57 @@
+{
+  "name": "subghz.record",
+  "description": "Records what the radio hears into a new file, exactly as it comes. EXISTS when there is something with that name.",
+  "effect": "CHANGES",
+  "longestMs": 660000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For how long, up to 600."
+      },
+      "frequency": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "As in \"subghz.listen\", and the next one too."
+      },
+      "modulation": {
+        "type": "string",
+        "maxLength": 16
+      }
+    },
+    "required": [
+      "path",
+      "seconds"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "milliseconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How much was recorded. With 0 nothing came, and there is no file."
+      },
+      "is_cut": {
+        "type": "boolean",
+        "description": "The card was too slow for some of it."
+      }
+    },
+    "required": [
+      "milliseconds",
+      "is_cut"
+    ]
+  }
+}

@@ -1883,6 +1883,14 @@ dependencies = [
 name = "oxiflipper-area-subghz"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
  "oxiflipper-ui",
 ]
 
@@ -1990,6 +1998,7 @@ dependencies = [
  "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-subghz",
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-update",
@@ -2322,6 +2331,7 @@ name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-app",
+ "oxiflipper-area-subghz",
  "oxiflipper-bluetooth",
  "oxiflipper-client",
  "oxiflipper-design",
@@ -2334,6 +2344,8 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-ui",
  "prost",
  "serde_json",
 ]

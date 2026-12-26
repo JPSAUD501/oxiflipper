@@ -187,7 +187,14 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::TagCopy(_)
         | Request::IbuttonKinds
         | Request::IbuttonSearch(_) => Area::Tags,
-        Request::SignalSend(_) => Area::Signals,
+        Request::SignalSend(_)
+        | Request::SubghzListen(_)
+        | Request::SubghzFacts(_)
+        | Request::SubghzSave(_)
+        | Request::SubghzEdit(_)
+        | Request::SubghzRecord(_)
+        | Request::SubghzDecode(_)
+        | Request::SubghzFrequencies(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
         Request::ConnectionList(_) | Request::ConnectionLeave | Request::ConnectionForget(_) => Area::Connection,

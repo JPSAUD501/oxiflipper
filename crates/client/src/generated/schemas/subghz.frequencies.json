@@ -1,0 +1,76 @@
+{
+  "name": "subghz.frequencies",
+  "description": "Says which frequencies the person added to those of the firmware, and changes that list. Without a frequency it only says it.",
+  "effect": "CHANGES",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "add": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In hertz, and so is the next."
+      },
+      "remove": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "is_for_hopping": {
+        "type": "boolean",
+        "description": "They are for the list to go through while it listens, and not for the one to choose from."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "mine": {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "properties": {
+            "hertz": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "hertz"
+          ]
+        }
+      },
+      "hopping": {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "properties": {
+            "hertz": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "hertz"
+          ]
+        }
+      },
+      "has_ours": {
+        "type": "boolean",
+        "description": "Those of the firmware are there too."
+      }
+    },
+    "required": [
+      "mine",
+      "hopping",
+      "has_ours"
+    ]
+  }
+}
