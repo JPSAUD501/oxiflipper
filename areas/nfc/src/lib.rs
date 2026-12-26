@@ -30,7 +30,7 @@ mod view;
 mod work;
 
 use asked::{Asked, name_of};
-use card::{Acts, Does, Felica, Second, Secrets, folder};
+use card::{Acts, Does, Felica, Find, Second, Secrets, folder};
 pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid};
 pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
@@ -210,7 +210,7 @@ impl Nfc {
         if let Then::Another(_) = then {
             self.wants = Wants::Hand;
             self.way.cut(Place::is_of_thing);
-            self.way.push(Place::Found(0));
+            self.way.push(self.found_place());
         }
         self.go(Place::Losing(then, 0))
     }
@@ -250,7 +250,12 @@ impl Nfc {
 
     /// The card that waits is on again, or its file gets the rest of it.
     fn see_waiting(&mut self) -> Step {
-        if self.hand.path().is_some() { self.open_screen(Screen::Keeping) } else { self.go(Place::Found(0)) }
+        if self.hand.path().is_some() { self.open_screen(Screen::Keeping) } else { self.go(self.found_place()) }
+    }
+
+    /// What was found, as it is when somebody gets there.
+    fn found_place(&self) -> Place {
+        Place::Found(self.hand.card().map_or(0, InHand::first_find))
     }
 
     /// The card is gone, and so are its screens.
@@ -291,7 +296,7 @@ impl Nfc {
         (self.hand, self.frames, self.wants) = (Hand::Card(card), 0, Wants::Hand);
         // Back is for this card, and does not read the next one in its place.
         self.way.cut(|place| place == Place::Read || place.is_of_thing());
-        self.turn_screen(if is_supported { Screen::At(Place::Found(0)) } else { Screen::NotYet })
+        self.turn_screen(if is_supported { Screen::At(self.found_place()) } else { Screen::NotYet })
     }
 
     /// The first screen of a card that has a file: the one that waits for "Use", or its details when somebody knows it or
@@ -316,7 +321,7 @@ impl Nfc {
             }
             Some(_) => {
                 self.way.cut(Place::is_of_thing);
-                self.turn(Place::Found(0))
+                self.turn(self.found_place())
             }
             None => self.back(),
         }
@@ -534,24 +539,24 @@ impl Nfc {
                 self.ways = *ways;
                 self.turn(Place::Read)
             }
-            Place::Found(0) => self.go(Place::Naming),
-            Place::Found(1) => match self.hand.card().map(InHand::second) {
-                Some(Second::Use) => self.use_it(0),
-                Some(Second::Details) => self.go(Place::Details),
-                Some(Second::Rest) => {
+            Place::Found(row) => match self.hand.card().and_then(|hand| hand.finds().get(row).copied()) {
+                Some(Find::Save) => self.go(Place::Naming),
+                Some(Find::Second(Second::Use)) => self.use_it(0),
+                Some(Find::Second(Second::Details)) => self.go(Place::Details),
+                Some(Find::Second(Second::Rest)) => {
                     self.wants = Wants::Hand;
                     self.open_ways()
                 }
-                Some(Second::GoOn) => self.open_screen(Screen::Reading {
+                Some(Find::Second(Second::GoOn)) => self.open_screen(Screen::Reading {
                     goes_on: true,
                     place: Where::Here,
                     done: 0,
                     total: 0,
                     is_over: false,
                 }),
+                Some(Find::More) => self.go(Place::More(0)),
                 None => Change::Stay.into(),
             },
-            Place::Found(_) => self.go(Place::More(0)),
             Place::Ready => self.use_it(0),
             Place::More(row) | Place::Edit(row) => {
                 let menu = if matches!(place, Place::More(_)) { Menu::Found } else { Menu::Saved };
@@ -803,7 +808,7 @@ impl Nfc {
                 self.draft = Some(Numbers::of(&card));
                 let is_only_numbers = matches!(new, New::A { .. });
                 (self.hand, self.wants) = (Hand::Card(card), Wants::Hand);
-                if is_only_numbers { self.turn(Place::Numbers(0)) } else { self.turn(Place::Found(0)) }
+                if is_only_numbers { self.turn(Place::Numbers(0)) } else { self.turn(self.found_place()) }
             }
             Work::Change { path, .. } => {
                 card.path = path.clone();
@@ -811,7 +816,7 @@ impl Nfc {
                 self.hand = Hand::Card(card);
                 self.way
                     .cut(|place| matches!(place, Place::Edit(_) | Place::More(_) | Place::Found(_) | Place::Details));
-                self.turn(if is_saved { Place::Details } else { Place::Found(0) })
+                self.turn(if is_saved { Place::Details } else { self.found_place() })
             }
             Work::Undo { path, .. } => {
                 card.path = Some(path.clone());
@@ -1270,7 +1275,10 @@ impl Area for Nfc {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let (turn, now) = (around.settings().turn, around.now);
-        self.style = Style::of(around.settings());
+        // A card that is on would go off and on again for another language of its log.
+        if !matches!(self.screen, Screen::Use { .. }) {
+            self.style = Style::of(around.settings());
+        }
         let wanted = self.wanted();
         // Those that type have a Back of their own.
         match &mut self.screen {
@@ -1455,7 +1463,9 @@ impl Area for Nfc {
                 let is_here = window.as_ref().is_some_and(|window| window.from == from);
                 (!is_here).then_some(Work::Bytes { of: self.source(), data: *data, from })?
             }
-            Screen::SaveLog(SaveLog::Going) => Work::SaveLog { name: file_name(self.hand.name(style).as_str()) },
+            Screen::SaveLog(SaveLog::Going) => {
+                Work::SaveLog { name: file_name(self.hand.card()?.whole_name(style).as_str()) }
+            }
             Screen::Log { window, scroll } => {
                 let at = u32::try_from(scroll.place()).unwrap_or(u32::MAX);
                 (!view::is_in(window.as_ref(), at)).then_some(Work::Log { from: at, language })?

@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{
     Action, Bytes, Content, Detail, Details, Fact, Icon, Line, List, Message, Name, Page, Picture, Progress, Question,
-    Reading as Shape, Row, Scroll, Text, Turn, View,
+    Reading as Shape, Row, Scroll, Text, View,
 };
 use oxiflipper_felica::LiteBlock;
 use oxiflipper_ports::NearFault;
@@ -14,7 +14,7 @@ use oxiflipper_ultralight::{Model, Outcome};
 
 use crate::{
     Home, InHand, Inside, Nfc, Opener,
-    card::{Acts, Felica, Kind, New, Second, Uid},
+    card::{Acts, Felica, Find, Kind, New, Second, Uid},
     facts::{Style, What},
     folder_of,
     screen::{Place, Purpose, Rows, SaveLog, Screen, Undoing},
@@ -40,8 +40,9 @@ const SAVE: Both = Both("Save", "Salvar");
 const SAVED: Both = Both("Saved", "Salvo");
 const MORE: Both = Both("More", "Mais");
 const GO_ON: Both = Both("Go on", "Continuar");
-const GET_THE_REST: Both = Both("Get the rest", "Ler o resto");
+const READ_THE_REST: Both = Both("Read all", "Ler o resto");
 const CARD_READ: Both = Both("Card read", "Cartão lido");
+const PARTLY_READ: Both = Both("Partly read", "Lido em parte");
 
 const READING: Both = Both("Reading", "Lendo");
 const DO_NOT_TAKE: Both = Both("Hold it still", "Não tire o cartão");
@@ -97,7 +98,6 @@ const ANOTHER_KIND: Both = Both("Another kind", "É de outro tipo");
 const REST_FIRST: Both = Both("Get the rest first", "Falta ler o resto");
 const NEEDS_ALL: Both = Both("A copy needs all of it", "A cópia precisa de tudo");
 const COPY: Both = Both("Copy", "Copiar");
-const SEE_HOW: Both = Both("See how", "Ver como");
 const COPYING: Both = Both("Copying", "Copiando");
 const PUT_BACK: Both = Both("Put it back", "Coloque de volta");
 const GOES_ON: Both = Both("It goes on from there", "Continua de onde parou");
@@ -533,7 +533,7 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
         }
         Place::Found(selected) => {
             if let Some(hand) = area.hand.card() {
-                show_found(hand, selected, name, to, sight);
+                show_found(hand, selected, to, sight);
             }
         }
         Place::Ready => {
@@ -604,7 +604,7 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
                 show(Row::new(sight.say(words), choose));
             };
             let title = match area.wants {
-                Wants::Hand => GET_THE_REST,
+                Wants::Hand => READ_THE_REST,
                 Wants::Ntag => OTHER_NTAG,
                 Wants::SlixL => OTHER_SLIX,
             };
@@ -625,21 +625,30 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
     }
 }
 
-fn show_found(hand: &InHand, selected: usize, name: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let count = parts(hand.read.into(), hand.total.into(), sight.language());
-    let title = match (hand.is_whole(), sight.settings.turn) {
-        (true, _) => sight.say(CARD_READ),
-        (false, Turn::Portrait) => count.as_str().rsplit_once(' ').map_or("", |(numbers, _)| numbers),
-        (false, _) => count.as_str(),
+fn show_found(hand: &InHand, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    let style = Style::of(sight.settings);
+    let name = hand.whole_name(style);
+    let left = hand.known.left(style);
+    let percent = u32::from(hand.read) * 100 / u32::from(hand.total.max(1));
+    let stopped = match sight.language() {
+        Language::English => Text::<24>::from_format(format_args!("Stopped at {percent}%")),
+        Language::Portuguese => Text::from_format(format_args!("Parou em {percent}%")),
     };
-    let second = match hand.second() {
-        Second::Use => Action::press(sight.say(common::USE)).sends(),
-        Second::Details => Action::press(sight.say(common::DETAILS)),
-        Second::GoOn => Action::press(sight.say(GO_ON)),
-        Second::Rest => Action::press(sight.say(UNLOCK)),
+    let (title, thing) = match (hand.known.name, &left) {
+        _ if !hand.is_whole() && hand.was_stopped => (stopped.as_str(), name.as_str()),
+        _ if !hand.is_whole() => (sight.say(PARTLY_READ), name.as_str()),
+        (Some(known), Some(left)) => (sight.say(known), left.as_str()),
+        _ => (sight.say(CARD_READ), name.as_str()),
     };
-    let actions = [Action::press(sight.say(SAVE)), second, Action::press(sight.say(MORE))];
-    let found = oxiflipper_design::Found { icon: Icon::Card, thing: Name(name), actions: &actions, selected };
+    let actions = hand.finds().map(|find| match find {
+        Find::Save => Action::press(sight.say(SAVE)),
+        Find::Second(Second::Use) => Action::press(sight.say(common::USE)).sends(),
+        Find::Second(Second::Details) => Action::press(sight.say(common::DETAILS)),
+        Find::Second(Second::GoOn) => Action::press(sight.say(GO_ON)),
+        Find::Second(Second::Rest) => Action::press(sight.say(READ_THE_REST)),
+        Find::More => Action::press(sight.say(MORE)),
+    });
+    let found = oxiflipper_design::Found { icon: Icon::Card, thing: Name(thing), actions: &actions, selected };
     to.view("found", &View::new(title, Content::Found(found)));
 }
 
@@ -888,7 +897,9 @@ fn show_copy_ready(
     let kind = hand.kind.name(language);
     let words: Text<48>;
     let (heading, body, action) = match there {
-        _ if !hand.is_whole() => (sight.say(REST_FIRST), sight.say(NEEDS_ALL), Some(Action::press(sight.say(SEE_HOW)))),
+        _ if !hand.is_whole() => {
+            (sight.say(REST_FIRST), sight.say(NEEDS_ALL), Some(Action::press(sight.say(READ_THE_REST))))
+        }
         // The reader itself does not work, and another screen says so.
         _ if !is_looking => (sight.say(NOTHING_WRITTEN), "", None),
         None => {

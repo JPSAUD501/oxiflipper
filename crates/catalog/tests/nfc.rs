@@ -441,7 +441,7 @@ fn what_a_password_opens_goes_to_the_file_of_the_card() {
     stage.is_on("nfc.ready", "");
     stage.press(Key::Down);
     stage.press(Key::Ok);
-    stage.choose("Get the rest");
+    stage.choose("Read all");
     stage.choose("Amiibo");
     stage.is_on("nfc.open.ready", "");
     stage.press(Key::Ok);
@@ -1015,7 +1015,7 @@ fn a_card_that_only_says_its_balance_keeps_it_in_its_file() {
     let ats = Ats::new(&[0x07, 0x75, 0x77, 0x81, 0x02, 0x04, 0x09]).expect("it is whole");
     room.device.near.put(Technology::A, a::Chip::new(identity, Answering::new(ats, TMoney)));
     let mut stage = Stage::new(&room, "nfc.read", None);
-    let path = read_and_save(&mut stage, "T-money KRW 12,345");
+    let path = read_and_save(&mut stage, "KRW 12,345");
     let (name, facts, _) = stage.facts(&path);
     assert_eq!((name.as_str(), &facts[..]), ("T-money", &["balance 12345 KRW".to_owned()][..]));
 }

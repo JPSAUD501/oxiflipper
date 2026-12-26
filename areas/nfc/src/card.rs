@@ -13,7 +13,7 @@ use oxiflipper_ui::{Both, Language};
 use oxiflipper_ultralight::Model;
 
 use crate::{
-    facts::{Style, What},
+    facts::{Fact, Style, What},
     file_name,
     known::Known,
 };
@@ -245,11 +245,12 @@ impl Uid {
         &self.bytes[..self.length.into()]
     }
 
-    /// "04 A1…3E", for a line that has room for little.
+    /// "04 A1..3E", for a line that has room for little. "…" is only for what the display itself leaves out: a name cannot
+    /// have it.
     pub fn short(&self) -> Text<16> {
         match self.bytes() {
             [first, second, .., last] if self.length > 4 => {
-                Text::from_format(format_args!("{first:02X} {second:02X}…{last:02X}"))
+                Text::from_format(format_args!("{first:02X} {second:02X}..{last:02X}"))
             }
             bytes => Text::from_format(format_args!("{}", Hex(bytes))),
         }
@@ -326,6 +327,14 @@ pub enum Second {
     Rest,
 }
 
+/// A row of what was found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Find {
+    Save,
+    Second(Second),
+    More,
+}
+
 /// What a row of a menu does that only these cards have.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Does {
@@ -341,7 +350,7 @@ const fn row(words: Both, does: Does) -> Extra<Does> {
 }
 
 const USE: Extra<Does> = row(Both("Use", "Usar"), Does::Use);
-const REST: Extra<Does> = row(Both("Get the rest", "Ler o resto"), Does::Rest);
+const REST: Extra<Does> = row(Both("Read all", "Ler o resto"), Does::Rest);
 const COPY: Extra<Does> = row(Both("Copy", "Copiar"), Does::Copy);
 const NUMBERS: Extra<Does> = row(Both("Numbers", "Números"), Does::Numbers);
 const INSIDE: Extra<Does> = row(Both("Inside", "Por dentro"), Does::Inside);
@@ -402,6 +411,20 @@ impl InHand {
         }
     }
 
+    /// The rows of what was found.
+    pub fn finds(&self) -> [Find; 3] {
+        match self.second() {
+            // Such a card is no use to anybody in the device, so to see what it says comes before to keep it.
+            Second::Details => [Find::Second(Second::Details), Find::Save, Find::More],
+            second => [Find::Save, Find::Second(second), Find::More],
+        }
+    }
+
+    /// The one that is selected at first. It is what the card lacks, for as long as there is a way to it.
+    pub fn first_find(&self) -> usize {
+        usize::from(matches!(self.second(), Second::GoOn | Second::Rest))
+    }
+
     /// The name of the file, or what the card says.
     pub fn name(&self, style: Style) -> Line {
         match &self.path {
@@ -410,7 +433,20 @@ impl InHand {
         }
     }
 
+    /// The same with all of its number.
+    pub fn whole_name(&self, style: Style) -> Line {
+        match &self.path {
+            Some(path) => Line::of(stem(path.as_str())),
+            None => self.titled(style, format_args!("{}", Hex(self.uid.bytes()))),
+        }
+    }
+
+    /// With as much of its number as tells it from another card in the hand.
     pub fn title(&self, style: Style) -> Line {
+        self.titled(style, format_args!("{}", self.uid.short().as_str()))
+    }
+
+    fn titled(&self, style: Style, number: fmt::Arguments<'_>) -> Line {
         if let Some(title) = self.known.title(style) {
             return title;
         }
@@ -418,7 +454,7 @@ impl InHand {
         // The number of a bank card is private, and what it says before is made up each time.
         match self.kind {
             Kind::Bank => Line::of(kind.as_str()),
-            _ => Line::from_format(format_args!("{} {}", kind.as_str(), Hex(self.uid.bytes()))),
+            _ => Line::from_format(format_args!("{} {number}", kind.as_str())),
         }
     }
 
@@ -446,26 +482,32 @@ impl InHand {
     pub fn details(&self, style: Style) -> Facts {
         let language = style.language;
         let mut facts = Facts::default();
-        let add_known = |facts: &mut Facts| {
-            for fact in self.known.facts() {
-                facts.push(fact.what.words(), format_args!("{}", fact.value.say(style)));
+        // What is left on it is what the person came for.
+        let is_urgent = |what| matches!(what, What::Balance | What::TripsLeft | What::LastUse);
+        let add_known = |facts: &mut Facts, urgent| {
+            for Fact { what, value } in self.known.facts().filter(|fact| is_urgent(fact.what) == urgent) {
+                facts.push(what.words(), format_args!("{}", value.say(style)));
             }
         };
-        if let Some(name) = self.known.name {
-            facts.push(CARD, format_args!("{}", name.of(language)));
-            add_known(&mut facts);
+        add_known(&mut facts, true);
+        if let Some(name) = self.known.name.map(|name| name.of(language)) {
+            // The title may say it already.
+            if !self.name(style).as_str().starts_with(name) {
+                facts.push(CARD, format_args!("{name}"));
+            }
+            add_known(&mut facts, false);
         }
         facts.push(TYPE, format_args!("{}", self.kind.name(language).as_str()));
         if self.known.name.is_none() {
-            add_known(&mut facts);
+            add_known(&mut facts, false);
         }
         if self.is_changed {
             facts.push(CHANGED, format_args!("{}", YES.of(language)));
         }
-        if self.total > 0 {
+        if !self.is_whole() && self.total > 0 {
             match language {
-                Language::English => facts.push(READ, format_args!("{} of {}", self.read, self.total)),
-                Language::Portuguese => facts.push(READ, format_args!("{} de {}", self.read, self.total)),
+                Language::English => facts.push(READ, format_args!("{} of {} parts", self.read, self.total)),
+                Language::Portuguese => facts.push(READ, format_args!("{} de {} partes", self.read, self.total)),
             }
         }
         if let Some(maker) = self.maker() {
