@@ -61,9 +61,11 @@ impl AppAir<'_> {
     /// Does all that takes hardware, for as long as the app is there. It is polled beside the app, also while that is busy
     /// or hangs. `files` are for this alone.
     pub async fn run(&self, parts: &mut impl Parts, mut files: Files<'_>, vault: &impl Vault) -> ! {
-        let settings = card::read_settings(&mut files).await;
-        self.with(|state| state.settings = Some(settings));
-        self.hand.wake();
+        if let Some(settings) = self.with(|state| state.unread.take()) {
+            card::read_settings(&mut files, settings).await;
+            self.with(|state| state.settings = Some(settings));
+            self.hand.wake();
+        }
         let mut budget = Budget::new();
         loop {
             let chosen = parts.chosen();

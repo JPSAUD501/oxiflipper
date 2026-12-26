@@ -53,6 +53,7 @@ pub struct Turn<'t, T: Rest> {
 
 impl<'t, T: Rest> Turn<'t, T> {
     /// Waits until somebody else asks for the part, for one that needs it less than anybody.
+    #[allow(dead_code, reason = "only what an app does ends like that, and an example may be without it")]
     pub fn wanted(&self) -> impl Future<Output = ()> + use<'t, T> {
         self.part.wanted()
     }

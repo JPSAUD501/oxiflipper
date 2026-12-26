@@ -94,7 +94,7 @@ impl Hearing {
         }
     }
 
-    fn hear(&mut self, pulse: Pulse, state: &mut State) -> Option<Found> {
+    fn hear(&mut self, pulse: Pulse, state: &mut State<'_>) -> Option<Found> {
         match self {
             Self::Raw(_) => None,
             Self::Codes(debounce, receiver) => {
@@ -104,7 +104,7 @@ impl Hearing {
         }
     }
 
-    fn silence(&mut self, state: &mut State) -> Option<Found> {
+    fn silence(&mut self, state: &mut State<'_>) -> Option<Found> {
         match self {
             Self::Raw(_) => None,
             Self::Codes(debounce, receiver) => {
@@ -132,7 +132,7 @@ impl Hearing {
 }
 
 impl LightHearing {
-    fn hear(&mut self, pulse: Pulse, state: &mut State) -> Option<Found> {
+    fn hear(&mut self, pulse: Pulse, state: &mut State<'_>) -> Option<Found> {
         let is_silence = pulse.level() == Level::Low && pulse.length() > infrared::SILENCE;
         let ended = if is_silence { self.silence(state) } else { None };
         if self.is_lost {
@@ -148,7 +148,7 @@ impl LightHearing {
         ended.or(found.map(|found| Found::Message(found.message)))
     }
 
-    fn silence(&mut self, state: &mut State) -> Option<Found> {
+    fn silence(&mut self, state: &mut State<'_>) -> Option<Found> {
         if core::mem::take(&mut self.is_lost) {
             return None;
         }
@@ -166,7 +166,7 @@ impl LightHearing {
     }
 }
 
-impl State {
+impl State<'_> {
     /// What comes before the next pulse. `on` is where the radio listens to pulses.
     fn interrupts(&mut self, on: Option<&Tuning>) -> Option<Step> {
         match &self.order {

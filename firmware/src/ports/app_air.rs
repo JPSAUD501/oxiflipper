@@ -3,7 +3,10 @@
 //! The infrared light and the radio for an app from the card. What the app does with them is in `crates/app-air`, and this
 //! is the hardware that it gets for that: only while nobody else has it, and until anybody else asks.
 
-use core::{future::Future, pin::pin};
+use core::{
+    future::Future,
+    pin::{self, pin},
+};
 
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_time::{Duration, Instant, Timer};
@@ -177,11 +180,12 @@ impl<'a> ForApps<'a> {
     }
 }
 
-/// Ends the work where it is as soon as somebody else needs one of the two.
+/// Ends the work where it is as soon as somebody else needs one of the two. The work stays where its caller has it, or
+/// there would be room for it twice.
 async fn until(
     wanted: impl Future<Output = ()>,
     loan: Option<&Loan>,
-    work: impl Future<Output = Result<(), Refusal>>,
+    work: pin::Pin<&mut impl Future<Output = Result<(), Refusal>>>,
 ) -> Result<(), Refusal> {
     let lost = async {
         match loan {
@@ -189,7 +193,7 @@ async fn until(
             None => core::future::pending().await,
         }
     };
-    match select3(wanted, lost, pin!(work)).await {
+    match select3(wanted, lost, work).await {
         Either3::First(()) => Err(OTHER),
         // The 5 V are only for the module.
         Either3::Second(owner::Lost::NoPower(_)) => Err(Refusal::Missing(Missing::Radio)),
@@ -206,7 +210,8 @@ impl Parts for ForApps<'_> {
             Lamp::Inside => None,
             Lamp::Module => self.borrow(Ask::new(self.name, owner::Parts::pin(Pin::A7)).fed()).await.ok(),
         };
-        until(wanted, lamp.as_ref(), self.with_light(&mut turn, lamp.as_ref(), work)).await
+        let work = pin!(self.with_light(&mut turn, lamp.as_ref(), work));
+        until(wanted, lamp.as_ref(), work).await
     }
 
     async fn radio(&mut self, from: Antenna, work: impl AsyncFnOnce(&mut dyn Air)) -> Result<(), Refusal> {
@@ -222,7 +227,8 @@ impl Parts for ForApps<'_> {
             Antenna::Outside => Some(self.header(select).await?),
         };
         let (loan, supply) = header.as_mut().map(|(loan, supply)| (&*loan, &mut **supply)).unzip();
-        until(wanted, loan, self.with_radio(&mut turn, loan.zip(supply), select, work)).await
+        let work = pin!(self.with_radio(&mut turn, loan.zip(supply), select, work));
+        until(wanted, loan, work).await
     }
 
     fn chosen(&self) -> Antenna {

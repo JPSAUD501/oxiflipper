@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll};
 
 use embassy_futures::select::{Either, select};
-use oxiflipper_app_air::{Air, AppAir, Hand, Next, Parts, Room, Rules, Vault};
+use oxiflipper_app_air::{Air, AppAir, Hand, Next, Parts, Room, Rules, Space, Vault};
 use oxiflipper_calls::OnAir;
 use oxiflipper_kit::{By, Lasts, Refusal, Tuning};
 use oxiflipper_ports::{
@@ -205,7 +205,8 @@ impl World {
         script: impl AsyncFnOnce(&mut Hand<'_, '_>, &World) + 'w,
         person: impl FnOnce(&AppAir<'_>, &mut dyn FnMut(u64)),
     ) {
-        let air = AppAir::new(&Open, &self.device().clock);
+        let mut space = Space::new();
+        let air = AppAir::new(&Open, &self.device().clock, &mut space);
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(self.device().card.clone()));

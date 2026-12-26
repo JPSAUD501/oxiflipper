@@ -28,19 +28,18 @@ fn place(name: &str) -> Result<Path<'_>, Error> {
 }
 
 /// A file that cannot be read is as none, and one line that is wrong is only about itself.
-pub(crate) async fn read_settings(files: &mut Files<'_>) -> Settings {
-    let mut settings = Settings::new();
+pub(crate) async fn read_settings(files: &mut Files<'_>, settings: &mut Settings) {
+    *settings = Settings::new();
     let mut reader = SettingsReader::default();
     if let Ok(path) = ASSETS.path(LISTS)
         && let Ok(mut file) = files.open(path).await
     {
         let each = |part: oxiflipper_files::Part<'_>| -> ControlFlow<()> {
-            let _ = reader.read(&part, &mut settings);
+            let _ = reader.read(&part, settings);
             ControlFlow::Continue(())
         };
         let _ = files.read_text(&mut file, Place::START, each).await;
     }
-    settings
 }
 
 /// All that a file says, and the file to read a recording on from. `bits` gets those of a signal that nobody knows.

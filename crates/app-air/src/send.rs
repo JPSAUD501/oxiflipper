@@ -6,13 +6,13 @@
 use embassy_futures::select::{Either3, select3};
 use oxiflipper_calls::Heard;
 use oxiflipper_infrared::{Playback, Raw, Signal};
-use oxiflipper_kit::{Ending, Lasts, MADE, Making, Part, Refusal};
+use oxiflipper_kit::{Ending, Lasts, Making, Part, Refusal};
 use oxiflipper_ports::{Emitter, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Encoder, Pulse, Source};
 
 use crate::{
     AppAir,
-    hand::{stretched, unpacked},
+    hand::unpacked,
     parts::{Pressed, Trouble},
     state::{Cut, Hunger, OnLight},
 };
@@ -199,8 +199,7 @@ pub(crate) struct Made<'h, 'a> {
     part: Part,
     lasts: Lasts,
     making: Making,
-    /// What the app gave last, and where the next one of it is.
-    pulses: [Pulse; MADE],
+    /// Where the next one is of what the app gave last, which is in [`State::given`](crate::state::State::given).
     at: usize,
     count: usize,
     is_first: bool,
@@ -208,7 +207,7 @@ pub(crate) struct Made<'h, 'a> {
 
 impl<'h, 'a> Made<'h, 'a> {
     pub const fn new(air: &'h AppAir<'a>, part: Part, lasts: Lasts) -> Self {
-        Self { air, part, lasts, making: Making::new(), pulses: [Pulse::low(0); _], at: 0, count: 0, is_first: true }
+        Self { air, part, lasts, making: Making::new(), at: 0, count: 0, is_first: true }
     }
 
     /// Whoever sends asks for a pulse when so little is left that the app has to give more now.
@@ -220,16 +219,16 @@ impl<'h, 'a> Made<'h, 'a> {
             air.wait(&air.runner, move |state| match state.hunger {
                 Hunger::Given(count) => {
                     state.hunger = Hunger::None;
-                    Some((count, state.given))
+                    Some(count)
                 }
                 // The key came up, and it is only for as long as that is down.
-                _ if is_held && !state.is_down => Some((0, state.given)),
+                _ if is_held && !state.is_down => Some(0),
                 _ => None,
             })
         };
-        let given = air.clock.within(patience, given).await.ok_or(Trouble(Refusal::NotPossible))?;
-        (self.count, self.pulses, self.at) = (given.0, given.1.map(stretched), 0);
-        self.making.gave(self.pulses.get(..self.count).unwrap_or_default());
+        self.count = air.clock.within(patience, given).await.ok_or(Trouble(Refusal::NotPossible))?;
+        self.at = 0;
+        air.with(|state| self.making.gave(state.given.get(..self.count).unwrap_or_default()));
         Ok(())
     }
 }
@@ -241,8 +240,10 @@ impl Source for Made<'_, '_> {
         if self.at >= self.count {
             self.ask().await?;
         }
-        let left = self.pulses.get(self.at..self.count).unwrap_or_default();
-        let count = into.iter_mut().zip(left).map(|(place, pulse)| *place = *pulse).count();
+        let count = self.air.with(|state| {
+            let left = state.given.get(self.at..self.count).unwrap_or_default();
+            into.iter_mut().zip(left).map(|(place, pulse)| *place = *pulse).count()
+        });
         self.at += count;
         Ok(count)
     }

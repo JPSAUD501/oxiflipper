@@ -13,7 +13,7 @@ use oxiflipper_ports::{Antenna, Clock, Path, WakerSlot};
 use oxiflipper_signal::{Carrier, Pulse};
 use oxiflipper_subghz::{Code, Key, Quality, Settings, Step, Strength};
 
-use crate::{Hand, Rules, parts::antenna};
+use crate::{Hand, Rules, hand::stretched, parts::antenna};
 
 /// The receiver takes the carrier away, so nobody knows which one it was. This is what most remotes have.
 const CARRIER: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
@@ -27,11 +27,32 @@ pub(crate) type Packet = [u8; Sent::LONGEST_PACKET];
 pub struct AppAir<'a> {
     pub(crate) rules: &'a dyn Rules,
     pub(crate) clock: &'a dyn Clock,
-    state: RefCell<State>,
+    state: RefCell<State<'a>>,
     /// Who waits: the one with the hardware, the app, and its host.
     pub(crate) runner: WakerSlot,
     pub(crate) hand: WakerSlot,
     host: WakerSlot,
+}
+
+/// What is too large to be made on a stack: the room for a signal, and what there is to choose from. Whoever opens the app
+/// has a place for it, and lends it to [`AppAir::new`]. Nothing of what was in it before counts.
+pub struct Space {
+    lengths: [u32; Raw::MOST],
+    row: [Pulse; ROW],
+    given: [Pulse; MADE],
+    settings: Settings,
+}
+
+impl Space {
+    pub const fn new() -> Self {
+        Self { lengths: [0; _], row: [Pulse::low(0); _], given: [Pulse::low(0); _], settings: Settings::new() }
+    }
+}
+
+impl Default for Space {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// What the host does next.
@@ -51,6 +72,16 @@ pub enum Room {
     Lengths([u32; Raw::MOST]),
     Pulses([Pulse; 128]),
     Packet([u8; Sent::LONGEST_PACKET]),
+}
+
+impl Room {
+    /// They are copied in place, as all of them on the stack in between is more than a task has.
+    fn take_lengths(&mut self, from: &[u32; Raw::MOST]) {
+        *self = Self::Lengths([0; _]);
+        if let Self::Lengths(lengths) = self {
+            lengths.copy_from_slice(from);
+        }
+    }
 }
 
 /// What the app waits for, and only the one with the hardware or the files can do.
@@ -161,9 +192,11 @@ pub(crate) enum Hunger {
     Given(usize),
 }
 
-pub(crate) struct State {
+pub(crate) struct State<'a> {
     /// What there is to choose from. None until it was read.
-    pub settings: Option<Settings>,
+    pub settings: Option<&'a mut Settings>,
+    /// Where it is read to.
+    pub unread: Option<&'a mut Settings>,
     pub order: Option<Order>,
     /// The app waits for this answer.
     pub is_asked: bool,
@@ -180,16 +213,16 @@ pub(crate) struct State {
     pub is_over: bool,
     /// Whether the radio outside answered when it was last looked for.
     pub has_module: bool,
-    pub lengths: [u32; Raw::MOST],
+    pub lengths: &'a mut [u32; Raw::MOST],
     pub lengths_are: Use,
     pub fresh: Option<Fresh>,
-    pub row: [Pulse; ROW],
+    pub row: &'a mut [Pulse; ROW],
     /// How signals ended, in that order.
     ended: [Option<Heard<'static>>; 2],
     pub hunger: Hunger,
     /// A remote changes one bit from one press to the next, so that the receiver knows them apart.
     pub is_toggled: bool,
-    pub given: [Pulse; MADE],
+    pub given: &'a mut [Pulse; MADE],
 }
 
 /// What the one with the hardware does next.
@@ -233,10 +266,12 @@ impl Ears {
     }
 }
 
-impl State {
-    const fn new() -> Self {
+impl<'a> State<'a> {
+    const fn new(space: &'a mut Space) -> Self {
+        let Space { lengths, row, given, settings } = space;
         Self {
             settings: None,
+            unread: Some(settings),
             order: None,
             is_asked: false,
             answer: None,
@@ -248,14 +283,14 @@ impl State {
             is_locked: false,
             is_over: false,
             has_module: false,
-            lengths: [0; _],
+            lengths,
             lengths_are: Use::Nobody,
             fresh: None,
-            row: [Pulse::low(0); _],
+            row,
             ended: [None; _],
             hunger: Hunger::None,
             is_toggled: false,
-            given: [Pulse::low(0); _],
+            given,
         }
     }
 
@@ -399,12 +434,12 @@ impl State {
         Poll::Ready(match fresh {
             Fresh::Message(message) => Found::Small(Heard::Infrared(message)),
             Fresh::Lengths(count) => {
-                *room = Room::Lengths(self.lengths);
+                room.take_lengths(self.lengths);
                 self.lengths_are = Use::Nobody;
                 Found::Lengths(count)
             }
             Fresh::Pulses(part, count) => {
-                *room = Room::Pulses(self.row);
+                *room = Room::Pulses(*self.row);
                 Found::Pulses(part, count)
             }
             Fresh::Silence(part) => Found::Small(Heard::Silence(part)),
@@ -428,11 +463,11 @@ enum Found {
 }
 
 impl<'a> AppAir<'a> {
-    pub const fn new(rules: &'a dyn Rules, clock: &'a dyn Clock) -> Self {
+    pub const fn new(rules: &'a dyn Rules, clock: &'a dyn Clock, space: &'a mut Space) -> Self {
         Self {
             rules,
             clock,
-            state: RefCell::new(State::new()),
+            state: RefCell::new(State::new(space)),
             runner: WakerSlot::new(),
             hand: WakerSlot::new(),
             host: WakerSlot::new(),
@@ -481,7 +516,7 @@ impl<'a> AppAir<'a> {
         self.with(|state| {
             // It may be over by now.
             if state.hunger == Hunger::Waits(part) {
-                let count = state.given.iter_mut().zip(pulses).map(|(place, pulse)| *place = *pulse).count();
+                let count = state.given.iter_mut().zip(pulses).map(|(place, pulse)| *place = stretched(*pulse)).count();
                 state.hunger = Hunger::Given(count);
             }
         });
@@ -531,12 +566,12 @@ impl<'a> AppAir<'a> {
         self.with(|state| state.sending.is_some())
     }
 
-    pub(crate) fn with<R>(&self, act: impl FnOnce(&mut State) -> R) -> R {
+    pub(crate) fn with<R>(&self, act: impl FnOnce(&mut State<'a>) -> R) -> R {
         act(&mut self.state.borrow_mut())
     }
 
     /// Looks each time that this one is woken, until there is something.
-    pub(crate) async fn wait<T>(&self, slot: &WakerSlot, mut look: impl FnMut(&mut State) -> Option<T>) -> T {
+    pub(crate) async fn wait<T>(&self, slot: &WakerSlot, mut look: impl FnMut(&mut State<'a>) -> Option<T>) -> T {
         poll_fn(|cx| {
             slot.register(cx.waker());
             self.with(&mut look).map_or(Poll::Pending, Poll::Ready)
