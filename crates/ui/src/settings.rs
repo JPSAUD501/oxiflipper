@@ -9,7 +9,7 @@ use oxiflipper_design::{Key, Turn};
 use crate::{
     lock::Code,
     options,
-    options::{Choice, Counts, Groups, Number, Options, Setting, Unset, Value, give, read},
+    options::{Choice, Counts, Group, Groups, Listed, Number, Options, Setting, Unset, Value, all_of, give, read},
     words::{self, Both, Language, common},
     work::By,
 };
@@ -287,22 +287,26 @@ const GRIP: &str = "grip";
 const HAND: &str = "left_handed";
 const SOUND: &str = "sound";
 
+const OF_DEVICE: &[Setting<'static>; 4] = &[
+    of_device::<Language>(LANGUAGE, words::LANGUAGE, "settings.language"),
+    of_device::<Turn>(GRIP, words::GRIP, "settings.display"),
+    of_device::<bool>(HAND, words::turn(Turn::LeftHanded), "settings.display"),
+    of_device::<bool>(SOUND, words::SOUND, "settings.sound"),
+];
+
+const fn of_device<V: Value>(key: &'static str, words: Both, page: &'static str) -> Setting<'static> {
+    let (is_only_for_person, counts) = (false, Counts::AtOnce);
+    Setting { key, words, kind: V::KIND, is_only_for_person, page, counts, now: "", first: "" }
+}
+
 impl Settings {
     fn each_of_device(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
-        fn say<V: Value>(
-            (key, words, page): (&'static str, Both, &'static str),
-            now: &V,
-            first: &V,
-            to: &mut dyn FnMut(&'static str, &Setting<'_>),
-        ) {
-            let (is_only_for_person, counts) = (false, Counts::AtOnce);
-            let setting = Setting { key, words, kind: V::KIND, is_only_for_person, page, counts, now: "", first: "" };
-            give(setting, now, first, &mut |setting| to(DEVICE, setting));
-        }
-        say((LANGUAGE, words::LANGUAGE, "settings.language"), &self.language, &Language::English, to);
-        say((GRIP, words::GRIP, "settings.display"), &self.turn, &Turn::Landscape, to);
-        say((HAND, words::turn(Turn::LeftHanded), "settings.display"), &self.is_left_handed, &false, to);
-        self.sound.iter().for_each(|sound| say((SOUND, words::SOUND, "settings.sound"), sound, &true, to));
+        let [language, grip, hand, sound] = OF_DEVICE;
+        let to = &mut |setting: &Setting<'_>| to(DEVICE, setting);
+        give(language, &self.language, &Language::English, to);
+        give(grip, &self.turn, &Turn::Landscape, to);
+        give(hand, &self.is_left_handed, &false, to);
+        self.sound.iter().for_each(|now| give(sound, now, &true, to));
     }
 
     fn set_of_device(&mut self, key: &str, to: Option<&str>) -> Result<(), Unset> {
@@ -317,28 +321,32 @@ impl Settings {
     }
 }
 
-/// Without the passcode.
-impl Groups for Settings {
-    fn each(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
-        self.each_of_device(to);
-        self.display.each(&mut |setting| to("display", setting));
-        self.speaker.each(&mut |setting| to("speaker", setting));
-        self.lock.each(&mut |setting| to("lock", setting));
-        self.mods.each(&mut |setting| to("mods", setting));
-        self.connection.each(&mut |setting| to("connection", setting));
-        self.files.each(&mut |setting| to("files", setting));
-    }
-
-    fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
-        match name.split_once('.') {
-            Some((DEVICE, key)) => self.set_of_device(key, to),
-            Some(("display", key)) => self.display.set(key, to, by),
-            Some(("speaker", key)) => self.speaker.set(key, to, by),
-            Some(("lock", key)) => self.lock.set(key, to, by),
-            Some(("mods", key)) => self.mods.set(key, to, by),
-            Some(("connection", key)) => self.connection.set(key, to, by),
-            Some(("files", key)) => self.files.set(key, to, by),
-            _ => Err(Unset::NotFound),
+/// The group of the device first, and then one for each of these fields, with the name of the field. The passcode is in
+/// none.
+macro_rules! settings {
+    ($($field:ident)*) => {
+        impl Listed for Settings {
+            const GROUPS: &'static [Group] = &[
+                Group { name: DEVICE, settings: OF_DEVICE },
+                $(Group { name: stringify!($field), settings: all_of(|all: &Self| &all.$field) },)*
+            ];
         }
-    }
+
+        impl Groups for Settings {
+            fn each(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
+                self.each_of_device(to);
+                $(self.$field.each(&mut |setting| to(stringify!($field), setting));)*
+            }
+
+            fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
+                match name.split_once('.') {
+                    Some((DEVICE, key)) => self.set_of_device(key, to),
+                    $(Some((stringify!($field), key)) => self.$field.set(key, to, by),)*
+                    _ => Err(Unset::NotFound),
+                }
+            }
+        }
+    };
 }
+
+settings! { display speaker lock mods connection files }

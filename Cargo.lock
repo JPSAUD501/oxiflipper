@@ -2091,11 +2091,13 @@ dependencies = [
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
  "oxiflipper-catalog",
+ "oxiflipper-choices",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-gallery",
  "oxiflipper-golden",
  "oxiflipper-infrared",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-ui",
@@ -2117,6 +2119,22 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-choices"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-hid",
+ "oxiflipper-old-settings",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -2336,6 +2354,7 @@ dependencies = [
  "oxiflipper-card",
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
+ "oxiflipper-choices",
  "oxiflipper-counter",
  "oxiflipper-desfire",
  "oxiflipper-design",
@@ -3515,7 +3534,6 @@ name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
- "oxiflipper-files",
  "oxiflipper-protocol",
 ]
 

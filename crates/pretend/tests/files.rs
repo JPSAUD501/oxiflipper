@@ -357,7 +357,7 @@ impl Stored for Look {
 }
 
 #[test]
-fn settings_survive_another_version_and_a_store_that_is_full() {
+fn settings_survive_another_version_and_a_store_that_is_busy() {
     let store = Device::new().store;
     let settings = Settings::new(&store);
     assert_eq!(settings.load::<Look>(), Look::default());
@@ -365,8 +365,8 @@ fn settings_survive_another_version_and_a_store_that_is_full() {
     settings.keep(&look).expect("room");
     assert_eq!(settings.load::<Look>(), look);
 
-    store.set_full(true);
-    assert_eq!(settings.keep(&Look::default()), Err(Unkept));
+    store.set_busy(true);
+    assert_eq!(settings.keep(&Look::default()), Err(Unkept::NotYet));
     assert_eq!(settings.load::<Look>(), look);
 
     // A field that this version does not have, a value that it does not take, and no end after the last line.

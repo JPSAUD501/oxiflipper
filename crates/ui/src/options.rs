@@ -193,6 +193,9 @@ pub enum Unset {
 
 /// All the settings of an area. [`options!`](crate::options) makes one.
 pub trait Options {
+    /// What is known of them before there are any, without a value. They are in the order of [`Options::each`].
+    const ALL: &'static [Setting<'static>];
+
     fn each(&self, give: &mut dyn FnMut(&Setting<'_>));
 
     /// Changes one by its key, or gives it its first value back when `to` says nothing. Whoever kept the settings brings
@@ -210,10 +213,35 @@ pub trait Groups {
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset>;
 }
 
+/// The settings of a group, as [`Options::ALL`] has them.
+#[derive(Clone, Copy, Debug)]
+pub struct Group {
+    pub name: &'static str,
+    pub settings: &'static [Setting<'static>],
+}
+
+/// All that a [`Groups`] has, for whoever counts what they can take before the program runs.
+pub trait Listed {
+    const GROUPS: &'static [Group];
+}
+
+/// [`Options::ALL`] of a field, whose type a macro does not know.
+#[doc(hidden)]
+pub const fn all_of<S, O: Options>(_: fn(&S) -> &O) -> &'static [Setting<'static>] {
+    O::ALL
+}
+
 /// Says that each of these fields has the settings of one group, whose name is that of the field.
 #[macro_export]
 macro_rules! groups {
     ($name:ident { $($field:ident)* }) => {
+        impl $crate::options::Listed for $name {
+            const GROUPS: &'static [$crate::options::Group] = &[$($crate::options::Group {
+                name: stringify!($field),
+                settings: $crate::options::all_of(|all: &$name| &all.$field),
+            }),*];
+        }
+
         impl $crate::Groups for $name {
             fn each(&self, give: &mut dyn FnMut(&'static str, &$crate::options::Setting<'_>)) {
                 $($crate::Options::each(&self.$field, &mut |setting| give(stringify!($field), setting));)*
@@ -239,6 +267,8 @@ macro_rules! groups {
 pub struct NoOptions;
 
 impl Options for NoOptions {
+    const ALL: &'static [Setting<'static>] = &[];
+
     fn each(&self, _: &mut dyn FnMut(&Setting<'_>)) {}
 
     fn set(&mut self, _: &str, _: Option<&str>, _: By) -> Result<(), Unset> {
@@ -259,10 +289,12 @@ pub fn read<V: Value>(to: Option<&str>, first: V) -> Result<V, Unset> {
     to.map_or(Some(first), V::read).ok_or(Unset::Invalid(V::KIND))
 }
 
-/// Gives a setting with both of its values as texts.
+/// Gives a setting with both of its values as texts. It is there once for each kind of value: inside of each group it
+/// takes 5 KB more.
 #[doc(hidden)]
-pub fn give<V: Value>(setting: Setting<'_>, now: &V, first: &V, give: &mut dyn FnMut(&Setting<'_>)) {
-    now.say(&mut |now| first.say(&mut |first| give(&Setting { now, first, ..setting })));
+#[inline(never)]
+pub fn give<V: Value>(setting: &Setting<'_>, now: &V, first: &V, give: &mut dyn FnMut(&Setting<'_>)) {
+    now.say(&mut |now| first.say(&mut |first| give(&Setting { now, first, ..*setting })));
 }
 
 /// The settings of a group, each with what it is until somebody changes it, and what the person reads. The name of the
@@ -315,18 +347,20 @@ macro_rules! options {
         }
 
         impl $crate::Options for $name {
+            const ALL: &'static [$crate::options::Setting<'static>] = &[$($crate::options::Setting {
+                key: stringify!($field),
+                words: $words,
+                kind: <$kind as $crate::options::Value>::KIND,
+                is_only_for_person: $crate::options!(@is_person $($mark)*),
+                page: Self::PAGE,
+                counts: $crate::options!(@counts $($mark)*),
+                now: "",
+                first: "",
+            }),*];
+
             fn each(&self, give: &mut dyn FnMut(&$crate::options::Setting<'_>)) {
-                $({
-                    let setting = $crate::options::Setting {
-                        key: stringify!($field),
-                        words: $words,
-                        kind: <$kind as $crate::options::Value>::KIND,
-                        is_only_for_person: $crate::options!(@is_person $($mark)*),
-                        page: Self::PAGE,
-                        counts: $crate::options!(@counts $($mark)*),
-                        now: "",
-                        first: "",
-                    };
+                let mut all = <Self as $crate::Options>::ALL.iter();
+                $(if let Some(setting) = all.next() {
                     $crate::options::give::<$kind>(setting, &self.$field, &$first, give);
                 })*
             }

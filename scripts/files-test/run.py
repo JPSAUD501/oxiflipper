@@ -5,7 +5,7 @@
     cargo firmware --example files_test
     run.py [--slow N] [--pulls N] target/thumbv7em-none-eabihf/release/examples/files_test CARD
 
-CARD is an image with a file system, and what the test writes stays in it. Five jobs of the firmware ask for files
+CARD is an image with a file system, and what the test writes stays in it. Six jobs of the firmware ask for files
 without a pause, and two others listen to how the card is. This
 
     slow     waits for so many saves that take longer than anybody waits, and wants the others to hear that the card is

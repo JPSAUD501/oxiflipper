@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The settings that a card brings, with the card, the store and the tasks of the firmware, and a shell that nobody sees.
+//! scripts/settings-test/run.py runs it in the emulator with a card that comes from Momentum, changes the card, starts the
+//! device again, and says if the settings are what they should be.
+//!
+//! It keeps settings in the flash and renames files, so it must not run on a device that somebody needs.
+
+#![no_std]
+#![no_main]
+
+use core::{
+    mem::MaybeUninit,
+    sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
+};
+
+use cortex_m::asm;
+use defmt_rtt as _;
+use embassy_executor::{InterruptExecutor, Spawner};
+use embassy_futures::select::select;
+use embassy_stm32::{interrupt, interrupt::InterruptExt};
+use embassy_time::{Duration, Instant, Ticker};
+use oxiflipper_choices::{Choices, NAME};
+use oxiflipper_design::{Content, Name, Text, Touch, View};
+use oxiflipper_ports::Store as _;
+use oxiflipper_ui::{
+    App, Both, Change, Device, Favorites, Groups, Nature, NoWork, Settings, Shell, Shown, groups, options,
+};
+use panic_probe as _;
+
+#[path = "../src/bench.rs"]
+mod bench;
+#[path = "../src/bluetooth.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod bluetooth;
+#[allow(dead_code, reason = "this needs only some of it")]
+#[path = "../src/board.rs"]
+mod board;
+#[path = "../src/bus.rs"]
+mod bus;
+#[path = "../src/calendar.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod calendar;
+#[path = "../src/card.rs"]
+mod card;
+#[path = "../src/clock.rs"]
+mod clock;
+#[path = "../src/display.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod display;
+#[path = "../src/feedback.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod feedback;
+#[path = "../src/flash.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod flash;
+#[path = "../src/gauge.rs"]
+mod gauge;
+#[path = "../src/header/mod.rs"]
+mod header;
+#[path = "../src/held.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod held;
+#[path = "../src/interrupts.rs"]
+mod interrupts;
+#[path = "../src/keys.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod keys;
+#[allow(dead_code, reason = "this needs only some of it")]
+#[path = "../src/light.rs"]
+mod light;
+#[path = "../src/log.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod log;
+#[path = "../src/platform"]
+mod platform {
+    pub mod card;
+    pub mod settings;
+}
+#[path = "../src/ports"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod ports {
+    pub mod clock;
+    pub mod files;
+    pub mod store;
+}
+#[path = "../src/power.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod power;
+#[path = "../src/random.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod random;
+#[path = "../src/restart.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod restart;
+#[path = "../src/second_core.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod second_core;
+#[path = "../src/secrets.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod secrets;
+#[path = "../src/semaphore.rs"]
+mod semaphore;
+#[path = "../src/shared.rs"]
+mod shared;
+#[path = "../src/sleep.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod sleep;
+#[path = "../src/speaker.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod speaker;
+#[path = "../src/strip.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod strip;
+#[path = "../src/time.rs"]
+mod time;
+#[path = "../src/turns.rs"]
+mod turns;
+#[path = "../src/usb.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod usb;
+#[path = "../src/watch.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod watch;
+
+use board::Board;
+use ports::store::{Store, table::SETTINGS};
+use shared::Shared;
+
+const MOST: usize = SETTINGS.key.limit();
+
+/// What run.py finds in the memory, by its mark. The order is the one there.
+#[repr(C)]
+struct Report {
+    mark: [u8; 16],
+    /// Since the start, by the clock of the firmware.
+    millis: AtomicU32,
+    /// How often a card was asked for its region, and how long the last one is. It is one more, and 0 is for none.
+    regions: AtomicU32,
+    region: AtomicU32,
+    /// How often the shell could not keep something.
+    unkept: AtomicU32,
+    /// The settings as the store has them, as they count now.
+    length: AtomicU32,
+    kept: [AtomicU8; MOST],
+}
+
+static REPORT: Report = Report {
+    mark: *b"oxi settings 2\0\0",
+    millis: AtomicU32::new(0),
+    regions: AtomicU32::new(0),
+    region: AtomicU32::new(0),
+    unkept: AtomicU32::new(0),
+    length: AtomicU32::new(0),
+    kept: [const { AtomicU8::new(0) }; MOST],
+};
+
+static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
+
+#[interrupt]
+fn LCD() {
+    // SAFETY: only this interrupt calls it, and it is masked until `start`.
+    unsafe { EXECUTOR.on_interrupt() }
+}
+
+options! {
+    /// That of the area of the computer, whose file both firmwares write.
+    struct Remote {
+        name: Text<19> = Text::default() => Both("", ""),
+    }
+}
+
+#[derive(Default)]
+struct Areas {
+    computer: Remote,
+}
+
+groups! { Areas { computer } }
+
+impl App for Areas {
+    type Work = NoWork;
+    type Found = NoWork;
+
+    fn nature(&self) -> Nature {
+        Nature::STILL
+    }
+
+    fn show(&self, to: &mut Shown<'_>, _: &Settings, _: &Favorites) {
+        to.view("test", &View::new(Name("Test"), Content::Loading("")));
+    }
+
+    fn touch(&mut self, _: Touch, _: bool, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
+    fn end(&mut self, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
+    fn stop(&mut self, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
+    fn home(&mut self, _: &mut Device<'_>) {}
+
+    fn work(&self) -> Option<NoWork> {
+        None
+    }
+
+    fn options(&self) -> &dyn Groups {
+        self
+    }
+
+    fn options_mut(&mut self) -> Option<&mut dyn Groups> {
+        Some(self)
+    }
+}
+
+#[cortex_m_rt::entry]
+fn main() -> ! {
+    start();
+    loop {
+        asm::wfi();
+    }
+}
+
+struct Parts {
+    shared: &'static Shared,
+    keeper: &'static card::Keeper,
+}
+
+/// What this takes of the stack is free again after it, as in the firmware.
+#[inline(never)]
+fn start() {
+    let board = Board::take();
+    calendar::start(board.services.clock, board.services.saved);
+    let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
+    let keeper: &card::Keeper =
+        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
+    interrupt::LCD.set_priority(interrupts::TASKS);
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(Parts { shared, keeper })));
+}
+
+/// The first task, which starts the others: what they share is only made for one executor.
+#[embassy_executor::task]
+async fn begin(parts: Parts) {
+    // SAFETY: this is a task, so who asks is its executor.
+    let tasks = unsafe { Spawner::for_current_executor() }.await;
+    let Parts { shared, keeper } = parts;
+    tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
+    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
+    tasks.spawn(defmt::unwrap!(card::run(keeper)));
+    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
+    tasks.spawn(defmt::unwrap!(ports::store::run(store)));
+    let desks = platform::card::start(tasks, keeper, &ports::clock::Ticking);
+
+    let shell = shell(store);
+    let choices = platform::settings::start(tasks, keeper, desks.settings, store, &|region| {
+        REPORT.region.store(region.map_or(0, |bytes| bytes.len() as u32 + 1), Relaxed);
+        REPORT.regions.fetch_add(1, Relaxed);
+    });
+    tasks.spawn(defmt::unwrap!(run(shell, choices, store)));
+}
+
+#[inline(never)]
+fn shell(store: &Store) -> &'static mut Shell<Areas> {
+    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<Areas>> = MaybeUninit::uninit()));
+    let shell = Shell::new_in(place, Areas::default, Settings::default());
+    Choices::bring_back(shell, store);
+    shell.start_up(0);
+    shell
+}
+
+/// As the task of the interface does it.
+#[embassy_executor::task]
+async fn run(shell: &'static mut Shell<Areas>, choices: &'static Choices, store: &'static Store) {
+    let mut ticker = Ticker::every(Duration::from_millis(50));
+    loop {
+        if shell.is_locked() {
+            ticker.next().await;
+        } else {
+            select(ticker.next(), choices.waits()).await;
+        }
+        let now = Instant::now().as_millis() as u32;
+        shell.tick(now);
+        shell.picture();
+        if choices.turn(shell, store, None).is_err() {
+            REPORT.unkept.fetch_add(1, Relaxed);
+        }
+        let mut length = 0;
+        store.show(NAME, &mut |part| {
+            REPORT.kept[length..].iter().zip(part).for_each(|(place, byte)| place.store(*byte, Relaxed));
+            length += part.len();
+        });
+        REPORT.length.store(length as u32, Relaxed);
+        REPORT.millis.store(now, Relaxed);
+    }
+}

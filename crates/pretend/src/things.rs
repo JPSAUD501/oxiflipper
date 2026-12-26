@@ -14,7 +14,8 @@ pub struct Store(Rc<Kept>);
 #[derive(Default)]
 struct Kept {
     texts: RefCell<BTreeMap<String, Vec<u8>>>,
-    is_full: Cell<bool>,
+    is_busy: Cell<bool>,
+    is_failing: Cell<bool>,
 }
 
 impl Store {
@@ -22,9 +23,14 @@ impl Store {
         Self::default()
     }
 
-    /// Whether there is no room for anything more.
-    pub fn set_full(&self, is_full: bool) {
-        self.0.is_full.set(is_full);
+    /// Whether what is there is to be written down before anything new has room.
+    pub fn set_busy(&self, is_busy: bool) {
+        self.0.is_busy.set(is_busy);
+    }
+
+    /// Whether the flash takes nothing anymore. What is kept counts all the same, until the device turns off.
+    pub fn set_failing(&self, is_failing: bool) {
+        self.0.is_failing.set(is_failing);
     }
 
     /// The text that has this name.
@@ -46,8 +52,8 @@ impl ports::Store for Store {
     }
 
     fn keep(&self, name: &str, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Unkept> {
-        if self.0.is_full.get() {
-            return Err(Unkept);
+        if self.0.is_busy.get() {
+            return Err(Unkept::NotYet);
         }
         let mut text = Vec::new();
         let mut room = [0; 64];
@@ -56,6 +62,14 @@ impl ports::Store for Store {
         }
         self.put(name, text);
         Ok(())
+    }
+
+    fn free(&self) -> usize {
+        12 * 1024
+    }
+
+    fn is_failing(&self) -> bool {
+        self.0.is_failing.get()
     }
 }
 

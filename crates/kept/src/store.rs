@@ -6,9 +6,9 @@ use embassy_futures::yield_now;
 use oxiflipper_rescue::{Crc, NotWritten, PAGE, Piece, Torn};
 
 use crate::{
-    Bytes, Changed, Key, Pages, Writer,
+    Bytes, Changed, Key, LONGEST_NAME, Pages, Writer,
     pages::{PIECE, is_blank, piece, set, wipe},
-    record::{Record, Source, Walk},
+    record::{Record, Source, Walk, size},
 };
 
 /// Why a value is not kept. The one of before still counts.
@@ -166,6 +166,33 @@ impl Store {
             return Ok(());
         }
         self.renew(pages, None).await
+    }
+
+    /// How many bytes nobody uses once `changes` are written too: names, each with the length of its new value, or with
+    /// none when it is to be gone. Many more values than any firmware keeps are counted with all that they ever were.
+    pub fn free<'n, P: Pages>(&self, pages: &P, changes: impl Iterator<Item = (&'n str, Option<usize>)>) -> usize {
+        const MOST: usize = 24;
+        let mut sizes = [([0; LONGEST_NAME], 0); MOST];
+        let mut others = 0;
+        let mut count = |name: &[u8], size: usize| {
+            let mut whole = [0; LONGEST_NAME];
+            whole[..name.len()].copy_from_slice(name);
+            match sizes.iter_mut().find(|(there, _)| *there == whole || there[0] == 0) {
+                Some(place) => *place = (whole, size),
+                None => others += size,
+            }
+        };
+        if let Some(now) = self.now {
+            let mut walk = now.walk();
+            while let Some(record) = walk.next(pages) {
+                count(record.name(), record.length.map_or(0, |_| record.size));
+            }
+        }
+        for (name, length) in changes {
+            count(name.as_bytes(), length.map_or(0, |length| size(name.len(), length)));
+        }
+        let taken = sizes.iter().map(|(_, size)| size).sum::<usize>() + others;
+        Self::room::<P>().saturating_sub(taken)
     }
 
     /// A call that was dropped halfway can leave another half than the one that counts, and the flash knows which it is.

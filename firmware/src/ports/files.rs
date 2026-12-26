@@ -14,13 +14,15 @@ pub struct Desks {
     pub asked: OwnDesk,
     /// The beacon by which others find this Flipper.
     pub beacon: OwnDesk,
+    /// The settings that a card brings.
+    pub settings: OwnDesk,
     /// The app or the script that is open.
     pub guest: OwnDesk,
     /// What the device keeps for itself: favorites, the menu, themes, the record of a crash.
     pub device: OwnDesk,
 }
 
-const COUNT: usize = 6;
+const COUNT: usize = 7;
 
 /// The desks as the one who answers sees them.
 pub type All = [&'static Desk; COUNT];
@@ -35,13 +37,13 @@ impl OwnDesk {
     }
 }
 
-/// There is one set of them, and only the first call gets it. They take 4.5 KB, so each is made where it stays.
+/// There is one set of them, and only the first call gets it. They take 5.2 KB, so each is made where it stays.
 #[inline(never)]
 pub fn desks() -> (Desks, All) {
     let places = defmt::unwrap!(cortex_m::singleton!(
         : [MaybeUninit<Desk>; COUNT] = [const { MaybeUninit::uninit() }; COUNT]
     ));
     let all: All = places.each_mut().map(|place| &*place.write(Desk::new()));
-    let [front, listening, asked, beacon, guest, device] = all.map(OwnDesk);
-    (Desks { front, listening, asked, beacon, guest, device }, all)
+    let [front, listening, asked, beacon, settings, guest, device] = all.map(OwnDesk);
+    (Desks { front, listening, asked, beacon, settings, guest, device }, all)
 }

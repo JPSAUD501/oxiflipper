@@ -118,7 +118,8 @@ impl Store {
         }
         let store = kept::Store::open(&KeptPages);
         let Some(value) = store.find(&KeptPages, &item.key) else { return false };
-        if value.version() != item.version || value.len() > item.key.limit() {
+        let is_ours = (item.oldest..=item.version).contains(&value.version());
+        if !is_ours || value.version() == item.version && value.len() > item.key.limit() {
             let (version, length) = (value.version(), value.len());
             log::say!(Level::Warning, "store", "{name} is of version {version} with {length} bytes, and is left out");
             return false;
@@ -258,9 +259,20 @@ impl ports::Store for Store {
         }
     }
 
+    fn free(&self) -> usize {
+        kept::Store::open(&KeptPages).free(&KeptPages, self.waiting.borrow().each())
+    }
+
+    fn is_failing(&self) -> bool {
+        self.waiting.borrow().is_failing()
+    }
+
     fn keep(&self, name: &str, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), ports::Unkept> {
-        let item = ALL.iter().find(|item| item.key.name() == name).ok_or(ports::Unkept)?;
-        self.fill(item, fill).map_err(|_| ports::Unkept)
+        let item = ALL.iter().find(|item| item.key.name() == name).ok_or(ports::Unkept::Never)?;
+        self.fill(item, fill).map_err(|why| match why {
+            Unkept::NoRoom => ports::Unkept::NotYet,
+            Unkept::TooLong | Unkept::NotWritten | Unkept::Changed => ports::Unkept::Never,
+        })
     }
 }
 
