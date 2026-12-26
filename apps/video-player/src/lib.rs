@@ -285,7 +285,7 @@ impl App for VideoPlayer {
         match (&self.screen, &self.film) {
             (Screen::Home, _) => self.show_home(words, show),
             (Screen::How(scroll), _) => {
-                show(&View::new(words.help, Content::Page(Page { text: words.how, scroll })));
+                show(&View::new(words.help, Content::Page(Page::new(words.how, scroll))));
             }
             (Screen::Player, Some(film)) => {
                 let plays = film.reel.is_playing();
@@ -304,7 +304,14 @@ impl App for VideoPlayer {
             (Screen::Player, None) => {}
             (Screen::Over { selected }, _) => {
                 let answers = [Action::press(words.again), Action::press(words.other)];
-                let question = Question { icon: Icon::Tv, thing: Name(name), answers: &answers, selected: *selected };
+                let question = Question {
+                    icon: Icon::Tv,
+                    thing: Name(name),
+                    words: "",
+                    by: "",
+                    answers: &answers,
+                    selected: *selected,
+                };
                 show(&View::new(words.over, Content::Question(question)));
             }
             (Screen::Problem(wrong), _) => {

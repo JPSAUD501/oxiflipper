@@ -140,14 +140,14 @@ fn back(
     Ok(top)
 }
 
-/// This many hundredths of a size.
-pub fn part_of(size: u32, percent: u32) -> u32 {
-    (u64::from(size) * u64::from(percent.min(100)) / 100) as u32
+/// This many hundredths of a size, as the person answered [`ask_percent`].
+pub fn part_of(size: u32, percent: i32) -> u32 {
+    (u64::from(size) * percent.clamp(0, 100) as u64 / 100) as u32
 }
 
 pub fn ask_percent(at: u32, size: u32, language: Language) -> Ask {
     const TITLE: Both<&str> = Both { english: "How far into it", portuguese: "Até que ponto" };
-    let number = (u64::from(at) * 100 / u64::from(size.max(1))) as u32;
+    let number = (u64::from(at) * 100 / u64::from(size.max(1))) as i32;
     Ask::Number { title: TITLE.of(language), least: 0, most: 100, number, unit: "%" }
 }
 

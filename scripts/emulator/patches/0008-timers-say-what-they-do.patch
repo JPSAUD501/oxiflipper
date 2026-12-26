@@ -1,0 +1,69 @@
+TIM: say what the timers do, for who measures a signal.
+
+With OXIFLIPPER_TIMER_TRACE set to the name of a file, each update of TIM1, TIM2 and TIM17 writes a line there, with the
+registers as DMA left them, and so does each write by the firmware. What is on a pin follows from that and the manual,
+to the beat, which the times of the emulator are too coarse for: they are whole nanoseconds. Without the variable
+nothing changes.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_tim.c b/qemu/hw/arm/flipper/stm32wb55_tim.c
+--- a/qemu/hw/arm/flipper/stm32wb55_tim.c
++++ b/qemu/hw/arm/flipper/stm32wb55_tim.c
+@@ -76,6 +76,34 @@
+ #define TIM_DMA_WAIT_NS (250 * SCALE_MS)    /* DMA left dry for good */
+ #define TIM_DMA_POLL_NS (20 * SCALE_US)
+ 
++/* "TIMER WHAT NS CR1 CCMR1 CCMR2 CCER PSC ARR RCR REP CCR1 CCR2 CCR3 BDTR" */
++static void tim_trace(WB55TimState *s, char what, int64_t when)
++{
++    static const uint8_t shown[] = { 0x00, 0x18, 0x1C, 0x20, 0x28, 0x2C, 0x30 };
++    static FILE *file;
++    static bool looked;
++
++    if (!looked) {
++        const char *path = g_getenv("OXIFLIPPER_TIMER_TRACE");
++
++        looked = true;
++        file = path ? fopen(path, "w") : NULL;
++        if (file) {
++            setvbuf(file, NULL, _IOLBF, 0);
++        }
++    }
++    if (!file) {
++        return;
++    }
++    fprintf(file, "%d %c %" PRId64, s->width == 32 ? 2 : s->rcr_bits == 16 ? 1 : 17,
++            what, when);
++    for (int i = 0; i < ARRAY_SIZE(shown); i++) {
++        fprintf(file, " %x", REG(s, shown[i]));
++    }
++    fprintf(file, " %x %x %x %x %x\n", s->rep, REG(s, 0x34), REG(s, 0x38),
++            REG(s, 0x3C), REG(s, 0x44));
++}
++
+ static int64_t tim_now(WB55TimState *s)
+ {
+     return s->now_override ? s->now_override
+@@ -392,6 +420,7 @@
+     if (REG(s, R_DIER) & DIER_UDE) {
+         tim_update_dma(s, t);
+     }
++    tim_trace(s, 'u', t);
+     tim_pwm_period(s, t);
+     if (s->update_hook) {
+         s->update_hook(s->update_opaque, t);
+@@ -776,6 +805,7 @@
+     }
+     tim_update_irq(s);
+     if (!s->now_override) {             /* inside an update: tim_tick rearms */
++        tim_trace(s, 'w', now);
+         tim_schedule(s, now);
+     }
+     if (s->changed) {
+@@ -806,6 +836,7 @@
+     s->rep = 0;
+     s->cap_unread = 0;
+     memset(s->cap_ns, 0, sizeof(s->cap_ns));
++    tim_trace(s, 'r', qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+     /* the output pins fall with the reset, and the board hears of it: a
+      * transmission that ended with its pin high (the firmware resets the
+      * timer after each) does not leave the next one's first pulse a level

@@ -4,13 +4,17 @@
 //! program can ask of it, in one definition. The keys, a paired agent, a shortcut and a script all go through it, so none
 //! of them can be forgotten. How to add one is in docs/architecture/areas.md.
 
-use oxiflipper_design::{Icon, Line, Touch};
+use core::fmt::Write as _;
+
+use oxiflipper_design::{Icon, Label, Line, Name, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 
 use crate::{
-    app::{Change, Nature},
+    app::{Change, Device, Nature, Wish},
+    favorites::Favorites,
+    guests::Guest,
     options::{NoOptions, Options},
-    shell::Settings,
+    settings::Settings,
     shown::Shown,
     words::{Both, Language},
     work::{NoWork, Told, Work},
@@ -30,6 +34,8 @@ pub struct Card {
     pub files: &'static [&'static str],
     /// What a program can ask of it by name. Two areas may have the same one, each for its own files.
     pub operations: &'static [Operation],
+    /// Its screens that come by themselves.
+    pub guests: &'static [&'static dyn Guest],
 }
 
 /// A screen that can be opened from anywhere.
@@ -43,70 +49,206 @@ pub struct Entry {
 impl Card {
     /// Whether it opens this file.
     pub fn opens(&self, path: &str) -> bool {
-        is_one_of(self.files, path)
+        self.files.iter().any(|end| ends_with(path, end))
     }
 }
 
-fn is_one_of(ends: &[&str], path: &str) -> bool {
-    let path = path.as_bytes();
-    ends.iter().any(|end| {
-        path.len().checked_sub(end.len()).is_some_and(|start| path[start..].eq_ignore_ascii_case(end.as_bytes()))
-    })
+fn ends_with(path: &str, end: &str) -> bool {
+    let (path, end) = (path.as_bytes(), end.as_bytes());
+    path.len().checked_sub(end.len()).is_some_and(|start| path[start..].eq_ignore_ascii_case(end))
 }
 
-/// Where to open an area.
+/// Where in the device something is, so that anything can lead there, and an area can begin again from there. It is a
+/// value, because no area knows another one.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Spot {
+    /// An area, "infrared", or one of its entries, "infrared.learn".
+    pub screen: &'static str,
+    /// What it is about, such as the path of a folder or the name of a pairing. Empty when the screen says it all.
+    pub about: Line,
+    /// The row to begin on, in a list, when it is not the one that the screen begins on by itself.
+    pub row: Option<usize>,
+}
+
+impl Spot {
+    pub fn new(screen: &'static str) -> Self {
+        Self { screen, about: Line::default(), row: None }
+    }
+
+    pub fn about(self, about: Line) -> Self {
+        Self { about, ..self }
+    }
+
+    pub fn on_row(self, row: usize) -> Self {
+        Self { row: Some(row), ..self }
+    }
+}
+
+/// Where an area is to open, in its own words: a [`Spot`] of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct At<'a> {
+    /// The name of one of the [`Entry`]s of its card. Empty for its first screen, as from the menu.
+    pub entry: &'a str,
+    pub about: &'a str,
+    /// The list may be shorter by now.
+    pub row: Option<usize>,
+}
+
+impl<'a> At<'a> {
+    pub const START: Self = Self::entry("");
+
+    pub const fn entry(entry: &'a str) -> Self {
+        Self { entry, about: "", row: None }
+    }
+}
+
+/// What to open an area for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum To<'a> {
-    /// From the menu.
-    Start,
-    /// One of the [`Entry`]s of its card.
-    Entry(&'a str),
+    Screen(At<'a>),
     /// A file that its card says it opens.
     File(&'a str),
-    /// The person picks something for another area. One area does this for all of them, and the others do not open.
-    Pick(&'a Pick),
+    /// The same file, to use or to send it at once: the key that opens this said so. The area opens where it does that,
+    /// and goes back by itself when it is over. One that cannot does not open.
+    Use(&'a str),
+    /// Something for another area, which waits for the [`Answer`]. One area does each kind for all of them, and the others
+    /// do not open.
+    Errand(&'a Errand),
+}
+
+/// What one area does for all of them. What comes back is a [`Returned::Answer`], or [`Returned::Left`] when the person
+/// left things as they were.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the paths in")]
+pub enum Errand {
+    /// The person picks a file or a folder: [`Answer::Path`].
+    Pick(Pick),
+    /// Asks before it does it, and then says how it went: [`Answer::Trashed`], [`Answer::Deleted`] or
+    /// [`Answer::NotDone`]. So the area that wants it has no question and no result of its own.
+    Delete(Thing),
+    /// Gives it another name: [`Answer::Path`] is the new one.
+    Name(Thing),
+    /// Puts it in another folder: [`Answer::Path`] is where it is now.
+    Place(Thing),
+    /// Shows all that is known about the file. There is no answer.
+    Details(Thing),
+    /// Something else has what the person wants to use, and this is what they call it: [`Answer::Yes`] once it is free.
+    TakeOver(Line),
+}
+
+/// Something of the person's on the card.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Thing {
+    pub path: Line,
+    /// As the person knows it: "TV da sala".
+    pub name: Line,
+    /// The ends of the names of all its files, when there is more than one: `[".nfc", ".shd"]`. The path has one of
+    /// them, and the others are beside it. They go, stay and come back together.
+    pub parts: &'static [&'static str],
 }
 
 /// What an area lets the person pick on the card.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Pick {
     /// What it is for: "Which remote".
-    pub title: Both,
-    /// The ends of the names of the files that it can be: ".ir".
-    pub files: &'static [&'static str],
+    pub title: Title,
+    pub files: Kinds,
     /// Whether it can be a folder.
     pub takes_folder: bool,
     /// Where to begin.
     pub folder: Line,
 }
 
-impl Pick {
-    pub fn takes(&self, path: &str) -> bool {
-        is_one_of(self.files, path)
+/// What a screen is called.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the name in")]
+pub enum Title {
+    Ours(Both),
+    /// From somebody else, such as a script, so that nobody takes it for our words.
+    Theirs(Line),
+}
+
+impl Title {
+    pub fn label(&self, language: Language) -> Label<'_> {
+        match self {
+            Self::Ours(words) => words.of(language).into(),
+            Self::Theirs(name) => Name(name.as_str()).into(),
+        }
+    }
+}
+
+/// The ends of the names of files, each with its dot. A script brings its own while it runs.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Kinds(Text<64>);
+
+impl Kinds {
+    /// The end of any name.
+    pub const ANY: &'static str = "*";
+
+    /// No file at all, for who wants a folder.
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    /// Nothing when they do not fit, or when one of them is no end of a name.
+    pub fn new(ends: &[&str]) -> Option<Self> {
+        let mut all = Text::default();
+        for end in ends {
+            if end.is_empty() || end.contains(char::is_whitespace) {
+                return None;
+            }
+            let space = if all.as_str().is_empty() { "" } else { " " };
+            write!(all, "{space}{end}").ok()?;
+        }
+        Some(Self(all))
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &str> + Clone {
+        self.0.as_str().split_ascii_whitespace()
+    }
+
+    /// Whether a file with this name is one of them.
+    pub fn have(&self, name: &str) -> bool {
+        self.all().any(|end| end == Self::ANY || ends_with(name, end))
     }
 }
 
 /// What an area has at hand when something is done in it.
-pub struct Around<'a, O> {
+pub struct Around<'a, 'b, O> {
     pub options: &'a mut O,
-    settings: &'a mut Settings,
+    device: &'a mut Device<'b>,
     pub now: u32,
     cards: &'static [&'static Card],
 }
 
-impl<'a, O> Around<'a, O> {
-    pub fn new(options: &'a mut O, settings: &'a mut Settings, now: u32, cards: &'static [&'static Card]) -> Self {
-        Self { options, settings, now, cards }
+impl<'a, 'b, O> Around<'a, 'b, O> {
+    pub fn new(options: &'a mut O, device: &'a mut Device<'b>, cards: &'static [&'static Card]) -> Self {
+        Self { options, now: device.now, device, cards }
     }
 
     /// Those of the device.
     pub const fn settings(&self) -> &Settings {
-        self.settings
+        self.device.settings
     }
 
     /// Only an area about the device itself changes them.
     pub const fn change_device(&mut self) -> &mut Settings {
-        self.settings
+        self.device.settings
+    }
+
+    pub const fn favorites(&mut self) -> &mut Favorites {
+        self.device.favorites
+    }
+
+    /// What the device does over every screen, once this touch is over.
+    pub const fn asks(&mut self, wish: Wish) {
+        self.device.asks(wish);
+    }
+
+    /// What the person says to its own work, which goes on and asked for this: see [`Shell::lets`](crate::Shell::lets). A
+    /// yes is only one when the picture said so: it `commits` or `sends`.
+    pub const fn lets(&mut self, is_yes: bool) {
+        *self.device.lets = Some(is_yes);
     }
 
     /// The areas that the menu shows, in its order.
@@ -119,12 +261,18 @@ impl<'a, O> Around<'a, O> {
 pub struct Sight<'a, O> {
     pub options: &'a O,
     pub settings: &'a Settings,
+    pub favorites: &'a Favorites,
     cards: &'static [&'static Card],
 }
 
 impl<'a, O> Sight<'a, O> {
-    pub const fn new(options: &'a O, settings: &'a Settings, cards: &'static [&'static Card]) -> Self {
-        Self { options, settings, cards }
+    pub const fn new(
+        options: &'a O,
+        settings: &'a Settings,
+        favorites: &'a Favorites,
+        cards: &'static [&'static Card],
+    ) -> Self {
+        Self { options, settings, favorites, cards }
     }
 
     /// In the language of the person.
@@ -147,13 +295,13 @@ fn menu(cards: &'static [&'static Card]) -> impl Iterator<Item = &'static Card> 
 }
 
 /// What came of a touch, the time or a work.
-#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the route in")]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the paths in")]
 pub enum Step {
     Here(Change),
     /// Back from its first screen, to whoever opened it.
     Leave,
-    /// The same, with the path that the person picked, for an area that was opened with [`To::Pick`].
-    Give(Line),
+    /// The same, with what came of the [`Errand`] that it was opened for.
+    Give(Answer),
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch, because nothing opens over what the person sees by itself.
     Go(Route),
@@ -165,27 +313,50 @@ impl From<Change> for Step {
     }
 }
 
-/// The way to another area. No area knows another one, so it has only a name, a file or what is wanted.
+/// The way to another area. No area knows another one, so it only says what it wants.
 #[derive(Clone, PartialEq, Eq, Debug)]
-#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the paths in")]
 pub enum Route {
-    /// "infrared", or one of its entries, "infrared.learn".
-    Area(&'static str),
+    Spot(Spot),
     /// To the area that opens this file.
     File(Line),
-    Pick(Pick),
+    /// The same, and it is used or sent at once. The picture has to say that this key sends, and what: the yes of the
+    /// person goes along with it.
+    Use(Line),
+    Errand(Errand),
+}
+
+impl Route {
+    /// To an area, or to one of its entries: "infrared.learn".
+    pub fn to(screen: &'static str) -> Self {
+        Self::Spot(Spot::new(screen))
+    }
+}
+
+/// What came of an [`Errand`]. The person saw it already.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
+pub enum Answer {
+    Yes,
+    /// Of what they picked, or where the thing is now.
+    Path(Line),
+    /// It is in the trash, under this number, and can come back.
+    Trashed(u32),
+    Deleted,
+    /// They wanted it, and it did not work.
+    NotDone(ProblemCode),
 }
 
 /// What came of a [`Step::Go`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Returned<'a> {
-    /// The person came back, and picked nothing. This is also what comes after something that a program opened over the
-    /// area, which it did not ask for.
+    /// The person came back, and nothing is another than before. This is also what comes after something that a program
+    /// opened over the area, which it did not ask for.
     Left,
-    /// The path of what the person picked.
-    Picked(&'a str),
+    Answer(&'a Answer),
     /// It did not open. [`ProblemCode::NotFound`] is for what this device does not have, and
-    /// [`ProblemCode::TooManyOpen`] for too many areas that are open already.
+    /// [`ProblemCode::TooManyOpen`] for when every area that is open would lose something:
+    /// [`common::TOO_MANY`](crate::words::common::TOO_MANY) says so.
     NotOpened(ProblemCode),
 }
 
@@ -208,7 +379,7 @@ pub trait Area: Sized {
     type Held: Default;
 
     /// There is none when it does not have this, as when a file is not what its name says.
-    fn open(to: To<'_>, around: &mut Around<'_, Self::Options>) -> Option<Self>;
+    fn open(to: To<'_>, around: &mut Around<'_, '_, Self::Options>) -> Option<Self>;
 
     fn nature(&self) -> Nature {
         Nature::STILL
@@ -216,13 +387,13 @@ pub trait Area: Sized {
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Self::Options>);
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, Self::Options>) -> Step;
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Self::Options>) -> Step;
 
-    fn end(&mut self) -> Step {
+    fn end(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Stay.into()
     }
 
-    fn stop(&mut self) -> Step {
+    fn stop(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Stay.into()
     }
 
@@ -235,24 +406,31 @@ pub trait Area: Sized {
     /// first files of a folder. What it gives only once stays, such as a key that was learned.
     fn begins(&mut self, _: &Self::Work) {}
 
-    fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>) -> Step {
+    fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Stay.into()
     }
 
     /// The area is on again, after another one was over it. One that goes to a file or lets the person pick has to have an
     /// answer for each [`Returned`]: whether something opens is not for it to know.
-    fn returned(&mut self, with: Returned<'_>) -> Step {
+    fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Self::Options>) -> Step {
         debug_assert!(!matches!(with, Returned::NotOpened(_)), "nothing says so to the person");
         Change::Returned.into()
     }
 
     /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
-    /// was learned, a card that was read, a text that was typed. No program closes the area then.
+    /// was learned, a card that was read, a text that was typed. Nothing closes the area then but the person.
     fn is_unsaved(&self) -> bool;
+
+    /// Where to begin this again so that the person finds it as it is now, or nothing when there is no such place. There is
+    /// room for only a few areas. When one more opens, the lowest one that can makes room, and opens again on the way back.
+    /// While something [`is_unsaved`](Self::is_unsaved) nobody asks.
+    fn fold(&self) -> Option<Spot> {
+        None
+    }
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
     /// had gone there.
-    fn ask(_: &Request<'_>, _: &mut Around<'_, Self::Options>) -> Result<Self, ProblemCode> {
+    fn ask(_: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<Self, ProblemCode> {
         Err(ProblemCode::Unsupported)
     }
 
@@ -279,13 +457,14 @@ impl Area for Planned {
         entries: &[],
         files: &[],
         operations: &[],
+        guests: &[],
     };
     type Options = NoOptions;
     type Work = NoWork;
     type Found = NoWork;
     type Held = ();
 
-    fn open(_: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
+    fn open(_: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
         None
     }
 
@@ -293,7 +472,7 @@ impl Area for Planned {
         match *self {}
     }
 
-    fn touch(&mut self, _: Touch, _: bool, _: &mut Around<'_, NoOptions>) -> Step {
+    fn touch(&mut self, _: Touch, _: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match *self {}
     }
 

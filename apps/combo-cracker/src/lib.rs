@@ -206,7 +206,7 @@ impl App for ComboCracker {
         match &self.screen {
             Screen::Felt { selected } => self.show_felt(*selected, words, show),
             Screen::HowTo(scroll) => {
-                show(&View::new(words.help, Content::Page(Page { text: words.how_to, scroll })));
+                show(&View::new(words.help, Content::Page(Page::new(words.how_to, scroll))));
             }
             Screen::Thirds { selected } => self.show_thirds(*selected, words, show),
             Screen::Codes { third, selected } => self.show_codes(*third, *selected, words, show),
@@ -219,7 +219,7 @@ impl App for ComboCracker {
                     second.as_str(),
                     third.as_str()
                 ));
-                let page = Page { text: text.as_str(), scroll };
+                let page = Page::new(text.as_str(), scroll);
                 show(&View::new(self.code(*code).as_str(), Content::Page(page)));
             }
             Screen::NoneOpened { .. } => tell(words.measure_again, words.measure_again_body),

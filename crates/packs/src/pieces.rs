@@ -45,6 +45,8 @@ pub const fn icon_names(icon: Icon) -> &'static [&'static str] {
         Icon::Keyboard => &["Archive/keyboard_10px", "Archive/badusb_10px"],
         Icon::Bluetooth => &["StatusBar/Bluetooth_Idle_5x8"],
         Icon::Mod => &["Archive/Apps_10px", "Archive/js_script_10px"],
+        Icon::Program => &["Archive/js_script_10px"],
+        Icon::File => &["Archive/unknown_10px"],
         Icon::Folder => &["Archive/dir_10px"],
         Icon::Settings => &["Archive/settings_10px"],
         Icon::Lock => &["SubGhz/Lock_7x8"],
@@ -81,6 +83,14 @@ pub const fn icon_names(icon: Icon) -> &'static [&'static str] {
         | Icon::Trash
         | Icon::Eye
         | Icon::Play
-        | Icon::Stop => &[],
+        | Icon::Stop
+        | Icon::Computer
+        | Icon::Phone
+        | Icon::Devices
+        | Icon::Mouse
+        | Icon::Dolphin
+        | Icon::Dark
+        | Icon::Tools
+        | Icon::Disk => &[],
     }
 }

@@ -24,6 +24,7 @@ pub struct Words {
     insane: &'static str,
     pub sound: &'static str,
     pub vibration: &'static str,
+    pub light: &'static str,
 }
 
 impl Words {
@@ -58,6 +59,7 @@ pub const WORDS: Both<Words> = Both {
         insane: "Insane",
         sound: "Sound",
         vibration: "Vibration",
+        light: "Light",
     },
     portuguese: Words {
         play: "Jogar",
@@ -79,5 +81,6 @@ pub const WORDS: Both<Words> = Both {
         insane: "Insano",
         sound: "Som",
         vibration: "Vibração",
+        light: "Luz",
     },
 };

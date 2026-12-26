@@ -2,22 +2,14 @@
 
 //! What is on a tag against what Momentum's app puts there.
 
-use oxiflipper_design::Line;
 use oxiflipper_golden::{Case, open};
 use oxiflipper_kit::Language;
 use oxiflipper_ndef::{Area, Meaning, wrapped};
 use oxiflipper_nfc_maker::message::{Encryption, ROOM, Security, What};
 
-/// In parts, as the keyboard takes them.
-fn parts(text: &str) -> Vec<Line> {
-    let letters: Vec<char> = text.chars().collect();
-    let line = |part: &[char]| Line::from_format(format_args!("{}", part.iter().collect::<String>()));
-    letters.chunks(64).map(line).collect()
-}
-
 fn ours(case: &Case) -> Vec<u8> {
     let given: Vec<String> = case.all("with").map(|text| text.trim_matches('"').to_owned()).collect();
-    let texts: Vec<Vec<Line>> = given.iter().map(|text| parts(text)).collect();
+    let texts: Vec<&str> = given.iter().map(String::as_str).collect();
     let number = |at: usize| given[at].parse::<u16>().expect("a number");
     let what = match (case.get("kind"), texts.as_slice()) {
         ("empty", []) => What::Nothing,

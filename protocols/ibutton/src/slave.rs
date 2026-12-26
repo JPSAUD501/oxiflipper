@@ -2,12 +2,14 @@
 
 //! The 1-Wire bus from the side that answers.
 
-use crate::{Dallas, Key, Model, Rom};
+use oxiflipper_edges::{Hold, Key};
+
+use crate::{Dallas, Model, Rom};
 
 /// A key of Dallas, as a reader sees it.
 ///
-/// What it does when the wire falls is known before that, so the driver has it at hand: [`answer`](Self::answer). All
-/// else follows from how long the wire was low, once it rises again: [`rose`](Self::rose).
+/// What it does when the wire falls is known before that, so the driver has it at hand: [`answer`](Key::answer). All
+/// else follows from how long the wire was low, once it rises again: [`rose`](Key::rose).
 #[derive(Debug)]
 pub struct Slave<'a> {
     dallas: Dallas,
@@ -20,13 +22,6 @@ pub struct Slave<'a> {
     is_fast: bool,
     talk: Talk,
     news: Option<Served>,
-}
-
-/// Something to do to the wire by itself: wait, pull it low, and let go.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Hold {
-    pub after: u32,
-    pub low: u32,
 }
 
 /// What a reader got out of it.
@@ -139,8 +134,8 @@ impl<'a> Slave<'a> {
         })
     }
 
-    pub const fn key(&self) -> Key {
-        Key::Dallas(self.dallas)
+    pub const fn key(&self) -> crate::Key {
+        crate::Key::Dallas(self.dallas)
     }
 
     pub const fn memory(&self) -> &[u8] {
@@ -150,35 +145,6 @@ impl<'a> Slave<'a> {
     /// What a reader got since the last time that this was asked.
     pub const fn news(&mut self) -> Option<Served> {
         self.news.take()
-    }
-
-    /// For how long to pull the wire too when the reader pulls it the next time. None is not at all.
-    pub fn answer(&self) -> Option<u32> {
-        let bit = match self.talk {
-            Talk::Say { what, at, bit } => self.byte(what, at) >> bit & 1 == 1,
-            Talk::Search { at, stage: Stage::Bit } => self.dallas.rom.bit(at),
-            Talk::Search { at, stage: Stage::Opposite } => !self.dallas.rom.bit(at),
-            _ => true,
-        };
-        (!bit).then_some(if self.is_fast { 3 } else { 30 })
-    }
-
-    /// The wire is high again after it was low for this long, whoever pulled it.
-    pub fn rose(&mut self, low: u32) -> Option<Hold> {
-        if low > LONGEST_RESET {
-            self.is_fast = false;
-            self.talk = Talk::Idle;
-            return None;
-        }
-        if low >= if self.is_fast { FAST_RESET } else { RESET } {
-            self.is_fast &= low <= LONGEST_FAST_RESET;
-            self.reset();
-            // Upstream does not wait at overdrive speed, but takes about as long to get there as the datasheet asks for.
-            return Some(if self.is_fast { Hold { after: 2, low: 10 } } else { Hold { after: 20, low: 100 } });
-        }
-        let bit = low <= if self.is_fast { LONGEST_FAST_ONE } else { LONGEST_ONE };
-        self.talk = self.next(bit);
-        None
     }
 
     fn reset(&mut self) {
@@ -349,6 +315,39 @@ impl<'a> Slave<'a> {
             self.news = Some(Served::Changed);
         }
         Talk::say(Say::Zeros)
+    }
+}
+
+impl Key for Slave<'_> {
+    fn answer(&self) -> Option<u32> {
+        let bit = match self.talk {
+            Talk::Say { what, at, bit } => self.byte(what, at) >> bit & 1 == 1,
+            Talk::Search { at, stage: Stage::Bit } => self.dallas.rom.bit(at),
+            Talk::Search { at, stage: Stage::Opposite } => !self.dallas.rom.bit(at),
+            _ => true,
+        };
+        (!bit).then_some(if self.is_fast { 3 } else { 30 })
+    }
+
+    fn rose(&mut self, low: u32) -> Option<Hold> {
+        if low > LONGEST_RESET {
+            self.is_fast = false;
+            self.talk = Talk::Idle;
+            return None;
+        }
+        if low >= if self.is_fast { FAST_RESET } else { RESET } {
+            self.is_fast &= low <= LONGEST_FAST_RESET;
+            self.reset();
+            // Upstream does not wait at overdrive speed, but takes about as long to get there as the datasheet asks for.
+            return Some(if self.is_fast { Hold { after: 2, low: 10 } } else { Hold { after: 20, low: 100 } });
+        }
+        let bit = low <= if self.is_fast { LONGEST_FAST_ONE } else { LONGEST_ONE };
+        self.talk = self.next(bit);
+        None
+    }
+
+    fn is_fast(&self) -> bool {
+        self.is_fast
     }
 }
 

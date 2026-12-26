@@ -5,7 +5,7 @@
 use std::{error::Error, path::Path};
 
 use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Turn, Weight};
-use oxiflipper_gallery::{EXTREMES, Gallery, MOTIONS, Pose, SCREENS};
+use oxiflipper_gallery::{EXTREMES, Extreme, Gallery, MOTIONS, PIECES, Pose, SCREENS};
 use oxiflipper_ui::Language;
 
 use crate::sheet::Sheet;
@@ -19,12 +19,13 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
         for (turn, name, columns) in [(Turn::Landscape, "landscape", 4), (Turn::Portrait, "portrait", 8)] {
             let draw_pose = |pose: &Pose| (pose.0, pose.1(Gallery::new(turn, language)).draw());
             let screens = SCREENS.iter().map(draw_pose).collect::<Vec<_>>();
-            let extremes = EXTREMES.iter().map(|(name, moment, draw)| {
+            let draw_extreme = |(name, moment, draw): &Extreme| {
                 let mut frame = Frame::new();
                 draw(&mut Canvas::new(&mut frame, turn, *moment), language);
                 (*name, frame)
-            });
-            for (kind, frames) in [("", screens), ("extremes.", extremes.collect())] {
+            };
+            let [extremes, pieces] = [EXTREMES, PIECES].map(|all| all.iter().map(draw_extreme).collect());
+            for (kind, frames) in [("", screens), ("extremes.", extremes), ("pieces.", pieces)] {
                 for (pose, frame) in &frames {
                     check(&format!("{pose} in {name}, {suffix}"), frame, Fit::Shortened)?;
                 }
@@ -47,7 +48,7 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
         Sheet { scale: 2, columns: MOMENTS, turn }.save(&frames, &folder.join(format!("motion.{name}.png")))?;
     }
     let letters = REGULAR.map(|lines| letters(Weight::Regular, lines)).into_iter();
-    let frames = letters.chain(BOLD.map(|lines| self::letters(Weight::Bold, lines))).chain([icons()]);
+    let frames = letters.chain(BOLD.map(|lines| self::letters(Weight::Bold, lines))).chain([icons(), large_icons()]);
     let frames = frames.collect::<Vec<_>>();
     for frame in &frames {
         check("the letters", frame, Fit::Whole)?;
@@ -90,8 +91,17 @@ fn icons() -> Frame {
     for (icon, at) in Icon::ALL.iter().zip(0..) {
         canvas.draw(icon.drawing(), 1 + at % 12 * 10, 1 + at / 12 * 11);
     }
-    for (icon, at) in [Icon::Gate, Icon::Badge, Icon::Card, Icon::Remote, Icon::Warning].iter().zip(0..) {
-        canvas.draw_large(icon.drawing(), 2 + at * 25, 46);
+    frame
+}
+
+/// As they are beside a heading.
+fn large_icons() -> Frame {
+    let mut frame = Frame::new();
+    let mut canvas = Canvas::new(&mut frame, Turn::Landscape, Moment::default());
+    let some = [Icon::Gate, Icon::Badge, Icon::Card, Icon::Remote, Icon::Warning, Icon::Usb];
+    let some = some.into_iter().chain([Icon::Devices, Icon::Program, Icon::File, Icon::Mod]);
+    for (icon, at) in some.zip(0..) {
+        canvas.draw_large(icon.drawing(), 2 + at % 5 * 26, 8 + at / 5 * 28);
     }
     frame
 }

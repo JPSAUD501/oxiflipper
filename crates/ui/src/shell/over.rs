@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What comes by itself over the screens, and what a work that goes on asks of the person.
+
+use oxiflipper_design::{Key, Signal, Touch};
+use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
+
+use super::{Call, Does, Scene, Shell};
+use crate::{
+    app::{App, Change, Nature, Says},
+    area::Spot,
+    guests::{Arrival, Next, Rank, Reply},
+    settings::ModsSend,
+    shown::{Eye, Shown},
+    work::{By, Permit},
+};
+
+/// What the person says to a work that goes on and wants to send, erase or write something of its own, as a script does.
+#[derive(PartialEq, Eq, Debug)]
+#[must_use = "a yes that is lost is not given again"]
+pub enum Lets {
+    Yes(Permit),
+    No,
+    /// Nobody said anything yet. The work tells its screen what it wants, which asks the person, and waits here.
+    NotYet,
+}
+
+/// The answer to it, until the work asks for it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Given {
+    Once,
+    /// Until that work is over, the device locks or Back stops what it sends.
+    ForAll,
+    No,
+}
+
+/// The work that the person answered.
+#[derive(Clone, Copy)]
+pub(super) struct Answered {
+    number: u32,
+    given: Option<Given>,
+    /// It got a yes, so what its screen says that it sends is what the person allowed.
+    is_let: bool,
+}
+
+impl<A: App> Shell<A> {
+    /// Lets a screen come by itself, and gives it a number. It comes over whatever is there as soon as it may, and what goes
+    /// on there goes on, unless it sends: see [`Rank`]. [`Shell::reply`] has what the person said. When too many wait
+    /// already it is [`ProblemCode::Busy`].
+    pub fn come(&mut self, arrival: Arrival) -> Result<u32, ProblemCode> {
+        let number = self.guests.add(arrival)?;
+        if self.is_locked() {
+            self.guests.lock();
+        }
+        Ok(number)
+    }
+
+    /// Asks the person for what a program wants and may not do without them: see [`Operation::needs_yes`]. The reply has the
+    /// yes that [`Shell::ask`] takes.
+    pub fn come_for(&mut self, operation: Operation, who: &str, about: &str) -> Result<u32, ProblemCode> {
+        self.admit(0)?;
+        let guest = self.app.question(operation).ok_or(ProblemCode::Unsupported)?;
+        let arrival = Arrival::new(guest).from(who).and_then(|arrival| arrival.about(about));
+        self.come(arrival.ok_or(ProblemCode::Invalid)?)
+    }
+
+    /// What the person said to one of those that are `wanted`, by their numbers. It gives each reply once.
+    pub fn reply(&mut self, wanted: impl Fn(u32) -> bool) -> Option<(u32, Reply)> {
+        self.guests.reply(wanted)
+    }
+
+    /// Whoever let it come does not wait any more: the cable is out, or the battery charges. A question that the person sees
+    /// says so, so that nobody thinks that their yes came in time.
+    pub fn withdraw(&mut self, number: u32) {
+        self.catch_up();
+        if self.guests.withdraw(number, self.now) {
+            self.follow_guest(if self.guests.is_on() { Next::Says } else { Next::Leaves });
+            self.settle();
+        }
+    }
+
+    /// What the screen that is on is like, whoever it is of.
+    pub(super) fn nature(&self) -> Nature {
+        self.guests.nature().unwrap_or_else(|| self.app.nature())
+    }
+
+    /// It is seen over the lock.
+    pub(super) fn is_ringing(&self) -> bool {
+        self.guests.rank() == Some(Rank::Alarm)
+    }
+
+    /// The next one comes when nothing is in its way, and those that are there end when their time is over.
+    pub(super) fn receive(&mut self) {
+        let is_down = self.fingers.keys.is_down();
+        if self.guests.is_on() && !self.is_covered() {
+            self.catch_up();
+            let next = self.guests.tick(self.now, is_down);
+            if !matches!(next, Next::Stay) {
+                self.follow_guest(next);
+                self.settle();
+            }
+        }
+        if self.is_ringing() {
+            // Neither the light nor the lock is late for who has to get up first.
+            (self.used, self.lit) = (self.now, Some(self.now));
+        }
+        let Some((number, rank)) = self.guests.next() else { return };
+        let nature = self.app.nature();
+        let is_busy = nature.says == Says::Critical || nature.is_sending();
+        let may_come = self.scene.is_none()
+            && match rank {
+                Rank::Alarm => nature.says != Says::Critical,
+                Rank::Notice | Rank::Question => {
+                    !self.is_covered() && !is_down && !is_busy && nature.says != Says::Asking
+                }
+            }
+            && (rank != Rank::Notice || !self.is_acting());
+        if may_come {
+            return self.let_in(number);
+        }
+        // Nothing on the display says so yet, so the light and the vibration do, once for each.
+        if (self.is_locked() || is_busy) && number > self.called_for {
+            self.called_for = number;
+            let pattern = Some(Signal::Attention.pattern());
+            if self.is_locked() {
+                self.is_stale = true;
+                self.call(Call::News, pattern);
+            } else {
+                self.say_once(pattern);
+            }
+        }
+    }
+
+    fn let_in(&mut self, number: u32) {
+        self.catch_up();
+        self.panel = None;
+        if self.app.nature().is_sending() {
+            let change = self.with(A::stop);
+            self.follow(change);
+        }
+        (self.allowed, self.pending) = (None, None);
+        self.guests.open(number, self.now);
+        self.lit = Some(self.now);
+        self.follow(Change::Opened);
+        self.settle();
+        self.fingers.forget();
+        if !self.is_delayed {
+            (self.is_delayed, self.used) = (true, self.now);
+        }
+    }
+
+    /// A touch on it. It says whether another screen is there now.
+    pub(super) fn touch_guest(&mut self, touch: Touch, does: Does, by: By) -> Change {
+        let before = self.before();
+        match self.guests.touch(touch, does.is_ok, self.now) {
+            Next::Opens(spot) => match self.with(|app, device| app.go(&spot, device)) {
+                Ok(change) => {
+                    self.guests.opened();
+                    self.asked(by, &before, change);
+                    self.follow_touch(change, does.sends);
+                    self.begin(does, false, false, by);
+                    change
+                }
+                Err(code) => {
+                    self.guests.not_opened(code, self.now);
+                    self.follow_guest(Next::Says)
+                }
+            },
+            next => self.follow_guest(next),
+        }
+    }
+
+    fn follow_guest(&mut self, next: Next) -> Change {
+        let change = match next {
+            Next::Stay | Next::Opens(_) => Change::Stay,
+            Next::Moved => Change::Moved,
+            Next::Says => Change::Opened,
+            // What came behind it meanwhile is news.
+            Next::Leaves if core::mem::take(&mut self.has_news) => Change::Opened,
+            Next::Leaves => Change::Returned,
+        };
+        if self.is_covered() {
+            // It was over the lock, which has nothing to say of the screens behind it.
+            (self.saying, self.is_stale, self.changed) = (None, true, self.now);
+        } else {
+            self.follow(change);
+        }
+        change
+    }
+
+    /// Stops what goes on in the app, also behind what came over it. That stays, and shows what is there once it leaves.
+    pub(super) fn stop_here(&mut self) {
+        let change = self.with(A::stop);
+        if self.guests.is_on() {
+            self.has_news |= change != Change::Stay;
+        } else {
+            self.follow(change);
+        }
+    }
+
+    /// What a work says goes to its screen, and the one that is over it stays.
+    pub(super) fn go_on_behind(&mut self, change: Change) {
+        self.has_news |= change.is_new();
+        if self.app.nature().is_sending() && !self.is_let() {
+            self.with(A::stop);
+        }
+        // Nothing may come over this, and its screen says what not to do.
+        if self.app.nature().says == Says::Critical {
+            self.guests.step_aside();
+            self.follow(Change::Opened);
+            self.settle();
+        }
+    }
+
+    /// Whether this work may send, erase or write what it wants now. Its screen asks the person when it hears of it, and
+    /// says what they said with [`Around::lets`](crate::Around::lets). A yes is for one signal, or for all of this work when
+    /// the person set it so. In any case it is over when the device locks, when Back stops what is sent, and with the work.
+    pub fn lets(&mut self, number: u32, effect: Effect) -> Lets {
+        if !self.wants(number) {
+            return Lets::No;
+        }
+        let Some(answered) = self.answered.as_mut().filter(|answered| answered.number == number) else {
+            return Lets::NotYet;
+        };
+        let is_for_all = answered.given == Some(Given::ForAll);
+        match answered.given {
+            // What erases or writes is asked for each time.
+            Some(Given::ForAll) if effect != Effect::Sends => return Lets::NotYet,
+            None => return Lets::NotYet,
+            Some(Given::No) => {
+                answered.given = None;
+                return Lets::No;
+            }
+            Some(Given::Once | Given::ForAll) => {}
+        }
+        answered.given = answered.given.filter(|_| is_for_all);
+        answered.is_let = true;
+        Lets::Yes(Permit::new(By::Person, effect))
+    }
+
+    /// Whether what goes on is a work that the person let send by itself.
+    pub(super) fn is_let(&self) -> bool {
+        let number = self.given.as_ref().filter(|given| given.is_wanted).map(|given| given.number);
+        self.answered.is_some_and(|answered| answered.is_let && Some(answered.number) == number)
+    }
+
+    /// The person answered the work that is on, with a key whose picture said what it does.
+    pub(super) fn answer_work(&mut self, is_yes: bool, does: Does, by: By) {
+        let Some(number) = self.given.as_ref().map(|given| given.number) else { return };
+        debug_assert!(!is_yes || does.commits || does.sends, "nothing on the picture says that this is a yes");
+        let is_for_all = self.settings.mods.send == ModsSend::Once;
+        let given = match is_yes && (does.commits || does.sends) && by == By::Person {
+            true if is_for_all => Given::ForAll,
+            true => Given::Once,
+            false => Given::No,
+        };
+        self.answered = Some(Answered { number, given: Some(given), is_let: false });
+    }
+
+    pub(super) fn show_guest(&self, eye: &mut dyn Eye) {
+        self.guests.show(&mut Shown::to(eye), self.settings.language);
+    }
+
+    /// Turns it off, if it can. Nothing comes back from this.
+    pub(super) fn turn_off(&mut self) {
+        if self.has.turn_off {
+            self.quiet();
+            self.scene = Some((Scene::Off, self.now));
+        }
+    }
+
+    /// A place of the device over what is there, for a row of the quick panel.
+    pub(super) fn go_from_panel(&mut self, screen: &'static str) {
+        let spot = Spot::new(screen);
+        match self.with(|app, device| app.go(&spot, device)) {
+            Ok(change) => {
+                // What came behind the panel is still there on the way back.
+                self.is_unseen = false;
+                self.uncover();
+                self.follow(change);
+            }
+            Err(_) => self.is_full = true,
+        }
+    }
+
+    /// Whether this touch is one that only the person may do right now.
+    pub(super) fn is_only_for_person(&self, touch: Touch) -> bool {
+        let is_harmless = matches!(touch, Touch::Press(Key::Up | Key::Down | Key::Back) | Touch::Hold(Key::Back));
+        !is_harmless && !self.is_covered() && self.nature().is_only_for_person
+    }
+}

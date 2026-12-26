@@ -8,8 +8,10 @@
 use oxiflipper_design::{
     Action, Area, Canvas, Content, Detail, Icon, Ink, Key, Line, List, Row, Touch, View, Weight, step,
 };
-use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, Group, Language, License, Note, Origin, Pitch};
-use oxiflipper_kit::{Scene, Step, With};
+use oxiflipper_kit::{
+    About, Answer, App, Ask, Both, Card, Change, Glow, Group, Language, License, Note, Origin, Pitch,
+};
+use oxiflipper_kit::{Rgb, Scene, Step, With};
 use oxiflipper_tones::{DOWN, Foot, LEFT, RATE, RIGHT, Sine, UP, beside, loudness, sine};
 
 struct Words {
@@ -96,7 +98,6 @@ impl ToneGen {
     }
 
     fn start(&mut self, with: &mut With<'_>) {
-        // A light of its own, blue for as long as it plays, belongs here.
         (self.playing, self.moves) = (Some(with.now), with.now.wrapping_add(PACE));
         match self.wave {
             Wave::Sine => {
@@ -107,11 +108,13 @@ impl ToneGen {
             }
             Wave::Square => _ = with.sound.play(&[Note::held(self.pitch()).at(self.volume)]),
         }
+        with.device.light(self.playing.map(|_| Glow::new(Rgb::BLUE)));
     }
 
     fn stop(&mut self, with: &mut With<'_>) {
         self.playing = None;
         with.sound.stop();
+        with.device.light(None);
     }
 
     /// What is heard is as the settings are now.
@@ -291,7 +294,8 @@ impl App for ToneGen {
             }
             (Entry::Frequency, _) if is_ok => {
                 let title = WORDS.of(with.language).frequency;
-                return Change::Ask(Ask::Number { title, least: LEAST, most: MOST, number: self.hertz, unit: "Hz" });
+                let [least, most, number] = [LEAST, MOST, self.hertz].map(|hertz| hertz as i32);
+                return Change::Ask(Ask::Number { title, least, most, number, unit: "Hz" });
             }
             _ if is_ok && self.volume == 100 && matches!(entry, Entry::Volume) => self.volume = 0,
             _ if is_ok => self.change(entry, true),
@@ -312,7 +316,7 @@ impl App for ToneGen {
 
     fn answered(&mut self, answer: Answer<'_>, _with: &mut With<'_>) -> Change {
         if let Answer::Number(hertz) = answer {
-            self.hertz = hertz.clamp(LEAST, MOST);
+            self.hertz = hertz.unsigned_abs().clamp(LEAST, MOST);
         }
         Change::Returned
     }

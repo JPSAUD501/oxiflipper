@@ -26,7 +26,7 @@ pub enum Step {
     Hold(Key),
     /// In milliseconds.
     Wait(u32),
-    /// Puts this in the keyboard that is on the screen, and saves it.
+    /// Puts this in the keyboard that is on the screen, or in the place of the number, and saves it.
     Type(&'static str),
     /// Someone pulls the card out.
     PullCard,

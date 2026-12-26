@@ -48,9 +48,6 @@ pub trait Device: Default {
     /// The number that ST gave to this one chip, as it is in its memory.
     fn id(&self) -> [u8; 8];
 
-    /// Fills this with noise that nobody can guess.
-    fn random(&mut self, into: &mut [u8]) -> Result<(), Refusal>;
-
     fn has_key(&mut self, slot: Slot) -> Result<bool, Refusal>;
 
     /// Puts a key that nobody knows in this slot, and in each empty one of ours before it, as the chip only takes them
@@ -102,10 +99,6 @@ pub struct Here;
 impl Device for Here {
     fn id(&self) -> [u8; 8] {
         [0; 8]
-    }
-
-    fn random(&mut self, _into: &mut [u8]) -> Result<(), Refusal> {
-        Err(Refusal::NotReady)
     }
 
     fn has_key(&mut self, _slot: Slot) -> Result<bool, Refusal> {

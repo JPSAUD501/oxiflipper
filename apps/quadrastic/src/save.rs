@@ -21,7 +21,6 @@ pub struct Save {
     pub best: u32,
     pub sound: bool,
     pub vibration: bool,
-    /// The kit has no light for an app yet, so nothing here changes it. It is kept for Momentum.
     pub light: bool,
 }
 

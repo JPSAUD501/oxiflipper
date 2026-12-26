@@ -92,8 +92,13 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc-ultralight type4 read\|version CARD ANSWERS...`, `nfc-ultralight type4 write CARD FILE ANSWERS...` | the same for a Type 4 Tag, in whole commands. `version` is how an NTAG 4xx is read |
 | `nfc-ultralight password amiibo\|xiaomi UID` | the password that the maker gives to a tag with that number |
 | `nfc-ultralight ndef FILE` | what a person reads about the NDEF messages in a card file |
+| `nfc-felica read felica\|iso15693\|slix SECRET ANSWERS...` | the whole reading of a card that answers so, and the file of it. A secret is the key of a Lite, the passwords of a SLIX, or `-` |
+| `nfc-felica card FILE FRAMES...` | what the emulated FeliCa, ISO15693 or SLIX card of a file says to each frame, and the file after it. `end` is the end of a frame alone, and `off` a field that goes away |
 | `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `ask-number=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
 | `console CARD WORDS...` | what comes out of the cable by itself, and then after each word that a terminal or a program sends, and what the device did. The card is a file of `crates/storage/tests/files/cards` |
+| `nfc-desfire read KIND ANSWERS...` | what Momentum's whole reader says to a card that answers so, if the app takes it for read, and the file that it saves. A kind is `desfire`, `emv` or `st25tb`. A question that has no answer yet gets silence, so whoever plays the card asks again with one answer more each time |
+| `nfc-desfire find KIND ANSWERS...` | the same for its scan: if it takes the card for one of this kind |
+| `nfc-desfire write BLOCK BYTES ANSWERS...` | how it writes a block of an ST25TB |
 | `cc1101 run inside\|module\|amplifier\|other-select STEPS...` | what the driver of the Sub-GHz chip does to it and to its pins. The steps are at the top of [`src/cc1101.c`](src/cc1101.c) |
 | `cc1101 check inside\|module REGION EXTENDED BYPASS HERTZ...` | whether it may send there, with the number of the region that the factory wrote and the two settings |
 | `cc1101 real HERTZ...`, `cc1101 strength` | what the chip is really tuned to, and the dBm of each byte that it can say |
@@ -307,11 +312,19 @@ and one digit per pulse that says which value it is.
 - **`nfc-ultralight/type-4`**: the same in whole commands, and `goodbye`. The cards of the last three are not Momentum's.
 - **`nfc-ultralight/messages`**: what is in the `memory` of a card from an address on, with zeros everywhere else, and the
   `text` that a person reads.
+- **`nfc-felica/felica-cards`**, **`nfc-felica/tags`**, **`nfc-felica/slix-tags`**: a conversation as in `nfc-base/cards`, with the
+  `file` of the card before it. The cards are made up.
+- **`nfc-felica/readings`**: a reading in the same way, the `secret` that the person knew, and the file that is `saved`.
 - **`nfc-chip/transfers`**: what `do` made the driver tell the chip. Each `spi` is one transfer, with what it `gives` back.
   The chip only remembers what it is told, says at once that it did it, and starts with the registers of its data sheet.
   `ticks` are the pulses that the driver plays itself, on a clock of 64 MHz. `heard` is what the caller gets, `error` the
   number of a `FuriHalNfcError`. As a card of ISO15693, `hear` has a bit for each place where a pause can be, and as its
   reader one for each half of a bit. The start of the chip is there once, in the first cases.
+- **`nfc-desfire/desfire`**, **`nfc-desfire/emv`**, **`nfc-desfire/st25tb`**: made-up cards. `says` is a command and what the
+  card answers, in the order in which a reader comes to them, because the same command has another answer in another
+  application. To everything else it says what is in `otherwise`, and `-` is a card that leaves then. A `reader` is as in
+  `nfc-base`. `found` is what the scan says, and `success` that the app takes the card for read and gets the file in `saved`.
+  The numbers of the bank cards start as those of no bank do.
 - **`cc1101/transfers`**: each `event` is what happened next. A line of hex is one time that the chip was selected, and each
   word in it one call to the bus: an address and what is written there, or an order. What is read is written `00`.
   `switch` is the pin of the antenna, `c3` the one of a module's amplifier, `a4` the select pin that is kept high for the
@@ -429,8 +442,10 @@ POCSAG), the way a plugin finds out what card it has and asks for its blocks wit
 MIFARE Classic in `nfc read`, `emulate` and `describe`, and the radios but for what the Sub-GHz chip and the NFC chip are
 told. `nfc-base` calls the functions of the pollers and the listeners one by one, so the order is the one that the request
 gives, and not the one of their state machines: `nfc read` and `nfc emulate` have that. `nfc-ultralight` runs those of its
-family whole, and leaves out how the card is chosen. And `nfc-chip` has no time and no air: nothing is late, and nobody
-answers but the request.
+family whole, and leaves out how the card is chosen. `nfc-felica` runs those of its families as they are. There, a search
+for any system gets no answer, because the chip of the Flipper answers it and not the program, and the check of a Lite's
+memory (CRC_CHECK) is not asked for. And `nfc-chip` has no time and no air: nothing is late, and nobody answers but the
+request.
 
 ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
 digit of a float can differ. `strtof` is glibc's.
@@ -684,6 +699,30 @@ And a script that waits for the button of the Flipper cannot be paused in Moment
   lines have to be in order, as in a `.sub` file: with `SAK` before `ATQA` it does not open. Ours does.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
+- **A DESFire that refuses the last question is lost whole.** The reader says `5000` then, which a card that takes blocks does
+  not hear, wants to choose it again, and gets no answer: see `records` in `nfc-desfire/desfire`. What any application but
+  the last refuses is forgotten without a word, and so are the files that come after it there.
+- **The records of a DESFire are never read.** It asks for as many of them as one has bytes, so the card refuses. The one
+  that is read is a file with records of one byte, and of that only the newest.
+- **Some DESFire cards stop the device.** One with an application without keys, one with an empty file that anybody may read,
+  and one that does not tell the settings of a file, which then cannot be saved. `live` makes all three.
+- **The second rights of a DESFire file hide its data.** They are read from one byte too early, as above, so nobody sees that
+  anyone may read it: see `two applications`.
+- **The bank card that is read is the last one of the list,** and not the one that the card wants to be taken first: `two
+  applications, the first one first`. When the last one does not open, nothing is read.
+- **A bank card that leaves is saved as a whole one:** `a card that leaves` in `nfc-desfire/emv`. So is a card that is none:
+  `a card without a list of applications`.
+- **What a bank card said is lost on the way to the file.** A name ends at its first space. The tries of the PIN are written
+  as four bytes, of which two are the counter of the card (`16973827` is 3 tries and 259 uses). The counters and the payments
+  have no line. The profile is lost when it comes without a tag. The reader stops at the record with the number, and after
+  that looks only into files 2 and 3 for the name.
+- **A card number with 15 digits is not found** when only the second track has it: `a number with 15 digits`. The end of the
+  number is looked for in the first half of a byte.
+- **The 16th payment of a bank card stops the device.** There is room for 16, and the check comes too early.
+- **An ST25TB of a kind that is not known stops the device** (`st25tb_get_type_from_uid`), and one block that does not come
+  loses all the others: `a card that leaves after 9 blocks` in `nfc-desfire/st25tb`.
+- **Of two ST25TB at once none is read.** It asks all for a name at the same time and has no way to sort them out (read in
+  `st25tb_poller_select`).
 
 Of the Ultralight, the NTAG and the Type 4 Tag, where `live` knows each of these as a reason to differ:
 
@@ -729,6 +768,54 @@ Of the Ultralight, the NTAG and the Type 4 Tag, where `live` knows each of these
 - **`storage info /ext` loses up to 512 KB,** because it divides before it multiplies.
 - **The usage of `power 5v` says `power_otg`,** which is no command, and the one of `led` shows only the number when the
   color is wrong.
+
+### FeliCa, ISO15693 and SLIX
+
+Our own code does otherwise in all of these. The tests `momentum.rs` of [FeliCa](../../protocols/felica/tests/momentum.rs),
+[ISO15693](../../protocols/iso15693/tests/momentum.rs) and [SLIX](../../protocols/slix/tests/momentum.rs) have the recorded
+cases, with what we answer instead, and `live nfc-felica` knows the others. What is right comes from Sony's manual of the
+Lite-S and from the datasheets of NXP.
+
+A FeliCa Lite-S:
+
+- **REG is written half.** When one of its two numbers is lower and the other is not, Momentum lowers the one and says yes.
+- **The counter counts too much, and warns too early.** The challenge and the login are no writes that stay, and count. The
+  warning begins after 4135 writes and not after 10000: `0x1027` has the bytes of `0x2710` in the other order.
+- **Its reader takes that warning for a no.** The right key of a card that was written often counts as a wrong one. The same
+  happens when the counter is at its end, though the card has proved its key by then.
+- **A card that is closed never takes a new key,** also when its configuration allows that with a proof. `SYS_C` can be written,
+  and nobody can do that to a real one.
+- **A new configuration is not read back** until the field was gone. So a permission that was taken away by mistake seems
+  to be there still.
+- **MAC, the proof of the older kind, is zeros,** and a question for no block gets silence.
+- **CRC_CHECK is read from behind the end of the memory:** `felica_listener_get_block_index` gives 41 where there are 28.
+- **It is always in the first time slot,** so two of them at one reader talk at the same time.
+
+An ISO15693 tag:
+
+- **It is quiet the wrong way round.** After STAY QUIET it answers what is asked of everybody, and nothing that is asked of it
+  by its number. It also goes quiet when everybody is told to.
+- **A search finds it when it should not, and not when it should.** The length of the number is in bits and is taken for bytes,
+  it answers in the first of 16 slots whatever its number, and a search for another application gets a frame with nothing in
+  it. An AFI that stands for a whole family finds none.
+- **It reads one block too many,** and a question that ends at the last block is refused.
+- **It writes several blocks somewhere else,** and says that it did it. A write that ends behind the last block stops the device
+  (`iso15693_3.c:340`).
+- **An answer that waits is lost.** With the option flag a tag waits for the end that the reader sends, and then sends an empty
+  answer. When that end does not come, the answer to the next question waits for it.
+- **AFI and DSFID want two bytes,** so what a real reader sends is refused. And there is one error for everything.
+
+A SLIX:
+
+- **A hidden tag is not hidden.** It is silent in a search, and answers all else.
+- **A wrong password costs nothing.** The tag should be deaf until the field was gone. `furi_hal_nfc_listener_idle` does nothing
+  in ISO15693, so a reader can try one after another.
+- **A new password is kept backwards.** `slix_listener_set_password_handler` turns the bytes around and
+  `slix_listener_write_password_handler` does not, so the new one never opens the tag.
+- **Every tag is told more than it should hear.** All passwords can be said to every tag at once, and not only the one for
+  privacy. A new one can be given so too.
+- **Every model has the commands of a SLIX2,** with a signature of zeros, and none knows EAS, the bit for the gate of a shop.
+- **Its reader stops at the first block behind a password,** and the ones after it are not in the file.
 
 ### U2F
 

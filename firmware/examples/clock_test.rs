@@ -22,6 +22,7 @@ use embassy_time::{Duration, Instant, TICK_HZ, Timer};
 use panic_probe as _;
 
 #[path = "../src/clock.rs"]
+#[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
 #[expect(dead_code, reason = "only who writes the flash looks at one that it does not take")]
 #[path = "../src/semaphore.rs"]
@@ -75,9 +76,9 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    let peripherals = clock::start();
+    let (peripherals, _) = clock::start();
     start_the_judges();
-    time::start(peripherals.LPTIM1);
+    time::start(peripherals.LPTIM1, |_| {});
     TIM2.cr1().write(|w| w.set_cen(true));
 
     interrupt::LCD.set_priority(Priority::P15);

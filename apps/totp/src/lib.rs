@@ -30,7 +30,8 @@ use oxiflipper_design::{
     View, step,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Both, Change, Fault, Group, Language, License, Note, Origin, Pitch, Right, Rights, Scene, With,
+    About, Answer, App, Both, Change, Fault, Group, Language, License, NoRandom, Note, Origin, Pitch, Rgb, Right,
+    Rights, Scene, With,
 };
 use oxiflipper_qr::Code as Qr;
 
@@ -168,6 +169,7 @@ enum Done {
 enum Wrong {
     File(Fault),
     Device(Refusal),
+    NoRandom(NoRandom),
     /// Its secrets were locked by another device, or this one lost its key.
     OtherDevice,
     LongSecret,
@@ -204,11 +206,18 @@ impl From<Refusal> for Wrong {
     }
 }
 
+impl From<NoRandom> for Wrong {
+    fn from(none: NoRandom) -> Self {
+        Self::NoRandom(none)
+    }
+}
+
 impl Wrong {
     fn show(self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let (icon, (heading, body)) = match self {
             Self::File(fault) => return show(&View::new(words.title, Content::Message(fault.message(language)))),
+            Self::NoRandom(none) => return show(&View::new(words.title, Content::Message(none.message(language)))),
             Self::Device(Refusal::NotReady) => (Icon::Key, words.not_ready),
             Self::Device(_) => (Icon::Warning, words.failed),
             Self::OtherDevice => (Icon::Lock, words.other_device),
@@ -391,6 +400,7 @@ impl<D: Device> Totp<D> {
         backup: Option<Backup>,
         done: Option<Done>,
         way_back: Way,
+        with: &mut With<'_>,
     ) -> Result<Change, Wrong> {
         let slot = if self.settings.slot.is_ours() { self.settings.slot } else { Slot::USUAL };
         if !self.device.has_key(slot)? {
@@ -398,7 +408,7 @@ impl<D: Device> Totp<D> {
             return Ok(self.go(Screen::MakeKey(way_back)));
         }
         let mut salt = [0; device::BLOCK];
-        self.device.random(&mut salt)?;
+        with.device.random_bytes(&mut salt)?;
         let new = Lock::new(Scheme::Third, slot, self.device.id(), &pin, &salt);
         let mark = new.mark(&mut self.device)?;
         let settings = Settings {
@@ -431,13 +441,13 @@ impl<D: Device> Totp<D> {
     /// before stays beside the new one.
     fn change_lock(&mut self, pin: Pin, way_back: Way, with: &mut With<'_>) -> Result<Change, Wrong> {
         let done = match way_back {
-            _ if self.lock.is_none() => return self.lock_anew(pin, None, None, way_back),
+            _ if self.lock.is_none() => return self.lock_anew(pin, None, None, way_back, with),
             Way::Close => Done::Renewed,
             _ if pin.is_empty() => Done::PinRemoved,
             _ => Done::PinChanged,
         };
         let backup = self.backup(with)?;
-        self.lock_anew(pin, Some(backup), Some(done), way_back)
+        self.lock_anew(pin, Some(backup), Some(done), way_back, with)
     }
 
     // The file.
@@ -747,6 +757,7 @@ impl<D: Device> Totp<D> {
         match self.refresh(with) {
             Ok(false) => Change::Stay,
             Ok(true) => {
+                with.device.blink(Rgb::GREEN, 50);
                 if self.settings.sound {
                     with.sound.play(&[Note::new(Pitch::key(72), 50)]);
                 }
@@ -867,7 +878,7 @@ impl<D: Device> Totp<D> {
             Doubt::Export => (words.export_it, Icon::Warning, words.all_accounts, [words.no, words.yes]),
         };
         let answers = answers.map(Action::press);
-        let question = Question { icon, thing: Name(thing), answers: &answers, selected };
+        let question = Question { icon, thing: Name(thing), words: "", by: "", answers: &answers, selected };
         show(&View::new(title, Content::Question(question)));
     }
 
@@ -948,8 +959,14 @@ impl<D: Device> App for Totp<D> {
         match self.screen {
             Screen::Welcome(selected) => {
                 let answers = [words.no_pin, words.pin].map(Action::press);
-                let question =
-                    Question { icon: Icon::Lock, thing: Name(words.all_accounts), answers: &answers, selected };
+                let question = Question {
+                    icon: Icon::Lock,
+                    thing: Name(words.all_accounts),
+                    words: "",
+                    by: "",
+                    answers: &answers,
+                    selected,
+                };
                 show(&View::new(words.protect, Content::Question(question)));
             }
             Screen::MakeKey(_) => {
@@ -996,7 +1013,7 @@ impl<D: Device> App for Totp<D> {
         let change = match self.screen {
             Screen::Welcome(1) if is_ok => self.ask_new_pin(),
             Screen::Welcome(_) if is_ok => {
-                let locked = self.lock_anew(Pin::default(), None, None, Way::Close);
+                let locked = self.lock_anew(Pin::default(), None, None, Way::Close, with);
                 self.settle(locked, Way::Close)
             }
             Screen::Welcome(selected) => {

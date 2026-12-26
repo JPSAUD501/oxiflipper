@@ -360,7 +360,8 @@ impl App for WavPlayer {
             (Screen::Player, None) => {}
             (Screen::Over { selected }, _) => {
                 let answers = [Action::press(words.again), Action::press(words.other)];
-                let question = Question { icon: Icon::Sound, thing: Name(name), answers: &answers, selected };
+                let question =
+                    Question { icon: Icon::Sound, thing: Name(name), words: "", by: "", answers: &answers, selected };
                 show(&View::new(words.over, Content::Question(question)));
             }
             (Screen::Problem(wrong), _) => {

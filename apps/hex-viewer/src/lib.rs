@@ -40,9 +40,9 @@ fn rows(is_portrait: bool) -> Rows {
 
 /// The first of the bytes in sight this far into the file, when this many rows are. As in Momentum's app 100 is the
 /// last page, and not what comes after it.
-pub fn part_at(percent: u32, size: u32, shown: u32) -> u32 {
+pub fn part_at(percent: i32, size: u32, shown: u32) -> u32 {
     let hidden = size.div_ceil(4).saturating_sub(shown);
-    (u64::from(percent.min(100)) * u64::from(hidden) / 100) as u32 * 4
+    (percent.clamp(0, 100) as u64 * u64::from(hidden) / 100) as u32 * 4
 }
 
 impl Hex {

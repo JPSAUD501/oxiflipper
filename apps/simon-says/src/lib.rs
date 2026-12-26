@@ -16,7 +16,8 @@ mod tests;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Signal, Touch, View, step};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Group, Language, License, Note, Origin, Pitch, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Glow, Group, Language, License, Note, OldFile, Origin, Pitch, Rgb, Scene, Step,
+    Trouble, With,
 };
 
 use draw::{Look, SIDES};
@@ -106,15 +107,18 @@ impl SimonSays {
             .chain([Entry::Rounds, Entry::Best])
     }
 
-    fn enter(&mut self, phase: Phase, now: u32) {
-        (self.state, self.since) = (State::Playing(phase), now);
+    fn enter(&mut self, phase: Phase, with: &mut With<'_>) {
+        (self.state, self.since) = (State::Playing(phase), with.now);
+        // Red while Simon plays, so that the person knows whose turn it is.
+        let is_simons = matches!(phase, Phase::Gap | Phase::Shows(_) | Phase::Rests(_));
+        with.device.light(is_simons.then_some(Glow::new(Rgb::RED)));
     }
 
     /// Simon plays the round from its beginning, because nobody remembers half of it after a pause.
-    fn go_on(&mut self, with: &With<'_>) -> Change {
+    fn go_on(&mut self, with: &mut With<'_>) -> Change {
         self.game.again();
         self.held = None;
-        self.enter(Phase::Gap, with.now);
+        self.enter(Phase::Gap, with);
         Change::Opened
     }
 
@@ -131,7 +135,7 @@ impl SimonSays {
 
     fn show_move(&mut self, at: u16, with: &mut With<'_>) -> Change {
         with.sound.play(&[Note::new(pitch(self.game.way(at)), PACE as u16)]);
-        self.enter(Phase::Shows(at), with.now);
+        self.enter(Phase::Shows(at), with);
         Change::Progress
     }
 
@@ -163,13 +167,13 @@ impl SimonSays {
         self.held = Some(way);
         if let Came::Wrong | Came::Over = came {
             with.sound.stop();
-            self.enter(if came == Came::Over { Phase::Ends(false) } else { Phase::Wrong }, with.now);
+            self.enter(if came == Came::Over { Phase::Ends(false) } else { Phase::Wrong }, with);
             return Change::Says(Signal::Failed);
         }
         with.sound.play(&[Note::held(pitch(way))]);
         match came {
-            Came::Round => self.enter(Phase::Right, with.now),
-            Came::All => self.enter(Phase::Ends(true), with.now),
+            Came::Round => self.enter(Phase::Right, with),
+            Came::All => self.enter(Phase::Ends(true), with),
             Came::Right | Came::Wrong | Came::Over => {}
         }
         Change::Progress
@@ -241,6 +245,9 @@ impl App for SimonSays {
             notice: include_str!("../NOTICE"),
         },
     };
+
+    const OLD_FILE: Option<OldFile> =
+        Some(OldFile { from: "apps/Games/game_simon_says.save", to: "game_simon_says.save" });
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
@@ -346,11 +353,11 @@ impl App for SimonSays {
         match phase {
             Phase::Gap => return self.show_move(0, with),
             Phase::Rests(at) => return self.show_move(at + 1, with),
-            Phase::Shows(at) if at + 1 < self.game.round => self.enter(Phase::Rests(at), with.now),
-            Phase::Shows(_) => self.enter(Phase::Listens, with.now),
+            Phase::Shows(at) if at + 1 < self.game.round => self.enter(Phase::Rests(at), with),
+            Phase::Shows(_) => self.enter(Phase::Listens, with),
             Phase::Right => {
                 self.let_go(with);
-                self.enter(Phase::Gap, with.now);
+                self.enter(Phase::Gap, with);
                 return Change::Says(Signal::Done);
             }
             Phase::Wrong => {
@@ -370,6 +377,7 @@ impl App for SimonSays {
     fn pause(&mut self, with: &mut With<'_>) {
         let State::Playing(phase) = self.state else { return };
         with.sound.stop();
+        with.device.light(None);
         self.held = None;
         if let Phase::Ends(is_through) = phase {
             return self.end(is_through, with);

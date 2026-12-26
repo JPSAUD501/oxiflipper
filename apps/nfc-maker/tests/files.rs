@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Key, Line, Turn};
+use oxiflipper_design::{Key, Turn};
 use oxiflipper_kit::{Card, Language, Trouble};
 use oxiflipper_ndef::{Area, Meaning};
 use oxiflipper_nfc::{Protocol, a::Uid, file::load};
@@ -47,16 +47,10 @@ fn a_full_tag_is_saved_whole() {
     for tag in Tag::ALL {
         let mut message = [0; ROOM];
         // A text with as many letters as there is room for.
-        let line = |count| Line::from_format(format_args!("{:a<count$}", ""));
-        let fits = |letters: usize| {
-            let mut parts = vec![line(64); letters / 64];
-            parts.push(line(letters % 64));
-            parts
-        };
         let length = (1..ROOM)
             .rev()
             .find_map(|letters| {
-                let length = What::Text(Language::English, &fits(letters)).write(&mut message)?;
+                let length = What::Text(Language::English, &"a".repeat(letters)).write(&mut message)?;
                 tag.has_room(length).then_some(length)
             })
             .expect("a letter fits");
@@ -79,18 +73,16 @@ fn press(stage: &mut Stage<NfcMaker>, keys: &[Key]) {
 }
 
 #[test]
-fn a_link_longer_than_the_keyboard_is_one_link() {
+fn a_long_link_is_typed_at_once() {
     let mut stage = stage();
-    let (first, second) = ("example.org/".to_owned() + &"way/".repeat(13), "to/the/garden");
-    assert_eq!(first.len(), 64);
+    let long = "example.org/".to_owned() + &"way/".repeat(58);
     press(&mut stage, &[Key::Ok]);
-    stage.type_text(&first);
-    press(&mut stage, &[Key::Ok]);
-    stage.type_text(second);
+    stage.type_text(&long);
+    stage.read();
     press(&mut stage, &[Key::Ok]);
     stage.type_text("Garden");
     let file = stage.slot().bytes("/ext/nfc/Garden.nfc").expect("it is saved");
-    assert_eq!(link(file), format!("https://{first}{second}"));
+    assert_eq!(link(file), format!("https://{long}"));
 }
 
 #[test]

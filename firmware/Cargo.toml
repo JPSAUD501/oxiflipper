@@ -15,7 +15,8 @@ bench = false
 
 [dependencies]
 cortex-m = { version = "0.7.10", features = ["critical-section-single-core"] }
-cortex-m-rt = "0.7.7"
+# The stack is painted, so that a crash can say how much of it was never used.
+cortex-m-rt = { version = "0.7.7", features = ["paint-stack"] }
 defmt = "1.2.0"
 defmt-rtt = "1.3.1"
 embassy-executor = { workspace = true, features = ["defmt", "executor-interrupt", "platform-cortex-m", "unsafe-assume-single-core"] }
@@ -26,20 +27,25 @@ embassy-sync = { workspace = true, features = ["defmt"] }
 embassy-time = { workspace = true, features = ["defmt", "tick-hz-32_768"] }
 embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
-panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
+oxiflipper-cc1101 = { path = "../crates/cc1101" }
 oxiflipper-design.workspace = true
+oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
 oxiflipper-parts.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-second-core.workspace = true
+oxiflipper-services.workspace = true
+oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
+oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
+oxiflipper-usb.workspace = true
 
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
@@ -47,14 +53,15 @@ heapless = "0.9.4"
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
+oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
 oxiflipper-sandbox.workspace = true
-oxiflipper-signal.workspace = true
 oxiflipper-tetris = { path = "../apps/tetris" }
+panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 
 [lints]
 workspace = true

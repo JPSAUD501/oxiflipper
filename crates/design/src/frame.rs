@@ -19,6 +19,8 @@ pub struct Frame {
     offer: Option<Meaning>,
     /// Something is there for OK, and nobody can tell yet what it acts on.
     waiting: Option<Waiting>,
+    /// What OK does when it is held, where a press of it does something else.
+    held: Held,
     /// What each arrow does at once, for the keys that do more than go through the screen.
     arrows: [Option<Meaning>; 4],
     /// What OK acts on, in short: enough to tell one from another.
@@ -41,6 +43,7 @@ pub struct Frame {
     title: u32,
     /// OK answers or types here, and does not only open something.
     is_answered: bool,
+    are_arrows_held: bool,
 }
 
 /// What OK will do, as far as it matters before the person can tell what it acts on.
@@ -48,6 +51,15 @@ pub struct Frame {
 struct Waiting {
     takes: Takes,
     commits: bool,
+}
+
+/// The second use of OK, on a picture that has one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Held {
+    None,
+    /// It is there, and nobody can tell yet what it acts on.
+    Waits,
+    Offered(Meaning),
 }
 
 /// The names on one picture that a person read to their end, in short: a title, a row and its value.
@@ -93,6 +105,7 @@ impl Frame {
             fit: Fit::Whole,
             offer: None,
             waiting: None,
+            held: Held::None,
             arrows: [None; 4],
             target: 0,
             values: 0,
@@ -104,12 +117,14 @@ impl Frame {
             names_read: NamesRead::NONE,
             title: 0,
             is_answered: false,
+            are_arrows_held: false,
         }
     }
 
     pub fn fit(&self) -> Fit {
         // A name goes by and says so. When our own words keep OK from its action, nothing would.
         let needs_words = self.waiting.is_some()
+            || self.held != Held::None
             || self
                 .offer
                 .into_iter()
@@ -122,6 +137,9 @@ impl Frame {
     /// that nothing happens that the person was not told. What sends, commits or takes a held key also needs our words,
     /// and the name of what it acts on, to be whole. That is known when the whole picture is drawn, and not before.
     pub fn offers(&self, touch: Touch) -> bool {
+        if touch == Touch::Hold(Key::Ok) && self.held != Held::None {
+            return self.held().is_some_and(|held| self.is_named_for(held));
+        }
         self.offer.is_some_and(|offer| match touch {
             // A slow press is still a press.
             Touch::Hold(Key::Ok) => self.is_named_for(offer),
@@ -138,10 +156,13 @@ impl Frame {
     /// as on a remote. Neither does before the person can tell what it acts on.
     pub fn sends(&self, touch: Touch) -> bool {
         match touch {
+            Touch::Hold(Key::Ok) if self.held != Held::None => {
+                self.offers(touch) && self.held().is_some_and(|held| held.sends)
+            }
             Touch::Press(Key::Ok) | Touch::Hold(Key::Ok) => {
                 self.offers(touch) && self.offer.is_some_and(|offer| offer.sends)
             }
-            Touch::Press(key) | Touch::Repeat(key) => {
+            Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) => {
                 self.arrow(key).is_some_and(|arrow| arrow.sends) && !self.is_too_soon(touch)
             }
             _ => false,
@@ -158,16 +179,39 @@ impl Frame {
         match touch {
             // A press on what takes a held key only shows how it is done.
             Touch::Press(Key::Ok) => waiting.is_some_and(|takes| takes != Takes::Hold),
+            Touch::Hold(Key::Ok) if self.held != Held::None => !self.offers(touch),
             // A slow press is still a press.
             Touch::Hold(Key::Ok) => waiting.is_some(),
-            Touch::Press(key) | Touch::Repeat(key) => {
+            Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) => {
                 let is_again = matches!(touch, Touch::Repeat(_));
+                let is_held = matches!(touch, Touch::Hold(_));
                 self.arrow(key).is_some_and(|arrow| {
-                    !self.can_offer_hold() || arrow.takes == Takes::Hold || is_again && !arrow.repeats
+                    let is_for_it = is_held == (arrow.takes == Takes::Down) && arrow.takes != Takes::Hold;
+                    !self.can_offer_hold() || !is_for_it || is_again && !arrow.repeats
                 })
             }
             _ => false,
         }
+    }
+
+    /// What a held OK does here, where a press does something else. [`Self::meaning`] is what the press does.
+    pub const fn held(&self) -> Option<Meaning> {
+        if let Held::Offered(held) = self.held { Some(held) } else { None }
+    }
+
+    /// The second use of OK waits until the person can tell what it acts on.
+    pub(crate) const fn wait_for_held(&mut self) {
+        self.held = Held::Waits;
+    }
+
+    /// Two uses of one key are only told apart when the first one is a press.
+    pub(crate) fn offer_held(&mut self, action: &Action<'_>) {
+        let held = self.meaning_of(action);
+        let is_other = matches!(self.held, Held::Offered(before) if before != held);
+        if is_other || !action.is_held() || self.offer.is_some_and(|offer| offer.takes != Takes::Press) {
+            self.worsen(Fit::Broken);
+        }
+        self.held = Held::Offered(held);
     }
 
     pub(crate) const fn wait_for(&mut self, action: &Action<'_>) {
@@ -188,8 +232,8 @@ impl Frame {
     pub(crate) fn add_arrow(&mut self, key: Key, Aside { action, is_for_value, repeats }: Aside<'_>) {
         self.need(action.needs());
         let meaning = Meaning {
-            // An arrow is never held. Where OK has to be, it does nothing.
-            takes: if action.takes == Takes::Hold { Takes::Hold } else { Takes::Press },
+            // Where OK has to be held, an arrow does nothing.
+            takes: action.takes,
             sends: action.sends,
             commits: action.commits,
             needs: action.needs(),
@@ -259,6 +303,16 @@ impl Frame {
         self.is_answered = true;
     }
 
+    /// Whether an arrow has a second use here when it is held. Then it answers as it comes up, or once it was down for
+    /// [`HOLD`](crate::HOLD): see [`Begins::PressedOrHeld`](crate::Begins::PressedOrHeld).
+    pub const fn holds_arrows(&self) -> bool {
+        self.are_arrows_held
+    }
+
+    pub(crate) const fn hold_arrows(&mut self) {
+        self.are_arrows_held = true;
+    }
+
     /// Which screen this is, by its title. Two of them may offer the same on OK.
     pub const fn title(&self) -> u32 {
         self.title
@@ -299,16 +353,20 @@ impl Frame {
     }
 
     pub(crate) fn offer(&mut self, action: &Action<'_>) {
+        let offer = self.meaning_of(action);
+        // A press does one thing. In portrait both the row and the foot say it, and it has to be the same.
+        if self.offer.is_some_and(|before| before != offer) || self.held != Held::None && offer.takes != Takes::Press {
+            self.worsen(Fit::Broken);
+        }
+        self.offer = Some(offer);
+    }
+
+    fn meaning_of(&mut self, action: &Action<'_>) -> Meaning {
         let Action { label, takes, sends, commits } = *action;
         let needs = action.needs();
         self.need(needs);
         let (label, values) = (digest(0, label), if needs == Needs::Nothing { 0 } else { self.values });
-        let offer = Meaning { takes, sends, commits, needs, repeats: false, label, target: self.target, values };
-        // OK does one thing. In portrait both the row and the foot say it, and it has to be the same.
-        if self.offer.is_some_and(|before| before != offer) {
-            self.worsen(Fit::Broken);
-        }
-        self.offer = Some(offer);
+        Meaning { takes, sends, commits, needs, repeats: false, label, target: self.target, values }
     }
 
     pub(crate) fn worsen(&mut self, fit: Fit) {

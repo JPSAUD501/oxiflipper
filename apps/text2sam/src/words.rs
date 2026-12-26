@@ -9,7 +9,6 @@ pub struct Words {
     pub write: &'static str,
     pub first: &'static str,
     pub change: &'static str,
-    pub more: &'static str,
     pub new: &'static str,
     /// The same, in less room.
     pub new_row: &'static str,
@@ -32,7 +31,6 @@ pub const WORDS: Both<Words> = Both {
         write: "Write",
         first: "A text",
         change: "Change",
-        more: "More text",
         new: "New text",
         new_row: "New text",
         file: "Text file",
@@ -52,7 +50,6 @@ pub const WORDS: Both<Words> = Both {
         write: "Escrever",
         first: "Um texto",
         change: "Mudar",
-        more: "Mais texto",
         new: "Novo texto",
         new_row: "Novo",
         file: "Arquivo",

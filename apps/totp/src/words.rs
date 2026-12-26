@@ -30,7 +30,6 @@ pub struct Words {
 
     pub name: &'static str,
     pub secret: &'static str,
-    pub more_secret: &'static str,
     pub none: &'static str,
     pub saved: &'static str,
     pub letters: &'static str,
@@ -148,7 +147,6 @@ pub const WORDS: Both<Words> = Both {
 
         name: "Name",
         secret: "Secret",
-        more_secret: "More of it",
         none: "None",
         saved: "Saved",
         letters: "letters",
@@ -263,7 +261,6 @@ pub const WORDS: Both<Words> = Both {
 
         name: "Nome",
         secret: "Segredo",
-        more_secret: "Mais dele",
         none: "Não",
         saved: "Sim",
         letters: "letras",

@@ -471,11 +471,11 @@ impl App for Pomodoro {
                 let stage = words.stage(self.stage);
                 let answers = [Action::press(words.keep), Action::press(yes)];
                 let (icon, thing) = (Icon::Clock, Name(stage.as_str()));
-                let question = Question { icon, thing, answers: &answers, selected: *selected };
+                let question = Question { icon, thing, words: "", by: "", answers: &answers, selected: *selected };
                 show(&View::new(title, Content::Question(question)));
             }
             Screen::How(scroll) => {
-                show(&View::new(words.how, Content::Page(Page { text: words.about, scroll })));
+                show(&View::new(words.how, Content::Page(Page::new(words.about, scroll))));
             }
             Screen::Problem(trouble) => {
                 show(&View::new(words.settings, Content::Message(trouble.message(language))));

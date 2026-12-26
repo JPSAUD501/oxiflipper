@@ -1,0 +1,438 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What comes by itself, over whatever the person sees: the question of a program that wants to be paired, a battery that
+//! is almost empty, an alarm. Each is a [`Guest`], which an area has on its card, and an [`Arrival`] is one time that it
+//! comes, with what it is about and who asked. No room of an area is needed for it, so there is always place for one. The
+//! rules of which one is seen, and when, are here and in the shell, and no area has any of them.
+
+use oxiflipper_design::{Content, Icon, Key, Message, Name, Picture, Signal, Text, Touch, View, step};
+use oxiflipper_protocol::oxi::{Operation, ProblemCode};
+
+use crate::{
+    app::{Nature, Says},
+    area::Spot,
+    shown::Shown,
+    words::{Both, Language, common},
+};
+
+/// How much it matters, from less to more. When several wait, the one that matters most comes first, and then the one that
+/// waits longest. One that matters more also takes the place of one that is on, which comes again afterwards.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Rank {
+    /// The person should know. It waits while something is sent, while a program acts, and behind the lock.
+    Notice,
+    /// Somebody waits for an answer that only the person can give. On a locked device it is over at once, because nobody
+    /// is there.
+    Question,
+    /// It is for now, wherever the person is. It comes over the lock too, and opens nothing there.
+    Alarm,
+}
+
+/// A screen that comes by itself. It is one value in the program, and all that is different from one time to the next is in
+/// the [`Arrival`].
+pub trait Guest: Sync {
+    /// The name of the area that it is of. The name of its screen begins with it.
+    fn area(&self) -> &'static str;
+
+    fn rank(&self) -> Rank;
+
+    /// How long it stands when nobody answers, in milliseconds. It is counted from when the person sees it.
+    fn lasts(&self) -> Option<u32> {
+        match self.rank() {
+            Rank::Notice => None,
+            Rank::Question => Some(60_000),
+            Rank::Alarm => Some(600_000),
+        }
+    }
+
+    /// What says that it is there to who is not looking. A question has its own.
+    fn signal(&self) -> Signal {
+        if self.rank() == Rank::Alarm { Signal::Alarm } else { Signal::Attention }
+    }
+
+    /// How many rows there are to choose from. The last one is the yes. With one there is only OK, for the yes.
+    fn count(&self) -> usize {
+        1
+    }
+
+    /// Shows it once, as an area shows a screen. What the yes does says so: it `commits`, or it `sends`.
+    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language);
+
+    /// Where a yes leads, for all but an alarm. The key that said it opens that screen and begins what it does there, as in any list. Without
+    /// one, whoever let this come does what is to be done, and the display says [`Guest::done`] for a moment.
+    fn opens(&self, _: &Arrival) -> Option<Spot> {
+        None
+    }
+
+    /// What is said after the yes to a question.
+    fn done(&self) -> Both {
+        common::ALLOWED
+    }
+
+    /// The operation that it is the question for, when that needs the yes of the person: see [`Operation::needs_yes`].
+    fn operation(&self) -> Option<Operation> {
+        None
+    }
+
+    /// One with made-up things in it, for the pictures of the documentation and the checks that go over all of them.
+    fn scene(&'static self) -> Arrival;
+}
+
+/// One time that a [`Guest`] comes.
+#[derive(Clone)]
+pub struct Arrival {
+    guest: &'static dyn Guest,
+    /// The program, phone or computer that wants it, by its name. Empty when the device itself does.
+    pub who: Text<32>,
+    /// What it is about, by the name that the person knows it by.
+    pub thing: Text<{ Self::LONGEST }>,
+    /// A number that belongs to it: the digits to compare, the percent that are left.
+    pub number: u32,
+}
+
+impl Arrival {
+    /// The longest name that it can be about, in bytes.
+    pub const LONGEST: usize = 128;
+
+    pub fn new(guest: &'static dyn Guest) -> Self {
+        Self { guest, who: Text::default(), thing: Text::default(), number: 0 }
+    }
+
+    /// There is none for a name that does not fit, because nobody says yes to half of one.
+    pub fn from(self, who: &str) -> Option<Self> {
+        Some(Self { who: Text::whole(who)?, ..self })
+    }
+
+    /// The same goes for this name.
+    pub fn about(self, thing: &str) -> Option<Self> {
+        Some(Self { thing: Text::whole(thing)?, ..self })
+    }
+
+    pub fn with(self, number: u32) -> Self {
+        Self { number, ..self }
+    }
+
+    pub fn guest(&self) -> &'static dyn Guest {
+        self.guest
+    }
+}
+
+/// A yes of the person, on the device. Like a [`Permit`](crate::Permit) it is only made by a key and cannot be copied, so
+/// what needs one takes it: see [`Shell::ask`](crate::Shell::ask).
+#[derive(PartialEq, Eq, Debug)]
+pub struct Yes {
+    pub(crate) operation: Option<Operation>,
+}
+
+/// What the person said, for whoever let it come.
+#[derive(PartialEq, Eq, Debug)]
+pub enum Reply {
+    Yes(Yes),
+    /// Back is a no, too, and for an alarm it is a little later.
+    No,
+    /// Nobody was there for as long as it stood.
+    NotAnswered,
+    /// The device is locked, or locked before there was an answer.
+    Locked,
+    /// It was a yes, and what it leads to did not open.
+    NotDone(ProblemCode),
+}
+
+/// How long the display says what came of it, in milliseconds.
+const SAID: u32 = 1_200;
+/// That it came too late has more to read.
+const SAID_LATE: u32 = 2_000;
+
+enum State {
+    Waits,
+    Answered(Reply),
+    /// Nobody waits for the reply any more.
+    Told,
+}
+
+struct Slot {
+    number: u32,
+    arrival: Arrival,
+    state: State,
+}
+
+impl Slot {
+    const fn waits(&self) -> bool {
+        matches!(self.state, State::Waits)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Asks {
+        selected: usize,
+    },
+    Done,
+    /// Whoever asked did not wait.
+    Expired,
+    /// What the yes leads to did not open.
+    NotDone {
+        is_full: bool,
+    },
+}
+
+/// The one that is on.
+#[derive(Clone, Copy)]
+struct On {
+    number: u32,
+    since: u32,
+    stage: Stage,
+}
+
+/// What a touch did.
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the spot in")]
+pub(crate) enum Next {
+    Stay,
+    Moved,
+    /// It says what came of it.
+    Says,
+    Opens(Spot),
+    Leaves,
+}
+
+#[derive(Default)]
+pub(crate) struct Guests {
+    slots: [Option<Slot>; Self::MOST],
+    on: Option<On>,
+    last: u32,
+}
+
+impl Guests {
+    /// How many can be there at once, with those whose reply nobody asked for yet.
+    const MOST: usize = 4;
+
+    /// Gives it a number, by which whoever let it come knows the reply.
+    pub fn add(&mut self, arrival: Arrival) -> Result<u32, ProblemCode> {
+        let on = self.on.map(|on| on.number);
+        // A reply that nobody asked for in all that time is not waited for.
+        let is_free = |slot: &Option<Slot>| slot.as_ref().is_none_or(|slot| !slot.waits() && Some(slot.number) != on);
+        let empty = self.slots.iter().position(Option::is_none);
+        let place = empty.or_else(|| self.slots.iter().position(is_free)).ok_or(ProblemCode::Busy)?;
+        self.last = self.last.wrapping_add(1).max(1);
+        self.slots[place] = Some(Slot { number: self.last, arrival, state: State::Waits });
+        Ok(self.last)
+    }
+
+    fn slot(&self, number: u32) -> Option<&Slot> {
+        self.slots.iter().flatten().find(|slot| slot.number == number)
+    }
+
+    fn slot_mut(&mut self, number: u32) -> Option<&mut Slot> {
+        self.slots.iter_mut().flatten().find(|slot| slot.number == number)
+    }
+
+    fn tidy(&mut self) {
+        let on = self.on.map(|on| on.number);
+        for slot in &mut self.slots {
+            if slot.as_ref().is_some_and(|slot| matches!(slot.state, State::Told) && Some(slot.number) != on) {
+                *slot = None;
+            }
+        }
+    }
+
+    /// The next reply that nobody was given yet, of those that are `wanted`.
+    pub fn reply(&mut self, wanted: impl Fn(u32) -> bool) -> Option<(u32, Reply)> {
+        let mut slots = self.slots.iter_mut().flatten();
+        let slot = slots.find(|slot| wanted(slot.number) && matches!(slot.state, State::Answered(_)))?;
+        let number = slot.number;
+        let State::Answered(reply) = core::mem::replace(&mut slot.state, State::Told) else { return None };
+        self.tidy();
+        Some((number, reply))
+    }
+
+    fn answer(&mut self, number: u32, reply: Reply) {
+        if let Some(slot) = self.slot_mut(number).filter(|slot| slot.waits()) {
+            slot.state = State::Answered(reply);
+        }
+    }
+
+    /// Whoever let it come does not wait any more. It says whether the person sees that it is another screen now.
+    pub fn withdraw(&mut self, number: u32, now: u32) -> bool {
+        let Some(slot) = self.slot_mut(number).filter(|slot| slot.waits()) else { return false };
+        slot.state = State::Told;
+        let is_question = slot.arrival.guest.rank() == Rank::Question;
+        let is_on = self.on.is_some_and(|on| on.number == number);
+        if is_on {
+            self.on = is_question.then_some(On { number, since: now, stage: Stage::Expired });
+        }
+        self.tidy();
+        is_on
+    }
+
+    /// The device locks, and nobody answers there. What is only to be known waits.
+    pub fn lock(&mut self) {
+        let is_question = |slot: &&mut Slot| slot.waits() && slot.arrival.guest.rank() == Rank::Question;
+        { self.slots.iter_mut().flatten().filter(is_question) }
+            .for_each(|slot| slot.state = State::Answered(Reply::Locked));
+        self.on = self.on.filter(|_| self.rank() == Some(Rank::Alarm));
+        self.tidy();
+    }
+
+    /// It comes again later.
+    pub fn step_aside(&mut self) {
+        self.on = None;
+        self.tidy();
+    }
+
+    fn here(&self) -> Option<(On, &Arrival)> {
+        let on = self.on?;
+        self.slot(on.number).map(|slot| (on, &slot.arrival))
+    }
+
+    pub const fn is_on(&self) -> bool {
+        self.on.is_some()
+    }
+
+    pub fn rank(&self) -> Option<Rank> {
+        self.here().map(|(_, arrival)| arrival.guest.rank())
+    }
+
+    fn waiting(&self) -> impl Iterator<Item = &Slot> {
+        let on = self.on.map(|on| on.number);
+        self.slots.iter().flatten().filter(move |slot| slot.waits() && Some(slot.number) != on)
+    }
+
+    /// The one that comes next, if it may take the place of the one that is on.
+    pub fn next(&self) -> Option<(u32, Rank)> {
+        let of = |slot: &Slot| (slot.number, slot.arrival.guest.rank());
+        // The numbers go up, and `max_by_key` gives the last of several.
+        let next = self.waiting().map(of).max_by_key(|(number, rank)| (*rank, core::cmp::Reverse(*number)))?;
+        self.rank().is_none_or(|on| next.1 > on).then_some(next)
+    }
+
+    /// The lock says so, without what it is.
+    pub fn is_waiting(&self) -> bool {
+        self.waiting().next().is_some()
+    }
+
+    pub fn open(&mut self, number: u32, now: u32) {
+        // One that nobody waits for has nothing more to say.
+        self.on = Some(On { number, since: now, stage: Stage::Asks { selected: 0 } });
+        self.tidy();
+    }
+
+    pub fn nature(&self) -> Option<Nature> {
+        self.here().map(|(on, arrival)| match on.stage {
+            Stage::Asks { .. } => nature(arrival.guest),
+            Stage::Done => Nature { says: Says::Signal(Signal::Done), ..Nature::STILL },
+            Stage::Expired | Stage::NotDone { .. } => Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL },
+        })
+    }
+
+    pub fn show(&self, to: &mut Shown<'_>, language: Language) {
+        let Some((on, arrival)) = self.here() else { return };
+        let to = &mut to.of(arrival.guest.area());
+        let (name, icon, words) = match on.stage {
+            Stage::Asks { selected } => return arrival.guest.show(arrival, selected, to, language),
+            Stage::Done => ("done", Icon::Check, arrival.guest.done()),
+            Stage::Expired => ("expired", Icon::Clock, common::EXPIRED),
+            Stage::NotDone { is_full: true } => ("failed", Icon::Warning, common::TOO_MANY),
+            Stage::NotDone { is_full: false } => ("failed", Icon::Warning, common::FAILED),
+        };
+        let title = if arrival.who.as_str().is_empty() { arrival.thing.as_str() } else { arrival.who.as_str() };
+        let message = Message { picture: Picture::Icon(icon), heading: words.of(language), body: "", progress: None };
+        to.view(name, &View::new(Name(title), Content::Message(message)));
+    }
+
+    /// A held Back is a no as well, and goes on to do what it always does.
+    pub fn touch(&mut self, touch: Touch, is_ok: bool, now: u32) -> Next {
+        let Some((on, arrival)) = self.here() else { return Next::Leaves };
+        let Stage::Asks { selected } = on.stage else {
+            return if matches!(touch, Touch::Press(_) | Touch::Hold(_)) { self.leave() } else { Next::Stay };
+        };
+        let (guest, count) = (arrival.guest, arrival.guest.count());
+        let is_question = guest.rank() == Rank::Question;
+        let is_arrow = matches!(touch, Touch::Press(key) if !matches!(key, Key::Ok | Key::Back));
+        match touch {
+            _ if is_ok && selected + 1 >= count => {
+                // An alarm may be over the lock.
+                if let Some(spot) = guest.opens(arrival).filter(|_| guest.rank() != Rank::Alarm) {
+                    return Next::Opens(spot);
+                }
+                self.say_yes(on.number, guest);
+                if is_question {
+                    self.on = Some(On { since: now, stage: Stage::Done, ..on });
+                    return Next::Says;
+                }
+                self.leave()
+            }
+            _ if is_ok => self.say_no(on.number),
+            Touch::Press(Key::Back) | Touch::Hold(Key::Back) => self.say_no(on.number),
+            // Who reaches for it in the dark finds any key but Back.
+            _ if is_arrow && guest.rank() == Rank::Alarm => {
+                self.say_yes(on.number, guest);
+                self.leave()
+            }
+            Touch::Press(_) | Touch::Repeat(_) if count > 1 => {
+                self.on = Some(On { stage: Stage::Asks { selected: step(selected, count, touch) }, ..on });
+                Next::Moved
+            }
+            _ => Next::Stay,
+        }
+    }
+
+    /// The place that a yes led to is there.
+    pub fn opened(&mut self) {
+        if let Some((on, arrival)) = self.here() {
+            let guest = arrival.guest;
+            self.say_yes(on.number, guest);
+        }
+        self.leave();
+    }
+
+    /// It did not open.
+    pub fn not_opened(&mut self, code: ProblemCode, now: u32) {
+        if let Some((on, _)) = self.here() {
+            self.answer(on.number, Reply::NotDone(code));
+            self.on =
+                Some(On { since: now, stage: Stage::NotDone { is_full: code == ProblemCode::TooManyOpen }, ..on });
+        }
+    }
+
+    fn say_yes(&mut self, number: u32, guest: &dyn Guest) {
+        self.answer(number, Reply::Yes(Yes { operation: guest.operation() }));
+    }
+
+    fn say_no(&mut self, number: u32) -> Next {
+        self.answer(number, Reply::No);
+        self.leave()
+    }
+
+    fn leave(&mut self) -> Next {
+        self.on = None;
+        self.tidy();
+        Next::Leaves
+    }
+
+    /// Its time is over. `is_touched` is whether a key is down, for what is there.
+    pub fn tick(&mut self, now: u32, is_touched: bool) -> Next {
+        let Some((on, arrival)) = self.here().filter(|_| !is_touched) else { return Next::Stay };
+        let lasts = match on.stage {
+            Stage::Asks { .. } => arrival.guest.lasts(),
+            Stage::Done => Some(SAID),
+            Stage::Expired | Stage::NotDone { .. } => Some(SAID_LATE),
+        };
+        if lasts.is_none_or(|lasts| now.wrapping_sub(on.since) < lasts) {
+            return Next::Stay;
+        }
+        let is_question = arrival.guest.rank() == Rank::Question;
+        if matches!(on.stage, Stage::Asks { .. }) {
+            self.answer(on.number, Reply::NotAnswered);
+            if is_question {
+                self.on = Some(On { since: now, stage: Stage::Expired, ..on });
+                return Next::Says;
+            }
+        }
+        self.leave()
+    }
+}
+
+fn nature(guest: &dyn Guest) -> Nature {
+    let says = if guest.rank() == Rank::Question { Says::Asking } else { Says::Signal(guest.signal()) };
+    Nature { says, ..Nature::STILL }
+}

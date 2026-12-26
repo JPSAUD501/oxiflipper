@@ -498,7 +498,14 @@ impl FlizzerTracker {
                     }
                 };
                 let answers = doubt.answers(words);
-                let question = Question { icon, thing: Name(thing.as_str()), answers: &answers, selected: *selected };
+                let question = Question {
+                    icon,
+                    thing: Name(thing.as_str()),
+                    words: "",
+                    by: "",
+                    answers: &answers,
+                    selected: *selected,
+                };
                 show(&View::new(title, Content::Question(question)));
             }
             Cover::Told(notice) => {
@@ -663,7 +670,7 @@ impl App for FlizzerTracker {
                 show(&View::new("", Content::Drawing(&draw)));
             }
             Place::Help => {
-                show(&View::new(words.help, Content::Page(Page { text: words.all_help, scroll: &self.help })));
+                show(&View::new(words.help, Content::Page(Page::new(words.all_help, &self.help))));
             }
             _ => self.show_list(language, show),
         }
@@ -764,7 +771,7 @@ impl App for FlizzerTracker {
                 self.changed();
                 Change::Moved
             }
-            (Wish::Channel(channel), Answer::Number(number)) => self.set_channel(channel, number as i32),
+            (Wish::Channel(channel), Answer::Number(number)) => self.set_channel(channel, number),
             (Wish::Param(param), Answer::Hex(&[value])) => {
                 if let Some(own) = self.song.instrument_mut(self.instrument) {
                     param.set(own, value);

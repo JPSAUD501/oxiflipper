@@ -1,0 +1,192 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[a search]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 260100F60A
+card: 001277665544080104E09768
+
+[a search for a hidden tag]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: true\nProtection Pointer: 00\nProtection Condition: 00\nLock EAS: false\nLock PPL: false\n"
+reader: 260100F60A
+
+[a question to a hidden tag]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: true\nProtection Pointer: 00\nProtection Condition: 00\nLock EAS: false\nLock PPL: false\n"
+reader: 022B26A3
+card: 000F77665544080104E012340703566D04
+reader: 0220004750
+card: 00000102038094
+
+[a hidden tag is opened]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: true\nProtection Pointer: 00\nProtection Condition: 00\nLock EAS: false\nLock PPL: false\n"
+reader: 02B2048E3C
+card: 00010206FC
+reader: 02B3040402313231850D
+card: 0078F0
+reader: 260100F60A
+card: 001277665544080104E09768
+
+[a wrong password]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: true\nProtection Pointer: 00\nProtection Condition: 00\nLock EAS: false\nLock PPL: false\n"
+reader: 02B2048E3C
+card: 00010206FC
+reader: 02B30404080B080BF4F1
+then: sleeps
+reader: 260100F60A
+reader: 02B3040402313231850D
+card: 0078F0
+reader: 260100F60A
+card: 001277665544080104E09768
+
+[a password for all]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 02B2048E3C
+card: 00010206FC
+reader: 02B3040100131013B7B6
+card: 0078F0
+
+[a password that nobody has]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 02B2048E3C
+card: 00010206FC
+reader: 22B30477665544080104E040080B080B55DC
+card: 010F68EE
+
+[what it says about itself]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 02AB04077E
+card: 000432007F3500002C74
+
+[its signature]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 02BD0446BF
+card: 005A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A1BEE
+
+[a command of another maker]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 02AB079C4C
+
+[a command that it has not]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 02A8046F54
+
+[a protected page is read]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 0220004750
+card: 00000102038094
+reader: 0220046316
+card: 010F68EE
+reader: 222077665544080104E0040339
+card: 010F68EE
+reader: 02B2048E3C
+card: 00010206FC
+reader: 22B30477665544080104E001001310132477
+card: 0078F0
+reader: 0220046316
+card: 00040102036CE6
+
+[a protected page is written]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 022100AABBCCDD9589
+card: 010F68EE
+reader: 02B2048E3C
+card: 00010206FC
+reader: 22B30477665544080104E002032023203DB9
+card: 0078F0
+reader: 022100AABBCCDD9589
+card: 0078F0
+
+[some blocks, one of them protected]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 022303009F03
+card: 010F68EE
+reader: 022303011612
+card: 010F68EE
+
+[a write to some blocks]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 02240000AABBCCDDFC37
+card: 010F68EE
+
+[the AFI]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 0227AA1F17
+reader: 02B2048E3C
+card: 00010206FC
+reader: 22B30477665544080104E01004575457FDFA
+card: 0078F0
+reader: 0227AA1F17
+
+[a page is protected]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 02B60401004089
+card: 010F68EE
+reader: 02B2048E3C
+card: 00010206FC
+reader: 22B30477665544080104E001001310132477
+card: 0078F0
+reader: 22B30477665544080104E002032023203DB9
+card: 0078F0
+reader: 02B60401004089
+card: 0078F0
+reader: 02AB04077E
+card: 000100007F350000094B
+reader: 02B6044F003655
+card: 010F68EE
+
+[a page cannot be protected any more]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: true\n"
+reader: 02B2048E3C
+card: 00010206FC
+reader: 22B30477665544080104E001001310132477
+card: 0078F0
+reader: 22B30477665544080104E002032023203DB9
+card: 0078F0
+reader: 02B60401004089
+card: 010F68EE
+
+[a new password]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 02B2048E3C
+card: 00010206FC
+reader: 22B30477665544080104E001001310132477
+card: 0078F0
+reader: 22B40477665544080104E0010403020128E5
+card: 0078F0
+reader: 0220046316
+card: 010F68EE
+
+[a new password without the old one]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 22B40477665544080104E0010403020128E5
+then: sleeps
+
+[a tag is hidden]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 02B2048E3C
+card: 00010206FC
+reader: 02BA0402313231BB3D
+card: 0078F0
+reader: 260100F60A
+
+[the alarm]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 08 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nSignature: 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A 5A\nPrivacy Mode: false\nProtection Pointer: 04\nProtection Condition: 32\nLock EAS: false\nLock PPL: false\n"
+reader: 02A2041FA9
+reader: 02A50417E4
+
+[a SLIX]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 01 10 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nLock EAS: false\n"
+reader: 02AB04077E
+card: 000000007F350000DCD4
+reader: 02BD0446BF
+card: 0000000000000000000000000000000000000000000000000000000000000000003283
+
+[a SLIX-L is opened]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 03 00 44 55 66 77\nDSFID: 12\nAFI: 34\nIC Reference: 56\nLock DSFID: false\nLock AFI: false\nBlock Count: 8\nBlock Size: 04\nData Content: 00 01 02 03 01 01 02 03 02 01 02 03 03 01 02 03 04 01 02 03 05 01 02 03 06 01 02 03 07 01 02 03\nSecurity Status: 00 00 01 00 00 00 00 00\nCapabilities: Default\nPassword Read: 11 11 11 01\nPassword Write: 22 22 22 02\nPassword Privacy: 33 33 33 03\nPassword Destroy: 44 44 44 04\nPassword EAS: 55 55 55 05\nPrivacy Mode: true\nLock EAS: false\n"
+reader: 260100F60A
+reader: 02B2048E3C
+card: 00010206FC
+reader: 02B3040402313231850D
+card: 0078F0
+reader: 260100F60A
+card: 001277665544000304E0F738

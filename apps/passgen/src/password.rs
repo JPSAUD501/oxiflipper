@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::Random;
+use oxiflipper_kit::{Device, NoRandom};
 
 pub const LONGEST: u8 = 16;
 
@@ -63,16 +63,17 @@ pub struct Password {
 
 impl Password {
     /// `length` is at most [`LONGEST`].
-    pub fn new(kind: Kind, length: u8, random: &mut Random) -> Self {
+    pub fn new(kind: Kind, length: u8, device: &mut dyn Device) -> Result<Self, NoRandom> {
         let mut password = Self { letters: [0; LONGEST as usize], length: length.min(LONGEST) };
-        for place in &mut password.letters[..usize::from(length.min(LONGEST))] {
-            *place = loop {
-                if let Some(letter) = kind.letter(byte(random)) {
-                    break letter;
-                }
-            };
+        let mut places = password.letters[..usize::from(password.length)].iter_mut();
+        let mut bytes = [0; 2 * LONGEST as usize];
+        while places.len() > 0 {
+            device.random_bytes(&mut bytes)?;
+            let letters = bytes.iter().filter_map(|byte| kind.letter(*byte));
+            letters.zip(&mut places).for_each(|(letter, place)| *place = letter);
         }
-        password
+        wipe(&mut bytes);
+        Ok(password)
     }
 
     pub fn text(&self) -> &str {
@@ -81,17 +82,13 @@ impl Password {
 
     /// Nothing of it stays in the memory for the next app.
     pub fn forget(&mut self) {
-        self.letters.fill(0);
+        wipe(&mut self.letters);
         self.length = 0;
-        // Nobody reads it after this, so without a reader the compiler may leave the zeros out.
-        core::hint::black_box(&self.letters);
     }
 }
 
-/// Every random number of this app comes from here. What is there today is for games: it goes on from 32 bits, so
-/// there are at most four billion passwords of each kind and length, and who has seen a few of them can work out the
-/// next one. This app is not for a person until the kit gives the random bytes of the chip, and then only this
-/// function changes.
-fn byte(random: &mut Random) -> u8 {
-    random.below(256) as u8
+fn wipe(bytes: &mut [u8]) {
+    bytes.fill(0);
+    // Nobody reads them after this, so without a reader the compiler may leave the zeros out.
+    core::hint::black_box(bytes);
 }

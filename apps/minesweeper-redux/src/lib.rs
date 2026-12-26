@@ -20,7 +20,7 @@ use oxiflipper_design::{
     Action, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step,
 };
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Group, Language, License, Note, Origin, Pitch, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Group, Language, License, Note, Origin, Pitch, Rgb, Scene, Step, Trouble, With,
 };
 
 use draw::{Look, Moment, clock};
@@ -41,6 +41,8 @@ const OPEN: Pitch = Pitch::hertz(4_170);
 const LOW: Pitch = Pitch(38_487);
 /// How loud these are in Momentum's app.
 const VOLUME: u8 = 80;
+const MAGENTA: Rgb = Rgb::new(255, 0, 255);
+const CYAN: Rgb = Rgb::new(0, 255, 255);
 
 pub struct MineSweeper {
     settings: Settings,
@@ -229,14 +231,17 @@ impl MineSweeper {
         if !self.settings.has_effects {
             return Change::Progress;
         }
-        let note = match act {
+        let (note, color, beats): (_, _, &[u16]) = match act {
             Act::Move => return Change::Felt,
-            Act::Open => Note::new(OPEN, 20),
-            Act::OpenAround => Note::new(OPEN, 80),
-            Act::Flag | Act::Refused => Note::new(LOW, 20),
+            Act::Open => (Note::new(OPEN, 20), MAGENTA, &[20]),
+            Act::OpenAround => (Note::new(OPEN, 80), MAGENTA, &[20, 20, 20]),
+            Act::Flag => (Note::new(LOW, 20), CYAN, &[20]),
+            Act::Refused => (Note::new(LOW, 20), Rgb::RED, &[20]),
         };
         with.sound.play(&[note.at(VOLUME)]);
-        Change::Felt
+        with.device.blink(color, 100);
+        with.device.vibrate(beats);
+        Change::Progress
     }
 
     fn came(&mut self, came: Came, act: Act, with: &mut With<'_>) -> Change {
@@ -529,7 +534,7 @@ impl App for MineSweeper {
             State::Menu { selected } => self.show_menu(*selected, words, show),
             State::Settings { selected } => self.show_settings(*selected, words, show),
             State::Help(scroll) => {
-                show(&View::new(words.help, Content::Page(Page { text: words.all_help, scroll })));
+                show(&View::new(words.help, Content::Page(Page::new(words.all_help, scroll))));
             }
         }
     }

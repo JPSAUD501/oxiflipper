@@ -158,7 +158,7 @@ impl App for Scrambler {
                 show(&View::new(words.more, Content::List(list)));
             }
             Screen::Letters(scroll) => {
-                show(&View::new(words.letters, Content::Page(Page { text: words.text, scroll })));
+                show(&View::new(words.letters, Content::Page(Page::new(words.text, scroll))));
             }
         }
     }

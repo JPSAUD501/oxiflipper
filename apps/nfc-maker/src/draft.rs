@@ -2,11 +2,11 @@
 
 //! The tag that is being made, and the rows of its form.
 
-use oxiflipper_design::{LONGEST, Line};
+use oxiflipper_design::Line;
 use oxiflipper_kit::Language;
 
 use crate::{
-    message::{Encryption, ROOM, Security, What, is_empty},
+    message::{Encryption, ROOM, Security, What},
     tag::Tag,
 };
 
@@ -41,10 +41,7 @@ pub enum Field {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Entry {
     Address,
-    /// A part of a text, by its place in it.
-    Part(Field, usize),
-    /// The part after a full one, which is still empty.
-    More(Field, usize),
+    Text(Field),
     Security,
     Encryption,
     Tag,
@@ -52,13 +49,13 @@ pub enum Entry {
     Save,
 }
 
-/// The parts of a contact, which has the most.
-const PARTS: usize = 11;
+/// The texts of a contact, which has the most.
+const TEXTS: usize = 5;
 
 pub struct Draft {
     pub kind: Kind,
-    /// The texts of all fields, side by side.
-    parts: [Line; PARTS],
+    /// As [`Kind::fields`] has them.
+    texts: [Line; TEXTS],
     pub address: Option<[u8; 6]>,
     pub security: Security,
     pub encryption: Encryption,
@@ -101,7 +98,7 @@ impl Kind {
 
 impl Field {
     /// In letters. The first five are as long as in Momentum. A network has 32 at most, and a password 64.
-    const fn longest(self) -> usize {
+    pub const fn longest(self) -> usize {
         match self {
             Self::First | Self::Last => 89,
             Self::Mail => 127,
@@ -112,13 +109,9 @@ impl Field {
         }
     }
 
-    const fn parts(self) -> usize {
-        self.longest().div_ceil(LONGEST)
-    }
-
-    /// In letters, for the part at this place.
-    pub fn room(self, at: usize) -> usize {
-        self.longest().saturating_sub(at * LONGEST).min(LONGEST)
+    /// Whether each space in it is a part of it.
+    pub const fn is_exact(self) -> bool {
+        matches!(self, Self::Text | Self::Network | Self::Key)
     }
 }
 
@@ -126,7 +119,7 @@ impl Draft {
     pub fn new(kind: Kind, uid: [u8; 7]) -> Self {
         Self {
             kind,
-            parts: core::array::from_fn(|_| Line::default()),
+            texts: core::array::from_fn(|_| Line::default()),
             address: None,
             security: Security::Wpa2,
             encryption: Encryption::Aes,
@@ -138,34 +131,16 @@ impl Draft {
         }
     }
 
-    fn place(&self, field: Field) -> core::ops::Range<usize> {
-        let start = self.kind.fields().iter().take_while(|other| **other != field).map(|other| other.parts()).sum();
-        start..start + field.parts()
+    /// Nothing when there is no such field.
+    pub fn text(&self, field: Field) -> &str {
+        let mut fields = self.kind.fields().iter().zip(&self.texts);
+        fields.find_map(|(other, text)| (*other == field).then_some(text.as_str())).unwrap_or("")
     }
 
-    pub fn text(&self, field: Field) -> &[Line] {
-        if self.kind.fields().contains(&field) { &self.parts[self.place(field)] } else { &[] }
-    }
-
-    pub fn part(&self, field: Field, at: usize) -> &str {
-        self.text(field).get(at).map_or("", Line::as_str)
-    }
-
-    pub fn set(&mut self, field: Field, at: usize, text: &str) {
-        let place = self.place(field);
-        if let Some(part) = self.parts[place].get_mut(at) {
-            *part = Line::from_format(format_args!("{text}"));
-        }
-    }
-
-    /// What comes after it takes its place.
-    pub fn remove(&mut self, field: Field, at: usize) {
-        let place = self.place(field);
-        if let Some(parts) = self.parts[place].get_mut(at..)
-            && let Some(first) = parts.first_mut()
-        {
-            *first = Line::default();
-            parts.rotate_left(1);
+    pub fn set(&mut self, field: Field, new: &str) {
+        let mut fields = self.kind.fields().iter().zip(&mut self.texts);
+        if let Some((_, text)) = fields.find(|(other, _)| **other == field) {
+            *text = Line::from_format(format_args!("{new}"));
         }
     }
 
@@ -177,12 +152,7 @@ impl Draft {
     fn all_entries(&self) -> impl Iterator<Item = Entry> {
         let is_open = self.kind == Kind::Wifi && self.security == Security::Open;
         let texts = self.kind.fields().iter().filter(move |field| !(is_open && **field == Field::Key));
-        let texts = texts.flat_map(|field| {
-            let text = self.text(*field);
-            let given = text.iter().take_while(|part| !part.as_str().is_empty()).count();
-            let is_full = given > 0 && given < text.len() && text[given - 1].count() == LONGEST;
-            (0..given.max(1)).map(|at| Entry::Part(*field, at)).chain(is_full.then_some(Entry::More(*field, given)))
-        });
+        let texts = texts.map(|field| Entry::Text(*field));
         let address = (self.kind == Kind::Bluetooth).then_some(Entry::Address);
         let security = (self.kind == Kind::Wifi).then_some(Entry::Security);
         let encryption = (self.kind == Kind::Wifi && !is_open).then_some(Entry::Encryption);
@@ -206,7 +176,7 @@ impl Draft {
     pub fn missing(&self) -> Option<Entry> {
         self.all_entries().find(|entry| match entry {
             Entry::Address => self.address.is_none(),
-            Entry::Part(field, _) => self.is_needed(*field) && is_empty(self.text(*field)),
+            Entry::Text(field) => self.is_needed(*field) && self.text(*field).is_empty(),
             _ => false,
         })
     }
@@ -214,8 +184,7 @@ impl Draft {
     pub fn is_given(&self, entry: Entry) -> bool {
         match entry {
             Entry::Address => self.address.is_some(),
-            Entry::Part(field, at) => !self.part(field, at).is_empty(),
-            Entry::More(..) => false,
+            Entry::Text(field) => !self.text(field).is_empty(),
             Entry::Security | Entry::Encryption | Entry::Tag | Entry::Uid | Entry::Save => true,
         }
     }
@@ -267,21 +236,21 @@ impl Draft {
             Line::from_format(format_args!("{}", text[..end].trim_end()))
         };
         let site = |field| {
-            let link = self.part(field, 0);
+            let link = self.text(field);
             let link = link.split_once("://").map_or(link, |(_, rest)| rest);
             short(link.split(['/', '?', '#']).next().unwrap_or(link))
         };
         let name = match self.kind {
             Kind::Web => site(Field::Web),
             Kind::Link => site(Field::Link),
-            Kind::Text => short(self.part(Field::Text, 0)),
+            Kind::Text => short(self.text(Field::Text)),
             Kind::Contact => {
-                let (first, last) = (self.part(Field::First, 0), self.part(Field::Last, 0));
+                let (first, last) = (self.text(Field::First), self.text(Field::Last));
                 short(Line::from_format(format_args!("{first} {last}")).as_str())
             }
-            Kind::Wifi => short(self.part(Field::Network, 0)),
-            Kind::Phone => short(self.part(Field::Phone, 0)),
-            Kind::Mail => short(self.part(Field::Mail, 0)),
+            Kind::Wifi => short(self.text(Field::Network)),
+            Kind::Phone => short(self.text(Field::Phone)),
+            Kind::Mail => short(self.text(Field::Mail)),
             Kind::Bluetooth | Kind::Empty => Line::default(),
         };
         if name.as_str().is_empty() { short(kind) } else { name }

@@ -235,7 +235,7 @@ impl App for FmfToSub {
         };
         match &self.screen {
             Screen::Home => self.show_home(words, show),
-            Screen::Help(scroll) => show(&View::new(words.help, Content::Page(Page { text: words.text, scroll }))),
+            Screen::Help(scroll) => show(&View::new(words.help, Content::Page(Page::new(words.text, scroll)))),
             Screen::Converting(conversion) => {
                 let body = name_of(conversion.source().as_str(), "");
                 let journey = Journey { heading: words.converting, body, percent: conversion.percent() };
@@ -243,7 +243,8 @@ impl App for FmfToSub {
             }
             Screen::IsThere { selected } => {
                 let (thing, answers) = (Name(name.as_str()), answers(words));
-                let question = Question { icon: Icon::Radio, thing, answers: &answers, selected: *selected };
+                let question =
+                    Question { icon: Icon::Radio, thing, words: "", by: "", answers: &answers, selected: *selected };
                 show(&View::new(words.is_there, Content::Question(question)));
             }
             Screen::Saved => {

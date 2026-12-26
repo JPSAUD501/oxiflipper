@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::iter;
-use core::ops::Range;
-
-use oxiflipper_design::LONGEST as TYPED;
 use oxiflipper_kit::{Files, Over, Trouble};
 use oxiflipper_voice::LONGEST;
 
@@ -38,7 +34,7 @@ impl Text {
     }
 
     /// A text up to its first zero, in one line. Of one that is too long it is the words that fit.
-    fn from_bytes(bytes: &[u8]) -> Self {
+    pub fn from_bytes(bytes: &[u8]) -> Self {
         let mut text = Self::EMPTY;
         let bytes = bytes.split(|byte| *byte == 0).next().unwrap_or(&[]);
         let letters = bytes.utf8_chunks().flat_map(|chunk| chunk.valid().chars());
@@ -83,60 +79,5 @@ impl Text {
             rest = later;
             now.len()
         })
-    }
-
-    /// It in parts that the keyboard takes, each as many whole words as it can.
-    pub fn parts(&self) -> impl Iterator<Item = Range<usize>> {
-        let text = self.as_str();
-        let mut from = 0;
-        iter::from_fn(move || {
-            from += text[from..].len() - text[from..].trim_start().len();
-            let rest = &text[from..];
-            if rest.is_empty() {
-                return None;
-            }
-            let end = match rest.char_indices().nth(TYPED) {
-                None => rest.len(),
-                Some((most, _)) if rest[most..].starts_with(' ') => most,
-                Some((most, _)) => rest[..most].rfind(' ').unwrap_or(most),
-            };
-            let part = from..from + rest[..end].trim_end().len();
-            from += end;
-            Some(part)
-        })
-    }
-
-    /// How many letters may be there instead of this part.
-    pub fn room(&self, part: &Range<usize>) -> usize {
-        (LONGEST - self.length + part.len()).min(TYPED)
-    }
-
-    /// How many more letters can come after it.
-    pub fn room_after(&self) -> usize {
-        let space = usize::from(!self.is_empty());
-        (LONGEST - self.length).saturating_sub(space).min(TYPED)
-    }
-
-    /// Puts this in the place of a part. A letter with an accent takes the room of two, so the last ones may not fit.
-    pub fn change(&mut self, part: Range<usize>, new: &str) {
-        let mut text = Self::EMPTY;
-        let old = self.as_str();
-        let (before, after) = (&old[..part.start], &old[part.end..]);
-        before.chars().for_each(|letter| _ = text.push(letter));
-        for letter in new.trim().chars() {
-            if text.length + letter.len_utf8() + after.len() > LONGEST {
-                break;
-            }
-            text.push(letter);
-        }
-        after.chars().for_each(|letter| _ = text.push(letter));
-        *self = text;
-    }
-
-    pub fn add(&mut self, new: &str) {
-        if !self.is_empty() {
-            self.push(' ');
-        }
-        self.change(self.length..self.length, new);
     }
 }

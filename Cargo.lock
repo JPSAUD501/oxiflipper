@@ -677,6 +677,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "embassy-net-driver-channel"
+version = "0.5.0"
+source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f#8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f"
+dependencies = [
+ "embassy-sync",
+ "xarxa-driver",
+]
+
+[[package]]
 name = "embassy-ptp-driver"
 version = "0.1.0"
 source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f#8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f"
@@ -749,6 +758,7 @@ dependencies = [
  "defmt",
  "document-features",
  "embassy-time-driver",
+ "embassy-time-queue-utils",
  "embedded-hal 0.2.7",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
@@ -770,6 +780,24 @@ source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9a
 dependencies = [
  "embassy-executor-timer-queue",
  "heapless",
+]
+
+[[package]]
+name = "embassy-usb"
+version = "0.7.0"
+source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f#8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f"
+dependencies = [
+ "aligned",
+ "bitflags 2.13.2",
+ "block-device-driver",
+ "document-features",
+ "embassy-futures",
+ "embassy-net-driver-channel",
+ "embassy-sync",
+ "embassy-usb-driver",
+ "embedded-io-async",
+ "heapless",
+ "portable-atomic",
 ]
 
 [[package]]
@@ -874,7 +902,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1679,7 +1707,9 @@ dependencies = [
  "oxiflipper-fmatrix",
  "oxiflipper-fmf-to-sub",
  "oxiflipper-fzspground",
+ "oxiflipper-game-2048",
  "oxiflipper-game15",
+ "oxiflipper-gameoflife",
  "oxiflipper-geometry-flip",
  "oxiflipper-heap-defence",
  "oxiflipper-hex-editor",
@@ -1707,6 +1737,7 @@ dependencies = [
  "oxiflipper-qrcode",
  "oxiflipper-quadrastic",
  "oxiflipper-resistors",
+ "oxiflipper-reversi",
  "oxiflipper-roots-of-life",
  "oxiflipper-rubiks-cube-scrambler",
  "oxiflipper-scorched-tanks",
@@ -1722,9 +1753,11 @@ dependencies = [
  "oxiflipper-tetris",
  "oxiflipper-text-viewer",
  "oxiflipper-text2sam",
+ "oxiflipper-tictactoe",
  "oxiflipper-tone-gen",
  "oxiflipper-totp",
  "oxiflipper-tuning-fork",
+ "oxiflipper-umpire-indicator",
  "oxiflipper-video-player",
  "oxiflipper-videopoker",
  "oxiflipper-voltcalc",
@@ -1752,14 +1785,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-area-apps"
+name = "oxiflipper-area-badusb"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
 ]
 
 [[package]]
-name = "oxiflipper-area-badusb"
+name = "oxiflipper-area-computer"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1773,7 +1806,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-area-debug"
+name = "oxiflipper-area-diagnostics"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1789,14 +1822,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-area-findmy"
-version = "0.1.0"
-dependencies = [
- "oxiflipper-ui",
-]
-
-[[package]]
-name = "oxiflipper-area-gpio"
+name = "oxiflipper-area-find"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1830,7 +1856,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-area-login"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-area-look"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-mods"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1844,7 +1884,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-area-remote"
+name = "oxiflipper-area-pins"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1874,13 +1914,6 @@ dependencies = [
 
 [[package]]
 name = "oxiflipper-area-subghz"
-version = "0.1.0"
-dependencies = [
- "oxiflipper-ui",
-]
-
-[[package]]
-name = "oxiflipper-area-u2f"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -2059,24 +2092,24 @@ name = "oxiflipper-catalog"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-area-agents",
- "oxiflipper-area-apps",
  "oxiflipper-area-badusb",
+ "oxiflipper-area-computer",
  "oxiflipper-area-connection",
- "oxiflipper-area-debug",
+ "oxiflipper-area-diagnostics",
  "oxiflipper-area-files",
- "oxiflipper-area-findmy",
- "oxiflipper-area-gpio",
+ "oxiflipper-area-find",
  "oxiflipper-area-home",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
+ "oxiflipper-area-login",
  "oxiflipper-area-look",
+ "oxiflipper-area-mods",
  "oxiflipper-area-nfc",
- "oxiflipper-area-remote",
+ "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-scripts",
  "oxiflipper-area-settings",
  "oxiflipper-area-subghz",
- "oxiflipper-area-u2f",
  "oxiflipper-area-update",
  "oxiflipper-catalog",
  "oxiflipper-design",
@@ -2192,6 +2225,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-desfire"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
 
@@ -2243,6 +2286,16 @@ name = "oxiflipper-e0c6s46"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-edges"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-em4100-generator"
 version = "0.1.0"
 dependencies = [
@@ -2252,6 +2305,16 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-rfid",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-emv"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
 ]
 
 [[package]]
@@ -2281,6 +2344,16 @@ dependencies = [
  "oxiflipper-protocol",
  "proptest",
  "prost",
+]
+
+[[package]]
+name = "oxiflipper-felica"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
 ]
 
 [[package]]
@@ -2322,9 +2395,12 @@ dependencies = [
  "oxiflipper-calls",
  "oxiflipper-card",
  "oxiflipper-catalog",
+ "oxiflipper-cc1101",
  "oxiflipper-counter",
  "oxiflipper-design",
+ "oxiflipper-edges",
  "oxiflipper-expansion",
+ "oxiflipper-files",
  "oxiflipper-firmware-modules",
  "oxiflipper-header",
  "oxiflipper-hid",
@@ -2336,11 +2412,14 @@ dependencies = [
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
+ "oxiflipper-services",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-subghz",
  "oxiflipper-tetris",
  "oxiflipper-turns",
  "oxiflipper-ui",
+ "oxiflipper-usb",
  "panic-probe",
 ]
 
@@ -2512,6 +2591,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-game-2048"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-game15"
 version = "0.1.0"
 dependencies = [
@@ -2519,6 +2608,16 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-gameoflife"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
 ]
 
 [[package]]
@@ -2608,6 +2707,7 @@ dependencies = [
 name = "oxiflipper-ibutton"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-edges",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-oracle",
@@ -2663,6 +2763,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-iso15693"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-jetpack-joyride"
 version = "0.1.0"
 dependencies = [
@@ -2699,6 +2809,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-hid",
 ]
 
 [[package]]
@@ -2715,9 +2826,15 @@ dependencies = [
 name = "oxiflipper-live"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-emv",
+ "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-iso15693",
  "oxiflipper-nfc",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
  "oxiflipper-type4",
  "oxiflipper-ultralight",
  "serde_json",
@@ -3093,6 +3210,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-reversi"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-rfid"
 version = "0.1.0"
 dependencies = [
@@ -3186,6 +3314,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-services"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-parts",
+ "oxiflipper-storage",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
@@ -3225,6 +3363,17 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-kit",
+]
+
+[[package]]
+name = "oxiflipper-slix"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-iso15693",
+ "oxiflipper-nfc",
+ "proptest",
 ]
 
 [[package]]
@@ -3268,6 +3417,16 @@ name = "oxiflipper-st25r3916"
 version = "0.1.0"
 dependencies = [
  "embedded-hal 1.0.0",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-st25tb"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
  "proptest",
@@ -3405,6 +3564,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-tictactoe"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-timepiece"
 version = "0.1.0"
 dependencies = [
@@ -3511,6 +3681,7 @@ name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-protocol",
 ]
 
@@ -3525,6 +3696,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-umpire-indicator"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-update"
 version = "0.1.0"
 dependencies = [
@@ -3535,6 +3717,20 @@ dependencies = [
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-usb"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb",
+ "oxiflipper-hid",
+ "oxiflipper-turns",
+ "oxiflipper-u2f",
 ]
 
 [[package]]
@@ -4058,7 +4254,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4416,7 +4612,7 @@ dependencies = [
  "fastrand",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

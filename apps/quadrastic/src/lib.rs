@@ -17,7 +17,8 @@ mod tests;
 use oxiflipper_arcade::{Arrows, Tilt, caught_up, number};
 use oxiflipper_design::{Action, Content, Detail, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Note, Origin, Pitch, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Fault, Group, Language, License, Note, Origin, Pitch, Rgb, Scene, Step, Trouble,
+    With,
 };
 
 use game::{Difficulty, Game, Went};
@@ -79,6 +80,7 @@ enum Setting {
     Difficulty,
     Sound,
     Vibration,
+    Light,
     NotSaved(Trouble),
 }
 
@@ -98,7 +100,7 @@ impl Quadrastic {
     }
 
     fn rows_of_settings(&self) -> impl Iterator<Item = Setting> + use<> {
-        let rows = [Setting::Difficulty, Setting::Sound, Setting::Vibration];
+        let rows = [Setting::Difficulty, Setting::Sound, Setting::Vibration, Setting::Light];
         rows.into_iter().chain(self.trouble.map(Setting::NotSaved))
     }
 
@@ -138,13 +140,18 @@ impl Quadrastic {
         is_best && self.save.best == self.game.score
     }
 
-    /// What the person hears and feels. Momentum's light goes here too, green for a point and red for the end, once the
-    /// kit has one.
-    fn tell(&self, notes: &[Note], with: &mut With<'_>) -> Change {
+    /// What the person hears, sees and feels, for as many milliseconds as in Momentum.
+    fn tell(&self, notes: &[Note], color: Rgb, time: u16, with: &mut With<'_>) -> Change {
         if self.save.sound {
             with.sound.play(notes);
         }
-        if self.save.vibration { Change::Felt } else { Change::Progress }
+        if self.save.light {
+            with.device.blink(color, time);
+        }
+        if self.save.vibration {
+            with.device.vibrate(&[time]);
+        }
+        Change::Progress
     }
 
     fn go(&mut self, with: &mut With<'_>) -> Change {
@@ -158,11 +165,11 @@ impl Quadrastic {
         }
         match self.game.step(ways, &mut |count| with.random.below(count)) {
             Went::On => Change::Progress,
-            Went::Point => self.tell(POINT, with),
+            Went::Point => self.tell(POINT, Rgb::GREEN, 50, with),
             Went::Over => {
                 let is_best = self.count_game(with);
                 self.state = State::Hit { since: with.now, is_best };
-                self.tell(END, with)
+                self.tell(END, Rgb::RED, 120, with)
             }
         }
     }
@@ -178,6 +185,7 @@ impl Quadrastic {
             }
             Some(Setting::Sound) if changes => self.save.sound = !self.save.sound,
             Some(Setting::Vibration) if changes => self.save.vibration = !self.save.vibration,
+            Some(Setting::Light) if changes => self.save.light = !self.save.light,
             _ if is_ok => return Change::Stay,
             _ => {
                 self.settings = Some(step(selected, self.rows_of_settings().count(), touch));
@@ -233,6 +241,7 @@ impl Quadrastic {
             Some(Setting::Vibration) => {
                 show(Row::new(words.vibration, change).detail(Detail::Switch(self.save.vibration)));
             }
+            Some(Setting::Light) => show(Row::new(words.light, change).detail(Detail::Switch(self.save.light))),
             Some(Setting::NotSaved(trouble)) => show(not_saved(trouble, language)),
             None => {}
         };
@@ -274,7 +283,7 @@ impl App for Quadrastic {
         Scene {
             name: "settings that are not on the card",
             card: Card::Out,
-            steps: &[TO_RIGHT, OK, TO_DOWN, TO_DOWN, TO_DOWN],
+            steps: &[TO_RIGHT, OK, TO_DOWN, TO_DOWN, TO_DOWN, TO_DOWN],
         },
         Scene { name: "the hit", card: SAVED, steps: HIT },
         Scene { name: "over", card: SAVED, steps: &OVER },

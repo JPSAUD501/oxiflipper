@@ -5,8 +5,8 @@
 //!
 //! The words, the passphrase, the rolls of the die, the seed and the keys are wiped as they go. For that each has one
 //! place in [`FlipBip`] and stays there, because what moves leaves its bytes where it was. The stack that they went over
-//! is wiped before each call returns. What is not in the reach of an app is the keyboard of the firmware, which the
-//! passphrase is typed with.
+//! is wiped before each call returns. The passphrase is typed as a secret, so the keyboard of the firmware keeps nothing
+//! of it either.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -27,7 +27,7 @@ mod words;
 
 use core::hint::black_box;
 
-use oxiflipper_design::{Key as Button, Line, Scroll, Touch, View, leap, step};
+use oxiflipper_design::{Key as Button, Scroll, Touch, View, leap, step};
 use oxiflipper_kit::{About, Answer, App, Ask, Both, Change, Group, Language, License, Origin, Scene, Trouble, With};
 use oxiflipper_qr::Code;
 use zeroize::{Zeroize, Zeroizing};
@@ -42,8 +42,6 @@ use words::WORDS;
 
 /// As many bytes as Momentum's app takes.
 const PASSPHRASE: usize = 255;
-/// As many letters as the keyboard takes at once.
-const TYPED: usize = 64;
 
 pub struct FlipBip {
     screen: Screen,
@@ -433,8 +431,8 @@ impl FlipBip {
     }
 
     fn ask_passphrase(&self, with: &With<'_>) -> Change {
-        let longest = TYPED.min(PASSPHRASE - self.passphrase.as_str().len());
-        Change::Ask(Ask::Text { title: WORDS.of(with.language).passphrase, longest, text: Line::default() })
+        let longest = PASSPHRASE - self.passphrase.as_str().len();
+        Change::Ask(Ask::Secret { title: WORDS.of(with.language).passphrase, longest })
     }
 
     fn touch_passphrase(&mut self, selected: usize, touch: Touch, is_ok: bool, with: &With<'_>) -> Change {
@@ -687,7 +685,7 @@ impl FlipBip {
     }
 
     fn add_passphrase(&mut self, answer: Answer<'_>) -> Change {
-        let Answer::Text(text) = answer else { return Change::Returned };
+        let Answer::Secret(text) = answer else { return Change::Returned };
         if !passphrase::can_be(text) {
             return self.open(Screen::OtherLetter);
         }

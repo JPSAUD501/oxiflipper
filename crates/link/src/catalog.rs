@@ -23,6 +23,8 @@ pub enum Area {
     Update,
     FactoryReset,
     Storage,
+    /// Deleting all of the card at once.
+    Format,
     /// The copy of what is in the internal memory.
     Backup,
     Apps,
@@ -157,6 +159,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         }
         Request::TagRead(_) => Area::Tags,
         Request::SignalSend(_) => Area::Signals,
+        Request::CardFormat(_) => Area::Format,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

@@ -53,7 +53,9 @@ There are three, and all are `svc 0` with a number in `r0` and a length in `r1`:
 
 The plan was five. What an app can ask for grows with every area, and a call for each kind would grow with it. As messages inside of `Ask` they all have one way in, which copies and checks, and one version. Time, the clock of the person, random numbers, the language and the keys come with the event, so no call asks for them.
 
-**Sound goes both ways.** Notes, a stream and silence are requests, which whoever has the speaker answers. The samples of a stream are the other way round: the firmware tells the app `Samples`, a little before they are needed, and that is the only event whose answer is not a screen. Files and sound share the one desk, so while a call of `Files` gives or takes something piece by piece, the speaker takes nothing from in there.
+**Sound goes both ways.** Notes, a stream and silence are requests, which whoever has the speaker answers. The samples of a stream are the other way round: the firmware tells the app `Samples`, a little before they are needed, and the answer is no screen. The strokes of an app that types on a computer come the same way, with `Strokes`. Light, vibration, random bytes and what the dolphin hears are requests too. All of it shares the one desk, so while a call of `Files` gives or takes something piece by piece, nothing else gets anything from in there.
+
+**A password is wiped on both sides of the desk.** The app's side clears the desk and its own copy as soon as the app has heard an `Answer::Secret`, and random bytes leave the desk as they are taken.
 
 **No address crosses.** What crosses is a row of bytes on the desk, a piece of 4 KB of the app's own data whose place the firmware knows from the package. An app only says how many bytes of it count. So there is no pointer to check, and a length is compared with the size of the desk.
 

@@ -85,6 +85,9 @@ message Screen {
   Action ok = 9;
   // What Back does.
   string back = 10 [(size) = {bytes: 32}];
+  // What a held OK does, on the selected row or on the whole screen, where a press does something else. "screen.press"
+  // does it with "is_held".
+  Action held = 11;
 }
 
 // Reads the screen as data.

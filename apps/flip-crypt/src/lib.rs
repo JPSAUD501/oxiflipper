@@ -583,7 +583,7 @@ impl App for FlipCrypt {
                 show(&View::new(words.title, Content::List(list)));
             }
             Screen::About(scroll) => {
-                show(&View::new(words.about, Content::Page(Page { text: words.all_about, scroll })));
+                show(&View::new(words.about, Content::Page(Page::new(words.all_about, scroll))));
             }
             Screen::Methods { group, selected } => {
                 let methods = group.methods();
@@ -605,7 +605,7 @@ impl App for FlipCrypt {
                 show(&View::new(method.name(language), Content::List(list)));
             }
             Screen::Lesson { method, scroll } => {
-                let page = Page { text: method.lesson(language), scroll };
+                let page = Page::new(method.lesson(language), scroll);
                 show(&View::new(method.name(language), Content::Page(page)));
             }
             Screen::Setup { job, selected } => self.show_setup(*job, *selected, language, show),
@@ -623,7 +623,7 @@ impl App for FlipCrypt {
             }
             Screen::Result { job, scroll } => {
                 let title = if self.form == Form::Bytes { words.bytes } else { job.method.name(language) };
-                let page = Content::Page(Page { text: self.made.as_str(), scroll });
+                let page = Content::Page(Page::new(self.made.as_str(), scroll));
                 show(&View { action: Some(Action::press(words.options)), ..View::new(title, page) });
             }
             Screen::Options { job, selected } => {
@@ -657,7 +657,8 @@ impl App for FlipCrypt {
                 let answers = [Action::press(words.keep), Action::press(words.lose)];
                 let beginning = self.beginning();
                 let thing = Name(beginning.as_str());
-                let question = Question { icon: Icon::Pencil, thing, answers: &answers, selected: *selected };
+                let question =
+                    Question { icon: Icon::Pencil, thing, words: "", by: "", answers: &answers, selected: *selected };
                 show(&View::new(words.lose_it, Content::Question(question)));
             }
         }

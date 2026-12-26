@@ -5,8 +5,8 @@ use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 
 use super::{BLOCK, Device, Link, Refusal, Slot, Stroke};
 
-/// A computer in the place of the device, for the pictures and the tests. Its keys are written here and its noise is a
-/// row of numbers, so what it locks is open to everybody.
+/// A computer in the place of the device, for the pictures and the tests. Its keys are written here, so what it
+/// locks is open to everybody.
 pub struct Here {
     /// How many slots have a key. They fill up in order.
     keys: u8,
@@ -15,7 +15,6 @@ pub struct Here {
     looks: u8,
     typed: [Option<Stroke>; TYPED],
     count: usize,
-    noise: u8,
 }
 
 /// A computer takes a moment to see a new keyboard.
@@ -25,7 +24,7 @@ const TYPED: usize = 16;
 
 impl Default for Here {
     fn default() -> Self {
-        Self { keys: Slot::USUAL.number(), link: None, looks: 0, typed: [None; TYPED], count: 0, noise: 0 }
+        Self { keys: Slot::USUAL.number(), link: None, looks: 0, typed: [None; TYPED], count: 0 }
     }
 }
 
@@ -58,14 +57,6 @@ fn mix(block: &mut [u8; BLOCK], with: &[u8; BLOCK]) {
 impl Device for Here {
     fn id(&self) -> [u8; 8] {
         Self::ID
-    }
-
-    fn random(&mut self, into: &mut [u8]) -> Result<(), Refusal> {
-        for byte in into {
-            self.noise = self.noise.wrapping_mul(5).wrapping_add(0x33);
-            *byte = self.noise;
-        }
-        Ok(())
     }
 
     fn has_key(&mut self, slot: Slot) -> Result<bool, Refusal> {

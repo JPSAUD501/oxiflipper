@@ -199,17 +199,15 @@ fn a_new_file_has_what_momentum_looks_for() {
 }
 
 #[test]
-fn a_secret_that_is_too_long_for_the_keyboard_comes_in_pieces() {
+fn a_long_secret_is_typed_at_once() {
     let golden = golden();
     let mut stage = open(slot(&two(&golden)[0]));
     let secret = "GEZDGNBVGY3TQOJQ".repeat(6);
     press(&mut stage, &[Key::Ok, Key::Ok]);
     stage.type_text("Mail");
     press(&mut stage, &[Key::Down, Key::Ok]);
-    stage.type_text(&secret[..64]);
-    press(&mut stage, &[Key::Down, Key::Ok]);
-    stage.type_text(&secret[64..]);
-    press(&mut stage, &[Key::Up, Key::Up, Key::Up, Key::Ok]);
+    stage.type_text(&secret);
+    press(&mut stage, &[Key::Up, Key::Up, Key::Ok]);
     // The clock is three hours behind UTC in this file.
     let counter = PERIOD + 3 * 60 * 2;
     assert_eq!(typed(&mut stage), code(Algorithm::Sha1, "1234567890".repeat(6).as_bytes(), counter, Digits::Six));

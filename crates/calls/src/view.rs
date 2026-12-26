@@ -3,9 +3,9 @@
 use core::ops::Range;
 
 use oxiflipper_design::{
-    Action, Axis, Canvas, Content, Detail, Details, Dial, Dialing, Does, Drawing, Fact, Found, Frame, Graph, HEIGHT,
-    Icon, Journey, Key, Label, List, Message, Moment, Name, Pad, Page, Picture, Progress, Question, ROW, Row, Scroll,
-    Side, Tabs, Takes, Turn, Value, View, WIDTH, within,
+    Action, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Fact, Found, Frame, Graph, HEIGHT,
+    Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Progress, Question, ROW,
+    Reached, Reading, Row, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn, Value, View, WIDTH, within,
 };
 
 use crate::VERSION;
@@ -15,13 +15,17 @@ use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 const MOST_ICONS: usize = 16;
 const MOST_FACTS: usize = 48;
 const MOST_ACTIONS: usize = 8;
+/// The last place of a dial.
+const MOST_WORDS: usize = 16;
+/// As many as the device has.
+const MOST_PINS: usize = 18;
 /// How many rows are in sight at once, at most: in portrait, with nothing else on the display.
 const MOST_ROWS: usize = WIDTH / ROW as usize;
 /// All the dots of the display.
 const PICTURE: usize = WIDTH * HEIGHT / 8;
 
 /// The place of an icon here is its number, so a new one goes to the end.
-pub(crate) const ICONS: [Icon; 46] = [
+pub(crate) const ICONS: [Icon; 56] = [
     Icon::Star,
     Icon::Read,
     Icon::All,
@@ -68,10 +72,20 @@ pub(crate) const ICONS: [Icon; 46] = [
     Icon::Eye,
     Icon::Play,
     Icon::Stop,
+    Icon::Computer,
+    Icon::Phone,
+    Icon::Devices,
+    Icon::Mouse,
+    Icon::Dolphin,
+    Icon::Dark,
+    Icon::Tools,
+    Icon::Program,
+    Icon::File,
+    Icon::Disk,
 ];
 /// How many of them each version has, from the first on. An older firmware does not know an icon that came later, so it has
 /// to know that the app is too new for it.
-pub(crate) const ICONS_OF: [usize; VERSION as usize] = [46];
+pub(crate) const ICONS_OF: [usize; VERSION as usize] = [56];
 const _: () = {
     assert!(ICONS.len() == Icon::ALL.len(), "a new icon goes to the end of `ICONS` too");
     assert!(ICONS.len() == ICONS_OF[ICONS_OF.len() - 1], "a new icon is a new version of the calls");
@@ -93,9 +107,50 @@ crosses_as!(Detail<'a> {
 crosses_as!(Progress { 0 => Known(percent), 1 => Paused(percent), 2 => Unknown });
 crosses_whole!(Journey<'a> { heading, body, percent });
 crosses_whole!(Fact<'a> { name, value, sideways });
-crosses_whole!(Graph<'a> { number, unit, samples, threshold });
+crosses_whole!(Graph<'a> { number, unit, samples, threshold, marks });
 crosses_as!(Axis<'a> { 0 => Adjust(words), 1 => Pair(one, other) });
 crosses_whole!(Pad<'a> { vertical, horizontal, center, pressed });
+
+/// How far into something, or how much of it there is. Nothing on a card is longer, and the sums of a page never go over.
+struct Size(usize);
+
+const LONGEST: usize = 1 << 30;
+
+impl Crosses<'_> for Size {
+    fn write(&self, to: &mut Writer<'_>) {
+        if self.0 > LONGEST {
+            return to.refuse();
+        }
+        to.put(self.0 as u32);
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
+        Some(from.take::<u32>()? as usize).filter(|size| *size <= LONGEST).map(Self).ok_or(Bad)
+    }
+}
+
+impl Crosses<'_> for Marks {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.put(Size(self.every));
+        to.put(Size(self.since));
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
+        let (Size(every), Size(since)) = (from.take()?, from.take()?);
+        Ok(Self { every, since })
+    }
+}
+
+impl<'a> Crosses<'a> for (u8, &'a str) {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.put(self.0);
+        to.put(self.1);
+    }
+
+    fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
+        Ok((from.take()?, from.take()?))
+    }
+}
 
 impl Crosses<'_> for Icon {
     fn write(&self, to: &mut Writer<'_>) {
@@ -134,16 +189,17 @@ impl<'a> Crosses<'a> for Drawing<'a> {
 
     fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
         let (width, height) = (from.take::<u8>()?, from.take::<u8>()?);
-        Self::packed(width.into(), height.into(), from.take()?).ok_or(Bad)
+        Self::of(width.into(), height.into(), from.take()?).ok_or(Bad)
     }
 }
 
 impl<'a> Crosses<'a> for Side<'a> {
     fn write(&self, to: &mut Writer<'_>) {
         to.put::<u8>(match self.does() {
-            Does::Sends => 0,
-            Does::Repeats => 1,
-            Does::Shows => 2,
+            SideDoes::Sends => 0,
+            SideDoes::Repeats => 1,
+            SideDoes::Shows => 2,
+            SideDoes::Holds => 3,
         });
         to.put(self.words());
     }
@@ -153,36 +209,79 @@ impl<'a> Crosses<'a> for Side<'a> {
             0 => Self::once,
             1 => Self::repeated,
             2 => Self::shows,
+            3 => Self::held,
             _ => return Err(Bad),
         };
         Ok(side(from.take()?))
     }
 }
 
-impl<'a> Crosses<'a> for Row<'a> {
-    fn write(&self, to: &mut Writer<'_>) {
-        to.put(self.is_action());
-        to.put(self.name);
-        to.put(self.action);
-        to.put(self.icon);
-        to.put(self.detail);
-    }
+fn put_row(to: &mut Writer<'_>, row: &Row<'_>) {
+    to.put(row.is_action());
+    to.put(row.name);
+    to.put(row.action);
+    to.put(row.held);
+    to.put(row.icon);
+    to.put(row.own_picture().copied());
+    to.put(row.detail);
+}
 
+/// A [`Row`]. A picture is only lent to it, so that has a place of its own while the row is drawn.
+struct Lined<'a> {
+    row: Row<'a>,
+    picture: Option<Drawing<'a>>,
+}
+
+impl<'a> Lined<'a> {
     fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
         let (is_action, name, action) = (from.take()?, from.take::<Label<'_>>()?, from.take()?);
         let mut row = match action {
-            Some(action) if is_action => Self::of(action),
-            Some(action) => Self::new(name, action),
-            None => Self::fact(name, ""),
+            Some(action) if is_action => Row::of(action),
+            Some(action) => Row::new(name, action),
+            None => Row::fact(name, ""),
         };
-        (row.name, row.icon, row.detail) = (name, from.take()?, from.take()?);
-        Ok(row)
+        (row.name, row.held, row.icon) = (name, from.take()?, from.take()?);
+        let picture = from.take()?;
+        Ok(Self { row: row.detail(from.take()?), picture })
+    }
+
+    fn row(&self) -> Row<'_> {
+        self.picture.as_ref().map_or(self.row, |picture| self.row.picture(picture))
     }
 }
 
-/// A [`Message`]. A large picture is lent to it, so that needs a place of its own while the message is drawn.
+fn put_message(to: &mut Writer<'_>, message: &Message<'_>) {
+    let mut put_icon = |kind: u8, icon: Icon| {
+        to.put(kind);
+        to.put(icon);
+    };
+    match message.picture {
+        Picture::Icon(icon) => put_icon(0, icon),
+        Picture::Emitting(icon) => put_icon(1, icon),
+        Picture::Receiving(icon) => put_icon(2, icon),
+        Picture::Dolphin => to.put::<u8>(3),
+        Picture::Large(drawing) => {
+            to.put::<u8>(4);
+            to.put(*drawing);
+        }
+        Picture::Number(number) => {
+            to.put::<u8>(5);
+            to.put(number);
+        }
+        Picture::Pins(pins) => {
+            to.put::<u8>(6);
+            to.many(pins, MOST_PINS);
+        }
+    }
+    to.put(message.heading);
+    to.put(message.body);
+    to.put(message.progress);
+}
+
+/// A [`Message`]. What is only lent to it has a place of its own while the message is drawn.
 struct Told<'a> {
     picture: Shown<'a>,
+    pins: [(u8, &'a str); MOST_PINS],
     heading: &'a str,
     body: &'a str,
     progress: Option<Progress>,
@@ -196,26 +295,27 @@ enum Shown<'a> {
     Receiving(Icon),
     Dolphin,
     Large(Drawing<'a>),
+    Number(&'a str),
+    /// So many of the pins beside it.
+    Pins(usize),
 }
 
-crosses_as!(Shown<'a> { 0 => Icon(icon), 1 => Emitting(icon), 2 => Receiving(icon), 3 => Dolphin, 4 => Large(drawing) });
-
-crosses_whole!(Told<'a> { picture, heading, body, progress });
-
-impl<'a> From<Message<'a>> for Told<'a> {
-    fn from(Message { picture, heading, body, progress }: Message<'a>) -> Self {
-        let picture = match picture {
-            Picture::Icon(icon) => Shown::Icon(icon),
-            Picture::Emitting(icon) => Shown::Emitting(icon),
-            Picture::Receiving(icon) => Shown::Receiving(icon),
-            Picture::Dolphin => Shown::Dolphin,
-            Picture::Large(drawing) => Shown::Large(*drawing),
+impl<'a> Told<'a> {
+    fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
+        let mut pins = [(0, ""); MOST_PINS];
+        let picture = match from.take::<u8>()? {
+            0 => Shown::Icon(from.take()?),
+            1 => Shown::Emitting(from.take()?),
+            2 => Shown::Receiving(from.take()?),
+            3 => Shown::Dolphin,
+            4 => Shown::Large(from.take()?),
+            5 => Shown::Number(from.take()?),
+            6 => Shown::Pins(from.many(&mut pins)?.len()),
+            _ => return Err(Bad),
         };
-        Self { picture, heading, body, progress }
+        Ok(Self { picture, pins, heading: from.take()?, body: from.take()?, progress: from.take()? })
     }
-}
 
-impl Told<'_> {
     fn message(&self) -> Message<'_> {
         let picture = match &self.picture {
             Shown::Icon(icon) => Picture::Icon(*icon),
@@ -223,8 +323,102 @@ impl Told<'_> {
             Shown::Receiving(icon) => Picture::Receiving(*icon),
             Shown::Dolphin => Picture::Dolphin,
             Shown::Large(drawing) => Picture::Large(drawing),
+            Shown::Number(number) => Picture::Number(number),
+            Shown::Pins(count) => Picture::Pins(&self.pins[..*count]),
         };
         Message { picture, heading: self.heading, body: self.body, progress: self.progress }
+    }
+}
+
+/// The bytes of a [`Reading::Bytes`] that a picture could show, once what the person pressed counts and whichever way the
+/// device is held. The others stay with the app, as the rows of a list do.
+fn bytes_near(count: usize, reached: Reached) -> Range<usize> {
+    /// The most lines of a page, the most bytes of one, and the most bytes in sight.
+    const LINES: usize = WIDTH / LINE as usize;
+    const ACROSS: usize = 8;
+    const SIGHT: usize = WIDTH * HEIGHT / (LINE * LINE) as usize;
+    let place = if reached.at.0 == 0 { 0 } else { reached.at.1.min(count) };
+    let goes = |way: i32| {
+        let lines = |by: i32| usize::try_from(by.saturating_mul(way)).unwrap_or(0);
+        (lines(reached.steps) + lines(reached.pages) * LINES) * ACROSS
+    };
+    let start = place.saturating_sub(SIGHT + goes(-1)) / ACROSS * ACROSS;
+    start..count.min(place + SIGHT + ACROSS + goes(1))
+}
+
+/// How many bytes are on a line, which is what has a name.
+const fn across(turn: Turn) -> usize {
+    if let Turn::Portrait = turn { 4 } else { 8 }
+}
+
+fn put_bytes(to: &mut Writer<'_>, bytes: &Bytes<'_>, scroll: &Scroll, turn: Turn) {
+    let near = bytes_near(bytes.count, scroll.reached());
+    to.put(Size(bytes.count));
+    to.put(Size(near.start));
+    put_count(to, near.len());
+    for at in near.clone() {
+        to.put((bytes.byte)(at).unwrap_or(0));
+    }
+    for start in near.clone().step_by(8) {
+        let is_known = |at: &usize| near.contains(&(start + at)) && (bytes.byte)(start + at).is_some();
+        to.put((0..8).filter(is_known).fold(0_u8, |known, at| known | 1 << at));
+    }
+    to.put(bytes.name.is_some());
+    if let Some(name) = bytes.name {
+        let across = across(turn);
+        to.put(across as u8);
+        near.step_by(across).for_each(|from| to.put(name(from).as_str()));
+    }
+}
+
+/// [`Bytes`], as far as they are here.
+struct Near<'a> {
+    count: usize,
+    first: usize,
+    bytes: &'a [u8],
+    /// A bit for each, and one that was not read has none.
+    known: &'a [u8],
+    /// How many bytes each name is for, and all of them.
+    names: Option<(usize, Reader<'a>)>,
+}
+
+impl<'a> Near<'a> {
+    fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
+        let (Size(count), Size(first), here) = (from.take()?, from.take()?, take_count(from)?);
+        let (bytes, known) = (from.raw(here)?, from.raw(here.div_ceil(8))?);
+        let names = if from.take()? {
+            let across = usize::from(from.take::<u8>()?);
+            if !matches!(across, 4 | 8) {
+                return Err(Bad);
+            }
+            let names = from.clone();
+            for _ in 0..here.div_ceil(across) {
+                from.take::<&str>()?;
+            }
+            Some((across, names))
+        } else {
+            None
+        };
+        Ok(Self { count, first, bytes, known, names })
+    }
+
+    fn byte(&self, at: usize) -> Option<u8> {
+        let at = at.checked_sub(self.first)?;
+        let is_known = self.known.get(at / 8)? & 1 << (at % 8) != 0;
+        self.bytes.get(at).copied().filter(|_| is_known)
+    }
+
+    /// The device was turned, and the app did not say its screen again yet: such a line has no name for a moment.
+    fn name(&self, from: usize) -> Text<8> {
+        let name = self.names.as_ref().and_then(|(across, names)| {
+            let at = from.checked_sub(self.first)?;
+            if at >= self.bytes.len() || at % across != 0 {
+                return None;
+            }
+            let mut names = names.clone();
+            (0..=at / across).fold(None, |_, _| names.take::<&str>().ok())
+        });
+        Text::from_format(format_args!("{}", name.unwrap_or("")))
     }
 }
 
@@ -253,14 +447,17 @@ fn take_count(from: &mut Reader<'_>) -> Result<usize, Bad> {
 fn put_list(to: &mut Writer<'_>, list: &List<'_>) {
     put_count(to, list.count);
     put_count(to, list.selected);
-    to.put(list.empty.map(Told::from));
+    to.put(list.empty.is_some());
+    if let Some(message) = &list.empty {
+        put_message(to, message);
+    }
     let rows = in_sight(list.selected, list.count);
     put_count(to, rows.start);
     put_count(to, rows.len());
     for at in rows {
         let mut count = 0;
         (list.row)(at, &mut |row| {
-            row.write(to);
+            put_row(to, &row);
             count += 1;
         });
         if count != 1 {
@@ -277,7 +474,7 @@ pub(crate) const fn scroll_of<'a>(view: &View<'a>) -> Option<&'a Scroll> {
     }
 }
 
-/// Writes a screen as it is now. The bar with the time and the keyboard are the firmware's, so a view with one of them does
+/// Writes a screen as it is now. The bar with the time and the keyboards are the firmware's, so a view with one of them does
 /// not cross.
 pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u32) {
     if view.status.is_some() {
@@ -293,6 +490,8 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
     to.put(view.back);
     to.put(view.more);
     to.put(view.right);
+    to.put(view.left);
+    to.put(view.held);
     let kind: u8 = match view.content {
         Content::List(_) => 0,
         Content::Menu(_) => 1,
@@ -309,16 +508,23 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
         Content::Page(_) => 12,
         Content::Graph(_) => 13,
         Content::Drawing(_) => 14,
-        Content::Keyboard { .. } => return to.refuse(),
+        Content::Keyboard { .. } | Content::Typewriter { .. } => return to.refuse(),
     };
     to.put(kind);
     match view.content {
         Content::List(list) | Content::Menu(list) => put_list(to, &list),
-        Content::Message(message) | Content::Invite(message) => to.put(Told::from(message)),
+        Content::Message(message) | Content::Invite(message) => put_message(to, &message),
         Content::Journey(journey) => to.put(journey),
         Content::Loading(words) => to.put(words),
-        Content::Question(Question { icon, thing, answers: actions, selected })
-        | Content::Found(Found { icon, thing, actions, selected }) => {
+        Content::Question(Question { icon, thing, words, by, answers, selected }) => {
+            to.put(icon);
+            to.put(thing.0);
+            to.put(words);
+            to.put(by);
+            put_count(to, selected);
+            to.many(answers, MOST_ACTIONS);
+        }
+        Content::Found(Found { icon, thing, actions, selected }) => {
             to.put(icon);
             to.put(thing.0);
             put_count(to, selected);
@@ -334,19 +540,41 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
         }
         Content::Dial(Dialing { dial, unit, note }) => {
             to.put(dial.text());
+            to.many(dial.words(), MOST_WORDS);
+            put_count(to, dial.selected());
             put_count(to, dial.at());
             to.put(unit);
             to.put(note);
         }
         Content::Details(Details { facts, .. }) => to.many(facts, MOST_FACTS),
-        Content::Page(Page { text, .. }) => to.put(text),
+        Content::Page(Page { reading, scroll, notes, before, after, mark, state }) => {
+            to.put(notes);
+            to.put(Size(before));
+            to.put(Size(after));
+            to.put(mark.map(Size));
+            to.put(state);
+            match reading {
+                Reading::Words(text) => {
+                    to.put::<u8>(0);
+                    to.put(text);
+                }
+                Reading::Columns(text) => {
+                    to.put::<u8>(1);
+                    to.put(text);
+                }
+                Reading::Bytes(bytes) => {
+                    to.put::<u8>(2);
+                    put_bytes(to, &bytes, scroll, turn);
+                }
+            }
+        }
         Content::Graph(graph) => to.put(graph),
         Content::Drawing(draw) => {
             let mut frame = Frame::new();
             draw(&mut Canvas::new(&mut frame, turn, Moment { now, ..Moment::default() }));
             frame.strips().for_each(|strip| to.raw(strip));
         }
-        Content::Keyboard { .. } => {}
+        Content::Keyboard { .. } | Content::Typewriter { .. } => {}
     }
 }
 
@@ -365,22 +593,23 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
     } else {
         None
     };
-    let (action, back, more, right) = (from.take()?, from.take()?, from.take()?, from.take()?);
+    let (action, back, more) = (from.take()?, from.take()?, from.take()?);
+    let (right, left, held) = (from.take()?, from.take()?, from.take()?);
     let mut show = |from: &Reader<'_>, content| {
         from.clone().finish()?;
-        show(&View { title, tabs, status: None, content, action, back, more, right });
+        show(&View { title, tabs, status: None, content, action, back, more, right, left, held });
         Ok(())
     };
     match from.take::<u8>()? {
         kind @ (0 | 1) => {
             let listed = Listed::read(from)?;
-            let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| show(listed.row(at));
+            let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| listed.show(at, show);
             let empty = listed.empty.as_ref().map(Told::message);
             let list = List { count: listed.count, selected: listed.selected, row: &row, empty };
             show(from, if kind == 0 { Content::List(list) } else { Content::Menu(list) })
         }
         kind @ (2 | 3) => {
-            let told: Told<'_> = from.take()?;
+            let told = Told::read(from)?;
             let message = told.message();
             show(from, if kind == 2 { Content::Message(message) } else { Content::Invite(message) })
         }
@@ -392,16 +621,17 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
             let words = from.take()?;
             show(from, Content::Loading(words))
         }
-        kind @ (6 | 7) => {
-            let (icon, thing, selected) = (from.take()?, Name(from.take()?), take_count(from)?);
-            let mut actions = [Action::press(""); MOST_ACTIONS];
+        6 => {
+            let (icon, thing, words, by) = (from.take()?, Name(from.take()?), from.take()?, from.take()?);
+            let (selected, mut answers) = (take_count(from)?, [Action::press(""); MOST_ACTIONS]);
+            let answers = from.many(&mut answers)?;
+            show(from, Content::Question(Question { icon, thing, words, by, answers, selected }))
+        }
+        7 => {
+            let (icon, thing) = (from.take()?, Name(from.take()?));
+            let (selected, mut actions) = (take_count(from)?, [Action::press(""); MOST_ACTIONS]);
             let actions = from.many(&mut actions)?;
-            let content = if kind == 6 {
-                Content::Question(Question { icon, thing, answers: actions, selected })
-            } else {
-                Content::Found(Found { icon, thing, actions, selected })
-            };
-            show(from, content)
+            show(from, Content::Found(Found { icon, thing, actions, selected }))
         }
         8 => {
             let pad = from.take()?;
@@ -414,15 +644,10 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
             show(from, Content::Value(Value { number, facts, state, sends, pressed }))
         }
         10 => {
-            let mut dial = Dial::new(from.take()?);
-            let at = take_count(from)?;
-            while dial.at() < at {
-                let before = dial.at();
-                dial.press(Key::Right);
-                if dial.at() == before {
-                    return Err(Bad);
-                }
-            }
+            let (text, mut words) = (from.take()?, [""; MOST_WORDS]);
+            let words = from.many(&mut words)?;
+            let (selected, at) = (take_count(from)?, take_count(from)?);
+            let dial = Dial::new(text).with_words(words, selected).on(at).ok_or(Bad)?;
             let (unit, note) = (from.take()?, from.take()?);
             show(from, Content::Dial(Dialing { dial: &dial, unit, note }))
         }
@@ -432,8 +657,22 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
             show(from, Content::Details(Details { facts, scroll }))
         }
         12 => {
-            let text = from.take()?;
-            show(from, Content::Page(Page { text, scroll }))
+            let (notes, Size(before), Size(after)) = (from.take()?, from.take()?, from.take()?);
+            let (mark, state) = (from.take::<Option<Size>>()?.map(|Size(mark)| mark), from.take()?);
+            let (near, byte, name);
+            let reading = match from.take::<u8>()? {
+                0 => Reading::Words(from.take()?),
+                1 => Reading::Columns(from.take()?),
+                2 => {
+                    near = Near::read(from)?;
+                    byte = |at: usize| near.byte(at);
+                    name = |from: usize| near.name(from);
+                    let name = near.names.is_some().then_some(&name as &dyn Fn(usize) -> Text<8>);
+                    Reading::Bytes(Bytes { count: near.count, byte: &byte, name })
+                }
+                _ => return Err(Bad),
+            };
+            show(from, Content::Page(Page { reading, scroll, notes, before, after, mark, state }))
         }
         13 => {
             let graph = from.take()?;
@@ -458,25 +697,23 @@ struct Listed<'a> {
 
 impl<'a> Listed<'a> {
     fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
-        let (count, selected, empty) = (take_count(from)?, take_count(from)?, from.take()?);
+        let (count, selected, empty) = (take_count(from)?, take_count(from)?, from.take::<bool>()?);
+        let empty = empty.then(|| Told::read(from)).transpose()?;
         let (first, given) = (take_count(from)?, take_count(from)?);
         if in_sight(selected, count) != (first..first.saturating_add(given)) {
             return Err(Bad);
         }
         let rows = from.clone();
         for _ in 0..given {
-            from.take::<Row<'_>>()?;
+            Lined::read(from)?;
         }
         Ok(Self { count, selected, empty, first, rows })
     }
 
-    fn row(&self, at: usize) -> Row<'_> {
+    /// All of them were read before, and only those that are in sight are asked for.
+    fn show(&self, at: usize, show: &mut dyn FnMut(Row<'_>)) {
         let mut rows = self.rows.clone();
-        let mut row = Row::fact("", "");
-        for _ in self.first..=at {
-            // All of them were read before, and only those that are in sight are asked for.
-            row = rows.take().unwrap_or(row);
-        }
-        row
+        let lined = (self.first..=at).fold(None, |_, _| Lined::read(&mut rows).ok());
+        show(lined.as_ref().map_or(Row::fact("", ""), Lined::row));
     }
 }

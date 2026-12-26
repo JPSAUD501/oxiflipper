@@ -21,12 +21,12 @@ use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Card, Change, Group, Language, Origin, Scene, Step, Trouble, With,
 };
 use oxiflipper_player::Kept;
-use oxiflipper_voice::{RATE, Tongue, Voice};
+use oxiflipper_voice::{LONGEST, RATE, Tongue, Voice};
 
 use face::FACES;
 use talk::Talk;
 use text::Text;
-use words::{WORDS, Words};
+use words::WORDS;
 
 /// Both the speed and the pitch are from 1 to this, and the voice of 1982 is in the middle.
 const STEPS: u8 = 9;
@@ -44,7 +44,6 @@ pub struct TextToSam {
     /// What the card had against the text, until the person was told.
     trouble: Option<Trouble>,
     is_text_saved: bool,
-    asked: Asked,
     /// As [`KEPT`] has them.
     settings: [u8; 3],
     saved: [u8; 3],
@@ -59,20 +58,11 @@ enum Screen {
     Problem(Trouble),
 }
 
-/// What the keyboard is open for.
-#[derive(Clone, Copy)]
-enum Asked {
-    New,
-    More,
-    Part(usize),
-}
-
 #[derive(Clone, Copy)]
 enum Home {
     Speak,
     First,
-    Part(usize),
-    More,
+    Text,
     New,
     File,
     Language,
@@ -80,16 +70,20 @@ enum Home {
     Pitch,
 }
 
+fn ask(title: &'static str, text: &str) -> Change {
+    Change::Ask(Ask::Text { title, longest: LONGEST, text: Line::from_format(format_args!("{text}")) })
+}
+
 impl TextToSam {
     fn rows(&self) -> impl Iterator<Item = Home> {
         let has_text = !self.text.is_empty();
-        let has_room = has_text && self.text.room_after() > 0;
         let first = if has_text { Home::Speak } else { Home::First };
-        core::iter::once(first)
-            .chain((0..self.text.parts().count()).map(Home::Part))
-            .chain(has_room.then_some(Home::More))
-            .chain(has_text.then_some(Home::New))
-            .chain([Home::File, Home::Language, Home::Speed, Home::Pitch])
+        core::iter::once(first).chain(has_text.then_some([Home::Text, Home::New]).into_iter().flatten()).chain([
+            Home::File,
+            Home::Language,
+            Home::Speed,
+            Home::Pitch,
+        ])
     }
 
     fn tongue(&self, language: Language) -> Tongue {
@@ -136,20 +130,6 @@ impl TextToSam {
         }
     }
 
-    fn ask(&mut self, asked: Asked, words: &'static Words) -> Change {
-        self.asked = asked;
-        let part = if let Asked::Part(part) = asked { self.text.parts().nth(part) } else { None };
-        let (title, longest, text) = match (asked, &part) {
-            (Asked::Part(_), Some(part)) => {
-                let text = Line::from_format(format_args!("{}", &self.text.as_str()[part.clone()]));
-                (words.change, self.text.room(part), text)
-            }
-            (Asked::More, _) => (words.more, self.text.room_after(), Line::default()),
-            _ => (words.new, Text::EMPTY.room_after(), Line::default()),
-        };
-        Change::Ask(Ask::Text { title, longest, text })
-    }
-
     fn touch_home(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let words = WORDS.of(with.language);
         let row = self.rows().nth(self.selected);
@@ -160,9 +140,8 @@ impl TextToSam {
         };
         match row {
             Some(Home::Speak) if is_ok => self.speak(with),
-            Some(Home::First | Home::New) if is_ok => self.ask(Asked::New, words),
-            Some(Home::More) if is_ok => self.ask(Asked::More, words),
-            Some(Home::Part(part)) if is_ok => self.ask(Asked::Part(part), words),
+            Some(Home::First | Home::New) if is_ok => ask(words.new, ""),
+            Some(Home::Text) if is_ok => ask(words.change, self.text.as_str()),
             Some(Home::File) if is_ok => Change::Ask(Ask::Browse {
                 title: words.file,
                 ends: &[".txt"],
@@ -202,11 +181,9 @@ impl TextToSam {
             match row {
                 Home::Speak => show(Row::new(words.speak, Action::press(words.play)).icon(Icon::Play)),
                 Home::First => show(Row::new(words.first, Action::press(words.write)).icon(Icon::Pencil)),
-                Home::Part(part) => {
-                    let part = self.text.parts().nth(part).unwrap_or(0..0);
-                    show(Row::new(Name(&self.text.as_str()[part]), Action::press(words.change)).icon(Icon::Pencil));
+                Home::Text => {
+                    show(Row::new(Name(self.text.as_str()), Action::press(words.change)).icon(Icon::Pencil));
                 }
-                Home::More => show(Row::new(words.more, Action::press(words.write)).icon(Icon::Plus)),
                 Home::New => show(Row::new(words.new_row, Action::press(words.write)).icon(Icon::Plus)),
                 Home::File => show(Row::new(words.file, Action::press(words.open)).icon(Icon::SdCard)),
                 Home::Language => {
@@ -242,7 +219,7 @@ impl App for TextToSam {
         Scene { name: "it speaks", card: Card::In(&[]), steps: &[OK, Step::Type("Hello, my name is Sam.")] },
         Scene { name: "with a text", card: SHORT, steps: &[] },
         Scene { name: "a long text", card: LONG, steps: &[DOWN] },
-        Scene { name: "a part of it to change", card: LONG, steps: &[DOWN, OK] },
+        Scene { name: "a long text to change", card: LONG, steps: &[DOWN, OK] },
         Scene {
             name: "another voice",
             card: SHORT,
@@ -263,7 +240,6 @@ impl App for TextToSam {
             text: Text::read(with.files),
             trouble: None,
             is_text_saved: true,
-            asked: Asked::New,
             settings,
             saved: settings,
         };
@@ -323,17 +299,7 @@ impl App for TextToSam {
 
     fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {
         match answer {
-            Answer::Text(new) => match self.asked {
-                Asked::New => {
-                    self.text = Text::EMPTY;
-                    self.text.add(new);
-                }
-                Asked::More => self.text.add(new),
-                Asked::Part(part) => {
-                    let Some(part) = self.text.parts().nth(part) else { return Change::Returned };
-                    self.text.change(part, new);
-                }
-            },
+            Answer::Text(new) => self.text = Text::from_bytes(new.as_bytes()),
             Answer::File(file) => match Text::open(with.files, file.as_str()) {
                 Ok(text) => self.text = text,
                 Err(trouble) => {

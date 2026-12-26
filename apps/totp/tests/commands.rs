@@ -3,8 +3,8 @@
 //! The lines of a terminal, as somebody who has scripts for Momentum's app gives them.
 
 use oxiflipper_design::{Key, Touch, Turn};
-use oxiflipper_kit::{App, Card, Clock, DateTime, Hours, Language, Note, Order, Random, Sound, With};
-use oxiflipper_stage::Slot;
+use oxiflipper_kit::{App, Battery, Card, Clock, DateTime, Hours, Language, Note, Order, Random, Sound, With};
+use oxiflipper_stage::{Slot, Still};
 use oxiflipper_totp::Authenticator;
 use oxiflipper_totp::command::Input;
 
@@ -39,9 +39,11 @@ fn with<R>(slot: &mut Slot, now: u32, act: impl FnOnce(&mut With<'_>) -> R) -> R
         language: Language::English,
         turn: Turn::Landscape,
         clock: Clock { time, millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear },
+        battery: Battery::default(),
         random: &mut Random::new(1),
         files: slot,
         sound: &mut Silence,
+        device: &mut Still,
     })
 }
 

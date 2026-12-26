@@ -2,37 +2,33 @@
 
 //! What a tag says to the phone that reads it.
 
-use oxiflipper_design::Line;
 use oxiflipper_kit::Language;
 use oxiflipper_ndef::{Format, Writer};
 
 /// As many bytes as the largest tag holds.
 pub const ROOM: usize = 1872;
 
-/// A text longer than the keyboard takes is in parts that follow each other.
-pub type Parts<'a> = &'a [Line];
-
 pub enum What<'a> {
     Nothing,
     /// As people write it, from left to right.
     Bluetooth([u8; 6]),
     /// A link that starts with `https://` when it says nothing else.
-    Web(Parts<'a>),
+    Web(&'a str),
     /// Any link, as it is.
-    Link(Parts<'a>),
-    Mail(Parts<'a>),
-    Phone(Parts<'a>),
-    Text(Language, Parts<'a>),
+    Link(&'a str),
+    Mail(&'a str),
+    Phone(&'a str),
+    Text(Language, &'a str),
     Contact {
-        first: Parts<'a>,
-        last: Parts<'a>,
-        mail: Parts<'a>,
-        phone: Parts<'a>,
-        page: Parts<'a>,
+        first: &'a str,
+        last: &'a str,
+        mail: &'a str,
+        phone: &'a str,
+        page: &'a str,
     },
     Wifi {
-        network: Parts<'a>,
-        key: Parts<'a>,
+        network: &'a str,
+        key: &'a str,
         security: Security,
         encryption: Encryption,
     },
@@ -68,10 +64,6 @@ impl Encryption {
     pub const ALL: [Self; 4] = [Self::Aes, Self::Wep, Self::Tkip, Self::None];
 }
 
-pub fn is_empty(parts: Parts<'_>) -> bool {
-    parts.iter().all(|part| part.as_str().is_empty())
-}
-
 /// A text that is put together.
 struct Whole {
     bytes: [u8; ROOM],
@@ -86,8 +78,8 @@ impl Whole {
         whole
     }
 
-    fn with(mut self, parts: Parts<'_>) -> Self {
-        self.put_all(parts);
+    fn with(mut self, text: &str) -> Self {
+        self.put(text);
         self
     }
 
@@ -101,13 +93,9 @@ impl Whole {
         }
     }
 
-    fn put_all(&mut self, parts: Parts<'_>) {
-        parts.iter().for_each(|part| self.put(part.as_str()));
-    }
-
     /// In a name of a vCard these three have another meaning, so they get a mark in front.
-    fn put_name(&mut self, parts: Parts<'_>) {
-        for letter in parts.iter().flat_map(|part| part.as_str().chars()) {
+    fn put_name(&mut self, name: &str) {
+        for letter in name.chars() {
             if matches!(letter, '\\' | ';' | ',') {
                 self.put("\\");
             }
@@ -139,20 +127,19 @@ impl What<'_> {
                 address.reverse();
                 message.record(Format::Media, b"application/vnd.bluetooth.ep.oob", &[&[8, 0], &address]);
             }
-            Self::Web(parts) => {
-                let start = parts.first().map_or("", Line::as_str);
-                let says_it = ["https://", "http://"].iter().any(|scheme| start.starts_with(scheme));
-                message.link(Whole::new(if says_it { "" } else { "https://" }).with(parts).text()?);
+            Self::Web(link) => {
+                let says_it = ["https://", "http://"].iter().any(|scheme| link.starts_with(scheme));
+                message.link(Whole::new(if says_it { "" } else { "https://" }).with(link).text()?);
             }
-            Self::Link(parts) => message.link(Whole::new("").with(parts).text()?),
-            Self::Mail(parts) => message.link(Whole::new("mailto:").with(parts).text()?),
-            Self::Phone(parts) => message.link(Whole::new("tel:").with(parts).text()?),
-            Self::Text(language, parts) => {
+            Self::Link(link) => message.link(link),
+            Self::Mail(mail) => message.link(Whole::new("mailto:").with(mail).text()?),
+            Self::Phone(phone) => message.link(Whole::new("tel:").with(phone).text()?),
+            Self::Text(language, text) => {
                 let language = match language {
                     Language::English => "en",
                     Language::Portuguese => "pt",
                 };
-                message.text(language, Whole::new("").with(parts).text()?);
+                message.text(language, text);
             }
             Self::Contact { first, last, mail, phone, page } => {
                 let mut card = Whole::new("BEGIN:VCARD\r\nVERSION:3.0\r\nN:");
@@ -161,15 +148,15 @@ impl What<'_> {
                 card.put_name(first);
                 card.put(";;;\r\nFN:");
                 card.put_name(first);
-                if !is_empty(last) {
+                if !last.is_empty() {
                     card.put(" ");
                     card.put_name(last);
                 }
                 card.put("\r\n");
-                for (name, parts) in [("EMAIL:", mail), ("TEL:", phone), ("URL:", page)] {
-                    if !is_empty(parts) {
+                for (name, text) in [("EMAIL:", mail), ("TEL:", phone), ("URL:", page)] {
+                    if !text.is_empty() {
                         card.put(name);
-                        card.put_all(parts);
+                        card.put(text);
                         card.put("\r\n");
                     }
                 }
@@ -178,11 +165,9 @@ impl What<'_> {
             }
             Self::Wifi { network, key, security, encryption } => {
                 let is_open = *security == Security::Open;
-                let network = Whole::new("").with(network);
-                let key = Whole::new("").with(if is_open { &[] } else { key });
                 let encryption = if is_open { Encryption::None } else { *encryption };
                 // `Writer::wifi` chooses the encryption by itself, and here the person does.
-                let (network, key) = (network.text()?.as_bytes(), key.text()?.as_bytes());
+                let (network, key) = (network.as_bytes(), if is_open { &[] } else { key.as_bytes() });
                 let payload: [&[u8]; 12] = [
                     &head(0x100E, 35 + network.len() + key.len()),
                     &head(0x1026, 1),

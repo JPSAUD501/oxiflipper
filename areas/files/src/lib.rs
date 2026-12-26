@@ -11,7 +11,9 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Change, Ending, Language, Nature, NoOptions, Pick, Says, Shown, Sight, Step, To, Told,
+    Answer, Area, Around, Both, Card, Change, Ending, Errand, Kinds, Language, Nature, NoOptions, Pick, Says, Shown,
+    Sight, Step, Title, To, Told,
+    settings::{Files as Options, Order},
     words::common,
 };
 
@@ -33,6 +35,9 @@ pub struct Files {
     /// The one that is open, which is in the one where the person began.
     folder: Line,
     screen: Screen,
+    order: Order,
+    /// Whether it shows what the computer hides.
+    hidden: bool,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the names in")]
@@ -71,7 +76,7 @@ pub struct Found {
 
 impl Files {
     fn open_folder(&mut self, folder: Line) {
-        (self.folder, self.screen) = (folder, Screen::Opening { entries: Entries::new() });
+        (self.folder, self.screen) = (folder, Screen::Opening { entries: Entries::new(self.order) });
     }
 
     /// The path of something in the folder that is open, if there is room for it.
@@ -109,7 +114,7 @@ impl Files {
             });
         };
         let mut kinds = Line::default();
-        for (at, end) in self.pick.files.iter().enumerate() {
+        for (at, end) in self.pick.files.all().enumerate() {
             let _ = core::fmt::Write::write_fmt(&mut kinds, format_args!("{}{end}", if at == 0 { "" } else { ", " }));
         }
         let kinds = kinds.as_str();
@@ -124,7 +129,7 @@ impl Files {
             progress: None,
         };
         let list = List { count: self.rows(entries), selected, row: &row, empty: Some(empty) };
-        to.view("pick", &View::new(sight.say(self.pick.title), Content::List(list)));
+        to.view("pick", &View::new(self.pick.title.label(sight.language()), Content::List(list)));
     }
 }
 
@@ -137,16 +142,18 @@ impl Area for Files {
         entries: &[],
         files: &[],
         operations: &[],
+        guests: &[],
     };
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
-        let To::Pick(pick) = to else { return None };
-        let screen = Screen::Opening { entries: Entries::new() };
-        Some(Self { folder: pick.folder.clone(), pick: pick.clone(), screen })
+    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+        let To::Errand(Errand::Pick(pick)) = to else { return None };
+        let Options { order, hidden, .. } = around.settings().files;
+        let screen = Screen::Opening { entries: Entries::new(order) };
+        Some(Self { folder: pick.folder.clone(), pick: pick.clone(), screen, order, hidden })
     }
 
     fn nature(&self) -> Nature {
@@ -158,7 +165,7 @@ impl Area for Files {
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let title = sight.say(self.pick.title);
+        let title = self.pick.title.label(sight.language());
         match &self.screen {
             Screen::Opening { .. } => {
                 to.view("pick.opening", &View::new(title, Content::Loading(sight.say(OPENING))));
@@ -175,7 +182,7 @@ impl Area for Files {
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, NoOptions>) -> Step {
+    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
         if touch == Touch::Press(Key::Back) {
             // What did not open leads nowhere but out.
             let is_problem = matches!(self.screen, Screen::Problem(_));
@@ -193,17 +200,17 @@ impl Area for Files {
             return Change::Moved.into();
         }
         let Some(Entry { name, is_folder }) = self.at(entries, *selected) else {
-            return Step::Give(self.folder.clone());
+            return Step::Give(Answer::Path(self.folder.clone()));
         };
         match self.path(name) {
             Some(path) if is_folder => self.open_folder(path),
-            Some(path) => return Step::Give(path),
+            Some(path) => return Step::Give(Answer::Path(path)),
             None => self.screen = Screen::Problem(ProblemCode::TooLong),
         }
         Change::Opened.into()
     }
 
-    fn stop(&mut self) -> Step {
+    fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
         Step::Leave
     }
 
@@ -216,19 +223,20 @@ impl Area for Files {
         self.open_folder(folder.clone());
     }
 
-    fn heard(&mut self, _: &Work, told: Told<Found>) -> Step {
+    fn heard(&mut self, _: &Work, told: Told<Found>, _: &mut Around<'_, '_, NoOptions>) -> Step {
         let Screen::Opening { entries } = &mut self.screen else { return Change::Stay.into() };
         self.screen = match told {
             Told::Found(Found { name, is_folder }) => {
                 // A name that begins with a dot is one that the computer hides.
-                let is_wanted = !name.as_str().starts_with('.') && (is_folder || self.pick.takes(name.as_str()));
+                let is_wanted = (self.hidden || !name.as_str().starts_with('.'))
+                    && (is_folder || self.pick.files.have(name.as_str()));
                 if is_wanted {
                     entries.push(name.as_str(), is_folder);
                 }
                 return Change::Stay.into();
             }
             Told::Over(Ending::Done) => {
-                Screen::List { entries: core::mem::replace(entries, Entries::new()), selected: 0 }
+                Screen::List { entries: core::mem::replace(entries, Entries::new(self.order)), selected: 0 }
             }
             Told::Over(Ending::Failed(ProblemCode::NotFound)) if self.above().is_some() => {
                 // It is gone, so the person begins in the nearest folder that is there.
@@ -248,26 +256,33 @@ impl Area for Files {
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+        let order = Order::FoldersFirst;
         let folder = || Line::of("/ext/infrared");
         let list = |names: &[(&str, bool)]| {
-            let mut entries = Entries::new();
+            let mut entries = Entries::new(order);
             names.iter().for_each(|(name, is_folder)| entries.push(name, *is_folder));
             Screen::List { entries, selected: 0 }
         };
         let remote = |screen| {
-            let title = Both("Which remote", "Qual controle");
-            let pick = Pick { title, files: &[".ir"], takes_folder: false, folder: folder() };
-            Self { pick, folder: folder(), screen }
+            let title = Title::Ours(Both("Which remote", "Qual controle"));
+            let files = Kinds::new(&[".ir"]).unwrap_or_default();
+            let pick = Pick { title, files, takes_folder: false, folder: folder() };
+            Self { pick, folder: folder(), screen, order, hidden: false }
         };
         let some = [("TV da sala.ir", false), ("Ar.ir", false), ("assets", true)];
         give("", remote(list(&some)));
         give("empty", remote(list(&[])));
-        let mut entries = Entries::new();
+        let mut entries = Entries::new(order);
         (0..101).for_each(|_| entries.push("Key", true));
         give("too-many", remote(Screen::List { entries, selected: 99 }));
-        let pick = Pick { title: Both("Where to", "Para onde"), files: &[], takes_folder: true, folder: folder() };
-        give("folder", Self { pick, folder: folder(), screen: list(&some[2..]) });
-        give("", remote(Screen::Opening { entries: Entries::new() }));
+        let title = Title::Ours(Both("Where to", "Para onde"));
+        let pick = Pick { title, files: Kinds::none(), takes_folder: true, folder: folder() };
+        give("folder", Self { pick, folder: folder(), screen: list(&some[2..]), order, hidden: false });
+        let files = Kinds::new(&[".bmp", ".png"]).unwrap_or_default();
+        let title = Title::Theirs(Line::of("Wallpaper"));
+        let pick = Pick { title, files, takes_folder: false, folder: folder() };
+        give("script", Self { pick, folder: folder(), screen: list(&[("beach.png", false)]), order, hidden: false });
+        give("", remote(Screen::Opening { entries: Entries::new(order) }));
         give("", remote(Screen::Problem(ProblemCode::NoCard)));
         give("broken", remote(Screen::Problem(ProblemCode::Failed)));
     }

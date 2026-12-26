@@ -6,7 +6,7 @@
 
 use embassy_stm32::{
     Peri,
-    gpio::{AfType, Flex, Level, Output, OutputOpenDrain, OutputType, Pull, Speed},
+    gpio::{AfType, Flex, Level, Output, OutputOpenDrain, OutputType, Pin, Pull, Speed},
     pac,
     peripherals::*,
 };
@@ -20,15 +20,18 @@ use crate::{
     second_core::SecondCore,
     secrets::Secrets,
     turns::{Rest, Turns, close, hold, reset, stop},
+    usb::Cable,
 };
 
 /// Whoever needs two of them at once takes them from the top down, so that no two wait for each other.
 pub struct Shared {
     pub bench: Turns<Bench>,
+    pub cable: Cable,
     pub serial: Turns<Serial>,
     pub low_power_serial: Turns<LowPowerSerial>,
     pub probe: Turns<Probe>,
     pub speaker: Turns<Speaker>,
+    pub motor: Turns<Motor>,
     pub supply: Turns<Supply>,
     pub display_and_card: Turns<DisplayAndCard>,
     pub secrets: Secrets,
@@ -109,6 +112,24 @@ impl Rest for Speaker {
     fn rest(&mut self) {
         reset(&mut self.timer);
         self.pin.rest();
+    }
+}
+
+/// It vibrates while the pin is high. With LEDs of any color behind the display, the pin is their wire instead.
+pub struct Motor(pub Flex<'static>);
+
+impl Motor {
+    pub fn new(pin: Peri<'static, impl Pin>) -> Self {
+        let mut motor = Self(Flex::new(pin));
+        motor.rest();
+        motor
+    }
+}
+
+impl Rest for Motor {
+    fn rest(&mut self) {
+        self.0.set_low();
+        self.0.set_as_output(Speed::Low);
     }
 }
 

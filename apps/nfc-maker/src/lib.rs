@@ -96,13 +96,18 @@ impl NfcMaker {
         match entry {
             Entry::Address => hex(words.address, &self.draft.address.unwrap_or_default()),
             Entry::Uid => hex("UID", &self.draft.uid),
-            Entry::Part(field, at) | Entry::More(field, at) => {
-                let text = match self.draft.part(field, at) {
+            Entry::Text(field) => {
+                let text = match self.draft.text(field) {
                     "" if field == Field::Phone => "+",
                     text => text,
                 };
                 let text = Line::from_format(format_args!("{text}"));
-                Change::Ask(Ask::Text { title: (words.field)(field), longest: field.room(at), text })
+                let (title, longest) = ((words.field)(field), field.longest());
+                Change::Ask(if field.is_exact() {
+                    Ask::Exact { title, longest, text }
+                } else {
+                    Ask::Text { title, longest, text }
+                })
             }
             Entry::Security | Entry::Encryption | Entry::Tag | Entry::Save => Change::Stay,
         }
@@ -120,7 +125,7 @@ impl NfcMaker {
     }
 
     fn is_network_too_long(&self) -> bool {
-        self.draft.part(Field::Network, 0).len() > NETWORK
+        self.draft.text(Field::Network).len() > NETWORK
     }
 
     fn save(&mut self, language: Language) -> Change {
@@ -182,9 +187,7 @@ impl NfcMaker {
                 return Change::Opened;
             }
             Some(Entry::Save) if is_ok => return self.save(language),
-            Some(entry @ Entry::Part(field, at))
-                if is_ok && self.draft.is_given(entry) && (at > 0 || !self.draft.is_needed(field)) =>
-            {
+            Some(entry @ Entry::Text(field)) if is_ok && self.draft.is_given(entry) && !self.draft.is_needed(field) => {
                 self.screen = Screen::Text { row, selected: 0 };
                 return Change::Opened;
             }
@@ -200,9 +203,9 @@ impl NfcMaker {
         let was_given = self.draft.is_given(entry);
         match (entry, answer) {
             // A country's plus is only there to begin with.
-            (Entry::Part(Field::Phone, _), Answer::Text("+")) => return Change::Returned,
-            (Entry::Part(field, at) | Entry::More(field, at), Answer::Text(text)) => {
-                self.draft.set(field, at, text);
+            (Entry::Text(Field::Phone), Answer::Text("+")) => return Change::Returned,
+            (Entry::Text(field), Answer::Text(text)) => {
+                self.draft.set(field, text);
                 self.changed(language);
                 if self.is_network_too_long() {
                     return self.problem(Problem::LongNetwork);
@@ -215,7 +218,7 @@ impl NfcMaker {
         self.changed(language);
         if !was_given {
             let next = match self.draft.entry(row + 1) {
-                Some(Entry::Part(..) | Entry::More(..)) => row + 1,
+                Some(Entry::Text(_)) => row + 1,
                 _ => self.draft.row_of(Entry::Save),
             };
             self.screen = Screen::Form { row: next };
@@ -247,16 +250,10 @@ impl NfcMaker {
             match entry {
                 Entry::Address => with_bytes(words.address, draft.address.as_ref().map(<[u8; 6]>::as_slice)),
                 Entry::Uid => with_bytes("UID", Some(&draft.uid)),
-                Entry::Part(field, at) => {
-                    let name = (words.field)(field);
-                    let name = match at {
-                        0 => Line::from_format(format_args!("{name}")),
-                        _ => Line::from_format(format_args!("{name} {}", at + 1)),
-                    };
-                    let text = Name(draft.part(field, at));
-                    show(Row::new(name.as_str(), action).detail(Detail::Text(text.into())));
+                Entry::Text(field) => {
+                    let text = Name(draft.text(field));
+                    show(Row::new((words.field)(field), action).detail(Detail::Text(text.into())));
                 }
-                Entry::More(..) => show(Row::of(Action::press(words.more))),
                 Entry::Security => {
                     let value = (words.security_of)(draft.security);
                     show(Row::new(words.security, action).detail(Detail::Choice(value.into())));
@@ -470,8 +467,6 @@ impl App for NfcMaker {
                 Step::Press(Key::Down),
                 Step::Press(Key::Ok),
                 Step::Type(LONG),
-                Step::Press(Key::Ok),
-                Step::Type(LONG),
                 // To the tags, and then the one with the least room.
                 Step::Press(Key::Down),
                 Step::Press(Key::Ok),
@@ -518,19 +513,19 @@ impl App for NfcMaker {
             Screen::Home => self.show_home(words, show),
             Screen::Form { row } => self.show_form(row, words, show),
             Screen::Text { row, selected } => {
-                let Some(Entry::Part(field, at)) = self.draft.entry(row) else {
+                let Some(Entry::Text(field)) = self.draft.entry(row) else {
                     return self.show_form(row, words, show);
                 };
                 let answers = [Action::press(words.change), Action::press(words.remove)];
-                let thing = Name(self.draft.part(field, at));
-                let question = Question { icon: Icon::Pencil, thing, answers: &answers, selected };
+                let thing = Name(self.draft.text(field));
+                let question = Question { icon: Icon::Pencil, thing, words: "", by: "", answers: &answers, selected };
                 show(&View::new((words.field)(field), Content::Question(question)));
             }
             Screen::Tags { selected } => self.show_tags(selected, words, show),
             Screen::Sure { selected } => {
                 let answers = [Action::press(words.go_on), Action::press(words.leave)];
                 let thing = Name((words.kind)(self.draft.kind));
-                let question = Question { icon: Icon::Card, thing, answers: &answers, selected };
+                let question = Question { icon: Icon::Card, thing, words: "", by: "", answers: &answers, selected };
                 show(&View::new(words.lose_it, Content::Question(question)));
             }
             Screen::Saved => {
@@ -558,8 +553,8 @@ impl App for NfcMaker {
                 self.screen = Screen::Form { row };
                 match self.draft.entry(row) {
                     Some(entry) if selected == 0 => self.ask(entry, with.language),
-                    Some(Entry::Part(field, at)) => {
-                        self.draft.remove(field, at);
+                    Some(Entry::Text(field)) => {
+                        self.draft.set(field, "");
                         self.changed(with.language);
                         Change::Returned
                     }
@@ -598,7 +593,7 @@ impl App for NfcMaker {
             }
             Screen::Problem(Problem::LongNetwork) if is_ok => {
                 self.screen = Screen::Form { row: 0 };
-                self.ask(Entry::Part(Field::Network, 0), with.language)
+                self.ask(Entry::Text(Field::Network), with.language)
             }
             Screen::Saved | Screen::Problem(_) => Change::Stay,
         }
@@ -640,8 +635,9 @@ impl App for NfcMaker {
 }
 
 const EMPTY: Card = Card::In(&[]);
-/// As long as the keyboard takes.
-const LONG: &str = "The key is under the third stone on the left, beside the old wal";
+/// More than the smallest tag has room for.
+const LONG: &str = "The key is under the third stone on the left, beside the old wall. Come in, and mind the dog: she \
+                    is asleep in the kitchen. The water is under the sink, and there is wood behind the house.";
 
 const CONTACT: &[Step] = &[
     Step::Press(Key::Down),

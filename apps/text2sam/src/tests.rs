@@ -40,24 +40,13 @@ fn the_file_is_that_of_momentum() {
 }
 
 #[test]
-fn a_long_text_is_changed_in_parts() {
+fn a_long_text_is_changed_and_cut_after_a_word() {
     let words: Vec<_> = (100..160).map(|number| number.to_string()).collect();
-    let stage = open(words.join(" ").as_bytes());
-    let whole = String::from(stage.app().text.as_str());
-    assert_eq!(whole.len(), 60 * 4 - 1);
-    let parts: Vec<_> = stage.app().text.parts().map(|part| String::from(&whole[part])).collect();
-    assert!(parts.iter().all(|part| part.len() <= 64));
-    assert_eq!(parts.join(" "), whole);
-
-    let mut text = stage.app().text.clone();
-    let part = text.parts().nth(1).expect("there are four");
-    text.change(part, "no");
-    assert_eq!(text.as_str(), whole.replace(&parts[1], "no"));
-    // To its last letter, and not over it.
-    while text.room_after() > 0 {
-        text.add(&"o".repeat(text.room_after()));
-    }
-    assert!(text.as_str().len() >= 254);
+    let mut stage = open(b"I am Sam");
+    stage.press(Key::Down);
+    stage.press(Key::Ok);
+    stage.type_text(&words.join(" "));
+    assert_eq!(stage.app().text.as_str(), words.join(" "));
 
     // One that is too long loses no half word.
     let mut slot = Slot::new(Card::In(&[]));

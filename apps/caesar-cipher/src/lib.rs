@@ -169,7 +169,7 @@ impl App for CaesarCipher {
                 let [before, after] = words.way_back;
                 let text = shift(text, by);
                 let text = Line::from_format(format_args!("{}\n\n{before}{}{after}", text.as_str(), LETTERS - by));
-                show(&View::new(title.as_str(), Content::Page(Page { text: text.as_str(), scroll })));
+                show(&View::new(title.as_str(), Content::Page(Page::new(text.as_str(), scroll))));
             }
         }
     }

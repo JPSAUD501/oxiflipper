@@ -15,6 +15,7 @@ pub struct Oracle {
 }
 
 /// Where Momentum stopped the device.
+#[derive(PartialEq, Eq)]
 pub struct Crash(pub String);
 
 impl Oracle {

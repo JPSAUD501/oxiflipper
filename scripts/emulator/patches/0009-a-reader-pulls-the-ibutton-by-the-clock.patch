@@ -1,0 +1,111 @@
+iButton: a reader that goes by the clock.
+
+The reader of the model waits for the firmware to look at the pin again and again, as upstream's key does. One that
+answers in an interrupt never does. "line" takes what somebody else does to the wire, as +high/-low µs, and does it on
+time, whatever the firmware is at. Read back, it is what the firmware did to the wire meanwhile: "NS LEVEL" for each time
+that it pulled it or let go, counted from the start of the first of them.
+
+diff --git a/qemu/hw/arm/flipper/flipper.h b/qemu/hw/arm/flipper/flipper.h
+--- a/qemu/hw/arm/flipper/flipper.h
++++ b/qemu/hw/arm/flipper/flipper.h
+@@ -500,6 +500,12 @@
+     bool cap_done;               /* written full: the rest is ignored */
+     QEMUTimer *cap_timer;
+     char *tx_dir, *tx_last;
++    /* somebody else on the wire, who goes by the clock */
++    QEMUTimer *line_timer;
++    int32_t *line;               /* +high/-low µs */
++    int line_len, line_pos;
++    int64_t line_start, line_next;
++    GString *line_said;          /* what the firmware did meanwhile */
+ };
+ /* COMP1 was enabled or disabled */
+ void flipper_ibutton_comp(FlipperIbuttonState *s, bool on);
+diff --git a/qemu/hw/arm/flipper/flipper_ibutton.c b/qemu/hw/arm/flipper/flipper_ibutton.c
+--- a/qemu/hw/arm/flipper/flipper_ibutton.c
++++ b/qemu/hw/arm/flipper/flipper_ibutton.c
+@@ -950,8 +950,71 @@
+     }
+ }
+ 
++static void line_step(void *opaque)
++{
++    FlipperIbuttonState *s = opaque;
++
++    if (s->line_pos >= s->line_len) {
++        qemu_set_irq(s->pull, 1);
++        g_free(s->line);
++        s->line = NULL;
++        return;
++    }
++    int32_t d = s->line[s->line_pos++];
++
++    qemu_set_irq(s->pull, d > 0);
++    s->line_next += (int64_t)ABS(d) * SCALE_US;
++    timer_mod(s->line_timer, s->line_next);
++}
++
++static char *ibtn_get_line(Object *obj, Error **errp)
++{
++    FlipperIbuttonState *s = FLIPPER_IBUTTON(obj);
++
++    return g_strdup(s->line ? "busy" : s->line_said ? s->line_said->str : "");
++}
++
++static void ibtn_set_line(Object *obj, const char *value, Error **errp)
++{
++    FlipperIbuttonState *s = FLIPPER_IBUTTON(obj);
++    g_autofree char *text = NULL;
++    g_auto(GStrv) parts = NULL;
++    int n = 0;
++
++    if (g_str_has_prefix(value, "file:")) {
++        if (!g_file_get_contents(value + 5, &text, NULL, NULL)) {
++            error_setg(errp, "ibutton line: no such file");
++            return;
++        }
++        value = text;
++    }
++    parts = g_strsplit(value, ",", -1);
++    timer_del(s->line_timer);
++    g_free(s->line);
++    s->line = g_new0(int32_t, g_strv_length(parts) + 1);
++    for (int i = 0; parts[i]; i++) {
++        s->line[n++] = strtol(parts[i], NULL, 10);
++    }
++    s->line_len = n;
++    s->line_pos = 0;
++    if (!s->line_said) {
++        s->line_said = g_string_new(NULL);
++    }
++    g_string_truncate(s->line_said, 0);
++    s->line_start = s->line_next = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + SCALE_MS;
++    timer_mod(s->line_timer, s->line_next);
++}
++
+ void flipper_ibutton_fw_write(FlipperIbuttonState *s, bool low)
+ {
++    if (s->line) {
++        if (low != s->m_low) {
++            s->m_low = low;
++            g_string_append_printf(s->line_said, "%" PRId64 " %d,",
++                                   qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - s->line_start, !low);
++        }
++        return;
++    }
+     if (s->rd_state != RD_OFF) {
+         rd_fw(s, low);
+     } else {
+@@ -1245,7 +1308,12 @@
+     s->wave_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, wave_step, s);
+     s->rd_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, rd_timer, s);
+     s->cap_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cap_timer, s);
++    s->line_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, line_step, s);
+     qdev_init_gpio_out_named(DEVICE(obj), &s->pull, "pull", 1);
++    object_property_add_str(obj, "line", ibtn_get_line, ibtn_set_line);
++    object_property_set_description(obj, "line",
++        "What somebody else does to the wire, as +high/-low µs or file:PATH, "
++        "and then what the firmware did meanwhile");
+     object_property_add_str(obj, "key", ibtn_get_key, ibtn_set_key);
+     object_property_set_description(obj, "key",
+         "The key on the iButton contact: file:PATH (scripts/fe_ibutton.py) "

@@ -3,19 +3,21 @@
 use std::{format, string::String, vec, vec::Vec};
 
 use oxiflipper_design::{
-    Action, Axis, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Fact, Found, Frame, Graph, Icon, Journey,
-    Key, List, Message, Moment, Name, Pad, Page, Picture, Progress, Question, Reached, Row, Scroll, Side, Signal, Tabs,
-    Touch, Turn, Value, View,
+    Action, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Fact, Found, Frame, Graph, Icon,
+    Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture, Progress, Question, Reached, Reading, Row,
+    Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Both, Change, Clock, DateTime, Group, Hours, Language, License, NOTES, Note, Order, Origin, Over,
-    Pitch, Right, Rights, SAMPLES, Scene, With,
+    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
+    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
+    With, hid,
 };
 use proptest::prelude::*;
 
 use crate::{
-    Answer, Called, Card, DESK, Did, Ends, Event, Reader, Request, Said, Tune, Wish, Writer, Written, read_samples,
+    Answer, Beats, Called, Card, DESK, Did, Ends, Event, Reader, Request, Said, Tune, Wish, Writer, Written,
+    read_samples, read_strokes,
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
@@ -23,7 +25,7 @@ use crate::{
 const TURNS: [Turn; 3] = [Turn::Landscape, Turn::LeftHanded, Turn::Portrait];
 const LONG: &str =
     "Um nome que não cabe em linha nenhuma, nem com as letras mais estreitas: illllllllllllllllllllllllli";
-const DOTS: Drawing<'static> = match Drawing::packed(9, 9, &[0x55; 18]) {
+const DOTS: Drawing<'static> = match Drawing::of(9, 9, &[0x55; 18]) {
     Some(drawing) => drawing,
     None => panic!("9 by 9 dots take 18 bytes"),
 };
@@ -36,6 +38,8 @@ fn both(content: Content<'_>, each: &mut dyn FnMut(&View<'_>)) {
         action: Some(Action::hold("Abrir").sends()),
         back: Some("Parar"),
         more: Some("Mais"),
+        left: Some(Action::press("Voltar")),
+        held: Some(Action::hold("Botões")),
         right: Some(Action::press("Salvar").commits()),
         ..View::new(Name(LONG), content)
     });
@@ -57,7 +61,8 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
     ];
     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
         let detail = details[at % details.len()];
-        show(match at % 3 {
+        show(match at % 4 {
+            3 => Row::new(Name("Praia"), Action::press("Abrir")).held(Action::hold("Usar").sends()).picture(&DOTS),
             0 => Row::new(Name(LONG), Action::press("Abrir")).detail(detail),
             1 => Row::of(Action::hold("Enviar").sends()).icon(icons[at % icons.len()]).detail(detail),
             _ => Row::fact("Bits", "24").detail(detail),
@@ -74,7 +79,15 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
     for icon in icons {
         say(Content::Message(message(Picture::Icon(*icon))));
     }
-    for picture in [Picture::Emitting(Icon::Radio), Picture::Receiving(Icon::Card), Picture::Large(&DOTS)] {
+    let pins: Vec<(u8, &str)> = (1..=18).map(|pin| (pin, "Dado")).collect();
+    for picture in [
+        Picture::Emitting(Icon::Radio),
+        Picture::Receiving(Icon::Card),
+        Picture::Large(&DOTS),
+        Picture::Number("07:30"),
+        Picture::Pins(&pins),
+        Picture::Pins(&[(9, "3,3 V")]),
+    ] {
         say(Content::Message(message(picture)));
         say(Content::Invite(message(picture)));
     }
@@ -85,11 +98,13 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
     say(Content::Loading("Procurando"));
     let answers = [Action::press("Manter"), Action::hold("Apagar").commits()];
     for selected in 0..2 {
-        say(Content::Question(Question { icon: Icon::Trash, thing: Name("Casa"), answers: &answers, selected }));
-        say(Content::Found(Found { icon: Icon::Card, thing: Name(LONG), actions: &answers, selected }));
+        let (icon, thing, answers) = (Icon::Trash, Name("Casa"), &answers);
+        say(Content::Question(Question { icon, thing, words: "O arquivo fica", by: "Claude", answers, selected }));
+        say(Content::Question(Question { icon, thing, words: "", by: "", answers, selected }));
+        say(Content::Found(Found { icon: Icon::Card, thing: Name(LONG), actions: answers, selected }));
     }
     let pair = Axis::Pair(Some(Side::once("Mudo")), Some(Side::shows("Mais")));
-    let other = Axis::Pair(Some(Side::repeated("Canal")), None);
+    let other = Axis::Pair(Some(Side::repeated("Canal")), Some(Side::held("Mouse")));
     for pressed in Key::ALL.map(Some).into_iter().chain([None]) {
         let center = Action::at_once("Ligar").sends();
         say(Content::Pad(Pad { vertical: Axis::Adjust("Volume"), horizontal: pair, center, pressed }));
@@ -102,13 +117,44 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
     let mut dial = Dial::new("433.92");
     dial.press(Key::Right);
     say(Content::Dial(Dialing { dial: &dial, unit: "MHz", note: "Não pode" }));
+    let mut time = Dial::new("+07:30").with_words(&["AM", "PM"], 1);
+    for _ in 0..6 {
+        say(Content::Dial(Dialing { dial: &time, unit: "", note: "" }));
+        time.press(Key::Right);
+    }
+    time = Dial::new("-5");
+    time.press(Key::Left);
+    say(Content::Dial(Dialing { dial: &time, unit: "°C", note: "" }));
     for lines in [0, 3] {
         let (one, other) = (Scroll::down(lines), Scroll::down(lines));
         let facts = [facts[0], facts[1], facts[0], facts[1], facts[0]];
         say(Content::Details(Details { facts: &facts, scroll: &one }));
-        say(Content::Page(Page { text: &LONG.repeat(4), scroll: &other }));
+        let text = LONG.repeat(4);
+        say(Content::Page(Page::new(&text, &other)));
+        let part = Page {
+            notes: "Script",
+            before: 70_000,
+            after: 9,
+            mark: Some(70_003),
+            state: "Novo abaixo",
+            ..Page::of(Reading::Columns(&text), &other)
+        };
+        say(Content::Page(part));
     }
-    say(Content::Graph(Graph { number: "433.92", unit: "MHz", samples: &[3, 9, 80, 12, 7], threshold: 45 }));
+    let byte = |at: usize| (at % 7 != 3).then_some(at as u8);
+    let name = |from: usize| Text::from_format(format_args!("P{}", from / 4 % 100));
+    let named: &dyn Fn(usize) -> Text<8> = &name;
+    for (count, name) in [(3, None), (90, Some(named)), (100_001, None), (100_001, Some(named))] {
+        let bytes = Bytes { count, byte: &byte, name };
+        for (at, steps, pages) in [(0, 0, 0), (0, 3, 1), (usize::MAX, 0, 0), (usize::MAX, -9, -2), (70_003, 100, -2)] {
+            let scroll = Scroll::end();
+            scroll.reach(Reached { at: (1, at), steps, pages, follows: true });
+            say(Content::Page(Page { mark: Some(70_010), ..Page::of(Reading::Bytes(bytes), &scroll) }));
+        }
+    }
+    for marks in [None, Some(Marks { every: 2, since: 1 })] {
+        say(Content::Graph(Graph { number: "433.92", unit: "MHz", samples: &[3, 9, 80, 12, 7], threshold: 45, marks }));
+    }
     say(Content::Drawing(&|canvas| canvas.draw_large(&DOTS, 20, 20)));
 }
 
@@ -165,6 +211,7 @@ impl App for Sample {
     };
     const RIGHTS: Rights = Rights::NONE.with(Right::Radio);
     const ICON: Option<Drawing<'static>> = Some(DOTS);
+    const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/sample.save", to: "best.txt" });
     const SCENES: &'static [Scene] = &[];
 
     fn open(_: Option<&str>, _: &mut With<'_>) -> Self {
@@ -190,7 +237,7 @@ const CLOCK: Clock = Clock {
 };
 
 fn each_event() -> Vec<Vec<u8>> {
-    let reached = Some(Reached { at: (12, 3), steps: -1, pages: 2 });
+    let reached = Some(Reached { at: (12, 70_000), steps: -1, pages: 2, follows: true });
     let mut events = vec![
         Event::Open { file: Some("/ext/nfc/Casa.nfc"), random: 0xDEAD_BEEF },
         Event::Open { file: None, random: 1 },
@@ -205,9 +252,16 @@ fn each_event() -> Vec<Vec<u8>> {
         Event::Leave,
         Event::Answered(Answer::Hex(&[0xCA, 0xFE])),
         Event::Answered(Answer::Number(433_920)),
+        Event::Answered(Answer::Number(-5)),
+        Event::Answered(Answer::OneOf { file: "c/d.txt", left: 31 }),
+        Event::Answered(Answer::Secret("s")),
         Event::ClockSet,
         Event::Samples,
+        Event::Strokes { from: 70_000, most: 32 },
     ];
+    for end in [End::Whole, End::Stopped, End::Lost, End::NotAllowed] {
+        events.push(Event::Answered(Answer::Typed(Typed { end, count: 70_000, left_out: 2 })));
+    }
     for key in Key::ALL {
         let touches = [Touch::Press(key), Touch::Repeat(key), Touch::Hold(key), Touch::Release(key)];
         events.extend(touches.map(|touch| Event::Touch { touch, is_ok: key == Key::Ok }));
@@ -217,8 +271,11 @@ fn each_event() -> Vec<Vec<u8>> {
         Clock { hours: Hours::Half { midnight: 12 }, order: Order::MonthDayYear, ..CLOCK },
         CLOCK,
     ];
-    let called =
-        |event, clock| Called { now: 77, language: Language::Portuguese, turn: Turn::Portrait, clock, reached, event };
+    let battery = Battery { percent: Some(80), is_charging: true };
+    let called = |event, clock| {
+        let (language, turn) = (Language::Portuguese, Turn::Portrait);
+        Called { now: 77, language, turn, clock, battery, reached, event }
+    };
     let events = events.into_iter().map(|event| as_bytes(called(event, CLOCK)));
     events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock)))).collect()
 }
@@ -243,8 +300,29 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::PlayNext(Tune::new(&notes[..1], other)),
         Request::Stream { rate: 44_100 },
         Request::Silence,
+        Request::Light(Some(Glow::new(Rgb::new(1, 2, 3)).holding_charge())),
+        Request::Light(None),
+        Request::Blink { color: Rgb::RED, milliseconds: 300 },
+        Request::Vibrate(Beats::new(&[300, 50])),
+        Request::Backlight(Some(40)),
+        Request::RandomBytes { most: 256 },
     ];
-    requests.map(as_bytes).to_vec()
+    let kinds = [Kind::SubGhz, Kind::Rfid, Kind::Nfc, Kind::Infrared, Kind::ContactKey];
+    let with_kind = [
+        Deed::Looked,
+        Deed::Read,
+        Deed::Saved,
+        Deed::SavedTyped,
+        Deed::Used,
+        Deed::UsedTyped,
+        Deed::Wrote,
+        Deed::AddedKey,
+        Deed::HeardReader,
+        Deed::Recorded,
+    ];
+    let deeds = [Deed::FoundFrequency, Deed::Bridged, Deed::LoggedIn, Deed::Typed, Deed::Ran, Deed::Played, Deed::Won];
+    let deeds = kinds.map(Deed::Looked).into_iter().chain(with_kind.map(|deed| deed(Kind::Nfc))).chain(deeds);
+    requests.map(as_bytes).into_iter().chain(deeds.map(|deed| as_bytes(Request::Tell(deed)))).collect()
 }
 
 fn each_did() -> Vec<Vec<u8>> {
@@ -260,9 +338,25 @@ fn each_did() -> Vec<Vec<u8>> {
             at: Some("/ext/subghz/Casa.sub"),
         },
         Wish::Hex { title: "Chave", least: 4, most: 8, bytes: &[1, 2, 3, 4] },
-        Wish::Number { title: "Vezes", least: 1, most: 99, number: 5, unit: "x" },
+        Wish::Number { title: "Vezes", least: -1, most: 99, number: 5, unit: "x" },
+        Wish::Exact { title: "Texto", longest: 255, text: " oi " },
+        Wish::Secret { title: "Senha", longest: 63 },
+        Wish::Several { title: "Juntar", ends: Ends::default(), empty: "Nenhum", top: "/ext", most: 32 },
+        Wish::Type { title: "Digitar", through: Through::Cable, count: 70_000 },
+        Wish::Type { title: "Digitar", through: Through::Bluetooth, count: 1 },
     ];
-    let signals = [Signal::Done, Signal::Failed, Signal::Working, Signal::Sending, Signal::Attention];
+    let signals = [
+        Signal::Done,
+        Signal::Failed,
+        Signal::Working,
+        Signal::Sending,
+        Signal::Attention,
+        Signal::Waiting,
+        Signal::Alarm,
+        Signal::ByteOut,
+        Signal::ByteIn,
+        Signal::ByteBroken,
+    ];
     let others = [Did::Stay, Did::Progress, Did::Moved, Did::Felt, Did::Keys, Did::Opened, Did::Returned, Did::Closed];
     let all = others.into_iter().chain(signals.map(Did::Says)).chain(wishes.map(Did::Ask));
     all.map(as_bytes).collect()
@@ -291,7 +385,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["8a530059", "b9017626", "80c98732", "04440b0b", "98a717f5"],
+        ["1caeb8fb", "6993a1c0", "df50ab35", "ba388f5a", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }
@@ -313,22 +407,43 @@ fn notes_and_samples_cross_as_they_are() {
     assert!(read_samples(&samples, &mut into).is_err());
 }
 
+#[test]
+fn strokes_cross_as_they_are_and_never_more_than_there_is_room_for() {
+    let mut strokes = vec![
+        Stroke::Letter('ã'),
+        Stroke::Letter('\n'),
+        Stroke::Key(hid::Modifiers::LEFT_CTRL | hid::Modifiers::RIGHT_ALT, hid::Key::F12),
+        Stroke::Media(hid::Media::GLOBE),
+        Stroke::Rest(u16::MAX),
+    ];
+    strokes.resize(STROKES, Stroke::Letter('🐬'));
+    let mut bytes = [0; crate::LONGEST_STROKES];
+    let mut to = Writer::new(&mut bytes);
+    to.many(&strokes, STROKES);
+    let length = to.finish().expect("the longest ones fit");
+    let mut into = [Stroke::Rest(0); STROKES];
+    assert_eq!(read_strokes(&bytes[..length], &mut into), Ok(&strokes[..]));
+    assert!(read_strokes(&bytes[..length], &mut into[1..]).is_err());
+    assert!(read_strokes(&bytes[..length - 1], &mut into).is_err());
+}
+
 /// The keyboards of the firmware count on a question that has an answer.
 #[test]
 fn a_question_without_an_answer_is_none() {
     let hex = |least, most, bytes| Wish::Hex { title: "", least, most, bytes };
     let number = |least, most| Wish::Number { title: "", least, most, number: 0, unit: "" };
+    let secret = |longest| Wish::Secret { title: "", longest };
+    let several = |most| Wish::Several { title: "", ends: Ends::default(), empty: "", top: "/ext", most };
     let is_asked = |wish| {
         let mut bytes = as_bytes(Did::Ask(wish));
         bytes.extend([0; 4]);
         Said::read(&bytes).is_ok()
     };
-    for wish in [hex(1, 32, &[7; 32]), hex(4, 4, &[]), number(0, 9_999_999), number(5, 5)] {
+    for wish in [hex(1, 32, &[7; 32]), hex(4, 4, &[]), number(i32::MIN, i32::MAX), secret(255), several(32)] {
         assert!(is_asked(wish), "{wish:?}");
     }
-    for wish in
-        [hex(0, 4, &[]), hex(5, 4, &[]), hex(1, 33, &[]), hex(1, 2, &[7; 3]), number(5, 4), number(0, 10_000_000)]
-    {
+    let bad_bytes = [hex(0, 4, &[]), hex(5, 4, &[]), hex(1, 33, &[]), hex(1, 2, &[7; 3])];
+    for wish in bad_bytes.into_iter().chain([number(5, 4), secret(0), secret(256), several(0), several(33)]) {
         assert!(!is_asked(wish), "{wish:?}");
     }
 }
@@ -339,6 +454,7 @@ fn a_card_says_what_the_app_says() {
     let card = Card::read(&bytes).expect("the compiler wrote it");
     let about = Sample::ABOUT;
     assert_eq!((card.id, card.folder, card.old_folder), (about.id, about.folder, about.old_folder));
+    assert_eq!(card.old_file, Some(("apps/Games/sample.save", "best.txt")));
     let words = |both: Both<&'static str>| [both.english, both.portuguese];
     assert_eq!([card.name.english, card.name.portuguese], words(about.name));
     assert_eq!([card.purpose.english, card.purpose.portuguese], words(about.purpose));
@@ -359,7 +475,9 @@ fn a_card_with_a_name_that_lies_is_none() {
         bytes[at..at + old.len()].copy_from_slice(new.as_bytes());
         bytes
     };
-    for (old, new) in [("Sample", "Sam\nle"), ("Sample", " ample"), ("sample", "../nfc"), ("sample", "a/samp")] {
+    for (old, new) in
+        [("Sample", "Sam\nle"), ("Sample", " ample"), ("sample", "../nfc"), ("sample", "a/samp"), ("Games", "..//.")]
+    {
         assert!(Card::read(&with(old, new)).is_err(), "{new:?}");
     }
     assert!(Card::read(&with("Sample", "Simple")).is_ok());
@@ -374,7 +492,7 @@ fn no_bytes_from_an_app_stop_the_firmware() {
     // Most of what decides something is at the start of a message.
     let place = prop_oneof![(0_usize..40), (0_usize..DESK)];
     let changes = prop::collection::vec((place, prop_oneof![any::<u8>(), Just(0), Just(0xFF)]), 0..6);
-    let reached = Reached { at: (12, 0), steps: 0, pages: 0 };
+    let reached = Reached { at: (12, 0), steps: 0, pages: 0, follows: false };
     let reached = as_bytes(reached);
     let strategy = (
         (any::<prop::sample::Index>(), any::<prop::sample::Index>(), changes, 0..DESK),

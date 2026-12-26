@@ -467,12 +467,18 @@ impl App for Tamagotchi {
                     Layout::TurnedLeft => words.keys_left,
                     Layout::TurnedRight => words.keys_right,
                 };
-                show(&View::new(words.keys, Content::Page(Page { text, scroll })));
+                show(&View::new(words.keys, Content::Page(Page::new(text, scroll))));
             }
             Screen::NewEgg { selected } => {
                 let answers = [Action::press(words.keep), Action::press(words.new_egg)];
-                let question =
-                    Question { icon: Icon::Game, thing: Name(words.title), answers: &answers, selected: *selected };
+                let question = Question {
+                    icon: Icon::Game,
+                    thing: Name(words.title),
+                    words: "",
+                    by: "",
+                    answers: &answers,
+                    selected: *selected,
+                };
                 show(&View::new(words.start_over, Content::Question(question)));
             }
             Screen::NotSaved(trouble) => {

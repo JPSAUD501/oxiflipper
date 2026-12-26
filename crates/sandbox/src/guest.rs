@@ -3,11 +3,11 @@
 use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
-    Bad, Call, Called, DESK, Did, Event, LONGEST_SAMPLES, REQUEST, Reader, Request, Said, Tune, Writer, put_entry,
-    put_reply, read_samples, show,
+    Bad, Call, Called, DESK, Did, Event, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader, Request, Said, Tune,
+    Writer, put_entry, put_reply, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Scroll, Signal, Turn, View};
-use oxiflipper_kit::{Clock, Entry, Language, NOTES, Note, SAMPLES, Sound, Trouble};
+use oxiflipper_kit::{Battery, Clock, Device, Entry, Language, NOTES, Note, SAMPLES, STROKES, Sound, Stroke, Trouble};
 
 use crate::{
     cage::{Cage, Left},
@@ -44,6 +44,7 @@ pub struct Now {
     pub turn: Turn,
     /// As it is at that time.
     pub clock: Clock,
+    pub battery: Battery,
 }
 
 /// What an app last said, which is all of its screen. Whoever draws has it, so the screen is there also while the app is at
@@ -139,21 +140,23 @@ impl Last {
 ///
 /// Nothing that it says is believed. It is copied first, since the app may change its own memory at any time, and then
 /// looked at whole.
-pub struct Guest<'s, C, F, S> {
+pub struct Guest<'s, C, F, S, D> {
     cage: C,
     files: F,
     sound: S,
+    device: D,
     screen: &'s Screen,
 }
 
-impl<'s, C: Cage, F: Files, S: Sound> Guest<'s, C, F, S> {
+impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
     /// The first thing to tell it is [`Event::Open`]. The screen is for this app from here on.
     ///
-    /// Whoever has the speaker knows what is on the display, so `sound` takes nothing while something else is.
-    pub fn new(cage: C, files: F, sound: S, screen: &'s Screen) -> Self {
+    /// Whoever has the speaker knows what is on the display, so `sound` takes nothing while something else is. The same is
+    /// so for what `device` does once.
+    pub fn new(cage: C, files: F, sound: S, device: D, screen: &'s Screen) -> Self {
         let mut last = screen.0.borrow_mut();
         (last.length, last.wakes, last.is_at_work, last.end) = (0, None, false, None);
-        Self { cage, files, sound, screen }
+        Self { cage, files, sound, device, screen }
     }
 
     /// To say what the person chose, before the app hears of it.
@@ -184,6 +187,18 @@ impl<'s, C: Cage, F: Files, S: Sound> Guest<'s, C, F, S> {
         count.inspect_err(|end| self.screen.0.borrow_mut().end = Some(*end))
     }
 
+    /// Asks the app for what is typed from this stroke on, as many as there is room for, which is at most [`STROKES`]. Fewer
+    /// are the last ones. Whoever types them wipes each.
+    pub async fn strokes<'i>(&mut self, now: Now, from: u32, into: &'i mut [Stroke]) -> Result<&'i [Stroke], End> {
+        // One more than it has room for is no answer.
+        let most = into.len().min(STROKES) as u8;
+        let length = self.answer(Event::Strokes { from, most }, now).await?;
+        let mut bytes = [0; LONGEST_STROKES];
+        let given = copy(&mut self.cage, &mut bytes, length);
+        let strokes = given.and_then(|bytes| read_strokes(bytes, into).map_err(|Bad| End::Nonsense));
+        strokes.inspect_err(|end| self.screen.0.borrow_mut().end = Some(*end))
+    }
+
     /// How long its answer is, which is on the desk now.
     async fn answer(&mut self, event: Event<'_>, now: Now) -> Result<usize, End> {
         {
@@ -211,14 +226,14 @@ impl<'s, C: Cage, F: Files, S: Sound> Guest<'s, C, F, S> {
     }
 
     async fn talk(&mut self, event: Event<'_>, now: Now) -> Result<usize, Quit> {
-        let Now { time, language, turn, clock } = now;
+        let Now { time, language, turn, clock, battery } = now;
         let reached = {
             let last = self.screen.0.borrow();
             let has_page = last.said().is_ok_and(|said| said.reached.is_some());
             has_page.then(|| last.scroll.reached())
         };
         let mut to = Writer::new(self.cage.desk());
-        to.put(Called { now: time, language, turn, clock, reached, event });
+        to.put(Called { now: time, language, turn, clock, battery, reached, event });
         // Only a name that is longer than the card can have would not fit.
         let length = to.finish().ok_or(End::Nonsense)?;
         let mut left = self.cage.call(length).await;
@@ -228,9 +243,12 @@ impl<'s, C: Cage, F: Files, S: Sound> Guest<'s, C, F, S> {
                 Wants::Next(length) => return Ok(length),
                 Wants::Answer(length) => {
                     let request = asked(copy(&mut self.cage, &mut request, length)?)?;
-                    let length = match hear(&mut self.sound, request) {
-                        Some(heard) => heard.answer(&mut self.cage),
-                        None => act(&mut self.cage, &mut self.files, request).await?,
+                    let length = if let Some(heard) = hear(&mut self.sound, request) {
+                        heard.answer(&mut self.cage)
+                    } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {
+                        length
+                    } else {
+                        act(&mut self.cage, &mut self.files, request).await?
                     };
                     self.cage.go_on(length).await
                 }
@@ -322,6 +340,30 @@ fn hear(sound: &mut impl Sound, request: Request<'_>) -> Option<Heard> {
     })
 }
 
+/// Does what is the device's to do, and says how long the answer is that is on the desk now. None is that it was something
+/// else.
+fn serve(cage: &mut impl Cage, device: &mut impl Device, request: Request<'_>) -> Option<usize> {
+    match request {
+        Request::Light(glow) => device.light(glow),
+        Request::Blink { color, milliseconds } => device.blink(color, milliseconds),
+        Request::Backlight(percent) => device.backlight(percent.map(|percent| percent.min(100))),
+        Request::Tell(deed) => device.did(deed),
+        Request::Vibrate(beats) => {
+            // There are never more of them than that.
+            let count = device.vibrate(beats.as_slice()) as u8;
+            return Some(with_reply(cage, |to| to.put(count)));
+        }
+        Request::RandomBytes { most } => {
+            let mut bytes = [0; REQUEST / 2];
+            let bytes = &mut bytes[..usize::from(most).min(REQUEST / 2)];
+            let given = device.random_bytes(bytes);
+            return Some(with_reply(cage, |to| to.put(given.ok().map(|()| &*bytes))));
+        }
+        _ => return None,
+    }
+    Some(answer(cage, Ok(())))
+}
+
 /// Does what the app asked for, and says how long the answer is that is on the desk now.
 async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>) -> Result<usize, Quit> {
     let reply = match request {
@@ -364,13 +406,19 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             }
             saved
         }
-        // Only `Asked` waits for the first two, and `hear` took the others.
+        // Only `Asked` waits for the first two, and `hear` and `serve` took the others.
         Request::Piece(_)
         | Request::Keep
         | Request::Play(_)
         | Request::PlayNext(_)
         | Request::Stream { .. }
-        | Request::Silence => return Err(End::Nonsense.into()),
+        | Request::Silence
+        | Request::Light(_)
+        | Request::Blink { .. }
+        | Request::Vibrate(_)
+        | Request::Backlight(_)
+        | Request::RandomBytes { .. }
+        | Request::Tell(_) => return Err(End::Nonsense.into()),
         Request::Size { name } => {
             let size = files.size(name).await;
             if let Ok(size) = size {

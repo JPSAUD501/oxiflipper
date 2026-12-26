@@ -185,7 +185,7 @@ impl App for RootsOfLife {
             State::Grown(_) => true,
             State::Stopped(menu) => return self.show_list(*menu, language, show),
             State::Reading(_, scroll) => {
-                let page = Page { text: words.rules, scroll };
+                let page = Page::new(words.rules, scroll);
                 return show(&View::new(words.how_to_play, Content::Page(page)));
             }
         };

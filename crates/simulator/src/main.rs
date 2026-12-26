@@ -37,8 +37,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
     for (language, suffix) in [(Language::English, "en"), (Language::Portuguese, "pt-BR")] {
         for (turn, held) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {
             let shell = |system| {
-                let settings =
-                    Settings { language, turn, is_left_handed: false, sound: None, code: None, lock_after: None };
+                let settings = Settings::new(language, turn);
                 Shell::new(system, settings)
             };
             let save = |mut shell: Shell<System>, area: Option<&str>, words: &str| {
@@ -60,6 +59,11 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
                 }
             });
             result?;
+            for guest in System::guests() {
+                let mut shell = shell(System::default());
+                shell.come(guest.scene()).map_err(|problem| format!("a guest has no room: {problem:?}"))?;
+                save(shell, None, "")?;
+            }
 
             // What the device shows by itself is the same over every area.
             let mut quick = shell(System::default());

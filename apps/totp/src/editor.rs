@@ -2,7 +2,7 @@
 
 //! A new account, or one that is changed.
 
-use oxiflipper_design::{Action, Content, Detail, Key, Line, List, Name, Row, Touch, View, step};
+use oxiflipper_design::{Action, Content, Detail, Key, LONGEST, Line, List, Name, Row, Touch, View, step};
 use oxiflipper_kit::{Answer, Ask, Change, With};
 use zeroize::Zeroizing;
 
@@ -12,8 +12,6 @@ use crate::device::Device;
 use crate::words::{WORDS, Words};
 use crate::{After, Screen, Totp, Way, Wrong, aside, count_rows, row_at};
 
-/// What one question takes. A secret can be longer, and then it comes in pieces.
-const PIECE: usize = 64;
 /// How long a code lasts comes in steps of this, and any other number can be typed.
 const STEP: u8 = 15;
 
@@ -26,9 +24,9 @@ pub struct Draft {
     pub has_changed: bool,
 }
 
-/// The secret as it is typed.
+/// The secret as it was typed.
 struct Letters {
-    bytes: Zeroizing<[u8; 4 * PIECE]>,
+    bytes: Zeroizing<[u8; Ask::LONGEST]>,
     count: usize,
 }
 
@@ -37,7 +35,6 @@ struct Letters {
 pub enum Asked {
     Name,
     Secret,
-    MoreSecret,
     Seconds,
     Counter,
 }
@@ -46,7 +43,6 @@ pub enum Asked {
 enum Field {
     Name,
     Secret,
-    MoreSecret,
     Counts,
     Algorithm,
     Digits,
@@ -60,7 +56,7 @@ enum Field {
 
 impl Default for Letters {
     fn default() -> Self {
-        Self { bytes: Zeroizing::new([0; 4 * PIECE]), count: 0 }
+        Self { bytes: Zeroizing::new([0; Ask::LONGEST]), count: 0 }
     }
 }
 
@@ -70,11 +66,10 @@ impl Letters {
     }
 
     /// What is no letter of a secret is wrong anyway, so one that takes two bytes may be cut at the end.
-    fn add(&mut self, text: &str) {
-        for (place, byte) in self.bytes[self.count..].iter_mut().zip(text.bytes()) {
-            *place = byte;
-            self.count += 1;
-        }
+    fn new(text: &str) -> Self {
+        let mut letters = Self { count: text.len().min(Ask::LONGEST), ..Self::default() };
+        letters.bytes.iter_mut().zip(text.bytes()).for_each(|(place, byte)| *place = byte);
+        letters
     }
 }
 
@@ -87,12 +82,11 @@ impl Draft {
         Some(self.account.name.as_str()).filter(|name| !name.is_empty())
     }
 
-    fn fields(&self) -> [(Field, bool); 12] {
+    fn fields(&self) -> [(Field, bool); 11] {
         let is_by_time = self.account.counts == Counts::Time;
         [
             (Field::Name, true),
             (Field::Secret, true),
-            (Field::MoreSecret, (PIECE..4 * PIECE).contains(&self.letters.count)),
             (Field::Counts, true),
             (Field::Algorithm, true),
             (Field::Digits, self.account.algorithm != Algorithm::Steam),
@@ -109,13 +103,9 @@ impl Draft {
         let account = &mut self.account;
         match (asked, answer) {
             (Asked::Name, Answer::Text(name)) => account.name = Line::from_format(format_args!("{name}")),
-            (Asked::Secret, Answer::Text(text)) => {
-                self.letters = Letters::default();
-                self.letters.add(text);
-            }
-            (Asked::MoreSecret, Answer::Text(text)) => self.letters.add(text),
+            (Asked::Secret, Answer::Secret(text)) => self.letters = Letters::new(text),
             (Asked::Seconds, Answer::Number(number)) => account.seconds = number as u8,
-            (Asked::Counter, Answer::Number(number)) => account.counter = number.into(),
+            (Asked::Counter, Answer::Number(number)) => account.counter = number.unsigned_abs().into(),
             _ => return,
         }
         self.has_changed = true;
@@ -163,20 +153,17 @@ impl Draft {
     fn question(&self, field: Field, words: &'static Words) -> Option<(Asked, Ask)> {
         let account = &self.account;
         let text =
-            |title, text: &str| Ask::Text { title, longest: PIECE, text: Line::from_format(format_args!("{text}")) };
+            |title, text: &str| Ask::Text { title, longest: LONGEST, text: Line::from_format(format_args!("{text}")) };
         Some(match field {
             Field::Name => (Asked::Name, text(words.name, account.name.as_str())),
-            // A piece that is whole is there to be corrected. A longer one is typed again.
-            Field::Secret if self.letters.count <= PIECE => (Asked::Secret, text(words.secret, self.letters.as_str())),
-            Field::Secret => (Asked::Secret, text(words.secret, "")),
-            Field::MoreSecret => (Asked::MoreSecret, text(words.more_secret, "")),
+            Field::Secret => (Asked::Secret, Ask::Secret { title: words.secret, longest: Ask::LONGEST }),
             Field::Seconds => {
                 let number = account.seconds.into();
                 (Asked::Seconds, Ask::Number { title: words.lasts, least: STEP.into(), most: 255, number, unit: "s" })
             }
             Field::Counter => {
-                let number = u32::try_from(account.counter).unwrap_or(Ask::HIGHEST).min(Ask::HIGHEST);
-                let ask = Ask::Number { title: words.counter, least: 0, most: Ask::HIGHEST, number, unit: "" };
+                let number = i32::try_from(account.counter).unwrap_or(i32::MAX);
+                let ask = Ask::Number { title: words.counter, least: 0, most: i32::MAX, number, unit: "" };
                 (Asked::Counter, ask)
             }
             _ => return None,
@@ -206,7 +193,6 @@ impl Draft {
                     };
                     text(words.secret, Detail::Text(value.into()), show);
                 }
-                Field::MoreSecret => text(words.more_secret, Detail::None, show),
                 Field::Counts => {
                     let value = if account.counts == Counts::Time { words.with_time } else { words.with_use };
                     choice(words.changes, value, show);

@@ -2,6 +2,8 @@
 
 use core::cmp::Ordering;
 
+use oxiflipper_ui::settings::Order;
+
 /// How many things of one folder there is room for, and how many bytes for all their names.
 const MOST: usize = 100;
 const NAMES: usize = 2000;
@@ -12,7 +14,7 @@ pub struct Entry<'a> {
     pub is_folder: bool,
 }
 
-/// What is in a folder: the folders first, and each kind by its name.
+/// What is in a folder, by its name, and with the folders first unless the person wants them among the files.
 pub struct Entries {
     names: [u8; NAMES],
     used: usize,
@@ -20,6 +22,7 @@ pub struct Entries {
     all: [Place; MOST],
     count: usize,
     is_cut: bool,
+    order: Order,
 }
 
 #[derive(Clone, Copy)]
@@ -30,9 +33,9 @@ struct Place {
 }
 
 impl Entries {
-    pub const fn new() -> Self {
+    pub const fn new(order: Order) -> Self {
         let nowhere = Place { start: 0, length: 0, is_folder: false };
-        Self { names: [0; NAMES], used: 0, all: [nowhere; MOST], count: 0, is_cut: false }
+        Self { names: [0; NAMES], used: 0, all: [nowhere; MOST], count: 0, is_cut: false, order }
     }
 
     pub const fn count(&self) -> usize {
@@ -52,7 +55,7 @@ impl Entries {
 
     pub fn push(&mut self, name: &str, is_folder: bool) {
         let new = Entry { name, is_folder };
-        let at = (0..self.count).find(|at| self.get(*at).is_some_and(|other| before(new, other).is_lt()));
+        let at = (0..self.count).find(|at| self.get(*at).is_some_and(|other| before(new, other, self.order).is_lt()));
         let end = self.used + name.len();
         let Some(room) = self.names.get_mut(self.used..end).filter(|_| self.count < MOST) else {
             self.is_cut = true;
@@ -66,8 +69,9 @@ impl Entries {
     }
 }
 
-fn before(one: Entry<'_>, other: Entry<'_>) -> Ordering {
-    other.is_folder.cmp(&one.is_folder).then_with(|| small_letters(one.name).cmp(small_letters(other.name)))
+fn before(one: Entry<'_>, other: Entry<'_>, order: Order) -> Ordering {
+    let by_kind = if order == Order::FoldersFirst { other.is_folder.cmp(&one.is_folder) } else { Ordering::Equal };
+    by_kind.then_with(|| small_letters(one.name).cmp(small_letters(other.name)))
 }
 
 fn small_letters(name: &str) -> impl Iterator<Item = char> {

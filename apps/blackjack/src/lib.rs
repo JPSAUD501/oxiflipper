@@ -14,7 +14,7 @@ mod words;
 use oxiflipper_cards::Deck;
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step};
 use oxiflipper_kit::{
-    About, App, Both, Change, Fault, Group, Language, License, Origin, Scene, Step as Do, Trouble, With,
+    About, App, Both, Change, Fault, Group, Language, License, OldFile, Origin, Scene, Step as Do, Trouble, With,
 };
 
 use round::{Outcome, Play, Round, Turn};
@@ -413,6 +413,8 @@ impl App for Blackjack {
             notice: include_str!("../NOTICE"),
         },
     };
+
+    const OLD_FILE: Option<OldFile> = Some(OldFile { from: ".blackjack.settings", to: "blackjack.settings" });
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 

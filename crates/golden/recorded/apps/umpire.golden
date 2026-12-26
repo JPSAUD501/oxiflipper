@@ -1,0 +1,218 @@
+# Every count of balls, strikes and outs, and what each key makes of it.
+# Made by tools/codes/boards.py, from Momentum-Apps 85b0cdb. tools/codes/umpire.c says what is in the lines.
+
+[000]
+ball: 100
+strike: 010
+out: 001
+clear: 000
+
+[001]
+ball: 101
+strike: 011
+out: 002
+clear: 000
+
+[002]
+ball: 102
+strike: 012
+out: 000
+clear: 000
+
+[010]
+ball: 110
+strike: 020
+out: 011
+clear: 000
+
+[011]
+ball: 111
+strike: 021
+out: 012
+clear: 000
+
+[012]
+ball: 112
+strike: 022
+out: 000
+clear: 000
+
+[020]
+ball: 120
+strike: 001
+out: 021
+clear: 000
+
+[021]
+ball: 121
+strike: 002
+out: 022
+clear: 000
+
+[022]
+ball: 122
+strike: 000
+out: 000
+clear: 000
+
+[100]
+ball: 200
+strike: 110
+out: 101
+clear: 000
+
+[101]
+ball: 201
+strike: 111
+out: 102
+clear: 000
+
+[102]
+ball: 202
+strike: 112
+out: 000
+clear: 000
+
+[110]
+ball: 210
+strike: 120
+out: 111
+clear: 000
+
+[111]
+ball: 211
+strike: 121
+out: 112
+clear: 000
+
+[112]
+ball: 212
+strike: 122
+out: 000
+clear: 000
+
+[120]
+ball: 220
+strike: 001
+out: 121
+clear: 000
+
+[121]
+ball: 221
+strike: 002
+out: 122
+clear: 000
+
+[122]
+ball: 222
+strike: 000
+out: 000
+clear: 000
+
+[200]
+ball: 300
+strike: 210
+out: 201
+clear: 000
+
+[201]
+ball: 301
+strike: 211
+out: 202
+clear: 000
+
+[202]
+ball: 302
+strike: 212
+out: 000
+clear: 000
+
+[210]
+ball: 310
+strike: 220
+out: 211
+clear: 000
+
+[211]
+ball: 311
+strike: 221
+out: 212
+clear: 000
+
+[212]
+ball: 312
+strike: 222
+out: 000
+clear: 000
+
+[220]
+ball: 320
+strike: 001
+out: 221
+clear: 000
+
+[221]
+ball: 321
+strike: 002
+out: 222
+clear: 000
+
+[222]
+ball: 322
+strike: 000
+out: 000
+clear: 000
+
+[300]
+ball: 000
+strike: 310
+out: 301
+clear: 000
+
+[301]
+ball: 001
+strike: 311
+out: 302
+clear: 000
+
+[302]
+ball: 002
+strike: 312
+out: 000
+clear: 000
+
+[310]
+ball: 000
+strike: 320
+out: 311
+clear: 000
+
+[311]
+ball: 001
+strike: 321
+out: 312
+clear: 000
+
+[312]
+ball: 002
+strike: 322
+out: 000
+clear: 000
+
+[320]
+ball: 000
+strike: 001
+out: 321
+clear: 000
+
+[321]
+ball: 001
+strike: 002
+out: 322
+clear: 000
+
+[322]
+ball: 002
+strike: 000
+out: 000
+clear: 000

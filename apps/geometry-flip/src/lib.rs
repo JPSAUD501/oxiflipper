@@ -330,7 +330,7 @@ impl App for GeometryFlip {
         match &self.state {
             State::Home => self.show_home(words, show),
             State::Help(scroll) => {
-                show(&View::new(words.help, Content::Page(Page { text: words.all_help, scroll })));
+                show(&View::new(words.help, Content::Page(Page::new(words.all_help, scroll))));
             }
             State::Problem(Problem::Card(trouble)) => {
                 show(&View::new(words.title, Content::Message(trouble.message(language))));

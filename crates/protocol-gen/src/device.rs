@@ -314,7 +314,10 @@ impl Device<'_> {
         for operation in operations.iter().filter(|operation| operation.is_job) {
             writeln!(out, "Self::{} => Some({}),", pascal(operation.field.name()), operation.longest_ms)?;
         }
-        out.push_str("_ => None,\n}\n}\n}\n\n");
+        out.push_str("_ => None,\n}\n}\n\n/// Whether only the person says yes to it, with a key of the device, however much the program may do.\n");
+        let asks = operations.iter().filter(|operation| operation.needs_yes);
+        let asks: Vec<_> = asks.map(|operation| format!("Self::{}", pascal(operation.field.name()))).collect();
+        writeln!(out, "pub const fn needs_yes(self) -> bool {{\nmatches!(self, {})\n}}\n}}\n", asks.join(" | "))?;
 
         out.push_str("impl<'a> Request<'a> {\npub const fn operation(&self) -> Option<Operation> {\nSome(match self {\nSelf::Unknown => return None,\n");
         for operation in &operations {

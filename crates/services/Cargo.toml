@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-services"
+description = "What the device decides while nobody looks: the battery, the alarms, the log, and what went wrong last time"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-parts.workspace = true
+oxiflipper-storage = { path = "../storage" }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

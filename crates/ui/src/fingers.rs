@@ -76,6 +76,10 @@ impl Fingers {
         self.contacts.iter().any(Option::is_some)
     }
 
+    pub fn is_arrow_down(&self) -> bool {
+        [Key::Up, Key::Down, Key::Left, Key::Right].into_iter().any(|key| self.is_down(key))
+    }
+
     /// Whether OK is down, and what it does then is neither done nor waits for it to come up.
     pub fn is_ok_on_its_way(&self) -> bool {
         self.is_down(Key::Ok) && self.keys.is_on_its_way(Key::Ok) && self.keys.armed().is_none()

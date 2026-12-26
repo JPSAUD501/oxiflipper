@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::Drawing;
-use oxiflipper_kit::{App, Both, Group, License, Origin, Rights};
+use oxiflipper_kit::{App, Both, Group, License, OldFile, Origin, Rights};
 
 use crate::wire::{Bad, Reader, crosses_as};
 
@@ -21,6 +21,9 @@ pub struct Card<'a> {
     /// Its folder in `/ext/apps_data`, and the one that an older version of it had, from the root of the card.
     pub folder: &'a str,
     pub old_folder: Option<&'a str>,
+    /// The one file that an older version kept, from the root of the card, and what the app calls it now. It is
+    /// [`App::OLD_FILE`].
+    pub old_file: Option<(&'a str, &'a str)>,
     pub version: &'a str,
     /// The version of Oxiflipper that it was built with.
     pub made_for: &'a str,
@@ -53,6 +56,7 @@ impl Written {
             .byte(group(about.group))
             .text(about.folder)
             .maybe(about.old_folder)
+            .old_file(A::OLD_FILE)
             .text(version)
             .text(env!("CARGO_PKG_VERSION"))
             .text(maker);
@@ -98,6 +102,16 @@ impl Written {
         self.text(text.english).text(text.portuguese)
     }
 
+    const fn old_file(self, file: Option<OldFile>) -> Self {
+        match file {
+            Some(OldFile { from, to }) => {
+                assert!(is_path(from) && is_path(to), "it is not the name of a file");
+                self.byte(1).text(from).text(to)
+            }
+            None => self.byte(0),
+        }
+    }
+
     const fn maybe(self, text: Option<&str>) -> Self {
         match text {
             Some(text) => self.byte(1).text(text),
@@ -124,9 +138,30 @@ const fn is_name(name: &str) -> bool {
     letters > 0 && letters <= LONGEST_NAME && bytes[0] != b' ' && bytes[bytes.len() - 1] != b' '
 }
 
+/// Whether each part of it is the name of a file or of a folder, so that it leads to nothing outside of where it starts.
+const fn is_path(path: &str) -> bool {
+    let mut rest = path.as_bytes();
+    let mut at = 0;
+    while at < rest.len() {
+        if rest[at] == b'/' {
+            let (part, others) = rest.split_at(at);
+            if !is_plain_part(part) {
+                return false;
+            }
+            (rest, at) = (others.split_at(1).1, 0);
+        } else {
+            at += 1;
+        }
+    }
+    is_plain_part(rest)
+}
+
 /// Whether it names a file or a folder and nothing else, on any card.
 const fn is_plain(name: &str) -> bool {
-    let bytes = name.as_bytes();
+    is_plain_part(name.as_bytes())
+}
+
+const fn is_plain_part(bytes: &[u8]) -> bool {
     let mut at = 0;
     while at < bytes.len() {
         if !(bytes[at].is_ascii_alphanumeric() || matches!(bytes[at], b'_' | b'-' | b' ' | b'.')) {
@@ -194,6 +229,7 @@ impl<'a> Card<'a> {
             group: from.take()?,
             folder: from.take()?,
             old_folder: from.take()?,
+            old_file: if from.take()? { Some((from.take()?, from.take()?)) } else { None },
             version: from.take()?,
             made_for: from.take()?,
             maker: from.take()?,
@@ -207,6 +243,7 @@ impl<'a> Card<'a> {
         let is_icon = card.icon.is_none_or(|icon| (icon.width(), icon.height()) == (ICON, ICON));
         let is_right = [card.name.english, card.name.portuguese].into_iter().all(is_name)
             && [card.id, card.folder].into_iter().all(is_plain)
+            && card.old_file.is_none_or(|(from, to)| is_path(from) && is_path(to))
             && is_icon;
         if is_right { Ok(card) } else { Err(Bad) }
     }

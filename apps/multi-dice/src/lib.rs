@@ -282,16 +282,25 @@ const UNSAVED: &[Step] = &[RIGHT, RIGHT, OK, OK, OK, RIGHT, BACK, DOWN, DOWN, DO
 mod tests {
     use super::*;
     use oxiflipper_design::{Fit, Frame, Moment, Turn};
-    use oxiflipper_kit::{Hours, Random};
-    use oxiflipper_stage::{CLOCK, Silence, Slot};
+    use oxiflipper_kit::{Battery, Hours, Random};
+    use oxiflipper_stage::{CLOCK, Silence, Slot, Still};
 
     /// Chance decides which of the words there are, so no picture of a scene shows that all of them fit.
     #[test]
     fn every_answer_and_every_dare_fits() {
         let (language, turn) = (Language::English, Turn::Landscape);
         let (mut random, mut slot) = (Random::new(1), Slot::new(Card::Out));
-        let mut with =
-            With { now: 0, language, turn, clock: CLOCK, random: &mut random, files: &mut slot, sound: &mut Silence };
+        let mut with = With {
+            now: 0,
+            language,
+            turn,
+            clock: CLOCK,
+            battery: Battery::default(),
+            random: &mut random,
+            files: &mut slot,
+            sound: &mut Silence,
+            device: &mut Still,
+        };
         let mut app = MultiDice::open(None, &mut with);
         app.score = Score([score::MOST, 999]);
         app.fell_at = Some(Clock { hours: Hours::Half { midnight: 0 }, ..CLOCK });

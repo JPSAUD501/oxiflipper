@@ -509,7 +509,7 @@ impl FlizzerTracker {
             Item::Position(_) => self.open(Place::Position, 0),
             Item::Channel(channel) => {
                 let pattern = self.song.at(self.position())[channel];
-                let most = u32::from(self.song.patterns());
+                let most = self.song.patterns().into();
                 let ask = Ask::Number { title: words.pattern, least: 0, most, number: pattern.into(), unit: "" };
                 self.wish(Wish::Channel(channel), ask)
             }
@@ -639,7 +639,7 @@ impl FlizzerTracker {
         self.wish(Wish::SaveSong, Ask::Name { title: words.name, ends: file::SONG, name, own: None })
     }
 
-    fn ask_number(&mut self, wish: Wish, title: &'static str, least: u32, most: u32, number: u32) -> Change {
+    fn ask_number(&mut self, wish: Wish, title: &'static str, least: i32, most: i32, number: i32) -> Change {
         self.wish(wish, Ask::Number { title, least, most, number: number.clamp(least, most), unit: "" })
     }
 

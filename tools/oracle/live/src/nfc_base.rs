@@ -3,8 +3,11 @@
 //! What every family of NFC cards stands on. The reasons are in the README of the oracle, under "NFC".
 
 mod card;
-mod files;
+pub mod files;
 mod readers;
+
+pub use files::text;
+pub use readers::heard_frame;
 
 use oxiflipper_golden::quote;
 use oxiflipper_nfc::blocks::{Application, Ats, Message, Work};
@@ -65,7 +68,7 @@ pub fn unhex(text: &str) -> Vec<u8> {
     digits.map(|two| u8::from_str_radix(two, 16).expect("it is hex")).collect()
 }
 
-fn spaced(bytes: &[u8]) -> String {
+pub fn spaced(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ")
 }
 

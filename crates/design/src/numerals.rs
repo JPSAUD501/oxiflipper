@@ -11,7 +11,7 @@ macro_rules! numeral {
     ($($row:literal)+) => { const { &drawing!($($row)+) } };
 }
 
-/// The digits, and what goes between and after them. Nothing else has a large form.
+/// The digits, and what goes before, between and after them. Nothing else has a large form.
 const fn numeral(character: char) -> Option<&'static Drawing<'static>> {
     Some(match character {
         '0' => numeral![
@@ -223,15 +223,49 @@ const fn numeral(character: char) -> Option<&'static Drawing<'static>> {
             ".##"
             "##."
         ],
+        // As wide as each other, so that nothing moves as one takes the place of the other.
         '-' => numeral![
+            "......"
+            "......"
+            "......"
+            "......"
+            "......"
+            "......"
+            "######"
+            "######"
+            "......"
+            "......"
+            "......"
+            "......"
+            "......"
+            "......"
+        ],
+        '+' => numeral![
+            "......"
+            "......"
+            "......"
+            "......"
+            "..##.."
+            "..##.."
+            "######"
+            "######"
+            "..##.."
+            "..##.."
+            "......"
+            "......"
+            "......"
+            "......"
+        ],
+        // Between two groups of digits.
+        ' ' => numeral![
             "....."
             "....."
             "....."
             "....."
             "....."
             "....."
-            "#####"
-            "#####"
+            "....."
+            "....."
             "....."
             "....."
             "....."
@@ -263,7 +297,68 @@ pub fn numerals_width(text: &str) -> i32 {
     text.chars().filter_map(numeral).map(|drawing| drawing.width() + GAP).sum::<i32>().max(GAP) - GAP
 }
 
+/// One number over the words of a screen, as large as there is room for: at twice the size when it can be. When the
+/// display is too narrow for that, what is on both sides of the ":" or the space goes one over the other, as the hours
+/// and the minutes of a clock on a wall.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Size {
+    Plain,
+    Double,
+    Stacked,
+}
+
+const PARTS: [char; 2] = [':', ' '];
+
+impl Size {
+    pub fn for_room(text: &str, width: i32, height: i32) -> Self {
+        let fits = |size: &Self| {
+            let (wide, tall) = size.of(text);
+            wide <= width && tall <= height
+        };
+        // Three groups in a column are no number any more.
+        let is_pair = text.matches(PARTS).count() == 1;
+        let all = [Self::Double, Self::Stacked].into_iter().filter(|size| is_pair || *size != Self::Stacked);
+        all.into_iter().find(fits).unwrap_or(Self::Plain)
+    }
+
+    /// How wide and how tall the number is.
+    pub fn of(self, text: &str) -> (i32, i32) {
+        match self {
+            Self::Plain => (numerals_width(text), NUMERAL_HEIGHT),
+            Self::Double => (2 * numerals_width(text), 2 * NUMERAL_HEIGHT),
+            Self::Stacked => {
+                let widest = text.split(PARTS).map(numerals_width).max().unwrap_or(0);
+                (2 * widest, 4 * NUMERAL_HEIGHT + 2 * GAP)
+            }
+        }
+    }
+}
+
 impl Canvas<'_> {
+    /// Writes a number in this size, around the middle of a place as wide as this one.
+    pub(crate) fn write_number(&mut self, text: &str, size: Size, width: i32, y: i32) {
+        let large = |canvas: &mut Self, text: &str, y| {
+            let mut left = (width - 2 * numerals_width(text)) / 2;
+            for drawing in text.chars().map(numeral) {
+                let Some(drawing) = drawing else {
+                    canvas.worsen(Fit::Broken);
+                    continue;
+                };
+                canvas.draw_large(drawing, left, y);
+                left += 2 * (drawing.width() + GAP);
+            }
+        };
+        match size {
+            Size::Plain => self.write_numerals(text, (width - numerals_width(text)) / 2, y),
+            Size::Double => large(self, text, y),
+            Size::Stacked => {
+                for (part, row) in text.split(PARTS).zip(0..) {
+                    large(self, part, y + row * 2 * (NUMERAL_HEIGHT + GAP));
+                }
+            }
+        }
+    }
+
     /// Writes the digits from this corner. A character with no large form is left out, and breaks the picture.
     pub fn write_numerals(&mut self, text: &str, x: i32, y: i32) {
         let mut left = x;

@@ -47,6 +47,13 @@ pub mod common {
     pub const SEND: Both = Both("Send", "Enviar");
     /// What Back does while something goes on.
     pub const STOP: Both = Both("Stop", "Parar");
+    pub const NEVER: Both = Both("Never", "Nunca");
+    pub const ALLOWED: Both = Both("Allowed", "Permitido");
+    /// Whoever asked did not wait for the answer.
+    pub const EXPIRED: Both = Both("Expired", "Expirou");
+    pub const FAILED: Both = Both("Failed", "Falhou");
+    /// So many screens are open, each with something to lose, that there is no room for one more.
+    pub const TOO_MANY: Both = Both("Go back first", "Volte antes");
 }
 
 /// How the device is held.
@@ -66,7 +73,10 @@ pub(crate) const QUICK: Both = Both("Shortcuts", "Atalhos");
 pub(crate) const LOCK: Both = Both("Lock", "Bloquear");
 pub(crate) const TURN: Both = Both("Turn", "Girar tela");
 pub(crate) const SOUND: Both = Both("Sound", "Som");
-pub(crate) const GO_HOME: Both = Both("Go home", "Ir ao início");
+pub(crate) const VOLUME: Both = Both("Volume", "Volume");
+pub(crate) const DISPLAY_LIGHT: Both = Both("Display light", "Luz da tela");
+pub(crate) const SETTINGS: Both = Both("Settings", "Ajustes");
+pub(crate) const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
 pub(crate) const TURN_OFF: Both = Both("Turn off", "Desligar");
 pub(crate) const WAITING: Both = Both("Something is waiting", "Algo espera você");
 pub(crate) const PRESS_BACK: Both = Both("Press Back", "Aperte Voltar");

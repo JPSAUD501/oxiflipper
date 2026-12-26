@@ -33,8 +33,9 @@ const ANSWER: u32 = 700;
 const READ: u32 = 700;
 /// After a thought of this long it is shown how far it is, and the person feels when it is over.
 const LONG: u32 = 3_000;
-/// From one short vibration to the next.
-const BUZZ: u32 = 150;
+/// In milliseconds, on and off: something began, or the Flipper is ready.
+const BUMP: &[u16] = &[20];
+const END: &[u16] = &[50, 100, 50, 100, 50, 100, 50];
 
 pub struct Chess {
     game: Game,
@@ -45,9 +46,6 @@ pub struct Chess {
     /// When the last move was made.
     moved: u32,
     cursor: u8,
-    /// How many short vibrations are still to come, and when the next one is.
-    buzzes: u8,
-    buzz: u32,
     /// The list is over the board, with this row selected.
     menu: Option<usize>,
     /// Why the card does not have the game or the settings.
@@ -136,7 +134,7 @@ impl Chess {
         self.go_on(with.now);
         self.keep(with);
         if matches!(self.state, State::Over { .. }) {
-            self.vibrate(4, with.now);
+            self.vibrate(END, with);
             self.say(Phrase::End, with);
         }
     }
@@ -164,14 +162,14 @@ impl Chess {
         self.cursor = first_cursor(self.below());
         self.go_on(with.now);
         self.keep(with);
-        self.vibrate(1, with.now);
+        self.vibrate(BUMP, with);
         self.say(Phrase::NewGame, with);
         Change::Opened
     }
 
-    fn vibrate(&mut self, times: u8, now: u32) {
+    fn vibrate(&self, beats: &[u16], with: &mut With<'_>) {
         if self.settings.has_vibration {
-            (self.buzzes, self.buzz) = (times, now);
+            with.device.vibrate(beats);
         }
     }
 
@@ -237,7 +235,6 @@ impl Chess {
 
     fn open_menu(&mut self) -> Change {
         self.menu = Some(0);
-        self.buzzes = 0;
         Change::Opened
     }
 
@@ -449,8 +446,6 @@ impl App for Chess {
             state: State::Person { picked: None },
             moved: with.now,
             cursor: 0,
-            buzzes: 0,
-            buzz: with.now,
             menu: None,
             trouble: None,
             speech: None,
@@ -461,7 +456,7 @@ impl App for Chess {
         if !app.has_person() {
             app.menu = Some(0);
         }
-        app.vibrate(1, with.now);
+        app.vibrate(BUMP, with);
         app.say(Phrase::Greeting, with);
         app
     }
@@ -535,9 +530,6 @@ impl App for Chess {
         if self.menu.is_some() {
             return None;
         }
-        if self.buzzes > 0 {
-            return Some(self.buzz);
-        }
         match self.state {
             State::Thinking { .. } => Some(self.moved),
             State::Chosen(_) => Some(self.moved.wrapping_add(ANSWER)),
@@ -547,11 +539,6 @@ impl App for Chess {
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
-        if self.buzzes > 0 {
-            self.buzzes -= 1;
-            self.buzz = with.now.wrapping_add(BUZZ);
-            return Change::Felt;
-        }
         match &mut self.state {
             State::Thinking { mind, percent } => {
                 let game = &self.game;
@@ -559,7 +546,7 @@ impl App for Chess {
                 if let Some(by) = chosen.flatten() {
                     self.state = State::Chosen(by);
                     if with.now.wrapping_sub(self.moved) >= LONG {
-                        self.vibrate(1, with.now);
+                        self.vibrate(BUMP, with);
                     }
                     return Change::Progress;
                 }

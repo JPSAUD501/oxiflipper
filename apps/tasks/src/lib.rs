@@ -259,13 +259,13 @@ impl App for Tasks {
             Screen::Task { selected } => self.show_task(*selected, words, show),
             Screen::About(scroll) => {
                 let action = Some(Action::press(words.edit));
-                let page = Content::Page(Page { text: task.about, scroll });
+                let page = Content::Page(Page::new(task.about, scroll));
                 show(&View { action, ..View::new(Name(task.name), page) });
             }
             Screen::Sure { selected } => {
                 let answers = [Action::press(words.keep), Action::press(words.delete)];
                 let (icon, thing) = (Icon::Trash, Name(task.name));
-                let question = Question { icon, thing, answers: &answers, selected: *selected };
+                let question = Question { icon, thing, words: "", by: "", answers: &answers, selected: *selected };
                 show(&View::new(words.delete_question, Content::Question(question)));
             }
             Screen::NotRead(Problem::Card(trouble)) => {

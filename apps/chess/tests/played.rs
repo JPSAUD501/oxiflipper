@@ -113,7 +113,7 @@ fn the_end_is_felt_and_stays_until_it_was_seen() {
         stage.tap(Key::Ok);
         assert_eq!(saved(&stage), end);
         stage.wait(2_000);
-        assert_eq!(stage.felt(), felt);
+        assert_eq!(stage.shaken().len(), felt);
         assert_eq!(!stage.samples().is_empty(), has_signals);
         stage.press(Key::Ok);
         assert!(saved(&stage).ends_with(" w KQkq - 0 1\n"));

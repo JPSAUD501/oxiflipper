@@ -41,7 +41,7 @@ fn card() -> Vec<u8> {
     }
     to.put(9_u8);
     to.put("sample");
-    to.put(None::<&str>);
+    [None::<&str>; 2].into_iter().for_each(|text| to.put(text));
     ["1.0", "0.1", "Someone"].into_iter().for_each(|text| to.put(text));
     [None::<&str>; 2].into_iter().for_each(|text| to.put(text));
     to.put(None::<u8>);

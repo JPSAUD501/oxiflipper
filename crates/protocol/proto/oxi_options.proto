@@ -27,6 +27,9 @@ message Operation {
   bool is_planned = 4;
   // Where a model finds it. NONE for what only a person or another program uses.
   Tool tool = 5;
+  // No program ever does it alone, paired or not: the device asks the person, and only a key of the device says yes. A no
+  // is answered with REFUSED, a minute without an answer with NOT_ANSWERED, and a locked device with LOCKED.
+  bool needs_yes = 6;
 }
 
 // The tools that a model is given. A few with several operations each are chosen better than one for every operation. All

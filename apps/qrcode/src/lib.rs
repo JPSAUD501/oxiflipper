@@ -265,8 +265,14 @@ impl App for QrCode {
             (Screen::Details { selected }, Some(shown)) => self.details(shown, selected, words, show),
             (Screen::Sure { selected }, Some(shown)) => {
                 let answers = [Action::press(words.go_on), Action::press(words.leave)];
-                let question =
-                    Question { icon: Icon::Pencil, thing: Name(shown.text.as_str()), answers: &answers, selected };
+                let question = Question {
+                    icon: Icon::Pencil,
+                    thing: Name(shown.text.as_str()),
+                    words: "",
+                    by: "",
+                    answers: &answers,
+                    selected,
+                };
                 show(&View::new(words.leave_it, Content::Question(question)));
             }
             (Screen::Problem(Problem::TooLong) | Screen::Code | Screen::Details { .. } | Screen::Sure { .. }, _) => {

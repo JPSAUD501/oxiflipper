@@ -36,21 +36,23 @@ class Trial:
     def __init__(self, firmware: Path, emulator: Path, *given: str, counts: bool = True):
         sys.path.insert(0, str(emulator / "scripts"))
         # Short, because the path of a socket has at most 107 bytes.
-        name = f"trial-{os.getpid()}"
+        self.name = f"trial-{os.getpid()}"
         self.emulator = emulator
-        self.device = emulator / "devices" / name
+        self.device = emulator / "devices" / self.name
         shutil.rmtree(self.device, ignore_errors=True)
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
-        call = [sys.executable, str(emulator / "flipperemu"), "--device", name, "run", "--firmware", str(firmware)]
-        call += ["--headless", "--audio", "none", "--no-sd", *given]
+        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
         if counts:
             call += ["--", "-icount", "shift=4,sleep=off"]
         with self.said.open("wb") as output:
             self.process = subprocess.Popen(
                 call, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True
             )
+
+    def launcher(self, *call: str) -> list[str]:
+        return [sys.executable, str(self.emulator / "flipperemu"), "--device", self.name, *call]
 
     def __enter__(self) -> "Trial":
         return self

@@ -3,7 +3,7 @@
 //! Whether a key counts right now. A key is for the picture that was there as it went down, so none may land on what
 //! came in its place. [`Keys`](oxiflipper_design::Keys) knows what the finger did, and this what it was meant for.
 
-use oxiflipper_design::{Begins, Key, Meaning, TAP, Takes};
+use oxiflipper_design::{Begins, Key, Meaning, TAP, Takes, Touch};
 
 /// How long keys are ignored after a screen changes by itself, so that none lands on what was not there yet. The second
 /// half of a double tap comes in this time, too.
@@ -47,6 +47,8 @@ pub struct Guards {
     fingers: [Option<Wait>; 6],
     /// What each key did as it went down, in the order of [`Key`]. It does that or nothing, however late it speaks.
     began_as: [Option<Meaning>; 6],
+    /// What OK did when it is held, where that is something else.
+    began_held: Option<Meaning>,
     /// What cannot be taken back, with each key that was down as another screen came, or right before. The finger that
     /// did something there is not for what is here.
     stale: [Option<Wait>; 6],
@@ -67,6 +69,7 @@ impl Guards {
         Self {
             fingers: [None; _],
             began_as: [None; _],
+            began_held: None,
             stale: [None; _],
             unsure: [None; _],
             settling: None,
@@ -126,6 +129,15 @@ impl Guards {
         } else {
             Begins::Pressed
         })
+    }
+
+    /// OK also has a second use here, when it is held. `begins` is what counts of a press. When it is too early for what
+    /// the second one does, only the press is left.
+    pub fn begin_held(&mut self, held: Option<Meaning>, begins: Option<Begins>) -> Option<Begins> {
+        self.began_held = held;
+        let waits = [self.unread, self.stale[Key::Ok as usize]];
+        let is_early = held.is_some_and(|held| held.commits) && waits.iter().any(Option::is_some);
+        begins.map(|begins| if is_early && begins == Begins::Pressed { Begins::OnlyPressed } else { begins })
     }
 
     /// The key is up.
@@ -225,9 +237,20 @@ impl Guards {
         self.unread = self.unread.filter(is_on);
     }
 
-    pub fn began_as(&self, key: Key) -> Option<Meaning> {
-        self.began_as[key as usize]
+    /// What was there for this touch as its key went down.
+    pub fn began_as(&self, touch: Touch) -> Option<Meaning> {
+        let first = self.began_as[key_of(touch) as usize];
+        if touch == Touch::Hold(Key::Ok) { self.began_held.or(first) } else { first }
     }
+
+    pub const fn began_held(&self) -> Option<Meaning> {
+        self.began_held
+    }
+}
+
+pub const fn key_of(touch: Touch) -> Key {
+    let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
+    key
 }
 
 #[cfg(test)]

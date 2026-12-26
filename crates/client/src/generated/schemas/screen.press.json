@@ -234,6 +234,28 @@
         "type": "string",
         "maxLength": 32,
         "description": "What Back does."
+      },
+      "held": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "is_held": {
+            "type": "boolean",
+            "description": "OK has to be held."
+          },
+          "sends": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "is_held",
+          "sends"
+        ],
+        "description": "What a held OK does, on the selected row or on the whole screen, where a press does something else. \"screen.press\" does it with \"is_held\"."
       }
     },
     "required": [

@@ -19,12 +19,12 @@ use oxiflipper_storage::{
     Fault, Stamp,
     sd::{self, Pace, Slot},
 };
-use oxiflipper_turns::Turn;
 
 use crate::{
+    calendar,
     interrupts::Interrupts,
     shared::{DisplayAndCard, Shared, Supply},
-    turns::Turns,
+    turns::{Turn, Turns},
 };
 
 pub type Keeper = oxiflipper_card::Keeper<CriticalSectionRawMutex, Socket, Device>;
@@ -121,7 +121,7 @@ impl Drop for Grounded<'_> {
     }
 }
 
-pub struct OnBus<'a>(Turn<'a, CriticalSectionRawMutex, DisplayAndCard>);
+pub struct OnBus<'a>(Turn<'a, DisplayAndCard>);
 
 impl sd::Turn for OnBus<'_> {
     type Line<'a>
@@ -225,21 +225,9 @@ impl Outside for Device {
         Instant::now().as_micros() as u32
     }
 
-    /// Straight from the registers. Whoever sets the clock has it, and to read it changes nothing.
     fn date(&self) -> Stamp {
-        if !pac::RTC.isr().read().inits() {
-            return Stamp::EARLIEST;
-        }
-        // The date stands still from the first read to the second, so the two belong together.
-        let (time, date) = (pac::RTC.tr().read(), pac::RTC.dr().read());
-        Stamp {
-            year: 2000 + u16::from(date.yt() * 10 + date.yu()),
-            month: u8::from(date.mt()) * 10 + date.mu(),
-            day: date.dt() * 10 + date.du(),
-            hour: time.ht() * 10 + time.hu(),
-            minute: time.mnt() * 10 + time.mnu(),
-            second: time.st() * 10 + time.su(),
-        }
+        let now = calendar::now();
+        Stamp { year: now.year, month: now.month, day: now.day, hour: now.hour, minute: now.minute, second: now.second }
     }
 
     async fn wait(&self, millis: u32) {

@@ -24,6 +24,8 @@ mod nfc_base;
 mod nfc_cards;
 mod nfc_chip;
 mod nfc_describe;
+mod nfc_desfire;
+mod nfc_felica;
 mod nfc_talk;
 mod nfc_ultralight;
 mod packs;
@@ -57,6 +59,8 @@ const AREAS: &[(&str, &[Record])] = &[
     ("nfc", &[nfc::record, nfc_talk::record, nfc_describe::record]),
     ("nfc-base", &[nfc_base::record]),
     ("nfc-chip", &[nfc_chip::record]),
+    ("nfc-desfire", &[nfc_desfire::record]),
+    ("nfc-felica", &[nfc_felica::record]),
     ("nfc-ultralight", &[nfc_ultralight::record]),
     ("cc1101", &[cc1101::record]),
     ("ibutton", &[ibutton::record]),

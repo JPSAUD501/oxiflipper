@@ -30,6 +30,8 @@ pub struct Operation {
     pub longest_ms: u32,
     /// No firmware does it yet.
     pub is_planned: bool,
+    /// Only the person says yes to it, on the device.
+    pub needs_yes: bool,
     /// The name of a choice of `oxi.Tool`, when a model gets it.
     pub tool: Option<String>,
     /// The field that says what it acts on.
@@ -120,7 +122,7 @@ impl Definitions {
                 return Err(format!("{name} does not say what effect it has").into());
             }
             let is = |name: &str| option.get_field_by_name(name).and_then(|value| value.as_bool()).unwrap_or(false);
-            let (is_job, is_planned) = (is("is_job"), is("is_planned"));
+            let (is_job, is_planned, needs_yes) = (is("is_job"), is("is_planned"), is("needs_yes"));
             let longest_ms = option.get_field_by_name("longest_ms").and_then(|value| value.as_u32()).unwrap_or(0);
             if is_job == (longest_ms == 0) {
                 return Err(format!("{name}: a job, and nothing else, says how long it may take").into());
@@ -141,6 +143,7 @@ impl Definitions {
                 is_job,
                 longest_ms,
                 is_planned,
+                needs_yes,
                 tool,
                 target,
             });
