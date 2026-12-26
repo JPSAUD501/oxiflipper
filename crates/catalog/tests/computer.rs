@@ -545,6 +545,18 @@ fn the_microphone_is_open_only_while_ok_is_down() {
 }
 
 #[test]
+fn the_picture_says_at_once_that_the_keys_are_for_another_program() {
+    let mut port = Port::on("meeting");
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.shell.change_for_program("computer.program", Some("signal")).ok(), Some(()));
+    port.device.shell.picture();
+    // The remote hears of it with the next thing that its work says.
+    port.world.parts.computer.set_lamps(Lamps { num_lock: true, ..Lamps::default() });
+    port.run();
+    assert!(port.device.shell.picture().is_some());
+}
+
+#[test]
 fn nothing_goes_on_by_itself_when_a_lost_computer_is_back() {
     let mut port = Port::on("clicker");
     port.press(&[Key::Up, Key::Ok]);
