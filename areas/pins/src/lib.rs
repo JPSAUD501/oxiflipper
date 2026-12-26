@@ -12,8 +12,8 @@
 use oxiflipper_design::{Icon, Signal, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, JobFound, PinsPower, PinsPowerRail, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Beside, Card, Change, Ending, Entry, Errand, Nature, Returned, Route, Says, Shown, Sight,
-    Spot, Step, To, Told, Work as _,
+    Answer, Area, Around, Arrival, At, Beside, Card, Change, Ending, Entry, Errand, Nature, Returned, Route, Says,
+    Shown, Sight, Spot, Step, To, Told, Work as _,
 };
 
 mod agent;
@@ -49,7 +49,7 @@ use modules::Modules;
 use monitor::Monitor;
 use naming::{Naming, Next};
 pub use options::*;
-use over::{InUse, Over, show_no_power, show_not_opened};
+use over::{InUse, LostPower, Over, show_no_power, show_not_opened};
 use serial::Serial;
 use sfp::Sfp;
 pub use sfp::{Live, Module};
@@ -296,7 +296,7 @@ impl Area for Pins {
         ],
         files: &[],
         operations: agent::OPERATIONS,
-        guests: &[],
+        guests: &[&over::LOST_POWER],
     };
     type Options = Options;
     type Work = Work;
@@ -391,6 +391,11 @@ impl Area for Pins {
 
     fn work(&self) -> Option<Work> {
         self.does().map(|does| Work { does, takes_over: self.takes_over, until: self.until })
+    }
+
+    fn unheard(found: &Found) -> Option<Arrival> {
+        let Found::Supply(Supply::Failed(fault)) = found else { return None };
+        Some(LostPower::because(*fault))
     }
 
     fn lasting(beside: Beside, _: &Options) -> Option<Work> {

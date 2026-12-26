@@ -511,10 +511,19 @@ fn the_microphone_is_open_only_while_ok_is_down() {
     assert_eq!(port.sent(), [keyboard(NONE, None)]);
     // Up turns it on and leaves it so, and then OK turns it off.
     let microphone = tap(Modifiers::LEFT_CTRL, letter('d'));
+    let shines = |port: &mut Port| {
+        port.wait(1000);
+        (0..20).any(|_| {
+            port.wait(100);
+            port.device.shell.light().is_some()
+        })
+    };
     port.press(&[Key::Up]);
     assert_eq!((port.sent(), port.ok().as_str()), (microphone.clone(), "Mute"));
+    assert!(shines(&mut port), "the light says that it is on");
     port.press(&[Key::Ok]);
     assert_eq!((port.sent(), port.ok().as_str()), (microphone, "Talk"));
+    assert!(!shines(&mut port));
     // It is not as this device took it for.
     port.press(&[Key::Down, Key::Left]);
     assert_eq!((port.sent(), port.ok().as_str()), (vec![], "Mute"));
