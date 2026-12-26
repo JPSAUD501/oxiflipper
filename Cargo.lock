@@ -3096,6 +3096,7 @@ name = "oxiflipper-sandbox"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
+ "oxiflipper-apps",
  "oxiflipper-calls",
  "oxiflipper-design",
  "oxiflipper-hash",
@@ -3105,6 +3106,7 @@ dependencies = [
  "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
  "proptest",
 ]
@@ -3393,6 +3395,17 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-kit",
+]
+
+[[package]]
+name = "oxiflipper-trash"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
 ]
 
 [[package]]

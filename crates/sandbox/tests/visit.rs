@@ -3,175 +3,25 @@
 //! An app in the real shell: who gets which key, what happens behind the quick panel, how it closes, and the questions that
 //! it asks. The app is a made-up one that answers what a test says, and the card is in memory.
 
+mod puppet;
+
 use std::{
     cell::{Cell, RefCell},
-    future::pending,
     rc::Rc,
 };
 
-use oxiflipper_calls::{Answer, Call, Called, Crosses, DESK, Did, Ends, Event, Reader, Request, Wish, Writer};
+use oxiflipper_calls::{Answer, Did, Ends, Event, Request, Wish};
 use oxiflipper_design::{DELAY, HOLD, Key, REPEAT, Signal, Touch, Turn};
-use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, End as Typing, Glow, Hours, NoRandom, Note, Order, Rgb, Rights, Sound,
-    Through, Typed,
-};
+use oxiflipper_kit::{self as kit, End as Typing, Rights, Through, Typed};
 use oxiflipper_ports::{Desk, Files, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Clock as Hand, Device, Tasks};
-use oxiflipper_sandbox::{Beside, Cage, Door, End, Game, Guest, Home, Left, Visit, World, catch_up, run};
+use oxiflipper_sandbox::{Beside, Door, End, Game, Guest, Home, Visit, catch_up, run};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{
     App, Change, Device as Around, Favorites, Language, Nature, NoWork, Settings, Shell, Shown, settings::LockAfter,
 };
 
-/// What the app does with an event.
-#[derive(Clone)]
-enum Does {
-    Says(Did<'static>),
-    /// The same, and from now on each key is for a game, or not.
-    Plays(Did<'static>, bool),
-    /// It wants to be woken at this time.
-    Wakes(u32),
-    /// It asks for this, and then goes on.
-    Asks(Request<'static>, Box<Does>),
-    /// It comes to no end, and the cage stops it after two seconds.
-    Hangs,
-    /// It takes this long to say it.
-    Works(u64, Did<'static>),
-}
-
-/// What the app hears and does, for a test to look at.
-struct Puppet {
-    desk: Vec<u8>,
-    act: Box<dyn FnMut(&Event<'_>) -> Does>,
-    then: Option<Does>,
-    is_playing: bool,
-    clock: Hand,
-}
-
-impl Puppet {
-    async fn do_it(&mut self, does: Does) -> Left {
-        let (did, wakes) = match does {
-            Does::Says(did) => (did, None),
-            Does::Plays(did, is_playing) => {
-                self.is_playing = is_playing;
-                (did, None)
-            }
-            Does::Wakes(time) => (Did::Stay, Some(time)),
-            Does::Asks(request, then) => {
-                self.then = Some(*then);
-                let mut to = Writer::new(&mut self.desk);
-                to.put(request);
-                return left(Call::Ask, to.length());
-            }
-            Does::Works(milliseconds, did) => {
-                let clock: &dyn oxiflipper_ports::Clock = &self.clock;
-                clock.sleep(milliseconds).await;
-                (did, None)
-            }
-            Does::Hangs => {
-                let clock: &dyn oxiflipper_ports::Clock = &self.clock;
-                clock.sleep(2_000).await;
-                return Left::Hung;
-            }
-        };
-        let is_playing = self.is_playing;
-        let mut to = Writer::new(&mut self.desk);
-        to.put(did);
-        to.put(is_playing);
-        to.put(false);
-        to.put(wakes);
-        to.put(None::<u8>);
-        // A page with a word, and nothing else that a screen can have.
-        to.put(false);
-        to.put("Title");
-        to.put(false);
-        [None::<u8>; 6].into_iter().for_each(|part| to.put(part));
-        to.put(5_u8);
-        to.put("Word");
-        left(Call::Next, to.length())
-    }
-}
-
-fn left(call: Call, length: usize) -> Left {
-    Left::Called { number: call.number(), length: length as u32 }
-}
-
-impl Cage for Puppet {
-    fn desk(&mut self) -> &mut [u8] {
-        &mut self.desk
-    }
-
-    async fn call(&mut self, length: usize) -> Left {
-        let does = {
-            let called = Called::read(&mut Reader::new(&self.desk[..length])).expect("the firmware says it right");
-            (self.act)(&called.event)
-        };
-        self.do_it(does).await
-    }
-
-    async fn go_on(&mut self, _: usize) -> Left {
-        let then = self.then.take().expect("it asked for something");
-        self.do_it(then).await
-    }
-}
-
-struct Mute;
-
-impl Sound for Mute {
-    fn play(&mut self, _: &[Note]) -> usize {
-        0
-    }
-    fn add(&mut self, _: &[Note]) -> usize {
-        0
-    }
-    fn stream(&mut self, _: u32) -> bool {
-        false
-    }
-    fn stop(&mut self) {}
-}
-
-impl kit::Device for Mute {
-    fn light(&mut self, _: Option<Glow>) {}
-    fn blink(&mut self, _: Rgb, _: u16) {}
-    fn vibrate(&mut self, _: &[u16]) -> usize {
-        0
-    }
-    fn backlight(&mut self, _: Option<u8>) {}
-    fn random_bytes(&mut self, _: &mut [u8]) -> Result<(), NoRandom> {
-        Err(NoRandom)
-    }
-    fn did(&mut self, _: Deed) {}
-}
-
-struct Outside<'a> {
-    clock: &'a Hand,
-    /// Whether the light and the sound are the app's.
-    is_lent: &'a Cell<bool>,
-}
-
-impl World for Outside<'_> {
-    fn time(&self) -> u32 {
-        self.clock.time() as u32
-    }
-    fn clock(&self) -> Clock {
-        Clock { time: DateTime::from_seconds(0), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear }
-    }
-    fn battery(&self) -> Battery {
-        Battery::default()
-    }
-    async fn until(&self, time: u32) {
-        let clock: &dyn oxiflipper_ports::Clock = self.clock;
-        clock.until(time.into()).await;
-    }
-    async fn hungry(&self) -> u32 {
-        pending().await
-    }
-    fn feed(&self, _: u32, _: &[i16]) {}
-    fn lend(&self, is_on: bool) {
-        self.is_lent.set(is_on);
-    }
-    fn felt(&self) {}
-}
+use puppet::{Does, Mute, Outside, Puppet};
 
 /// The screen that the app was opened from.
 struct Menu;
@@ -277,8 +127,7 @@ fn with_app(
     let (shell, end, is_lent) = (WakerSlot::new(), Cell::new(None), Cell::new(false));
     let visit = Visit::new(&shell, kit::Language::English, Turn::Landscape);
     let storage = RefCell::new(Storage::new(device.card.clone()));
-    let puppet =
-        Puppet { desk: vec![0; DESK], act: Box::new(act), then: None, is_playing: false, clock: device.clock.clone() };
+    let puppet = Puppet::new(device.clock.clone(), act);
     let world = Outside { clock: &device.clock, is_lent: &is_lent };
     let home = Home::new(Files::new(&desk), "mine", Rights::NONE, None).expect("the name is short");
     let mut tasks = Tasks::new();

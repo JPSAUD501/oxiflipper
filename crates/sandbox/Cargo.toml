@@ -17,9 +17,11 @@ oxiflipper-modules.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-storage.workspace = true
+oxiflipper-trash.workspace = true
 oxiflipper-ui.workspace = true
 
 [dev-dependencies]
+oxiflipper-apps.workspace = true
 oxiflipper-pretend.workspace = true
 proptest.workspace = true
 

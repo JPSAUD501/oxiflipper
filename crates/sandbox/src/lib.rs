@@ -18,6 +18,7 @@ mod files;
 mod guest;
 mod host;
 mod package;
+mod shelf;
 mod visit;
 
 pub use beside::{Beside, Door, Game, catch_up};
@@ -28,4 +29,5 @@ pub use files::{Files, Home, Piece, Pieces};
 pub use guest::{End, Guest, Now, Screen};
 pub use host::{World, run};
 pub use package::{Allowed, Checked, Head, Package, Refusal, Sizes, load};
+pub use shelf::{Counter, Counters, Keeper, Machine, Opening, Sorter};
 pub use visit::Visit;

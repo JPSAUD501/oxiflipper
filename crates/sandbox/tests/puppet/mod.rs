@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! An app that is made up, in a cage that is none, and what it has around it.
+
+#![allow(dead_code, reason = "no test needs all of it")]
+
+use std::{cell::Cell, future::pending};
+
+use oxiflipper_calls::{Call, Called, Crosses, DESK, Did, Event, Reader, Request, Writer};
+use oxiflipper_kit::{self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, NoRandom, Note, Order, Rgb, Sound};
+use oxiflipper_pretend::Clock as Hand;
+use oxiflipper_sandbox::{Cage, Left, World};
+
+/// What the app does with an event.
+#[derive(Clone)]
+pub enum Does {
+    Says(Did<'static>),
+    /// The same, and from now on each key is for a game, or not.
+    Plays(Did<'static>, bool),
+    /// It wants to be woken at this time.
+    Wakes(u32),
+    /// It asks for this, and then goes on.
+    Asks(Request<'static>, Box<Does>),
+    /// It comes to no end, and the cage stops it after two seconds.
+    Hangs,
+    /// It takes this long to say it.
+    Works(u64, Did<'static>),
+}
+
+/// What the app hears and does, for a test to look at.
+pub struct Puppet {
+    desk: Vec<u8>,
+    act: Box<dyn FnMut(&Event<'_>) -> Does>,
+    then: Option<Does>,
+    is_playing: bool,
+    clock: Hand,
+}
+
+impl Puppet {
+    pub fn new(clock: Hand, act: impl FnMut(&Event<'_>) -> Does + 'static) -> Self {
+        Self { desk: vec![0; DESK], act: Box::new(act), then: None, is_playing: false, clock }
+    }
+
+    async fn do_it(&mut self, does: Does) -> Left {
+        let (did, wakes) = match does {
+            Does::Says(did) => (did, None),
+            Does::Plays(did, is_playing) => {
+                self.is_playing = is_playing;
+                (did, None)
+            }
+            Does::Wakes(time) => (Did::Stay, Some(time)),
+            Does::Asks(request, then) => {
+                self.then = Some(*then);
+                let mut to = Writer::new(&mut self.desk);
+                to.put(request);
+                return left(Call::Ask, to.length());
+            }
+            Does::Works(milliseconds, did) => {
+                let clock: &dyn oxiflipper_ports::Clock = &self.clock;
+                clock.sleep(milliseconds).await;
+                (did, None)
+            }
+            Does::Hangs => {
+                let clock: &dyn oxiflipper_ports::Clock = &self.clock;
+                clock.sleep(2_000).await;
+                return Left::Hung;
+            }
+        };
+        let is_playing = self.is_playing;
+        let mut to = Writer::new(&mut self.desk);
+        to.put(did);
+        to.put(is_playing);
+        to.put(false);
+        to.put(wakes);
+        to.put(None::<u8>);
+        // A page with a word, and nothing else that a screen can have.
+        to.put(false);
+        to.put("Title");
+        to.put(false);
+        [None::<u8>; 6].into_iter().for_each(|part| to.put(part));
+        to.put(5_u8);
+        to.put("Word");
+        left(Call::Next, to.length())
+    }
+}
+
+fn left(call: Call, length: usize) -> Left {
+    Left::Called { number: call.number(), length: length as u32 }
+}
+
+impl Cage for Puppet {
+    fn desk(&mut self) -> &mut [u8] {
+        &mut self.desk
+    }
+
+    async fn call(&mut self, length: usize) -> Left {
+        let does = {
+            let called = Called::read(&mut Reader::new(&self.desk[..length])).expect("the firmware says it right");
+            (self.act)(&called.event)
+        };
+        self.do_it(does).await
+    }
+
+    async fn go_on(&mut self, _: usize) -> Left {
+        let then = self.then.take().expect("it asked for something");
+        self.do_it(then).await
+    }
+}
+
+pub struct Mute;
+
+impl Sound for Mute {
+    fn play(&mut self, _: &[Note]) -> usize {
+        0
+    }
+    fn add(&mut self, _: &[Note]) -> usize {
+        0
+    }
+    fn stream(&mut self, _: u32) -> bool {
+        false
+    }
+    fn stop(&mut self) {}
+}
+
+impl kit::Device for Mute {
+    fn light(&mut self, _: Option<Glow>) {}
+    fn blink(&mut self, _: Rgb, _: u16) {}
+    fn vibrate(&mut self, _: &[u16]) -> usize {
+        0
+    }
+    fn backlight(&mut self, _: Option<u8>) {}
+    fn random_bytes(&mut self, _: &mut [u8]) -> Result<(), NoRandom> {
+        Err(NoRandom)
+    }
+    fn did(&mut self, _: Deed) {}
+}
+
+pub struct Outside<'a> {
+    pub clock: &'a Hand,
+    /// Whether the light and the sound are the app's.
+    pub is_lent: &'a Cell<bool>,
+}
+
+impl World for Outside<'_> {
+    fn time(&self) -> u32 {
+        self.clock.time() as u32
+    }
+    fn clock(&self) -> Clock {
+        Clock { time: DateTime::from_seconds(0), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear }
+    }
+    fn battery(&self) -> Battery {
+        Battery::default()
+    }
+    async fn until(&self, time: u32) {
+        let clock: &dyn oxiflipper_ports::Clock = self.clock;
+        clock.until(time.into()).await;
+    }
+    async fn hungry(&self) -> u32 {
+        pending().await
+    }
+    fn feed(&self, _: u32, _: &[i16]) {}
+    fn lend(&self, is_on: bool) {
+        self.is_lent.set(is_on);
+    }
+    fn felt(&self) {}
+}
