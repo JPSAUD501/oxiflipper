@@ -371,6 +371,16 @@ fn a_hole_is_where_it_was_after_it_was_saved() {
 }
 
 #[test]
+fn a_yes_with_a_wrong_bit_is_no_refusal() {
+    let mut original = tag(Model::NtagI2c1k, 1, None);
+    for bit in 0..4 {
+        let mut card = Card::new();
+        let ending = read(&mut card, &mut original, None, harming(0xC2, &[Harm::Lose, Harm::Flip(bit)]));
+        assert_eq!((ending.result, card.is_whole()), (Ok(()), true), "{bit}");
+    }
+}
+
+#[test]
 fn a_password_that_locks_the_tag_is_sent_once() {
     let mut original = tag(Model::Ntag216, 3, Some((4, true)));
     original.set(228, [0x83, 5, 0, 0]);

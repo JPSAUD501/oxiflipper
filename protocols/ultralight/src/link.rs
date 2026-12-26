@@ -207,6 +207,8 @@ impl Link {
                 [command::YES] => Said::Yes,
                 // It heard something else, so it is asked again. Some say this to a command that they do not know.
                 [command::NOT_UNDERSTOOD] if self.losses + 1 < tries => Said::Lost(Trouble::Damaged),
+                // One bit away from a yes, which is no refusal that a tag has.
+                [2 | 8 | 0x0B | 0x0E] => Said::Lost(Trouble::Damaged),
                 _ => Said::No,
             },
             Told::Raw(_) | Told::Broken => Said::Lost(Trouble::Damaged),
