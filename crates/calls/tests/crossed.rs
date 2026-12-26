@@ -6,10 +6,11 @@ use oxiflipper_calls::{
     Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune,
     Wish, Writer, put_entry, put_reply, read_samples, read_strokes, show,
 };
-use oxiflipper_design::{Action, Content, Drawing, Key, Line, Scroll, Touch, Turn, View};
+use oxiflipper_design::{Action, Content, Drawing, Icon, Key, Line, Message, Picture, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Block, Both, Bytes, Card, Change, Crypt, Device, Files, Group, Language, NoKey, Note,
-    OldFile, Origin, Over, Rights, SAMPLES, Scene, Sound, Stroke, Trouble, With, file_named,
+    About, Answer, App, Ask, Block, Both, Bytes, Card, Change, Crypt, Device, Fact, Files, Group, Language, NoKey,
+    Note, OldFile, Origin, Over, Pin, Right, Rights, SAMPLES, Scene, SerialPort, Sound, Stroke, Trouble, With,
+    file_named,
 };
 use oxiflipper_stage::{Slot, Stage};
 
@@ -121,6 +122,12 @@ impl Firmware for Outside<'_> {
                 let done = self.device.use_slot(slot, crypt, &start, &mut blocks);
                 put_secret(to, done.map(|()| blocks.as_flattened().to_vec()));
             }
+            Request::Fact(fact) => {
+                put_reply(to, Ok(()));
+                to.put(self.device.fact(fact).as_ref().map(Line::as_str));
+            }
+            Request::BatteryDetails => put_found(to, Ok(self.device.battery_details())),
+            Request::Modules => put_found(to, Ok(self.device.modules())),
         }
         let length = to.length();
         self.desk[..length].copy_from_slice(&answer[..length]);
@@ -326,6 +333,10 @@ impl<A: App> App for Crossed<A> {
         self.call(Event::ClockSet, with).expect("only Back closes it")
     }
 
+    fn card_changed(&mut self, with: &mut With<'_>) -> Change {
+        self.call(Event::CardChanged, with).expect("only Back closes it")
+    }
+
     fn pause(&mut self, with: &mut With<'_>) {
         self.call(Event::Pause, with);
     }
@@ -424,4 +435,84 @@ fn keys_and_the_room_of_an_app_cross_as_they_are() {
     let (open, none) = rest.split_at(Vault::ROOM);
     assert!(open.iter().zip(0..).all(|(byte, at)| *byte == at as u8) && locked != open);
     assert!(none.iter().all(|byte| *byte == 0));
+}
+
+/// Shows what the device says of itself, and whether there is a card.
+struct Curious(String);
+
+impl Curious {
+    fn look(&mut self, with: &mut With<'_>) -> Change {
+        let device = &mut *with.device;
+        let facts = [Fact::Firmware, Fact::Version, Fact::Chip].map(|fact| device.fact(fact));
+        self.0 = format!("{facts:?} {:?} {:?}", device.battery_details(), device.modules());
+        Change::Progress
+    }
+}
+
+impl App for Curious {
+    const ABOUT: About = About {
+        id: "curious",
+        name: Both { english: "Curious", portuguese: "Curioso" },
+        purpose: Both { english: "", portuguese: "" },
+        group: Group::Tools,
+        folder: "curious",
+        old_folder: None,
+        origin: Origin::Behavior { source: "", authors: "" },
+    };
+    const RIGHTS: Rights = Rights::NONE.with(Right::Identity);
+    const SCENES: &'static [Scene] = &[];
+
+    fn open(_: Option<&str>, with: &mut With<'_>) -> Self {
+        let mut new = Self(String::new());
+        new.look(with);
+        new
+    }
+
+    fn show(&self, _: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let message = Message { picture: Picture::Icon(Icon::Info), heading: "", body: &self.0, progress: None };
+        show(&View::new("Curious", Content::Message(message)));
+    }
+
+    fn touch(&mut self, _: Touch, _: bool, with: &mut With<'_>) -> Change {
+        self.look(with)
+    }
+
+    fn back(&mut self, _: &mut With<'_>) -> Option<Change> {
+        None
+    }
+
+    fn card_changed(&mut self, with: &mut With<'_>) -> Change {
+        self.0 = format!("{:?}", with.files.size("a.txt"));
+        Change::Opened
+    }
+}
+
+/// What the app shows, whichever side of the wall it is on.
+fn words<A: App>(stage: &Stage<A>) -> String {
+    let mut words = String::new();
+    stage.app().show(Language::English, &mut |view| {
+        let Content::Message(message) = &view.content else { panic!("it is a message") };
+        words = message.body.to_owned();
+    });
+    words
+}
+
+#[test]
+fn what_the_device_says_of_itself_crosses_as_it_is() {
+    fn play<A: App>() -> [String; 3] {
+        let mut stage = Stage::<A>::new(Slot::new(Card::Out), Language::English, Turn::Landscape);
+        let all = words(&stage);
+        stage.allow(Rights::NONE);
+        stage.change_body(|body| {
+            body.details = None;
+            (body.modules.wifi, body.modules.nrf24) = (SerialPort::Second, Pin::C3);
+        });
+        stage.press(Key::Up);
+        let less = words(&stage);
+        stage.put_card(Slot::new(Card::In(&[("a.txt", "one")])));
+        [all, less, words(&stage)]
+    }
+    let here = play::<Curious>();
+    assert_eq!(here, play::<Crossed<Curious>>());
+    assert!(here[0] != here[1] && here[2] == "Ok(3)", "{here:?}");
 }

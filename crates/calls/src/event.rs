@@ -56,6 +56,8 @@ pub enum Event<'a> {
         from: u32,
         most: u8,
     },
+    /// The card is another one, or there is none.
+    CardChanged,
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).
@@ -90,6 +92,7 @@ crosses_as!(Event<'a> {
     8 => ClockSet,
     9 => Samples,
     10 => Strokes { from, most },
+    20 => CardChanged,
 });
 
 crosses_as!(Answer<'a> {

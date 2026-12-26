@@ -6,7 +6,11 @@ use aes::{
     Aes256,
     cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit},
 };
-use oxiflipper_kit::{BEATS, Battery, Block, Crypt, Deed, Device, Glow, NoKey, NoRandom, Rgb, SLOTS, Units};
+use oxiflipper_design::Line;
+use oxiflipper_kit::{
+    BEATS, Battery, BatteryDetails, Block, Crypt, Deed, Device, Fact, Glow, Modules, NoKey, NoRandom, Rgb, Rights,
+    SLOTS, Units,
+};
 
 /// The light, the motor, the light of the display, the battery and the chip's random numbers. It writes down what an app
 /// did with them.
@@ -23,6 +27,9 @@ pub struct Body {
     pub own_key: Option<[u8; 32]>,
     /// The keys inside the chip, by their slot. A new device has none that an app may use.
     pub slots: BTreeMap<u8, [u8; 32]>,
+    /// None is that the chip that counts the battery does not answer.
+    pub details: Option<BatteryDetails>,
+    pub modules: Modules,
     given: usize,
     glow: Option<Glow>,
     backlight: Option<u8>,
@@ -57,6 +64,8 @@ pub(crate) struct Hands<'a> {
     pub now: u32,
     /// Whether the screen is the app's own.
     pub is_on: bool,
+    /// What the person gave the app.
+    pub rights: Rights,
 }
 
 impl Body {
@@ -64,6 +73,16 @@ impl Body {
     pub fn new(battery: Battery, random: Vec<u8>) -> Self {
         let (shaken, deeds) = (Vec::new(), Vec::new());
         let (units, name) = (Units::Metric, "Flipper");
+        let details = Some(BatteryDetails {
+            millivolts: 3987,
+            milliamperes: -28,
+            temperature: 246,
+            left: 1604,
+            fits: 2005,
+            health: 95,
+        });
+        let (glow, backlight, blink) = (None, None, None);
+        let modules = Modules::default();
         let (own_key, slots) = (Some([0x5A; 32]), BTreeMap::new());
         Self {
             battery,
@@ -72,10 +91,12 @@ impl Body {
             random,
             own_key,
             slots,
+            details,
+            modules,
             given: 0,
-            glow: None,
-            backlight: None,
-            blink: None,
+            glow,
+            backlight,
+            blink,
             shaken,
             deeds,
         }
@@ -197,6 +218,26 @@ impl Device for Hands<'_> {
             }
         }
         Ok(())
+    }
+
+    fn fact(&mut self, fact: Fact) -> Option<Line> {
+        let may_know = fact.right().is_none_or(|right| self.rights.has(right));
+        may_know.then(|| {
+            Line::of(match fact {
+                Fact::Firmware => "Oxiflipper",
+                // The same with each release, so that a picture is too.
+                Fact::Version => "1.0",
+                Fact::Chip => "0123456789ABCDEF",
+            })
+        })
+    }
+
+    fn battery_details(&mut self) -> Option<BatteryDetails> {
+        self.body.details
+    }
+
+    fn modules(&mut self) -> Modules {
+        self.body.modules
     }
 }
 

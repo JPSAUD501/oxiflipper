@@ -29,6 +29,10 @@ pub trait Does: Sized {
     }
 
     fn wake(&mut self, _with: &mut With<'_>) {}
+
+    fn card_changed(&mut self, _with: &mut With<'_>) -> Change {
+        Change::Stay
+    }
 }
 
 pub struct Plain<D>(pub D);
@@ -78,6 +82,10 @@ impl<D: Does> App for Plain<D> {
     fn wake(&mut self, with: &mut With<'_>) -> Change {
         self.0.wake(with);
         Change::Progress
+    }
+
+    fn card_changed(&mut self, with: &mut With<'_>) -> Change {
+        self.0.card_changed(with)
     }
 }
 

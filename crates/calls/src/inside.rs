@@ -4,8 +4,9 @@ use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
-    Answer as Known, App, Ask, Block, Bytes, Change, Crypt, Deed, Device, Entry, Files, Glow, Language, NoHardware,
-    NoKey, NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
+    Answer as Known, App, Ask, BatteryDetails, Block, Bytes, Change, Crypt, Deed, Device, Entry, Fact, Files, Glow,
+    Language, Modules, NoHardware, NoKey, NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble,
+    Typed, With, bluetooth::Name,
 };
 
 use crate::{
@@ -134,6 +135,7 @@ enum Kept {
     ClockSet,
     Samples,
     Strokes { from: u32, most: u8 },
+    CardChanged,
 }
 
 impl Event<'_> {
@@ -162,6 +164,7 @@ impl Event<'_> {
             Event::ClockSet => Kept::ClockSet,
             Event::Samples => Kept::Samples,
             Event::Strokes { from, most } => Kept::Strokes { from, most },
+            Event::CardChanged => Kept::CardChanged,
         })
     }
 }
@@ -190,6 +193,7 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
         Kept::Nothing => app.answered(Known::Nothing, with),
         Kept::Wake => app.wake(with),
         Kept::ClockSet => app.clock_set(with),
+        Kept::CardChanged => app.card_changed(with),
         Kept::Pause => {
             app.pause(with);
             Change::Stay
@@ -550,5 +554,19 @@ impl Device for Body<'_, '_> {
         let done = blocks.chunks_mut(BLOCKS).try_for_each(&mut work);
         // What is only half done, and what is still open, would look as if it was locked.
         done.inspect_err(|_| blocks.fill(Block::default()))
+    }
+
+    fn fact(&mut self, fact: Fact) -> Option<Line> {
+        let mut firmware = self.0.try_borrow_mut().ok()?;
+        let mut answer = ask(&mut **firmware, Request::Fact(fact)).ok()?;
+        Line::whole(answer.take::<Option<&str>>().ok()??)
+    }
+
+    fn battery_details(&mut self) -> Option<BatteryDetails> {
+        ask_beside(self.0, Request::BatteryDetails)
+    }
+
+    fn modules(&mut self) -> Modules {
+        ask_beside(self.0, Request::Modules)
     }
 }

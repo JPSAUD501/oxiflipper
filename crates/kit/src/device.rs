@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Icon, Message, Picture, Rgb};
+use oxiflipper_design::{Icon, Line, Message, Picture, Rgb};
 
-use crate::{Block, Both, Crypt, Language, NoKey};
+use crate::{BatteryDetails, Block, Both, Crypt, Fact, Language, Modules, NoKey};
 
 /// What an app does with the device besides the screen and the speaker.
 ///
@@ -57,6 +57,22 @@ pub trait Device {
     fn use_slot(&mut self, _slot: u8, _crypt: Crypt, _start: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
         blocks.fill(Block::default());
         Err(NoKey::Silent)
+    }
+
+    /// Reads what the device says of itself. None is that the app may not know it, because it lacks [`Fact::right`], or
+    /// that nobody knows it.
+    fn fact(&mut self, _fact: Fact) -> Option<Line> {
+        None
+    }
+
+    /// What the chip that counts the battery says of it. None is that it does not answer.
+    fn battery_details(&mut self) -> Option<BatteryDetails> {
+        None
+    }
+
+    /// Where the modules on the pins are.
+    fn modules(&mut self) -> Modules {
+        Modules::default()
     }
 }
 

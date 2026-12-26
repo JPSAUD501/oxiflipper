@@ -16,6 +16,7 @@ mod app;
 mod device;
 mod files;
 mod hardware;
+mod known;
 mod note_name;
 mod path;
 mod random;
@@ -38,6 +39,7 @@ pub use hardware::{
     Power, Pull, Radio, Refusal, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift, Spi, SpiMode,
     SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
 };
+pub use known::{BatteryDetails, Fact, Modules};
 pub use note_name::{key_named, name_of_key};
 /// Names, pairings and characteristics, for [`Bluetooth`].
 pub use oxiflipper_bluetooth as bluetooth;

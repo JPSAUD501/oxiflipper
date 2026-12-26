@@ -60,11 +60,11 @@ The panel and the lock cover an app at any time, and its own questions do when i
 | `Ask::Type` | Stops, and the app hears how far it got. It does not go on by itself |
 | `Hardware` | What sends ends, and the app hears it. What the device is for others goes on under the panel, and ends with the lock. What listens goes on under the panel, rests behind the lock, and comes back by itself. The 5 V stay on |
 | `App::pause` | Comes once or more for the panel and the lock, and not for the app's own question |
-| `App::clock_set` | Comes as ever |
+| `App::clock_set` and `App::card_changed` | Come as ever |
 
 The light that goes off covers nothing. Nothing says that the person is back, because no app needed it so far: a game waits for a key, and what beats, such as a metronome, plays its next beat when it wakes.
 
-**The shell of the firmware lacks three things for this.** It has no way to say that it no longer covers an app: `stage` finds out because it draws again. It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. And nobody hears the clock being set.
+**The shell of the firmware lacks four things for this.** It has no way to say that it no longer covers an app: `stage` finds out because it draws again. It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. Nobody hears the clock being set. And nobody tells an app that the card came or went.
 
 ## Sound
 
@@ -102,6 +102,27 @@ What the speaker can do, and what that asks of whoever writes its driver:
 **A key inside the chip is only for files that exist.** Momentum's TOTP made one in the secure store and locked its codes with it, and `Device::use_slot` opens those without anybody reading the key. No app makes such a key, because it can never be undone, and none uses or checks those that came with the device.
 
 **The dolphin hears of a deed, and decides what it is worth.** `Device::did` takes one from a closed list, once the thing is done. An app does not say that it was opened, because the platform knows.
+
+## What the device says of itself
+
+**An app reads what it has a use for, and not a list.** `Device::fact` has the name of the firmware, its version, and the number of the chip. What the terminal and a computer read is longer, and is for whoever looks after the device. The approvals are on the page about the device, in its settings. An app that wants its own version has it in its crate.
+
+**What tells one Flipper from another takes `Right::Identity`.** Only the number of the chip does, for a login that belongs to this device. The name of the device is `With::name`, which the person chose and can change. The Bluetooth address has no call: a phone sees it, and for the name and the address of a service there is `BluetoothRole`.
+
+**The battery has two calls.** `With::battery` is there at each call: how full it is, and whether it charges. `Device::battery_details` has the voltage, the current, the temperature, the charge in mAh and the health, for an app that measures how much something takes. Nothing calls an app when the battery changes: one that shows it wakes once in a while, and reads it.
+
+**`App::card_changed` says that a card came, went or cannot be read,** and `With::files` says which of the three. Nobody else has the files of an app, so nothing says that one was closed.
+
+**Where the modules are is a setting of the person,** and `Device::modules` has it: the serial port of the Wi-Fi board and of the GPS, and the pin that chooses the nRF24. An app begins there and does not ask again.
+
+**The settings themselves are not for an app.** The person chooses the units, the clock and its alarms, the dolphin's mood, the charge limit and when the device turns off, on their own screens, and an app cannot change any of it. It has what concerns it in `With`. These have no call either, each for its reason:
+
+- **To unlock the device, or to show something over the lock:** then a PIN would protect nothing. `App::pause` and `Ban::Locked` say that it is locked.
+- **To set the clock or an alarm:** none of Momentum's apps does. The alarms ring with every app closed, and an app that rings by itself does it with `App::wakes` while it is open.
+- **To read the dolphin, or to raise it:** no app does. It says with `Device::did` what the person did, and what that is worth is the dolphin's.
+- **To turn the device off, or to restart it:** the person does it, or the time that they chose. The firmware restarts for an update, and only when the person began it.
+- **To keep the warning of an empty battery away:** the person can put it aside, and it comes back shortly before the device turns off.
+- **The chip itself:** its registers, its sleep, its memory protection, the tasks of the firmware. An app is alone in its [cage](sandbox.md), has all of its memory from the start, and starts nothing.
 
 ## Typing on a computer
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Block, Crypt, Deed, Entry, Glow, NoKey, Over, Rgb, Trouble};
+use oxiflipper_kit::{Block, Crypt, Deed, Entry, Fact, Glow, NoKey, Over, Rgb, Trouble};
 
 use crate::device::Beats;
 use crate::sound::Tune;
@@ -97,6 +97,12 @@ pub enum Request<'a> {
         /// Of whole ones, [`BLOCKS`] at the most.
         blocks: &'a [u8],
     },
+    /// The answer has a text, or none.
+    Fact(Fact),
+    /// The answer has the [`BatteryDetails`](oxiflipper_kit::BatteryDetails), or none.
+    BatteryDetails,
+    /// The answer has the [`Modules`](oxiflipper_kit::Modules).
+    Modules,
 }
 
 /// How many blocks one [`Request::UseSlot`] has at the most.
@@ -130,6 +136,9 @@ crosses_as!(Request<'a> {
     21 => Make { name, size },
     22 => OwnKey,
     23 => UseSlot { slot, crypt, start, blocks },
+    50 => Fact(fact),
+    51 => BatteryDetails,
+    52 => Modules,
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });
