@@ -2859,7 +2859,7 @@ pub mod oxi {
     /// Plays a tune or a tone. It is refused while a setting keeps the device silent.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SoundPlay<'a> {
-        /// In RTTTL, such as "Scale:d=8,o=5,b=140:c,d,e,f,g". Without one it is a tone.
+        /// In RTTTL, such as "Scale:d=8,o=5,b=140:c,d,e,f,g". Without one it is a tone. One with a mistake makes no sound: the job ends as INVALID, and says where it is.
         pub tune: &'a str,
         /// From 100 to 10000.
         pub hertz: u32,
@@ -2882,13 +2882,18 @@ pub mod oxi {
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct SoundPlayResult {
+    pub struct SoundPlayResult<'a> {
         pub lasts_ms: u32,
+        /// The letter of the tune where its mistake begins, from 1 on, and what is there. 0 is for none.
+        pub wrong_at: u32,
+        pub wrong: &'a str,
     }
 
-    impl Write for SoundPlayResult {
+    impl Write for SoundPlayResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.lasts_ms));
+            to.number(2, u64::from(self.wrong_at));
+            to.text(3, self.wrong, 16);
         }
     }
 
@@ -2972,6 +2977,10 @@ pub mod oxi {
         pub contrast: u32,
         /// 0 is for ten seconds.
         pub lasts_ms: u32,
+        /// Of the regulator, in tenths: from 30 to 65, in steps of 5. 0 leaves it as it is.
+        pub ratio: u32,
+        /// Of the rows of dots.
+        pub bias: DisplayTestBias,
     }
 
     impl Read<'_> for DisplayTest {
@@ -2982,6 +2991,8 @@ pub mod oxi {
                 3 => self.is_swapped = value.number()? != 0,
                 4 => self.contrast = value.uint32()?,
                 5 => self.lasts_ms = value.uint32()?,
+                6 => self.ratio = value.uint32()?,
+                7 => self.bias = value.try_into()?,
                 _ => {}
             }
             Ok(())
@@ -3018,6 +3029,27 @@ pub mod oxi {
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum DisplayTestBias {
+        #[default]
+        AsItIs = 0,
+        Ninth = 1,
+        Seventh = 2,
+    }
+
+    impl TryFrom<Value<'_>> for DisplayTestBias {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AsItIs,
+                1 => Self::Ninth,
+                2 => Self::Seventh,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DisplayTestResult {
         pub pictures: u32,
     }
@@ -3028,7 +3060,7 @@ pub mod oxi {
         }
     }
 
-    /// Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is.
+    /// Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is. The test of Bluetooth is BUSY while another program is connected over it. One that is connected that way itself loses the connection for that long, and has to give the time, or it is INVALID.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RadioListen {
         pub radio: RadioUsed,
@@ -3078,7 +3110,7 @@ pub mod oxi {
         }
     }
 
-    /// Sends a test with a radio. It ends by itself after at most a minute.
+    /// Sends a test with a radio. It ends by itself after at most a minute. That of Bluetooth is INVALID for a program that is connected over it, and BUSY while another one is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RadioSend {
         pub radio: RadioUsed,
@@ -3254,7 +3286,7 @@ pub mod oxi {
         }
     }
 
-    /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end.
+    /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end. It is BUSY while another program is on the cable: "connection.list" says which. A program that is there itself loses the connection for that long, and has to give the time, or it is INVALID. "job.get" says afterwards what was found.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct UsbSet {
         pub role: UsbRole,
@@ -3293,7 +3325,7 @@ pub mod oxi {
         }
     }
 
-    /// Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card.
+    /// Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card. It is INVALID for a program that is on the cable, and BUSY while another one is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CardFollow {
         pub longest_ms: u32,
@@ -3403,7 +3435,7 @@ pub mod oxi {
     pub enum RadioUsed {
         #[default]
         Subghz = 0,
-        /// A Sub-GHz radio on the pins.
+        /// A Sub-GHz radio on the pins. Without one it is NOT_FOUND.
         SubghzOutside = 1,
         Bluetooth = 2,
     }
@@ -8911,7 +8943,7 @@ pub mod oxi {
         LogRead(LogReadResult<'a>),
         LightSet,
         VibrationSet,
-        SoundPlay(SoundPlayResult),
+        SoundPlay(SoundPlayResult<'a>),
         KeysFollow(KeysFollowResult<'a>),
         DisplayTest(DisplayTestResult),
         RadioListen(RadioListenResult),

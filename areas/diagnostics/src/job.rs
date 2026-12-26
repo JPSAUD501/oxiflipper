@@ -4,15 +4,16 @@
 //! dropped halfway.
 
 use core::fmt::Write as _;
-use core::future::{pending, poll_fn};
+use core::future::poll_fn;
 use core::ops::{Deref, DerefMut};
+use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::Text;
+use oxiflipper_design::{Text, Touch};
 use oxiflipper_infrared::{Decoder, SILENCE};
 use oxiflipper_ports::{
     Card, Clock, Ear, Emitter, Files, Folder, Heard as Hears, Listening, Sender, Stop, Unsent,
-    bench::{Air, Bluetooth, Body, Cable, Coil, Inside, Look, Reader, Refused, Rgb, Wave},
+    bench::{Air, Bluetooth, Body, Cable, Coil, Inside, Look, Reader, Refused, Rgb, Subghz, Wave},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
@@ -23,7 +24,7 @@ use crate::{
     Held, What, Work, card,
     infrared::Hearing,
     tune::{self, Tune},
-    work::{Bytes, Exchange, Found, Heard, Lamp, Melody},
+    work::{Bytes, Exchange, Found, Heard, Lamp, Melody, Strokes},
 };
 
 /// The parts of the device that this area uses. Each of them is only used while a work needs it.
@@ -100,10 +101,11 @@ impl Time<'_> {
     }
 
     async fn end(&self) {
-        match self.ends_at {
-            Some(end) => self.clock.until(end).await,
-            None => pending().await,
-        }
+        poll_fn(|cx| self.poll_end(cx)).await;
+    }
+
+    fn poll_end(&self, cx: &mut Context<'_>) -> Poll<()> {
+        self.ends_at.map_or(Poll::Pending, |end| self.clock.poll_until(cx, end))
     }
 }
 
@@ -117,8 +119,10 @@ const fn code(refused: Refused) -> ProblemCode {
 }
 
 /// Ends when it is done, when its time is over, or when it is stopped. What sends does nothing without a permit for that.
+/// `later` gives what the work became, once each time: see `Changes::take` of the runner.
 pub async fn run(
     work: &Work,
+    later: &dyn Fn() -> Option<Work>,
     permit: Option<&Permit>,
     ports: Ports<'_>,
     held: &mut Held,
@@ -130,7 +134,7 @@ pub async fn run(
     if !is_let {
         return Err(ProblemCode::Refused);
     }
-    let most = if work.what == What::Card { LONGEST_ANSWERS } else { LONGEST };
+    let most = if matches!(work.what, What::Card { .. }) { LONGEST_ANSWERS } else { LONGEST };
     let longest = match effect {
         Effect::Sends => Some(work.longest.unwrap_or(most).min(most)),
         _ => work.longest,
@@ -156,7 +160,16 @@ pub async fn run(
             };
             stop.race(shine).await
         }
-        (What::Card, Some(given)) => stop.race(|| be_card(ports.reader, ports.cable, given, &time, tell)).await,
+        (What::Card { takes_over }, Some(given)) => {
+            let cable = ports.cable;
+            let look = cable.look();
+            if look.user.is_some() && !takes_over {
+                tell.fact(Found::Cable(look)).await;
+                return Ok(());
+            }
+            stop.race(|| be_card(ports.reader, cable, given, &time, tell)).await
+        }
+        (What::Keys(strokes), _) => stop.race(|| write_down(*strokes, later, ports.inside, &time)).await,
         (what, _) => stop.race(|| look(what, ports, held, &time, tell)).await,
     };
     // Whoever stopped it knows that.
@@ -268,10 +281,6 @@ async fn look(
             tell.fact(Found::Timings(piece)).await;
             Ok(())
         }
-        What::Keys => {
-            time.end().await;
-            Ok(())
-        }
         What::Lamp(lamp) => {
             shine(&mut *Until { port: ports.body, rest: Body::rest }, *lamp, time).await;
             Ok(())
@@ -285,7 +294,7 @@ async fn look(
         }
         What::Play { tune, volume } => {
             let mut body = Until { port: ports.body, rest: Body::rest };
-            play(tune, *volume, &mut *body, ports.card, time.clock, tell).await
+            play(tune, *volume, &mut *body, ports.inside, ports.card, time.clock, tell).await
         }
         What::Panel(panel) => {
             let mut body = Until { port: ports.body, rest: Body::rest };
@@ -298,7 +307,7 @@ async fn look(
         What::Signals => hear(ports.ear, inside, held, tell).await,
         What::Listen(wave) => {
             let mut air = Until { port: ports.air, rest: Air::rest };
-            tuned(air.listen(wave), tell).await?;
+            tuned(wave, air.listen(wave), tell).await?;
             while time.goes_on(SOON).await {
                 tell.fact(Found::Sample(air.sample())).await;
             }
@@ -314,8 +323,42 @@ async fn look(
                 }
             }
         }
-        // It would send.
-        What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card => Err(ProblemCode::Refused),
+        // Each has a way of its own, and most of them would send.
+        What::Keys(_) | What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card { .. } => {
+            Err(ProblemCode::Refused)
+        }
+    }
+}
+
+/// One line for each thing that a key did.
+async fn write_down(
+    mut strokes: Strokes,
+    later: &dyn Fn() -> Option<Work>,
+    inside: &dyn Inside,
+    time: &Time<'_>,
+) -> Result<(), ProblemCode> {
+    let mut written = Strokes::default();
+    loop {
+        for touch in strokes.since(&written) {
+            let (key, does) = match touch {
+                Touch::Press(key) => (key, "pressed"),
+                Touch::Repeat(key) => (key, "again"),
+                Touch::Hold(key) => (key, "down"),
+                Touch::Release(key) => (key, "up"),
+            };
+            inside.note(format_args!("keys: {key:?} {does}"));
+        }
+        written = strokes;
+        // The runner wakes this when there is a change.
+        let next = poll_fn(|cx| match later() {
+            Some(work) => Poll::Ready(Some(work)),
+            None => time.poll_end(cx).map(|()| None),
+        });
+        match next.await {
+            Some(Work { what: What::Keys(now), .. }) => strokes = now,
+            Some(_) => {}
+            None => return Ok(()),
+        }
     }
 }
 
@@ -323,7 +366,7 @@ async fn look(
 const PIECE: usize = 64;
 
 /// A radio says what it is tuned to, or why it does not do it, which the screen may have words for.
-async fn tuned(done: Result<u32, Refused>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+async fn tuned(wave: &Wave, done: Result<u32, Refused>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
     match done {
         Ok(kilohertz) => {
             tell.fact(Found::Tuned(kilohertz)).await;
@@ -331,7 +374,9 @@ async fn tuned(done: Result<u32, Refused>, tell: &Tell<'_, Found>) -> Result<(),
         }
         Err(refused) => {
             tell.fact(Found::Refused(refused)).await;
-            Err(code(refused))
+            // One on the pins that does not answer is not there.
+            let is_outside = matches!(wave, Wave::Subghz { radio: Subghz::Outside, .. });
+            Err(if is_outside && refused == Refused::Failed { ProblemCode::NotFound } else { code(refused) })
         }
     }
 }
@@ -344,7 +389,7 @@ async fn send(
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
     let mut air = Until { port: air, rest: Air::rest };
-    tuned(air.send(wave, given), tell).await?;
+    tuned(wave, air.send(wave, given), tell).await?;
     while time.goes_on(250).await {
         let sample = air.sample();
         tell.fact(Found::Sample(sample)).await;
@@ -366,7 +411,8 @@ async fn hop(
 ) -> Result<(), ProblemCode> {
     let mut air = Until { port: air, rest: Air::rest };
     for channel in (0..40).cycle().skip(channel.into()) {
-        tuned(air.send(&Wave::Bluetooth { channel, says: Bluetooth::Carrier { power } }, given), tell).await?;
+        let wave = Wave::Bluetooth { channel, says: Bluetooth::Carrier { power } };
+        tuned(&wave, air.send(&wave, given), tell).await?;
         for _ in 0..8 {
             if !time.goes_on(250).await {
                 return Ok(());
@@ -463,6 +509,7 @@ async fn play(
     melody: &Melody,
     volume: u8,
     body: &mut dyn Body,
+    inside: &dyn Inside,
     card: &dyn Card,
     clock: &dyn Clock,
     tell: &Tell<'_, Found>,
@@ -486,8 +533,10 @@ async fn play(
                     Ok(Some(note)) => note,
                     Ok(None) => continue,
                     Err(mistake) => {
+                        let (at, letters) = (mistake.at, mistake.letters.as_str());
+                        inside.note(format_args!("sound: a mistake at letter {at}: {letters}"));
                         tell.fact(Found::Mistake(mistake)).await;
-                        return Ok(());
+                        return Err(ProblemCode::Invalid);
                     }
                 };
                 done = done.saturating_add(note.milliseconds);

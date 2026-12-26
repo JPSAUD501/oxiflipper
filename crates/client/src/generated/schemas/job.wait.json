@@ -3070,10 +3070,22 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "wrong_at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The letter of the tune where its mistake begins, from 1 on, and what is there. 0 is for none."
+              },
+              "wrong": {
+                "type": "string",
+                "maxLength": 16
               }
             },
             "required": [
-              "lasts_ms"
+              "lasts_ms",
+              "wrong_at",
+              "wrong"
             ]
           },
           "keys_follow": {

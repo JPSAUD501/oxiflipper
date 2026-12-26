@@ -19,7 +19,7 @@ use oxiflipper_client::{
 use serde_json::{Map, Value, json};
 
 use crate::{
-    find as finder, mcp,
+    find as finder, log, mcp,
     picture::Picture,
     simulate::{Act, Clock, Simulator, WORDS},
     text,
@@ -124,9 +124,10 @@ pub fn command() -> Command {
         let by_hand = match group {
             "files" => vec![get(), put()],
             "find" => vec![finder::keys()],
+            "log" => vec![log::command().hide(of_group.clone().all(|known| known.is_planned))],
             _ => Vec::new(),
         };
-        let is_planned = by_hand.is_empty() && of_group.clone().all(|known| known.is_planned);
+        let is_planned = by_hand.iter().all(Command::is_hide_set) && of_group.clone().all(|known| known.is_planned);
         let command = match of_group.clone().next() {
             Some(alone) if !alone.name.contains('.') => command_of(alone, group),
             _ => {
@@ -321,6 +322,29 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         ("find", Some(("keys", typed))) => {
             let (made, text) = finder::make(typed, device)?;
             say(&made, is_json, &text);
+        }
+        ("log", Some(("follow", typed))) => {
+            let device = device()?;
+            let read = |asked| match device.run("log.read", asked, &mut Wait::for_the_end())? {
+                Done::Job(job) => Ok(Some(job)),
+                _ => Ok(None),
+            };
+            let last = log::follow(&log::level(typed), read, |new| {
+                if is_json {
+                    print(&json!({ "lines": new.lines, "last": new.last, "lost": new.lost }).to_string());
+                    return;
+                }
+                if new.lost > 0 {
+                    eprintln!("{} lines are gone.", new.lost);
+                }
+                print(new.lines.trim_end());
+            })?;
+            let Some(last) = last else { return Ok(None) };
+            // What it found is printed already.
+            let last = Job { found: None, ..last };
+            let said = oxiflipper_client::job(&last);
+            print(&if is_json { said.to_string() } else { text::job(&said) });
+            return Ok(ended(&last));
         }
         (_, action) => {
             let (name, typed) = match action {
