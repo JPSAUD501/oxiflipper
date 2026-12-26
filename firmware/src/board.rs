@@ -145,7 +145,7 @@ impl Board {
                     rx_dma: p.DMA1_CH7,
                 }),
                 probe: Turns::new(Probe { clock: p.PA14, data: p.PA13 }),
-                speaker: Turns::new(Speaker { timer: p.TIM16, pin: Silent::new(p.PB8) }),
+                speaker: Turns::new(Speaker { timer: p.TIM16, pin: Silent::new(p.PB8), dma: p.DMA1_CH2 }),
                 motor: Turns::new(Motor::new(p.PA8)),
                 supply: Turns::new(Supply(OutputOpenDrain::new(p.PA3, Level::High, Speed::Low))),
                 display_and_card: Turns::new(DisplayAndCard {

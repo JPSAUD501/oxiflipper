@@ -15,6 +15,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod backlight;
 mod card;
 mod cipher;
 mod clock;
@@ -28,6 +29,7 @@ mod settings;
 mod stop;
 mod waker;
 
+pub use backlight::Backlight;
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, refuse_late, serve};
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::Clock;

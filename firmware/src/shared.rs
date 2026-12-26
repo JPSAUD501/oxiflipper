@@ -106,10 +106,13 @@ impl Rest for Probe {
 pub struct Speaker {
     pub timer: Peri<'static, TIM16>,
     pub pin: Silent<PB8>,
+    /// Brings the samples of a sound.
+    pub dma: Peri<'static, DMA1_CH2>,
 }
 
 impl Rest for Speaker {
     fn rest(&mut self) {
+        stop(pac::DMA1, [1]);
         reset(&mut self.timer);
         self.pin.rest();
     }
