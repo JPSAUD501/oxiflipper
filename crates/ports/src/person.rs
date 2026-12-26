@@ -11,11 +11,6 @@ pub trait Person {
     fn quiet(&self);
 }
 
-/// Numbers that nobody can guess.
-pub trait Random {
-    fn fill(&self, bytes: &mut [u8]);
-}
-
 pub trait Battery {
     fn charge(&self) -> Charge;
 }

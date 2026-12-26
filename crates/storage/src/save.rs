@@ -47,6 +47,7 @@ impl<B: Blocks> Storage<B> {
         let target = match self.find(shape, folder, name).await? {
             Some(found) if found.is_folder() => return Err(Error::IsAFolder),
             Some(found) if found.is_read_only() => return Err(Error::Protected),
+            Some(found) if self.check_free(&found.span).is_err() => return Err(Error::InUse),
             Some(found) => Target::Over(found.span, found.leaves(shape)),
             None => {
                 let (span, short) = self.make_room(shape, &mut folder, name, None).await?;

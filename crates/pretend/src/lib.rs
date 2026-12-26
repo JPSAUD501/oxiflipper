@@ -27,6 +27,7 @@ mod cable;
 mod card;
 mod clock;
 mod computer;
+mod disk;
 mod header;
 mod keyboard;
 mod machine;
@@ -39,6 +40,7 @@ pub use cable::Cable;
 pub use card::Card;
 pub use clock::Clock;
 pub use computer::{Computer, Told};
+pub use disk::Disk;
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
 pub use machine::Machine;
@@ -65,6 +67,7 @@ pub struct Device {
     pub beacons: Beacons,
     pub header: Header,
     pub backlight: Backlight,
+    pub disk: Disk,
 }
 
 impl Device {
@@ -86,6 +89,7 @@ impl Device {
             beacons: Beacons::new(),
             header: Header::default(),
             backlight: Backlight::new(),
+            disk: Disk::new(),
             clock,
         }
     }

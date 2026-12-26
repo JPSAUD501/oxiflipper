@@ -5,6 +5,7 @@
 //! when the person takes the card out.
 
 use core::{
+    cell::RefCell,
     future::{Future as _, poll_fn},
     pin::pin,
     task::{Context, Poll},
@@ -39,10 +40,10 @@ pub async fn open<T, E: From<Error>>(
     image: &str,
     work: impl AsyncFnOnce(&dyn ports::Card) -> Result<T, E>,
 ) -> Result<T, E> {
-    let mut storage = Storage::new(Image { files: Files::new(card), path: image, file: None });
+    let storage = RefCell::new(Storage::new(Image { files: Files::new(card), path: image, file: None }));
     let (desk, clock) = (Desk::new(), Still(clock));
     let desks = [&desk];
-    let mut served = pin!(serve(&mut storage, &desks, &clock));
+    let mut served = pin!(serve(async || storage.borrow_mut(), &desks, &clock));
     let mut done = pin!(async {
         let mut slot = Slot::new(&desk);
         slot.mount().await?;

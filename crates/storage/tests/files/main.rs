@@ -349,6 +349,102 @@ fn a_dropped_call_was_made_or_was_not() {
     }
 }
 
+/// Whatever way somebody else takes to it, also with a file that was open before.
+#[test]
+fn a_file_that_somebody_holds_is_of_nobody_else() {
+    for (name, image) in cards() {
+        let (ram, mut files) = mounted(image);
+        let mut before = run(files.open("keep.txt")).unwrap();
+        let mut held = run(files.hold("KEEP.TXT")).unwrap();
+        run(async {
+            let refused = [
+                files.open("keep.txt").await.map(|_| ()),
+                files.hold("last.txt").await.map(|_| ()),
+                files.read(&mut before, 0, &mut [0; 10]).await.map(|_| ()),
+                files.write(&mut before, 0, b"mine").await.map(|_| ()),
+                files.shorten(&mut before, 0).await,
+                files.lengthen(&mut before, 9000).await,
+                files.delete("keep.txt").await,
+                files.rename("keep.txt", "dir/other.txt").await,
+                files.replace("keep.txt", "last.txt").await,
+                files.replace("last.txt", "keep.txt").await,
+                save(&mut files, "keep.txt", b"mine").await,
+                files.format("NEW", 1, &mut |_| {}).await.map(|_| ()),
+            ];
+            assert_eq!(refused, [Err(Error::InUse); 12], "{name}");
+            assert_eq!(files.stat("keep.txt").await.unwrap().size, 5000, "{name}");
+            // Whatever else is on the card goes on, and the folder that has it too.
+            files.rename("last.txt", "first.txt").await.unwrap();
+
+            let mut expected = text(1, 5000);
+            let new = text(30, 2048);
+            let count = files.write_over(&mut held, 512, &new).await.unwrap();
+            assert!(count > 0 && count % 512 == 0, "{name}: {count}");
+            expected[512..512 + count].copy_from_slice(&new[..count]);
+            let mut found = vec![0; 6000];
+            assert_eq!(files.read(&mut held, 0, &mut found).await, Ok(5000), "{name}");
+            assert!(found[..5000] == expected, "{name}");
+
+            files.let_go();
+            assert_eq!(files.write(&mut held, 0, b"mine").await, Err(Error::Changed), "{name}");
+            assert_eq!(files.read(&mut before, 0, &mut found).await, Ok(5000), "{name}");
+            // Whoever takes it next is another one, and a card that was away has nobody.
+            let mut next = files.hold("keep.txt").await.unwrap();
+            assert_eq!(files.read(&mut held, 0, &mut found).await, Err(Error::Changed), "{name}");
+            files.unmount().await.unwrap();
+            files.mount().await.unwrap();
+            assert_eq!(files.read(&mut next, 0, &mut found).await, Err(Error::Changed), "{name}");
+            files.delete("keep.txt").await.unwrap();
+            files.rest().await.unwrap();
+        });
+        clean(&ram, name);
+    }
+}
+
+/// On a card that is full of what was there before. Every block that a card of that size would have written is there.
+#[test]
+fn an_image_is_as_a_card_that_was_formatted() {
+    // The last one is so large that it gets exFAT, and lies on it.
+    for (on, sizes) in [(0x2_0000, &[320, 5000, 0x9000][..]), (0x0a00_0000, &[0x0410_0000])] {
+        let mut image = Image::empty(on);
+        image.blocks.extend((0..0x2_0000).map(|number| (number, [0x5a; 512])));
+        let mut files = Storage::new(Ram::new(image));
+        run(files.format("", 1, &mut |_| {})).unwrap();
+        for &blocks in sizes {
+            let made = Ram::new(Image::empty(blocks));
+            let system = run(Storage::new(made.clone()).format("", 7, &mut |_| {})).unwrap();
+            run(async {
+                let mut file = files.create("disk.img").await.unwrap();
+                files.lengthen(&mut file, u64::from(blocks) * 512 + 100).await.unwrap();
+                let mut done = Some(0);
+                while let Some(now) = done {
+                    done = files.lay_image(&mut file, 7, now).await.unwrap();
+                }
+                for (number, block) in made.image().blocks {
+                    let mut found = [0; 512];
+                    files.read(&mut file, u64::from(number) * 512, &mut found).await.unwrap();
+                    assert!(found == block, "{system:?}, block {number}");
+                }
+                if blocks < 0x1_0000 {
+                    let mut bytes = vec![0; blocks as usize * 512];
+                    files.read(&mut file, 0, &mut bytes).await.unwrap();
+                    let filled = bytes.as_chunks().0.iter().copied().enumerate();
+                    let blocks = filled.map(|(number, block)| (number as u32, block)).collect();
+                    let look = look(&Image { blocks, count: made.image().count }).unwrap();
+                    assert!(look.view.is_empty(), "{system:?}");
+                }
+                files.delete("disk.img").await.unwrap();
+            });
+        }
+        let small = run(async {
+            let mut file = files.create("small.img").await?;
+            files.lengthen(&mut file, 319 * 512).await?;
+            files.lay_image(&mut file, 7, 0).await
+        });
+        assert_eq!(small, Err(Error::Unknown));
+    }
+}
+
 /// What a card has for someone who knows nothing of the hidden file. `None` when a change is halfway for them.
 fn for_others(cut: &Image) -> Option<View> {
     let mut image = cut.clone();
