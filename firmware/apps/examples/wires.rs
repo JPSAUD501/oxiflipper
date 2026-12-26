@@ -262,7 +262,12 @@ impl Wires {
         done
     }
 
-    fn on_pins(&mut self, what: &str, words: &mut Words<'_>, hardware: &mut dyn Hardware) -> Option<Result<(), Refusal>> {
+    fn on_pins(
+        &mut self,
+        what: &str,
+        words: &mut Words<'_>,
+        hardware: &mut dyn Hardware,
+    ) -> Option<Result<(), Refusal>> {
         let pins = hardware.pins();
         if what == "sample" {
             let rate = number(words)?;
@@ -347,7 +352,12 @@ impl Wires {
         })
     }
 
-    fn on_i2c(&mut self, what: &str, words: &mut Words<'_>, hardware: &mut dyn Hardware) -> Option<Result<(), Refusal>> {
+    fn on_i2c(
+        &mut self,
+        what: &str,
+        words: &mut Words<'_>,
+        hardware: &mut dyn Hardware,
+    ) -> Option<Result<(), Refusal>> {
         let i2c = hardware.i2c();
         Some(match what {
             "i2c" => i2c.open(number(words)?),
@@ -356,8 +366,11 @@ impl Wires {
             _ => {
                 let address = words.next()?;
                 let number = u16::from_str_radix(address, 16).ok()?;
-                let address =
-                    if address.len() > 2 { I2cAddress::Long(number) } else { I2cAddress::Short(number.try_into().ok()?) };
+                let address = if address.len() > 2 {
+                    I2cAddress::Long(number)
+                } else {
+                    I2cAddress::Short(number.try_into().ok()?)
+                };
                 let (mut write, mut read) = ([0; 64], [0; 512]);
                 let mut steps = [const { I2cStep::Write(&[]) }; 9];
                 let mut count = 0;
@@ -392,7 +405,12 @@ impl Wires {
         })
     }
 
-    fn on_spi(&mut self, what: &str, words: &mut Words<'_>, hardware: &mut dyn Hardware) -> Option<Result<(), Refusal>> {
+    fn on_spi(
+        &mut self,
+        what: &str,
+        words: &mut Words<'_>,
+        hardware: &mut dyn Hardware,
+    ) -> Option<Result<(), Refusal>> {
         let spi = hardware.spi();
         Some(match what {
             "spi" | "follow" => {
@@ -428,7 +446,12 @@ impl Wires {
         })
     }
 
-    fn on_serial(&mut self, what: &str, words: &mut Words<'_>, hardware: &mut dyn Hardware) -> Option<Result<(), Refusal>> {
+    fn on_serial(
+        &mut self,
+        what: &str,
+        words: &mut Words<'_>,
+        hardware: &mut dyn Hardware,
+    ) -> Option<Result<(), Refusal>> {
         let serial = hardware.serial();
         Some(match what {
             "serial" => {

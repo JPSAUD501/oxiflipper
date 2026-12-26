@@ -44,7 +44,7 @@ mod buses;
 mod pins;
 mod volts;
 
-use buses::{OneWire, OnI2c, OnSpi, Serial};
+use buses::{OnI2c, OnSpi, OneWire, Serial};
 use pins::{Gather, Own, Playing, Sampling};
 use volts::Volts;
 
@@ -298,8 +298,8 @@ impl Wires for Hand<'_> {
             Wired::PowerOn => wires.power_on().await,
             Wired::RestartPower { off } => wires.restart_power(off),
             Wired::IsPowerOn => {
-                let is_on = power::known().has_cable
-                    || matches!(five_volts::supply(), Supply::FromCable | Supply::FromBattery);
+                let is_on =
+                    power::known().has_cable || matches!(five_volts::supply(), Supply::FromCable | Supply::FromBattery);
                 to.put(is_on);
                 Ok(())
             }
@@ -523,7 +523,10 @@ impl State {
 
     /// Whether something waits that is told also under the lock.
     fn has_told(&self) -> bool {
-        self.ended.iter().any(Option::is_some) || self.over | self.broken != 0 || self.bus_broken || self.sent != [false; 2]
+        self.ended.iter().any(Option::is_some)
+            || self.over | self.broken != 0
+            || self.bus_broken
+            || self.sent != [false; 2]
     }
 
     fn poll_fresh(&mut self, context: &mut Context<'_>, room: &mut Room) -> Poll<Fresh> {

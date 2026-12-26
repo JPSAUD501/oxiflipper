@@ -84,6 +84,8 @@ pub fn own(mut wires: Wires) {
     });
     rest(Parts::USART.and(Parts::LPUART).and(Parts::I2C));
     close([0, 1, 4, 7]);
+    // After a reset it is an output of the four wires that a debug probe can use too. Ours has two, SWC and SIO.
+    Flex::new(wires.b3.reborrow()).set_as_analog();
     for pin in [Pin::Swc, Pin::Sio] {
         give_to_the_probe(pin);
     }

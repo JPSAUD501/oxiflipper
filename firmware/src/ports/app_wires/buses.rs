@@ -11,7 +11,8 @@ use embedded_hal::i2c::Operation;
 use oxiflipper_calls::{I2cAsk, Ways};
 use oxiflipper_header::{Line, Parity, Said, Stop, Walk, Wrong};
 use oxiflipper_kit::{
-    Ban, DataBits, Flaw, I2cAddress, I2C_STEPS, Missing, Parity as KitParity, SerialSettings, SpiMode, SpiSettings, Stops,
+    Ban, DataBits, Flaw, I2C_STEPS, I2cAddress, Missing, Parity as KitParity, SerialSettings, SpiMode, SpiSettings,
+    Stops,
 };
 
 use super::*;
@@ -68,8 +69,7 @@ const LONGEST: Duration = Duration::from_secs(3);
 const SPIES: Duration = Duration::from_millis(10);
 
 impl OnI2c {
-    pub const PARTS: Parts =
-        Parts::pins([Wire::C0, Wire::C1]).and(Parts::I2C).and(Parts::line(0)).and(Parts::line(1));
+    pub const PARTS: Parts = Parts::pins([Wire::C0, Wire::C1]).and(Parts::I2C).and(Parts::line(0)).and(Parts::line(1));
 
     /// When it has to be looked at again.
     pub fn go_on(&mut self, was_missed: &mut bool) -> Option<Instant> {
@@ -291,7 +291,12 @@ impl AppWires {
         done.map_err(refused)
     }
 
-    pub(super) async fn open_serial(&self, port: SerialPort, ways: Ways, settings: SerialSettings) -> Result<(), Refusal> {
+    pub(super) async fn open_serial(
+        &self,
+        port: SerialPort,
+        ways: Ways,
+        settings: SerialSettings,
+    ) -> Result<(), Refusal> {
         let (which, part) = match port {
             SerialPort::Main => (Which::Usart, Parts::USART),
             SerialPort::Second => (Which::Lpuart, Parts::LPUART),

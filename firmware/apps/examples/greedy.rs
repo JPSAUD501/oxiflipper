@@ -181,7 +181,12 @@ impl Greedy {
                     Some(Wired::Ask { pin: Pin::A4, low: u32::MAX, silence: 0 }),
                     Some(Wired::Oppose(pin, pin)),
                     Some(Wired::OneWire { write: &[], read: u16::MAX }),
-                    Some(Wired::Bits { pin, shape: BitShape { zero: [0; 2], one: [0; 2] }, bytes: &[1], goes_on: false }),
+                    Some(Wired::Bits {
+                        pin,
+                        shape: BitShape { zero: [0; 2], one: [0; 2] },
+                        bytes: &[1],
+                        goes_on: false,
+                    }),
                 ];
                 all.into_iter().flatten().for_each(|wired| self.say(ask(wired)));
                 let reads = Steps::new([I2cAsk::Read(u16::MAX); 8].into_iter());

@@ -76,13 +76,16 @@ pub struct Sampling {
     pub loan: Loan,
 }
 
-/// As much as one stretch of [`AppWires::shift`] takes from others, in beats of the core: 0.5 ms.
-const STRETCH: u32 = 64 * 500;
+/// As much as one stretch of [`AppWires::shift`] takes from others, in beats of the core: 0.25 ms.
+const STRETCH: u32 = 64 * 250;
 /// Half a clock that is longer than this, in microseconds, is left to the clock of the tasks.
 const LONG: u32 = 100;
 const MICROSECOND: u32 = 64;
 /// The longest that one call of [`AppWires::shift`] may take. The app hears of no key meanwhile.
 const LONGEST_SHIFT: Duration = Duration::from_secs(3);
+/// A row that goes out again and again is written out until it is about as long, in bytes. To begin anew takes time, and
+/// the timer does not wait.
+const WRITTEN_OUT: usize = 1024;
 const NEEDS_KEY: Refusal = Refusal::NotAllowed(Ban::Key);
 
 /// The parts that a pin comes with. The line that RX and A7 share comes apart, and those of the bench with that.
@@ -190,7 +193,12 @@ impl AppWires {
         }
     }
 
-    fn give(&self, pin: KitPin, loan: Loan, does: impl FnOnce(&mut State, &Loan) -> Result<Does, Refusal>) -> Result<(), Refusal> {
+    fn give(
+        &self,
+        pin: KitPin,
+        loan: Loan,
+        does: impl FnOnce(&mut State, &Loan) -> Result<Does, Refusal>,
+    ) -> Result<(), Refusal> {
         self.with(|state| {
             let does = does(state, &loan)?;
             state.pins[pin as usize] = Some(Own { does, loan });
@@ -337,7 +345,7 @@ impl AppWires {
     }
 
     fn play(&self, state: &mut State, gather: Gather, lasts: Lasts) -> Result<(), Refusal> {
-        let Gather { pin, is, block, length } = gather;
+        let Gather { pin, is, block: mut data, mut length } = gather;
         let other = state.driven(pin)?.other;
         if other.is_some_and(|other| !go_together(wired(pin), wired(other))) {
             return Err(Refusal::NotPossible);
@@ -351,15 +359,31 @@ impl AppWires {
             state.over |= bit(pin);
             return Ok(());
         }
-        let more = match lasts {
-            Lasts::Once => Some(0),
-            Lasts::Times(times) => Some(times.max(1) - 1),
+        let mut times = match lasts {
+            Lasts::Once => Some(1),
+            Lasts::Times(times) => Some(times.max(1)),
             Lasts::WhileHeld | Lasts::UntilStopped => None,
         };
+        let mut from = 0;
+        let copies = WRITTEN_OUT.div_ceil(length).min(times.unwrap_or(u16::MAX).into());
+        if copies > 1 {
+            let mut longer = block(self.arena, copies * length)?;
+            for place in longer.bytes()[..copies * length].chunks_exact_mut(length) {
+                place.copy_from_slice(&data.bytes()[..length]);
+            }
+            // The first time it leaves out as many as there are too many of all.
+            if let Some(times) = &mut times {
+                let rounds = usize::from(*times).div_ceil(copies);
+                from = (rounds * copies - usize::from(*times)) * length / 4;
+                *times = rounds as u16;
+            }
+            (data, length) = (longer, copies * length);
+        }
         state.take_bench(self.shared)?;
         let Some(own) = &state.pins[pin as usize] else { return Err(NEEDS_KEY) };
         let pins = (wired(pin), other.map(wired));
-        let row = OnPin::new(&state.header(&own.loan), pins, (block, length), is, more).map_err(refused)?;
+        let row = OnPin::new(&state.header(&own.loan), pins, (data, length, from), is, times.map(|times| times - 1))
+            .map_err(refused)?;
         state.row = Some(Playing { row, pin, is_held: lasts == Lasts::WhileHeld });
         Ok(())
     }
@@ -776,7 +800,11 @@ impl State {
                 return Some(Fresh::Small(Told::Pin(pin, of_chip(edge.is_high), at)));
             };
             // An edge that came after `now` has an age that goes round, and waits for the next look.
-            let left = if edge.at.wrapping_sub(now.beats) < 1 << 31 { GATHER } else { GATHER - Duration::from_micros(age.into()).min(GATHER) };
+            let left = if edge.at.wrapping_sub(now.beats) < 1 << 31 {
+                GATHER
+            } else {
+                GATHER - Duration::from_micros(age.into()).min(GATHER)
+            };
             let is_silent = hearing.silent_in(now) == Some(0);
             if left > Duration::from_ticks(0) && !heard::is_due() && !is_silent {
                 sooner(soon, Instant::now() + left);

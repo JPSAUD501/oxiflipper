@@ -284,7 +284,7 @@ struct Job<'l> {
     events: [Option<Event<'l>>; 2],
     /// A key that sends comes with the last one.
     has_key: bool,
-    /// Whoever waits stops after so many microseconds, wherever the app is.
+    /// All of it is dropped after so many microseconds, wherever the app is, or what it began.
     stops: Option<u64>,
     /// Somebody who needs the pin with this number more asks for it after so many microseconds.
     takes: Option<(u64, u8)>,
@@ -339,7 +339,7 @@ async fn work(wires: &AppWires, guest: &mut App<'_, '_>, screen: &Screen, consol
                     }
                     end = pin!(guest.tell(event, now(), |_| ())).await;
                 }
-                end
+                if stops.is_some() { pending().await } else { end }
             });
             let take = async {
                 let (time, pin) = takes?;

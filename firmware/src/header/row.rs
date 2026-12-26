@@ -41,7 +41,8 @@ const AHEAD: u32 = 1;
 const REST: Entry = Entry { time: u32::MAX, pin: 0 };
 /// So that the first pulse begins with the timer and not with the start of it.
 const START: Entry = Entry { time: 64, pin: 0 };
-/// Filling half of the ring takes about 0.1 ms (Assumed), which no other driver waits for.
+/// Filling half of the ring takes less than 0.1 ms (Assumed, from the instructions of `Row::many`), which no other driver
+/// waits for. When a bit is as short as it gets, that is half of the time of the core.
 const FILLS: Priority = Priority::P12;
 /// The one that the bench gives this interrupt otherwise.
 const OTHERWISE: Priority = Priority::P8;
@@ -112,29 +113,38 @@ impl Player {
             WAKER.wake();
             return;
         }
-        // The one that takes the place of the one at rest goes last, so the timer sees all of it or nothing.
-        let mut first = None;
-        let (mut count, room) = (0, self.queue.room());
-        while count < room {
-            let Some(entry) = self.row.next() else {
-                self.is_over = true;
-                WAKER.wake();
-                break;
-            };
-            match first {
-                None => first = Some(entry),
-                Some(_) => put(self.queue.place(count), entry),
+        let room = self.queue.room() as usize;
+        if room == 0 {
+            return;
+        }
+        let start = self.queue.place(0);
+        let place = |count| ((start.0 + count) % RING, (start.1 + count) % RING);
+        // It takes the place of the one at rest, and so it goes last: the timer sees all of it or nothing.
+        let first = self.row.next();
+        let mut count = 1;
+        while count < room && first.is_some() {
+            // As far as both go on without a break.
+            let (time, pin) = place(count);
+            let most = (room - count).min(RING - time.max(pin));
+            count += self.row.many(&RINGS[0][time..time + most], &RINGS[1][pin..pin + most]);
+            if count < room {
+                let Some(entry) = self.row.next() else { break };
+                put(place(count), entry);
+                count += 1;
             }
-            count += 1;
+        }
+        if count < room || first.is_none() {
+            self.is_over = true;
+            WAKER.wake();
         }
         if let Some(first) = first {
-            put(self.queue.place(count), REST);
+            put(place(count), REST);
             fence(SeqCst);
-            put(self.queue.place(0), first);
+            put(start, first);
             fence(SeqCst);
             self.queue.follow(to_go());
             self.is_late = self.queue.progress() != Progress::Playing;
-            self.queue.wrote(count);
+            self.queue.wrote(count as u32);
         }
     }
 }
@@ -188,12 +198,13 @@ pub const fn go_together(pin: Pin, other: Pin) -> bool {
 }
 
 impl<'h, M: AsMut<[u8]>> OnPin<'h, M> {
-    /// The row is the first bytes of `data`. `pin` has to drive, and so has `opposite`, which is always what `pin` is not. It goes out so many times `more`, and
-    /// without a number until this is dropped.
+    /// The row is the first bytes of `data`, as many as it says, and the first time it leaves out so many pulses as it says
+    /// too. `pin` has to drive, and so has `opposite`, which is always what `pin` is not. It goes out so many times `more`,
+    /// and without a number until this is dropped.
     pub fn new(
         header: &Header<'h>,
         (pin, opposite): (Pin, Option<Pin>),
-        data: (M, usize),
+        data: (M, usize, usize),
         is: Is,
         more: Option<u16>,
     ) -> Result<Self, Refusal> {
@@ -203,14 +214,14 @@ impl<'h, M: AsMut<[u8]>> OnPin<'h, M> {
         let claim = header.claim(Parts::TIMER_2)?;
         let bit = |pin: Pin| 1 << (place(pin) % 16);
         let (one, other) = (bit(pin), opposite.map_or(0, bit));
-        let (mut data, length) = data;
+        let (mut data, length, from) = data;
         let bytes = Bytes(&raw const data.as_mut()[..length]);
         let port = [pac::GPIOA, pac::GPIOB, pac::GPIOC][usize::from(place(pin) / 16)];
         prepare(port.bsrr().as_ptr() as u32);
         // From here on, dropping it stops it.
         let row = Self { pin, opposite, data: Some(data), _claim: claim, _awake: sleep::stay_awake() };
         let mut player = Player {
-            row: Row::new(bytes, is, word(one, other), word(other, one), more),
+            row: Row::new(bytes, is, word(one, other), word(other, one), more).from(from),
             queue: Queue::new(RING as u32, AHEAD),
             is_over: false,
             is_late: false,

@@ -8,8 +8,9 @@
 EMULATOR is a folder that scripts/emulator/setup.sh made. One app uses each pin and bus against chips of the emulator, and
 is dropped halfway through each. The other asks for what no app may. What the pins do is what the emulator says of them.
 
-It ends with 0 when all was as expected, 1 when something was not, and 4 when the emulator did not run it. The last part
-runs it again with a clock that counts instructions, and says how long others waited for a turn at most.
+It ends with 0 when all was as expected, 1 when something was not, and 4 when the emulator did not run it. The last parts
+run it again with a clock that counts instructions, for what is exact to the microsecond, and say how long others waited
+for a turn at most.
 """
 
 import argparse
@@ -26,8 +27,8 @@ from trial import NoEmulator
 PINS = ("PA7", "PA6", "PA4", "PB3", "PB2", "PC3", "PC1", "PB14")
 """Those that are at rest when nobody has them. The console has TX and RX, a module may call on C0, and the other two are
 those of a debug probe."""
-KEY = "021CB801000000A2"
-"""A number whose last byte is right. It is the example of Maxim's application note 27."""
+KEY = "01A1B2C3D4E5F68F"
+"""A made-up number whose last byte is right."""
 LONGEST = 1_000
 """For how many microseconds one may keep others waiting here. The display wants a turn each 8 ms."""
 
@@ -89,9 +90,9 @@ def may(trial: Wires) -> None:
     trial.do("watch C3 down")
     trial.expect("lock", "ok")
     trial.judge("the lock lets go of what a key began", trial.pin("PB2") + trial.pin("PA7"), r".*analog.*analog.*")
+    trial.hears(r"Ended\(Pins, Stopped\) Ended\(Spi, Stopped\) Ended\(Serial, Stopped\)")
     for line in ["drive A7 high", "watch A4 up", "level C3"]:
         trial.do(line, re.escape("no: NotAllowed(Locked)"))
-    trial.hears(r"Ended\(Pins, Stopped\) Ended\(Spi, Stopped\) Ended\(Serial, Stopped\)|.*Ended.*")
     trial.expect("unlock", "ok")
     trial.expect("try drive B2 high", re.escape("no: NotAllowed(Key)"))
     trial.expect("try level C3", "Low ok")
@@ -106,12 +107,6 @@ def pins(trial: Wires) -> None:
         trial.emu("gpio", "PA4", level)
     trial.hears("A4:High A4:Low")
     trial.do("level A4", "Low ok")
-    trial.do("listen A6 none 20000")
-    for level in ["high", "low", "high"]:
-        trial.emu("gpio", "PA6", level)
-    trial.hears(r"(A6:([-+]\d+)+ |A6:silence |A4:\w+ )+A6:silence")
-    trial.do("ask B3 1000 5000")
-    trial.hears(r"(A\S+ )*B3:silence")
     trial.do("watch A7 up")
     trial.emu("gpio", "PA7", "low")
     trial.hears("A7:Low")
@@ -131,23 +126,8 @@ def pins(trial: Wires) -> None:
     for level, other in [("low", "high"), ("high", "low")]:
         trial.do(f"set A7 {level}")
         trial.judge("the other one is what it is not", trial.pin("PA6"), rf".*{other}.*")
-    trial.do("drive B2 high open up")
-    trial.judge("the emulator sees it", trial.pin("PB2"), r".*open drain.*high.*")
-    trial.do("pulses A7 3 1000 2000 1000 500")
-    trial.hears("A7:over")
-    trial.judge("it stays as the last one left it", trial.pin("PA7") + trial.pin("PA6"), r".*PA7.*low.*PA6.*high.*")
-    trial.do("many A7 2048 100 once")
-    trial.hears("A7:over")
-    trial.do("many A7 2049 100 once", "no: NotPossible")
-    trial.do("pulses A7 held 200 300")
-    trial.judge("it goes on", trial.tell("heard"), "")
-    trial.expect("up", "ok")
-    trial.hears("A7:over")
-    trial.do("pulses A7 stopped 200 300")
-    trial.do("bits B2 300 170", "no: InUse.*|no: NotPossible")
-    trial.do("set A7 low")
-    trial.do("bits B2 300 170")
-    trial.hears("B2:over")
+    trial.do("drive A4 high open up")
+    trial.judge("the emulator sees it", trial.pin("PA4"), r".*open drain.*high.*")
     trial.do("release A6")
     trial.judge("only that one rests", trial.pin("PA6") + trial.pin("PA7"), r".*analog.*output.*")
     trial.do("sound A7", "no: NotPossible")
@@ -176,6 +156,42 @@ def pins(trial: Wires) -> None:
     trial.leave()
 
 
+def rows(trial: Wires) -> None:
+    print("Rows of pulses and of bits")
+    trial.open()
+    # These two have no line for their edges. A timer looks at them so often that this computer cannot follow by its clock.
+    trial.do("listen A6 none 20000")
+    for level in ["high", "low", "high"]:
+        trial.emu("gpio", "PA6", level)
+    trial.hears(r"(A6:([-+]\d+)+ |A6:silence |A4:\w+ )+A6:silence")
+    trial.do("ask B3 1000 5000")
+    trial.hears(r"(A\S+ )*B3:silence")
+    trial.do("stop pins")
+    trial.emu("gpio", "free")
+
+    for line in ["drive A7 high", "drive A6 low", "oppose A7 A6", "pulses A7 3 1000 2000 1000 500"]:
+        trial.do(line)
+    trial.hears("A7:over")
+    trial.judge("it stays as the last one left it", trial.pin("PA7") + trial.pin("PA6"), r".*PA7.*low.*PA6.*high.*")
+    trial.do("many A7 2048 100 once")
+    trial.hears("A7:over")
+    trial.do("many A7 2049 100 once", "no: NotPossible")
+    trial.do("pulses A7 held 200 300")
+    trial.judge("it goes on", trial.tell("heard"), "")
+    trial.expect("up", "ok")
+    trial.hears("A7:over")
+    trial.do("drive B2 high")
+    trial.do("pulses A7 stopped 200 300")
+    trial.do("bits B2 300 170", re.escape("no: InUse(App(Pins))"))
+    trial.do("set A7 low")
+    trial.do("bits B2 300 170")
+    trial.hears("B2:over")
+    # The shortest that there are.
+    trial.do("pulses A7 1000 1 1")
+    trial.hears("A7:over")
+    trial.leave()
+
+
 def buses(trial: Wires) -> None:
     print("I2C and SPI")
     trial.open()
@@ -185,8 +201,8 @@ def buses(trial: Wires) -> None:
     trial.do("talk 30 w02 wa5")
     trial.do("talk 30 w02 r1", "a5 ok")
     trial.do("talk 30 w02 r1 w05 r1 r1 w02 r1", "a5 af af a5 ok|a5 af .. a5 ok")
-    trial.do("talk 30")
-    trial.do("talk 31", re.escape("no: Missing(Chip)"))
+    trial.do("talk 30 w")
+    trial.do("talk 31 w", re.escape("no: Missing(Chip)"))
     trial.do("talk 30 w0 w1 w2 w3 w4 w5 w6 w7 w8", "what.|no: NotPossible")
     trial.do("watch C0 none", re.escape("no: InUse(App(I2c))"))
     trial.do("stop i2c")
@@ -271,18 +287,10 @@ def one_wire(trial: Wires) -> None:
     trial.expect("try wire 1W", "ok")
     trial.do("first", re.escape("no: Missing(Chip)"))
     trial.emu("ibutton", "ds1990", KEY)
-    # The emulated key loses a bit when this computer is busy (header-test says why), and then the number is damaged.
-    found = [trial.tell("do first") for _ in range(20)]
-    good = found.count(f"{KEY.lower()} ok")
-    trial.judge("its number, 20 times", f"{good} right", r"([89]|1\d|20) right")
-    strange = {said for said in found if said != f"{KEY.lower()} ok" and not said.startswith("no: ")}
-    trial.judge("and never another one", str(strange), re.escape("set()"))
-    for _ in range(10):
-        if trial.tell("do first").startswith(KEY.lower()) and trial.tell("do next") == "none ok":
-            break
-    trial.do("next", "none ok|no: .*")
-    read = [trial.tell("do on-wire 33 8") for _ in range(20)]
-    trial.judge("read by its command", str(f"{KEY.lower()} ok" in read), "True")
+    for _ in range(3):
+        trial.do("first", f"{KEY.lower()} ok")
+        trial.do("next", "none ok")
+        trial.do("on-wire 33 8", f"{KEY.lower()} ok")
     trial.do("wire A7")
     trial.do("first", re.escape("no: Missing(Chip)"))
     trial.emu("ibutton", "none")
@@ -335,7 +343,7 @@ def others(trial: Wires) -> None:
     trial.expect("taken 5000 2 shift A7 1000 w A7 32 0 w A7 32 0", lost.format(re.escape("no: InUse(Other)")))
     trial.expect("other-ends", "ok")
     trial.do("spi 250000 8")
-    trial.expect("taken 100 4 long", r"\d+ of 600 (no: InUse\(Other\)|ok), and it was given")
+    trial.expect("taken 100 4 long", r"\d+ of 600 (no: InUse\(Other\)|no: NotAllowed\(Key\)|ok), and it was given")
     trial.expect("other-ends", "ok")
     trial.do("wire 1W")
     trial.expect("taken 3000 17 on-wire 33 60", lost.format(r"no: (InUse\(Other\)|Missing\(Chip\))"))
@@ -347,8 +355,10 @@ def others(trial: Wires) -> None:
     time.sleep(2)
     trial.open()
     trial.do("i2c 100000", re.escape("no: InUse(Module)"))
-    trial.leave()
+    trial.tell("leave")
     module.communicate(timeout=60)
+    trial.wait(lambda: "off" in trial.part("LPUART1"))
+    trial.rests()
 
 
 def halfway(trial: Wires) -> None:
@@ -398,7 +408,6 @@ def greedy(trial: Wires) -> None:
         ("shortest pulses", "ok (ok|NotPossible)"),
         ("shortest bits", "ok (ok|NotPossible)"),
         ("ask forever", "Hung"),
-        ("shift forever", "Hung"),
         ("no such request", "Nonsense"),
         ("no such pin", "Nonsense"),
         ("a row that is longer than the message", "Nonsense"),
@@ -408,6 +417,8 @@ def greedy(trial: Wires) -> None:
         trial.open("greedy")
         trial.do(line, expected)
         trial.leave()
+    # What the firmware does for an app takes nothing from the time that the app has. So one that is always busy with that
+    # goes on until it is closed.
     for line in ["wire forever", "shift forever", "ask forever", "endless pieces"]:
         trial.open("greedy")
         trial.expect(f"half 300000 {line}", "left")
@@ -444,10 +455,9 @@ def longest(trial: Wires) -> None:
     for line in ["shortest pulses", "shortest bits", "endless pieces", "shift forever", "wire forever", "ask forever"]:
         trial.tell("greedy")
         trial.tell("late")
-        trial.tell(f"do {line}")
+        trial.tell(f"half 100000 {line}")
         late = int(trial.tell("late"))
         trial.judge(f"{line}: {late} us, at most {LONGEST}", str(late <= LONGEST), "True")
-        trial.tell("leave")
 
 
 def main() -> int:
@@ -455,10 +465,10 @@ def main() -> int:
     parser.add_argument("firmware", type=Path)
     parser.add_argument("emulator", type=Path)
     given = parser.parse_args()
-    parts = [may, pins, buses, serial, one_wire, power, others, halfway, greedy]
+    parts = [may, pins, buses, serial, power, others, halfway, greedy]
     held, count = True, 0
     try:
-        for parts, counts in [(parts, False), ([longest], True)]:
+        for parts, counts in [(parts, False), ([rows, one_wire, longest], True)]:
             with Wires(given.firmware.absolute(), given.emulator.absolute(), counts) as trial:
                 trial.plug_in()
                 for part in parts:
