@@ -4,12 +4,15 @@ use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
-    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoHardware, NoRandom, Note,
-    Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
+    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoRandom, Note, Over, Random,
+    Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
-    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, Request, Tune, Wish, entries, read_reply,
+    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, Request, Tune, Wish, entries,
+    learned::Room,
+    reach::Reach,
+    read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -72,8 +75,7 @@ impl<A: App> Inside<A> {
         let firmware = &RefCell::new(firmware);
         let (random, files) = (&mut self.random, &mut Card(firmware));
         let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware));
-        // Each part of it needs requests of its own, and a driver in the firmware that answers them.
-        let hardware = &mut NoHardware;
+        let hardware = &mut Reach::new(firmware);
         let name = name.as_str();
         let with =
             &mut With { now, language, units, name, turn, clock, battery, random, files, sound, device, hardware };
@@ -84,6 +86,10 @@ impl<A: App> Inside<A> {
             (_, None) => return Err(TooMuch),
             (Kept::Samples, Some(app)) => return Ok(samples(app, with, firmware)),
             (Kept::Strokes { from, most }, Some(app)) => return Ok(strokes(app, from, most, with, firmware)),
+            (Kept::News, Some(app)) => {
+                let did = learn(app, length, with, firmware)?;
+                (&*app, Some(did))
+            }
             (event, Some(app)) => {
                 let did = act(app, event, &word, with);
                 if matches!(event, Kept::Secret) {
@@ -99,15 +105,23 @@ impl<A: App> Inside<A> {
 /// An [`Event`] with its text somewhere else.
 #[derive(Clone, Copy)]
 enum Kept {
-    Open { has_file: bool, random: u32 },
-    Touch { touch: oxiflipper_design::Touch, is_ok: bool },
+    Open {
+        has_file: bool,
+        random: u32,
+    },
+    Touch {
+        touch: oxiflipper_design::Touch,
+        is_ok: bool,
+    },
     Back,
     Text,
     Name,
     File,
     Hex(Bytes),
     Number(i32),
-    OneOf { left: usize },
+    OneOf {
+        left: usize,
+    },
     Secret,
     Typed(Typed),
     Nothing,
@@ -117,7 +131,12 @@ enum Kept {
     Leave,
     ClockSet,
     Samples,
-    Strokes { from: u32, most: u8 },
+    Strokes {
+        from: u32,
+        most: u8,
+    },
+    /// It is still on the desk.
+    News,
 }
 
 impl Event<'_> {
@@ -146,6 +165,7 @@ impl Event<'_> {
             Event::ClockSet => Kept::ClockSet,
             Event::Samples => Kept::Samples,
             Event::Strokes { from, most } => Kept::Strokes { from, most },
+            Event::News(_) => Kept::News,
         })
     }
 }
@@ -153,8 +173,8 @@ impl Event<'_> {
 /// None when the app is over.
 fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
     Some(match event {
-        // It is open, and the samples and the strokes were given before.
-        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } => Change::Stay,
+        // It is open, and the others have a way of their own.
+        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } | Kept::News => Change::Stay,
         Kept::Touch { touch, is_ok } => app.touch(touch, is_ok, with),
         Kept::Back => match app.back(with) {
             Some(change) => change,
@@ -205,6 +225,19 @@ fn strokes<A: App>(app: &mut A, from: u32, most: u8, with: &mut With<'_>, firmwa
     let mut to = Writer::new(firmware.desk());
     to.many(&strokes[..count], STROKES);
     to.length()
+}
+
+/// The news go out of the desk here, and only here, because most apps hear none.
+#[inline(never)]
+fn learn<A: App>(app: &mut A, length: usize, with: &mut With<'_>, firmware: &Shared<'_>) -> Result<Change, TooMuch> {
+    let mut room = Room::new();
+    let news = {
+        let mut firmware = firmware.borrow_mut();
+        let called = Reader::new(&firmware.desk()[..length]).take::<Called<'_>>().map_err(|Bad| TooMuch)?;
+        let Event::News(learned) = called.event else { return Err(TooMuch) };
+        room.news(learned)?
+    };
+    Ok(app.news(news, with))
 }
 
 /// Writes a [`Said`](crate::Said).
@@ -269,8 +302,8 @@ fn say<A: App>(
     to.finish().filter(|_| count == 1).ok_or(TooMuch)
 }
 
-/// The files, the speaker and the device of the app all ask the firmware, and they do it one after the other.
-type Shared<'f> = RefCell<&'f mut dyn Firmware>;
+/// The files, the speaker, the device and the hardware of the app all ask the firmware, and they do it one after the other.
+pub(crate) type Shared<'f> = RefCell<&'f mut dyn Firmware>;
 
 /// No answer is like this. The firmware is broken, and the card may as well be.
 fn odd(_: Bad) -> Trouble {
@@ -278,7 +311,7 @@ fn odd(_: Bad) -> Trouble {
 }
 
 /// Gives what the firmware wrote after the reply.
-fn ask<'d>(firmware: &'d mut dyn Firmware, request: Request<'_>) -> Result<Reader<'d>, Trouble> {
+pub(crate) fn ask<'d>(firmware: &'d mut dyn Firmware, request: Request<'_>) -> Result<Reader<'d>, Trouble> {
     let mut to = Writer::new(&mut firmware.desk()[..REQUEST]);
     to.put(request);
     // Only a name is longer than there is room for.

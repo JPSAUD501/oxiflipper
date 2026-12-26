@@ -80,6 +80,7 @@ pub trait Rfid {
 
     /// Writes one block and locks it. **Nobody can ever write it again.** So the key that begins it has an action that
     /// `commits` too, and [`keep_sending`](crate::Hardware::keep_sending) is not enough. All else is as in
-    /// [`write_blocks`](Self::write_blocks), and nothing else here locks a thing.
+    /// [`write_blocks`](Self::write_blocks). No other write here locks a thing, and what the pulses of [`ask`](Self::ask) do
+    /// only the app knows.
     fn lock_block(&mut self, block: t5577::Block, password: t5577::Password) -> Result<(), Refusal>;
 }

@@ -3,15 +3,23 @@
 //! Every screen of every app is the same when all that the app hears and says crosses as bytes.
 
 use oxiflipper_calls::{
-    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune,
-    Wish, Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, KeyUse, Learned, REQUEST, Reader,
+    Request, RfidUse, Said, Tune, Use, WireAnswer, WireUse, Wish, Writer, put_entry, put_refusal, put_reply,
+    read_samples, read_strokes, show,
 };
-use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
+use oxiflipper_design::{Action, Content, Drawing, Key, Line, Name, Page, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Bytes, Change, Device, Files, Language, Note, OldFile, Over, Rights, SAMPLES, Scene,
-    Sound, Stroke, Trouble, With, file_named,
+    About, Answer, App, Ask, Both, Bytes, Card, Change, ContactKey, Device, Ending, Files, Group, Hardware, KeyRole,
+    Language, Lasts, License, News, Note, OldFile, Origin, Over, Part, Pin, Refusal, Right, Rights, SAMPLES, Scene,
+    Sound, Stroke, Trouble, Try, Which, WireChip, WireTalk, With, file_named,
+    ibutton::{Command, Speed},
+    rfid::{
+        self, Demodulation, Protocol,
+        t5577::{Block, Page as Half},
+    },
+    signal::Pulse,
 };
-use oxiflipper_stage::Stage;
+use oxiflipper_stage::{Act, Slot, Stage};
 
 /// An app behind the wall, for whoever takes an app.
 struct Crossed<A> {
@@ -28,7 +36,10 @@ struct Outside<'a> {
     files: &'a mut dyn Files,
     sound: &'a mut dyn Sound,
     device: &'a mut dyn Device,
+    hardware: &'a mut dyn Hardware,
     saving: Option<(String, Over, Vec<u8>)>,
+    /// What waits for its pulses.
+    train: Option<(Vec<u8>, Vec<Pulse>)>,
 }
 
 impl Outside<'_> {
@@ -115,11 +126,96 @@ impl Firmware for Outside<'_> {
                 to.put(given.ok().map(|()| &bytes[..]));
             }
             Request::Tell(deed) => put_done(to, || self.device.did(deed)),
+            Request::Use(Use::Rfid(work)) if work.pulses() > 0 => {
+                self.train = Some((request.clone(), Vec::new()));
+                put_refusal(to, None);
+            }
+            Request::Use(work) => use_hardware(self.hardware, work, &[], to),
+            Request::Pulses(more) => {
+                let (work, mut pulses) = self.train.take().expect("it began to send");
+                pulses.extend(more.iter());
+                let Ok(Request::Use(Use::Rfid(waits))) = Reader::new(&work).take() else { panic!("it has pulses") };
+                if pulses.len() < waits.pulses() {
+                    put_refusal(to, None);
+                    self.train = Some((work, pulses));
+                } else {
+                    use_hardware(self.hardware, Use::Rfid(waits), &pulses, to);
+                }
+            }
         }
         let length = to.length();
         self.desk[..length].copy_from_slice(&answer[..length]);
         length
     }
+}
+
+fn use_hardware(hardware: &mut dyn Hardware, work: Use<'_>, pulses: &[Pulse], to: &mut Writer<'_>) {
+    let mut bytes = Vec::new();
+    let done = match work {
+        Use::Stop(part) => {
+            hardware.stop(part);
+            Ok(None)
+        }
+        Use::KeepSending(part) => hardware.keep_sending(part).map(|()| None),
+        Use::Rfid(work) => use_rfid(hardware, work, pulses).map(|()| None),
+        Use::ContactKey(work) => {
+            let keys = hardware.contact_keys();
+            let done = match work {
+                KeyUse::Read => keys.read(),
+                KeyUse::Save(file) => keys.save(file),
+                KeyUse::Be(key) => keys.be(key),
+                KeyUse::Write(key) => keys.write(key),
+            };
+            done.map(|()| None)
+        }
+        Use::OneWire(work) => use_wire(hardware, work, &mut bytes).map(Some),
+    };
+    put_refusal(to, done.err());
+    if let Ok(Some(given)) = done {
+        to.put(given);
+        to.raw(&bytes);
+    }
+}
+
+fn use_rfid(hardware: &mut dyn Hardware, work: RfidUse<'_>, pulses: &[Pulse]) -> Result<(), Refusal> {
+    let rfid = hardware.rfid();
+    match work {
+        RfidUse::Read => rfid.read(),
+        RfidUse::Be(card) => rfid.be(&card),
+        RfidUse::Write(card) => rfid.write(&card),
+        RfidUse::WriteT5577 { image, old, new } => rfid.write_t5577(&image, old, new),
+        RfidUse::WatchField => rfid.watch_field(),
+        RfidUse::HoldField(frequency) => rfid.hold_field(frequency),
+        RfidUse::SendPulses { lasts, .. } => rfid.send_pulses(pulses, lasts),
+        RfidUse::ReadOnly(how) => rfid.read_only(how),
+        RfidUse::Record { file, field } => rfid.record(file, field),
+        RfidUse::Play { file, lasts } => rfid.play(file, lasts),
+        RfidUse::Listen(field) => rfid.listen(field),
+        RfidUse::Ask { field, .. } => rfid.ask(field, pulses),
+        RfidUse::BePulses { lasts, .. } => rfid.be_pulses(pulses, lasts),
+        RfidUse::WriteEm4305(image) => rfid.write_em4305(&image),
+        RfidUse::WriteBlocks { blocks, password } => rfid.write_blocks(&blocks.iter().collect::<Vec<_>>(), password),
+        RfidUse::LockBlock { block, password } => rfid.lock_block(block, password),
+    }
+}
+
+fn use_wire(hardware: &mut dyn Hardware, work: WireUse<'_>, bytes: &mut Vec<u8>) -> Result<WireAnswer, Refusal> {
+    let wire = hardware.one_wire();
+    let done = match work {
+        WireUse::Open(pin) => wire.open(pin),
+        WireUse::Talk { how, write, read } => {
+            bytes.resize(read.into(), 0);
+            wire.talk(how, write, bytes)
+        }
+        WireUse::Bit { bit, speed } => return wire.bit(bit, speed).map(WireAnswer::Bit),
+        WireUse::Next { which, after } => return wire.next_of(which, after).map(WireAnswer::Chip),
+        WireUse::Be { pin, number, knows_overdrive, commands } => {
+            let commands: Vec<_> = commands.iter().collect();
+            wire.be(pin, WireChip { number, knows_overdrive, commands: &commands })
+        }
+        WireUse::Answer { code, says } => wire.answer(code, says),
+    };
+    done.map(|()| WireAnswer::Done)
 }
 
 fn notes(tune: Tune<'_>) -> Vec<Note> {
@@ -158,7 +254,15 @@ impl<A: App> Crossed<A> {
         let mut to = Writer::new(desk);
         to.put(called);
         let length = to.finish().expect("an event is short");
-        let mut outside = Outside { desk, files: with.files, sound: with.sound, device: with.device, saving: None };
+        let mut outside = Outside {
+            desk,
+            files: with.files,
+            sound: with.sound,
+            device: with.device,
+            hardware: with.hardware,
+            saving: None,
+            train: None,
+        };
         self.inside.answer(length, &mut outside).expect("it crosses")
     }
 
@@ -280,6 +384,11 @@ impl<A: App> App for Crossed<A> {
         self.call(Event::Answered(answer), with).expect("only Back closes it")
     }
 
+    fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
+        let learned = Learned::of(&news).expect("the tests have no others");
+        self.call(Event::News(learned), with).expect("only Back closes it")
+    }
+
     fn wakes(&self) -> Option<u32> {
         self.said().wakes
     }
@@ -347,4 +456,203 @@ fn every_screen_of_every_app_crosses_as_it_is() {
     let mut compare = Compare(0);
     oxiflipper_apps::each(&mut compare);
     assert!(compare.0 > 0);
+}
+
+/// Its keys do one thing after the other, and its page says what came of each.
+struct Cards {
+    step: usize,
+    page: String,
+    scroll: Scroll,
+}
+
+const STEPS: usize = 11;
+const BLOCK: Block = Block { page: Half::First, at: 3, data: 0x1234_5678 };
+
+impl Cards {
+    fn say(&mut self, what: &str) {
+        self.page = format!("{what} {}", self.page);
+        self.scroll = Scroll::default();
+    }
+}
+
+fn card(protocol: Protocol) -> rfid::Card {
+    rfid::Card::new(protocol, &vec![1; protocol.size()]).expect("it has all of its bytes")
+}
+
+/// More than go into one message.
+fn long() -> Vec<Pulse> {
+    (1..=300).map(|at| if at % 2 == 0 { Pulse::low(at) } else { Pulse::high(at) }).collect()
+}
+
+fn step(step: usize, hardware: &mut dyn Hardware) -> Result<String, Refusal> {
+    let (field, tag) = (Demodulation::Ask.field(), card(Protocol::Em4100));
+    match step {
+        0 => {
+            hardware.rfid().read_only(Demodulation::Ask)?;
+            hardware.contact_keys().read()?;
+        }
+        1 => hardware.rfid().record("card.ask.raw", field)?,
+        2 => hardware.rfid().be_pulses(&long(), Lasts::Times(2))?,
+        3 => hardware.rfid().ask(field, &long()[..129])?,
+        4 => {
+            hardware.keep_sending(Part::Rfid)?;
+            hardware.rfid().write_t5577(&tag.t5577().expect("it has one"), None, Some(7))?;
+            hardware.rfid().write_em4305(&tag.em4305().expect("it has one"))?;
+            hardware.rfid().write_blocks(&[BLOCK, BLOCK], None)?;
+            hardware.stop(Part::Rfid);
+        }
+        5 => hardware.rfid().lock_block(BLOCK, Some(1))?,
+        6 => hardware.rfid().write_blocks(&[BLOCK; 10], None)?,
+        7 => hardware.contact_keys().be(KeyRole::Key(ContactKey::Cyfral(0x1234)))?,
+        8 => {
+            let wire = hardware.one_wire();
+            wire.open(Pin::C1)?;
+            let mut warmth = [0; 2];
+            wire.talk(WireTalk::default(), &[0xCC, 0xBE], &mut warmth)?;
+            let found = [wire.next_of(Which::Family(0x28), None)?, wire.next(Some([0x28; 8]))?];
+            return Ok(format!("{warmth:?} {found:?} {}", wire.bit(true, Speed::Regular)?));
+        }
+        9 => {
+            let says = Command { code: 0xBE, takes: 0, says: &[0x50, 5], is_addressed: false };
+            let chip = WireChip { number: [0x28; 8], knows_overdrive: true, commands: &[says] };
+            hardware.one_wire().be(Pin::W1, chip)?;
+            hardware.one_wire().answer(0xBE, &[0x91, 1])?;
+        }
+        _ => hardware.one_wire().answer(0xBE, &[0; 3])?,
+    }
+    Ok("done".to_owned())
+}
+
+impl App for Cards {
+    const ABOUT: About = About {
+        id: "cards",
+        name: Both { english: "Cards", portuguese: "Cartões" },
+        purpose: Both { english: "", portuguese: "" },
+        group: Group::Tools,
+        folder: "cards",
+        old_folder: None,
+        origin: Origin::Follows { source: "", authors: "", license: License::Mit, notice: "" },
+    };
+    const RIGHTS: Rights = Rights::NONE.with(Right::Card).with(Right::Pins);
+    const SCENES: &'static [Scene] = &[];
+
+    fn open(_: Option<&str>, _: &mut With<'_>) -> Self {
+        Self { step: 0, page: "Nothing yet".to_owned(), scroll: Scroll::default() }
+    }
+
+    fn show(&self, _: Language, each: &mut dyn FnMut(&View<'_>)) {
+        let view = View::new(Name("Cards"), Content::Page(Page::new(&self.page, &self.scroll)));
+        each(&View { action: Some(Action::press("Go on").sends().commits()), ..view });
+    }
+
+    fn touch(&mut self, _: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+        if is_ok {
+            let said = step(self.step, with.hardware);
+            self.say(&format!("{said:?}"));
+            self.step += 1;
+        }
+        Change::Moved
+    }
+
+    fn back(&mut self, _: &mut With<'_>) -> Option<Change> {
+        Some(Change::Returned)
+    }
+
+    fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
+        // It may ask for something while it hears of it.
+        if let News::Told(..) = news {
+            with.hardware.stop(Part::ContactKey);
+        }
+        self.say(&format!("{news:?}"));
+        Change::Moved
+    }
+}
+
+/// The bench of the stage does the same for an app behind the wall, and tells it the same.
+#[test]
+fn what_an_app_does_with_cards_and_keys_crosses_as_it_is() {
+    fn play<A: App>() -> (Stage<A>, Vec<Vec<u8>>) {
+        let mut stage = Stage::<A>::new(Slot::new(Card::In(&[])), Language::English, Turn::Portrait);
+        stage.change_bench(|bench| {
+            bench.chips = vec![[0x28; 8], [0x26; 8]];
+            bench.answers = Box::new(|_, asked| Some(if asked == [1] { vec![0] } else { vec![0x50, 5] }));
+        });
+        let (tag, pulses) = (card(Protocol::Em4100), &long()[..100]);
+        let mut pictures = Vec::new();
+        for _ in 0..STEPS {
+            // The person sees what the last one did before they press again.
+            stage.wait(1000);
+            stage.press(Key::Ok);
+            pictures.push(stage.draw().strips().flat_map(|strip| strip.to_vec()).collect());
+            for news in [
+                News::Tag(&tag),
+                News::Pulses(Part::Rfid, pulses),
+                News::Tried(Part::Rfid, Try::Refused),
+                News::ContactKey(ContactKey::Metakom(7)),
+                News::Served(Part::ContactKey),
+                News::Told(0x4E, &[1, 2, 3]),
+                News::Ended(Part::Rfid, Ending::Refused(Refusal::File(Trouble::Full))),
+            ] {
+                pictures.push(vec![stage.news(news).into()]);
+                pictures.push(stage.draw().strips().flat_map(|strip| strip.to_vec()).collect());
+            }
+        }
+        (stage, pictures)
+    }
+    let (here, seen) = play::<Cards>();
+    let (crossed, seen_there) = play::<Crossed<Cards>>();
+    let acts: Vec<&Act> = here.done().iter().map(|done| &done.act).collect();
+    let acts_there: Vec<&Act> = crossed.done().iter().map(|done| &done.act).collect();
+    assert_eq!(acts, acts_there);
+    assert_eq!(seen, seen_there);
+    assert!(acts.contains(&&Act::LoadsField(long(), Lasts::Times(2))) && acts.contains(&&Act::Locks(BLOCK)));
+}
+
+/// What is long goes over the wire in pieces, and to the chip it is one talk.
+#[test]
+fn a_long_talk_on_one_wire_is_still_one() {
+    struct Memory(Result<Vec<u8>, Refusal>);
+    impl App for Memory {
+        const ABOUT: About = Cards::ABOUT;
+        const RIGHTS: Rights = Cards::RIGHTS;
+        const SCENES: &'static [Scene] = &[];
+
+        fn open(_: Option<&str>, with: &mut With<'_>) -> Self {
+            let mut read = vec![0; 600];
+            let wire = with.hardware.one_wire();
+            let how = WireTalk { pause: 10_000, ..WireTalk::default() };
+            let done = wire.open(Pin::C1).and_then(|()| wire.talk(how, &[0x0F; 1024], &mut read));
+            Self(done.map(|()| read))
+        }
+
+        fn show(&self, _: Language, each: &mut dyn FnMut(&View<'_>)) {
+            let is_right = self.0.as_ref().is_ok_and(|read| read[..512] == [1; 512] && read[512..] == [2; 88]);
+            each(&View::new(if is_right { "Right" } else { "Wrong" }, Content::Loading("")));
+        }
+
+        fn touch(&mut self, _: Touch, _: bool, _: &mut With<'_>) -> Change {
+            Change::Stay
+        }
+
+        fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
+            // The bench only answers once it is there, so the app begins again.
+            *self = Self::open(None, with);
+            Some(Change::Returned)
+        }
+    }
+    let mut stage = Stage::<Crossed<Memory>>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
+    stage.change_bench(|bench| {
+        bench.answers = Box::new(|_, asked| Some(vec![if asked.is_empty() { 2 } else { 1 }; 512]));
+    });
+    let before = stage.done().len();
+    stage.press(Key::Back);
+    let acts: Vec<&Act> = stage.done()[before..].iter().map(|done| &done.act).collect();
+    let talk = |has_reset, pause| Act::TalksOnWire(WireTalk { speed: Speed::Regular, has_reset, pause });
+    let says = |count| Act::Says(Part::OneWire, vec![0x0F; count]);
+    let talks: Vec<Act> =
+        acts.into_iter().filter(|act| !matches!(act, Act::Listens(_) | Act::Ends(_))).cloned().collect();
+    assert_eq!(talks, [talk(true, 0), says(512), talk(false, 10_000), says(512), talk(false, 0), says(0)]);
+    let mut title = String::new();
+    stage.app().show(Language::English, &mut |view| title = format!("{view:?}"));
+    assert!(title.contains("Right"), "{title}");
 }

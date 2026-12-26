@@ -103,7 +103,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** In a package every use is refused as not possible, until the [sandbox](sandbox.md#what-an-app-may-do) carries the calls and the drivers answer them. `stage` has a pretend one of each.
+**None of it works on a device yet.** The [sandbox](sandbox.md#what-an-app-may-do) carries the calls for cards of 125 kHz, contact keys and 1-Wire, and no driver answers them there yet. In a package every other use is refused as not possible. `stage` has a pretend one of each.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 
@@ -121,6 +121,8 @@ What the speaker can do, and what that asks of whoever writes its driver:
 A key that sends is one whose `Action` `sends` on the picture, as for typing, so the person read what it does. From a timer, an answer or any other key the refusal is `Ban::Key`. A list of signals, or one in every hour, begins with `keep_sending`: then the app sends again without a key for each, and the device says all that time that it sends. A text that the person wrote with `Ask::Text` goes out with one more key, on the screen that shows it.
 
 **What a key began, the app may change without another.** On the pins, SPI, the serial ports and the 5 V the key was for the board, and a board needs more than one step: `drive` takes one more pin, `open` another rate, and `Power::restart` turns the board off and on. So a flasher or a debugger goes on by the clock, or as the computer asks. The lock ends that too, and then it takes a key again.
+
+**A lock that is for ever is asked for apart.** `Rfid::lock_block` is the call that locks a blank. Its key has to say on the picture that it sends and that it cannot be taken back (`Action::commits`), and `keep_sending` is not enough. No other write sets a lock. Only what an app says by hand with `ask` could, because the firmware does not know what those pulses mean, so an app that locks that way puts it on a key that `commits` too.
 
 **A board with many screens is why Back does not end what serves.** Its 5 V and its serial port would go away with each step back. What only pulls a line low, I2C and 1-Wire, begins without a key, so a sensor has its value as the app opens. The firmware cannot tell a write that chooses a register from one that erases a memory. So whoever writes an app for a memory chip puts what erases or writes on a key that says so.
 
@@ -161,8 +163,10 @@ hardware.nfc().talk(Technology::A)?; // then, for each News::Card:
 let count = hardware.nfc().exchange(Layer::Command, &SELECT, &mut answer)?;
 hardware.nfc().be(Role::File("/ext/nfc/Badge.nfc"))?;
 hardware.nfc().be(Role::Ntag { id, memory: &message })?;
-// 125 kHz: News::Tag. Contact keys: News::ContactKey
+// 125 kHz: News::Tag, News::Tried for each try at a blank. Contact keys: News::ContactKey, News::Served
 hardware.rfid().write(&card)?;
+hardware.rfid().record("Badge.ask.raw", Demodulation::Ask.field())?;
+hardware.rfid().ask(Demodulation::Ask.field(), &command)?; // a blank by hand, and what comes back: News::Pulses
 hardware.contact_keys().be(KeyRole::Key(ContactKey::Cyfral(0x1234)))?;
 // The cable: News::Connected, News::Bytes, News::Port, News::Request, News::Disk
 hardware.usb().be(UsbRole::Controls(None))?;
@@ -188,6 +192,8 @@ hardware.spi().open(SpiSettings::new(8_000_000, SpiMode::Mode0))?;
 hardware.spi().exchange(&[0x9F], &mut kind)?;
 hardware.one_wire().open(Pin::W1)?;
 hardware.one_wire().exchange(&[0xCC, 0xBE], &mut warmth)?;
+let warmth = Command { code: 0xBE, takes: 0, says: &[0x50, 0x05], is_addressed: false };
+hardware.one_wire().be(Pin::W1, WireChip { number, knows_overdrive: false, commands: &[warmth] })?; // News::Told
 hardware.serial().open(SerialPort::Main, SerialSettings::new(115_200))?;
 // The 5 V: News::Ended when too much hangs on them
 hardware.power().turn_on()?;

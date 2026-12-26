@@ -9,8 +9,12 @@ pub struct WireTalk {
     /// Whether it begins with a reset. Without one it goes on with the chip that was chosen before.
     pub has_reset: bool,
     /// For how many microseconds the wire is left alone and high between what is written and what is read, or at the end.
-    /// At most 100,000. A chip that takes its power from the wire uses it.
+    /// At most [`LONGEST_PAUSE`](Self::LONGEST_PAUSE). A chip that takes its power from the wire uses it.
     pub pause: u32,
+}
+
+impl WireTalk {
+    pub const LONGEST_PAUSE: u32 = 100_000;
 }
 
 impl Default for WireTalk {

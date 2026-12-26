@@ -342,7 +342,7 @@ impl OneWire for Tools<'_> {
     }
 
     fn talk(&mut self, how: WireTalk, write: &[u8], read: &mut [u8]) -> Result<(), Refusal> {
-        if how.pause > 100_000 {
+        if how.pause > WireTalk::LONGEST_PAUSE {
             return Err(Refusal::NotPossible);
         }
         self.bench.log(self.now, Act::TalksOnWire(how));
