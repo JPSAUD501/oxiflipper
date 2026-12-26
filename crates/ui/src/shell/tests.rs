@@ -1468,3 +1468,17 @@ fn a_key_does_the_same_whatever_is_moving() {
     }
     assert!(moved > 1000 && turned > 0, "{moved} and {turned}: most keys came while something moved");
 }
+
+#[test]
+fn what_a_key_moved_comes_to_rest_and_then_the_display_is_left_alone() {
+    let mut shell = shell(Screen::Gate);
+    wait(&mut shell, 1_000);
+    shell.down(Key::Ok, shell.now);
+    wait(&mut shell, HOLD / 2);
+    shell.up(Key::Ok, shell.now);
+    assert!(shell.picture().is_some());
+    assert!(shell.shown != Some(shell.draw()), "what was full runs out, and is not gone at once");
+    wait(&mut shell, 1_000);
+    assert!(!shell.trail.get_mut().is_moving());
+    assert!(shell.shown == Some(shell.draw()));
+}

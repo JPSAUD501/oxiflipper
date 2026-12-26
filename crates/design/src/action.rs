@@ -222,12 +222,12 @@ impl<'a> Action<'a> {
         }
     }
 
-    /// Fills the place it is drawn in. It is only full when the hold is done.
-    pub(crate) fn fill(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, has_label: bool) {
-        if self.is_filling(canvas) {
-            let area = self.area(x, y, has_label);
-            canvas.select(Area { width: filled(area.width, canvas.moment().ok_down_for), ..area });
-        }
+    /// Fills the place it is drawn in. It is only full when the hold is done. Says whether there is something to see.
+    pub(crate) fn fill(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, has_label: bool) -> bool {
+        let area = self.area(x, y, has_label);
+        let full = if self.is_held() { canvas.filled(area.width, canvas.moment().ok_down_for) } else { 0 };
+        canvas.fill_to(area, full);
+        full > 0 || self.is_filling(canvas)
     }
 
     /// While a long name goes by OK does nothing yet. How much of it did is in the place of the action.

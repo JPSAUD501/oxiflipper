@@ -2,11 +2,12 @@
 
 use crate::{
     Icon,
-    action::{Action, Aside, ROW, Takes, draw_wait, filled},
+    action::{Action, Aside, ROW, Takes, draw_wait},
     canvas::{Area, Canvas},
     drawing,
     drawing::Drawing,
-    frame::Ink,
+    frame::{Ink, digest},
+    glide::{Kept, Part, SLIDES, short_of},
     keys::{Key, Touch},
     letters::{Align, LINE, Label, Rule, Weight},
     message::Message,
@@ -274,7 +275,7 @@ impl<'a> Row<'a> {
         // An arrow goes on from whatever is there by now. OK is for what the person saw.
         self.detail.aim(canvas);
         let Some(action) = &self.told() else {
-            return canvas.select(canvas.area());
+            return canvas.select_cursor(canvas.area());
         };
         let is_offered = match (&self.action, self.held) {
             (Some(press), Some(held)) => {
@@ -300,8 +301,7 @@ impl<'a> Row<'a> {
             let has_label = has_label || is_label_last;
             if is_offered {
                 action.draw(canvas, x, y, has_label);
-                if action.is_filling(canvas) && !fills_row {
-                    action.fill(canvas, x, y, has_label);
+                if !fills_row && action.fill(canvas, x, y, has_label) {
                     canvas.select(action.area(x, y, has_label));
                 }
             } else {
@@ -317,8 +317,13 @@ impl<'a> Row<'a> {
         if is_offered && self.has_mark(portrait) {
             canvas.press_row_in(Key::Ok, action, canvas.area().inset(1, 1));
         }
-        let filled = if fills_row { filled(width, canvas.moment().ok_down_for) } else { width };
-        canvas.select(Area { width: filled, ..canvas.area() });
+        if fills_row {
+            canvas.focus(canvas.area());
+            let full = canvas.filled(width, canvas.moment().ok_down_for);
+            canvas.fill_to(canvas.area(), full);
+        } else {
+            canvas.select_cursor(canvas.area());
+        }
     }
 }
 
@@ -371,6 +376,10 @@ impl Detail<'_> {
                     let left = right - text.width(Weight::Regular) - 10;
                     canvas.draw_arrow(Key::Left, left, 3, acts);
                     canvas.draw_arrow(Key::Right, right - 3, 3, acts);
+                    let window = Area::new(left + 4, 1, right - left - 8, LINE);
+                    canvas.slide_choice(text.text, window, &|canvas, text, aside| {
+                        canvas.write(text, right - 5 + aside, 2, Align::Right, Weight::Regular);
+                    });
                     // To the end of the row and past it, so that no edge touches the arrow.
                     press_choice_in(canvas, acts, Area::new(left - 2, 1, canvas.width(), canvas.height() - 2));
                 }
@@ -378,7 +387,7 @@ impl Detail<'_> {
             Self::Switch(on) => {
                 const SIDES: [Key; 2] = [Key::Left, Key::Right];
                 canvas.act_aside(SIDES, acts);
-                canvas.draw(if *on { &ON } else { &OFF }, right - ON.width(), 2);
+                draw_switch(canvas, *on, right - ON.width(), 2, selected);
                 if let Some(Aside { action, .. }) = &acts {
                     let place = Area::new(right - ON.width() - 1, 1, ON.width() + 2, ON.height() + 2);
                     SIDES.into_iter().for_each(|key| canvas.press_in(key, action, place));
@@ -414,11 +423,31 @@ impl Detail<'_> {
         let (Self::Text(text) | Self::News(text) | Self::Choice(text)) = self else { return };
         self.write(canvas, *text, words, Align::Center, is_target);
         if matches!(self, Self::Choice(_)) {
+            canvas.slide_choice(text.text, words, &|canvas, text, aside| {
+                canvas.write_lines(text, Area { x: words.x + aside, ..words }, Align::Center, Weight::Regular);
+            });
+        }
+        if matches!(self, Self::Choice(_)) {
             canvas.draw_arrow(Key::Left, 2, area.height / 2 - 2, acts);
             canvas.draw_arrow(Key::Right, area.width - 5, area.height / 2 - 2, acts);
             press_choice_in(canvas, acts, Area { height: area.height - 1, ..area.inset(1, 0) });
         }
     }
+}
+
+/// Its knob slides to the other side, and leaves it full or empty behind it.
+fn draw_switch(canvas: &mut Canvas<'_>, is_on: bool, x: i32, y: i32, is_selected: bool) {
+    const KNOB: i32 = 3;
+    const FROM: i32 = 2;
+    const TO: i32 = 6;
+    let rest = if is_on { TO } else { FROM };
+    let knob = if is_selected { canvas.glide_in_row(Part::Switch, rest, SLIDES) } else { rest };
+    if knob <= FROM || knob >= TO {
+        return canvas.draw(if knob >= TO { &ON } else { &OFF }, x, y);
+    }
+    canvas.outline(Area::new(x, y, ON.width(), ON.height()));
+    canvas.fill(Area::new(x + 1, y + 1, knob + KNOB, ON.height() - 2), Ink::Dark);
+    canvas.fill(Area::new(x + knob, y + 2, KNOB, KNOB), Ink::Clear);
 }
 
 /// The value goes with its arrows. One of them alone would look like one more letter of it.
@@ -478,12 +507,26 @@ impl List<'_> {
         // The selected row stays in the middle, so what comes next is always in sight.
         let first = (selected as i32 - rows / 2).clamp(0, (count - rows).max(0));
         let top = (height - more_lines - rows * ROW).min(0);
-        let selected = selected as i32;
+        let (at, selected) = (selected, selected as i32);
+        let mut kept = Kept {
+            count: self.count,
+            selected: at,
+            first: first as usize,
+            scroll: first * ROW - top,
+            more: more_lines,
+            ..Kept::default()
+        };
+        canvas.draws_row(at);
         let mut draw = |index: i32| {
             let is_selected = index == selected;
             let y = top + (index - first) * ROW + if index > selected { more_lines } else { 0 };
             let place = Area::new(area.x, y, area.width, ROW + if is_selected { more_lines } else { 0 });
-            (self.row)(index as usize, &mut |row| row.draw(&mut canvas.part(place), is_selected));
+            (self.row)(index as usize, &mut |row| {
+                row.draw(&mut canvas.part(place), is_selected);
+                if let Some(name) = kept.names.get_mut((index - first) as usize) {
+                    *name = short_of(digest(0, row.name.text));
+                }
+            });
         };
         // The selected one comes last, because all of the others decide what OK may do.
         (first..count.min(first + rows)).filter(|index| *index != selected).for_each(&mut draw);
@@ -491,6 +534,22 @@ impl List<'_> {
         if has_bar {
             let bar = canvas.area().take_right(3);
             scroll_bar(&mut canvas.part(bar), first, rows, count);
+        }
+        let Some(rows) = canvas.move_rows(kept, height) else { return canvas.move_cursor() };
+        canvas.again(area, |canvas| {
+            for index in rows.first()..self.count {
+                let (y, tall) = rows.place(index, at);
+                if y >= height {
+                    break;
+                }
+                let whole = Area::new(0, 0, area.width, ROW + if index == at { more_lines } else { 0 });
+                let mut part = canvas.part(Area::new(area.x, y, area.width, tall));
+                (self.row)(index, &mut |row| row.draw(&mut part.part(whole), index == at));
+            }
+        });
+        // The bar went with what was cleared.
+        if let Some((_, now)) = canvas.cursor() {
+            canvas.select(now);
         }
     }
 }
@@ -530,6 +589,7 @@ pub(crate) fn scroll_bar(canvas: &mut Canvas<'_>, first: i32, shown: i32, count:
     }
     let length = (height * shown / count.max(1)).max(6);
     let top = (height - length) * first / (count - shown).max(1);
+    let top = canvas.glide(Part::Thumb, top, SLIDES);
     canvas.fill(Area::new(x, top, 2, length), Ink::Dark);
 }
 

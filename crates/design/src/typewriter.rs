@@ -484,6 +484,19 @@ impl Typewriter {
                 self.draw_key(canvas, place, key, at == self.at, words);
             }
         }
+        // Its ring goes from key to key. Letters under it are still whole when it passes.
+        if let Some((rest, now)) = canvas.cursor().filter(|(rest, now)| rest != now) {
+            let (x, y) = (rest.x.min(now.x), rest.y.min(now.y));
+            let both = Area::new(x, y, rest.right().max(now.right()) - x, rest.bottom().max(now.bottom()) - y);
+            canvas.again(both, |canvas| {
+                for at in 0..self.count() {
+                    if let (Some(place), Some(key)) = (self.place_at(at), self.key(at, room, portrait)) {
+                        self.draw_key(canvas, place, key, at == self.at, words);
+                    }
+                }
+                canvas.outline(now);
+            });
+        }
         if let Some(line) = self.key(count, room, portrait).filter(|_| !self.is_pad()) {
             if portrait {
                 canvas.rule(line.y - 1);
@@ -531,8 +544,9 @@ impl Typewriter {
             Place::Modifier(modifier) => (self.modifiers.has(modifier), self.modifiers.is_kept(modifier)),
             Place::Next => (false, false),
         };
-        if is_selected {
+        if is_selected && !canvas.is_again() {
             canvas.outline(ring);
+            canvas.put_cursor(ring);
         }
         if is_down {
             let inside = Area::new(left, top, width, 7).inset(-2, -2);

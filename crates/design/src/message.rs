@@ -7,6 +7,7 @@ use crate::{
     canvas::{Area, Canvas},
     drawing,
     frame::{Fit, Ink},
+    glide::{Part, RUNS},
     letters::{Align, LINE, Label, Name, Weight, count_lines},
     list::Row,
     motion::{self, STEP},
@@ -278,7 +279,8 @@ impl Progress {
         };
         canvas.outline(canvas.area());
         let inside = canvas.area().inset(2, 2);
-        let done = Area { width: inside.width * i32::from(percent.min(100)) / 100, ..inside };
+        let done = inside.width * i32::from(percent.min(100)) / 100;
+        let done = Area { width: canvas.glide(Part::Percent, done, RUNS), ..inside };
         canvas.fill(done, Ink::Dark);
         if let Self::Known(_) = self {
             // From one end to the other, whatever is done, so that its pace is the same all along.
@@ -305,7 +307,8 @@ impl Journey<'_> {
         let (most, air) = if portrait { (60, 6) } else { (area.height, 1) };
         let way = area.take_top((area.height - words - air - 1).min(most));
         let age = canvas.moment().age;
-        motion::travel(&mut canvas.part(way), self.percent, age);
+        let percent = canvas.glide(Part::Percent, i32::from(self.percent), RUNS).clamp(0, 100) as u8;
+        motion::travel(&mut canvas.part(way), percent, age);
         area.take_top(air);
         let align = Align::Center;
         let taken = canvas.write_lines(self.heading, area, align, Weight::Bold);
@@ -441,4 +444,5 @@ fn draw_choice<'a>(
     // The selected one comes last, because all of the others decide what OK may do.
     (0..count).filter(|at| *at != selected).for_each(&mut draw);
     draw(selected);
+    canvas.move_cursor();
 }

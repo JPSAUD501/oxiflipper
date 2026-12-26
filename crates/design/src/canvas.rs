@@ -6,6 +6,7 @@ use crate::{
     action::{Action, Aside},
     drawing::Drawing,
     frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH, digest},
+    glide::Trail,
     keys::{Key, Turn},
     letters::Weight,
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
@@ -125,6 +126,10 @@ pub struct Canvas<'f> {
     /// Where it is on the display. It may go past `visible`.
     part: Area,
     visible: Area,
+    /// Where things were. A picture at rest has none.
+    trail: Option<&'f mut Trail>,
+    /// See [`Self::again`].
+    is_again: bool,
 }
 
 /// All of the picture, as the person sees it.
@@ -147,18 +152,62 @@ const fn turned(turn: Turn, x: usize, y: usize) -> (usize, usize) {
 impl<'f> Canvas<'f> {
     pub fn new(frame: &'f mut Frame, turn: Turn, moment: Moment) -> Self {
         let whole = whole(turn);
-        Self { frame, turn, moment, part: whole, visible: whole }
+        Self { frame, turn, moment, part: whole, visible: whole, trail: None, is_again: false }
+    }
+
+    /// For a picture that shows how things get from where they were to where they are now.
+    pub fn with_trail(self, trail: &'f mut Trail) -> Self {
+        Self { trail: Some(trail), ..self }
     }
 
     pub fn part(&mut self, area: Area) -> Canvas<'_> {
         let part = Area { x: self.part.x + area.x, y: self.part.y + area.y, ..area };
-        Canvas { frame: self.frame, turn: self.turn, moment: self.moment, part, visible: self.visible.common(part) }
+        Canvas {
+            frame: self.frame,
+            turn: self.turn,
+            moment: self.moment,
+            part,
+            visible: self.visible.common(part),
+            trail: self.trail.as_deref_mut(),
+            is_again: self.is_again,
+        }
     }
 
     /// All of the display, as whoever holds it upright sees it, however it is held now. For what only has that shape:
     /// see [`Turn::upright`] for its keys.
     pub fn upright(&mut self) -> Canvas<'_> {
-        Canvas::new(self.frame, Turn::Portrait, self.moment)
+        let canvas = Canvas::new(self.frame, Turn::Portrait, self.moment);
+        Canvas { trail: self.trail.as_deref_mut(), is_again: self.is_again, ..canvas }
+    }
+
+    pub(crate) fn trail(&mut self) -> Option<&mut Trail> {
+        self.trail.as_deref_mut()
+    }
+
+    pub(crate) const fn is_again(&self) -> bool {
+        self.is_again
+    }
+
+    /// Clears this area and draws what is there once more, somewhere on its way. Only its dots count. What the picture
+    /// says and what the keys do on it is known from drawing it at rest, before this.
+    pub(crate) fn again(&mut self, area: Area, draw: impl FnOnce(&mut Canvas<'_>)) {
+        let said = self.frame.said();
+        let place = self.placed(area);
+        let mut canvas = self.part(self.area());
+        (canvas.visible, canvas.is_again) = (canvas.visible.common(place), true);
+        canvas.fill(area, Ink::Clear);
+        draw(&mut canvas);
+        self.frame.say(said);
+    }
+
+    /// The same area in the whole picture.
+    pub(crate) const fn placed(&self, area: Area) -> Area {
+        Area { x: self.part.x + area.x, y: self.part.y + area.y, ..area }
+    }
+
+    /// The same area of the whole picture in this part.
+    pub(crate) const fn in_part(&self, area: Area) -> Area {
+        Area { x: area.x - self.part.x, y: area.y - self.part.y, ..area }
     }
 
     pub const fn area(&self) -> Area {
@@ -197,12 +246,15 @@ impl<'f> Canvas<'f> {
     pub(crate) fn letter_dot(&mut self, x: i32, y: i32) {
         match self.on_display(self.part.x + x, self.part.y + y) {
             Some((x, y)) if !self.frame.is_dark(x, y) => self.frame.dot(x, y, Ink::Dark),
-            _ => self.frame.worsen(Fit::Broken),
+            _ => self.worsen(Fit::Broken),
         }
     }
 
     pub(crate) fn worsen(&mut self, fit: Fit) {
-        self.frame.worsen(fit);
+        // What is on its way is cut by an edge, and lies over other things.
+        if !self.is_again {
+            self.frame.worsen(fit);
+        }
     }
 
     /// What OK acts on is only named in part, so nothing that takes a held key is offered.
@@ -222,6 +274,8 @@ impl<'f> Canvas<'f> {
     /// The title, which says which screen this is.
     pub(crate) fn name_screen(&mut self, title: &str) {
         self.frame.name_screen(title);
+        let title = self.frame.title();
+        self.trail().into_iter().for_each(|trail| trail.name_screen(title));
     }
 
     /// A name that has to be told apart before OK does anything.
@@ -440,6 +494,11 @@ impl<'f> Canvas<'f> {
     /// Turns dark and clear around, leaving the four corner dots. It is what "selected" looks like.
     pub fn select(&mut self, area: Area) {
         self.focus(area);
+        self.turn_over(area);
+    }
+
+    /// The same for what is not the thing itself, such as how long its key was held.
+    pub(crate) fn turn_over(&mut self, area: Area) {
         if area.width > 0 && area.height > 0 {
             self.fill(Area::new(area.x + 1, area.y, area.width - 2, 1), Ink::Flip);
             self.fill(Area::new(area.x, area.y + 1, area.width, area.height - 2), Ink::Flip);

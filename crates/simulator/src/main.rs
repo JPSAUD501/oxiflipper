@@ -11,6 +11,7 @@ use oxiflipper_ui::{Beside, Code, Condition, Date, Has, Language, Problem, Reaso
 mod apps;
 mod brand;
 mod gallery;
+mod glides;
 mod sheet;
 
 use sheet::Sheet;
@@ -24,7 +25,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             screens(&root.join("docs/screens"))?;
             apps::write(&root.join("docs/screens/apps"))
         }
-        Some("gallery") => gallery::write(&root.join("docs/design/gallery")),
+        Some("gallery") => {
+            let folder = root.join("docs/design/gallery");
+            gallery::write(&folder).and_then(|()| glides::write(&folder))
+        }
         Some("brand") => brand::write(&root.join("assets/brand")),
         _ => Err("say what to draw: screens, gallery or brand".into()),
     }
