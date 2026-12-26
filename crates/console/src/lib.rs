@@ -60,7 +60,6 @@ mod arguments;
 mod console;
 mod heard;
 mod history;
-mod keys;
 mod page;
 mod shell;
 mod table;

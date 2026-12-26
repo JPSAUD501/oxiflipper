@@ -1,0 +1,109 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[letters]
+bytes: 617E2030
+key: 0 61
+key: 0 7E
+key: 0 20
+key: 0 30
+
+[control keys]
+bytes: 01030407080B0C15177F
+bytes: 09
+bytes: 0D
+key: 0 01
+key: 0 03
+key: 0 04
+key: 0 07
+key: 0 08
+key: 0 0B
+key: 0 0C
+key: 0 15
+key: 0 17
+key: 0 7F
+key: 0 09
+key: 0 0D
+
+[arrows]
+bytes: 1B5B411B5B421B5B431B5B44
+key: 0 83
+key: 0 84
+key: 0 82
+key: 0 81
+
+[the two ends]
+bytes: 1B5B481B5B46
+key: 0 85
+key: 0 86
+
+[arrows with ctrl]
+bytes: 1B5B313B35411B5B313B35421B5B313B35431B5B313B3544
+key: 4 83
+key: 4 84
+key: 4 82
+key: 4 81
+
+[the two ends with alt]
+bytes: 1B5B313B33481B5B313B3346
+key: 2 85
+key: 2 86
+
+[right with each modifier]
+bytes: 1B5B313B31431B5B313B32431B5B313B33431B5B313B34431B5B313B35431B5B313B36431B5B313B37431B5B313B38431B5B313B3943
+key: 0 82
+key: 2 82
+key: 2 82
+key: 4 82
+key: 4 82
+key: 6 82
+key: 6 82
+key: 8 82
+key: 8 82
+
+[alt and a letter]
+bytes: 1B621B661B7F
+key: 2 62
+key: 2 66
+key: 2 7F
+
+[esc alone]
+bytes: 1B
+bytes: 61
+key: 0 1B
+key: 0 61
+
+[esc twice]
+bytes: 1B1B
+bytes: 61
+key: 0 1B
+key: 0 61
+
+[a sequence that does not end]
+bytes: 1B5B
+bytes: 61
+bytes: 1B5B313B35
+bytes: 62
+key: 0 61
+key: 0 62
+
+[a key without a name]
+bytes: 1B5B5A61
+key: 0 00
+key: 0 61
+
+[a key with a number]
+bytes: 1B5B337E61
+key: 0 00
+key: 0 7E
+key: 0 61
+
+[arrows of another mode]
+bytes: 1B4F41
+key: 2 4F
+key: 0 41
+
+[a letter of two bytes]
+bytes: C3A9
+key: 0 C3
+key: 0 A9

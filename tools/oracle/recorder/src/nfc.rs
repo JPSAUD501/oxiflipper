@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use oxiflipper_golden::{Case, quote};
@@ -82,6 +83,15 @@ struct Signed {
     write_mac: String,
 }
 
+#[derive(Deserialize)]
+struct Terms {
+    longest: u32,
+    wait: u32,
+    rates: Vec<String>,
+    address: bool,
+    number: bool,
+}
+
 pub fn record(oracle: &mut Oracle, book: &mut Book) {
     let cases = captures(oracle);
     book.write("nfc/captures", cases);
@@ -103,6 +113,10 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
     book.write("nfc/versions", cases);
     let cases = signatures(oracle);
     book.write("nfc/felica", cases);
+    let cases = terms(oracle);
+    book.write("nfc/terms", cases);
+    let cases = slix(oracle);
+    book.write("nfc/slix", cases);
 }
 
 pub fn add_card(case: &mut Case, card: &Card) {
@@ -573,4 +587,74 @@ fn signatures(oracle: &mut Oracle) -> Vec<Case> {
         }
     }
     cases
+}
+
+fn terms(oracle: &mut Oracle) -> Vec<Case> {
+    const ANSWERS: &[(&str, &[&str])] = &[
+        (
+            "ats",
+            &[
+                // Nothing at all, then only the longest frame, and then each other thing alone.
+                "01",
+                "0200",
+                "0204",
+                "0205",
+                "0206",
+                "0207",
+                "0208",
+                "020C",
+                "020D",
+                "020F",
+                "031500",
+                "031580",
+                "031511",
+                "031502",
+                "031540",
+                "0315F7",
+                "031533",
+                "03250F",
+                "032500",
+                "0325E0",
+                "0325F0",
+                "034501",
+                "034502",
+                "034503",
+                "03150F",
+                "067577810280",
+            ],
+        ),
+        (
+            "atqb",
+            &[
+                "000000", "008171", "808171", "118151", "028150", "408150", "F78152", "338153", "0F8152", "0001E1",
+                "0051F0", "0061F1", "007142", "00C142", "00D142", "00F142",
+            ],
+        ),
+    ];
+    let mut cases = Vec::new();
+    for (kind, answers) in ANSWERS {
+        for answer in *answers {
+            let Ok(terms) = oracle.ask::<Terms>(&format!("nfc terms {kind} {answer}")) else { continue };
+            let mut case = Case::new(format!("{kind} {answer}"));
+            case.add("longest", terms.longest);
+            case.add("wait", terms.wait);
+            case.add("rates", terms.rates.join(" "));
+            case.add("address", terms.address);
+            case.add("number", terms.number);
+            cases.push(case);
+        }
+    }
+    cases
+}
+
+fn slix(oracle: &mut Oracle) -> Vec<Case> {
+    let models: BTreeMap<String, Vec<String>> = oracle.ask("nfc slix").unwrap_or_default();
+    models
+        .into_iter()
+        .map(|(model, features)| {
+            let mut case = Case::new(model);
+            case.add("features", features.join(" "));
+            case
+        })
+        .collect()
 }
