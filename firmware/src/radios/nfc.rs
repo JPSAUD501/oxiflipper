@@ -135,20 +135,26 @@ impl<'b> Rises<'b> {
 }
 
 impl Line for Rises<'_> {
+    /// In beats of the core.
+    type Rise = u32;
+
     fn now(&self) -> Moment {
         self.clock.now()
     }
 
-    async fn rise(&mut self, until: Moment) -> Option<Moment> {
+    async fn rise(&mut self, until: Moment) -> Option<u32> {
         let rise = poll_fn(|context| {
             RISEN.register(context.waker());
             if is_high() { Poll::Ready(ROSE.load(Relaxed)) } else { Poll::Pending }
         });
-        let beats = match select(rise, sleep(self.now(), until)).await {
-            Either::First(beats) => beats,
-            Either::Second(()) => return None,
-        };
-        Some(self.clock.moment(beats))
+        match select(rise, sleep(self.now(), until)).await {
+            Either::First(beats) => Some(beats),
+            Either::Second(()) => None,
+        }
+    }
+
+    fn moment(&self, rise: u32) -> Moment {
+        self.clock.moment(rise)
     }
 
     async fn wait(&mut self, until: Moment) {

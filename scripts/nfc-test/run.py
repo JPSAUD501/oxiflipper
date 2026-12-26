@@ -180,6 +180,8 @@ class Cards(Trial):
                     break
             link.off()
         link.close()
+        # The next reader only comes to a field that was off. ISO14443-3 has at least 5 ms for that.
+        time.sleep(0.02)
 
     def words(self) -> dict[str, int]:
         return self.until(lambda _: True, "the report").words

@@ -297,18 +297,18 @@ The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](.
 - **It keeps the 86 µs of type A by itself,** when the answer is in its FIFO by then. A stop command in between makes it forget the moment. An answer with a parity of its own goes over the wires, and there the moment is on us, counted from the interrupt at the end of the question. How long after the true end that interrupt comes is written nowhere, and has to be measured on a device.
 - **The first bytes of an answer are enough for the command to send.** The chip takes a byte when its turn on the air comes, 85 µs each, and the SPI brings one in 1 µs. So a long answer is as much in time as a short one. ST's library fills the FIFO while the chip sends too (**Read** there).
 - **The lines are plain wires for an ISO 15693 card.** TIM2 takes the time of each pause of the reader, on the interrupt line, and DMA puts it into a ring. Two pauses can be 19 µs apart, so an interrupt that collected them would lose some while the core is busy, and with them the question. For an answer the same timer goes around once for each edge, and DMA gives it the next length and turns the data line. The timer starts after a reset in both cases, or the first edge comes at once.
-- **Embassy's transfers are too slow for a card.** They spend more on starting one than its bytes take on the wire, and an answer has a dozen. So [`nfc.rs`](../../firmware/src/radios/nfc.rs) moves the bytes through the registers.
+- **Embassy's transfers are too slow for a card.** They spend more on starting one than its bytes take on the wire, and an answer has a dozen. So [`spi.rs`](../../firmware/src/radios/spi.rs) moves the bytes through the registers.
 - **After power, and after each command that puts its registers back,** it wants the bytes `FC 04 10`, or it turns itself off for being hot before it is.
 
 How long the firmware takes was measured in the [emulator](emulator.md) with [`run.py`](../../scripts/nfc-test/run.py), which counts 16 ns for each instruction and 1 µs for each byte of the SPI. A chip needs more than one beat for some instructions and waits for its flash, so on a device it is slower (**Assumed**). An answer of type A that misses its moment goes out 9.4 µs later, at the next one, which readers take when they wait as long as the standard lets them.
 
 | Card | From the end of the question to the command to send | The longest that everything less urgent waits |
 | --- | --- | --- |
-| NTAG215 | 78 µs at most, of 86 | 112 µs |
-| ISO 14443-4, a Type 4 Tag | 82 µs at most, of 86 | 123 µs |
-| Ultralight C, while the reader proves its key | 1.6 ms | 1.7 ms |
-| FeliCa Lite-S | It waits for its moment, 302 µs or more after the question | 150 µs |
-| SLIX2 | The first edge is where it belongs, 318 µs after the question | 386 µs |
+| NTAG215 | 73 µs at most, of 86 | 116 µs |
+| ISO 14443-4, a Type 4 Tag | 75 µs at most, of 86 | 116 µs |
+| Ultralight C, while the reader proves its key | 1.6 ms | 1.6 ms |
+| FeliCa Lite-S | It waits for its moment, 302 µs or more after the question | 152 µs |
+| SLIX2 | The first edge is where it belongs, 318 µs after the question | 373 µs |
 
 ## The Sub-GHz chip
 

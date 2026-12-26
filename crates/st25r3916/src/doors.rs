@@ -34,14 +34,21 @@ impl Moment {
 /// Its futures can be dropped at any moment.
 #[expect(async_fn_in_trait, reason = "who sends such a future to an interrupt names the type, and then it is known")]
 pub trait Line {
+    /// When it rose, as the clock has it.
+    type Rise: Copy;
+
     fn now(&self) -> Moment;
 
     /// Waits until the line is high, and says since when it is. It answers at once when it is high already. Nothing
     /// is when the other moment came first.
     ///
-    /// The moment is noted where the line rises, and not when a task gets to it: the answer of a card is counted from
+    /// The time is noted where the line rises, and not when a task gets to it: the answer of a card is counted from
     /// it. A rise that is over is of no use to anybody.
-    async fn rise(&mut self, until: Moment) -> Option<Moment>;
+    async fn rise(&mut self, until: Moment) -> Option<Self::Rise>;
+
+    /// The moment of a rise, which was not long ago. It is asked for on its own because most answers do without it, and a
+    /// card has no time for what it does not need.
+    fn moment(&self, rise: Self::Rise) -> Moment;
 
     /// Not before that moment. Later is fine.
     async fn wait(&mut self, until: Moment);
