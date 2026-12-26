@@ -16,6 +16,7 @@ pub mod jump;
 pub mod kept;
 mod keys;
 pub mod light;
+mod memory;
 mod pins;
 pub mod radios;
 

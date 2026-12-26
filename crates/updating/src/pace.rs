@@ -106,28 +106,24 @@ impl Rest {
 
     /// From the text of [`ASKED`](crate::ASKED). It looks at bytes, as [`Reader::read`](crate::Reader::read) does.
     pub fn read(asked: &[u8]) -> Self {
-        let bar = number(asked, Self::BAR).unwrap_or(0).min(100) as u8;
-        Self { bar, left: number(asked, Self::LEFT).filter(|left| *left > 0) }
+        let bar = number(asked, Self::BAR).min(100) as u8;
+        Self { bar, left: Some(number(asked, Self::LEFT)).filter(|left| *left > 0) }
     }
 
     /// Where it is when so much of what was left then is done, in percent. What is left goes by the bar, because that
     /// counts time.
     pub fn further(self, done: u8) -> Self {
         let still = 100 - u32::from(done.min(100));
-        let bar = 100 - (100 - u32::from(self.bar.min(100))) * still / 100;
+        // Only what is done is 100.
+        let bar = 100 - ((100 - u32::from(self.bar.min(100))) * still).div_ceil(100);
         Self { bar: bar as u8, left: self.left.map(|left| (u32::from(left) * still / 100) as u16) }
     }
 }
 
-fn number(asked: &[u8], key: &str) -> Option<u16> {
-    let mut lines = asked.split(|byte| *byte == b'\n');
-    let digits = lines.find_map(|line| line.strip_prefix(key.as_bytes()))?;
-    let mut number = 0_u16;
-    for digit in digits {
-        let digit = digit.checked_sub(b'0').filter(|digit| *digit < 10)?;
-        number = number.checked_mul(10)?.checked_add(digit.into())?;
-    }
-    Some(number)
+/// What is not a digit ends it, and what nobody waits for is as long as it can be.
+fn number(asked: &[u8], key: &str) -> u16 {
+    let digits = crate::said(asked, key).iter().take_while(|byte| byte.is_ascii_digit());
+    digits.fold(0, |number: u16, digit| number.saturating_mul(10).saturating_add(u16::from(digit - b'0')))
 }
 
 #[cfg(test)]
@@ -144,11 +140,11 @@ mod tests {
             let end = LOAD.at(LOAD.all(), begun, now);
             let found = Rest::read(end.lines().as_str().as_bytes());
             assert_eq!(found, end);
-            let bars: [u8; 222] = {
+            let bars: [u8; 223] = {
                 let mut all = check.chain((0..=100).map(|done| found.further(done))).map(|rest| rest.bar);
                 core::array::from_fn(|_| all.next().unwrap_or(100))
             };
-            assert!(bars.is_sorted() && bars[221] == 100, "{begun:?} {now:?}");
+            assert!(bars.is_sorted() && bars[222] == 100, "{begun:?} {now:?}");
         }
     }
 

@@ -15,7 +15,7 @@ pub fn draw_scene(canvas: &mut Canvas<'_>, heading: &str, left: &str, bar: u8) {
     if canvas.is_portrait() {
         const TOP: i32 = 8;
         // There is room for how much of it is done, as a number, over the sea.
-        let mut digits = Text::<8>::default();
+        let mut digits = Text::<32>::default();
         push(&mut digits, bar.min(100).into());
         let wide = numerals_width(digits.as_str()) + 2 + Weight::Bold.width("%");
         let x = (canvas.width() - wide) / 2;
@@ -23,16 +23,14 @@ pub fn draw_scene(canvas: &mut Canvas<'_>, heading: &str, left: &str, bar: u8) {
         canvas.write("%", x + wide, TOP + NUMERAL_HEIGHT - 7, Align::Right, Weight::Bold);
         let (sky, words) = (TOP + NUMERAL_HEIGHT + 2, area.bottom() - 2 * LINE - 3);
         sea.draw(&mut canvas.part(Area { y: sky, height: words - sky - 2, ..canvas.area() }));
-        let line = Area { y: words, height: LINE, ..area };
-        canvas.write_lines(heading, line, Align::Center, Weight::Bold);
-        canvas.write_lines(left, Area { y: words + LINE, ..line }, Align::Center, Weight::Regular);
+        let middle = canvas.width() / 2;
+        canvas.write(heading, middle, words, Align::Center, Weight::Bold);
+        canvas.write(left, middle, words + LINE, Align::Center, Weight::Regular);
     } else {
         let words = area.bottom() - LINE;
         sea.draw(&mut canvas.part(Area { height: words, ..canvas.area() }));
-        let line = Area { y: words, height: LINE, ..area };
-        let wide = Weight::Regular.width(left);
-        canvas.write_lines(heading, Area { width: line.width - wide - 4, ..line }, Align::Left, Weight::Bold);
-        canvas.write_lines(left, line, Align::Right, Weight::Regular);
+        canvas.write(heading, area.x, words, Align::Left, Weight::Bold);
+        canvas.write(left, area.right(), words, Align::Right, Weight::Regular);
     }
 }
 
@@ -94,7 +92,7 @@ fn between(before: Both, number: u16, after: Both, language: Language) -> Text<3
     text
 }
 
-fn push<const BYTES: usize>(text: &mut Text<BYTES>, number: u16) {
+fn push(text: &mut Text<32>, number: u16) {
     if number > 9 {
         push(text, number / 10);
     }

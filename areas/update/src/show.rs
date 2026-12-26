@@ -149,10 +149,8 @@ impl Update {
                         None if is_here => Icon::Check,
                         None => Icon::Update,
                     };
-                    // Two can have the same name, and then only the folder tells them apart.
-                    let is_double = self.packages.iter().filter(|other| other.name == package.name).count() > 1;
-                    let folder = package.folder().rsplit('/').next().unwrap_or_default();
-                    let name = if is_double { folder } else { package.short() };
+                    let name = self.packages.apart(package);
+                    let name = name.as_ref().map_or(package.short(), Text::as_str);
                     give(Row::new(Name(name), Action::press(say(common::OPEN))).icon(icon));
                 };
                 let picture = Picture::Icon(Icon::Folder);
@@ -174,7 +172,8 @@ impl Update {
                     let name = name.as_str().strip_suffix(number).map_or(name.as_str(), str::trim_end);
                     let row = Row::new(Name(name), Action::press(say(RESTORE)));
                     // What tells two copies of one day apart is never what a narrow display leaves out.
-                    give(if number.is_empty() { row } else { row.detail(Detail::Text(Name(number).into())) });
+                    let digits = number.trim_matches(['(', ')']);
+                    give(if number.is_empty() { row } else { row.detail(Detail::Text(Name(digits).into())) });
                 };
                 let list = List { count: self.rows(), selected: *selected, row: &row, empty: None };
                 to.view("backup", &View::new(say(BACKUP), Content::List(list)));

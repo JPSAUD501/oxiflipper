@@ -175,7 +175,10 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("", Update { packages: packages.clone(), ..on(Screen::Versions { selected: 0 }) });
     let mut many = packages;
     (0..Packages::MOST).for_each(|at| {
-        many.push(package("Oxiflipper 1.4.0", Text::<32>::from_format(format_args!("build-{at}-of-1.4.0")).as_str()))
+        many.push(package(
+            "Oxiflipper 1.4.0",
+            Text::<32>::from_format(format_args!("oxiflipper-1.4.0 ({at})")).as_str(),
+        ))
     });
     give("too-many", Update { packages: many, ..on(Screen::Versions { selected: Packages::MOST }) });
     give("empty", on(Screen::Versions { selected: 0 }));

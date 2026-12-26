@@ -57,6 +57,11 @@ impl Package {
         self.place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder)
     }
 
+    /// Only the name of that folder.
+    fn last_folder(&self) -> &str {
+        self.folder().rsplit('/').next().unwrap_or_default()
+    }
+
     /// Which version of ours it is. None for another firmware.
     pub fn version(&self) -> Option<Version> {
         version(self.name.as_str().strip_prefix(OURS)?.trim_start())
@@ -140,6 +145,22 @@ impl Packages {
         self.each.get(at)?.as_ref()
     }
 
+    /// What to call this one when another has the same name: with what only its folder has, and nothing that they share,
+    /// because a narrow display has no room for that.
+    pub fn apart(&self, package: &Package) -> Option<Text<64>> {
+        let own = package.last_folder();
+        let same = || self.iter().filter(|other| other.name == package.name && other.place != package.place);
+        let alike = |ours: &mut dyn Iterator<Item = char>, theirs: &mut dyn Iterator<Item = char>| -> usize {
+            ours.zip(theirs).take_while(|(one, other)| one == other).map(|(one, _)| one.len_utf8()).sum()
+        };
+        let start = same().map(|other| alike(&mut own.chars(), &mut other.last_folder().chars())).min()?;
+        let rest = &own[start..];
+        let end = same().map(|other| alike(&mut rest.chars().rev(), &mut other.last_folder().chars().rev())).min()?;
+        let only = rest[..rest.len() - end].trim_matches([' ', '-', '_']);
+        let between = if only.is_empty() { "" } else { " " };
+        Some(Text::from_format(format_args!("{}{between}{only}", package.short())))
+    }
+
     /// The newest one of ours that can be installed.
     pub fn newest(&self) -> Option<&Package> {
         self.iter().find(|package| package.wrong.is_none() && package.version().is_some())
@@ -148,5 +169,27 @@ impl Packages {
     /// The one with this version of ours.
     pub fn of(&self, version: Version) -> Option<&Package> {
         self.iter().find(|package| package.version() == Some(version))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_of_the_same_version_are_told_apart_by_what_only_one_folder_has() {
+        for (folders, names) in [
+            (["oxiflipper-1.4.0", "oxiflipper-1.4.0 (1)"], ["1.4.0", "1.4.0 (1)"]),
+            (["mine-1.4.0", "oxiflipper-1.4.0"], ["1.4.0 mine", "1.4.0 oxiflipper"]),
+            (["ação", "adoção"], ["1.4.0", "1.4.0 do"]),
+        ] {
+            let mut packages = Packages::default();
+            for folder in folders {
+                let place = Text::from_format(format_args!("update/{folder}/update.fuf"));
+                packages.push(Package { name: Text::of("Oxiflipper 1.4.0"), ..Package::at(place) });
+            }
+            let mut found = packages.iter().filter_map(|package| packages.apart(package));
+            assert!(names.iter().all(|name| found.next().is_some_and(|found| found.as_str() == *name)), "{folders:?}");
+        }
     }
 }

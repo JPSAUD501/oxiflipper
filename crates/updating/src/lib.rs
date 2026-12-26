@@ -53,13 +53,18 @@ impl Reader {
     /// From the text of [`ASKED`]. It looks at bytes, because the updater has no other use for what looks at letters.
     pub fn read(asked: &[u8]) -> Self {
         fn value<C: Choice>(asked: &[u8], key: &str) -> Option<C> {
-            let mut lines = asked.split(|byte| *byte == b'\n');
-            let value = lines.find_map(|line| line.strip_prefix(key.as_bytes()))?;
+            let value = said(asked, key);
             C::ALL.iter().copied().find(|choice| choice.key().as_bytes() == value)
         }
         let old = Self::default();
         Self { language: value(asked, LANGUAGE).unwrap_or(old.language), turn: value(asked, HELD).unwrap_or(old.turn) }
     }
+}
+
+/// What [`ASKED`] says after this name, and nothing when it does not have it.
+fn said<'a>(asked: &'a [u8], key: &str) -> &'a [u8] {
+    let mut lines = asked.split(|byte| *byte == b'\n');
+    lines.find_map(|line| line.strip_prefix(key.as_bytes())).unwrap_or_default()
 }
 
 #[derive(Clone, Copy)]
