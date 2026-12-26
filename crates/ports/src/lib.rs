@@ -17,8 +17,10 @@
 
 mod card;
 mod clock;
+pub mod computer;
 mod ear;
 mod emitter;
+mod keyboard;
 mod links;
 mod person;
 mod settings;
@@ -29,6 +31,7 @@ pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Savin
 pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
+pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
 pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
 pub use person::{Battery, Charge, Person, Random};
 pub use settings::{Settings, Store, Stored, Unkept};

@@ -2,4 +2,5 @@
 
 //! The drivers as `oxiflipper-ports` has them, for the jobs.
 
+pub mod keyboard;
 pub mod links;

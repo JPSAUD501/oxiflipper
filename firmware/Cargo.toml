@@ -47,6 +47,7 @@ oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-turns.workspace = true
+oxiflipper-typist.workspace = true
 oxiflipper-ui.workspace = true
 oxiflipper-usb.workspace = true
 
