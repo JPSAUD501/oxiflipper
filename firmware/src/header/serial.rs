@@ -653,7 +653,6 @@ impl Seat {
 
     /// The port, while this has it. Else the waker hears when to look again. Who gives none comes back by itself.
     pub fn own(&mut self, waker: Option<&Waker>) -> Option<&mut Own> {
-        let mut context = Context::from_waker(waker.unwrap_or(Waker::noop()));
         loop {
             match &mut self.stage {
                 Stage::Away(until) if Instant::now() < *until => {
@@ -667,7 +666,7 @@ impl Seat {
                     self.stage = asked.map_or_else(|_| Stage::Away(Instant::now() + AWAY), Stage::Comes);
                 }
                 Stage::Comes(wish) => {
-                    let Poll::Ready(loan) = pin!(wish).poll(&mut context) else { return None };
+                    let Poll::Ready(loan) = wish.look(waker) else { return None };
                     let own = loan.ok().and_then(|loan| {
                         if self.is_beside {
                             loan.stay_behind(true);
@@ -680,7 +679,7 @@ impl Seat {
                     });
                     self.stage = own.map_or_else(|| Stage::Away(Instant::now() + AWAY), Stage::Has);
                 }
-                Stage::Has(own) if own.loan.poll_lost(&mut context).is_ready() => {
+                Stage::Has(own) if own.loan.look(waker).is_ready() => {
                     self.stage = Stage::Away(Instant::now() + AWAY);
                 }
                 Stage::Has(_) => break,

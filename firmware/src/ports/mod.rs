@@ -7,5 +7,7 @@ pub mod clock;
 pub mod gps;
 pub mod log;
 pub mod modules;
+pub mod pins;
+pub mod power;
 pub mod serial_ear;
 pub mod wires;
