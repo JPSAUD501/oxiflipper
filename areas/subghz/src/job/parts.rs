@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The works of each part of the area. A part that is loaded has the function of its own name and no other one, so
+//! nothing of a work that it does not do gets into it. A condition in one function for all would not do: the compiler
+//! keeps the code of every `await` that is written in it.
+
+use oxiflipper_app::Tell;
+use oxiflipper_ports::{Permit, Stop};
+use oxiflipper_protocol::oxi::ProblemCode;
+
+use super::settle::{Under, WithCard};
+use super::{Doing, Tools};
+use crate::part::{self, Cut};
+use crate::{DRAFT, Found, Held, Origin, Sending, What, Work};
+
+macro_rules! parts {
+    ($on:ident: $($(#[$doc:meta])* $name:ident as $Part:ident { $($work:pat => $does:expr,)+ })+) => {
+        $($(#[$doc])*
+        ///
+        /// It goes on to its end, or until it is told to stop. What there is to say about a failure was told before this
+        /// gives its code.
+        pub async fn $name<P: Permit>(
+            work: &Work,
+            tools: Tools<'_, P>,
+            held: &mut Held,
+            stop: &Stop,
+            tell: &Tell<'_, Found>,
+        ) -> Result<(), ProblemCode> {
+            let mut $on = Doing { tools, held, stop, tell };
+            let done = match work {
+                $($work => $does.await,)+
+                _ => return Err(ProblemCode::Unsupported),
+            };
+            match done {
+                Ok(Err(trouble)) => Err(trouble.tell(tell).await),
+                // Stopped, or done.
+                _ => Ok(()),
+            }
+        })+
+
+        /// The work of a part, for whoever has the code of all of them.
+        pub async fn work<P: Permit>(
+            part: u8,
+            work: &Work,
+            tools: Tools<'_, P>,
+            held: &mut Held,
+            stop: &Stop,
+            tell: &Tell<'_, Found>,
+        ) -> Result<(), ProblemCode> {
+            match part {
+                $(part::$Part::NUMBER => $name(work, tools, held, stop, tell).await,)+
+                _ => Err(ProblemCode::Unsupported),
+            }
+        }
+
+        /// Whether a part does this.
+        #[allow(unused_variables, reason = "the works are written once, with what they are about")]
+        pub fn does(part: u8, work: &Work) -> bool {
+            match part {
+                $(part::$Part::NUMBER => match work {
+                    $($work => true,)+
+                    _ => false,
+                },)+
+                _ => false,
+            }
+        }
+    };
+}
+
+parts! { on:
+    /// The first screen, and the recording that has no name yet.
+    begins as Begins {
+        Work::LookBack => on.look_back(),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+        Work::Send(how) => on.send_file(how),
+    }
+    /// The list of what is heard.
+    hears as Hears {
+        Work::Listen(how) => on.listen::<WithCard>(how),
+        Work::Settle { saves_all } => on.settle(*saves_all),
+    }
+    /// One of that list, and the list of the last time.
+    finds as Finds {
+        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Recall => on.recall(),
+        Work::Open { what: What::Heard(at) } => on.open_heard(*at),
+        Work::Send(how @ Sending { what: What::Heard(at), .. }) => on.send_heard(how, *at),
+    }
+    /// The name of one that was heard.
+    names as Names {
+        Work::Listen(how) => on.listen::<Under>(how),
+        Work::LookForNames => on.look_for_names(),
+        Work::Save { what: What::Heard(at), name } => on.save_heard(*at, name.as_str()),
+        Work::Open { what: What::Heard(at) } => on.open_heard(*at),
+    }
+    /// The name of a recording.
+    names_recording as NamesRecording {
+        Work::Listen(how) => on.listen::<Under>(how),
+        Work::LookForNames => on.look_for_names(),
+        Work::Save { what: What::Draft, name } => on.name_draft(name.as_str()),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+    }
+    /// All that is known of one.
+    tells as Tells {
+        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Open { what: What::Heard(at) } => on.open_heard(*at),
+        Work::Open { what } => on.open_file(what),
+        Work::Watch(how) => on.watch(how),
+    }
+    /// How the radio is set.
+    sets as Sets {
+        Work::Listen(how) => on.listen::<Under>(how),
+        Work::ReadOwn => on.read_own(),
+        Work::ReadLists => on.read_lists(),
+        Work::ChangeLists(edit) => on.change_lists(*edit),
+        Work::ReadRegion => on.read_region(),
+        Work::Watch(how) => on.watch(how),
+    }
+    /// A recording while it goes on.
+    records as Records {
+        Work::Record(how) => on.record(how, DRAFT, None),
+        Work::ReadOwn => on.read_own(),
+        Work::ReadLists => on.read_lists(),
+    }
+    /// What is in a recording.
+    looks_inside as LooksInside {
+        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Decode { what, .. } => on.decode(what),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+    }
+    /// A saved remote, and the list of them.
+    opens as Opens {
+        Work::List { folder } => on.list(folder.as_str()),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+        Work::Send(how) => on.send_file(how),
+    }
+    /// The counter of a saved remote.
+    counts as Counts {
+        Work::Change { path, to } => on.change(path, to),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+    }
+    /// A new remote.
+    makes as Makes {
+        Work::Roll { model, typed } => on.roll(*model, *typed),
+        Work::LookForNames => on.look_for_names(),
+        Work::Save { what: What::New { model, numbers }, name } => on.save_new(*model, numbers, name.as_str()),
+    }
+    /// How a receiver learns a remote.
+    teaches as Teaches {
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+        Work::Send(how) => on.send_file(how),
+    }
+    /// What the old remote has to say for that.
+    learns as Learns {
+        Work::Learn(how) => on.learn(how),
+        Work::Others { maker, path } => on.look_for_others(maker.key(), path.as_str()),
+    }
+    /// The search for a frequency, and the repeater.
+    searches as Searches {
+        Work::Find(how) => on.find(how),
+        Work::Repeat(how) => on.repeat(how),
+        Work::ReadOwn => on.read_own(),
+    }
+    /// A program sends, reads a file or changes it.
+    sends_for_program as SendsForProgram {
+        Work::Send(how) => on.send_file(how),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+        Work::Change { path, to } => on.change(path, to),
+    }
+    /// A program listens.
+    hears_for_program as HearsForProgram {
+        Work::Listen(how) => on.catch(how),
+        Work::Keep { path, from: Origin::Air(how) } => on.catch_to(path.as_str(), how),
+        Work::RecordTo { how, path, seconds } => on.record(how, path.as_str(), Some(*seconds)),
+    }
+    /// A program looks into a recording, or writes down what it knows of a remote.
+    decodes_for_program as DecodesForProgram {
+        Work::Decode { what, opens } => on.decode_and_open(what, *opens),
+        Work::Keep { path, from: Origin::Recording { path: from, which } } => {
+            on.keep_from(path.as_str(), from.as_str(), *which)
+        },
+        Work::Make { path, radio, code } => on.make(path.as_str(), radio, code),
+    }
+    /// A program makes a remote.
+    makes_for_program as MakesForProgram {
+        Work::LookForKeys(brand) => on.look_for_keys(*brand),
+        Work::Create { path, model, given, is_numbered } => on.create(path, *model, given, *is_numbered),
+        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
+        Work::Encrypt { path, from, start, is_numbered } => on.encrypt(path, from.as_str(), *start, *is_numbered),
+    }
+    /// A program asks how the radio is, or uses what has no file.
+    looks_for_program as LooksForProgram {
+        Work::Find(how) => on.find(how),
+        Work::Repeat(how) => on.repeat(how),
+        Work::Watch(how) => on.say_all(how),
+        Work::ReadRegion => on.read_region(),
+        Work::ReadLists => on.read_lists(),
+        Work::ChangeLists(edit) => on.change_lists(*edit),
+    }
+}

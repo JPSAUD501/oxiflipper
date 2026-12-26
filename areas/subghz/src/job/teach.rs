@@ -27,7 +27,7 @@ pub fn with_seed(codes: &dyn Codes, code: &Code, seed: NonZeroU32, secret: &Secr
     codes.with_remote(&code.with(Extra::Seed(Some(seed.get()))), &remote, secret)
 }
 
-#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub async fn learn(
     how: &Learning,
     files: &mut Files<'_>,

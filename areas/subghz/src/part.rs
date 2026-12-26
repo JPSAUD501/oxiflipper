@@ -10,27 +10,28 @@ use core::marker::PhantomData;
 
 use oxiflipper_design::{Key, Line, Signal, Touch, leap};
 use oxiflipper_ports::Region;
-use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Answer, Around, At, Change, Door, End, Lead, Nature, Returned, Says, Shown, Sight, Spot, Step, To, Told,
 };
 
 use crate::{
-    About, Found, FromCard, GoesOn, HearsFrom, How, Kind, Of, Options, Place, Problem, Radio, STAY, Samples, Screen,
-    Sent, Sheet, Subghz, Waiting, Watching, Way, What, Which, Why, Work,
+    About, ENDING, Found, FromCard, GoesOn, HearsFrom, How, Kind, Of, Options, Place, Problem, Radio, STAY, Samples,
+    Screen, Sent, Sheet, Subghz, Waiting, Watching, Way, What, Which, Why, Work,
     asked::Asked,
     folder::Folder,
     gate,
     heard::{Row, Rows},
+    job::does,
     sheet::Few,
 };
 
-/// Screens, and what goes on under them, that are only of use together.
+/// Screens that are only of use together, and what is done for them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Group {
     Start,
-    /// The list of what is heard.
-    Heard,
+    /// What is heard.
+    List,
     /// One of them.
     Found,
     /// What is in a recording.
@@ -55,34 +56,48 @@ pub(crate) enum Group {
     /// What a program asks for, by what it takes to do it.
     ToSend,
     ToHear,
-    ToRecord,
-    ToOpen,
+    ToDecode,
     ToMake,
     ToLook,
+
     /// These two go on under other screens.
     Listening,
     Recording,
+    /// Brings the card to what was heard.
+    Settles,
+    Recalls,
+    OpensHeard,
+    OpensFile,
+    SendsHeard,
+    SendsFile,
+    SavesHeard,
+    SavesDraft,
+    Learns,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Groups(u32);
+pub(crate) struct Groups(u64);
 
 impl Groups {
     const fn of(all: &[Group]) -> Self {
         let (mut groups, mut at) = (0, 0);
         while at < all.len() {
-            groups |= 1 << all[at] as u32;
+            groups |= 1 << all[at] as u64;
             at += 1;
         }
         Self(groups)
     }
 
     const fn has(self, group: Group) -> bool {
-        self.0 & 1 << group as u32 != 0
+        self.0 & 1 << group as u64 != 0
     }
 
     const fn has_all(self, others: Self) -> bool {
         self.0 & others.0 == others.0
+    }
+
+    const fn and(self, group: Group) -> Self {
+        Self(self.0 | 1 << group as u64)
     }
 }
 
@@ -90,6 +105,9 @@ pub(crate) trait Cut {
     const NUMBER: u8;
     const HAS: Groups;
 }
+
+/// What a program asks for.
+pub(crate) const ASKED: &[Group] = &[Group::ToSend, Group::ToHear, Group::ToDecode, Group::ToMake, Group::ToLook];
 
 /// Whether this part has it.
 pub(crate) const fn has<C: Cut>(group: Group) -> bool {
@@ -107,10 +125,10 @@ struct DoorTo<C>(PhantomData<C>);
 impl Asked {
     const fn group(self) -> Group {
         match self {
-            Self::Send { .. } | Self::Tell { .. } => Group::ToSend,
-            Self::Listen | Self::Keep { .. } | Self::Decode { .. } | Self::Save => Group::ToHear,
-            Self::Record { .. } => Group::ToRecord,
-            Self::Facts | Self::Edit => Group::ToOpen,
+            Self::Send { .. } | Self::Tell { .. } | Self::Facts | Self::Edit => Group::ToSend,
+            // To keep one that is in a recording is the other one.
+            Self::Listen | Self::Keep { .. } | Self::Record { .. } => Group::ToHear,
+            Self::Decode { .. } | Self::Save => Group::ToDecode,
             Self::Kinds(_) | Self::Create { .. } | Self::Steps { .. } | Self::Encrypt { .. } => Group::ToMake,
             Self::Frequencies(_) | Self::Find | Self::Repeat | Self::Status | Self::Region => Group::ToLook,
         }
@@ -121,7 +139,7 @@ impl Screen {
     pub(crate) const fn group(self) -> Group {
         match self {
             Self::Signals => Group::Start,
-            Self::Listen { .. } => Group::Heard,
+            Self::Listen { .. } => Group::List,
             Self::Found | Self::Removed => Group::Found,
             Self::Decode { .. } => Group::Inside,
             Self::Names(_) | Self::TypeName(_) | Self::Saving(_) | Self::Saved => Group::Names,
@@ -153,65 +171,144 @@ impl Screen {
 impl Subghz {
     /// The part that is there goes on for as long as it has what the screen needs. Else it is the first one that does.
     pub(crate) fn part_of_screen(&self) -> u8 {
-        let goes_on = match self.goes_on() {
-            Some(GoesOn::Recording) => Groups::of(&[Group::Recording]),
-            Some(GoesOn::Listening) => Groups::of(&[Group::Listening]),
-            None => Groups::of(&[]),
-        };
-        let needs = Groups(goes_on.0 | Groups::of(&[self.screen().group()]).0);
+        let needs = self.needs();
         let has = |part: &u8| PARTS.get(usize::from(*part)).is_some_and(|has| has.has_all(needs));
-        Some(self.on).filter(has).or_else(|| (0..COUNT).find(has)).unwrap_or(0)
+        let part = Some(self.on).filter(has).or_else(|| (0..COUNT).find(has));
+        debug_assert!(part.is_some(), "no part has {:?}", self.way.top());
+        part.unwrap_or(0)
+    }
+
+    fn needs(&self) -> Groups {
+        let place = self.way.top();
+        let needs = Groups::of(&[place.screen.group()]);
+        if let Screen::Asked(Asked::Keep { .. }) | Screen::Done(Asked::Keep { .. }) = place.screen
+            && matches!(self.sheet, Sheet::Tape(_))
+        {
+            return Groups::of(&[Group::ToDecode]);
+        }
+        // While it sends it does nothing else.
+        if place.sent.is_going() {
+            return needs.and(match place.screen.sends() {
+                About::Heard => Group::SendsHeard,
+                _ => Group::SendsFile,
+            });
+        }
+        let needs = match place.screen {
+            Screen::Listen { is_on: false } if self.from_card == FromCard::Wanted => needs.and(Group::Recalls),
+            Screen::Listen { is_on } if is_on || self.is_due => needs.and(Group::Settles),
+            Screen::Names(about) | Screen::TypeName(about) | Screen::Saving(about) => needs.and(match about {
+                About::New => Group::New,
+                About::Heard => Group::SavesHeard,
+                About::File | About::Draft => Group::SavesDraft,
+            }),
+            // What it hears is for the remote that is open, so that comes first.
+            Screen::Teach(stage) if stage.asks() && !self.opens() => return needs.and(Group::Learns),
+            _ => needs,
+        };
+        let needs = match self.about() {
+            Some(About::Heard) if self.opens() => needs.and(Group::OpensHeard),
+            Some(_) if self.opens() => needs.and(Group::OpensFile),
+            _ => needs,
+        };
+        match self.goes_on() {
+            Some(GoesOn::Recording) => needs.and(Group::Recording),
+            Some(GoesOn::Listening) => needs.and(Group::Listening),
+            None => needs,
+        }
+    }
+
+    /// Whether what the screen is about has to be read first.
+    fn opens(&self) -> bool {
+        self.about().is_some() && (self.facts().is_none() || self.is_old)
+    }
+
+    /// Back, before the part of this screen is there.
+    pub(crate) fn go_back_without_it(&mut self) -> bool {
+        let top = self.way.top_mut();
+        if top.sent.is_going() {
+            top.sent = Sent::Nothing;
+            return true;
+        }
+        matches!(self.leave(), Step::Here(_))
     }
 }
 
-struct Hears;
+/// Each part with its number and what it has. Its works are in [`parts`](crate::job).
+macro_rules! parts {
+    ($($Part:ident $number:literal [$($group:ident)+])+) => {
+        $(pub(crate) struct $Part;
 
-impl Cut for Hears {
-    const NUMBER: u8 = 0;
-    const HAS: Groups = PARTS[0];
+        impl Cut for $Part {
+            const NUMBER: u8 = $number;
+            const HAS: Groups = Groups::of(&[Group::Trouble, $(Group::$group),+]);
+        })+
+
+        const PARTS: &[Groups] = &[$($Part::HAS),+];
+
+        pub(crate) const fn door(part: u8) -> &'static dyn Door<Subghz> {
+            match part {
+                $($number => &DoorTo::<$Part>(PhantomData),)+
+                _ => panic!("there is no such part"),
+            }
+        }
+    };
 }
 
-struct Opens;
-
-impl Cut for Opens {
-    const NUMBER: u8 = 1;
-    const HAS: Groups = PARTS[1];
-}
-
-struct Makes;
-
-impl Cut for Makes {
-    const NUMBER: u8 = 2;
-    const HAS: Groups = PARTS[2];
-}
-
-struct Looks;
-
-impl Cut for Looks {
-    const NUMBER: u8 = 3;
-    const HAS: Groups = PARTS[3];
-}
-
-struct Other;
-
-impl Cut for Other {
-    const NUMBER: u8 = 4;
-    const HAS: Groups = PARTS[4];
+// Where two have what a screen needs, the first one opens it. Weather stations, tires and pages are heard as remotes are,
+// and will be of `Hears`, `Finds` and `Tells`.
+parts! {
+    Begins 0 [Start Recorded OpensFile SendsFile]
+    Hears 1 [List Listening Settles]
+    Finds 2 [Found List Inside Repeated Listening Recalls OpensHeard SendsHeard]
+    Names 3 [Names SavesHeard OpensHeard Listening]
+    NamesRecording 4 [Names SavesDraft OpensFile Listening]
+    Tells 5 [Details OpensHeard OpensFile Listening]
+    Sets 6 [Options Frequency Radio Lists Listening]
+    Records 7 [Record Frequency Recording]
+    LooksInside 8 [Inside Recorded OpensFile Listening]
+    Opens 9 [Gate Saved OpensFile SendsFile]
+    Counts 10 [Counter OpensFile]
+    Makes 11 [New Names]
+    Teaches 12 [Lesson OpensFile SendsFile]
+    Learns 13 [Lesson Learns]
+    Searches 14 [Finder Repeater Repeated]
+    SendsForProgram 15 [ToSend]
+    HearsForProgram 16 [ToHear]
+    DecodesForProgram 17 [ToDecode]
+    MakesForProgram 18 [ToMake]
+    LooksForProgram 19 [ToLook]
 }
 
 pub(crate) const COUNT: u8 = PARTS.len() as u8;
 
-pub(crate) const fn door(part: u8) -> &'static dyn Door<Subghz> {
-    match part {
-        Opens::NUMBER => &DoorTo::<Opens>(PhantomData),
-        Makes::NUMBER => &DoorTo::<Makes>(PhantomData),
-        Looks::NUMBER => &DoorTo::<Looks>(PhantomData),
-        Other::NUMBER => &DoorTo::<Other>(PhantomData),
-        _ => &DoorTo::<Hears>(PhantomData),
-    }
-}
-
-include!("has.in");
+pub(crate) const LEADS: &[(Lead, u8)] = &[
+    (Lead::Entry("listen"), Hears::NUMBER),
+    (Lead::Entry("record"), Records::NUMBER),
+    (Lead::Entry("analyzer"), Searches::NUMBER),
+    (Lead::Entry("new.brand"), Makes::NUMBER),
+    (Lead::Entry("saved"), Opens::NUMBER),
+    (Lead::Entry("radio"), Sets::NUMBER),
+    (Lead::Entry("repeater"), Searches::NUMBER),
+    (Lead::File(ENDING), Opens::NUMBER),
+    (Lead::Operation(Operation::SignalSend), SendsForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzSend), SendsForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzFacts), SendsForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzEdit), SendsForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzListen), HearsForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzKeep), HearsForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzRecord), HearsForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzDecode), DecodesForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzSave), DecodesForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzKinds), MakesForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzCreate), MakesForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzSteps), MakesForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzEncrypt), MakesForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzFrequencies), LooksForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzFind), LooksForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzRepeat), LooksForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzStatus), LooksForProgram::NUMBER),
+    (Lead::Operation(Operation::SubghzRegion), LooksForProgram::NUMBER),
+];
 
 impl<C: Cut> Door<Subghz> for DoorTo<C> {
     fn open(&self, area: &mut Subghz, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
@@ -226,7 +323,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 at = row;
                 Place::new(Screen::Signals)
             }
-            To::Screen(At { entry: "listen", .. }) if const { has::<C>(Group::Heard) } => {
+            To::Screen(At { entry: "listen", .. }) if const { has::<C>(Group::Settles) } => {
                 Place::new(Screen::Listen { is_on: true })
             }
             To::Screen(At { entry: "record", .. }) if const { has::<C>(Group::Record) } => Place::new(Screen::Record),
@@ -266,8 +363,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
         around: &mut Around<'_, '_, Options>,
     ) -> Result<(), ProblemCode> {
         area.on = C::NUMBER;
-        if const { any::<C>(&[Group::ToSend, Group::ToHear, Group::ToRecord, Group::ToOpen, Group::ToMake, Group::ToLook]) }
-        {
+        if const { any::<C>(ASKED) } {
             area.begin_asked::<C>(request, around.options)
         } else {
             Err(ProblemCode::Unsupported)
@@ -332,9 +428,9 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
 
     fn show(&self, area: &Subghz, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         match area.screen().group() {
-            Group::Start | Group::Heard | Group::Found | Group::Inside => {
-                if const { any::<C>(&[Group::Start, Group::Heard, Group::Found, Group::Inside]) } {
-                    area.show_heard(to, sight);
+            Group::Start | Group::List | Group::Found | Group::Inside => {
+                if const { any::<C>(&[Group::Start, Group::List, Group::Found, Group::Inside]) } {
+                    area.show_heard::<C>(to, sight);
                 }
             }
             Group::Finder => {
@@ -394,10 +490,11 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             }
             Group::Options | Group::Frequency | Group::Radio | Group::Lists => area.show_page::<C>(to, sight),
             Group::Trouble => area.show_trouble(to, sight),
-            Group::ToSend | Group::ToHear | Group::ToRecord | Group::ToOpen | Group::ToMake | Group::ToLook => {
-                area.show_asked::<C>(to, sight);
+            _ => {
+                if const { any::<C>(ASKED) } {
+                    area.show_asked::<C>(to, sight);
+                }
             }
-            Group::Listening | Group::Recording => {}
         }
     }
 
@@ -514,13 +611,13 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             Sent::Nothing | Sent::Done => None,
         };
         if let Some((key, how)) = sending {
-            let about = match place.screen {
-                Screen::Gate | Screen::Buttons | Screen::Folder => About::File,
-                Screen::Recorded => About::Draft,
-                Screen::Teach(stage) if const { has::<C>(Group::Lesson) } => return area.taught_by(stage),
-                _ => About::Heard,
-            };
-            return Some(Work::Send(area.sending(area.what(about)?, Which::Key(key), how)));
+            if const { has::<C>(Group::Lesson) }
+                && let Screen::Teach(stage) = place.screen
+            {
+                return area.taught_by(stage);
+            }
+            let what = area.what(place.screen.sends())?;
+            return Some(Work::Send(area.sending(what, Which::Key(key), how)));
         }
         let work = match place.screen {
             Screen::Asked(asked) => area.asked_work::<C>(asked),
@@ -533,11 +630,11 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             Screen::TypeNumber(part) if const { has::<C>(Group::New) } => area.check_typed(part),
             Screen::Signals if const { has::<C>(Group::Start) } && !area.waiting.is_read => Some(Work::LookBack),
             Screen::Listen { is_on: false }
-                if const { has::<C>(Group::Heard) } && area.from_card == FromCard::Wanted =>
+                if const { has::<C>(Group::Recalls) } && area.from_card == FromCard::Wanted =>
             {
                 Some(Work::Recall)
             }
-            Screen::Listen { is_on: false } if const { has::<C>(Group::Heard) } && area.is_due => {
+            Screen::Listen { is_on: false } if const { has::<C>(Group::Settles) } && area.is_due => {
                 Some(Work::Settle { saves_all: area.radio.listening.saves_all })
             }
             // Before the recording begins, which would be cut in two by it.
@@ -548,7 +645,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             Screen::Repeater { is_on: true } if const { has::<C>(Group::Repeater) } => {
                 Some(Work::Repeat(area.radio.repeating()))
             }
-            Screen::Teach(stage) if const { has::<C>(Group::Lesson) } => area.stage_work(stage),
+            Screen::Teach(stage) if const { has::<C>(Group::Learns) } => area.stage_work(stage),
             Screen::Changing(to) if const { has::<C>(Group::Counter) } => {
                 Some(Work::Change { path: area.path.clone(), to: to.into() })
             }
@@ -586,7 +683,9 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             let has_any = watching.gps.is_some() || watching.looks_outside;
             (has_any && !area.is_unwatched).then_some(Work::Watch(watching))
         };
-        work.or_else(look).or_else(goes_on).or_else(watch)
+        let work = work.or_else(look).or_else(goes_on).or_else(watch);
+        debug_assert!(work.as_ref().is_none_or(|work| does(C::NUMBER, work)), "{} does not do {work:?}", C::NUMBER);
+        work
     }
 
     fn begins(&self, area: &mut Subghz, work: &Work) {
@@ -595,16 +694,15 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
         match work {
             Work::Listen(_) => {
                 (area.hears_from, area.from_card) = (HearsFrom::Inside, FromCard::No);
-                area.is_due &= const { !has::<C>(Group::Heard) };
+                area.is_due &= const { !has::<C>(Group::Settles) };
             }
-            Work::Record(how) | Work::RecordTo { how, .. } if const { any::<C>(&[Group::Recording, Group::ToRecord]) } =>
-            {
+            Work::Record(how) | Work::RecordTo { how, .. } if const { any::<C>(&[Group::Recording, Group::ToHear]) } => {
                 if how.after.is_none() {
                     area.samples = Samples::default();
                 }
                 area.hears_from = HearsFrom::Inside;
             }
-            Work::Recall if const { has::<C>(Group::Heard) } => {
+            Work::Recall if const { has::<C>(Group::Recalls) } => {
                 area.rows = Rows::default();
                 area.opened_of = area.opened_of.filter(|(about, _)| *about != About::Heard);
             }
@@ -613,11 +711,11 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.rows.forget_all(Of::Repeated);
                 (area.sent, area.repeats_now) = (0, false);
             }
-            Work::Decode { .. } if const { any::<C>(&[Group::Inside, Group::ToHear]) } => {
+            Work::Decode { .. } if const { any::<C>(&[Group::Inside, Group::ToDecode]) } => {
                 area.rows.forget_all(Of::Recording)
             }
             Work::List { .. } if const { has::<C>(Group::Saved) } => area.sheet = Sheet::Folder(Folder::default()),
-            Work::Others { .. } if const { has::<C>(Group::Lesson) } => area.sheet = Sheet::Copies(Folder::default()),
+            Work::Others { .. } if const { has::<C>(Group::Learns) } => area.sheet = Sheet::Copies(Folder::default()),
             Work::Send(_) => area.sent = 0,
             Work::Change { .. } => area.is_old = true,
             Work::ReadOwn => area.own = Few::default(),
@@ -636,13 +734,13 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             Told::Over(ending) => return area.over::<C>(work, ending),
         };
         match found {
-            Found::Heard(heard) if const { has::<C>(Group::Lesson) } && matches!(work, Work::Learn(_)) => {
+            Found::Heard(heard) if const { has::<C>(Group::Learns) } && matches!(work, Work::Learn(_)) => {
                 area.heard_old(&heard)
             }
-            Found::Seed(seed) if const { has::<C>(Group::Lesson) } => area.heard_seed(seed),
+            Found::Seed(seed) if const { has::<C>(Group::Learns) } => area.heard_seed(seed),
             Found::Heard(heard) => {
                 let of = match work {
-                    Work::Recall if const { has::<C>(Group::Heard) } => {
+                    Work::Recall if const { has::<C>(Group::Recalls) } => {
                         // It is no news.
                         area.rows.hear(&heard, Of::Air);
                         return STAY;
@@ -655,7 +753,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                     Work::Repeat(_) => Of::Repeated,
                     _ => Of::Air,
                 };
-                area.is_due |= const { !has::<C>(Group::Heard) } && matches!(work, Work::Listen(_));
+                area.is_due |= const { !has::<C>(Group::Settles) } && matches!(work, Work::Listen(_));
                 area.hear(&heard, of)
             }
             Found::Waiting { heard, has_recording } if const { has::<C>(Group::Start) } => {
@@ -688,7 +786,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.forget(at);
                 Change::Moved.into()
             }
-            Found::Joined { into, gone, times } if const { has::<C>(Group::Heard) } => {
+            Found::Joined { into, gone, times } if const { has::<C>(Group::Settles) } => {
                 area.rows.join(into, gone, times);
                 if area.heard == gone {
                     area.heard = into;
@@ -697,11 +795,11 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.opened_of = area.opened_of.filter(|of| *of != (About::Heard, into));
                 Change::Moved.into()
             }
-            Found::Made { at, name } if const { any::<C>(&[Group::Heard, Group::ToHear]) } => {
+            Found::Made { at, name } if const { has::<C>(Group::Settles) } => {
                 area.rows.make(at, name.as_str());
                 Change::Progress.into()
             }
-            Found::Named { at, name } if const { any::<C>(&[Group::Listening, Group::ToHear]) } => {
+            Found::Named { at, name } if const { has::<C>(Group::Settles) } => {
                 area.rows.save(at, name.as_str());
                 Change::Progress.into()
             }
@@ -718,11 +816,11 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.hears_from = HearsFrom::InsideAgain;
                 Change::Heard(Signal::Failed).into()
             }
-            Found::Louder { strength, tenths } if const { any::<C>(&[Group::Recording, Group::ToRecord]) } => {
+            Found::Louder { strength, tenths } if const { any::<C>(&[Group::Recording, Group::ToHear]) } => {
                 area.samples.add(strength, tenths);
                 Change::Progress.into()
             }
-            Found::Lost if const { any::<C>(&[Group::Recording, Group::ToRecord]) } => {
+            Found::Lost if const { any::<C>(&[Group::Recording, Group::ToHear]) } => {
                 area.samples.is_cut = true;
                 Change::Progress.into()
             }
@@ -743,16 +841,14 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.set_taken(names);
                 Change::Moved.into()
             }
-            Found::NameTaken(name) if const { any::<C>(&[Group::Names, Group::ToHear, Group::ToMake]) } => {
-                match &mut area.sheet {
-                    Sheet::New { free, .. } | Sheet::Plain { free, .. } => {
-                        *free = Some(name);
-                        STAY
-                    }
-                    _ => area.offer(&name),
+            Found::NameTaken(name) if const { any::<C>(&[Group::Names, Group::ToMake]) } => match &mut area.sheet {
+                Sheet::New { free, .. } | Sheet::Plain { free, .. } => {
+                    *free = Some(name);
+                    STAY
                 }
-            }
-            Found::File { name, is_folder } if const { any::<C>(&[Group::Saved, Group::Lesson]) } => {
+                _ => area.offer(&name),
+            },
+            Found::File { name, is_folder } if const { any::<C>(&[Group::Saved, Group::Learns]) } => {
                 if let Sheet::Folder(folder) | Sheet::Copies(folder) = &mut area.sheet {
                     folder.push(name.as_str(), is_folder);
                 }
@@ -889,12 +985,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
 
     fn found<'a>(&self, area: &'a Subghz) -> JobFound<'a> {
         match area.screen() {
-            _ if !const {
-                any::<C>(&[Group::ToSend, Group::ToHear, Group::ToRecord, Group::ToOpen, Group::ToMake, Group::ToLook])
-            } =>
-            {
-                area.answer_of_failed()
-            }
+            _ if !const { any::<C>(ASKED) } => area.answer_of_failed(),
             // Nothing is there yet.
             Screen::Asked(Asked::Create { .. } | Asked::Encrypt { .. }) => area.answer_of_failed(),
             Screen::Asked(asked) | Screen::Done(asked) => area.answer::<C>(asked),

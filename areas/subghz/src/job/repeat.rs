@@ -30,7 +30,7 @@ enum Out {
 }
 
 /// Sends again each signal that comes, until it is stopped. It hears nothing while it sends.
-#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub async fn repeat(
     how: &Repeating,
     files: &mut Files<'_>,

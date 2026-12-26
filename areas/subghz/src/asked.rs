@@ -25,7 +25,7 @@ use crate::{
     job::said_seed,
     lessons::{Course, Lesson},
     listen::long,
-    part::{Cut, Group, has},
+    part::{Cut, Group, any, has},
     words,
 };
 
@@ -154,15 +154,15 @@ impl Subghz {
                 self.radio.moves = CounterMoves::By(0);
                 (Asked::Tell { times: times.max(1) }, "")
             }
-            Request::SubghzFacts(request) if const { has::<C>(Group::ToOpen) } => (Asked::Facts, request.path),
-            Request::SubghzDecode(request) if const { has::<C>(Group::ToHear) } => {
+            Request::SubghzFacts(request) if const { has::<C>(Group::ToSend) } => (Asked::Facts, request.path),
+            Request::SubghzDecode(request) if const { has::<C>(Group::ToDecode) } => {
                 (Asked::Decode { which: u8::try_from(request.which).unwrap_or(u8::MAX) }, request.path)
             }
-            Request::SubghzSave(request) if const { has::<C>(Group::ToHear) } => {
+            Request::SubghzSave(request) if const { has::<C>(Group::ToDecode) } => {
                 self.opened = Some(described(request)?);
                 (Asked::Save, request.path)
             }
-            Request::SubghzRecord(request) if const { has::<C>(Group::ToRecord) } => {
+            Request::SubghzRecord(request) if const { has::<C>(Group::ToHear) } => {
                 let seconds = request.seconds;
                 if !(1..=LONGEST).contains(&seconds) {
                     return Err(ProblemCode::Invalid);
@@ -171,7 +171,7 @@ impl Subghz {
                 self.radio.above = None;
                 (Asked::Record { seconds }, request.path)
             }
-            Request::SubghzEdit(request) if const { has::<C>(Group::ToOpen) } => {
+            Request::SubghzEdit(request) if const { has::<C>(Group::ToSend) } => {
                 self.sheet = Sheet::Changes(changes(request)?);
                 (Asked::Edit, request.path)
             }
@@ -294,18 +294,18 @@ impl Subghz {
                 Work::Send(self.sending(What::File(path), self.which, How::Times(times)))
             }
             Asked::Listen if const { has::<C>(Group::ToHear) } => Work::Listen(self.radio.listening),
-            Asked::Facts if const { has::<C>(Group::ToOpen) } => Work::Open { what: What::File(path) },
-            Asked::Decode { which } if const { has::<C>(Group::ToHear) } => {
+            Asked::Facts if const { has::<C>(Group::ToSend) } => Work::Open { what: What::File(path) },
+            Asked::Decode { which } if const { has::<C>(Group::ToDecode) } => {
                 Work::Decode { what: What::File(path), opens: Some(which) }
             }
-            Asked::Save if const { has::<C>(Group::ToHear) } => match self.opened.as_ref()? {
+            Asked::Save if const { has::<C>(Group::ToDecode) } => match self.opened.as_ref()? {
                 Opened { frequency, modulation: Some(modulation), kind: Kind::Code { code, .. }, .. } => {
                     let radio = Tuned { frequency: *frequency, preset: modulation.preset(), position: None };
                     Work::Make { path, radio, code: *code }
                 }
                 _ => return None,
             },
-            Asked::Keep { which } if const { has::<C>(Group::ToHear) } => {
+            Asked::Keep { which } if const { any::<C>(&[Group::ToHear, Group::ToDecode]) } => {
                 let from = match &self.sheet {
                     Sheet::Tape(path) => Origin::Recording { path: path.clone(), which },
                     _ => Origin::Air(self.radio.listening),
@@ -319,10 +319,10 @@ impl Subghz {
                 }
                 _ => return None,
             },
-            Asked::Record { seconds } if const { has::<C>(Group::ToRecord) } => {
+            Asked::Record { seconds } if const { has::<C>(Group::ToHear) } => {
                 Work::RecordTo { how: self.radio.recording(None), path, seconds }
             }
-            Asked::Edit if const { has::<C>(Group::ToOpen) } => match &self.sheet {
+            Asked::Edit if const { has::<C>(Group::ToSend) } => match &self.sheet {
                 Sheet::Changes(to) => Work::Change { path, to: *to },
                 _ => return None,
             },

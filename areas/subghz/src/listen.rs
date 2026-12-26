@@ -9,8 +9,12 @@ use oxiflipper_design::{
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, words::common};
 
 use crate::{
-    About, Chosen, FromCard, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, Samples, Screen, Sky, Subghz, What,
-    heard, make::NEW, record::seconds, words,
+    About, Chosen, FromCard, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, STAY, Samples, Screen, Sky, Subghz,
+    What, heard,
+    make::NEW,
+    part::{Cut, Group, has},
+    record::seconds,
+    words,
 };
 
 const FULL: Both = Both("List is full", "Lista cheia");
@@ -187,9 +191,11 @@ impl Subghz {
         }
     }
 
-    pub(crate) fn press_heard(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
+    pub(crate) fn press_heard<C: Cut>(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
         let row = self.row();
         match self.screen() {
+            Screen::Signals if const { !has::<C>(Group::Start) } => STAY,
+            Screen::Found | Screen::Removed if const { !has::<C>(Group::Found) } => STAY,
             Screen::Signals => match self.signals().nth(row) {
                 None => Change::Stay.into(),
                 Some(Signals::Listen) => {
@@ -259,9 +265,9 @@ impl Subghz {
         }
     }
 
-    pub(crate) fn show_heard(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    pub(crate) fn show_heard<C: Cut>(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         match self.screen() {
-            Screen::Signals => {
+            Screen::Signals if const { has::<C>(Group::Start) } => {
                 let open = Action::press(sight.say(common::OPEN));
                 let unsaved = Text::<8>::from_format(format_args!("{}", self.unsaved()));
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -274,10 +280,12 @@ impl Subghz {
                 let list = List { count: self.heard_rows(), selected: self.row(), row: &row, empty: None };
                 to.view("", &View::new(sight.say(words::SIGNALS), Content::List(list)));
             }
-            Screen::Listen { is_on } => self.show_listen(is_on, to, sight),
-            Screen::Decode { is_on } => self.show_decode(is_on, to, sight),
-            Screen::Found => self.show_found(to, sight),
-            _ => self.show_removed(to, sight),
+            Screen::Listen { is_on } if const { has::<C>(Group::List) } => self.show_listen(is_on, to, sight),
+            Screen::Decode { is_on } if const { has::<C>(Group::Inside) } => self.show_decode(is_on, to, sight),
+            Screen::Found if const { has::<C>(Group::Found) } => self.show_found(to, sight),
+            Screen::Removed if const { has::<C>(Group::Found) } => self.show_removed(to, sight),
+            // Another part has it.
+            _ => {}
         }
     }
 

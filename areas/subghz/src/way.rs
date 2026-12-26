@@ -173,6 +173,15 @@ pub(crate) enum Screen {
 }
 
 impl Screen {
+    /// What a key of this screen sends.
+    pub(crate) const fn sends(self) -> About {
+        match self {
+            Self::Gate | Self::Buttons | Self::Folder | Self::Teach(_) => About::File,
+            Self::Recorded => About::Draft,
+            _ => About::Heard,
+        }
+    }
+
     /// What a screen is about, when it is about one of the signals.
     pub(crate) const fn about(self) -> Option<About> {
         match self {

@@ -15,10 +15,10 @@ use oxiflipper_storage::{Error, File, Place as From, Stamp};
 use oxiflipper_ui::{Language, options::Value as _};
 
 use super::air::{HOPS, go_through};
-use super::{SIGNALS, Trouble, owner, path_of, place, read, secret, secret_of_new, update};
+use super::{SIGNALS, Trouble, owner, place, read, secret, secret_of_new, update};
 use crate::{
     Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
-    Numbers, Opened, What,
+    Numbers, Opened,
     edit::{fits_counter, has_mode},
     held::is_same_remote,
     name::{PROPOSED, moment as named},
@@ -187,18 +187,9 @@ pub async fn create<'f>(
     Ok(write(files, place(path.as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
 
-pub async fn save<'f>(what: &What, name: &str, files: &'f mut Files<'_>, held: &Held) -> Result<Saving<'f>, Trouble> {
-    let file = file_of(name);
-    let to = SIGNALS.path(file.as_str())?;
-    if let What::Heard(at) = what {
-        let (kept, radio, _) = held.get(*at).ok_or(Trouble::Gone)?;
-        return Ok(write(files, to, &kept, &radio).await?);
-    }
-    let mut from = files.open(place(path_of(what).unwrap_or_default())?).await?;
-    let size = from.size();
-    let mut saving = files.save(to).await?;
-    saving.copy(&mut from, 0..size).await?;
-    Ok(saving)
+pub async fn save_heard<'f>(at: u8, name: &str, files: &'f mut Files<'_>, held: &Held) -> Result<Saving<'f>, Trouble> {
+    let (kept, radio, _) = held.get(at).ok_or(Trouble::Gone)?;
+    Ok(write(files, SIGNALS.path(file_of(name).as_str())?, &kept, &radio).await?)
 }
 
 /// Makes a remote with these numbers, as it is saved.
@@ -216,45 +207,42 @@ pub async fn save_new<'f>(
     Ok(write(files, SIGNALS.path(file_of(name).as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
 
-pub async fn open(
-    what: &What,
+/// One that was heard. Its maker is known from then on.
+pub async fn open_heard(
+    at: u8,
     files: &mut Files<'_>,
     cipher: &mut dyn Cipher,
     codes: &dyn Codes,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    let mut bits = BinRaw::EMPTY;
-    let (radio, signal, mode, when, file) = match (what, path_of(what)) {
-        (What::Heard(at), _) => {
-            let (kept, radio, when) = held.get(*at).ok_or(Trouble::Gone)?;
-            let signal = match kept {
-                Kept::Code(code) => Signal::Code(code),
-                Kept::Bits(heard) => {
-                    bits = heard.clone();
-                    Signal::BinRaw
-                }
-            };
-            (radio, signal, 0, when, None)
-        }
-        (What::New { .. } | What::Told { .. }, _) => return Err(Trouble::Gone),
-        (_, path) => {
-            let path = path.unwrap_or_default();
-            let when = files.stat(place(path)?).await?.modified;
-            let (saved, file) = read(files, path, &mut bits).await?;
-            (saved.radio, saved.signal, saved.mode, when, Some(file))
+    let (kept, radio, when) = held.get(at).ok_or(Trouble::Gone)?;
+    let kind = match kept {
+        Kept::Bits(bits) => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
+        Kept::Code(code) => {
+            let (code, kind) = code_kind(code, 0, files, cipher, codes).await;
+            held.change(at, &code);
+            kind
         }
     };
-    let kind = match (signal, file) {
-        (Signal::Code(code), _) => {
-            let (code, secret) = secret(files, cipher, codes, code).await;
-            if let What::Heard(at) = what {
-                held.change(*at, &code);
-            }
-            Kind::Code { code, means: Meaning::read(codes, &code, &secret), mode }
-        }
-        (Signal::BinRaw, _) => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
-        (Signal::Raw(from), Some(mut file)) => {
+    tell.fact(Found::Opened(Opened::new(&radio, kind, when))).await;
+    Ok(())
+}
+
+pub async fn open_file(
+    path: &str,
+    files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    let mut bits = BinRaw::EMPTY;
+    let when = files.stat(place(path)?).await?.modified;
+    let (saved, mut file) = read(files, path, &mut bits).await?;
+    let kind = match saved.signal {
+        Signal::Code(code) => code_kind(code, saved.mode, files, cipher, codes).await.1,
+        Signal::BinRaw => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
+        Signal::Raw(from) => {
             let mut pulses = 0;
             let length = go_through(files, &mut file, from, tell, async |_, _| {
                 pulses += 1;
@@ -263,10 +251,20 @@ pub async fn open(
             .await?;
             Kind::Recording { milliseconds: u32::try_from(length / 1_000).unwrap_or(u32::MAX), pulses }
         }
-        (Signal::Raw(_), None) => return Err(Trouble::Gone),
     };
-    tell.fact(Found::Opened(Opened::new(&radio, kind, when))).await;
+    tell.fact(Found::Opened(Opened::new(&saved.radio, kind, when))).await;
     Ok(())
+}
+
+async fn code_kind(
+    code: Code,
+    mode: u32,
+    files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
+) -> (Code, Kind) {
+    let (code, secret) = secret(files, cipher, codes, code).await;
+    (code, Kind::Code { code, means: Meaning::read(codes, &code, &secret), mode })
 }
 
 pub async fn look_for_names(files: &mut Files<'_>, language: Language, tell: &Tell<'_, Found>) -> Result<(), Trouble> {

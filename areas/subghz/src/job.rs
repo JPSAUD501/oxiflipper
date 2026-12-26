@@ -6,6 +6,7 @@
 //! - `teach` is what a new remote needs from the old one.
 //! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
 //! - `settle` is what the card has to do with what was heard.
+//! - `parts` is which of them each part of the area does.
 //! - `card` is what only uses files, `secrets` is the keys of the makers, and `log` is the file of what was heard.
 
 use core::ops::ControlFlow;
@@ -14,7 +15,8 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{self as files, Place, Update};
 use oxiflipper_ports::codes::{
-    BinRaw, Cipher, Code, Codes, Needs, Owner, Refused, Saved, Search, Secret, SecretReader, Secrets, SubReader,
+    BinRaw, Cipher, Code, Codes, Needs, Owner, Radio as Tuned, Refused, Saved, Search, Secret, SecretReader, Secrets,
+    SubReader,
 };
 use oxiflipper_ports::{
     Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Random, Saving, Stop, Stopped, Untuned,
@@ -23,19 +25,24 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{CardTrouble, Language, card_code};
 
-use crate::{Fault, Found, Held, Model, Numbers, Recipe, What, Work, Wrong};
+use crate::{
+    Brand, Changes, Fault, Finding, Found, Given, Held, Learning, ListEdit, Listening, Model, Numbers, Recipe,
+    Recording, Repeating, Sending, Watching, What, Work, Wrong,
+};
 
 mod air;
 mod card;
 mod find;
 mod log;
+mod parts;
 mod repeat;
 mod secrets;
 mod settle;
 mod sky;
 mod teach;
 
-use settle::WithCard;
+pub use parts::*;
+use settle::{Then, Under};
 pub(crate) use teach::said_seed;
 
 /// What the device lends to a work.
@@ -58,174 +65,258 @@ pub struct Tools<'t, P> {
     pub change: &'t dyn Fn() -> Option<Work>,
 }
 
-/// Does it to its end, or until it is told to stop. What there is to say about a failure was told before this gives its
-/// code.
-pub async fn work<P: Permit>(
-    work: &Work,
-    tools: Tools<'_, P>,
-    held: &mut Held,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Result<(), ProblemCode> {
-    let Tools { mut files, clock, radio, gps, cipher, codes, random, permit, language, change } = tools;
-    let files = &mut files;
-    let done = match work {
-        Work::Listen(how) => {
-            let heard =
-                stop.race(|| air::listen::<WithCard>(how, files, clock, radio, gps, cipher, codes, held, tell)).await;
-            heard.map(|heard| heard.map(|_| ()))
-        }
-        Work::Settle { saves_all } => stop.race(|| settle::settle(*saves_all, files, cipher, codes, held, tell)).await,
-        Work::Recall => stop.race(|| log::recall(files, codes, held, tell)).await,
-        Work::LookBack => stop.race(|| log::look_back(files, tell)).await,
-        Work::Find(how) => stop.race(|| find::find(how, files, clock, radio, tell)).await,
-        Work::Repeat(how) => {
-            Ok(repeat::repeat(how, files, clock, radio, cipher, codes, permit, held, stop, tell).await)
-        }
-        Work::Watch(how) => stop.race(|| sky::watch(how, files, clock, radio, gps, cipher, held, tell)).await,
-        Work::Record(how) => {
-            Ok(air::record(how, crate::DRAFT, None, files, clock, radio, codes, held, stop, tell).await)
-        }
-        Work::RecordTo { how, path, seconds } => {
-            Ok(air::record(how, path.as_str(), Some(*seconds), files, clock, radio, codes, held, stop, tell).await)
-        }
-        Work::Decode { what, opens } => {
-            let found = stop.race(|| air::decode(what, *opens, files, cipher, codes, held, tell)).await;
-            found.map(|found| found.map(|_| ()))
-        }
-        Work::Keep { path, from } => {
-            let to = path.as_str();
-            card::finish(
-                stop.race(|| air::keep_to::<WithCard>(to, from, files, clock, radio, gps, cipher, codes, held, tell))
-                    .await,
-            )
-            .await
-        }
-        Work::Send(how) => Ok(air::send(how, change, files, radio, cipher, codes, permit, held, stop, tell).await),
-        Work::Learn(how) => stop.race(|| teach::learn(how, files, clock, radio, cipher, codes, held, tell)).await,
-        Work::Others { maker, path } => {
-            stop.race(|| teach::others(maker.key(), path.as_str(), files, cipher, codes, tell)).await
-        }
-        Work::Open { what } => stop.race(|| card::open(what, files, cipher, codes, held, tell)).await,
-        Work::Roll { model, typed } => {
-            stop.race(|| card::roll(*model, *typed, files, cipher, codes, random, tell)).await
-        }
-        Work::LookForNames => stop.race(|| card::look_for_names(files, language, tell)).await,
-        Work::Save { what: What::New { model, numbers }, name } => {
-            save_new(*model, numbers, name.as_str(), files, cipher, codes, stop, tell).await
-        }
-        Work::Save { what, name } => save(what, name.as_str(), files, held, stop, tell).await,
-        Work::Make { path, radio, code } => {
-            card::finish(stop.race(|| card::make(path.as_str(), radio, code, files)).await).await
-        }
-        Work::Create { path, model, given, is_numbered } => {
-            let mut to = path.clone();
-            let making =
-                stop.race(|| card::create(&mut to, *model, given, *is_numbered, files, cipher, codes, random, tell));
-            match card::finish(making.await).await {
-                Ok(Ok(())) => {
-                    look(to, files, cipher, codes, held, stop, tell).await;
-                    Ok(Ok(()))
-                }
-                other => other,
-            }
-        }
-        Work::LookForKeys(brand) => stop.race(|| secrets::known(*brand, files, cipher, tell)).await,
-        Work::Encrypt { path, from, start, is_numbered } => {
-            let mut to = path.clone();
-            let (from, start, is_numbered) = (from.as_str(), *start, *is_numbered);
-            card::finish(
-                stop.race(|| secrets::encrypt(from, &mut to, start, is_numbered, files, cipher, random, tell)).await,
-            )
-            .await
-        }
-        Work::Change { path, to } => {
-            match card::finish(stop.race(|| card::change(path.as_str(), to, files, cipher, codes)).await).await {
-                Ok(Ok(())) => {
-                    look(path.clone(), files, cipher, codes, held, stop, tell).await;
-                    Ok(Ok(()))
-                }
-                other => other,
-            }
-        }
-        Work::List { folder } => stop.race(|| card::list(folder.as_str(), files, tell)).await,
-        Work::ReadRegion => {
-            let region = radio.region();
-            tell.fact(Found::Region(region)).await;
-            if let Some(region) = region {
-                tell.fact(Found::Waits(sky::waits(&region, radio))).await;
-            }
-            Ok(Ok(()))
-        }
-        Work::ReadOwn => stop.race(|| card::read_own(files, tell)).await,
-        Work::ReadLists => stop.race(|| card::read_lists(files, tell)).await,
-        Work::ChangeLists(edit) => match card::finish(stop.race(|| card::change_lists(*edit, files)).await).await {
-            Ok(Ok(())) => stop.race(|| card::read_lists(files, tell)).await,
-            other => other,
-        },
-    };
-    match done {
-        Ok(Err(trouble)) => Err(trouble.tell(tell).await),
-        // Stopped, or done.
-        _ => Ok(()),
-    }
+/// A work that goes on, with all that it was lent.
+struct Doing<'w, 't, P> {
+    tools: Tools<'t, P>,
+    held: &'w mut Held,
+    stop: &'w Stop,
+    tell: &'w Tell<'w, Found>,
 }
 
 type Done = Result<Result<(), Trouble>, Stopped>;
 
-/// Gives something that is there already a name.
-async fn save(
-    what: &What,
-    name: &str,
-    files: &mut Files<'_>,
-    held: &mut Held,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Done {
-    if let Err(trouble) = stop.race(|| card::check_name(name, files, tell)).await? {
-        return Ok(Err(trouble));
+impl<P: Permit> Doing<'_, '_, P> {
+    async fn listen<T: Then>(&mut self, how: &Listening) -> Done {
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, .. }, held, stop, tell } = self;
+        let heard = stop.race(|| air::listen::<T>(how, files, *clock, *radio, *gps, *cipher, *codes, held, tell)).await;
+        heard.map(|heard| heard.map(|_| ()))
     }
-    if *what == What::Draft {
-        return Ok(card::name_draft(name, files).await);
-    }
-    let done = card::finish(stop.race(|| card::save(what, name, files, held)).await).await;
-    if let (What::Heard(at), Ok(Ok(()))) = (what, &done) {
-        held.saved(*at);
-        // It is saved in any case, and at worst the list offers it once more.
-        let _ = log::keep(files, held, *at, Some(name)).await;
-    }
-    done
-}
 
-#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
-async fn save_new(
-    model: Model,
-    numbers: &Numbers,
-    name: &str,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Done {
-    if let Err(trouble) = stop.race(|| card::check_name(name, files, tell)).await? {
-        return Ok(Err(trouble));
+    /// Until one comes, which it opens.
+    async fn catch(&mut self, how: &Listening) -> Done {
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, .. }, held, stop, tell } = self;
+        let caught = async || {
+            let at = air::listen::<Under>(how, files, *clock, *radio, *gps, *cipher, *codes, held, tell).await?;
+            match at {
+                Some(at) => card::open_heard(at, files, *cipher, *codes, held, tell).await,
+                None => Ok(()),
+            }
+        };
+        stop.race(caught).await
     }
-    card::finish(stop.race(|| card::save_new(model, numbers, name, files, cipher, codes)).await).await
-}
 
-/// Says how a file is that was just written. It is there in any case, and at worst somebody has to read it again.
-async fn look(
-    path: Line,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-    held: &mut Held,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) {
-    let what = What::File(path);
-    let _ = stop.race(|| card::open(&what, files, cipher, codes, held, tell)).await;
+    async fn catch_to(&mut self, path: &str, how: &Listening) -> Done {
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, .. }, held, stop, tell } = self;
+        card::finish(
+            stop.race(|| air::catch_to(path, how, files, *clock, *radio, *gps, *cipher, *codes, held, tell)).await,
+        )
+        .await
+    }
+
+    async fn keep_from(&mut self, to: &str, from: &str, which: u8) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, held, stop, tell } = self;
+        card::finish(stop.race(|| air::keep_from(to, from, which, files, *cipher, *codes, held, tell)).await).await
+    }
+
+    async fn settle(&mut self, saves_all: bool) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, held, stop, tell } = self;
+        stop.race(|| settle::settle(saves_all, files, *cipher, *codes, held, tell)).await
+    }
+
+    async fn recall(&mut self) -> Done {
+        let Self { tools: Tools { files, codes, .. }, held, stop, tell } = self;
+        stop.race(|| log::recall(files, *codes, held, tell)).await
+    }
+
+    async fn look_back(&mut self) -> Done {
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        stop.race(|| log::look_back(files, tell)).await
+    }
+
+    async fn find(&mut self, how: &Finding) -> Done {
+        let Self { tools: Tools { files, clock, radio, .. }, stop, tell, .. } = self;
+        stop.race(|| find::find(how, files, *clock, *radio, tell)).await
+    }
+
+    async fn repeat(&mut self, how: &Repeating) -> Done {
+        let Self { tools: Tools { files, clock, radio, cipher, codes, permit, .. }, held, stop, tell } = self;
+        Ok(repeat::repeat(how, files, *clock, *radio, *cipher, *codes, *permit, held, stop, tell).await)
+    }
+
+    async fn watch(&mut self, how: &Watching) -> Done {
+        let Self { tools: Tools { clock, radio, gps, .. }, held, stop, tell } = self;
+        stop.race(|| sky::watch(how, *clock, *radio, *gps, held, tell)).await
+    }
+
+    /// The same for a program, which also hears what else the radio needs.
+    async fn say_all(&mut self, how: &Watching) -> Done {
+        let Self { tools: Tools { files, radio, cipher, .. }, stop, tell, .. } = self;
+        let first = async || {
+            tell.fact(Found::Region(radio.region())).await;
+            tell.fact(Found::Tables(secrets::tables(files, *cipher).await)).await;
+        };
+        stop.race(first).await?;
+        self.watch(how).await
+    }
+
+    async fn record(&mut self, how: &Recording, path: &str, seconds: Option<u32>) -> Done {
+        let Self { tools: Tools { files, clock, radio, codes, .. }, held, stop, tell } = self;
+        Ok(air::record(how, path, seconds, files, *clock, *radio, *codes, held, stop, tell).await)
+    }
+
+    async fn decode(&mut self, what: &What) -> Done {
+        let Self { tools: Tools { files, codes, .. }, held, stop, tell } = self;
+        let found = stop.race(|| air::decode(what, None, files, *codes, held, tell)).await;
+        found.map(|found| found.map(|_| ()))
+    }
+
+    async fn decode_and_open(&mut self, what: &What, which: Option<u8>) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, held, stop, tell } = self;
+        stop.race(|| air::decode_and_open(what, which, files, *cipher, *codes, held, tell))
+            .await
+            .map(|found| found.map(|_| ()))
+    }
+
+    async fn send_heard(&mut self, how: &Sending, at: u8) -> Done {
+        let Self { tools: Tools { files, radio, cipher, codes, permit, change, .. }, held, stop, tell } = self;
+        Ok(air::send_heard(how, at, *change, files, *radio, *cipher, *codes, *permit, held, stop, tell).await)
+    }
+
+    async fn send_file(&mut self, how: &Sending) -> Done {
+        let Self { tools: Tools { files, radio, cipher, codes, permit, change, .. }, stop, tell, .. } = self;
+        Ok(air::send_file(how, *change, files, *radio, *cipher, *codes, *permit, stop, tell).await)
+    }
+
+    async fn learn(&mut self, how: &Learning) -> Done {
+        let Self { tools: Tools { files, clock, radio, cipher, codes, .. }, held, stop, tell } = self;
+        stop.race(|| teach::learn(how, files, *clock, *radio, *cipher, *codes, held, tell)).await
+    }
+
+    async fn look_for_others(&mut self, maker: &str, path: &str) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, stop, tell, .. } = self;
+        stop.race(|| teach::others(maker, path, files, *cipher, *codes, tell)).await
+    }
+
+    async fn open_heard(&mut self, at: u8) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, held, stop, tell } = self;
+        stop.race(|| card::open_heard(at, files, *cipher, *codes, held, tell)).await
+    }
+
+    async fn open_file(&mut self, what: &What) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, stop, tell, .. } = self;
+        stop.race(|| card::open_file(path_of(what).unwrap_or_default(), files, *cipher, *codes, tell)).await
+    }
+
+    async fn roll(&mut self, model: Model, typed: Option<Numbers>) -> Done {
+        let Self { tools: Tools { files, cipher, codes, random, .. }, stop, tell, .. } = self;
+        stop.race(|| card::roll(model, typed, files, *cipher, *codes, *random, tell)).await
+    }
+
+    async fn look_for_names(&mut self) -> Done {
+        let Self { tools: Tools { files, language, .. }, stop, tell, .. } = self;
+        stop.race(|| card::look_for_names(files, *language, tell)).await
+    }
+
+    async fn check_name(&mut self, name: &str) -> Done {
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        stop.race(|| card::check_name(name, files, tell)).await
+    }
+
+    async fn save_heard(&mut self, at: u8, name: &str) -> Done {
+        if let Err(trouble) = self.check_name(name).await? {
+            return Ok(Err(trouble));
+        }
+        let Self { tools: Tools { files, .. }, held, stop, .. } = self;
+        let done = card::finish(stop.race(|| card::save_heard(at, name, files, held)).await).await;
+        if let Ok(Ok(())) = done {
+            held.saved(at);
+            // It is saved in any case, and at worst the list offers it once more.
+            let _ = log::keep(files, held, at, Some(name)).await;
+        }
+        done
+    }
+
+    /// The draft has all of it already, so it only gets its name.
+    async fn name_draft(&mut self, name: &str) -> Done {
+        if let Err(trouble) = self.check_name(name).await? {
+            return Ok(Err(trouble));
+        }
+        Ok(card::name_draft(name, &mut self.tools.files).await)
+    }
+
+    async fn save_new(&mut self, model: Model, numbers: &Numbers, name: &str) -> Done {
+        if let Err(trouble) = self.check_name(name).await? {
+            return Ok(Err(trouble));
+        }
+        let Self { tools: Tools { files, cipher, codes, .. }, stop, .. } = self;
+        card::finish(stop.race(|| card::save_new(model, numbers, name, files, *cipher, *codes)).await).await
+    }
+
+    async fn make(&mut self, path: &str, radio: &Tuned, code: &Code) -> Done {
+        let Self { tools: Tools { files, .. }, stop, .. } = self;
+        card::finish(stop.race(|| card::make(path, radio, code, files)).await).await
+    }
+
+    async fn create(&mut self, path: &Line, model: Model, given: &Given, is_numbered: bool) -> Done {
+        let mut to = path.clone();
+        let Self { tools: Tools { files, cipher, codes, random, .. }, stop, tell, .. } = self;
+        let done = card::finish(
+            stop.race(|| card::create(&mut to, model, given, is_numbered, files, *cipher, *codes, *random, tell)).await,
+        )
+        .await;
+        self.look(done, to).await
+    }
+
+    async fn change(&mut self, path: &Line, to: &Changes) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, stop, .. } = self;
+        let done = card::finish(stop.race(|| card::change(path.as_str(), to, files, *cipher, *codes)).await).await;
+        self.look(done, path.clone()).await
+    }
+
+    /// Says how a file is that was just written. It is there in any case, and at worst somebody has to read it again.
+    async fn look(&mut self, done: Done, path: Line) -> Done {
+        if let Ok(Ok(())) = done {
+            let _ = self.open_file(&What::File(path)).await;
+        }
+        done
+    }
+
+    async fn look_for_keys(&mut self, brand: Option<Brand>) -> Done {
+        let Self { tools: Tools { files, cipher, .. }, stop, tell, .. } = self;
+        stop.race(|| secrets::known(brand, files, *cipher, tell)).await
+    }
+
+    async fn encrypt(&mut self, path: &Line, from: &str, start: Option<[u8; 16]>, is_numbered: bool) -> Done {
+        let mut to = path.clone();
+        let Self { tools: Tools { files, cipher, random, .. }, stop, tell, .. } = self;
+        card::finish(
+            stop.race(|| secrets::encrypt(from, &mut to, start, is_numbered, files, *cipher, *random, tell)).await,
+        )
+        .await
+    }
+
+    async fn list(&mut self, folder: &str) -> Done {
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        stop.race(|| card::list(folder, files, tell)).await
+    }
+
+    async fn read_region(&mut self) -> Done {
+        let Self { tools: Tools { radio, .. }, tell, .. } = self;
+        let region = radio.region();
+        tell.fact(Found::Region(region)).await;
+        if let Some(region) = region {
+            tell.fact(Found::Waits(sky::waits(&region, *radio))).await;
+        }
+        Ok(Ok(()))
+    }
+
+    async fn read_own(&mut self) -> Done {
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        stop.race(|| card::read_own(files, tell)).await
+    }
+
+    async fn read_lists(&mut self) -> Done {
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        stop.race(|| card::read_lists(files, tell)).await
+    }
+
+    async fn change_lists(&mut self, edit: ListEdit) -> Done {
+        let Self { tools: Tools { files, .. }, stop, .. } = self;
+        match card::finish(stop.race(|| card::change_lists(edit, files)).await).await {
+            Ok(Ok(())) => self.read_lists().await,
+            other => other,
+        }
+    }
 }
 
 /// Why a work could not be done.

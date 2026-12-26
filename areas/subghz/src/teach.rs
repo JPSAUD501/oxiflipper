@@ -60,6 +60,11 @@ impl Stage {
         matches!(self.does(), Does::Hears(_))
     }
 
+    /// Whether the old remote or the card has something to say in it.
+    pub fn asks(self) -> bool {
+        matches!(self.does(), Does::Hears(_) | Does::Chooses)
+    }
+
     /// None after the last one.
     pub fn next(self) -> Option<Self> {
         self.on(self.at + 1)
