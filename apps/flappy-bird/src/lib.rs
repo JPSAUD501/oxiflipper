@@ -10,16 +10,13 @@ mod art;
 mod game;
 
 use oxiflipper_arcade::{Arcade, Best, Game, Went, number};
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Key, LINE, Weight, numerals_width};
+use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Key, LINE, NUMERAL_HEIGHT, Turn, Weight, numerals_width};
 use oxiflipper_kit::{About, Both, Card, Group, Language, License, Origin, Random, Scene, Step};
 
 use art::look;
-use game::{Bird, Flight, HEIGHT, PIPE, PLACE};
+use game::{Bird, Flight, PIPE, TALL, WIDE};
 
 pub type App = Arcade<Flight>;
-
-/// Over the picture in portrait, where there is room for more than the flight.
-const BEST_WORD: Both<&'static str> = Both { english: "Best", portuguese: "Recorde" };
 
 impl Game for Flight {
     const ABOUT: About = About {
@@ -84,6 +81,10 @@ impl Game for Flight {
         self.points
     }
 
+    fn turn(&mut self, turn: Turn) {
+        self.fit(if turn == Turn::Portrait { TALL } else { WIDE });
+    }
+
     fn press(&mut self, key: Key, _random: &mut Random) {
         if matches!(key, Key::Ok | Key::Up) {
             self.flap();
@@ -94,45 +95,67 @@ impl Game for Flight {
         self.step(|count| random.below(count))
     }
 
-    fn draw(&self, best: u32, language: Language, canvas: &mut Canvas<'_>) {
-        let points = number(self.points);
-        if !canvas.is_portrait() {
-            self.draw_flight(canvas);
+    fn draw(&self, _best: u32, _language: Language, canvas: &mut Canvas<'_>) {
+        let (points, middle) = (number(self.points), canvas.width() / 2);
+        let points = points.as_str();
+        self.draw_pipes(canvas);
+        if canvas.is_portrait() {
+            write_points(points, canvas);
+            self.draw_ground(canvas);
+        } else {
             // On a clear place of its own, because the pipes go by under it.
-            let width = Weight::Bold.width(points.as_str());
-            let middle = canvas.width() / 2;
+            let width = Weight::Bold.width(points);
             canvas.fill(Area::new(middle - width / 2 - 2, 0, width + 4, LINE), Ink::Clear);
-            return canvas.write(points.as_str(), middle, 1, Align::Center, Weight::Bold);
+            canvas.write(points, middle, 1, Align::Center, Weight::Bold);
         }
-        // The same flight with less of what is ahead, which is still two seconds of it.
-        let middle = canvas.width() / 2;
-        canvas.write_numerals(points.as_str(), middle - numerals_width(points.as_str()) / 2, 9);
-        let place = Area::new(0, 34, canvas.width(), HEIGHT);
-        canvas.fill(Area::new(0, place.y - 1, place.width, 1), Ink::Dark);
-        canvas.fill(Area::new(0, place.bottom(), place.width, 1), Ink::Dark);
-        self.draw_flight(&mut canvas.part(place));
-        let under = place.bottom() + 7;
-        canvas.write(BEST_WORD.of(language), middle, under, Align::Center, Weight::Regular);
-        let best = number(best.max(self.points));
-        canvas.write(best.as_str(), middle, under + LINE, Align::Center, Weight::Bold);
+        self.draw_bird(canvas);
     }
 }
 
 impl Flight {
-    fn draw_flight(&self, canvas: &mut Canvas<'_>) {
+    fn draw_pipes(&self, canvas: &mut Canvas<'_>) {
         for pipe in self.pipes.iter().flatten() {
             let under = pipe.gap + self.bird.gap();
             draw_pipe(Area::new(pipe.x, 0, PIPE, pipe.gap), true, canvas);
-            draw_pipe(Area::new(pipe.x, under, PIPE, HEIGHT - under), false, canvas);
+            draw_pipe(Area::new(pipe.x, under, PIPE, self.field.height - under), false, canvas);
         }
+    }
+
+    /// It goes by with the pipes, so the bird flies also where there are none.
+    fn draw_ground(&self, canvas: &mut Canvas<'_>) {
+        let top = self.field.height;
+        canvas.fill(Area::new(0, top, canvas.width(), 1), Ink::Dark);
+        let gone = (self.flown % 6) as i32;
+        for y in top + 2..canvas.height() {
+            for x in (0..canvas.width()).filter(|x| (x + gone + y) % 6 < 2) {
+                canvas.dot(x, y, Ink::Dark);
+            }
+        }
+    }
+
+    fn draw_bird(&self, canvas: &mut Canvas<'_>) {
         let look = look(self.bird);
         let drawing = match self.speed {
             up if up < -0.5 => &look.up,
             down if down > 0.5 => &look.down,
             _ => &look.on,
         };
-        canvas.draw(drawing, PLACE + look.right, self.height + look.under);
+        canvas.draw(drawing, self.field.place + look.right, self.height + look.under);
     }
+}
+
+/// Large, with a clear line around each digit, because the pipes go by under them.
+fn write_points(points: &str, canvas: &mut Canvas<'_>) {
+    let width = numerals_width(points);
+    let (x, y) = ((canvas.width() - width) / 2, 3);
+    let around = Area::new(x, y, width, NUMERAL_HEIGHT).inset(-1, -1);
+    // What is written dark between the two is clear after them.
+    canvas.fill(around, Ink::Flip);
+    for (right, down) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+        canvas.write_numerals(points, x + right, y + down);
+    }
+    canvas.fill(around, Ink::Flip);
+    canvas.write_numerals(points, x, y);
 }
 
 /// With a light side, and with a rim of four dots at the gap. A short one is only its rim.
@@ -150,24 +173,9 @@ const OTHER: Step = Step::Press(Key::Right);
 const FLAP: Step = Step::Press(Key::Up);
 /// Holds the bird where it is, and `RISE`, which is over sooner, takes it up.
 const RISE: Step = Step::Hold(Key::Up);
-const GAME: &[Step] = &[BEGIN, FLAP, RISE, RISE, RISE, RISE, Step::Wait(100), FLAP, FLAP, RISE, RISE, Step::Wait(200)];
-const YAPPY: &[Step] =
-    &[OTHER, BEGIN, RISE, RISE, RISE, RISE, FLAP, Step::Wait(200), RISE, RISE, FLAP, Step::Wait(400)];
-const GHOST: &[Step] = &[
-    OTHER,
-    OTHER,
-    BEGIN,
-    Step::Wait(300),
-    RISE,
-    FLAP,
-    Step::Wait(200),
-    RISE,
-    RISE,
-    RISE,
-    Step::Wait(100),
-    RISE,
-    RISE,
-    RISE,
-];
+// In each of these the bird flies well both ways to hold the device.
+const GAME: &[Step] = &[BEGIN, Step::Wait(100), RISE, RISE, FLAP, RISE, FLAP];
+const YAPPY: &[Step] = &[OTHER, BEGIN, RISE, RISE, FLAP, RISE, FLAP];
+const GHOST: &[Step] = &[OTHER, OTHER, BEGIN, RISE, RISE, RISE, FLAP, FLAP];
 const LOST: &[Step] =
     &[BEGIN, FLAP, RISE, RISE, RISE, RISE, Step::Wait(100), FLAP, FLAP, RISE, RISE, Step::Wait(20_000)];

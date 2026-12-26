@@ -8,20 +8,36 @@ mod tests;
 
 use oxiflipper_arcade::Went;
 
-/// What the person sees ahead, and how high it is.
-pub const WIDTH: i32 = 128;
-pub const HEIGHT: i32 = 64;
 /// How thick a pipe is.
 pub const PIPE: i32 = 10;
-/// Where the bird is, from the left. The pipes come to it.
-pub const PLACE: i32 = 15;
 
 const FLAP: f32 = -1.1;
 const GRAVITY: f32 = 0.15;
-/// The next pipe comes when the last one is here.
-const NEXT: i32 = WIDTH - 35;
+/// From one pipe to the next.
+const APART: i32 = 46;
 /// There are never more than this many between the two ends of the field.
 const PIPES: usize = 4;
+
+/// What the person sees ahead, and how high it is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Field {
+    pub width: i32,
+    pub height: i32,
+    /// Where the bird is, from the left. The pipes come to it.
+    pub place: i32,
+    /// Where a flight begins.
+    start: i32,
+    /// No gap begins higher than this, because the points are there.
+    top: i32,
+    /// How much higher or lower than the last one the next gap can be.
+    reach: i32,
+}
+
+/// Momentum's, where a gap can be anywhere.
+pub const WIDE: Field = Field { width: 128, height: 64, place: 15, start: 32, top: 1, reach: 64 };
+/// Twice as high, over a strip of ground. A bird climbs one dot in each step, so a gap at the other end of it would be
+/// out of reach.
+pub const TALL: Field = Field { width: 64, height: 120, place: 10, start: 52, top: 20, reach: 32 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Bird {
@@ -53,11 +69,14 @@ pub struct Pipe {
 
 pub struct Flight {
     pub bird: Bird,
+    pub field: Field,
     pub height: i32,
     /// Down is more than zero.
     pub speed: f32,
     pub pipes: [Option<Pipe>; PIPES],
     pub points: u32,
+    /// In dots.
+    pub flown: u32,
 }
 
 impl Bird {
@@ -84,7 +103,14 @@ impl Bird {
 
 impl Flight {
     pub const fn new(bird: Bird) -> Self {
-        Self { bird, height: 32, speed: 0.0, pipes: [None; PIPES], points: 0 }
+        Self { bird, field: WIDE, height: WIDE.start, speed: 0.0, pipes: [None; PIPES], points: 0, flown: 0 }
+    }
+
+    /// The device was turned. The flight goes on in the middle of the other field, with no pipes yet.
+    pub fn fit(&mut self, field: Field) {
+        if field != self.field {
+            (self.field, self.height, self.speed, self.pipes) = (field, field.start, 0.0, [None; PIPES]);
+        }
     }
 
     pub const fn flap(&mut self) {
@@ -93,17 +119,23 @@ impl Flight {
 
     /// `chance` gives one of the numbers from 0 to one less than this, for where the gap of a new pipe is.
     pub fn step(&mut self, mut chance: impl FnMut(u32) -> u32) -> Went {
-        let body = self.bird.body();
+        let (body, field) = (self.bird.body(), self.field);
+        self.flown = self.flown.wrapping_add(1);
         self.speed += GRAVITY;
         // Only whole dots are kept, so it is slower on its way down than on its way up.
         self.height = (self.height as f32 + self.speed) as i32;
-        if self.height as f32 + self.speed <= 0.0 || self.height > HEIGHT - body.height {
+        if self.height as f32 + self.speed <= 0.0 || self.height > field.height - body.height {
             return Went::Over;
         }
-        if self.pipes.iter().flatten().map(|pipe| pipe.x).max().is_none_or(|last| last == NEXT) {
-            let gap = chance((HEIGHT - body.gap) as u32) as i32 + 1;
+        let comes = field.width + PIPE + 1;
+        let last = self.pipes.iter().flatten().max_by_key(|pipe| pipe.x).copied();
+        if last.is_none_or(|last| last.x == comes - APART) {
+            let near = last.map_or(field.start, |last| last.gap);
+            let (highest, lowest) =
+                (field.top.max(near - field.reach), (field.height - body.gap).min(near + field.reach));
+            let gap = highest + chance((lowest - highest + 1) as u32) as i32;
             if let Some(free) = self.pipes.iter_mut().find(|pipe| pipe.is_none()) {
-                *free = Some(Pipe { x: WIDTH + PIPE + 1, gap });
+                *free = Some(Pipe { x: comes, gap });
             }
         }
         let mut went = Went::On;
@@ -111,10 +143,10 @@ impl Flight {
             let Some(pipe) = place else { continue };
             pipe.x -= 1;
             // It is behind the bird now.
-            if pipe.x + PIPE == PLACE {
+            if pipe.x + PIPE == field.place {
                 self.points += 1;
             }
-            if body.touches(self.height, *pipe) {
+            if body.touches(field.place, self.height, *pipe) {
                 went = Went::Over;
             }
             if pipe.x < -PIPE {
@@ -126,8 +158,8 @@ impl Flight {
 }
 
 impl Body {
-    const fn touches(&self, height: i32, pipe: Pipe) -> bool {
-        let (left, top) = (PLACE + self.left, height + self.top);
+    const fn touches(&self, place: i32, height: i32, pipe: Pipe) -> bool {
+        let (left, top) = (place + self.left, height + self.top);
         let is_beside = left + self.width < pipe.x + 1 || left > pipe.x + PIPE - 1;
         !is_beside && (top < pipe.gap + self.grace || top + self.depth > pipe.gap + self.gap - self.grace)
     }

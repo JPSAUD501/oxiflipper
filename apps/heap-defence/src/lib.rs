@@ -11,14 +11,14 @@ mod game;
 mod words;
 
 use oxiflipper_arcade::{Best, Record, number};
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step};
 use oxiflipper_files::Kind;
 use oxiflipper_kit::{
     About, App, Both, Card, Change, Fault, Group, Language, License, Note, Origin, Pitch, Scene, Step, Trouble, With,
 };
 
 use draw::{PORTER, draw};
-use game::{Game, Happened, PACE, Way};
+use game::{Game, Happened, PACE, Shape, TALL, WIDE, Way};
 use words::{WORDS, Words};
 
 pub struct HeapDefence {
@@ -47,6 +47,11 @@ enum Entry {
     NotSaved(Trouble),
 }
 
+/// The one that fills the display.
+const fn shape(turn: Turn) -> Shape {
+    if matches!(turn, Turn::Portrait) { TALL } else { WIDE }
+}
+
 impl HeapDefence {
     /// The rows of the list, when it is not playing.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
@@ -56,6 +61,7 @@ impl HeapDefence {
     }
 
     fn go_on(&mut self, with: &With<'_>) -> Change {
+        self.game.fit(shape(with.turn));
         self.game.let_go();
         (self.state, self.stepped) = (State::Playing, with.now);
         Change::Opened
@@ -132,7 +138,7 @@ impl App for HeapDefence {
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
         Self {
-            game: Game::new(),
+            game: Game::new(shape(with.turn)),
             state: State::Ready,
             stepped: with.now,
             best: Record::open(FILE, with.files),
@@ -179,7 +185,7 @@ impl App for HeapDefence {
             Some(Entry::NewGame) => {
                 self.keep(with);
                 self.best.count(self.game.rows.into());
-                self.game = Game::new();
+                self.game = Game::new(shape(with.turn));
                 self.go_on(with)
             }
             _ => Change::Stay,
@@ -247,27 +253,31 @@ const UP: Step = Step::Press(Key::Up);
 /// The time of a box.
 const BOX: Step = Step::Wait(2_000);
 
-const GAME: &[Step] = &[
+/// Goes well both ways to hold the device, and with a full row upright.
+const GAME: &[Step] = &[OK, Step::Wait(16_000), UP, LEFT, Step::Wait(6_000), Step::Hold(Key::Left), Step::Wait(8_000)];
+/// Until the first row is full, and then until a box falls on who stands there.
+const ROW: &[Step] = &[
     OK,
-    BOX,
-    LEFT,
+    Step::Wait(12_000),
+    UP,
     RIGHT,
     BOX,
-    BOX,
-    BOX,
-    BOX,
-    LEFT,
-    BOX,
-    LEFT,
-    BOX,
-    BOX,
-    LEFT,
-    UP,
-    BOX,
-    LEFT,
+    Step::Hold(Key::Right),
     BOX,
     Step::Hold(Key::Left),
+    UP,
+    Step::Hold(Key::Left),
+    Step::Wait(4_000),
+    LEFT,
+    LEFT,
+    UP,
+    Step::Wait(6_000),
+    UP,
+    RIGHT,
+    Step::Wait(4_000),
+    Step::Hold(Key::Right),
+    LEFT,
+    Step::Wait(14_000),
+    Step::Wait(ALONE),
+    UP,
 ];
-/// Until the first row is full, and then until a box falls on who stands there.
-const ROW: &[Step] =
-    &[OK, Step::Wait(27_000), RIGHT, BOX, RIGHT, UP, LEFT, Step::Wait(22_000), LEFT, Step::Wait(ALONE), UP];
