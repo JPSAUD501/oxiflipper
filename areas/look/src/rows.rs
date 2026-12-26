@@ -127,6 +127,7 @@ impl Item {
     pub const fn short(self) -> Both {
         match self {
             Self::Favorite => common::FAVORITE,
+            Self::ShowAll => Both("All", "Todas"),
             _ => self.words(),
         }
     }

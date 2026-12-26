@@ -45,6 +45,8 @@ pub mod common {
     pub const CHANGE: Both = Both("Change", "Mudar");
     pub const USE: Both = Both("Use", "Usar");
     pub const SEND: Both = Both("Send", "Enviar");
+    /// What leaves a screen that has nothing more to be done on it.
+    pub const DONE: Both = Both("Done", "Pronto");
     /// What Back does while something goes on.
     pub const STOP: Both = Both("Stop", "Parar");
     pub const TRY_AGAIN: Both = Both("Try again", "Repetir");

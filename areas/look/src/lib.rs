@@ -40,8 +40,8 @@ pub use prepare::{Bench, move_old};
 use rows::{Item, Page, Which};
 pub use theme::{Block, Header, Kind, PREPARED, Summary, Why};
 use words::{
-    ADD, CODE, COLOR, COLORS, DIFFERENT, FROM_TO, GETTING_READY, GONE, GOT_IT, HUNDRED, ICONS, IN_FOLDER, IS_IT_THERE,
-    LETTERS, LIGHT, LOOKING, MENU, MORE_LEFT, NO_ROOM, NOT_ALL, NOT_READ, NOT_USED, NOTHING, ORIGINAL, OTHER, PUT_IT,
+    ADD, CODE, COLOR, COLORS, DIFFERENT, FROM_TO, GETTING_READY, GONE, GOT_IT, HUNDRED, ICONS, IN_FOLDER, IN_USE, IS_IT_THERE,
+    LETTERS, LIGHT, LOOKING, MENU, MORE_LEFT, NO_ROOM, NOT_READ, NOT_USED, NOTHING, ORIGINAL, OTHER, PUT_IT,
     READING, STRENGTH, TAKES_PIN, THEME, THEMES_ON_IT, TURN_ON, UNUSED,
 };
 pub use work::{Found, ThemeName, Tools, Work, work};
@@ -454,15 +454,15 @@ impl Look {
 
     fn show_not_all(report: &Report, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let body = match (report.summary.left_out, sight.language()) {
-            (1, language) => Text::<48>::of(Both("1 file is damaged", "1 arquivo com defeito").of(language)),
-            (count, Language::English) => Text::from_format(format_args!("{count} files are damaged")),
-            (count, Language::Portuguese) => Text::from_format(format_args!("{count} arquivos com defeito")),
+            (1, language) => Text::<48>::of(Both("1 file was left out", "1 arquivo ficou de fora").of(language)),
+            (count, Language::English) => Text::from_format(format_args!("{count} files were left out")),
+            (count, Language::Portuguese) => Text::from_format(format_args!("{count} arquivos ficaram de fora")),
         };
-        let (picture, heading) = (Picture::Icon(Icon::Check), sight.say(NOT_ALL));
+        let (picture, heading) = (Picture::Icon(Icon::Check), sight.say(IN_USE));
         let message = Message { picture, heading, body: body.as_str(), progress: None };
-        let more = Some(sight.say(common::DETAILS));
+        let (action, more) = (Some(Action::press(sight.say(common::DONE))), Some(sight.say(common::DETAILS)));
         let title = Self::title(&report.theme, sight);
-        to.view("theme.used", &View { more, ..View::new(title, Content::Message(message)) });
+        to.view("theme.used", &View { action, more, ..View::new(title, Content::Message(message)) });
     }
 
     fn show_failed(job: &Job, why: ProblemCode, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -471,8 +471,9 @@ impl Look {
             ProblemCode::NotFound => sight.say(GONE),
             _ => "",
         };
-        let again = Action::press(sight.say(common::TRY_AGAIN));
-        let (heading, action) = if job.is_use { (NOT_USED, again.commits()) } else { (NOT_READ, again) };
+        let action = Action::press(sight.say(if is_for_good(why) { GOT_IT } else { common::TRY_AGAIN }));
+        let action = if job.is_use && !is_for_good(why) { action.commits() } else { action };
+        let heading = if job.is_use { NOT_USED } else { NOT_READ };
         let message =
             Message { picture: Picture::Icon(Icon::Warning), heading: sight.say(heading), body, progress: None };
         let view = View::new(Self::title(&job.theme, sight), Content::Message(message));
@@ -559,6 +560,11 @@ fn typed(keyboard: &Keyboard) -> Option<Rgb> {
 fn strength(dial: &Dial) -> Option<Number<1, 255>> {
     let number = dial.text().parse::<i32>().ok()?;
     (1..=255).contains(&number).then(|| Number::near(number))
+}
+
+/// Another try would end the same way.
+const fn is_for_good(why: ProblemCode) -> bool {
+    matches!(why, ProblemCode::Failed | ProblemCode::NotFound)
 }
 
 /// The themes are on the card, and it is in their way.
@@ -883,6 +889,7 @@ impl Area for Look {
         give("", failed(true, ProblemCode::Failed));
         give("gone", failed(true, ProblemCode::NotFound));
         give("check", failed(false, ProblemCode::NotFound));
+        give("again", failed(true, ProblemCode::Refused));
         give("", parts(report(false, &LEFT, 6, 34)));
         give("too-many", parts(report(false, &[LEFT[2]; Parts::MOST + 1], 300, 1)));
         give("nothing-wrong", parts(report(false, &[], 0, 0)));
@@ -970,10 +977,13 @@ impl Look {
             }
             Screen::Add if is_ok => self.back(&around.settings().look),
             Screen::TooMany(_) if is_ok => self.back(&around.settings().look),
+            Screen::NotAll if is_ok => self.back(&around.settings().look),
             Screen::NotAll if touch == Touch::Press(Key::Down) => {
                 self.screen = Screen::Parts { scroll: Scroll::default(), is_used: true };
                 Change::Opened.into()
             }
+            // The list is read again, without what is not there any more.
+            Screen::Failed { why, .. } if is_ok && is_for_good(*why) => self.back(&around.settings().look),
             Screen::Failed { job, .. } if is_ok => {
                 self.screen = Self::begin(job.clone());
                 Change::Opened.into()
