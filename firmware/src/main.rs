@@ -34,6 +34,8 @@ mod interrupts;
 mod keys;
 mod light;
 mod log;
+#[expect(dead_code, reason = "no job runs yet")]
+mod ports;
 mod power;
 mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]

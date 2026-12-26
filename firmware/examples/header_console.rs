@@ -7,7 +7,13 @@
 #![no_std]
 #![no_main]
 
-use core::fmt::Write;
+use core::{
+    cell::Cell,
+    fmt::Write,
+    future::poll_fn,
+    pin::{Pin as Pinned, pin},
+    task::Poll,
+};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -24,6 +30,10 @@ use embassy_stm32::{
 };
 use embassy_time::{Duration, Timer};
 use oxiflipper_header::{Divider, Line, Parity, Pin, Scale, Source, Stop};
+use oxiflipper_ports::{
+    Broken, Bus, ByteFormat, HeardByte, Modules, Receiving, SerialEar, SerialLine, SerialListening, SerialPins, Taken,
+    Uart, Wires,
+};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
@@ -69,6 +79,8 @@ mod light;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
+#[path = "../src/ports/mod.rs"]
+mod ports;
 #[path = "../src/power.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod power;
@@ -190,7 +202,7 @@ async fn console(shared: &'static Shared) {
     let mut lines = Lines::new();
     loop {
         let away = {
-            let mut lent = modules::serial(shared).await;
+            let mut lent = modules::serial(shared, "the console").await;
             let header = Header::new(None, None, Some(&mut lent), None, None);
             let away = {
                 let mut port = defmt::unwrap!(Port::new(&header, Which::Usart, Line::at(115_200)).ok());
@@ -269,9 +281,15 @@ async fn talk(shared: &'static Shared, lines: &mut Lines, port: &mut Port<'_>) -
         }
         let next = {
             let job = async {
+                if let Some(ask) = line.strip_prefix("port ") {
+                    if let Err(why) = use_port(shared, ask, &mut port.speaks).await {
+                        say!(port.speaks, "no: {why}");
+                    }
+                    return core::future::pending().await;
+                }
                 let mut bench = shared.bench.take().await;
                 let mut pins = shared.header.take().await;
-                let mut low_power = modules::low_power_serial(shared).await;
+                let mut low_power = modules::low_power_serial(shared, "a test").await;
                 let mut probe = shared.probe.take().await;
                 let header =
                     Header::new(Some(&mut bench), Some(&mut pins), None, Some(&mut low_power), Some(&mut probe));
@@ -586,6 +604,188 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
         _ => return Err(why("what?")),
     }
     Ok(())
+}
+
+/// The ports that a job asks through, over the same drivers. Only the console has anything else of the header meanwhile.
+async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) -> Result<(), Why> {
+    let mut words = line.split_ascii_whitespace();
+    let what = words.next().unwrap_or("");
+    let taken = |taken: Taken| {
+        let mut text = Why::new();
+        _ = write!(text, "taken by {:?}", taken.by.as_str());
+        text
+    };
+    match what {
+        "module" => {
+            let module = ports::modules::Plugged;
+            match (module.connected(), module.last_end()) {
+                (Some(there), _) => say!(speaks, "there at {}", there.speed),
+                (None, end) => say!(speaks, "nobody, {end:?}"),
+            }
+        }
+        // Says what it hears, and says it back once there is a `!` in it.
+        "ear" => {
+            let mut ear = ports::serial_ear::Ear::new(shared);
+            let line = second(number(words.next()));
+            let mut listening = SerialListening::begin(&mut ear, &line, words.next() == Some("over")).map_err(taken)?;
+            say!(speaks, "listens");
+            let mut bytes = [0; 128];
+            loop {
+                match listening.hear(&mut bytes).await {
+                    HeardByte::Bytes(count) => {
+                        let bytes = &bytes[..count];
+                        if bytes.contains(&b'!') {
+                            listening.send(bytes, &OnAWire).await;
+                        }
+                        say!(speaks, "{}", bytes.escape_ascii());
+                    }
+                    HeardByte::Broken(Broken::Quiet) => {}
+                    HeardByte::Broken(what) => say!(speaks, "{what:?}"),
+                }
+            }
+        }
+        // Lets go of the port as soon as all is sent, after one that it drops halfway.
+        "send" => {
+            let mut ear = ports::serial_ear::Ear::new(shared);
+            ear.begin(&second(number(words.next())), true).map_err(taken)?;
+            if words.next() == Some("dropped") {
+                once(poll_fn(|context| ear.poll_send(context, b"dropped "))).await;
+            }
+            let bytes: [u8; 200] = core::array::from_fn(|place| b'a' + (place % 26) as u8);
+            let mut left = &bytes[..];
+            while !left.is_empty() {
+                left = &left[poll_fn(|context| ear.poll_send(context, left)).await..];
+            }
+            ear.rest();
+            say!(speaks, "sent");
+        }
+        // While a radio works, which is what the CC1101 stands for here. After the first words of the GPS another job wants
+        // its pins for a second.
+        "gps" => {
+            let mut bench = shared.bench.take().await;
+            let mut pins = shared.header.take().await;
+            let header = Header::new(Some(&mut bench), Some(&mut pins), None, None, None);
+            let mut radio = Chip::new(&header, Pin::A4, 4_000_000, spi::MODE_0).map_err(why)?;
+            let mut receiver = ports::gps::Receiver::new(shared);
+            let mut gps = Receiving::new(&mut receiver, SerialPins::Pins15And16, 9_600);
+            gps.set_speed(number(words.next()));
+            say!(speaks, "listens");
+            let heard = Cell::new(0);
+            let hears = async {
+                let mut text = Text::new();
+                loop {
+                    Timer::after_millis(100).await;
+                    let mut bytes = [0; 64];
+                    let count = gps.read(&mut bytes);
+                    let mut who = WHO;
+                    radio.select();
+                    radio.bus.transfer_in_place(&mut who).await.map_err(why)?;
+                    radio.let_go();
+                    for byte in &bytes[..count] {
+                        match byte {
+                            b'\n' => {
+                                heard.set(heard.get() + 1);
+                                say!(speaks, "{} by radio {:02x}, {:?}", text, who[3], five_volts::state());
+                                text.clear();
+                            }
+                            byte => _ = text.push((*byte).into()),
+                        }
+                    }
+                }
+            };
+            let other = async {
+                while heard.get() == 0 {
+                    Timer::after_millis(10).await;
+                }
+                {
+                    let mut lent = modules::low_power_serial(shared, "another job").await;
+                    let header = Header::new(None, None, None, Some(&mut lent), None);
+                    let mut port = defmt::unwrap!(Port::new(&header, Which::Lpuart, Line::at(19_200)).ok());
+                    port.speaks.say(b"another job\n").await;
+                    Timer::after_secs(1).await;
+                    port.speaks.say(b"is done\n").await;
+                }
+                core::future::pending::<()>().await;
+            };
+            match select(hears, other).await {
+                Either::First(done) => return done,
+                Either::Second(()) => {}
+            }
+        }
+        // A read, or a write with a value. `dropped` leaves one halfway before it.
+        "chip" | "dropped" => {
+            let desk = ports::wires::Desk::new();
+            let room = pin!(None);
+            let mut wires = ports::wires::TwoWires::new(shared, &desk, room, ports::wires::work);
+            wires.take(words.next() == Some("over")).map_err(taken)?;
+            if what == "dropped" {
+                once(poll_fn(|context| wires.poll_talk(context, 0x55, &[0], &mut [0; 32]))).await;
+            }
+            let mut bus = Bus::take(&mut wires, false).map_err(taken)?;
+            let (address, register) = (number(words.next()) as u8, number(words.next()) as u8);
+            if let Some(value) = words.next() {
+                bus.write(address, &[register, number(Some(value)) as u8], &OnAWire).await.map_err(why)?;
+            }
+            let mut bytes = [0; 2];
+            bus.read(address, &[register], &mut bytes).await.map_err(why)?;
+            let is_there = bus.is_there(address + 1).await.map_err(why)?;
+            say!(speaks, "{:02x} {:02x}, next {is_there}", bytes[0], bytes[1]);
+        }
+        "scan" => {
+            let desk = ports::wires::Desk::new();
+            let room = pin!(None);
+            let mut wires = ports::wires::TwoWires::new(shared, &desk, room, ports::wires::work);
+            let mut bus = Bus::take(&mut wires, true).map_err(taken)?;
+            let mut text = Text::new();
+            for address in 0x08..=0x77 {
+                if bus.is_there(address).await.map_err(why)? {
+                    _ = write!(text, " {address:#x}");
+                }
+            }
+            say!(speaks, "found{text}");
+        }
+        "sizes" => {
+            fn size_of_work<'d, W>(_: fn(modules::Asking, &'d ports::wires::Desk) -> W) -> usize {
+                size_of::<W>()
+            }
+            say!(
+                speaks,
+                "ear {}, gps {}, desk {}, wires {}",
+                size_of::<ports::serial_ear::Ear>(),
+                size_of::<ports::gps::Receiver>(),
+                size_of::<ports::wires::Desk>(),
+                size_of_work(ports::wires::work)
+            );
+        }
+        _ => return Err(why("which port?")),
+    }
+    Ok(())
+}
+
+/// What is said here goes over a wire that somebody plugged in for this trial.
+struct OnAWire;
+
+impl oxiflipper_ports::Permit for OnAWire {}
+
+/// The port on C1 and C0.
+const fn second(speed: u32) -> SerialLine {
+    let format = ByteFormat { bits: 8, parity: oxiflipper_ports::Parity::None, stop: oxiflipper_ports::StopBits::One };
+    SerialLine { uart: Uart::Second, speed, format }
+}
+
+/// Lets it begin, and drops it.
+async fn once(work: impl Future) {
+    let mut work = pin!(work);
+    let mut is_first = true;
+    poll_fn(|context| {
+        if core::mem::take(&mut is_first) && Pinned::as_mut(&mut work).poll(context).is_pending() {
+            // Long enough for it to be somewhere in the middle.
+            context.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        Poll::Ready(())
+    })
+    .await;
 }
 
 /// Asks for two of its registers that cannot be written, each with a byte in which it answers.
