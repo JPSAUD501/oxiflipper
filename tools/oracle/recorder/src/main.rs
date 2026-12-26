@@ -33,6 +33,7 @@ mod subghz;
 mod subghz_engine;
 mod subghz_raw;
 mod subghz_use;
+mod subghz_weather;
 mod u2f;
 
 use std::path::{Path, PathBuf};
@@ -54,7 +55,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("infrared", &[infrared::record]),
     ("lfrfid", &[lfrfid::record, lfrfid_blank::record]),
     ("lfrfid_tools", &[lfrfid_tools::record]),
-    ("subghz", &[subghz::record, subghz_raw::record, subghz_use::record]),
+    ("subghz", &[subghz::record, subghz_raw::record, subghz_use::record, subghz_weather::record]),
     ("subghz-engine", &[subghz_engine::record]),
     ("nfc", &[nfc::record, nfc_talk::record, nfc_describe::record]),
     ("nfc-base", &[nfc_base::record]),
