@@ -103,6 +103,12 @@ fn num_lock_is_lit_for_the_keypad_and_put_out_again() {
     assert_eq!(with(None), format!("{codes} {codes} {after}"));
     assert_eq!(with(Some(Lamps { num_lock: true, ..DARK })), format!("{codes} {codes} {after}"));
     assert_eq!(with(Some(DARK)), format!("{tap} {codes} {codes} {after} {tap}"));
+
+    // It is as the person had it for as long as they may type themselves.
+    let events = [(100, Event::Pause), (300, Event::Pause)];
+    let paused = play(b"ALTCHAR 72\nDELAY 200\nALTCHAR 72", &Setup { lamps: Some(DARK), events: &events, ..Setup::default() });
+    let code = "0104 0104005F 0104 0104005A 0104 01";
+    assert_eq!(paused.typed, format!("{tap} {code} +100 {tap} +200 {tap} +100 {code} {tap}"));
 }
 
 #[test]
