@@ -26,7 +26,8 @@ use embassy_stm32::{
 use embassy_time::{Duration, Instant};
 use oxiflipper_firmware_modules::{LIST, Listed};
 use oxiflipper_hash::sha256;
-use oxiflipper_modules::{ALIGN, Bytes, Refusal};
+use oxiflipper_modules::{ALIGN, Bytes, Ground, Refusal, read};
+use oxiflipper_storage::Error;
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -43,6 +44,7 @@ mod outside;
 #[path = "trial/report.rs"]
 mod report;
 #[path = "../src/rooms.rs"]
+#[allow(dead_code, reason = "its areas stay in memory here")]
 mod rooms;
 #[path = "../src/semaphore.rs"]
 #[expect(dead_code, reason = "nobody asks who has it here")]
@@ -54,6 +56,7 @@ mod time;
 
 use arena::Arena;
 use device::{Bench, Device, Done};
+use loader::Loaded;
 use report::Findings;
 use store::Store;
 
@@ -83,26 +86,23 @@ fn main() -> ! {
 
 #[embassy_executor::task]
 async fn run() {
-    let store = Store::new(defmt::unwrap!(Arena::take()));
-    let store: &'static Store = defmt::unwrap!(cortex_m::singleton!(: Store = store));
+    let arena: &'static Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let store: &'static Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(arena)));
     let mut found = Findings;
-    let arena = &store.arena;
     let all = arena.free();
     // In the emulator it starts as zeros, and on the chip as anything.
     spoil(arena);
     refuse(arena, &mut found).await;
     found.check("bytes free after all that was refused", arena.free() as u32, all as u32);
 
-    let mut fresh = [[0; 32]; LIST.len()];
-    for (hash, what) in fresh.iter_mut().zip(LIST) {
+    let mut fresh = [[0; 32]; PARTS.len()];
+    for (hash, (what, _)) in fresh.iter_mut().zip(PARTS) {
         *hash = just_loaded(arena, what).await;
     }
-    let bench = defmt::unwrap!(cortex_m::singleton!(: Bench = Bench::new()));
-    select(bench.works(), use_all(store, bench, &mut found)).await;
-    store.forget();
-    found.check("bytes free after all parts", arena.free() as u32, all as u32);
+    let bench = defmt::unwrap!(cortex_m::singleton!(: Bench = Bench::new(arena)));
+    select(select(bench.works(), store.run()), use_all(store, bench, &mut found)).await;
     let mut is_new = true;
-    for (hash, what) in fresh.iter().zip(LIST) {
+    for (hash, (what, _)) in fresh.iter().zip(PARTS) {
         is_new &= *hash == just_loaded(arena, what).await;
     }
     found.is("nothing of a part is left when it is loaded again", is_new);
@@ -115,6 +115,7 @@ async fn use_all(store: &'static Store, bench: &Bench, found: &mut Findings) {
     let room = defmt::unwrap!(cortex_m::singleton!(: device::Room = device::Room::uninit()));
     let [wanted, done] = defmt::unwrap!(cortex_m::singleton!(: [Done; 2] = Default::default()));
     let mut device = Device::new(room, store, bench);
+    let all = store.arena.free();
     device.does_all(wanted).await;
     found.is("the script was typed from flash", wanted.typed.as_str() == "Hi 5\n");
     found.is("the pin was high as long as OK was down", wanted.levels == [false, true, false]);
@@ -129,11 +130,12 @@ async fn use_all(store: &'static Store, bench: &Bench, found: &mut Findings) {
         found.is(types, done.typed == wanted.typed);
         found.is(drives, done.levels == wanted.levels);
         found.is(shows, done.pictures == wanted.pictures);
-        found.is("no part has room beside another one", store.is_full().await);
-        store.forget();
-        spoil(&store.arena);
+        found.is("the last part is kept", store.is_here(PARTS[1].0));
+        store.shelves.0.forget_codes();
+        spoil(store.arena);
     }
     found.check("parts that were loaded", store.loads.get(), 4);
+    found.check("bytes free after all parts", store.arena.free() as u32, all as u32);
 }
 
 /// Writes over all that is free.
@@ -145,13 +147,46 @@ fn spoil(arena: &Arena) {
 }
 
 /// What the memory of a part has before anybody used it. It is the only one in the arena.
-async fn just_loaded(arena: &Arena, what: &'static Listed) -> [u8; 32] {
-    let part = arena.load(&made::MANIFEST, what, &mut Stored::new(what)).await;
+async fn just_loaded(arena: &'static Arena, what: &'static Listed) -> [u8; 32] {
+    let part = load(arena, what, &mut Stored::new(what)).await;
     defmt::unwrap!(part.ok().map(drop), "{} is refused", what.file);
     let room = defmt::unwrap!(made::MANIFEST.find(what.file).map(oxiflipper_modules::Listed::room));
     // The first gap is where it was.
     let place = Layout::from_size_align(room, ALIGN).ok().and_then(|room| arena.block(room));
     sha256(&[defmt::unwrap!(place).bytes()])
+}
+
+/// The parts of this trial, which are in the flash as files.
+const PARTS: [(&Listed, &[u8]); 2] = [part("badusb"), part("pins")];
+
+const fn part(area: &str) -> (&'static Listed, &'static [u8]) {
+    let mut at = 0;
+    while !is_same(LIST[at].area, area) {
+        at += 1;
+    }
+    let mut file = 0;
+    while file < made::FILES.len() && !is_same(made::FILES[file].0, LIST[at].file) {
+        file += 1;
+    }
+    // Only `cargo modules` gives it the files.
+    (&LIST[at], if file < made::FILES.len() { made::FILES[file].1 } else { &[] })
+}
+
+const fn is_same(one: &str, other: &str) -> bool {
+    let (one, other) = (one.as_bytes(), other.as_bytes());
+    let mut at = 0;
+    while at < one.len() && at < other.len() && one[at] == other[at] {
+        at += 1;
+    }
+    at == one.len() && at == other.len()
+}
+
+async fn load(arena: &'static Arena, what: &'static Listed, file: &mut Stored) -> Result<Loaded, Refusal<Error>> {
+    let part = made::MANIFEST.find(what.file).ok_or(Refusal::Unknown)?;
+    let mut block = arena.block_for(part).ok_or(Refusal::NoRoom)?;
+    let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
+    read(part, made::MANIFEST.build, file, bytes, base).await?;
+    Ok(arena.begin(part, block))
 }
 
 /// A file that is there at once, however much of it is asked for, and may be damaged.
@@ -166,18 +201,21 @@ pub struct Stored {
 
 impl Stored {
     pub fn new(what: &Listed) -> Self {
-        let file = made::FILES.iter().find(|(name, _)| *name == what.file).map_or(&[][..], |(_, file)| file);
+        let file = PARTS.iter().find(|(part, _)| *part == what).map_or(&[][..], |(_, file)| file);
         Self { file, at: 0, end: file.len(), wrong: None }
     }
 }
 
 impl Bytes for Stored {
-    type Error = ();
+    type Error = Error;
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, ()> {
+    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Error> {
         let count = into.len().min(self.end - self.at);
-        for (place, at) in into[..count].iter_mut().zip(self.at..) {
-            *place = self.file.get(at).copied().unwrap_or(0) ^ u8::from(self.wrong == Some(at));
+        let (there, after) = into[..count].split_at_mut(count.min(self.file.len().saturating_sub(self.at)));
+        there.copy_from_slice(&self.file[self.at..][..there.len()]);
+        after.fill(0);
+        if let Some(wrong) = self.wrong.and_then(|wrong| wrong.checked_sub(self.at)).filter(|wrong| *wrong < count) {
+            into[wrong] ^= 1;
         }
         self.at += count;
         Ok(count)
@@ -185,29 +223,29 @@ impl Bytes for Stored {
 }
 
 /// What a person would be told, or 0 when it is good.
-async fn refusal(arena: &Arena, what: &'static Listed, mut file: Stored) -> u32 {
-    match arena.load(&made::MANIFEST, what, &mut file).await {
+async fn refusal(arena: &'static Arena, what: &'static Listed, mut file: Stored) -> u32 {
+    match load(arena, what, &mut file).await {
         Ok(_) => 0,
         Err(Refusal::Unknown) => 1,
         Err(Refusal::NoRoom) => 2,
         Err(Refusal::OtherBuild(version)) => version.into_iter().fold(3, |all, part| all * 100 + u32::from(part)),
         Err(Refusal::Cut) => 4,
         Err(Refusal::Changed) => 5,
-        Err(Refusal::Unread(())) => 6,
+        Err(Refusal::Unread(_)) => 6,
     }
 }
 
-async fn refuse(arena: &Arena, found: &mut Findings) {
+async fn refuse(arena: &'static Arena, found: &mut Findings) {
     static NOWHERE: Listed = Listed { area: "badusb", number: 0, file: "nowhere.mod" };
     /// Where the header has the number of the build.
     const BUILD: usize = 8;
 
-    let what = &LIST[0];
+    let what = PARTS[0].0;
     let file = || Stored::new(what);
     let length = file().file.len();
     found.check("a part that this build does not have", refusal(arena, &NOWHERE, file()).await, 1);
     let mut longest = Duration::MIN;
-    for what in LIST {
+    for (what, _) in PARTS {
         let mut code = u32::MAX;
         longest = longest.max(longest_wait(async { code = refusal(arena, what, Stored::new(what)).await }).await);
         found.check(what.file, code, 0);

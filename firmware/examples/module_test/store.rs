@@ -1,75 +1,71 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The code of the open areas, which comes from the files. Their rooms are where those of the device are. One part is kept at
-//! a time.
+//! The shelves of the device with files that are in the flash, and the same shell with all code there, to compare. What an
+//! area knows stays in memory.
 
-use core::{
-    cell::{Cell, RefCell},
-    ops::Deref,
-};
+use core::{cell::Cell, ops::Deref};
 
-use oxiflipper_firmware_modules::{LIST, Listed};
-use oxiflipper_modules::Refusal;
-use oxiflipper_ui::{Area, Door, Memory, NotHere, PartId, Registry, Stays, oxi::ProblemCode};
+use oxiflipper_firmware_modules::Listed;
+use oxiflipper_modules::{self as modules, Bytes, Files};
+use oxiflipper_storage::Error;
+use oxiflipper_ui::{Area, Door, Memory, NotHere, PartId, Stays};
 
 use crate::{
     Stored,
     arena::Arena,
-    device::areas::Areas,
-    loader::{Loaded, Module},
+    loader::Loaded,
     made,
-    rooms::{Room, Rooms},
+    rooms::{self, Room, Rooms, Shelves},
 };
 
 pub struct Store {
-    pub arena: Arena,
+    pub arena: &'static Arena,
+    pub shelves: Shelves,
     /// Without it, all code is that in flash.
     pub is_on_card: Cell<bool>,
     pub loads: Cell<u32>,
-    here: RefCell<Option<Loaded<'static>>>,
 }
 
 impl Store {
-    pub const fn new(arena: Arena) -> Self {
-        Self { arena, is_on_card: Cell::new(false), loads: Cell::new(0), here: RefCell::new(None) }
+    pub const fn new(arena: &'static Arena) -> Self {
+        let shelves = Shelves::new(arena, &made::MANIFEST);
+        Self { arena, shelves, is_on_card: Cell::new(false), loads: Cell::new(0) }
     }
 
-    fn find(&self, area: &str, number: u8) -> Option<&'static Listed> {
-        Listed::of(area, number).filter(|_| self.is_on_card.get())
+    pub async fn run(&self) {
+        self.shelves.0.run(async || InFlash(&self.loads)).await
     }
 
-    /// The part that is there, for a work that it does.
-    pub fn code(&self) -> Option<Loaded<'static>> {
-        self.here.borrow().clone()
+    /// The part of an area that is there, for a work that it does.
+    pub fn code(&self, area: &str) -> Option<Loaded> {
+        let part = Listed::of(area, 0).filter(|_| self.is_on_card.get())?;
+        self.shelves.0.code_here(self.shelves.0.find(part.file)?)
     }
 
-    pub fn forget(&self) {
-        *self.here.borrow_mut() = None;
+    pub fn is_here(&self, part: &Listed) -> bool {
+        self.code(part.area).is_some()
+    }
+}
+
+struct InFlash<'s>(&'s Cell<u32>);
+
+impl Files for InFlash<'_> {
+    type Error = Error;
+
+    async fn part(&mut self, part: &'static modules::Listed) -> Result<impl Bytes<Error = Error>, Error> {
+        self.0.set(self.0.get() + 1);
+        Ok(Stored::new(Listed::by_file(part.name).ok_or(Error::NotFound)?))
     }
 
-    /// Loads what somebody waits for.
-    pub async fn bring(&'static self, part: PartId) -> Result<(), ProblemCode> {
-        let name = Areas::CARDS[usize::from(part.area)].name;
-        let what = self.find(name, part.part).ok_or(ProblemCode::NotFound)?;
-        self.forget();
-        let part = self.arena.load(&made::MANIFEST, what, &mut Stored::new(what)).await;
-        *self.here.borrow_mut() = Some(part.map_err(|_| ProblemCode::Failed)?);
-        self.loads.set(self.loads.get() + 1);
-        Ok(())
+    async fn write(&mut self, _: usize, _: usize, _: &[u8]) -> Result<(), Error> {
+        Err(Error::Gone)
     }
 
-    /// Whether another part has no room beside the one that is there, which goes on as before.
-    pub async fn is_full(&self) -> bool {
-        let Some(here) = self.code() else { return false };
-        let free = self.arena.free();
-        for other in LIST.iter().filter(|other| *other != here.what()) {
-            let refused = self.arena.load(&made::MANIFEST, other, &mut Stored::new(other)).await;
-            if !matches!(refused, Err(Refusal::NoRoom)) {
-                return false;
-            }
-        }
-        self.arena.free() == free
+    async fn read(&mut self, _: usize, _: usize, _: &mut [u8]) -> Result<(), Error> {
+        Err(Error::Gone)
     }
+
+    async fn forget(&mut self, _: usize) {}
 }
 
 /// What the shell gets of it.
@@ -77,7 +73,7 @@ pub struct Lent(pub &'static Store);
 
 pub enum Code<A: Area> {
     Flash(&'static dyn Door<A>),
-    Card(Module<'static, A>),
+    Card(rooms::Code<A>),
 }
 
 impl<A: Area> Deref for Code<A> {
@@ -86,7 +82,7 @@ impl<A: Area> Deref for Code<A> {
     fn deref(&self) -> &Self::Target {
         match self {
             Self::Flash(door) => *door,
-            Self::Card(module) => &**module,
+            Self::Card(code) => &**code,
         }
     }
 }
@@ -96,30 +92,33 @@ impl Memory for Lent {
     type Away<T: Stays> = Room<T>;
     type Code<A: Area> = Code<A>;
 
-    fn place<T: Stays + Default>(&mut self) -> Result<Self::Place<T>, NotHere> {
-        Rooms(&self.0.arena).place()
+    fn place<T: Stays + Default>(&mut self) -> Result<Room<T>, NotHere> {
+        Rooms(&self.0.shelves).place()
+    }
+
+    fn first<T: Stays + Default>(&mut self) -> Room<T> {
+        Rooms(&self.0.shelves).first()
     }
 
     fn code<A: Area>(&mut self, part: PartId) -> Result<Code<A>, NotHere> {
-        let Some(what) = self.0.find(A::CARD.name, part.part) else {
-            return Ok(Code::Flash(A::code(part.part)));
-        };
-        let here = self.0.code().filter(|here| here.what() == what);
-        here.and_then(Loaded::of).map(Code::Card).ok_or(NotHere::Waits)
+        if self.0.is_on_card.get() {
+            return Rooms(&self.0.shelves).code(part).map(Code::Card);
+        }
+        Ok(Code::Flash(A::code(part.part)))
     }
 
     fn put_away<T: Stays, U: Stays>(
         &mut self,
-        room: Self::Place<T>,
-        held: Self::Place<U>,
-    ) -> Result<(Self::Away<T>, Self::Away<U>), (Self::Place<T>, Self::Place<U>)> {
+        room: Room<T>,
+        held: Room<U>,
+    ) -> Result<(Room<T>, Room<U>), (Room<T>, Room<U>)> {
         Err((room, held))
     }
 
     fn bring_back<T: Stays, U: Stays>(
         &mut self,
-        room: Self::Away<T>,
-        held: Self::Away<U>,
+        room: Room<T>,
+        held: Room<U>,
     ) -> Result<(Room<T>, Room<U>), ((Room<T>, Room<U>), NotHere)> {
         Ok((room, held))
     }

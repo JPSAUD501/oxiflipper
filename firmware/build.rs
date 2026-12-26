@@ -116,8 +116,8 @@ fn describe(build: &[u8], listed: &str, files: &str) -> String {
     format!(
         "use oxiflipper_modules::{{Build, Manifest}};
          pub static MANIFEST: Manifest = Manifest {{ build: Build({build:?}), modules: &[{listed}] }};
-         /// The files themselves, for a test that has no card.
-         pub static FILES: &[(&str, &[u8])] = &[{files}];"
+         /// The files themselves, for a test that has no card. Only those that it takes out of here get into its flash.
+         pub const FILES: &[(&str, &[u8])] = &[{files}];"
     )
 }
 
