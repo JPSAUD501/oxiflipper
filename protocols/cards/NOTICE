@@ -1,0 +1,22 @@
+The layouts, the codes and the names in this crate come from programs of others, which are free under the GNU General
+Public License, version 3. What was taken is what is true of the cards. The code is our own.
+
+From the NFC app of the Flipper Zero firmware and of Momentum (https://github.com/Next-Flip/Momentum-Firmware):
+
+    Clipper           Copyright 2024 Jeremy Cooper
+    Opal              Copyright 2023 Michael Farrell
+    myki              Emily Trau, gornekich
+    ITSO              gsp8181, hedger, gornekich
+    TRT               zinongli (Torron)
+    Philips Sonicare  Sil333033, after the research of Cyrill Künzi
+    Ventra            hazardousvoltage, with lenrek.net and Metrodroid
+    Arcade cards      Momentum, after sega.bsnk.me
+    All-In-One, MyKey, and the lists for bank cards: the authors of the firmware
+
+From Metroflip (https://github.com/luu176/Metroflip), by luu176 and those who helped:
+
+    Calypso           luu176, with DocSystem for Navigo and Opus
+    Intertic          luu176, gentilkiwi
+    T-money           Copyright 2025 Justus Perlwitz
+    nol, Suica, Octopus, and the stations of Japan: zinongli (Torron)
+    The list of systems with DESFire, the stations of Paris: equipter, TheDingo8MyBaby, ry4000, WillyJL and others

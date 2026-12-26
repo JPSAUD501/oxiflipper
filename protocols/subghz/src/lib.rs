@@ -36,7 +36,7 @@ mod strength;
 pub use bin_raw::{BinRaw, BinRawFinder, BinRawSender};
 pub use code::{Code, Extra, Maker, Name, Pace};
 pub use fact::{Action, Alert, Channel, Device, Event, Fact, Model, PinKey, State, Switch, Switches};
-pub use file::{Position, Radio, Saved, Signal, SubReader};
+pub use file::{Position, Radio, RadioReader, Saved, Signal, SubReader};
 pub use history::{Added, Heard, History, WhenFull};
 pub use keys::{Cipher, Learning, MakerKey, SecretReader, Secrets};
 pub use last::{Feedback, Hidden, LastSettings, LastSettingsReader, Repeater};

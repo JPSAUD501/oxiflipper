@@ -4,12 +4,12 @@ use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
-    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoRandom, Note, Over, Random,
-    Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With,
+    Answer as Known, App, Ask, Bytes, Change, Deed, Device, Entry, Files, Glow, Language, NoHardware, NoRandom, Note,
+    Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
-    Answer, Beats, Called, DESK, Did, Ends, Event, REQUEST, Request, Tune, Wish, entries, read_reply,
+    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, Request, Tune, Wish, entries, read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -52,7 +52,8 @@ impl<A: App> Inside<A> {
         let called: Called<'_> =
             desk.get(..length).ok_or(TooMuch).and_then(|bytes| Reader::new(bytes).take().map_err(|Bad| TooMuch))?;
         let event = called.event.keep(&mut word)?;
-        let Called { now, language, turn, clock, battery, reached, .. } = called;
+        let Called { now, language, units, name, turn, clock, battery, reached, .. } = called;
+        let name = &Name::<LONGEST_NAME>::new(name);
         if matches!(event, Kept::Secret) {
             desk[..length].fill(0);
         }
@@ -71,7 +72,11 @@ impl<A: App> Inside<A> {
         let firmware = &RefCell::new(firmware);
         let (random, files) = (&mut self.random, &mut Card(firmware));
         let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware));
-        let with = &mut With { now, language, turn, clock, battery, random, files, sound, device };
+        // Each part of it needs requests of its own, and a driver in the firmware that answers them.
+        let hardware = &mut NoHardware;
+        let name = name.as_str();
+        let with =
+            &mut With { now, language, units, name, turn, clock, battery, random, files, sound, device, hardware };
         let (app, did) = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
                 (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))
@@ -383,6 +388,10 @@ impl Files for Card<'_, '_> {
         // It makes the file also when there is nothing to put in it.
         self.act(Request::Add { name, bytes: first })?;
         others.chunks(BLOCK).try_for_each(|bytes| self.act(Request::Add { name, bytes }))
+    }
+
+    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        self.act(Request::Make { name, size })
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

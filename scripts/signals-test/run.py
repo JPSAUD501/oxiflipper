@@ -35,8 +35,6 @@ HEARD = SAID = 8192
 SILENCE, LOST = 0, -(1 << 31)
 BEATS = 64
 """Of the clock, in a microsecond."""
-LONG = 150
-"""How many milliseconds a key is held to count beside the longest page. Who looks at the keys waits 60 for that one."""
 AHEAD = 40, 50
 """How many milliseconds of a signal whoever sends has at least while it asks for more, and how many it wants at most."""
 A_READER = 200
@@ -52,6 +50,10 @@ NOT_AS_UPSTREAM = {
     "audio 421 Play": ["Pioneer 0xA2 0x17"] * 2,
     "audio 578 Vol_up": ["Pioneer 0xA5 0xA"] * 3,
 }
+
+HELD = 150
+"""For how many milliseconds a key is down that the trial cannot do without. The example looks at its keys between two
+pictures, and the longest page takes 60, so it would hide a touch."""
 
 Pulses = list[int]
 """Lengths, which are negative while the pin is low or the light is off."""
@@ -207,8 +209,22 @@ class Signals(Trial):
         if fault := self.fault():
             raise Stuck(f"the program stopped: {fault}")
 
-    def touch(self, key: str, millis: int = 30) -> None:
-        self.ask(f"sendkey {({'ok': 'ret', 'back': 'backspace'}).get(key, key)} {millis}")
+    def touch(self, key: str) -> None:
+        held = HELD if key in ("ok", "right", "back") else 30
+        self.ask(f"sendkey {({'ok': 'ret', 'back': 'backspace'}).get(key, key)} {held}")
+
+    def touch_until(self, is_so: Callable[[], bool], what: str, *keys: str) -> None:
+        """Goes on with keys that no trial wants."""
+        end = time.monotonic() + PATIENCE
+        while True:
+            for key in keys:
+                self.touch(key)
+            if is_so():
+                return
+            self.check()
+            if time.monotonic() > end:
+                raise Stuck(f"{what} did not come to an end")
+            time.sleep(0.02)
 
     def pass_time(self, millis: int) -> Report:
         """With some keys that no trial wants."""
@@ -219,7 +235,7 @@ class Signals(Trial):
 
     def leave(self) -> None:
         before = self.report()
-        self.touch("right", LONG)
+        self.touch("right")
         after = self.until(lambda report: report.trial == before.trial + 1, "the next trial")
         said = [line for line in after.said(before.said_length).splitlines() if "at rest" in line]
         self.tell("all is at rest after it", not said, "; ".join(said))
@@ -235,20 +251,11 @@ class Signals(Trial):
     def step(self, key: str = "ok") -> tuple[Report, str]:
         """The same with any key, and with no word about the load."""
         before = self.report()
-        end = before.millis + 1000 * PATIENCE
         self.trace_starts = self.trace.stat().st_size
-        self.touch(key, LONG)
-        time.sleep(0.05)
-        while True:
-            for other in ("up", "left", "down"):
-                self.touch(other)
-            now = self.report()
-            if now.done > before.done:
-                return now, now.said(before.said_length)
-            self.check()
-            if now.millis > end:
-                raise Stuck(f"{key} led to nothing but {now.said(before.said_length)!r}")
-            time.sleep(0.05)
+        self.touch(key)
+        self.touch_until(lambda: self.report().done > before.done, f"what {key} began", "up", "left", "down")
+        now = self.report()
+        return now, now.said(before.said_length)
 
     def turns(self, timer: int) -> list[Turn]:
         with self.trace.open() as file:
@@ -282,14 +289,13 @@ class Signals(Trial):
     def forget(self) -> None:
         """Has the example start with a decoder that knows nothing. One that goes on knows a key that is held."""
         before = self.report()
-        self.touch(key, LONG)
+        self.touch("ok")
         self.until(lambda report: report.done > before.done, "a new decoder")
 
     def play_in(self, part: str, pulses: Pulses, millis: int) -> tuple[list[int], str]:
         before = self.report()
         self.give(part, "rx", ",".join(map(str, pulses)))
-        while self.look_at(part, "rx"):
-            self.touch("up")
+        self.touch_until(lambda: not self.look_at(part, "rx"), "the signal", "up")
         after = self.pass_time(millis)
         return after.heard(before.heard_length), after.said(before.said_length)
 
@@ -385,7 +391,8 @@ class Signals(Trial):
 
     def hear_cards(self, demodulation: str) -> None:
         self.trace_starts = self.trace.stat().st_size
-        self.touch(key, LONG)
+        self.touch("ok")
+        self.until(lambda _: self.look_at("rfid", "field") != "off", "the field")
         start = self.pass_time(100)
         hertz, duty = (125_000, 0.5) if demodulation == "ASK" else (62_500, 0.25)
         field, wave = self.look_at("rfid", "field"), self.played(1)[-1]
@@ -516,9 +523,8 @@ class Signals(Trial):
                     line += one
             start = self.report()
             self.give("ibutton", "line", ",".join(map(str, line)))
-            self.touch("up", LONG)
-            while (said := self.look_at("ibutton", "line")) == "busy":
-                self.touch("up", LONG)
+            self.touch_until(lambda: self.look_at("ibutton", "line") != "busy", "the reader", "up")
+            said = self.look_at("ibutton", "line")
             self.tell_load(start, self.pass_time(400))
             moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
             pulls = [(moves[at][0], moves[at + 1][0]) for at in range(0, len(moves) - 1, 2)]
@@ -836,7 +842,7 @@ class Signals(Trial):
                 part(self)
                 self.leave()
             else:
-                self.touch("right", LONG)
+                self.touch("right")
                 self.until(lambda report, number=number: report.trial == number + 1, "the next trial")
         self.check()
 
