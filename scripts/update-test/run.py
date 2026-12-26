@@ -30,6 +30,7 @@ import hashlib
 import io
 import os
 import random
+import re
 import shutil
 import signal
 import struct
@@ -76,8 +77,8 @@ SHORTEST = 100
 
 THEME = 206 * PAGE
 """Where the pages start that no update of ours may write."""
-SAYS = b"oxi updatetest 1"
-"""Before what firmware/examples/update_test.rs has to say, in the memory."""
+SAYS, SAYS_MOST = b"oxi updatetest 1", 4096
+"""Before what firmware/examples/update_test.rs has to say, in the memory, and how much that can be."""
 
 TAIL = 200 << 10
 """How much each firmware has that the other one has not."""
@@ -311,11 +312,14 @@ class Flipper:
         copy = self.folder / "ram"
         self.command(f'pmemsave {RAM} {RAM_SIZE} "{copy}"')
         ram = copy.read_bytes()
-        if (at := ram.find(SAYS)) < 0:
-            return []
-        at += len(SAYS) + 4
-        (length,) = struct.unpack_from("<I", ram, at - 4)
-        return ram[at : at + length].decode(errors="replace").split("\n")[:-1]
+        # Linux writes a file that is replaced to the disk at once, and the emulator would stand still for as long.
+        copy.unlink()
+        # The mark is also in the packages, and a page of one can be in the memory while it is read.
+        for found in re.finditer(re.escape(SAYS) + rb"(.{4})this is ", ram, re.DOTALL):
+            (length,) = struct.unpack("<I", found[1])
+            if length <= SAYS_MOST:
+                return ram[found.end(1) :][:length].decode(errors="replace").split("\n")[:-1]
+        return []
 
     def until_it_says(self, line: str) -> list[str]:
         self.until(f"the line {line!r}", lambda: any(line in said for said in self.says()))
@@ -793,7 +797,7 @@ class Port(Walk):
                 flipper.on()
                 flipper.until_it_says("ready")
                 flipper.press_until("ok", lambda: any(line.startswith("asks") for line in flipper.says()))
-                time.sleep(part * 0.2)
+                time.sleep(part * 0.6)
                 flipper.off()
                 flipper.on()
                 line = flipper.until_it_says("ready")[1]

@@ -58,8 +58,11 @@ pub fn run<B: Blocks, F: Flash>(
         end = Ok(End::Ours(Some(problem)));
     }
     // The update does not fail because nobody can be told how it went.
+    // One that cannot be read has no name, and is still the one that was asked for.
+    let asked = if package.is_none() { pointer(files) } else { None };
+    let asked = asked.as_ref().and_then(|path| path.rfind('/').map(|end| &path[..=end])).unwrap_or_default();
     let (name, folder) =
-        package.as_ref().map_or(("", ""), |checked: &Checked| (&*checked.package.info, &*checked.folder));
+        package.as_ref().map_or(("", asked), |checked: &Checked| (&*checked.package.info, &*checked.folder));
     _ = remember(files, name, folder, &end, thrown);
     _ = finish(files.unmount());
     end
