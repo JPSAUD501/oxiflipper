@@ -82,7 +82,7 @@ fn lists(give: &mut dyn FnMut(&'static str, Files)) {
     give("empty", browse("/ext/Fotos", list(Kind::Browse, &[], 0)));
     give("opening", browse(CARD, loading(Kind::Browse, 0)));
     give("many", browse("/ext/subghz", loading(Kind::Browse, 1200)));
-    let far = List { first: 80, total: 1200, ..list(Kind::Browse, &SOME, 84) };
+    let far = List { first: 80, total: 1200, ..list(Kind::Browse, &SOME, 82) };
     give("far", browse("/ext/subghz", far));
     let disk = [("DCIM", true), ("LEIAME.TXT", false)];
     give("disk", browse("/ext/apps_data/mass_storage/Pendrive.img", list(Kind::Browse, &disk, 0)));
@@ -93,6 +93,8 @@ fn lists(give: &mut dyn FnMut(&'static str, Files)) {
     give("empty", pick(which(), &[".ir"], false, list(Kind::Pick, &[], 0)));
     give("opening", pick(which(), &[".ir"], false, loading(Kind::Pick, 0)));
     let to = Title::Ours(Both("Where to", "Para onde"));
+    let nowhere = pick(which(), &[".ir"], false, list(Kind::Pick, &[], 0));
+    give("empty-card", Files { folder: Line::of(CARD), ..nowhere });
     give("folder", pick(to, &[], true, list(Kind::Pick, &remotes[..1], 0)));
     let theirs = Title::Theirs(Line::of("Wallpaper"));
     give("script", pick(theirs, &[".bmp", ".png"], false, list(Kind::Pick, &[("beach.png", false)], 0)));
@@ -149,6 +151,11 @@ fn things(give: &mut dyn FnMut(&'static str, Files)) {
         keyboard.offer("Casa 2.nfc");
     }
     give("taken", taken);
+    let mut long = typing(BADGE, false, Naming::Rename, "Crachá do trabalho.nfc");
+    if let Screen::Typing { is_too_long, .. } = &mut long.screen {
+        *is_too_long = true;
+    }
+    give("", long);
     give("", typing(CARD, true, Naming::NewFolder(None), ""));
     let mut find = about(CARD, true, Screen::Menu);
     find.word = Text::of("portao");
@@ -260,9 +267,10 @@ fn problems(give: &mut dyn FnMut(&'static str, Files)) {
     let screen = Screen::Note(Note::FolderNotRead, After::Leave);
     give("disk", Files { screen, ..Files::list("/ext/Pendrive.img", Seek::Start) });
     give("", note("/ext/som.wav", Note::NoMod("WAV Player")));
-    give("", note(GATE, Note::DoesNotOpen(Both("", ""))));
-    give("too-many", note(GATE, Note::DoesNotOpen(common::TOO_MANY)));
-    give("not-read", note(GATE, Note::NotRead(ProblemCode::Failed)));
+    give("", note(GATE, Note::DoesNotOpen { is_full: false }));
+    give("too-many", note(GATE, Note::DoesNotOpen { is_full: true }));
+    give("not-read", note(GATE, Note::NotRead(ProblemCode::Failed, Reads::Text)));
+    give("gone", note(GATE, Note::NotRead(ProblemCode::NotFound, Reads::Text)));
     give("", note(GATE, Note::TooLong));
     give("damaged", note(GATE, Note::Damaged));
     give("", note(GATE, Note::NotSaved(ProblemCode::Protected, Naming::Rename)));

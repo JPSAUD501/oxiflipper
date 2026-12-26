@@ -18,7 +18,7 @@ pub enum Do {
     Rename,
     Favorite,
     /// To another place among the favorites.
-    Move,
+    Reorder,
     /// To another folder.
     MoveTo,
     Restore,
@@ -40,8 +40,8 @@ impl Do {
             Self::Options => Both("Options", "Opções"),
             Self::Rename => Both("Rename", "Renomear"),
             Self::Favorite => Both("Favorite", "Favorito"),
-            Self::Move => Both("Move", "Mover"),
-            Self::MoveTo => Both("Move to", "Levar para"),
+            Self::Reorder => Both("Reorder", "Ordenar"),
+            Self::MoveTo => Both("Move to", "Mover para"),
             Self::Restore => Both("Restore", "Devolver"),
             Self::Details => Both("Details", "Detalhes"),
             Self::Delete => Both("Delete", "Apagar"),
@@ -90,7 +90,7 @@ impl Menu {
         }
         add(&[Do::Rename]);
         add(match is_favorite {
-            Some(true) => &[Do::Favorite, Do::Move],
+            Some(true) => &[Do::Favorite, Do::Reorder],
             Some(false) => &[Do::Favorite],
             None => &[],
         });

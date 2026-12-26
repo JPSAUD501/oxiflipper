@@ -138,6 +138,8 @@ enum Screen {
         naming: Naming,
         keyboard: Keyboard,
         is_saving: bool,
+        /// There is no path with room for this name, and the screen says so over the keyboard.
+        is_too_long: bool,
         now: Option<Now>,
     },
     /// The new name has another ending.
@@ -211,13 +213,27 @@ enum Note {
     /// The folder.
     Gone,
     FolderNotRead,
-    DoesNotOpen(Both),
+    DoesNotOpen {
+        /// There was no room for one more screen.
+        is_full: bool,
+    },
     NoMod(&'static str),
+    /// One that is on the card, and has more letters than there is room for.
     TooLong,
     /// The file.
     Damaged,
-    NotRead(ProblemCode),
+    NotRead(ProblemCode, Reads),
     NotSaved(ProblemCode, Naming),
+}
+
+/// What did not get read, and is tried again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reads {
+    /// To ask before it is deleted.
+    ForQuestion,
+    Text,
+    /// For a program, which asks again itself.
+    ForProgram,
 }
 
 /// Where a screen leads when it is over.
@@ -356,6 +372,17 @@ impl Files {
         self.depth = self.depth.saturating_sub(1);
         self.open_list(kind, Seek::Mark);
         Change::Returned.into()
+    }
+
+    /// To choose something from the folder over this one. Back still leads out of the first one.
+    fn look_above(&mut self) -> Step {
+        let step = self.go_up(Kind::Pick);
+        if let Why::Pick(pick) = &mut self.why
+            && pick.folder.as_str().len() > self.folder.as_str().len()
+        {
+            pick.folder = self.folder.clone();
+        }
+        step
     }
 
     fn enter(&mut self, name: &str, kind: Kind) -> Step {
@@ -588,7 +615,7 @@ impl Files {
         self.screen = match keyboard {
             Some(keyboard) => {
                 let keyboard = if naming == Naming::Find { keyboard } else { before_ending(keyboard) };
-                Screen::Typing { naming, keyboard, is_saving: false, now: None }
+                Screen::Typing { naming, keyboard, is_saving: false, is_too_long: false, now: None }
             }
             None => Screen::Note(Note::TooLong, self.after_typing(naming)),
         };
@@ -640,6 +667,10 @@ impl Files {
     fn touch_list(&mut self, touch: Touch, is_ok: bool, around: &mut Us<'_, '_>) -> Step {
         let Screen::List(list) = &mut self.screen else { return Change::Stay.into() };
         let kind = list.kind;
+        if touch == Touch::Hold(Key::Ok) {
+            self.open_folder_menu(Do::Find);
+            return Change::Opened.into();
+        }
         if !is_ok {
             let Screen::List(list) = &self.screen else { return Change::Stay.into() };
             let (front, before) = (self.front(kind), list.selected);
@@ -695,6 +726,7 @@ impl Files {
             };
         }
         match kind {
+            Kind::Pick if front == 0 => return if self.is_root() { Step::Leave } else { self.look_above() },
             Kind::Pick => return Step::Give(Answer::Path(self.folder.clone())),
             Kind::Place(act) if is_last => self.type_name(Naming::NewFolder(Some(act)), ""),
             Kind::Place(act) => {
@@ -705,11 +737,11 @@ impl Files {
                 return self.place(act, to, around);
             }
             Kind::Browse => self.open_folder_menu(Do::Find),
-            Kind::Trash if total > 0 => {
+            Kind::Trash if total == 0 => return self.back_from_list(kind),
+            Kind::Trash => {
                 self.take(Line::of(CARD), true, Source::Trash { id: 0, row: selected });
                 self.screen = Screen::Question { ask: Ask::Empty { things: total, bytes }, selected: 0 };
             }
-            Kind::Trash => return Change::Stay.into(),
             Kind::Results if failed.is_some() => self.open_list(Kind::Results, Seek::Start),
             Kind::Results => {
                 self.folder = self.root.clone();
@@ -757,7 +789,7 @@ impl Files {
                 self.open_list(Kind::Browse, Seek::Start);
             }
             Do::Open => return Step::Go(Route::File(self.path.clone())),
-            Do::Move => {
+            Do::Reorder => {
                 let spot = Spot::new("home.edit.favorites").on_row(favorite.unwrap_or(0));
                 return Step::Go(Route::Spot(spot));
             }
@@ -794,8 +826,16 @@ impl Files {
     }
 
     fn touch_keyboard(&mut self, touch: Touch, is_ok: bool, around: &mut Us<'_, '_>) -> Step {
-        let Screen::Typing { naming, keyboard, is_saving, .. } = &mut self.screen else { return Change::Stay.into() };
+        let Screen::Typing { naming, keyboard, is_saving, is_too_long, .. } = &mut self.screen else {
+            return Change::Stay.into();
+        };
         let naming = *naming;
+        if *is_too_long {
+            // Back to the name, which is still there.
+            let is_seen = is_ok || touch == Touch::Press(Key::Back);
+            *is_too_long = !is_seen;
+            return if is_seen { Change::Returned } else { Change::Stay }.into();
+        }
         if *is_saving {
             return Change::Stay.into();
         }
@@ -818,7 +858,9 @@ impl Files {
             return Change::Opened.into();
         }
         let Some(path) = self.typed(naming, name.as_str()) else {
-            self.screen = Screen::Note(Note::TooLong, self.after_typing(naming));
+            if let Screen::Typing { is_too_long, .. } = &mut self.screen {
+                *is_too_long = true;
+            }
             return Change::Opened.into();
         };
         match naming {
@@ -1134,13 +1176,7 @@ impl Files {
             }
             Told::Over(Ending::Failed(ProblemCode::NotFound)) if kind == Kind::Pick && !is_root => {
                 // The person begins in the nearest folder that is there.
-                let step = self.go_up(kind);
-                if let Why::Pick(pick) = &mut self.why
-                    && pick.folder.as_str().len() > self.folder.as_str().len()
-                {
-                    pick.folder = self.folder.clone();
-                }
-                step
+                self.look_above()
             }
             Told::Over(Ending::Failed(code)) => {
                 let note = if code == ProblemCode::NotFound { Note::Gone } else { Note::FolderNotRead };
@@ -1182,12 +1218,25 @@ impl Files {
                 *self = Self { order, hidden, ..Self::list(CARD, Seek::Start) };
                 Change::Opened.into()
             }
+            Note::Damaged if is_ok => {
+                self.screen = Screen::Weighing;
+                Change::Opened.into()
+            }
+            Note::NotRead(code, reads) if is_ok && code != ProblemCode::NotFound && reads != Reads::ForProgram => {
+                self.screen = match reads {
+                    Reads::Text => Screen::Reader(Reader::default()),
+                    _ => Screen::Weighing,
+                };
+                Change::Opened.into()
+            }
             Note::NoMod(_) if is_ok => Step::Go(Route::to("update.repair")),
             Note::NotSaved(_, naming) if is_ok => {
                 let name = Line::of(if naming == Naming::Rename { split(self.path.as_str()).1 } else { "" });
                 self.type_name(naming, name.as_str());
                 Change::Opened.into()
             }
+            // What only says something is closed as with Back.
+            _ if is_ok => self.touch_note(note, after, Touch::Press(Key::Back), false),
             _ => Change::Stay.into(),
         }
     }
@@ -1317,7 +1366,7 @@ impl Area for Files {
                 State::Done => Says::Signal(Signal::Done),
                 State::Failed(_) => Says::Signal(Signal::Failed),
             },
-            Screen::Note(..) => Says::Signal(Signal::Failed),
+            Screen::Note(..) | Screen::Typing { is_too_long: true, .. } => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
         let end = match &self.screen {
@@ -1376,6 +1425,8 @@ impl Area for Files {
                 }
                 Change::Opened.into()
             }
+            // There is nothing in it.
+            Screen::Reader(Reader { length: Some(0), .. }) if is_ok => self.back_to_menu(),
             Screen::Reader(reader) => {
                 if is_ok {
                     reader.is_hex = reader.is_hex.map(|is_hex| !is_hex);
@@ -1508,7 +1559,7 @@ impl Area for Files {
             }
             (Screen::Weighing, Told::Over(Ending::Failed(code))) => {
                 let after = self.no_other_kind(code);
-                self.fail(code, Note::NotRead(code), after)
+                self.fail(code, Note::NotRead(code, Reads::ForQuestion), after)
             }
             (Screen::Reader(reader), Told::Found(Found::Length(length))) => {
                 reader.length = Some(length);
@@ -1524,7 +1575,7 @@ impl Area for Files {
                 if is_first { Change::Opened } else { Change::Stay }.into()
             }
             (Screen::Reader(_), Told::Over(Ending::Failed(code))) => {
-                let note = if code == ProblemCode::Damaged { Note::Damaged } else { Note::NotRead(code) };
+                let note = if code == ProblemCode::Damaged { Note::Damaged } else { Note::NotRead(code, Reads::Text) };
                 self.fail(code, note, After::Menu)
             }
             (Screen::Details(known), Told::Found(found)) => {
@@ -1562,7 +1613,7 @@ impl Area for Files {
                 Change::Opened.into()
             }
             (Screen::Answer { .. }, Told::Over(Ending::Failed(code))) => {
-                self.fail(code, Note::NotRead(code), After::Leave)
+                self.fail(code, Note::NotRead(code, Reads::ForProgram), After::Leave)
             }
             _ => Change::Stay.into(),
         }
@@ -1583,9 +1634,9 @@ impl Area for Files {
             (Returned::NotOpened(code), screen) => {
                 let of_mod = names::kind_of(self.path.as_str()).and_then(|kind| kind.of_mod);
                 let note = match (code, of_mod) {
-                    (ProblemCode::TooManyOpen, _) => Note::DoesNotOpen(common::TOO_MANY),
+                    (ProblemCode::TooManyOpen, _) => Note::DoesNotOpen { is_full: true },
                     (ProblemCode::NotFound, Some(name)) if self.chosen == Do::Open => Note::NoMod(name),
-                    _ => Note::DoesNotOpen(Both("", "")),
+                    _ => Note::DoesNotOpen { is_full: false },
                 };
                 let after = if let Screen::Note(_, after) = screen { *after } else { After::Menu };
                 self.screen = Screen::Note(note, after);
