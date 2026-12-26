@@ -53,7 +53,7 @@ pub async fn run(wires: Wires) {
     let Wires { display, panel, bus, keys, shelves, mut slot } = wires;
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     let mut keys = Keys::new(keys);
-    let shell = shell(shelves);
+    let shell = shell(Rooms(shelves));
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     // One that was for an alarm is not for the shell when it comes up either.
     let mut taken = None::<Key>;
@@ -158,7 +158,7 @@ pub async fn run(wires: Wires) {
 
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
-fn shell(shelves: &'static Shelves) -> &'static mut Shell<System<Rooms>> {
+fn shell(rooms: Rooms) -> &'static mut Shell<System<Rooms>> {
     let kept = calendar::system();
     let hours = if kept.has_twelve_hours() { Hours::H12 } else { Hours::H24 };
     let settings = Settings {
@@ -168,7 +168,7 @@ fn shell(shelves: &'static Shelves) -> &'static mut Shell<System<Rooms>> {
         ..Settings::default()
     };
     let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System<Rooms>>> = MaybeUninit::uninit()));
-    let shell = Shell::new_in(place, || System::new(Rooms(shelves)), settings);
+    let shell = Shell::new_in(place, || System::new(rooms), settings);
     shell.has.turn_off = true;
     shell
 }

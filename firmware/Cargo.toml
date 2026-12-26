@@ -13,6 +13,11 @@ path = "src/main.rs"
 test = false
 bench = false
 
+# The areas that it opens are only there with that.
+[[example]]
+name = "rooms_test"
+required-features = ["begun"]
+
 [features]
 # Shows the areas that are begun, whose works nobody does yet. It is for trials, and for how much all of them weigh.
 begun = ["oxiflipper-catalog/begun"]
