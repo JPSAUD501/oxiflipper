@@ -3,9 +3,9 @@
 use core::cell::Cell;
 
 use oxiflipper_app::Tell;
+use oxiflipper_ports::codes::{Cipher, Code, Codes, Saying, Secret, Selection};
 use oxiflipper_ports::{Clock, Files, Permit, Radio, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Pulse};
-use oxiflipper_subghz::{self as subghz, Cipher, Code, Secret, Selection};
 
 use super::air::{Catcher, Caught, LONGEST_UNKNOWN, There, Tuner, keep, keep_bits, late, whole};
 use super::{Trouble, secret};
@@ -22,9 +22,9 @@ struct Echo {
 }
 
 /// What goes out.
-#[allow(clippy::large_enum_variant, reason = "there is no heap to put a sender in")]
 enum Out {
-    Code(Code, subghz::Sender),
+    /// The codes are ready to say it.
+    Code(Code),
     /// The catcher has them.
     Bits,
 }
@@ -37,6 +37,7 @@ pub async fn repeat(
     clock: &dyn Clock,
     radio: &mut dyn Radio,
     cipher: &mut dyn Cipher,
+    codes: &mut dyn Codes,
     permit: Option<&impl Permit>,
     held: &mut Held,
     stop: &Stop,
@@ -46,7 +47,7 @@ pub async fn repeat(
     held.forget(Of::Repeated);
     let ends = how.seconds.map(|seconds| clock.now() + u64::from(seconds) * 1_000);
     let mut pulses = [Pulse::low(0); LONGEST_UNKNOWN];
-    let mut catcher = Catcher::new(how.setting.frequency, Selection::ALL, Senses::default(), true, &mut pulses);
+    let mut catcher = Catcher::new(codes, how.setting.frequency, Selection::ALL, Senses::default(), true, &mut pulses);
     if let Some(over) = how.hop {
         // Where it may not send there is nothing to repeat.
         let may_send = |frequency| radio.may_send(frequency, how.limits).is_ok();
@@ -64,13 +65,13 @@ pub async fn repeat(
         tuner.go(radio, catcher.frequency).await?;
         let mut there = There::new(radio, clock);
         let caught = loop {
-            let Ok(caught) = stop.race(|| catcher.next(&mut there)).await else { return Ok(()) };
+            let Ok(caught) = stop.race(|| catcher.next(codes, &mut there)).await else { return Ok(()) };
             if ends.is_some_and(|ends| clock.now() >= ends) {
                 return Ok(());
             }
             let is_echo = clock.now() < echo.until
                 && match &caught {
-                    Caught::Code(code) => echo.code.is_some_and(|last| is_same_press(&last, code)),
+                    Caught::Code(code) => echo.code.is_some_and(|last| is_same_press(codes, &last, code)),
                     Caught::Bits => echo.code.is_none(),
                     Caught::Report(_) | Caught::Elsewhere | Caught::Nothing => false,
                 };
@@ -90,13 +91,13 @@ pub async fn repeat(
         let out = match caught {
             Caught::Report(_) | Caught::Elsewhere | Caught::Nothing => None,
             Caught::Code(code) => {
-                keep(&code, &moment, Repeats::OneRow, WhenFull::RemoveOld, held, tell).await;
+                keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, held, tell).await;
                 // One that we hear and cannot say is only in the list.
-                ready(code, files, cipher).await.map(|sender| Out::Code(code, sender))
+                is_ready(code, files, cipher, codes).await.then_some(Out::Code(code))
             }
             Caught::Bits => {
                 held.bits().clone_from(&catcher.bits);
-                keep_bits(&moment, WhenFull::RemoveOld, files, held, tell).await;
+                keep_bits(codes, &moment, WhenFull::RemoveOld, files, held, tell).await;
                 Some(Out::Bits)
             }
         };
@@ -113,7 +114,7 @@ pub async fn repeat(
             };
             let mut sender = Sender::new(radio.emitter(), permit, stop);
             let (code, end) = match out {
-                Out::Code(code, signal) => (Some(code), whole(&mut sender, carrier, signal, 1, goes_on).await),
+                Out::Code(code) => (Some(code), whole(&mut sender, carrier, Saying(codes), 1, goes_on).await),
                 Out::Bits => (None, whole(&mut sender, carrier, catcher.bits.play(), 1, goes_on).await),
             };
             tell.fact(Found::Sent(sent.get())).await;
@@ -125,15 +126,15 @@ pub async fn repeat(
                 Err(Unsent::Source(trouble)) => return Err(trouble),
             }
         }
-        catcher.reset();
+        catcher.reset(codes);
     }
 }
 
-/// Says the code as it was heard, so a counter in it does not move.
-async fn ready(code: Code, files: &mut Files<'_>, cipher: &mut dyn Cipher) -> Option<subghz::Sender> {
-    if let Ok(sender) = subghz::Sender::new(&code, &Secret::None) {
-        return Some(sender);
+/// Gets ready to say the code as it was heard, so a counter in it does not move.
+async fn is_ready(code: Code, files: &mut Files<'_>, cipher: &mut dyn Cipher, codes: &mut dyn Codes) -> bool {
+    if codes.say(&code, &Secret::None).is_ok() {
+        return true;
     }
-    let (code, secret) = secret(files, cipher, code).await;
-    subghz::Sender::new(&code, &secret).ok()
+    let (code, secret) = secret(files, cipher, codes, code).await;
+    codes.say(&code, &secret).is_ok()
 }

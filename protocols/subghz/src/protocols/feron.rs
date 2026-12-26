@@ -39,12 +39,8 @@ impl Kind for Feron {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 32
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        tell(Fact::Serial(code.key() >> 16));
+        tell(Fact::serial(code.key() >> 16));
         tell(Fact::Command(code.key() as u16));
     }
 

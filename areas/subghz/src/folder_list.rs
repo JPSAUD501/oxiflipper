@@ -31,7 +31,7 @@ impl Subghz {
         self.path = Line::from_format(path);
         self.opened_of = None;
         if touch == Touch::Hold(Key::Ok) {
-            self.way.top_mut().sent = Sent::Now(oxiflipper_subghz::Key::Ok);
+            self.way.top_mut().sent = Sent::Now(oxiflipper_ports::codes::Key::Ok);
             return Change::Moved.into();
         }
         self.go(Screen::Gate)

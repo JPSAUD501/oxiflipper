@@ -3,7 +3,7 @@
 use core::num::NonZeroU8;
 
 use oxiflipper_design::Line;
-use oxiflipper_subghz::Strength;
+use oxiflipper_ports::codes::Strength;
 use oxiflipper_ui::settings::Settings;
 
 use crate::{Gist, Heard, say};

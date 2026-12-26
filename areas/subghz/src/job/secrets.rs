@@ -5,8 +5,8 @@
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::{Error, Fault, Reader};
+use oxiflipper_ports::codes::{Cipher, Needs, Sealer, Secret, SecretReader, Secrets};
 use oxiflipper_ports::{Files, Random, Saving};
-use oxiflipper_subghz::{Cipher, Needs, Sealer, Secret, SecretReader, Secrets};
 
 use super::{Chip, KEYS, Trouble, card::number, place, read_secrets, secret_of_new, table};
 use crate::{Brand, Found, Tables};

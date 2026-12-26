@@ -67,6 +67,19 @@ Nobody has to trust that this finds every address: the tool links each module a 
 
 The call itself costs the same everywhere. A generic one carries its drivers with it, and the table is `unsafe` for no gain.
 
+**Code that more than one part needs can be a port too.** The fifty protocols of Sub-GHz are the largest piece of its area, and whatever listens, sends, opens a file or makes a remote needs them. So they stay in the firmware once, behind [`Codes`](../../crates/codes/src/codes.rs). What goes through it are values, and they and the files of the area are in the same crate, so an area cannot bring the protocols along by mistake. [`protocols/subghz`](../../protocols/subghz/src/engine.rs) is the port itself and not something behind it, so the recorded answers of Momentum go through the very code that the device has.
+
+| With `opt-level = "z"` (December 2026) | Before | After |
+| --- | --- | --- |
+| The whole area, if it were one module | 346,692 | 303,116 |
+| What it does while it listens | 100,856 | 78,940 |
+| What it does to send what is saved | 83,896 | 62,816 |
+| The protocols, in the flash of the firmware | | 50,944 |
+
+To hear a pulse takes 2,503 instructions with the protocols at hand and 2,501 through the port. What they remember while they listen, 1,104 bytes, is made by whoever starts the job, so it is no `static`. A screen never asks them: what a protocol says about a code comes along with the code, from the work that found it.
+
+What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears/src/lib.rs) for the same reason. It is 14,896 bytes in the flash of the firmware and 848 bytes beside the job, and what the area does while it listens went from 115,288 to 105,464 bytes with it. It is a port of its own because these are never sent, and few works listen for them.
+
 **A screen crosses as a [`View`](../../crates/design/src/view.rs),** lent to whoever draws it. A module that draws by itself has a copy of all that `design` can draw: 70,000 bytes more.
 
 **An area opens with its `Default`, and not from a constant.** A constant is in the file whole, with every zero of a list that is still empty. It was 4 KB of infrared.

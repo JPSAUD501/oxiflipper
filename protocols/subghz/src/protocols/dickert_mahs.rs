@@ -51,7 +51,7 @@ impl Listener for Ears {
                     self.step = Step::Start;
                 }
                 let count = bits.count().into();
-                return DickertMahs::fits(count).then(|| Code::heard(Protocol::DickertMahs, count, bits.number()));
+                return Code::new(Protocol::DickertMahs, count, bits.number());
             }
         }
         None
@@ -78,10 +78,6 @@ impl Kind for DickertMahs {
     type Frame = Code;
 
     /// The remotes that are known have 36, and upstream takes longer codes too.
-    fn fits(bits: u16) -> bool {
-        (36..=64).contains(&bits)
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::Switches(switches(10, code.key() >> 16)));
         tell(Fact::FactorySwitches(switches(8, code.key())));

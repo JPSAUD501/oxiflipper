@@ -77,14 +77,10 @@ impl Kind for IntertechnoV3 {
     type Listener = Ears;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into() || bits == BITS_WITH_BRIGHTNESS.into()
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let has_brightness = code.bits() == BITS_WITH_BRIGHTNESS.into();
         let (key, brightness) = if has_brightness { (code.key() >> 4, code.key() & 0xF) } else { (code.key(), 0) };
-        tell(Fact::Serial(key >> 6 & 0x3FF_FFFF));
+        tell(Fact::serial(key >> 6 & 0x3FF_FFFF));
         let is_for_all = key >> 5 & 1 == 1;
         tell(Fact::Channel(if is_for_all { Channel::All } else { Channel::Number(!key as u8 & 0xF) }));
         if has_brightness {

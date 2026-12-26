@@ -6,11 +6,12 @@ use core::num::NonZeroI16;
 
 use oxiflipper_design::Line;
 use oxiflipper_files::Decimal;
-use oxiflipper_pocsag::{self as pocsag, Call};
-use oxiflipper_signal::{Decoder as _, Pulse};
+use oxiflipper_ports::codes::{Debounce, Preset, Protocol};
+use oxiflipper_ports::ears::pages::{self, Call};
+use oxiflipper_ports::ears::weather::{FromSensor as _, Reading, Sensor, Temperature, Tire};
+use oxiflipper_ports::ears::{Ears, Said, Wanted};
+use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{Debounce, Preset, Protocol};
-use oxiflipper_weather::{self as weather, FromSensor as _, Reading, Sensor, Temperature, Tire, TireReceiver};
 
 use crate::{Hearing, Modulation, Options, Repeats};
 
@@ -51,7 +52,7 @@ impl Reports {
 }
 
 impl Page {
-    pub(crate) fn of(page: &pocsag::Heard) -> Self {
+    pub(crate) fn of(page: &pages::Heard) -> Self {
         let page = page.page();
         let mut call = page.call;
         let mut text = Line::default();
@@ -180,105 +181,65 @@ impl Celsius {
     }
 }
 
-/// Hears sensors and pages beside the [`Hearing`] of the remotes. A modulation only has the receivers whose signals it
-/// lets through: weather and tires come in AM, and pages in FM.
+/// Hears sensors and pages beside the [`Hearing`] of the remotes. A modulation only lets some of them through: weather
+/// and tires come in AM, and pages in FM.
 #[derive(Default)]
-pub(crate) struct Senses {
+pub(crate) struct Senses<'e> {
     debounce: Debounce,
-    ears: Ears,
+    /// None if nothing of it is wanted or can come.
+    ears: Option<&'e mut dyn Ears>,
     /// The last report, and when it came again, in milliseconds.
     last: Option<(u64, u64)>,
 }
 
-#[allow(clippy::large_enum_variant, reason = "there is no heap to put a receiver in")]
-#[derive(Default)]
-enum Ears {
-    #[default]
-    None,
-    Amplitude {
-        weather: Option<weather::Receiver>,
-        tires: Option<TireReceiver>,
-    },
-    Frequency(pocsag::Receiver),
-}
-
-impl Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Report> {
-        match self {
-            Self::None => None,
-            Self::Amplitude { weather, tires } => {
-                let tire = tires.as_mut().and_then(|tires| tires.feed(pulse)).map(Report::Tire);
-                let reading = weather.as_mut().and_then(|weather| weather.feed(pulse)).map(Report::Weather);
-                // A tire has a sum of eight bits, and some of the others have none.
-                tire.or(reading)
-            }
-            Self::Frequency(pages) => pages.feed(pulse).map(|page| Report::Page(Page::of(&page))),
-        }
-    }
-
-    fn silence(&mut self) -> Option<Report> {
-        match self {
-            Self::None => None,
-            Self::Amplitude { weather, tires } => {
-                // No message of a tire is over only now.
-                tires.iter_mut().for_each(TireReceiver::reset);
-                weather.as_mut().and_then(weather::Receiver::silence).map(Report::Weather)
-            }
-            Self::Frequency(pages) => pages.silence().map(|page| Report::Page(Page::of(&page))),
-        }
-    }
-
-    fn reset(&mut self) {
-        match self {
-            Self::None => {}
-            Self::Amplitude { weather, tires } => {
-                weather.iter_mut().for_each(weather::Receiver::reset);
-                tires.iter_mut().for_each(TireReceiver::reset);
-            }
-            Self::Frequency(pages) => pages.reset(),
-        }
-    }
-}
-
-impl Senses {
-    pub fn new(preset: &Preset, wanted: Reports) -> Self {
+impl<'e> Senses<'e> {
+    pub fn new(ears: &'e mut dyn Ears, preset: &Preset, wanted: Reports) -> Self {
         // The kind of modulation is in MDMCFG2, where 3 is on and off (datasheet of the CC1101).
         let is_amplitude = preset.registers().pairs().any(|(register, value)| register == 0x12 && value & 0x70 == 0x30);
-        let ears = match Modulation::of(preset) {
-            _ if is_amplitude && (wanted.weather || wanted.tires) => Ears::Amplitude {
-                weather: wanted.weather.then(weather::Receiver::new),
-                tires: wanted.tires.then(TireReceiver::new),
-            },
-            Some(Modulation::Fm95 | Modulation::Pagers) if wanted.pages => Ears::Frequency(pocsag::Receiver::new()),
-            _ => Ears::None,
+        let wanted = match Modulation::of(preset) {
+            _ if is_amplitude && (wanted.weather || wanted.tires) => {
+                Wanted::Amplitude { weather: wanted.weather, tires: wanted.tires }
+            }
+            Some(Modulation::Fm95 | Modulation::Pagers) if wanted.pages => Wanted::Frequency,
+            _ => return Self::default(),
         };
-        Self { debounce: Debounce::default(), ears, last: None }
+        ears.listen_for(wanted);
+        Self { ears: Some(ears), ..Self::default() }
     }
 
     pub fn hear(&mut self, pulse: Pulse, now: u64) -> Option<Report> {
-        if let Ears::None = self.ears {
-            return None;
-        }
-        let pulse = self.debounce.feed(pulse)?;
-        self.ears.hear(pulse).filter(|report| self.is_new(report, now))
+        let ears = self.ears.as_mut()?;
+        let said = ears.hear(self.debounce.feed(pulse)?)?;
+        self.news(said, now)
     }
 
-    /// Nothing came for [`SILENCE`](oxiflipper_subghz::SILENCE).
+    /// Nothing came for [`SILENCE`](oxiflipper_ports::codes::SILENCE).
     pub fn silence(&mut self, now: u64) -> Option<Report> {
-        let last = self.debounce.silence().and_then(|pulse| self.ears.hear(pulse));
-        last.or_else(|| self.ears.silence()).filter(|report| self.is_new(report, now))
+        let ears = self.ears.as_mut()?;
+        let last = self.debounce.silence().and_then(|pulse| ears.hear(pulse));
+        let said = last.or_else(|| ears.silence())?;
+        self.news(said, now)
     }
 
     /// Some of it was lost, or the radio is somewhere else now.
     pub fn reset(&mut self) {
         self.debounce = Debounce::default();
-        self.ears.reset();
+        if let Some(ears) = &mut self.ears {
+            ears.reset();
+        }
     }
 
-    fn is_new(&mut self, report: &Report, now: u64) -> bool {
+    /// None if it is what was said a moment ago.
+    fn news(&mut self, said: Said, now: u64) -> Option<Report> {
+        let report = match said {
+            Said::Weather(reading) => Report::Weather(reading),
+            Said::Tire(tire) => Report::Tire(tire),
+            Said::Page(page) => Report::Page(Page::of(&page)),
+        };
         let mark = report.mark();
         let last = self.last.replace((mark, now));
-        last.is_none_or(|(last, when)| last != mark || now.saturating_sub(when) >= Hearing::HELD)
+        let is_new = last.is_none_or(|(last, when)| last != mark || now.saturating_sub(when) >= Hearing::HELD);
+        is_new.then_some(report)
     }
 }
 

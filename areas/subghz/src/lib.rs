@@ -18,9 +18,9 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Touch, leap};
+use oxiflipper_ports::codes::{Name, Step as CounterMoves, Strength};
 use oxiflipper_ports::{Limits, Region};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
-use oxiflipper_subghz::{Name, Step as CounterMoves, Strength};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, Change, Choice, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot,
     Step, To, Told,
@@ -77,8 +77,8 @@ use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
 pub use work::{
     Changes, Counter, Fault, Finding, Found, Heard, How, Inside, Kind, Learning, List, ListEdit, Listening, Lists,
-    Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Tables, Wants, Watching, What,
-    Where, Which, Work, Wrong,
+    Meaning, Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Tables, Wants, Watching,
+    What, Where, Which, Work, Wrong,
 };
 
 /// Where `.sub` files are, here and in Momentum.
@@ -255,7 +255,7 @@ impl Subghz {
             sent: 0,
             closes_after: 0,
             key: [0; 8],
-            which: Which::Key(oxiflipper_subghz::Key::Ok),
+            which: Which::Key(oxiflipper_ports::codes::Key::Ok),
         }
     }
 
@@ -636,7 +636,7 @@ impl Subghz {
                 self.is_unwatched = true;
                 STAY
             }
-            Work::Roll(_) => self.was_rolled(failure),
+            Work::Roll { .. } => self.was_rolled(failure),
             Work::LookForNames => {
                 if self.taken().is_none() {
                     self.set_taken(0);
@@ -937,7 +937,7 @@ impl Area for Subghz {
         let place = self.way.top();
         let sending = match place.sent {
             Sent::Now(key) => Some((key, How::Held)),
-            Sent::ToItsEnd => Some((oxiflipper_subghz::Key::Ok, How::Times(1))),
+            Sent::ToItsEnd => Some((oxiflipper_ports::codes::Key::Ok, How::Times(1))),
             Sent::Nothing | Sent::Done => None,
         };
         if let Some((key, how)) = sending {
@@ -954,7 +954,10 @@ impl Area for Subghz {
             Screen::Saving(about) => {
                 self.what(about).map(|what| Work::Save { what, name: Line::of(self.chosen_name()) })
             }
-            Screen::Names(About::New) if !self.has_numbers() => self.making().map(|(model, _)| Work::Roll(model)),
+            Screen::Names(About::New) if !self.has_numbers() => {
+                self.making().map(|(model, _)| Work::Roll { model, typed: None })
+            }
+            Screen::TypeNumber(part) => self.check_typed(part),
             Screen::Signals if !self.waiting.is_read => Some(Work::LookBack),
             Screen::Listen { is_on: false } if self.from_card == FromCard::Wanted => Some(Work::Recall),
             // Before the recording begins, which would be cut in two by it.

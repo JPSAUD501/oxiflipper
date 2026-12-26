@@ -6,9 +6,9 @@ use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::pairs::{End, Heard, Pairs, Reading, Span};
 use super::{Bits, Kind, Listener};
+use crate::Lock;
+use crate::count::{around, next};
 use crate::keeloq::{decrypt, discriminator, encrypt, key_of_remote};
-use crate::owner::Lock;
-use crate::remote::{around, next};
 use crate::sender::Find;
 use crate::{
     Code, Extra, Fact, Key, Learning, Maker, MakerKey, Name, Owner, Press, Protocol, Refused, Remote, Secret, Step,
@@ -176,13 +176,9 @@ impl Kind for KeeLoq {
     type Listener = Ears;
     type Frame = u64;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let halves = Halves::of(code);
-        tell(Fact::Serial(halves.serial().into()));
+        tell(Fact::serial(halves.serial().into()));
         tell(Fact::Button(halves.button(), None));
         if let Some(counter) = Self::remote(code, secret).and_then(|remote| remote.counter) {
             tell(Fact::Counter(counter));
@@ -190,7 +186,7 @@ impl Kind for KeeLoq {
         tell(Fact::Fixed(halves.fixed));
         tell(Fact::Hopping(halves.hopping));
         let maker = maker(code, secret);
-        tell(Fact::Maker(maker));
+        tell(Fact::Maker);
         if let Some(maker) = maker.filter(|maker| maker.as_str() == BFT) {
             tell(Fact::Seed(Some(seed(&maker, code.maker().seed, halves.serial()))));
         }
@@ -273,8 +269,7 @@ impl Kind for KeeLoq {
     }
 
     fn blank(bits: u16) -> Option<Code> {
-        let blank = Code::heard(Protocol::KeeLoq, bits, 0).with(Extra::Maker(Maker::default()));
-        Self::fits(bits).then_some(blank)
+        Some(Code::new(Protocol::KeeLoq, bits, 0)?.with(Extra::Maker(Maker::default())))
     }
 
     fn owner_without_key(code: &Code) -> Option<Owner> {

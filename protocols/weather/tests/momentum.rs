@@ -3,10 +3,10 @@
 //! The same signals and files as the C of Weather Station and TPMS Reader (`tools/codes/weather`) and as the weather
 //! sensors of Momentum's own firmware (`tools/oracle`), and the messages that are published for some sensors.
 
+use oxiflipper_codes::{Preset, Radio};
 use oxiflipper_files::{Decimal, Error, Fault, Writer, parts};
 use oxiflipper_golden::{Case, unquote};
 use oxiflipper_signal::{Decoder, Level, Pulse};
-use oxiflipper_subghz::{Preset, Radio};
 use oxiflipper_weather::{
     Added, Battery, Heard, Latest, Reading, Receiver, Saved, SavedReader, Sensor, Tire, TireReceiver,
 };

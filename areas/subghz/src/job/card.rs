@@ -6,18 +6,19 @@ use core::ops::{ControlFlow, Range};
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, free_name};
 use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Place, Update, header};
+use oxiflipper_ports::codes::{
+    BinRaw, Cipher, Code, Codes, Edit, Extra, Maker, Name, Preset, Radio, Refused, Registers, Remote, Saved, Secret,
+    Settings, SettingsReader, Signal,
+};
 use oxiflipper_ports::{Files, Folder, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
-use oxiflipper_subghz::{
-    BinRaw, Cipher, Code, Edit, Extra, Maker, Name, Preset, Radio, Refused, Registers, Remote, Saved, Secret, Settings,
-    SettingsReader, Signal,
-};
 use oxiflipper_ui::{Language, options::Value as _};
 
 use super::air::go_through;
 use super::{SIGNALS, Trouble, owner, path_of, place, read, report, secret, secret_of_new, update};
 use crate::{
-    Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Model, Modulation, Opened, What,
+    Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
+    Numbers, Opened, What,
     edit::{fits_counter, has_mode},
     held::is_same_remote,
     name::{PROPOSED, moment as named},
@@ -133,17 +134,26 @@ pub async fn name_draft(name: &str, files: &mut Files<'_>) -> Result<(), Trouble
     Ok(())
 }
 
-/// The numbers of a new remote, once it is sure that it can be made.
+/// The numbers of a new remote, once it is sure that it can be made. Those that somebody typed are as such a remote would
+/// have them.
 pub async fn roll(
     model: Model,
+    typed: Option<Numbers>,
     files: &mut Files<'_>,
     cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
     random: &dyn Random,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let recipe = model.recipe();
-    secret_of_new(files, cipher, recipe).await?;
-    tell.fact(Found::Rolled(recipe.roll(random))).await;
+    let numbers = match typed {
+        Some(typed) => recipe.checked(codes, typed).ok_or(Trouble::Invalid)?,
+        None => {
+            secret_of_new(files, cipher, recipe).await?;
+            recipe.roll(codes, random)
+        }
+    };
+    tell.fact(Found::Rolled(numbers)).await;
     Ok(())
 }
 
@@ -156,14 +166,16 @@ pub async fn create<'f>(
     is_numbered: bool,
     files: &'f mut Files<'_>,
     cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
     random: &dyn Random,
     tell: &Tell<'_, Found>,
 ) -> Result<Saving<'f>, Trouble> {
-    number(path, is_numbered, files, tell).await?;
     let recipe = model.recipe();
+    let numbers = recipe.given(recipe.roll(codes, random), given);
+    let numbers = numbers.and_then(|numbers| recipe.checked(codes, numbers)).ok_or(Trouble::Invalid)?;
+    number(path, is_numbered, files, tell).await?;
     let secret = secret_of_new(files, cipher, recipe).await?;
-    let numbers = recipe.given(recipe.roll(random), given).ok_or(Trouble::Invalid)?;
-    let code = recipe.code(&numbers, &secret)?;
+    let code = recipe.code(codes, &numbers, &secret)?;
     Ok(write(files, place(path.as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
 
@@ -172,6 +184,7 @@ pub async fn save<'f>(
     name: &str,
     files: &'f mut Files<'_>,
     cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
     held: &Held,
 ) -> Result<Saving<'f>, Trouble> {
     let file = file_of(name);
@@ -183,7 +196,7 @@ pub async fn save<'f>(
     if let What::New { model, numbers } = what {
         let recipe = model.recipe();
         let secret = secret_of_new(files, cipher, recipe).await?;
-        let code = recipe.code(numbers, &secret)?;
+        let code = recipe.code(codes, numbers, &secret)?;
         return Ok(write(files, to, &Kept::Code(code), &recipe.radio()).await?);
     }
     let mut from = files.open(place(path_of(what).unwrap_or_default())?).await?;
@@ -197,6 +210,7 @@ pub async fn open(
     what: &What,
     files: &mut Files<'_>,
     cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
@@ -234,11 +248,11 @@ pub async fn open(
     };
     let kind = match (signal, file) {
         (Signal::Code(code), _) => {
-            let (code, secret) = secret(files, cipher, code).await;
+            let (code, secret) = secret(files, cipher, codes, code).await;
             if let What::Heard(at) = what {
                 held.change(*at, &code);
             }
-            Kind::Code { code, secret, mode }
+            Kind::Code { code, means: Meaning::read(codes, &code, &secret), mode }
         }
         (Signal::BinRaw, _) => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
         (Signal::Raw(from), Some(mut file)) => {
@@ -274,6 +288,7 @@ pub async fn change<'f>(
     to: &Changes,
     files: &'f mut Files<'_>,
     cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
 ) -> Result<Saving<'f>, Trouble> {
     let mut bits = BinRaw::EMPTY;
     let (saved, _) = read(files, path, &mut bits).await?;
@@ -281,7 +296,7 @@ pub async fn change<'f>(
         Signal::Code(code) if to.mode.is_some_and(|mode| !has_mode(code.protocol(), mode)) => {
             return Err(Trouble::Invalid);
         }
-        Signal::Code(code) if to.are_in_code() => Some(changed(code, to, files, cipher).await?),
+        Signal::Code(code) if to.are_in_code() => Some(changed(code, to, files, cipher, codes).await?),
         Signal::BinRaw | Signal::Raw(_) if to.are_in_code() || to.mode.is_some() => {
             return Err(Refused::CannotBeSent.into());
         }
@@ -292,10 +307,16 @@ pub async fn change<'f>(
 }
 
 /// The remote as somebody wants it.
-async fn changed(code: Code, to: &Changes, files: &mut Files<'_>, cipher: &mut dyn Cipher) -> Result<Code, Trouble> {
+async fn changed(
+    code: Code,
+    to: &Changes,
+    files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
+) -> Result<Code, Trouble> {
     let protocol = code.protocol();
-    let (mut code, mut secret) = secret(files, cipher, code).await;
-    let old = code.remote(&secret).ok_or(Refused::CannotBeSent)?;
+    let (mut code, mut secret) = secret(files, cipher, codes, code).await;
+    let old = codes.remote(&code, &secret).ok_or(Refused::CannotBeSent)?;
     if let Some(name) = &to.maker {
         let Extra::Maker(Maker { seed, .. }) = *code.extra() else { return Err(Trouble::Invalid) };
         let owner = owner(files, cipher, name.as_str()).await.ok_or(Refused::NoMaker)?;
@@ -313,19 +334,19 @@ async fn changed(code: Code, to: &Changes, files: &mut Files<'_>, cipher: &mut d
         Some(counter) if protocol.is_rolling() && fits_counter(protocol, counter) => Some(counter),
         Some(_) => return Err(Trouble::Invalid),
         // It goes on from where it was. When nobody could read that before, the new key or seed may be the one that can.
-        None => old.counter.or_else(|| code.remote(&secret)?.counter),
+        None => old.counter.or_else(|| codes.remote(&code, &secret)?.counter),
     };
     if protocol.is_rolling() && counter.is_none() {
         return Err(Refused::NoMaker.into());
     }
     let button = to.button.unwrap_or(old.button);
     let serial = to.serial.map_or(old.serial, u64::from);
-    let code = match code.with_remote(&Remote { serial, button, counter }, &secret) {
+    let code = match codes.with_remote(&code, &Remote { serial, button, counter }, &secret) {
         Err(Refused::NoSuchButton) => return Err(Trouble::Invalid),
         code => code?,
     };
     // A number that is too long loses its first digits, and some buttons say something else in the place of the counter.
-    let is_it = code.remote(&secret).is_some_and(|remote| {
+    let is_it = codes.remote(&code, &secret).is_some_and(|remote| {
         (remote.serial, remote.button, remote.counter.is_some()) == (serial, button, counter.is_some())
     });
     if is_it { Ok(code) } else { Err(Trouble::Invalid) }
@@ -341,7 +362,7 @@ pub async fn list(folder: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -
 
 /// The name of the file that has this remote. It is not looked for in the folders of the person, and a file that makes no
 /// sense is another one.
-pub async fn known(code: &Code, files: &mut Files<'_>) -> Option<Line> {
+pub async fn known(code: &Code, files: &mut Files<'_>, codes: &dyn Codes) -> Option<Line> {
     let mut found = None;
     let mut bits = BinRaw::EMPTY;
     let looked = each(SIGNALS.itself(), files, async |files, name, is_folder| {
@@ -350,7 +371,7 @@ pub async fn known(code: &Code, files: &mut Files<'_>) -> Option<Line> {
         }
         let path = Line::from_format(format_args!("{}/{}", crate::FOLDER, name.as_str()));
         if let Ok((Saved { signal: Signal::Code(other), .. }, _)) = read(files, path.as_str(), &mut bits).await
-            && is_same_remote(&other, code)
+            && is_same_remote(codes, &other, code)
         {
             found = Some(Line::of(name_of(name.as_str())));
             return ControlFlow::Break(());

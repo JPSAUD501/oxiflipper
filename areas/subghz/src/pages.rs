@@ -8,9 +8,9 @@ use oxiflipper_design::{
     Action, Content, Detail, Details, Dial, Dialing, Fact, Icon, Key, Line, List as Rows, Message, Name, Picture,
     Question, Row, Text, View,
 };
+use oxiflipper_ports::codes::Settings;
 use oxiflipper_ports::{Band, Region};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_subghz::Settings;
 use oxiflipper_ui::{Around, Both, Change, Choice, Shown, Sight, Step, words::common};
 
 use crate::{

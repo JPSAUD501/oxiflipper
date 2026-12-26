@@ -3,7 +3,7 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use super::{Kind, Listener};
-use crate::remote::around;
+use crate::count::around;
 use crate::sender::Find;
 use crate::{Action, Code, Fact, PinKey, Press, Protocol, Refused, Remote, Secret, Step as CounterStep};
 
@@ -137,10 +137,6 @@ impl Kind for SecurityPlus1 {
     /// The digits as they are sent, in two bits each, the first one the highest.
     type Frame = [u64; 2];
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let fixed = fixed(code);
         let part = |from: u32, count: u32| fixed / 3_u32.pow(from) % 3_u32.pow(count);
@@ -148,7 +144,7 @@ impl Kind for SecurityPlus1 {
         let identity = [part(1, 1) as u8, part(2, 1) as u8];
         tell(Fact::Identity(identity));
         if identity[1] == 0 {
-            tell(Fact::Serial(part(3, 7).into()));
+            tell(Fact::serial(part(3, 7).into()));
             tell(Fact::Button(button, None));
             match part(10, 9) as u16 {
                 pin @ ..=9999 => tell(Fact::Pin(pin)),
@@ -162,7 +158,7 @@ impl Kind for SecurityPlus1 {
             }
         } else {
             let action = [Action::Middle, Action::Left, Action::Right].get(usize::from(button)).copied();
-            tell(Fact::Serial((fixed / 27).into()));
+            tell(Fact::serial((fixed / 27).into()));
             tell(Fact::Button(button, action));
         }
         tell(Fact::Counter(code.key() as u32));
@@ -203,7 +199,7 @@ impl Kind for SecurityPlus1 {
 
     /// A remote and not a keypad.
     fn blank(bits: u16) -> Option<Code> {
-        Self::fits(bits).then(|| code(9 + 3, 0))
+        (bits == BITS).then(|| code(9 + 3, 0))
     }
 
     fn frame(code: &Code, _secret: &Secret) -> Result<[u64; 2], Refused> {

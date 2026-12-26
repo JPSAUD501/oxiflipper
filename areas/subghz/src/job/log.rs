@@ -7,8 +7,8 @@
 
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_ports::Files;
+use oxiflipper_ports::codes::{BinRaw, Codes, Name, Radio, Saved, Signal, Strength, SubReader};
 use oxiflipper_storage::{Error, File};
-use oxiflipper_subghz::{BinRaw, Name, Radio, Saved, Signal, Strength, SubReader};
 
 use super::{Tell, Trouble, card, place, read, report};
 use crate::{DRAFT, Found, HEARD, Held, Kept, Moment, Of, Report, Where, heard::Rows, held::When};
@@ -189,7 +189,12 @@ fn code_of(text: &[u8], bits: &mut BinRaw) -> Option<Saved> {
     reader.finish().ok()
 }
 
-pub async fn recall(files: &mut Files<'_>, held: &mut Held, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+pub async fn recall(
+    files: &mut Files<'_>,
+    codes: &dyn Codes,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
     held.empty();
     let Some(mut file) = open(files).await? else { return Ok(()) };
     let mut text = [0; SLOT];
@@ -226,7 +231,7 @@ pub async fn recall(files: &mut Files<'_>, held: &mut Held, tell: &Tell<'_, Foun
         if let Some((Report::Page(page), _)) = report::recall(&text) {
             held.put_text(at, page.text.as_str());
         }
-        if let Some(mut heard) = held.heard(at, Strength(beside.strength)) {
+        if let Some(mut heard) = held.heard(codes, at, Strength(beside.strength)) {
             heard.maker = beside.saved_as.or(heard.maker);
             tell.fact(Found::Heard(heard)).await;
         }

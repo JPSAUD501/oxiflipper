@@ -209,7 +209,7 @@ impl Subghz {
             Screen::Found => match self.choices().nth(row) {
                 Some(Choice::Save) => self.go_names(About::Heard),
                 Some(Choice::Send) => {
-                    self.way.top_mut().sent = crate::Sent::Now(oxiflipper_subghz::Key::Ok);
+                    self.way.top_mut().sent = crate::Sent::Now(oxiflipper_ports::codes::Key::Ok);
                     Change::Moved.into()
                 }
                 Some(Choice::Details) => self.go(Screen::Details(About::Heard)),
@@ -221,7 +221,7 @@ impl Subghz {
                 if let Some(heard) = self.rows.get(of, row).copied() {
                     self.heard = heard.at;
                     if touch == Touch::Hold(Key::Ok) && heard.can_be_sent() {
-                        self.way.top_mut().sent = crate::Sent::Now(oxiflipper_subghz::Key::Ok);
+                        self.way.top_mut().sent = crate::Sent::Now(oxiflipper_ports::codes::Key::Ok);
                         return Change::Moved.into();
                     }
                     return self.go(Screen::Found);

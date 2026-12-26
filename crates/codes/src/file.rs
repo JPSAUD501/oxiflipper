@@ -6,7 +6,6 @@ use oxiflipper_files::{
     Change, Data, Decimal, Error, Fault, Field, Header, Kind, Line, Part, Place, Update, Value, header,
 };
 
-use crate::protocols::princeton::{GUARD, checked_guard};
 use crate::{BinRaw, Code, Extra, Maker, Name, Pace, Preset, Protocol, Registers, preset};
 
 /// How the radio was set when the signal was heard, and so how it has to be sent.
@@ -303,7 +302,7 @@ impl<'b> SubReader<'b> {
         let code = Code::new(protocol, bits, first).ok_or(Error { line, fault: Fault::OutOfRange })?;
         let extra = match protocol {
             Protocol::Princeton => {
-                let guard = self.guard.and_then(checked_guard).or(Some(GUARD));
+                let guard = self.guard.and_then(Pace::guard).or(Some(Pace::GUARD));
                 Extra::Pace(Pace { pulse: self.pulse.ok_or(missing("TE"))?, guard })
             }
             Protocol::Smc5326 | Protocol::HoltekHt12x | Protocol::Legrand => {

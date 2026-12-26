@@ -6,18 +6,18 @@ use core::num::NonZeroU32;
 
 use oxiflipper_design::{Alphabet, Dial, Keyboard, Line, Text};
 use oxiflipper_gps::Time;
-use oxiflipper_pocsag::{Call, Function, Speed};
+use oxiflipper_ports::codes::{Code, Extra, Fact, Maker, Name, Owner, Pace, Protocol, Remote, Strength};
+use oxiflipper_ports::ears::pages::{Call, Function, Speed};
+use oxiflipper_ports::ears::weather::{Reading, Sensor, Tire, TireSensor};
 use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{Code, Extra, Name, New, Owner, Pace, Protocol, Remote, Secret, Strength};
 use oxiflipper_ui::Choice;
-use oxiflipper_weather::{Reading, Sensor, Tire, TireSensor};
 
 use crate::{
     About, Asked, Brand, Counter, Fault, Folder, For, FromCard, Gist, Gps, Heard, HearsFrom, Kind, List, ListEdit,
-    Lists, Model, Modulation, Module, Numbers, Of, Opened, Options, Page, Part, Place, Problem, Report, Screen, Sent,
-    Sheet, Sky, Strongest, Subghz, Waiting, What, Where, Why, Wrong,
+    Lists, Meaning, Model, Modulation, Module, Numbers, Of, Opened, Options, Page, Part, Place, Problem, Report,
+    Screen, Sent, Sheet, Sky, Strongest, Subghz, Waiting, What, Where, Why, Wrong,
     lessons::{Course, Does, Whose},
     make::Making,
     name::Naming,
@@ -132,25 +132,34 @@ fn under(mut area: Subghz, sky: Sky) -> Subghz {
     area
 }
 
+/// What the protocol of a code says about it.
+fn means(serial: u64, button: u8, counter: Option<u32>, arrows: [Option<u8>; 4], more: &[Fact]) -> Meaning {
+    let mut facts = [None; Fact::MOST];
+    let first = [Some(Fact::serial(serial)), Some(Fact::Button(button, None)), counter.map(Fact::Counter)];
+    let all = first.into_iter().flatten().chain(more.iter().copied());
+    facts.iter_mut().zip(all).for_each(|(place, fact)| *place = Some(fact));
+    Meaning { remote: Some(Remote { serial, button, counter }), arrows, facts }
+}
+
 fn simple() -> Option<Kind> {
     let pace = Pace { pulse: 400, guard: Some(30) };
     let code = Code::new(Protocol::Princeton, 24, 0x5C_3F01)?.with(Extra::Pace(pace));
-    Some(Kind::Code { code, secret: Secret::None, mode: 0 })
+    let means = means(0x5_C3F0, 1, None, [2, 4, 8, 0xF].map(Some), &[Fact::Pulse(400), Fact::Guard(30)]);
+    Some(Kind::Code { code, means, mode: 0 })
 }
 
 /// One whose counter moves, and that has more than one button.
 fn rolling() -> Option<Kind> {
-    let secret = Secret::Maker(Owner::HCS101);
-    let remote = Remote { serial: 0x1A_3F01, button: 2, counter: Some(0x01F3) };
-    let code = New { protocol: Protocol::KeeLoq, bits: 64, remote, seed: None }.code(&secret).ok()?;
-    Some(Kind::Code { code, secret, mode: 0 })
+    let maker = Maker { name: Some(*Owner::HCS101.name()), seed: None };
+    let code = Code::new(Protocol::KeeLoq, 64, 0x0004_CF80_80FC_5804)?.with(Extra::Maker(maker));
+    let more = [Fact::Fixed(0x201A_3F01), Fact::Hopping(0x01F3_2000), Fact::Maker];
+    Some(Kind::Code { code, means: means(0x1A_3F01, 2, Some(0x01F3), [1, 4, 8, 0xA].map(Some), &more), mode: 0 })
 }
 
 /// One whose buttons have words.
 fn alarm() -> Option<Kind> {
-    let remote = Remote { serial: 0x2A7, button: 0xE, counter: None };
-    let code = New { protocol: Protocol::GangQi, bits: 34, remote, seed: None }.code(&Secret::None).ok()?;
-    Some(Kind::Code { code, secret: Secret::None, mode: 0 })
+    let code = Code::new(Protocol::GangQi, 34, 0x2A7_7904)?;
+    Some(Kind::Code { code, means: means(0x2A7, 0xE, None, [Some(0xD), Some(0xB), Some(0x7), None], &[]), mode: 0 })
 }
 
 const RECORDING: Option<Kind> = Some(Kind::Recording { milliseconds: 3_200, pulses: 1_284 });
@@ -183,7 +192,7 @@ fn making(screen: Screen, model: Model, first: u64) -> Subghz {
     let naming = Naming { taken: Some(0), name: Text::of("Garagem"), keyboard: None };
     let names = Screen::Names(About::New);
     let area = if screen == names { blank(names) } else { over(names, screen) };
-    with(area, Sheet::Making(Making { model, numbers, naming }))
+    with(area, Sheet::Making(Making { model, numbers, is_typed: false, naming }))
 }
 
 fn dial(mut area: Subghz, text: &str) -> Subghz {

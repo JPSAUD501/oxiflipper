@@ -5,8 +5,8 @@
 
 use core::fmt::{self, Write};
 
+use oxiflipper_codes::{Preset, Registers};
 use oxiflipper_files::{Data, Error, Fault, Field, Header, Items, Kind, Line, Part, header};
-use oxiflipper_subghz::{Preset, Registers};
 
 use crate::{Call, Function, Heard, Page, Speed};
 

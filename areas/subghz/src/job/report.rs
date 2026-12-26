@@ -8,12 +8,12 @@ use core::ops::ControlFlow;
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::{self as files, Data, Decimal, Line as Written, Part, Place, Value, Writer};
-use oxiflipper_pocsag::{self as pocsag, Call, Function, PageFile, PageReader, Speed};
+use oxiflipper_ports::codes::{Codes, Position, Radio};
+use oxiflipper_ports::ears::pages::{self, Call, Function, PageFile, PageReader, Speed};
+use oxiflipper_ports::ears::weather::{self, SavedReader};
 use oxiflipper_ports::{Files, Saving};
 use oxiflipper_storage::{Error, Stamp};
-use oxiflipper_subghz::{Position, Radio};
 use oxiflipper_ui::{Choice, options::Value as _};
-use oxiflipper_weather::{self as weather, SavedReader};
 
 use super::{Trouble, log, place};
 use crate::{
@@ -39,6 +39,7 @@ pub async fn make_room(
 
 /// Finds a place for a report and tells it, as [`keep`](super::air::keep) does for a code.
 pub async fn keep(
+    codes: &dyn Codes,
     report: Report,
     moment: &Moment,
     repeats: Repeats,
@@ -48,7 +49,7 @@ pub async fn keep(
 ) -> Option<(u8, bool)> {
     let mut news = [None, None];
     let mut places = news.iter_mut();
-    let at = held.keep_report(report, moment, repeats, when_full, &mut |found| {
+    let at = held.keep_report(codes, report, moment, repeats, when_full, &mut |found| {
         if let Some(place) = places.next() {
             *place = Some(found);
         }
@@ -79,7 +80,7 @@ pub async fn write(report: &Report, radio: &Radio, when: Stamp, to: &mut Saving<
         Report::Tire(tire) => weather::Heard::Tire(*tire),
         Report::Page(page) => {
             // It came out of a page, so it goes into one.
-            let page = pocsag::Heard::new(page.call, page.text.as_str().as_bytes()).map_err(|_| Error::Corrupt)?;
+            let page = pages::Heard::new(page.call, page.text.as_str().as_bytes()).map_err(|_| Error::Corrupt)?;
             return to.write_text(PageFile::new(page.page(), radio.frequency, &radio.preset).lines()).await;
         }
     };

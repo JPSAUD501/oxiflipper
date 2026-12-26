@@ -193,7 +193,7 @@ pub(crate) trait Paired: Kind {
     /// The code in these bits, if it is one.
     fn code(bits: Bits) -> Option<Code> {
         let count = bits.count().into();
-        Self::fits(count).then(|| Code::heard(Self::PROTOCOL, count, bits.number()))
+        Code::new(Self::PROTOCOL, count, bits.number())
     }
 }
 

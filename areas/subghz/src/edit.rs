@@ -8,9 +8,9 @@ use oxiflipper_design::{
     Action, Alphabet, Content, Detail, Details, Fact as Shows, Icon, Keyboard, List, Message, Name, Picture, Row,
     Touch, View,
 };
+use oxiflipper_ports::codes::Protocol;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::Protocol;
 use oxiflipper_ui::{Around, Both, Change, Errand, Route, Shown, Sight, Step, Target, Thing, words::common};
 
 use crate::{
@@ -156,7 +156,7 @@ impl Subghz {
     /// Where a counter that moves is now.
     pub(crate) fn counter(&self) -> Option<u32> {
         match &self.facts()?.kind {
-            Kind::Code { code, secret, .. } if code.protocol().is_rolling() => code.remote(secret)?.counter,
+            Kind::Code { code, means, .. } if code.protocol().is_rolling() => means.remote?.counter,
             _ => None,
         }
     }
@@ -408,13 +408,13 @@ impl Subghz {
         const FOLDER_NAME: Both = Both("Folder", "Pasta");
         let number = |number: u32| Value::from_format(format_args!("{number}"));
         match &opened.kind {
-            Kind::Code { code, secret, .. } => {
+            Kind::Code { code, means, .. } => {
                 tell(TYPE, Value::of(code.protocol().name()));
                 let digits = usize::from(code.bits()).div_ceil(4).min(16);
                 tell(Both("Code", "Código"), Value::from_format(format_args!("{:0digits$X}", code.key())));
                 tell(BITS, number(code.bits().into()));
-                code.facts(secret, |fact| {
-                    let (words, value) = facts::row(fact, sight.language());
+                means.facts().for_each(|fact| {
+                    let (words, value) = facts::row(fact, code, sight.language());
                     tell(words, value);
                 });
             }

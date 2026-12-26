@@ -6,7 +6,8 @@
 use std::num::NonZeroU32;
 
 use oxiflipper_area_subghz::{
-    Found, Gist, Heard, How, Kind, Model, Modulation, Numbers, Opened, Origin, Report, Sending, Strongest, What, Work,
+    Found, Gist, Heard, How, Kind, Meaning, Model, Modulation, Numbers, Opened, Origin, Report, Sending, Strongest,
+    What, Work,
 };
 use oxiflipper_catalog::{self as catalog, System};
 use oxiflipper_design::{Color, Key, Line, Turn};
@@ -18,7 +19,8 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
-    Code, Extra, Learning, MakerKey, Name, New, Owner, Pace, Preset, Protocol, Radio, Remote, Secret, Strength,
+    Code, Codes, Engine, Extra, Learning, MakerKey, Name, New, Owner, Pace, Preset, Protocol, Radio, Remote, Secret,
+    Strength,
 };
 use oxiflipper_ui::{By, Ending, Language, Order, Told, Work as _, settings::LockAfter};
 use oxiflipper_weather::{Reading, Sensor};
@@ -55,7 +57,7 @@ struct Air {
     /// What the next sending says before it fails.
     barred: Option<Barred>,
     /// What every file says, when it is not the one of [`opened`].
-    code: Option<(Code, Secret)>,
+    code: Option<(Code, Meaning)>,
     /// How what goes on goes on, whenever the screen makes another one of it.
     changed: Vec<How>,
 }
@@ -89,8 +91,8 @@ impl Air {
         match work {
             Work::Open { .. } | Work::Change { .. } => {
                 let mut opened = opened();
-                if let Some((code, secret)) = self.code {
-                    opened.kind = Kind::Code { code, secret, mode: 0 };
+                if let Some((code, means)) = self.code {
+                    opened.kind = Kind::Code { code, means, mode: 0 };
                 }
                 if let Work::Open { what: What::File(path) } = work
                     && path.as_str() == TAPE
@@ -132,7 +134,7 @@ impl Air {
             | Work::ReadRegion => {
                 return self.going = Some(order);
             }
-            Work::Roll(_) => match self.dice {
+            Work::Roll { typed, .. } => match typed.or(self.dice) {
                 Some(numbers) => tell(Told::Found(catalog::Found::Subghz(Found::Rolled(numbers)))),
                 None => return tell(Told::Over(Ending::Failed(ProblemCode::Unsupported))),
             },
@@ -220,17 +222,19 @@ fn code() -> Code {
 }
 
 /// One of a FAAC, which has two ways to be taught.
-fn rolling() -> (Code, Secret) {
+fn rolling() -> (Code, Meaning) {
     let name = Name::new("FAAC_SLH").expect("it is short");
     let owner = Owner::of(&MakerKey { name, learning: Learning::Faac, key: 0x0102_0304_0506_0708 });
     let secret = Secret::Maker(owner.expect("it is known how it is used"));
     let remote = Remote { serial: 0xA5_3F01, button: 6, counter: Some(2) };
-    let code = New { protocol: Protocol::FaacSlh, bits: 64, remote, seed: Some(7) }.code(&secret);
-    (code.expect("it can be made"), secret)
+    let (codes, new) = (Engine::default(), New { protocol: Protocol::FaacSlh, bits: 64, remote, seed: Some(7) });
+    let code = codes.create(&new, &secret).expect("it can be made");
+    (code, Meaning::read(&codes, &code, &secret))
 }
 
 fn opened() -> Opened {
-    let kind = Kind::Code { code: code(), secret: Secret::None, mode: 0 };
+    let code = code();
+    let kind = Kind::Code { code, means: Meaning::read(&Engine::default(), &code, &Secret::None), mode: 0 };
     let modulation = Some(Modulation::Am650);
     Opened { frequency: 433_920_000, modulation, place: None, kind, when: Stamp::EARLIEST }
 }
@@ -604,8 +608,8 @@ fn a_program_chooses_a_new_remote_from_what_can_be_made() {
     let mut port = Port::new();
     port.ask(&Request::SubghzCreate(SubghzCreate { is_numbered: true, ..gate })).expect("it makes one");
     port.find(is_taken);
-    let (code, secret) = rolling();
-    let kind = Kind::Code { code, secret, mode: 0 };
+    let (code, means) = rolling();
+    let kind = Kind::Code { code, means, mode: 0 };
     port.find(Found::Opened(Opened { kind, ..opened() }));
     port.end(Ending::Done);
     let JobFound::SubghzCreate(result) = port.device.shell.found() else { panic!("it has no answer") };

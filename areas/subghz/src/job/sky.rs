@@ -4,8 +4,8 @@ use core::iter;
 
 use oxiflipper_app::Tell;
 use oxiflipper_gps::{Receiver, SPEEDS};
+use oxiflipper_ports::codes::Cipher;
 use oxiflipper_ports::{Barred, Clock, Files, Gps, Limits, Radio, Receiving, Region};
-use oxiflipper_subghz::Cipher;
 
 use super::air::TENTH;
 use super::{Trouble, secrets};

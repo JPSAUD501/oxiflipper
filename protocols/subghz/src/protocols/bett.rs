@@ -10,7 +10,6 @@ use crate::{Code, Fact, Protocol, Refused, Remote, Secret, Switches};
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Bett;
 
-const BITS: u16 = 18;
 const SHORT: u32 = 340;
 const LONG: u32 = 2000;
 const TOLERANCE: u32 = 150;
@@ -37,10 +36,6 @@ impl Paired for Bett {
 impl Kind for Bett {
     type Listener = Ears<Self>;
     type Frame = Code;
-
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
 
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::Switches(Switches::three(9, code.key() as u32)));

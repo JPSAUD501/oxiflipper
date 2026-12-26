@@ -2,8 +2,8 @@
 
 //! The files that keep one message of a sensor.
 
+use oxiflipper_codes::{Radio, RadioReader};
 use oxiflipper_files::{Data, Decimal, Error, Fault, Field, Header, Kind, Line, Part};
-use oxiflipper_subghz::{Radio, RadioReader};
 
 use crate::{Battery, More, Reading, Sensor, Temperature, Tire, TireSensor};
 

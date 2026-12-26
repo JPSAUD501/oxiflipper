@@ -2059,14 +2059,11 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-gps",
- "oxiflipper-pocsag",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
- "oxiflipper-subghz",
  "oxiflipper-ui",
- "oxiflipper-weather",
 ]
 
 [[package]]
@@ -2334,6 +2331,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-codes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-signal",
+]
+
+[[package]]
 name = "oxiflipper-color-guess"
 version = "0.1.0"
 dependencies = [
@@ -2419,6 +2424,15 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-tones",
+]
+
+[[package]]
+name = "oxiflipper-ears"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-pocsag",
+ "oxiflipper-signal",
+ "oxiflipper-weather",
 ]
 
 [[package]]
@@ -2527,6 +2541,7 @@ dependencies = [
  "oxiflipper-cc1101",
  "oxiflipper-counter",
  "oxiflipper-design",
+ "oxiflipper-ears",
  "oxiflipper-edges",
  "oxiflipper-expansion",
  "oxiflipper-files",
@@ -2537,6 +2552,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-ports",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
@@ -3146,10 +3162,10 @@ dependencies = [
 name = "oxiflipper-pocsag"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
- "oxiflipper-subghz",
 ]
 
 [[package]]
@@ -3168,12 +3184,16 @@ name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-codes",
  "oxiflipper-design",
+ "oxiflipper-ears",
  "oxiflipper-edges",
  "oxiflipper-files",
  "oxiflipper-hid",
+ "oxiflipper-pocsag",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-weather",
 ]
 
 [[package]]
@@ -3185,6 +3205,7 @@ dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-client",
  "oxiflipper-design",
+ "oxiflipper-ears",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
@@ -3525,6 +3546,7 @@ dependencies = [
 name = "oxiflipper-subghz"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
@@ -3795,10 +3817,10 @@ dependencies = [
 name = "oxiflipper-weather"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
- "oxiflipper-subghz",
 ]
 
 [[package]]
