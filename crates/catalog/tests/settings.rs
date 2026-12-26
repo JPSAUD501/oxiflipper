@@ -441,6 +441,10 @@ fn to_format_needs_the_second_answer_and_goes_to_its_end() {
     assert_eq!(port.world.machine.deeds(), [format]);
     assert_eq!((port.world.endings.last(), port.world.machine.given_up()), (Some(&Ending::Done), 0));
     assert_eq!(port.device.screen(), "settings.card.ready");
+    // It waits for the person, because what this version keeps on a card went too.
+    port.wait(10_000);
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.screen(), "update.repair");
 }
 
 #[test]
@@ -529,6 +533,16 @@ fn a_program_gets_what_it_asked_for() {
     assert!(ask(&Request::CardRelease).contains("Released"));
     assert!(ask(&Request::CardUse).contains("InUse"));
     assert!(!port.world.endings.iter().any(|ending| matches!(ending, Ending::Failed(_))));
+}
+
+/// The card alone does not say it: it is in the files.
+#[test]
+fn a_program_reads_how_much_is_in_the_trash() {
+    let mut port = Port::with(&[(".trash/12/gate.sub", "a gate"), (".trash/12-6.txt", "")]);
+    port.ask(&Request::CardRead, None).expect("nothing is in its way");
+    port.wait(500);
+    let JobFound::CardRead(found) = port.device.shell.found() else { panic!("there is a card") };
+    assert_eq!((found.trash_count, found.trash_kilobytes, found.is_blocked), (1, 1, false));
 }
 
 #[test]
@@ -768,7 +782,7 @@ fn every_row_can_be_read_whatever_was_chosen() {
                 (chosen.clock.hours, chosen.clock.date) = (Hours::H12, DateOrder::YearFirst);
                 chosen.code = Code::new(&PASSCODE);
                 port.device.shell.home.dolphin.set_points(9_999);
-                chosen.dolphin.always_happy = true;
+                (chosen.dolphin.always_happy, chosen.look.has_color) = (true, true);
                 chosen.identity.name = OwnName::new("Wwwwwwww").unwrap_or_default();
                 (0..Alarms::MOST)
                     .for_each(|at| _ = chosen.alarms.put(None, Alarm::at(22, at as u8).expect("it exists")));

@@ -137,6 +137,7 @@ const KEYS_VIBRATE: &str = "vibration.keys";
 const ANGRIER_AFTER: &str = "dolphin.angrier_after";
 const LOCK_SECONDS: &str = "lock_shows.seconds";
 const DATE_ORDER: &str = "clock.date";
+const VIBRATION: &str = "vibration.on";
 
 impl Page {
     /// Those that open by name.
@@ -373,7 +374,7 @@ impl Page {
                 Item::Set("device.sound"),
                 Item::Set(KEYS_VIBRATE),
                 Item::Set("vibration.when"),
-                Item::Set("vibration.on"),
+                Item::Set(VIBRATION),
                 Item::Set("speaker.volume"),
                 Item::Favorite,
             ],
@@ -772,6 +773,9 @@ impl Rows<'_> {
             let words = setting.words.of(language);
             let change = Row::new(words, Action::press(self.sight.say(common::CHANGE)));
             match setting.kind {
+                Kind::Switch if name == VIBRATION && is_idle => {
+                    show(Row::fact(words, self.sight.say(Both("Pin in use", "Pino em uso"))));
+                }
                 Kind::Switch if is_idle => show(Row::fact(words, self.sight.say(OFF))),
                 Kind::Switch => show(change.detail(Detail::Switch(setting.now == "on"))),
                 Kind::Choice(give) => {
@@ -800,6 +804,8 @@ pub(crate) fn is_idle(settings: &Device, name: &str) -> bool {
     match name {
         LOCK_SECONDS => !settings.lock_shows.time,
         ANGRIER_AFTER => settings.dolphin.always_happy,
+        // The color light hangs on the pin of the motor.
+        VIBRATION => settings.look.has_color,
         _ => false,
     }
 }

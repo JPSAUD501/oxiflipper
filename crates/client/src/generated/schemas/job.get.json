@@ -1774,6 +1774,25 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "trash_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What was deleted and can come back."
+              },
+              "trash_kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "is_locked": {
+                "type": "boolean",
+                "description": "The card says that nothing may be written on it."
+              },
+              "is_blocked": {
+                "type": "boolean",
+                "description": "A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone."
               }
             },
             "required": [
@@ -1787,7 +1806,11 @@
               "revision",
               "serial",
               "made_in_month",
-              "made_in_year"
+              "made_in_year",
+              "trash_count",
+              "trash_kilobytes",
+              "is_locked",
+              "is_blocked"
             ]
           },
           "card_release": {

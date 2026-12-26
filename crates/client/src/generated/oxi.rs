@@ -474,6 +474,17 @@ pub struct CardReadResult {
     pub made_in_month: u32,
     #[prost(uint32, tag = "11")]
     pub made_in_year: u32,
+    /// What was deleted and can come back.
+    #[prost(uint32, tag = "12")]
+    pub trash_count: u32,
+    #[prost(uint32, tag = "13")]
+    pub trash_kilobytes: u32,
+    /// The card says that nothing may be written on it.
+    #[prost(bool, tag = "14")]
+    pub is_locked: bool,
+    /// A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone.
+    #[prost(bool, tag = "15")]
+    pub is_blocked: bool,
 }
 /// Nested message and enum types in `CardReadResult`.
 pub mod card_read_result {

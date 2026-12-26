@@ -1877,6 +1877,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-shortcuts",
  "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 

@@ -1993,6 +1993,13 @@ pub mod oxi {
         pub serial: u32,
         pub made_in_month: u32,
         pub made_in_year: u32,
+        /// What was deleted and can come back.
+        pub trash_count: u32,
+        pub trash_kilobytes: u32,
+        /// The card says that nothing may be written on it.
+        pub is_locked: bool,
+        /// A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone.
+        pub is_blocked: bool,
     }
 
     impl Write for CardReadResult<'_> {
@@ -2008,6 +2015,10 @@ pub mod oxi {
             to.number(9, u64::from(self.serial));
             to.number(10, u64::from(self.made_in_month));
             to.number(11, u64::from(self.made_in_year));
+            to.number(12, u64::from(self.trash_count));
+            to.number(13, u64::from(self.trash_kilobytes));
+            to.number(14, u64::from(self.is_locked));
+            to.number(15, u64::from(self.is_blocked));
         }
     }
 

@@ -13,8 +13,8 @@ use oxiflipper_ports::machine::{CardIs, Facts, Power, Speeds, Start, Trouble};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    Area, At, Both, Card, Change, Code, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route, Says, SdCard,
-    Settings as Device, Shown, Sight, Spot, Step, To, Told, Wish,
+    Area, At, Both, Card, CardProblem, Change, Code, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route,
+    Says, SdCard, Settings as Device, Shown, Sight, Spot, Step, To, Told, Wish,
     settings::{Alarm, Alarms, DateOrder, Days, OwnName},
     words::{LANGUAGE, card, common},
 };
@@ -99,7 +99,10 @@ enum Screen {
     /// No key does anything until it is over.
     Goes(Does, u8),
     /// The card was formatted.
-    Ready,
+    Ready {
+        /// What this version keeps on a card went with the rest, and can be put back.
+        puts_back: bool,
+    },
     /// How it went, once the device started again.
     Wiped {
         is_all: bool,
@@ -177,6 +180,9 @@ const FROM_INSIDE: &str = "inside";
 const FROM_ELSEWHERE: &str = "elsewhere";
 /// Said with "wiped", when some of the card may still be there.
 const SOME_IS_LEFT: &str = "some";
+/// Screens of other areas that keys lead to from here.
+const REPAIR: &str = "update.repair";
+const INTRO: &str = "home.start.language";
 
 /// The longest name that phones and USB take.
 const NAME_LENGTH: usize = 8;
@@ -230,7 +236,7 @@ impl Settings {
             Screen::Speed(_) | Screen::Speeds(..) | Screen::Trouble(Does::Measure, _) => "card.speed",
             Screen::Asks(Asks::Format, _)
             | Screen::Goes(Does::Format, _)
-            | Screen::Ready
+            | Screen::Ready { .. }
             | Screen::Trouble(Does::Format, _) => "card.format",
             Screen::Asks(Asks::Reset, _) | Screen::Trouble(Does::Reset, _) => "reset",
             Screen::Asks(Asks::Wipe, _) | Screen::Trouble(Does::Wipe, _) => "wipe",
@@ -269,7 +275,7 @@ impl Settings {
             Screen::Points(_) => (Page::Dolphin, Item::Points),
             Screen::Typing(_) => (Page::Name, Item::TypeName),
             Screen::Battery(_) => (Page::Battery, Item::Charge),
-            Screen::Card(_) | Screen::Ready => (Page::Card, Item::FreeSpace),
+            Screen::Card(_) | Screen::Ready { .. } => (Page::Card, Item::FreeSpace),
             Screen::About(_) => (Page::Index, Item::About),
             Screen::Out => (Page::Card, Item::UseCard),
             Screen::Trouble(Does::Card, _) => (Page::Card, Item::TakeOut),
@@ -674,6 +680,8 @@ impl Settings {
                 }
             }
             Screen::Speeds(..) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
+            Screen::About(_) if is_ok && around.has(INTRO) => Step::Go(Route::to(INTRO)),
+            Screen::Ready { puts_back: true } if is_ok => Step::Go(Route::to(REPAIR)),
             Screen::Battery(scroll) | Screen::Card(scroll) | Screen::About(scroll) | Screen::Speeds(_, scroll) => {
                 scroll.touch(touch);
                 stay
@@ -711,7 +719,7 @@ impl Settings {
             Screen::Out
             | Screen::Speed(_)
             | Screen::Goes(..)
-            | Screen::Ready
+            | Screen::Ready { .. }
             | Screen::Wiped { .. }
             | Screen::Trouble(..)
             | Screen::Saved
@@ -754,6 +762,11 @@ impl Settings {
             }
             Found::Trouble(trouble) => self.trouble = Some(trouble),
             Found::Card(card) => return self.find_card(card),
+            Found::Also(also) => {
+                if let Some(wanted) = &mut self.wanted {
+                    wanted.also = also;
+                }
+            }
             Found::Row(_) | Found::Count(_) => {
                 if let Screen::Hand(hand) = &mut self.screen {
                     return hand.find(found).into();
@@ -814,6 +827,11 @@ impl Settings {
                 Some(Trouble::InUse) => self.open(Screen::Trouble(Does::Card, Trouble::InUse)),
                 Some(trouble) if work == Work::TakeBack && trouble != Trouble::NoCard => {
                     self.known.card = Some(CardIs::NotRead);
+                    if let Some(SdCard::Bad(_)) = around.card() {
+                        // It says what failed, over the page.
+                        self.go(Screen::List(Page::Card, Item::NotRead));
+                        return Step::Card(CardProblem::Unusable.into());
+                    }
                     self.open(Screen::Out)
                 }
                 _ => {
@@ -831,7 +849,11 @@ impl Settings {
                 step
             }
             Work::Measure => self.fail(Does::Measure),
-            Work::Format { .. } if is_done => self.open(Screen::Ready),
+            Work::Format { .. } if is_done => {
+                // A program goes on with what it does, and nobody waits for a key.
+                let puts_back = self.wanted.is_none() && around.has(REPAIR);
+                self.open(Screen::Ready { puts_back })
+            }
             Work::Format { .. } => self.fail(Does::Format),
             // The device is about to start again, and this is the last thing that it shows.
             Work::Restart(_) | Work::Reset | Work::Wipe if is_done => Change::Stay.into(),
@@ -931,7 +953,7 @@ impl Area for Settings {
             _ if self.lack().is_some() => Says::Nothing,
             Screen::Speed(Some(_)) => Says::Signal(Signal::Working),
             Screen::Goes(..) => Says::Critical,
-            Screen::Ready | Screen::Wiped { is_all: true } | Screen::Saved | Screen::Removed => {
+            Screen::Ready { .. } | Screen::Wiped { is_all: true } | Screen::Saved | Screen::Removed => {
                 Says::Signal(Signal::Done)
             }
             Screen::Trouble(..) | Screen::Wiped { is_all: false } => Says::Signal(Signal::Failed),
@@ -939,7 +961,7 @@ impl Area for Settings {
             _ => Says::Nothing,
         };
         let end = match &self.screen {
-            Screen::Ready => Some(End::Screen(2_000)),
+            Screen::Ready { puts_back: false } => Some(End::Screen(2_000)),
             Screen::Removed => Some(End::Screen(1_500)),
             Screen::Code(asking) => asking.wait().map(End::Screen),
             _ => None,
@@ -990,7 +1012,7 @@ impl Area for Settings {
 
     fn end(&mut self, around: &mut Around<'_, '_>) -> Step {
         match &mut self.screen {
-            Screen::Ready | Screen::Removed => self.back(around.settings()),
+            Screen::Ready { .. } | Screen::Removed => self.back(around.settings()),
             Screen::Code(asking) => {
                 asking.has_waited();
                 Change::Moved.into()
@@ -1051,7 +1073,10 @@ impl Area for Settings {
                 hand.read_again();
                 Change::Keys.into()
             }
-            _ => Change::Stay.into(),
+            _ => {
+                self.rests = false;
+                Change::Stay.into()
+            }
         }
     }
 
@@ -1060,6 +1085,10 @@ impl Area for Settings {
         self.doing = None;
         if let Screen::Speed(Some(_)) = self.screen {
             self.go(Screen::Speed(None));
+        }
+        if let Screen::Ready { .. } = self.screen {
+            // The card may not be empty any more.
+            self.go(Screen::List(Page::Card, Item::FreeSpace));
         }
         (self.rests, self.alarms) = (false, around.settings().alarms);
         self.note = match with {
@@ -1201,7 +1230,8 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", asks(Asks::Format));
     give("not-read", with_card(CardIs::NotRead, Settings::new(Screen::Asks(Asks::Format, 0))));
     give("reading", Settings::new(Screen::Asks(Asks::Format, 0)));
-    give("", Settings::new(Screen::Ready));
+    give("", Settings::new(Screen::Ready { puts_back: true }));
+    give("no-parts", Settings::new(Screen::Ready { puts_back: false }));
     for (words, trouble) in [("", Trouble::Failed), ("locked", Trouble::Locked), ("taken-out", Trouble::OtherCard)] {
         give(words, Settings::new(Screen::Trouble(Does::Format, trouble)));
     }
@@ -1292,6 +1322,7 @@ fn made_up() -> Known {
             serial: 0x5a3f_01b2,
             month: 3,
             year: 2024,
+            is_locked: false,
         })),
         facts: Some(Facts {
             name: Text::of("Xamo"),

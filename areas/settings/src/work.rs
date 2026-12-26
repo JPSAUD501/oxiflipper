@@ -3,7 +3,7 @@
 //! What the pages want done, and who does it with the ports.
 
 use oxiflipper_ports::{
-    Clock, Files, Stop,
+    Clock, Files, Path, Stop,
     machine::{Ask, CardIs, Erase, Facts, Machine, Power, Speeds, Start, Told as Answer, Trouble, Whole},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
@@ -97,11 +97,22 @@ pub enum Found {
     Card(CardIs),
     Facts(Facts),
     Speeds(Speeds),
+    /// What only a program asks about the card.
+    Also(Also),
     /// Why it is about to end without what it was for.
     Trouble(Trouble),
     Row(Entry),
     /// How many rows the list has. It comes after them.
     Count(usize),
+}
+
+/// What is on the card, and not what the card is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Also {
+    pub trash_things: u32,
+    pub trash_bytes: u64,
+    /// A file of somebody else has the name of the one that keeps what is saved safe.
+    pub is_blocked: bool,
 }
 
 impl Found {
@@ -141,6 +152,21 @@ pub async fn run(
         Work::ResetMenu if permit.is_none() => return Ending::Failed(ProblemCode::Refused),
         Work::ResetMenu => return done(reset_menu(files).await),
         Work::Watch(topics) => watch(topics, clock, &whole, stop, tell).await,
+        Work::Read(Topic::Card) => {
+            let mut is_in_use = false;
+            let mut tell_card = |told| {
+                is_in_use |= matches!(&told, Told::Found(Found::Card(CardIs::InUse(_))));
+                tell(told);
+            };
+            let ending = read(Topic::Card, clock, &whole, stop, &mut tell_card).await;
+            if is_in_use {
+                match look_at_files(files).await {
+                    Ok(also) => tell(Told::Found(Found::Also(also))),
+                    Err(error) => return Ending::Failed(card_code(error)),
+                }
+            }
+            ending
+        }
         Work::Read(topic) => read(topic, clock, &whole, stop, tell).await,
         Work::SetTime { hour, minute } => {
             ask(Ask::SetDate(Stamp { hour, minute, second: 0, ..clock.date() }), &whole, stop, tell).await
@@ -170,6 +196,19 @@ pub async fn run(
             Ending::Failed(problem(trouble))
         }
     }
+}
+
+/// Only a file that is not ours is seen under this name.
+const IN_THE_WAY: &str = "/ext/OXIFLIP.LOG";
+
+async fn look_at_files(files: &mut Files<'_>) -> Result<Also, Error> {
+    let totals = oxiflipper_trash::totals(files).await?;
+    let is_blocked = match files.stat(Path::named(IN_THE_WAY)?).await {
+        Ok(_) => true,
+        Err(Error::NotFound) => false,
+        Err(error) => return Err(error),
+    };
+    Ok(Also { trash_things: totals.things, trash_bytes: totals.bytes, is_blocked })
 }
 
 fn done(done: Result<(), Error>) -> Ending {

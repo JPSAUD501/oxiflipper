@@ -25,6 +25,7 @@ use crate::{
     Does, Ringer, Screen, Settings, Topic, Work,
     rows::{Item, Page},
     say,
+    work::Also,
 };
 
 /// What a program wants to know once it is over.
@@ -36,6 +37,7 @@ pub(crate) struct Wanted {
     /// "8.5".
     revision: Text<8>,
     speeds: [CardMeasureResultSpeed; Speeds::BLOCKS.len()],
+    pub also: Also,
 }
 
 impl Wanted {
@@ -94,6 +96,7 @@ impl Settings {
             free_before: None,
             revision: Text::default(),
             speeds: Default::default(),
+            also: Also::default(),
         };
         let mut area = Self::new(screen);
         (area.doing, area.wanted, area.alarms) = (Some(work), Some(wanted), settings.alarms);
@@ -122,6 +125,10 @@ impl Settings {
                         serial: card.serial,
                         made_in_month: card.month.into(),
                         made_in_year: card.year.into(),
+                        trash_count: wanted.also.trash_things,
+                        trash_kilobytes: short(wanted.also.trash_bytes.div_ceil(1000)),
+                        is_locked: card.is_locked,
+                        is_blocked: wanted.also.is_blocked,
                     },
                     _ => CardReadResult { state, ..CardReadResult::default() },
                 })
