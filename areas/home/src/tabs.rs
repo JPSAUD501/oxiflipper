@@ -14,7 +14,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Home, Screen, TURN_OFF_PAGE,
+    Home, Screen, TURN_OFF_PAGE, Under,
     rows::{Entry, Source},
     work::Shelf,
 };
@@ -28,7 +28,7 @@ const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 const MARK_ONE: Both = Both("Mark one in its details", "Marque um nos detalhes dele");
 const READ_ONE: Both = Both("Read one, or use one of ours", "Leia um, ou use um dos nossos");
 const READ_CARD: Both = Both("Read a card to keep it", "Leia um cartão para guardar");
-const EMPTY: Both = Both("Empty", "Vazio");
+pub const EMPTY: Both = Both("Empty", "Vazio");
 const FILL_IT: Both = Both("Fill it in Settings, Home", "Encha em Ajustes, Início");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -158,7 +158,7 @@ impl Home {
     }
 
     /// How many rows there are, as far as anyone knows.
-    fn count(&self, has: &dyn Fn(&str) -> bool) -> usize {
+    pub(crate) fn count(&self, has: &dyn Fn(&str) -> bool) -> usize {
         match self.tab {
             Tab::Read => Reads::there(has).count(),
             Tab::More => self.rows.count.unwrap_or_else(|| first_menu(has).count()),
@@ -167,7 +167,7 @@ impl Home {
     }
 
     /// The thing of a row, and whether its file is there.
-    fn target(&self, index: usize, has: &dyn Fn(&str) -> bool) -> Option<(Target, bool)> {
+    pub(crate) fn target(&self, index: usize, has: &dyn Fn(&str) -> bool) -> Option<(Target, bool)> {
         match self.tab {
             Tab::More if self.rows.count.is_none() => first_menu(has).nth(index).map(|target| (target, true)),
             _ => self.rows.get(index).map(|entry| (entry.target.clone(), entry.is_there)),
@@ -286,6 +286,9 @@ impl Home {
             |tab: Tab, by: isize| Tab::ALL.get((tab as usize).saturating_add_signed(by)).copied().unwrap_or(tab);
         let next = match touch {
             Touch::Press(Key::Back) => {
+                if let Some(from) = self.tabs_from.take() {
+                    return self.back_to(from);
+                }
                 if self.tab == Tab::Favorites {
                     self.end_of_way(around);
                 } else {
@@ -335,7 +338,9 @@ impl Home {
         let Some((target, is_there)) = self.target(selected, &has) else { return Change::Stay.into() };
         let is_held = touch == Touch::Hold(Key::Ok);
         match (&target, self.tab.source()) {
-            (_, Some(Source::List(list))) if !is_there => return self.goes(Screen::Gone { list, target }),
+            (_, Some(Source::List(list))) if !is_there => {
+                return self.goes(Screen::Gone { from: Under::Tabs, list, target });
+            }
             (Target::Thing(path), _)
                 if is_held && Kind::of(path.as_str()).is_some_and(|kind| kind.at_once.is_some()) =>
             {
@@ -367,7 +372,7 @@ const fn verb(does: Does) -> Both {
 }
 
 /// What a held key does at once, because nothing asks after it.
-fn held_wish(does: Does, has_page: bool) -> Option<Wish> {
+pub fn held_wish(does: Does, has_page: bool) -> Option<Wish> {
     match does {
         Does::LockAndTurnOff => Some(Wish::LockAndTurnOff),
         Does::TurnOff if !has_page => Some(Wish::TurnOff),

@@ -35,6 +35,7 @@ oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-ui.workspace = true
 
 [dev-dependencies]
+oxiflipper-animations.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
 aes = "0.9"

@@ -1654,6 +1654,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-animations"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+]
+
+[[package]]
 name = "oxiflipper-app"
 version = "0.1.0"
 dependencies = [
@@ -1762,8 +1776,10 @@ dependencies = [
 name = "oxiflipper-area-home"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-animations",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-shortcuts",
@@ -1958,6 +1974,7 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "ecdsa",
+ "oxiflipper-animations",
  "oxiflipper-app",
  "oxiflipper-area-agents",
  "oxiflipper-area-badusb",
