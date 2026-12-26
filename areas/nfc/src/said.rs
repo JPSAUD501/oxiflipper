@@ -47,13 +47,13 @@ const DOES_NOT_SAY: Both = Both("Does not say", "Não informa");
 const NEEDS_KEY: Both = Both("Needs a key", "Pede chave");
 
 const FRAME: Both = Both("Frame", "Quadro");
+const UNKNOWN: Both = Both("Unknown", "Desconhecido");
 const LONGEST_WAIT: Both = Both("Longest wait", "Espera máx.");
 const READER_SENDS: Both = Both("Reader sends", "Leitor envia");
 const CARD_SENDS: Both = Both("Card sends", "Cartão envia");
 const NAD_AND_CID: Both = Both("NAD, CID", "NAD e CID");
 const EXTRA_BYTES: Both = Both("Extra bytes", "Bytes extras");
 const APP_DATA: Both = Both("App data", "Dados do app");
-const PROTOCOL: Both = Both("Protocol", "Protocolo");
 
 const TEXT: Both = Both("Text", "Texto");
 const SEAL: Both = Both("Seal", "Lacre");
@@ -257,18 +257,13 @@ fn yes(is_so: bool, language: Language) -> &'static str {
 
 fn ways(lines: &mut Lines, ats: &Ats, language: Language) {
     if let Some(t0) = ats.t0() {
-        // The standard numbers the lengths of a frame like this, ISO 14443-3, table 5.
-        const LENGTHS: [u16; 9] = [16, 24, 32, 40, 48, 64, 96, 128, 256];
-        let length = LENGTHS[usize::from(t0 & 0x0F).min(LENGTHS.len() - 1)];
-        lines.push(FRAME, format_args!("{length} bytes"));
+        frame(lines, t0 & 0x0F, language);
     }
     if let Some(ta) = ats.ta() {
-        lines.push(READER_SENDS, format_args!("{}", Rates(ta & 7)));
-        lines.push(CARD_SENDS, format_args!("{}", Rates(ta >> 4 & 7)));
+        rates(lines, ta);
     }
     if let Some(tb) = ats.tb() {
-        // 256 times 16 periods of 13.56 MHz, doubled as often as the code says.
-        lines.push(LONGEST_WAIT, format_args!("{}", Milliseconds((4096 * 1000) << (tb >> 4).min(14), language)));
+        longest_wait(lines, tb >> 4, language);
     }
     if let Some(tc) = ats.tc() {
         lines.push(NAD_AND_CID, format_args!("{}, {}", yes(tc & 1 != 0, language), yes(tc & 2 != 0, language)));
@@ -276,6 +271,26 @@ fn ways(lines: &mut Lines, ats: &Ats, language: Language) {
     if !ats.historical().is_empty() {
         lines.push(EXTRA_BYTES, format_args!("{}", Hex(ats.historical())));
     }
+}
+
+/// The standard numbers the lengths of a frame like this, ISO 14443-3, table 5, and keeps the numbers after these.
+fn frame(lines: &mut Lines, code: u8, language: Language) {
+    const LENGTHS: [u16; 13] = [16, 24, 32, 40, 48, 64, 96, 128, 256, 512, 1024, 2048, 4096];
+    match LENGTHS.get(usize::from(code)) {
+        Some(length) => lines.push(FRAME, format_args!("{length} bytes")),
+        None => lines.push(FRAME, format_args!("{}", UNKNOWN.of(language))),
+    }
+}
+
+/// Both types of card say it in the same bits.
+fn rates(lines: &mut Lines, code: u8) {
+    lines.push(READER_SENDS, format_args!("{}", Rates(code & 7)));
+    lines.push(CARD_SENDS, format_args!("{}", Rates(code >> 4 & 7)));
+}
+
+fn longest_wait(lines: &mut Lines, code: u8, language: Language) {
+    // 256 times 16 periods of 13.56 MHz, doubled as often as the code says.
+    lines.push(LONGEST_WAIT, format_args!("{}", Milliseconds((4096 * 1000) << code.min(14), language)));
 }
 
 /// The speeds that a card can have, in kbit/s: 106 always, and one more for each bit.
@@ -403,6 +418,9 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
                 if let Some(Storage { bytes, is_more }) = version.storage() {
                     lines.push(MEMORY, format_args!("{}{bytes} bytes", if is_more { "> " } else { "" }));
                 }
+                let [chip, program] = version.editions();
+                lines
+                    .push(CHIP_AND_PROGRAM, format_args!("{:X}.{:X}, {:X}.{:X}", chip.0, chip.1, program.0, program.1));
                 lines.push(CHIP_NUMBER, format_args!("{}", Hex(version.uid())));
                 lines.push(BATCH, format_args!("{}", Hex(version.batch())));
                 if let Some(made) = version.made() {
@@ -509,10 +527,14 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
     }
 }
 
-fn technical_b(lines: &mut Lines, standard: &str, card: &b::Identity, _: Language) {
+fn technical_b(lines: &mut Lines, standard: &str, card: &b::Identity, language: Language) {
     lines.push(STANDARD, format_args!("{standard}"));
     lines.push(APP_DATA, format_args!("{}", Hex(&card.application)));
-    lines.push(PROTOCOL, format_args!("{}", Hex(&card.protocol)));
+    let [speeds, lengths, options] = card.protocol;
+    frame(lines, lengths >> 4, language);
+    rates(lines, speeds);
+    longest_wait(lines, options >> 4, language);
+    lines.push(NAD_AND_CID, format_args!("{}, {}", yes(options & 2 != 0, language), yes(options & 1 != 0, language)));
 }
 
 fn secrets(dump: &mut Dump, lines: &mut Lines) {
@@ -603,7 +625,7 @@ fn file(lines: &mut Lines, file: &File<'_>, language: Language) {
         FileKind::Linear(_) => LIST,
         FileKind::Cyclic(_) => RING,
         FileKind::TransactionMac { .. } => SIGNATURE,
-        FileKind::Unknown(_) => Both("Unknown", "Desconhecido"),
+        FileKind::Unknown(_) => UNKNOWN,
     };
     lines.push(TYPE, format_args!("{}", kind.of(language)));
     match file.kind() {
