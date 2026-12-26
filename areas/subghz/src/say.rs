@@ -73,8 +73,8 @@ fn wind(wind: Wind, settings: &Settings) -> Value {
     }
 }
 
-/// One row of a list. The value comes first, because the end of a long row is what has no room. `label` is the maker of a
-/// remote, or how the text of a page begins.
+/// One row of a list. The value comes first and the kind last, because the middle of a long row is what has no room.
+/// `label` is the maker of a remote, or how the text of a page begins.
 pub(crate) fn gist(gist: &Gist, label: Option<&str>, settings: &Settings) -> Line {
     let language = settings.language;
     let named = |kind: &str, tail: u16| Line::from_format(format_args!("{kind} {tail:04X}"));
@@ -94,7 +94,7 @@ pub(crate) fn gist(gist: &Gist, label: Option<&str>, settings: &Settings) -> Lin
         Gist::Tire { millibars, celsius } => {
             let (pressure, celsius) = (pressure(millibars, settings), degrees(celsius, settings));
             let tire = TIRE.of(language);
-            Line::from_format(format_args!("{tire} {} {}", pressure.as_str(), celsius.as_str()))
+            Line::from_format(format_args!("{} {} {tire}", pressure.as_str(), celsius.as_str()))
         }
         Gist::Page { address } => match label {
             Some(text) => Line::of(text),
@@ -116,6 +116,10 @@ pub(crate) fn each_fact(report: &Report, settings: &Settings, tell: &mut dyn FnM
     let number = |number: u32| Value::from_format(format_args!("{number}"));
     match report {
         Report::Weather(reading) => {
+            // It is about all that comes after it.
+            if reading.checksum() == Some(false) {
+                tell(CHECK, say(Both("wrong", "errada")));
+            }
             if let Some(temperature) = reading.temperature {
                 tell(TEMPERATURE, Value::of(degrees(Celsius::of(temperature), settings).as_str()));
             }
@@ -135,9 +139,6 @@ pub(crate) fn each_fact(report: &Report, settings: &Settings, tell: &mut dyn FnM
                 tell(words::BUTTON, say(Both("Pressed", "Apertado")));
             }
             tell(ID, Value::from_format(format_args!("{:X}", reading.id)));
-            if reading.checksum() == Some(false) {
-                tell(CHECK, say(Both("wrong", "errada")));
-            }
         }
         Report::Tire(tire) => {
             let millibars = (tire.pressure().pascals() / 100) as u16;
