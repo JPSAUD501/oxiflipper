@@ -49,7 +49,9 @@ pub use clock::Clock;
 pub use contact::{Answering, Contact};
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
-pub use header::{Drives, Fault, HeldPins, Holder, Modules, Pin, Pins, Power, Pull, Supply, Taken, Use};
+pub use header::{
+    Connected, Drives, Fault, HeldPins, Holder, ModuleEnd, Modules, Pin, PinSet, Pins, Power, Pull, Supply, Taken, Use,
+};
 pub use key_cable::{KeyCable, NoComputer, Plugged, User};
 pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
 pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};

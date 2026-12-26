@@ -1,6 +1,6 @@
 {
   "name": "pins.look",
-  "description": "Says what each of the 18 holes of the header does, and whether it gives 5 V.",
+  "description": "Says what each of the 18 holes of the header does, what it can do, and whether it gives power. In debug mode the speaker and the infrared light come after them.",
   "effect": "READS",
   "longestMs": 5000,
   "isPlanned": true,
@@ -15,7 +15,7 @@
     "properties": {
       "holes": {
         "type": "array",
-        "maxItems": 18,
+        "maxItems": 20,
         "items": {
           "type": "object",
           "properties": {
@@ -38,11 +38,36 @@
                 "GROUND"
               ],
               "description": "FREE: Nothing uses it, and it drives nothing. IN_USE: A module, a tool or a program has it."
+            },
+            "printed": {
+              "type": "string",
+              "maxLength": 4,
+              "description": "As on the case, such as \"A7\"."
+            },
+            "chip": {
+              "type": "string",
+              "maxLength": 4,
+              "description": "The pin of the chip, such as \"PA7\". Power and ground have none."
+            },
+            "can_control": {
+              "type": "boolean",
+              "description": "\"pins.set\" and \"pins.watch\" take it now."
+            },
+            "can_measure": {
+              "type": "boolean"
+            },
+            "can_make_a_wave": {
+              "type": "boolean"
             }
           },
           "required": [
             "number",
-            "does"
+            "does",
+            "printed",
+            "chip",
+            "can_control",
+            "can_measure",
+            "can_make_a_wave"
           ]
         }
       },
@@ -55,11 +80,17 @@
           "CHARGING"
         ],
         "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+      },
+      "used_by": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Who has those that are in use, where it gave a name."
       }
     },
     "required": [
       "holes",
-      "last_fault"
+      "last_fault",
+      "used_by"
     ]
   }
 }
