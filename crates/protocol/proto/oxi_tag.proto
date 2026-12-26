@@ -54,6 +54,8 @@ message TagReadResult {
 message TagFacts {
   option (operation) = {effect: READS, is_job: true, longest_ms: 10000, tool: FILES_READ, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // The first of the facts that is wanted. 0 is the first of all.
+  uint32 from = 2;
 }
 
 message TagFactsResult {
@@ -74,6 +76,16 @@ message TagFactsResult {
   uint32 memory = 9;
   // Another number whenever what is saved is something else.
   uint32 revision = 10;
+  // What people call the card, such as "Clipper". Only `tag.facts` says this and what is below.
+  string name = 11 [(size) = {bytes: 48}];
+  // What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD",
+  // "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. A text is as the card or
+  // a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
+  string facts = 12 [(size) = {bytes: 320}];
+  // The first fact that had no room here, for another `tag.facts`. 0 is when there is none.
+  uint32 next = 13;
+  // The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers.
+  string missing_lists = 14 [(size) = {bytes: 128}];
 }
 
 // Saves a card or a key that nobody read, as a new file.

@@ -123,7 +123,7 @@ pub(super) async fn be_it<N: Near>(
                 let mut chip = a::Chip::new(*card, ());
                 air.act(permit, Guise::A(*card), &mut chip, log, say).await
             }
-            Dump::Blocks(card) | Dump::Desfire { card, .. } => {
+            Dump::Blocks(card) | Dump::TMoney { card, .. } | Dump::Desfire { card, .. } => {
                 let CardA { identity, ats } = &*card;
                 let mut chip = a::Chip::new(*identity, Answering::new(ats.clone(), NumberOnly::default()));
                 air.act(permit, Guise::A(*identity), &mut chip, log, say).await
@@ -162,7 +162,12 @@ pub(super) async fn be_it<N: Near>(
                     air.act(permit, Guise::V, &mut chip, log, say).await
                 }
             },
-            Dump::Nothing | Dump::B(_) | Dump::BlocksB(_) | Dump::St25tb(_) | Dump::Bank { .. } => {
+            Dump::Nothing
+            | Dump::B(_)
+            | Dump::BlocksB(_)
+            | Dump::Calypso { .. }
+            | Dump::St25tb(_)
+            | Dump::Bank { .. } => {
                 return Err(Trouble::Code(ProblemCode::Unsupported));
             }
         };

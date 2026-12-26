@@ -6,6 +6,7 @@
 //! that, too: it only looks for the lines that it needs.
 
 use core::fmt::{self, Display};
+use core::iter;
 
 use oxiflipper_files::{Data, Error, Fault, Line, Part};
 
@@ -32,12 +33,26 @@ impl Display for Key {
     }
 }
 
+impl From<&'static str> for Key {
+    fn from(name: &'static str) -> Self {
+        Self::Name(name)
+    }
+}
+
+const fn text((key, value): (&'static str, &'static str)) -> Line<'static, Key> {
+    Line::Field(Key::Name(key), Data::Text(value))
+}
+
 /// The whole file, for a [`Writer`](oxiflipper_files::Writer).
 pub fn lines(memory: &Memory) -> impl Iterator<Item = Line<'_, Key>> {
-    let text = |(key, value)| Line::Field(Key::Name(key), Data::Text(value));
-    let head = [text(TYPE), Line::Field(Key::Name(VERSION.0), Data::Number(VERSION.1)), text(DEVICE), text(CARD)];
-    let records = memory.records();
-    head.into_iter().chain(records.map(|(place, record)| Line::Field(Key::Record(place), Data::Bytes(record))))
+    let head = [text(TYPE), Line::Field(Key::Name(VERSION.0), Data::Number(VERSION.1)), text(DEVICE)];
+    head.into_iter().chain(records(memory))
+}
+
+/// The lines after the head, which can also be at the end of a file of another kind. [`Loading`] finds them there.
+pub fn records(memory: &Memory) -> impl Iterator<Item = Line<'_, Key>> {
+    let records = memory.records().map(|(place, record)| Line::Field(Key::Record(place), Data::Bytes(record)));
+    iter::once(text(CARD)).chain(records)
 }
 
 /// Reads such a file, one [`Part`] after the other.

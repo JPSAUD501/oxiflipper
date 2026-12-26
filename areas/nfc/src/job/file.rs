@@ -15,7 +15,11 @@ use oxiflipper_slix::Slix;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_type4::Tag;
 
-use super::{Trouble, read::classic_of};
+use super::{
+    Trouble,
+    extra::{Calypso, LoadingA, LoadingB, TMoney},
+    read::classic_of,
+};
 use crate::{
     FOLDER,
     card::{InHand, Kind},
@@ -28,7 +32,7 @@ const CARDS: Folder = Folder::new("nfc");
 pub(super) const ENDING: &str = ".nfc";
 const CHANGES: &str = ".shd";
 
-fn place(path: &str) -> Result<Path<'_>, Error> {
+pub(super) fn place(path: &str) -> Result<Path<'_>, Error> {
     let path = path.strip_prefix("/ext/").ok_or(Error::NotFound)?;
     match path.strip_prefix("nfc/") {
         Some(path) => CARDS.path(path),
@@ -109,9 +113,9 @@ async fn read(files: &mut Files<'_>, path: &str, dump: &mut Dump) -> Result<Opti
             *dump = loading.identity().map_or(Dump::Nothing, Dump::A);
         }
         Protocol::Iso14443_4a | Protocol::Plus => {
-            let mut loading = blocks::Loading::default();
+            let mut loading = LoadingA::default();
             rest.load(&mut loading).await?;
-            *dump = loading.card().map_or(Dump::Nothing, Dump::Blocks);
+            *dump = loading.dump();
         }
         Protocol::Iso14443_3b => {
             let mut loading = b::Loading::default();
@@ -119,9 +123,9 @@ async fn read(files: &mut Files<'_>, path: &str, dump: &mut Dump) -> Result<Opti
             *dump = loading.identity().map_or(Dump::Nothing, Dump::B);
         }
         Protocol::Iso14443_4b => {
-            let mut loading = b::Loading::default();
+            let mut loading = LoadingB::default();
             rest.load(&mut loading).await?;
-            *dump = loading.identity().map_or(Dump::Nothing, |card| Dump::BlocksB(blocks::CardB(card)));
+            *dump = loading.dump();
         }
         Protocol::Ultralight => {
             *dump = Dump::Ultralight(oxiflipper_ultralight::Card::new());
@@ -222,6 +226,8 @@ macro_rules! with_text {
             Dump::Blocks(card) => with_text!(@ card, $writer => $then),
             Dump::B(card) => with_text!(@ card, $writer => $then),
             Dump::BlocksB(card) => with_text!(@ card, $writer => $then),
+            Dump::TMoney { card, balance } => with_text!(@ &TMoney(card, *balance), $writer => $then),
+            Dump::Calypso { card, memory } => with_text!(@ &Calypso(card, memory), $writer => $then),
             Dump::Ultralight(card) => with_text!(@ card, $writer => $then),
             Dump::Type4 { rest, memory } => {
                 let tag = Tag::with(memory, rest.clone());

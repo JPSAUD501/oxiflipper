@@ -17,7 +17,7 @@ pub mod ravkav;
 mod reading;
 mod tree;
 
-pub use file::{Key, Loading, lines};
+pub use file::{Key, Loading, lines, records};
 pub use reading::Reading;
 
 use crate::Date;

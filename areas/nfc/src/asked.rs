@@ -13,7 +13,7 @@ use oxiflipper_tags::{Hearing, Reader};
 use oxiflipper_ui::{Area as _, Language};
 
 use crate::{
-    Copied, Data, Edit, Hand, InHand, New, Nfc, Source, There, Uid, Where, Window,
+    Copied, Data, Edit, Facts, Hand, InHand, New, Nfc, Source, Style, There, Uid, Where, Window,
     card::stem,
     screen::{Place, Screen, Undoing},
     view,
@@ -26,8 +26,10 @@ pub(crate) struct Asked {
     pub new: Option<(New, Uid)>,
     /// The tag that a copy may go to. Any other stays as it is.
     pub over: Option<Uid>,
-    /// The first byte that is wanted.
+    /// The first byte, or the first fact, that is wanted.
     from: u32,
+    /// What the card says of itself.
+    pub told: Facts,
     /// Whether it was told what it only wanted to know.
     pub is_told: bool,
     kind: Text<24>,
@@ -38,6 +40,11 @@ pub(crate) struct Asked {
 impl Asked {
     pub fn is_list(&self) -> bool {
         self.operation == Operation::NfcKinds
+    }
+
+    /// From where on the facts of the card are wanted, when they are.
+    pub fn facts_from(&self) -> Option<u32> {
+        (self.operation == Operation::TagFacts).then_some(self.from)
     }
 
     /// The card is what the program said itself, so it still has it.
@@ -95,13 +102,14 @@ fn subject(path: &str, kind: &str, number: &[u8]) -> Result<(Hand, Option<(New, 
 }
 
 impl Nfc {
-    pub(crate) fn asked(request: &Request<'_>, language: Language) -> Result<Self, ProblemCode> {
+    pub(crate) fn asked(request: &Request<'_>, style: Style) -> Result<Self, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let mut asked = Asked {
             operation,
             new: None,
             over: None,
             from: 0,
+            told: Facts::default(),
             is_told: false,
             kind: Text::default(),
             id: Text::default(),
@@ -110,7 +118,10 @@ impl Nfc {
             Request::TagRead(request) if request.technology == TagReadTechnology::Nfc => {
                 (Hand::Nothing, Screen::Read { hearing: Hearing::Nothing })
             }
-            Request::TagFacts(request) => (Hand::File(file(request.path)?), Screen::Opening),
+            Request::TagFacts(request) => {
+                asked.from = request.from;
+                (Hand::File(file(request.path)?), Screen::Opening)
+            }
             Request::TagSave(request) => {
                 let (new, uid) = new(request.kind, request.uid)?;
                 let is_numbered = request.is_numbered;
@@ -152,7 +163,7 @@ impl Nfc {
             Request::NfcKinds => (Hand::Nothing, Screen::At(Place::Add(0))),
             _ => return Err(ProblemCode::Unsupported),
         };
-        Ok(Self { asked: Some(asked), ..Self::new(hand, screen, language) })
+        Ok(Self { asked: Some(asked), ..Self::new(hand, screen, style) })
     }
 
     /// The card that a work is about, for a work that has to find it first.
@@ -253,6 +264,10 @@ fn facts<'a>(hand: &'a InHand, asked: &'a Asked) -> Option<TagFactsResult<'a>> {
         right_check: 0,
         memory: hand.memory,
         revision: hand.revision,
+        name: asked.told.name.as_str(),
+        facts: asked.told.facts.as_str(),
+        next: asked.told.next,
+        missing_lists: asked.told.missing.as_str(),
     })
 }
 

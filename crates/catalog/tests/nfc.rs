@@ -9,11 +9,13 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_nfc::{self as nfc, Ports};
+use oxiflipper_cards::{calypso, lists::List};
 use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_files::parts;
+use oxiflipper_nfc::blocks::{Answering, Application, Ats, Message, Work as Answer};
 use oxiflipper_nfc::file::{HeadReader, Load as _};
-use oxiflipper_nfc::{Technology, a};
+use oxiflipper_nfc::{Technology, a, b};
 use oxiflipper_ports::{Desk, Files, Near as _, Slot, serve};
 use oxiflipper_pretend::{self as pretend, Tasks};
 use oxiflipper_protocol::oxi::{
@@ -186,6 +188,22 @@ impl<'r> Stage<'r> {
         begin(self.room, order);
         self.wait(milliseconds);
         Ok(self.device.shell.found())
+    }
+
+    /// Every fact of a card, page by page, and the lists that were missing.
+    #[track_caller]
+    fn facts(&mut self, path: &str) -> (String, Vec<String>, String) {
+        let (mut facts, mut from) = (Vec::new(), 0);
+        loop {
+            let found = self.ask(&Request::TagFacts(TagFacts { path, from }), 3000);
+            let Ok(JobFound::TagFacts(found)) = found else { panic!("it opens: {:?}", self.device.shell.look(0)) };
+            facts.extend(found.facts.lines().map(str::to_owned));
+            if found.next == 0 {
+                return (found.name.to_owned(), facts, found.missing_lists.to_owned());
+            }
+            assert!(found.next > from, "it goes on");
+            from = found.next;
+        }
     }
 
     /// The screen that is on, and what a program reads there.
@@ -412,7 +430,7 @@ fn a_program_makes_a_tag_changes_it_and_puts_it_on_another_one() {
     // Somebody else changed it since, and nobody may write over its number.
     for wrong in [edit(first, 18, &[1]), edit(second, 0, &[1])] {
         assert!(!matches!(stage.ask(&wrong, 300), Ok(JobFound::TagEdit(_))));
-        let Ok(JobFound::TagFacts(facts)) = stage.ask(&Request::TagFacts(TagFacts { path: FOX }), 300) else {
+        let Ok(JobFound::TagFacts(facts)) = stage.ask(&Request::TagFacts(TagFacts { path: FOX, from: 0 }), 300) else {
             panic!("it opens")
         };
         assert_eq!(facts.revision, second);
@@ -452,4 +470,291 @@ fn a_program_is_a_card_for_as_long_as_it_says() {
     assert!(room.device.near.is_acting());
     stage.wait(1500);
     assert!(!room.device.near.is_acting(), "it ends by itself");
+}
+
+/// The file of a recorded case. Most have only the lines that are not as in the last whole one.
+fn recorded(golden: &str, name: &str) -> Vec<u8> {
+    let golden = oxiflipper_golden::open(golden);
+    let mut whole = Vec::new();
+    for case in golden.cases() {
+        if case.find("file").is_some() {
+            whole = case.quoted("file");
+        }
+        if case.name() == name {
+            let whole = String::from_utf8(whole).expect("it is text");
+            let changed = |line: &str| {
+                let is_it = |with: &&str| {
+                    with.split_once(": ").map(|(key, _)| key) == line.split_once(": ").map(|(key, _)| key)
+                };
+                case.all("with").find(is_it).unwrap_or(line).to_owned() + "\n"
+            };
+            return whole.lines().map(changed).collect::<String>().into_bytes();
+        }
+    }
+    panic!("nobody recorded {name}")
+}
+
+/// Puts a list where the names are looked for.
+fn put_list(room: &Room, list: List, name: &str) {
+    let bytes = std::fs::read(format!("{}/../../protocols/cards/lists/{name}", env!("CARGO_MANIFEST_DIR")));
+    room.device.card.put(list.path().trim_start_matches("/ext/"), &bytes.expect("it is here"));
+}
+
+fn has(facts: &[String], wanted: &[&str]) {
+    let is_missing = |fact: &&&str| facts.iter().filter(|line| line == *fact).count() != 1;
+    let missing: Vec<_> = wanted.iter().filter(is_missing).collect();
+    assert!(missing.is_empty(), "{missing:?} of {facts:#?}");
+}
+
+#[test]
+fn a_card_for_transport_says_its_money_and_its_trips() {
+    let room = Room::new();
+    let card = recorded("nfc-cards/cards", "clipper: the first stations of BART");
+    room.device.card.put("nfc/Fox.nfc", &card);
+    let mut stage = Stage::new(&room, "", Some(FOX));
+    stage.wait(3000);
+    stage.is_on("nfc.details", "Clipper");
+    stage.is_on("nfc.details", "USD 12.34");
+    stage.press(Key::Ok);
+    stage.choose("Inside");
+    stage.choose("History");
+    stage.is_on("nfc.contents", "BART");
+    stage.choose("BART");
+    stage.is_on("nfc.part", "Colma");
+    for screen in ["nfc.contents", "nfc.inside"] {
+        stage.press(Key::Back);
+        stage.is_on(screen, "");
+    }
+
+    let (name, facts, missing) = stage.facts(FOX);
+    assert_eq!((name.as_str(), missing.as_str()), ("Clipper", ""));
+    let trip = ["use.1.operator BART", "use.1.fare 2.15 USD", "use.1.on Colma", "use.1.off Daly City"];
+    has(&facts, &["balance 12.34 USD", "serial 1234567890"]);
+    has(&facts, &trip);
+    has(&facts, &["use.16.off San Leandro"]);
+}
+
+/// The values are those of the other firmware and of Metroflip, which are beside these files.
+#[test]
+fn what_is_on_each_card_has_its_name() {
+    const CARDS: &str = "nfc-cards/cards";
+    const TICKETS: &str = "apps/metroflip";
+    let cases: [(&str, &str, &str, &[&str]); 14] = [
+        (CARDS, "all_in_one: a type A", "All-In-One", &["trips_left 12", "number 2172267083"]),
+        (CARDS, "sonicare: a white one", "Philips Sonicare", &["color white", "time_used 12345 s"]),
+        (CARDS, "trt: sold once", "TRT", &["balance 5.00 CNY", "sold 2024-05-17T08:45"]),
+        (
+            CARDS,
+            "ventra: one ride by train",
+            "Ventra",
+            &[
+                "state expired",
+                "trips_left 0",
+                "valid_until 2023-11-14T23:40",
+                "latest 2024-02-12",
+                "use.1.type train",
+                "use.1.place 4F2C",
+            ],
+        ),
+        (CARDS, "itso: a card", "ITSO", &["number 633597012345678901", "valid_until 2025-10-01"]),
+        (CARDS, "myki: a card", "myki", &["number 308425123456780"]),
+        (
+            CARDS,
+            "opal: a card",
+            "Opal",
+            &["balance 23.45 AUD", "last_use 2025-03-05T08:05", "trips_this_week 3", "count 1042", "transport train"],
+        ),
+        (
+            CARDS,
+            "mykey: a whole history that starts in the middle",
+            "MyKey",
+            &["balance 635.35 EUR", "serial 1A2B3C4D", "made 2019-09-25", "count 300", "use.4.balance 585.35 EUR"],
+        ),
+        (CARDS, "aic: of Sega", "Aime", &["access_code 50135242584145664415", "serial 012345678901"]),
+        (
+            TICKETS,
+            "intertic: a tram in Angers",
+            "",
+            &["trips_left 7", "valid_until 2025-10-01", "city Angers", "use.1.line 11407", "use.1.at 2023-12-23T17:37"],
+        ),
+        (
+            TICKETS,
+            "octopus: 1234",
+            "Octopus",
+            &["balance_if_before_october_2017 88.40 HKD", "balance_if_since_october_2017 73.40 HKD"],
+        ),
+        (TICKETS, "nol: a card", "nol", &["number 1234567890"]),
+        (TICKETS, "tmobilitat: a card", "T-mobilitat", &["number 287454020"]),
+        (CARDS, "all_in_one: a type that nobody knows", "All-In-One", &["number 2172267083"]),
+    ];
+    for (golden, case, wanted, facts) in cases {
+        let room = Room::new();
+        room.device.card.put("nfc/Fox.nfc", &recorded(golden, case));
+        let mut stage = Stage::new(&room, "nfc", None);
+        let (name, found, missing) = stage.facts(FOX);
+        assert!(wanted.is_empty() || name == wanted, "{case}: {name}");
+        assert_eq!(missing, "", "{case}");
+        has(&found, facts);
+    }
+
+    // The first trip that Metroflip recorded, in a card that has the history of Japan where the other one has its money.
+    let room = Room::new();
+    put_list(&room, List::Japan, "suica.csv");
+    let card = String::from_utf8(recorded(TICKETS, "octopus: 0")).expect("it is text");
+    let trip = "16 01 00 00 31 53 01 07 01 37 1B 00 00 00 0F 00";
+    let card = card.replace("0117", "090F").replace("00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00", trip);
+    room.device.card.put("nfc/Fox.nfc", card.replace("8008", "0003").as_bytes());
+    let (_, facts, missing) = Stage::new(&room, "nfc", None).facts(FOX);
+    assert_eq!(missing, "");
+    has(&facts, &["balance 27 JPY", "use.1.at 2024-10-19", "use.1.type train"]);
+    has(&facts, &["use.1.on Shinagawa, East Tokaido", "use.1.off Numazu, Central Tokaido"]);
+}
+
+/// The first payment is one of 123.45 in Brazil, as the card says it.
+#[test]
+fn a_bank_card_names_its_money_and_says_what_was_paid() {
+    let file = String::from_utf8(recorded("nfc/files", "EMV")).expect("it is text");
+    let file = file.replace("Country code: 00 76", "Country code: 76 00").replace("code: 09 86", "code: 86 09");
+    let paid = "Transaction 1: 01 03 00 00 00 01 23 45 09 86 00 76 26 12 24 18 30 59\n";
+    let room = Room::new();
+    room.device.card.put("nfc/Fox.nfc", format!("{file}{paid}").as_bytes());
+    let (_, facts, missing) = Stage::new(&room, "nfc", None).facts(FOX);
+    has(&facts, &["country 76", "currency 986", "use.1.amount 123.45", "use.1.at 2026-12-24T18:30"]);
+    let lists = [List::Countries, List::Currencies];
+    assert_eq!(missing.lines().collect::<Vec<_>>(), lists.map(List::path));
+
+    for (list, name) in lists.into_iter().zip(["country_code.nfc", "currency_code.nfc"]) {
+        put_list(&room, list, name);
+    }
+    let (_, facts, missing) = Stage::new(&room, "nfc", None).facts(FOX);
+    assert_eq!(missing, "");
+    has(&facts, &["country BRA", "currency BRL", "use.1.currency BRL", "use.1.country BRA"]);
+
+    room.device.card.put("nfc/Fox.nfc", file.as_bytes());
+    let (_, facts, _) = Stage::new(&room, "nfc", None).facts(FOX);
+    has(&facts, &["history empty"]);
+}
+
+/// A card of Paris, which tells its records to whoever asks for them.
+struct Calypso {
+    memory: calypso::Memory,
+    file: Option<calypso::File>,
+}
+
+impl Application for Calypso {
+    fn chosen(&mut self) {
+        self.file = None;
+    }
+
+    fn command(&mut self, command: &[u8], answer: &mut Message) -> Answer {
+        match *command {
+            [0x94, 0xA4, 0x00, 0x00, 0x02, high, low, 0x00] => {
+                let id = u16::from_be_bytes([high, low]);
+                self.file = calypso::File::ALL.into_iter().find(|file| file.id() == id);
+                answer.extend(&[0x90, 0x00]);
+            }
+            [0x94, 0xB2, record, 0x04, 0x1D] => {
+                let place = self.file.map(|file| calypso::Place { file, record });
+                match place.and_then(|place| self.memory.get(place)) {
+                    Some(record) => {
+                        answer.extend(&record[..]);
+                        answer.extend(&[0x90, 0x00]);
+                    }
+                    None => answer.extend(&[0x6A, 0x83]),
+                }
+            }
+            _ => answer.extend(&[0x6D, 0x00]),
+        }
+        Answer::Done
+    }
+
+    fn resume(&mut self, _: &mut Message) -> Answer {
+        Answer::Silence
+    }
+}
+
+/// Reads what is on the back and gives it a name. The path of its file comes back.
+fn read_and_save(stage: &mut Stage<'_>, known: &str) -> String {
+    stage.wait(5000);
+    stage.is_on("nfc.found", known);
+    // Nothing of it is asked again.
+    stage.room.device.near.take_away();
+    stage.choose("Save");
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    let [name] = &stage.room.device.card.names("nfc")[..] else { panic!("one card was saved") };
+    format!("/ext/nfc/{name}")
+}
+
+#[test]
+fn a_card_of_paris_is_asked_while_it_is_there_and_its_stations_come_from_the_list() {
+    let mut loading = calypso::Loading::default();
+    parts::<oxiflipper_files::Error>(&recorded("apps/metroflip-calypso", "navigo: a card in the air"), |part| {
+        loading.read(&part).map(drop)
+    })
+    .expect("it opens");
+    let memory = loading.finish().expect("it is a card");
+    let identity = b::Identity { uid: [1, 2, 3, 4], application: [0; 4], protocol: [0, 0x71, 0x71] };
+    let room = Room::new();
+    let card = Answering::new(Ats::default(), Calypso { memory, file: None });
+    room.device.near.put(Technology::B, b::Chip::new(identity, card));
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    let path = read_and_save(&mut stage, "Navigo");
+
+    let (name, facts, missing) = stage.facts(&path);
+    assert_eq!((name.as_str(), missing.as_str()), ("Navigo", List::Paris.path()));
+    has(&facts, &["valid_until 2027-02-13", "ticket.1.ticket Navigo Mois", "ticket.2.trips_left 7"]);
+    let stations =
+        |facts: &[String]| facts.iter().filter(|fact| fact.contains(".station ")).cloned().collect::<Vec<_>>();
+    let numbers = stations(&facts);
+    assert!(numbers.len() >= 3 && !numbers.iter().any(|station| station.contains("Odeon")), "{numbers:?}");
+
+    // The person hears once which one it is.
+    let mut stage = Stage::new(&room, "", Some(&path));
+    stage.wait(3000);
+    stage.is_on("nfc.details", "13/02/2027");
+    stage.press(Key::Ok);
+    stage.choose("Inside");
+    stage.choose("History");
+    stage.choose("Metro");
+    let told = [0, 5, 10].map(|first| stage.device.shell.look(first).lend(|screen| format!("{:?}", screen.content)));
+    let told = told.concat();
+    assert_eq!(told.matches("navigo.csv").count(), 1, "{told}");
+
+    put_list(&room, List::Paris, "navigo.csv");
+    let (_, facts, missing) = stage.facts(&path);
+    assert_eq!(missing, "");
+    has(&facts, &["use.1.station Odeon", "use.1.sector Cite"]);
+}
+
+/// A card of South Korea, which only tells its balance.
+struct TMoney;
+
+impl Application for TMoney {
+    fn chosen(&mut self) {}
+
+    fn command(&mut self, command: &[u8], answer: &mut Message) -> Answer {
+        answer.extend(match command {
+            [0x00, 0xA4, 0x04, 0x00, 0x07, 0xD4, 0x10, ..] => &[0x90, 0x00][..],
+            [0x90, 0x4C, ..] => &[0x00, 0x00, 0x30, 0x39, 0x90, 0x00],
+            _ => &[0x6A, 0x82],
+        });
+        Answer::Done
+    }
+
+    fn resume(&mut self, _: &mut Message) -> Answer {
+        Answer::Silence
+    }
+}
+
+#[test]
+fn a_card_that_only_says_its_balance_keeps_it_in_its_file() {
+    let room = Room::new();
+    let identity = a::Identity { uid: a::Uid::Four([8, 1, 2, 3]), atqa: [0x00, 0x04], sak: 0x20 };
+    let ats = Ats::new(&[0x07, 0x75, 0x77, 0x81, 0x02, 0x04, 0x09]).expect("it is whole");
+    room.device.near.put(Technology::A, a::Chip::new(identity, Answering::new(ats, TMoney)));
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    let path = read_and_save(&mut stage, "T-money KRW 12,345");
+    let (name, facts, _) = stage.facts(&path);
+    assert_eq!((name.as_str(), &facts[..]), ("T-money", &["balance 12345 KRW".to_owned()][..]));
 }

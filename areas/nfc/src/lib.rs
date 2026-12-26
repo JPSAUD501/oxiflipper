@@ -12,12 +12,13 @@ use oxiflipper_design::{Alphabet, Icon, Key, Keyboard, Line, Scroll, Signal, Tou
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_tags::{Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Entry, Errand, Kinds, Language, Nature,
-    NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
+    Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Entry, Errand, Kinds, Nature, NoOptions,
+    Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
 };
 
 mod asked;
 mod card;
+mod facts;
 mod held;
 mod job;
 mod known;
@@ -30,13 +31,14 @@ mod work;
 use asked::{Asked, name_of};
 use card::{Acts, Does, Felica, Second, Secrets, folder};
 pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid};
+pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
 pub use job::{Ports, work};
-pub use known::Known;
+pub use known::{About, Known, Missing};
 use screen::{Hand, Place, Purpose, Rows, SaveLog, Screen, Undoing, Way};
 pub use work::{
     As, Copied, Data, Edit, Entry as Row, Found, Level, Lines, LogWindow, Method, Note, Opens, Part, Place as Where,
-    Risk, Secret, Source, There, Unlocked, Wants, Window, Work,
+    Risk, Secret, Source, There, Told as Facts, Unlocked, Wants, Window, Work,
 };
 
 /// Where cards are saved, here and in Momentum.
@@ -59,6 +61,8 @@ impl Home {
 /// The rows of [`Place::Inside`] that a card can have.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Inside {
+    Known,
+    Tickets,
     History,
     Contents,
     Keys,
@@ -95,13 +99,13 @@ pub struct Nfc {
     draft: Option<Numbers>,
     /// How many frames a reader and this card said since it was opened.
     frames: u32,
-    language: Language,
+    style: Style,
     /// A program opened it, for this.
     asked: Option<Asked>,
 }
 
 impl Nfc {
-    const fn new(hand: Hand, screen: Screen, language: Language) -> Self {
+    const fn new(hand: Hand, screen: Screen, style: Style) -> Self {
         Self {
             hand,
             screen,
@@ -112,7 +116,7 @@ impl Nfc {
             password: None,
             draft: None,
             frames: 0,
-            language,
+            style,
             asked: None,
         }
     }
@@ -190,7 +194,7 @@ impl Nfc {
     fn wait_for_card(&self, trouble: CardTrouble) -> Step {
         let (name, path) = match &self.screen {
             Screen::Storing { path, .. } => (name_of(path), Some(path)),
-            _ => (self.hand.name(self.language), self.hand.path()),
+            _ => (self.hand.name(self.style), self.hand.path()),
         };
         let trouble = trouble.at(Line::of(path.map_or(FOLDER, |path| folder(path.as_str()))));
         Step::Card(if name.as_str().is_empty() { trouble } else { trouble.titled(Title::Theirs(name)) })
@@ -214,11 +218,13 @@ impl Nfc {
         self.turn_screen(if is_supported { Screen::At(Place::Found(0)) } else { Screen::NotYet })
     }
 
-    /// The first screen of a card that has a file: the one that waits for "Use", or its details when it has no use.
+    /// The first screen of a card that has a file: the one that waits for "Use", or its details when somebody knows it or
+    /// when it has no use.
     fn saved_one(&mut self) -> Step {
         let Some(hand) = self.hand.card() else { return Change::Stay.into() };
         let screen = match hand.kind.acts() {
             _ if !hand.kind.is_supported() => Screen::NotYet,
+            _ if hand.known.name.is_some() => Screen::Details { scroll: Scroll::default() },
             Acts::Never => Screen::Details { scroll: Scroll::default() },
             Acts::Whole | Acts::Number => Screen::At(Place::Ready),
         };
@@ -242,12 +248,12 @@ impl Nfc {
 
     fn thing(&self) -> Option<Thing> {
         let path = self.hand.card()?.path.clone()?;
-        Some(Thing { path, name: self.hand.name(self.language), parts: &[".nfc", ".shd"] })
+        Some(Thing { path, name: self.hand.name(self.style), parts: &[".nfc", ".shd"] })
     }
 
     fn wanted(&self) -> Wanted {
-        let kind = self.hand.card().map(|hand| hand.kind_of_file(self.language)).unwrap_or_default();
-        Wanted { sort: InHand::SORT, kind, language: self.language }
+        let kind = self.hand.card().map(|hand| hand.kind_of_file(self.style.language)).unwrap_or_default();
+        Wanted { sort: InHand::SORT, kind, language: self.style.language }
     }
 
     fn use_it(&mut self, ends_after: u32) -> Step {
@@ -271,6 +277,8 @@ impl Nfc {
         let hand = self.hand.card();
         let frames = self.frames;
         let all = [
+            Inside::Known,
+            Inside::Tickets,
             Inside::History,
             Inside::Contents,
             Inside::Keys,
@@ -283,7 +291,9 @@ impl Nfc {
         ];
         all.into_iter().filter(move |row| {
             hand.is_some_and(|hand| match row {
-                Inside::History => hand.has.history,
+                Inside::Known => hand.known.has_more,
+                Inside::Tickets => hand.known.has_tickets,
+                Inside::History => hand.known.has_uses,
                 Inside::Contents => hand.has.contents,
                 Inside::Keys => hand.has.secrets == Secrets::Keys,
                 Inside::Passwords => hand.has.secrets == Secrets::Passwords,
@@ -399,8 +409,10 @@ impl Nfc {
     fn touch_inside(&mut self, row: usize) -> Step {
         let Some(row) = self.inside().nth(row) else { return Change::Stay.into() };
         let place = match row {
+            Inside::Known => Place::Part(Part::Known),
+            Inside::Tickets => Place::Contents(Level::Tickets, 0),
             Inside::History => Place::Contents(Level::History, 0),
-            // Only these two have levels. The rest is bytes from the first to the last.
+            // Of what is in the memory, only these two have levels. The rest is bytes from the first to the last.
             Inside::Contents => match self.hand.card().map(|hand| hand.kind) {
                 Some(Kind::Desfire { .. } | Kind::Felica(Felica::Standard)) => Place::Contents(Level::Top, 0),
                 _ => Place::Data(Data::Whole),
@@ -676,7 +688,7 @@ impl Nfc {
             self.frames = 0;
         }
         match work {
-            Work::Open { path } => {
+            Work::Open { path, .. } => {
                 card.path = Some(path.clone());
                 self.hand = Hand::Card(card);
                 self.saved_one()
@@ -735,6 +747,12 @@ impl Nfc {
                 self.turn_screen(Screen::Failed { fault: Some(fault), details: None })
             }
             (work, Told::Found(Found::Card(card))) => self.heard_card(work, card),
+            (_, Told::Found(Found::Facts(facts))) => {
+                if let Some(asked) = &mut self.asked {
+                    asked.told = facts;
+                }
+                Change::Stay.into()
+            }
             // Nothing was read before Back, or before the card left.
             (Work::Sum, Told::Found(Found::NoCard)) => self.back(),
             (Work::Open { .. }, Told::Over(Ending::Failed(code))) => self.fail(Broken::Outside(code)),
@@ -1011,9 +1029,9 @@ impl Area for Nfc {
     type Held = Held;
 
     fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-        let language = around.settings().language;
-        let of_file = |path: &str, screen| Some(Self::new(Hand::File(Line::whole(path)?), screen, language));
-        let mut area = Self::new(Hand::Nothing, Screen::At(Place::Home(0)), language);
+        let style = Style::of(around.settings());
+        let of_file = |path: &str, screen| Some(Self::new(Hand::File(Line::whole(path)?), screen, style));
+        let mut area = Self::new(Hand::Nothing, Screen::At(Place::Home(0)), style);
         let place = match to {
             To::File(path) => return of_file(path, Screen::Opening),
             To::Screen(At { entry: "", about, .. }) if !about.is_empty() => return of_file(about, Screen::Opening),
@@ -1099,7 +1117,7 @@ impl Area for Nfc {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let (turn, now) = (around.settings().turn, around.now);
-        self.language = around.settings().language;
+        self.style = Style::of(around.settings());
         let wanted = self.wanted();
         // Those that type have a Back of their own.
         match &mut self.screen {
@@ -1243,9 +1261,12 @@ impl Area for Nfc {
     }
 
     fn work(&self) -> Option<Work> {
-        let language = self.language;
+        let (style, language) = (self.style, self.style.language);
         Some(match &self.screen {
-            Screen::Opening => Work::Open { path: self.hand.path()?.clone() },
+            Screen::Opening => {
+                let facts = self.asked.as_ref().and_then(Asked::facts_from);
+                Work::Open { path: self.hand.path()?.clone(), facts }
+            }
             Screen::Making(new) => Work::Make { new: *new },
             Screen::Storing { path, new, uid, is_numbered } => {
                 Work::Store { path: path.clone(), new: *new, uid: *uid, is_numbered: *is_numbered }
@@ -1266,16 +1287,16 @@ impl Area for Nfc {
                 let hand = self.hand.card()?;
                 Work::TakeAny { takes: hand.has.takes_any?, path: hand.path.clone() }
             }
-            Screen::Part { part, lines: None, .. } => Work::Tell { part: *part, language },
+            Screen::Part { part, lines: None, .. } => Work::Tell { part: *part, style },
             Screen::Contents(rows) if rows.is_asking => {
-                Work::List { level: rows.level, first: rows.first() as u16, language }
+                Work::List { level: rows.level, first: rows.first() as u16, style }
             }
             Screen::Data { data, window, scroll, .. } => {
                 let from = Window::start(u32::try_from(scroll.place()).unwrap_or(u32::MAX));
                 let is_here = window.as_ref().is_some_and(|window| window.from == from);
                 (!is_here).then_some(Work::Bytes { of: self.source(), data: *data, from })?
             }
-            Screen::SaveLog(SaveLog::Going) => Work::SaveLog { name: file_name(self.hand.name(language).as_str()) },
+            Screen::SaveLog(SaveLog::Going) => Work::SaveLog { name: file_name(self.hand.name(style).as_str()) },
             Screen::Log { window, scroll } => {
                 let at = u32::try_from(scroll.place()).unwrap_or(u32::MAX);
                 (!view::is_in(window.as_ref(), at)).then_some(Work::Log { from: at, language })?
@@ -1368,7 +1389,9 @@ impl Area for Nfc {
             Screen::At(Place::Home(row)) => Some(Spot::new("nfc").on_row(*row)),
             Screen::At(Place::Add(row)) => Some(Spot::new("nfc.add").on_row(*row)),
             Screen::At(Place::Unlocks(row)) => Some(Spot::new("nfc.unlock.list").on_row(*row)),
-            Screen::Opening | Screen::At(Place::Ready) => Some(Spot::new("nfc").about(self.hand.path()?.clone())),
+            Screen::Opening | Screen::At(Place::Ready) | Screen::Details { .. } => {
+                Some(Spot::new("nfc").about(self.hand.path()?.clone()))
+            }
             // What a program asked for is over, and the file has the rest.
             _ if self.asked.is_some() && self.work().is_none() => {
                 Some(Spot::new("nfc").about(self.hand.path()?.clone()))
@@ -1392,7 +1415,7 @@ impl Area for Nfc {
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
-        Self::asked(request, around.settings().language)
+        Self::asked(request, Style::of(around.settings()))
     }
 
     fn found(&self) -> JobFound<'_> {

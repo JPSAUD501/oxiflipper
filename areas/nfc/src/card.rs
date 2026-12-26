@@ -12,8 +12,13 @@ use oxiflipper_type4::Chip;
 use oxiflipper_ui::{Both, Language};
 use oxiflipper_ultralight::Model;
 
-use crate::known::Known;
+use crate::{
+    facts::{Style, What},
+    file_name,
+    known::Known,
+};
 
+const CARD: Both = Both("Card", "Cartão");
 const TYPE: Both = Both("Type", "Tipo");
 const MAKER: Both = Both("Maker", "Fabricante");
 const CHANGED: Both = Both("Changed", "Alterado");
@@ -270,8 +275,6 @@ impl fmt::Display for Hex<'_> {
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct Has {
     pub contents: bool,
-    /// Payments that the card keeps.
-    pub history: bool,
     pub secrets: Secrets,
     /// Whether the emulated tag takes any password. None for a kind that does not know such a thing.
     pub takes_any: Option<bool>,
@@ -341,20 +344,21 @@ const COPY: Extra<Does> = row(Both("Copy", "Copiar"), Does::Copy);
 const NUMBERS: Extra<Does> = row(Both("Numbers", "Números"), Does::Numbers);
 const INSIDE: Extra<Does> = row(Both("Inside", "Por dentro"), Does::Inside);
 
-/// The rows that a card can have in a menu, by whether it has the first one of the menu, a copy and numbers.
-const fn rows(menu: Menu, has_first: bool, can_copy: bool, has_numbers: bool) -> &'static [Extra<Does>] {
-    const FOUND: &[Extra<Does>] = &[USE, COPY, NUMBERS, INSIDE];
-    const SAVED: &[Extra<Does>] = &[REST, COPY, NUMBERS, INSIDE];
-    match (menu, has_first, can_copy, has_numbers) {
-        (Menu::Found, true, true, _) => FOUND,
-        (Menu::Found, true, false, true) => &[USE, NUMBERS, INSIDE],
-        (Menu::Found, true, false, false) => &[USE, INSIDE],
-        (_, true, true, _) => SAVED,
-        (_, true, false, true) => &[REST, NUMBERS, INSIDE],
-        (_, true, false, false) => &[REST, INSIDE],
-        (_, false, true, _) => &[COPY, NUMBERS, INSIDE],
-        (_, false, false, true) => &[NUMBERS, INSIDE],
-        (_, false, false, false) => &[INSIDE],
+/// The rows that a card can have in a menu. One that can be copied also has numbers.
+const fn rows(has_use: bool, has_rest: bool, can_copy: bool, has_numbers: bool) -> &'static [Extra<Does>] {
+    match (has_use, has_rest, can_copy, has_numbers) {
+        (true, true, true, _) => &[USE, REST, COPY, NUMBERS, INSIDE],
+        (true, true, false, true) => &[USE, REST, NUMBERS, INSIDE],
+        (true, true, false, false) => &[USE, REST, INSIDE],
+        (true, false, true, _) => &[USE, COPY, NUMBERS, INSIDE],
+        (true, false, false, true) => &[USE, NUMBERS, INSIDE],
+        (true, false, false, false) => &[USE, INSIDE],
+        (false, true, true, _) => &[REST, COPY, NUMBERS, INSIDE],
+        (false, true, false, true) => &[REST, NUMBERS, INSIDE],
+        (false, true, false, false) => &[REST, INSIDE],
+        (false, false, true, _) => &[COPY, NUMBERS, INSIDE],
+        (false, false, false, true) => &[NUMBERS, INSIDE],
+        (false, false, false, false) => &[INSIDE],
     }
 }
 
@@ -384,24 +388,25 @@ impl InHand {
         match self.kind.acts() {
             _ if !self.is_whole() && self.was_stopped => Second::GoOn,
             _ if !self.is_whole() && self.has.is_locked => Second::Rest,
-            Acts::Whole | Acts::Number if self.known.title.as_str().is_empty() => Second::Use,
+            // What a card says is what a person reads it for, when somebody knows it.
+            Acts::Whole | Acts::Number if self.known.name.is_none() => Second::Use,
             _ => Second::Details,
         }
     }
 
     /// The name of the file, or what the card says.
-    pub fn name(&self, language: Language) -> Line {
+    pub fn name(&self, style: Style) -> Line {
         match &self.path {
             Some(path) => Line::of(stem(path.as_str())),
-            None => self.title(language),
+            None => self.title(style),
         }
     }
 
-    pub fn title(&self, language: Language) -> Line {
-        if !self.known.title.as_str().is_empty() {
-            return Line::of(self.known.title.as_str());
+    pub fn title(&self, style: Style) -> Line {
+        if let Some(title) = self.known.title(style) {
+            return title;
         }
-        let kind = self.kind.name(language);
+        let kind = self.kind.name(style.language);
         // The number of a bank card is private, and what it says before is made up each time.
         match self.kind {
             Kind::Bank => Line::of(kind.as_str()),
@@ -410,7 +415,50 @@ impl InHand {
     }
 
     pub fn kind_of_file(&self, language: Language) -> Text<24> {
-        self.kind.short(language)
+        match self.known.name {
+            // Where many cards share a number there are many names, and one of them is enough here.
+            Some(name) => {
+                let name = name.of(language);
+                Text::of(file_name(name.split_once(" / ").map_or(name, |(first, _)| first)).as_str())
+            }
+            None => self.kind.short(language),
+        }
+    }
+
+    /// What there is to say of it, in the order in which a person wants it.
+    pub fn details(&self, style: Style) -> Facts {
+        let language = style.language;
+        let mut facts = Facts::default();
+        let add_known = |facts: &mut Facts| {
+            for fact in self.known.facts() {
+                facts.push(fact.what.words(), format_args!("{}", fact.value.say(style)));
+            }
+        };
+        if let Some(name) = self.known.name {
+            facts.push(CARD, format_args!("{}", name.of(language)));
+            add_known(&mut facts);
+        }
+        facts.push(TYPE, format_args!("{}", self.kind.name(language).as_str()));
+        if self.known.name.is_none() {
+            add_known(&mut facts);
+        }
+        if self.is_changed {
+            facts.push(CHANGED, format_args!("{}", YES.of(language)));
+        }
+        if self.total > 0 {
+            match language {
+                Language::English => facts.push(READ, format_args!("{} of {}", self.read, self.total)),
+                Language::Portuguese => facts.push(READ, format_args!("{} de {}", self.read, self.total)),
+            }
+        }
+        if let Some(maker) = self.maker() {
+            facts.push(MAKER, format_args!("{maker}"));
+        }
+        facts.push(UID, format_args!("{}", Hex(self.uid.bytes())));
+        if !self.known.missing.is_empty() {
+            facts.push(What::MissingList.words(), format_args!("{}", self.known.missing));
+        }
+        facts
     }
 
     /// Who made the chip, by its number.
@@ -451,35 +499,22 @@ impl Tag for InHand {
     }
 
     fn title(&self) -> Line {
-        self.title(Language::English)
+        self.title(Style::plain(Language::English))
     }
 
     fn facts(&self, language: Language) -> Facts {
-        let mut facts = Facts::default();
-        facts.push(TYPE, format_args!("{}", self.kind.name(language).as_str()));
-        self.known.rows().for_each(|(name, value)| facts.push(name, format_args!("{value}")));
-        if self.is_changed {
-            facts.push(CHANGED, format_args!("{}", YES.of(language)));
-        }
-        if self.total > 0 {
-            match language {
-                Language::English => facts.push(READ, format_args!("{} of {}", self.read, self.total)),
-                Language::Portuguese => facts.push(READ, format_args!("{} de {}", self.read, self.total)),
-            }
-        }
-        if let Some(maker) = self.maker() {
-            facts.push(MAKER, format_args!("{maker}"));
-        }
-        facts.push(UID, format_args!("{}", Hex(self.uid.bytes())));
-        facts
+        self.details(Style::plain(language))
     }
 
     fn rows(&self, menu: Menu) -> &'static [Extra<Does>] {
-        let has_first = match menu {
-            Menu::Found => self.second() != Second::Use && self.kind.acts() != Acts::Never,
-            Menu::Saved | Menu::File => !self.is_whole() && self.has.is_locked,
+        let is_known = self.known.name.is_some();
+        let (has_use, has_rest) = match menu {
+            Menu::Found => (self.second() != Second::Use, false),
+            // One that nobody knows waits for that on the screen before.
+            Menu::Saved | Menu::File => (is_known, !self.is_whole() && self.has.is_locked),
         };
-        rows(menu, has_first, self.kind.can_copy(), self.kind.has_numbers())
+        let has_use = has_use && self.kind.acts() != Acts::Never;
+        rows(has_use, has_rest, self.kind.can_copy(), self.kind.has_numbers())
     }
 }
 

@@ -2,6 +2,7 @@
 
 //! Finds a card on the back, and reads it as the kind that gives most, or as the one that the person chose.
 
+use oxiflipper_cards::{calypso, type4::tmoney};
 use oxiflipper_desfire::Memory;
 use oxiflipper_nfc::blocks::{Asking, Ats, CardA, CardB};
 use oxiflipper_nfc::{Trouble as Loss, a, b};
@@ -180,7 +181,8 @@ impl<N: Near> Air<'_, N> {
             Root::A(card) => return self.read_a(card, ways, dump).await,
             Root::B(card) => match (ways, card.has_blocks()) {
                 (As::BlocksB, false) => End::NotThis,
-                (As::Best | As::BlocksB, true) => {
+                (As::Best, true) => self.read_calypso(card, dump).await?,
+                (As::BlocksB, true) => {
                     *dump = Dump::BlocksB(CardB(card));
                     End::Read(None)
                 }
@@ -238,7 +240,11 @@ impl<N: Near> Air<'_, N> {
         let Some(identity) = reader.identity().copied().filter(|_| reader.result() == Some(Ok(()))) else {
             return Ok(End::Lost);
         };
-        *dump = Dump::Blocks(CardA { identity, ats: reader.dialog().ats().clone() });
+        let ats = reader.dialog().ats().clone();
+        if is_best && tmoney::is_likely(&ats) {
+            return self.read_tmoney(CardA { identity, ats }, dump).await;
+        }
+        *dump = Dump::Blocks(CardA { identity, ats });
         let is_plus = said::sum(dump).is_some_and(|hand| matches!(hand.kind, Kind::Plus(_)));
         Ok(match ways {
             As::Plus if !is_plus => End::NotThis,
@@ -323,6 +329,43 @@ impl<N: Near> Air<'_, N> {
             (true, _) => End::Read(None),
             (false, _) => End::NotThis,
         })
+    }
+
+    /// It says its balance to whoever asks, and nothing else that anybody knows of.
+    async fn read_tmoney(&mut self, card: CardA, dump: &mut Dump) -> Result<End, Trouble> {
+        let mut reader = a::Reader::new(Asking::new(tmoney::Reading::default()));
+        self.talk(&mut reader).await?;
+        *dump = match (reader.dialog().talk().balance(), reader.result()) {
+            (Some(balance), _) => Dump::TMoney { card, balance },
+            (None, None | Some(Err(Loss::Gone))) => return Ok(End::Lost),
+            (None, Some(_)) => Dump::Blocks(card),
+        };
+        Ok(End::Read(None))
+    }
+
+    /// Any card of type B could be one for transport, and only its records say it.
+    async fn read_calypso(&mut self, card: b::Identity, dump: &mut Dump) -> Result<End, Trouble> {
+        *dump = Dump::Nothing;
+        let mut reader = b::Reader::new(Asking::new(calypso::Reading::default()));
+        let from = self.clock.now() + SHORT;
+        let mut telling =
+            self.telling(&mut reader, from, |reader| reader.dialog().talk().memory().network().map(|_| (0, 0)));
+        let talked = self.talk(&mut telling).await;
+        let result = reader.result();
+        let card = CardB(reader.identity().copied().unwrap_or(card));
+        let memory = reader.into_dialog().into_talk().into_memory();
+        let is_one = memory.network().is_some();
+        if is_one {
+            *dump = Dump::Calypso { card: CardB(card.0), memory };
+        }
+        talked?;
+        if matches!(result, None | Some(Err(Loss::Gone))) {
+            return Ok(End::Lost);
+        }
+        if !is_one {
+            *dump = Dump::BlocksB(card);
+        }
+        Ok(End::Read(None))
     }
 
     async fn read_type_4(&mut self, dump: &mut Dump) -> Result<End, Trouble> {

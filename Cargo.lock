@@ -1856,6 +1856,7 @@ name = "oxiflipper-area-nfc"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-app",
+ "oxiflipper-cards",
  "oxiflipper-desfire",
  "oxiflipper-design",
  "oxiflipper-emv",
@@ -2041,6 +2042,7 @@ dependencies = [
  "oxiflipper-badusb",
  "oxiflipper-bluetooth",
  "oxiflipper-bundle",
+ "oxiflipper-cards",
  "oxiflipper-catalog",
  "oxiflipper-design",
  "oxiflipper-files",

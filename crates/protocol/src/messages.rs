@@ -6857,12 +6857,15 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagFacts<'a> {
         pub path: &'a str,
+        /// The first of the facts that is wanted. 0 is the first of all.
+        pub from: u32,
     }
 
     impl<'a> Read<'a> for TagFacts<'a> {
         fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
             match number {
                 1 => self.path = value.text(255)?,
+                2 => self.from = value.uint32()?,
                 _ => {}
             }
             Ok(())
@@ -6888,6 +6891,14 @@ pub mod oxi {
         pub memory: u32,
         /// Another number whenever what is saved is something else.
         pub revision: u32,
+        /// What people call the card, such as "Clipper". Only `tag.facts` says this and what is below.
+        pub name: &'a str,
+        /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD", "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
+        pub facts: &'a str,
+        /// The first fact that had no room here, for another `tag.facts`. 0 is when there is none.
+        pub next: u32,
+        /// The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers.
+        pub missing_lists: &'a str,
     }
 
     impl Write for TagFactsResult<'_> {
@@ -6902,6 +6913,10 @@ pub mod oxi {
             to.number(8, u64::from(self.right_check));
             to.number(9, u64::from(self.memory));
             to.number(10, u64::from(self.revision));
+            to.text(11, self.name, 48);
+            to.text(12, self.facts, 320);
+            to.number(13, u64::from(self.next));
+            to.text(14, self.missing_lists, 128);
         }
     }
 

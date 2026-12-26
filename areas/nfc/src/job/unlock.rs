@@ -14,7 +14,7 @@ use crate::{
     card::{Felica, InHand, Kind, Uid},
     held::Dump,
     said,
-    work::{As, Found, Method, Risk, Secret, Unlocked, Wants},
+    work::{Found, Method, Risk, Secret, Unlocked, Wants},
 };
 
 /// Whether something of such a card can be behind a password or a key that this version knows how to say.
@@ -29,18 +29,7 @@ fn has_secret(kind: Kind) -> bool {
 }
 
 /// What the tag will be opened with, or why it is not.
-pub(super) async fn prepare<N: Near>(
-    air: &mut Air<'_, N>,
-    method: Method,
-    of: Wants,
-    dump: &mut Dump,
-) -> Result<Found, Trouble> {
-    if of == Wants::Ntag {
-        let _ = air.read(As::Ultralight, false, dump).await?;
-        if let Some(card) = said::sum(dump) {
-            air.say(Found::Card(card)).await;
-        }
-    }
+pub(super) fn prepare(method: Method, of: Wants, dump: &mut Dump) -> Result<Found, Trouble> {
     let hand = match of {
         // It says nothing, not even its number, before it hears the password.
         Wants::SlixL => None,

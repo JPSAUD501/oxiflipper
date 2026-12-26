@@ -11,7 +11,11 @@ use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_tags::{Free, Hearing, Wanted};
 use oxiflipper_ui::{Both, Language};
 
-use crate::card::{InHand, New, Numbers, Uid};
+use crate::{
+    card::{InHand, New, Numbers, Uid},
+    facts::Style,
+    known::Missing,
+};
 
 /// Which cards a reading looks for, and as what it takes them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -124,7 +128,9 @@ pub enum Level {
     Application(u8),
     System(u8),
     Area(u8, u8),
-    /// The payments of a bank card.
+    /// The tickets and passes on a card.
+    Tickets,
+    /// Its last trips, or the payments of a bank card.
     History,
 }
 
@@ -139,6 +145,11 @@ pub enum Data {
 /// Something that is told line by line.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part {
+    /// All that the card says of itself.
+    Known,
+    /// One of its tickets, and one of the times that it was used.
+    Ticket(u8),
+    Use(u8),
     Technical,
     Secrets,
     /// The rules of a DESFire, of one of its applications, or of one of the files.
@@ -146,7 +157,6 @@ pub enum Part {
     Application(u8),
     File(u8, u8),
     Service(u8, u8),
-    Payment(u8),
     /// What the last copy left as it was.
     Stayed,
 }
@@ -203,6 +213,43 @@ impl Lines {
     pub fn iter(&self) -> impl Iterator<Item = (Both, &str)> {
         self.rows[..self.count].iter().map(|(name, value)| (*name, value.as_str()))
     }
+}
+
+/// What a program gets of the facts of a card.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub struct Told {
+    pub name: Text<48>,
+    /// One to a line.
+    pub facts: Text<320>,
+    /// The first one that is not here, or 0 when none is left.
+    pub next: u32,
+    /// The lists that the SD card should have, one to a line.
+    pub missing: Text<128>,
+}
+
+impl Told {
+    /// Takes one more line, or says that it has no room for it.
+    pub(crate) fn push(&mut self, line: &str) -> bool {
+        add(&mut self.facts, line)
+    }
+
+    pub(crate) fn miss(&mut self, lists: &Missing) {
+        for path in lists.paths() {
+            add(&mut self.missing, path);
+        }
+    }
+}
+
+/// Another line, when all of it fits.
+fn add<const BYTES: usize>(text: &mut Text<BYTES>, line: &str) -> bool {
+    let is_first = text.as_str().is_empty();
+    if text.as_str().len() + usize::from(!is_first) + line.len() > BYTES {
+        return false;
+    }
+    if !is_first {
+        text.push('\n');
+    }
+    line.chars().all(|letter| text.push(letter))
 }
 
 /// A part of the bytes of [`Data`], around what is on the display.
@@ -265,6 +312,8 @@ pub enum Work {
     /// Reads a file, or the one with what a reader changed.
     Open {
         path: Line,
+        /// A program wants the facts too, from this one on.
+        facts: Option<u32>,
     },
     /// Reads the card that is there, or goes on with the one in hand.
     Read {
@@ -325,12 +374,12 @@ pub enum Work {
     Kinds,
     Tell {
         part: Part,
-        language: Language,
+        style: Style,
     },
     List {
         level: Level,
         first: u16,
-        language: Language,
+        style: Style,
     },
     Bytes {
         of: Source,
@@ -471,6 +520,8 @@ pub enum Unlocked {
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the texts in")]
 pub enum Found {
     Card(InHand),
+    /// Of the card that comes next.
+    Facts(Told),
     /// Nothing is in hand.
     NoCard,
     /// Why the file does not open, before the work says that it failed.

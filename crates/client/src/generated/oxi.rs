@@ -4604,6 +4604,9 @@ pub mod tag_read_result {
 pub struct TagFacts {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
+    /// The first of the facts that is wanted. 0 is the first of all.
+    #[prost(uint32, tag = "2")]
+    pub from: u32,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagFactsResult {
@@ -4634,6 +4637,20 @@ pub struct TagFactsResult {
     /// Another number whenever what is saved is something else.
     #[prost(uint32, tag = "10")]
     pub revision: u32,
+    /// What people call the card, such as "Clipper". Only `tag.facts` says this and what is below.
+    #[prost(string, tag = "11")]
+    pub name: ::prost::alloc::string::String,
+    /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD",
+    /// "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. A text is as the card or
+    /// a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
+    #[prost(string, tag = "12")]
+    pub facts: ::prost::alloc::string::String,
+    /// The first fact that had no room here, for another `tag.facts`. 0 is when there is none.
+    #[prost(uint32, tag = "13")]
+    pub next: u32,
+    /// The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers.
+    #[prost(string, tag = "14")]
+    pub missing_lists: ::prost::alloc::string::String,
 }
 /// Saves a card or a key that nobody read, as a new file.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

@@ -5,11 +5,11 @@
 
 use core::fmt;
 
+use oxiflipper_cards::Moment;
 use oxiflipper_desfire::{
     Application, Changes, Cipher, Contents, File, FileKind, KeySettings, Memory, Sharing, Storage, Who,
 };
 use oxiflipper_design::Text;
-use oxiflipper_emv::Payment;
 use oxiflipper_felica::{Kind as FelicaKind, LiteBlock, Node, Purse, Service, Sort, System};
 use oxiflipper_nfc::blocks::{Ats, CardA, CardB};
 use oxiflipper_nfc::{a, b};
@@ -21,8 +21,9 @@ use oxiflipper_ultralight::{Counters, Limit, Model};
 
 use crate::{
     card::{Felica, Has, Hex, InHand, Kind, NO, Plus, Secrets, Uid, YES},
+    facts::{Style, Value},
     held::{Dump, Held, Stayed},
-    known::Known,
+    known::{About, each},
     work::{Data, Entry, Level, Lines, Note, Opens, Part, Window},
 };
 
@@ -82,8 +83,6 @@ const PMM: Both = Both("PMm", "PMm");
 const SYSTEMS: Both = Both("Systems", "Sistemas");
 const APPS: Both = Both("Apps", "Apps");
 const APP_ID: Both = Both("App ID", "ID do app");
-const PAYMENTS: Both = Both("Payments", "Pagamentos");
-const LAST_ONLINE: Both = Both("Last online", "Último online");
 
 const KEY: Both = Both("Key", "Chave");
 const PASSWORD: Both = Both("Password", "Senha");
@@ -121,12 +120,6 @@ const ANYONE: Both = Both("Anyone", "Qualquer um");
 const NOBODY: Both = Both("Nobody", "Ninguém");
 const READ_ONLY: Both = Both("Read only", "Só leitura");
 const PAGE: Both = Both("Page", "Página");
-const DATE: Both = Both("Date", "Data");
-const TIME: Both = Both("Time", "Hora");
-const AMOUNT: Both = Both("Amount", "Quantia");
-const CURRENCY: Both = Both("Currency", "Moeda");
-const COUNTRY: Both = Both("Country", "País");
-const PAYMENT: Both = Both("Payment", "Pagamento");
 
 /// How many KB a DESFire has.
 fn kilobytes(storage: Storage) -> u8 {
@@ -147,8 +140,9 @@ fn kind_of(dump: &mut Dump) -> Kind {
     match dump {
         Dump::Nothing | Dump::A(_) => Kind::A { has_blocks: false },
         Dump::Blocks(card) => plus_of(&card.ats).map_or(Kind::A { has_blocks: true }, Kind::Plus),
+        Dump::TMoney { .. } => Kind::A { has_blocks: true },
         Dump::B(_) => Kind::B { has_blocks: false },
-        Dump::BlocksB(_) => Kind::B { has_blocks: true },
+        Dump::BlocksB(_) | Dump::Calypso { .. } => Kind::B { has_blocks: true },
         Dump::Ultralight(card) => {
             // The byte for the antenna is 1 for the common one, and 2 for the one with an H in its name.
             let is_ev1 = matches!(card.model(), Model::Ultralight11 | Model::Ultralight21);
@@ -173,16 +167,22 @@ fn kind_of(dump: &mut Dump) -> Kind {
     }
 }
 
-/// What the screens say of the card in hand. None is when there is none.
+/// What the screens say of the card in hand, but for the facts that somebody knows of it. None is when there is none.
 pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
     if matches!(dump, Dump::Nothing) {
         return None;
     }
     let mut hand = InHand::new(kind_of(dump), Uid::new(dump.uid()));
     hand.answers = dump.identity().map(|identity| (identity.atqa, identity.sak));
-    hand.known = Known::of(dump);
     let (read, total, has) = match dump {
-        Dump::Nothing | Dump::A(_) | Dump::Blocks(_) | Dump::B(_) | Dump::BlocksB(_) => (0, 0, Has::default()),
+        Dump::Nothing
+        | Dump::A(_)
+        | Dump::Blocks(_)
+        | Dump::TMoney { .. }
+        | Dump::B(_)
+        | Dump::BlocksB(_)
+        | Dump::Calypso { .. }
+        | Dump::Bank { .. } => (0, 0, Has::default()),
         Dump::Ultralight(card) => {
             let secrets = match (card.key(), card.password()) {
                 (Some(_), _) => Secrets::Keys,
@@ -202,7 +202,6 @@ pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
             let has_applications = memory.applications().next().is_some();
             (0, 0, Has { contents: has_applications, ..Has::default() })
         }
-        Dump::Bank { data, .. } => (0, 0, Has { history: !data.payments().is_empty(), ..Has::default() }),
         Dump::St25tb(card) => {
             let total = card.model.places().count() as u16;
             let read = total - card.missing().count() as u16;
@@ -227,7 +226,6 @@ pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
                 secrets: if slix.is_some() { Secrets::Passwords } else { Secrets::None },
                 takes_any: slix.as_ref().map(|slix| slix.takes_any_password),
                 is_locked: slix.is_some() && !card.is_whole(),
-                ..Has::default()
             };
             (total - card.missing().count() as u16, total, has)
         }
@@ -308,12 +306,14 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
     match dump {
         Dump::Nothing => {}
         Dump::A(card) => identity(lines, "ISO 14443-3A", card),
-        Dump::Blocks(CardA { identity: card, ats }) => {
+        Dump::Blocks(CardA { identity: card, ats }) | Dump::TMoney { card: CardA { identity: card, ats }, .. } => {
             identity(lines, "ISO 14443-4A", card);
             ways(lines, ats, language);
         }
         Dump::B(card) => technical_b(lines, "ISO 14443-3B", card, language),
-        Dump::BlocksB(CardB(card)) => technical_b(lines, "ISO 14443-4B", card, language),
+        Dump::BlocksB(CardB(card)) | Dump::Calypso { card: CardB(card), .. } => {
+            technical_b(lines, "ISO 14443-4B", card, language)
+        }
         Dump::Ultralight(card) => {
             identity(lines, "ISO 14443-3A", &card.identity);
             lines.push(MEMORY, format_args!("{} bytes", u32::from(card.total()) * 4));
@@ -397,18 +397,6 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
         Dump::Bank { card, data } => {
             if let Some(application) = data.application() {
                 lines.push(APP_ID, format_args!("{}", Hex(&application.id)));
-            }
-            if let Some(count) = data.counter() {
-                lines.push(PAYMENTS, format_args!("{count}"));
-            }
-            if let Some(count) = data.last_online() {
-                lines.push(LAST_ONLINE, format_args!("{count}"));
-            }
-            if let Some(currency) = data.currency() {
-                lines.push(CURRENCY, format_args!("{currency:03X}"));
-            }
-            if let Some(country) = data.country() {
-                lines.push(COUNTRY, format_args!("{country:03X}"));
             }
             identity(lines, "ISO 14443-4A", &card.identity);
             ways(lines, &card.ats, language);
@@ -609,33 +597,6 @@ fn file(lines: &mut Lines, file: &File<'_>, language: Language) {
     }
 }
 
-fn payment(lines: &mut Lines, payment: &Payment) {
-    if let Some(amount) = payment.amount() {
-        lines.push(AMOUNT, format_args!("{}.{:02}", amount / 100, amount % 100));
-    }
-    if let Some(currency) = payment.currency() {
-        lines.push(CURRENCY, format_args!("{currency:03X}"));
-    }
-    if let Some(country) = payment.country() {
-        lines.push(COUNTRY, format_args!("{country:03X}"));
-    }
-    if let Some(date) = payment.date() {
-        lines.push(DATE, format_args!("{}", Day(date)));
-    }
-    if let Some(time) = payment.time() {
-        lines.push(TIME, format_args!("{:02}:{:02}", time.hour, time.minute));
-    }
-}
-
-struct Day(oxiflipper_emv::Date);
-
-impl fmt::Display for Day {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(out, "{}-{:02}", self.0.year, self.0.month)?;
-        self.0.day.map_or(Ok(()), |day| write!(out, "-{day:02}"))
-    }
-}
-
 fn service_kind(service: &Service, language: Language) -> &'static str {
     match service.sort() {
         Sort::Random { is_read_only: false } => DATA,
@@ -694,11 +655,6 @@ pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
                 let count = system_.blocks().filter(|block| block.service == service.code).count();
                 lines.push(BLOCKS, format_args!("{count}"));
                 lines.data = (count > 0).then_some(Data::Service(system, at));
-            }
-        }
-        (Part::Payment(at), Dump::Bank { data, .. }) => {
-            if let Some(found) = data.payments().get(usize::from(at)) {
-                payment(&mut lines, found);
             }
         }
         _ => {}
@@ -779,8 +735,38 @@ fn nodes(system: &System<'_>, index: u8, inside: Option<u8>, language: Language,
     }
 }
 
+/// The tickets of a card, or the times that it was used: what each is called, and the first day in it.
+fn uses(dump: &mut Dump, now: Moment, level: Level, style: Style, give: &mut dyn FnMut(Entry)) {
+    let mut last: Option<Entry> = None;
+    each(dump, now, &mut |said| {
+        let part = match (level, said.about) {
+            (Level::Tickets, About::Ticket(at)) => Part::Ticket(at),
+            (Level::History, About::Use(at)) => Part::Use(at),
+            _ => return,
+        };
+        let value = &said.fact.value;
+        match &mut last {
+            Some(entry) if entry.opens == Opens::Part(part) => {
+                if let (Note::None, Some(day)) = (&entry.note, value.day()) {
+                    entry.note = Note::Text(Text::from_format(format_args!("{}", Value::Day(day).say(style))));
+                }
+            }
+            _ => {
+                let name = Text::from_format(format_args!("{}", value.say(style)));
+                if let Some(entry) = last.replace(Entry { name, note: Note::None, opens: Opens::Part(part) }) {
+                    give(entry);
+                }
+            }
+        }
+    });
+    if let Some(entry) = last {
+        give(entry);
+    }
+}
+
 /// Every row of a level.
-pub(crate) fn list(dump: &mut Dump, level: Level, language: Language, give: &mut dyn FnMut(Entry)) {
+pub(crate) fn list(dump: &mut Dump, now: Moment, level: Level, style: Style, give: &mut dyn FnMut(Entry)) {
+    let language = style.language;
     match (level, dump) {
         (Level::Top, Dump::Desfire { used, memory, .. }) => {
             let memory = Memory::kept(memory, *used);
@@ -814,17 +800,7 @@ pub(crate) fn list(dump: &mut Dump, level: Level, language: Language, give: &mut
                 nodes(&system, index, inside, language, give);
             }
         }
-        (Level::History, Dump::Bank { data, .. }) => {
-            for (at, payment) in data.payments().iter().enumerate() {
-                let name = match payment.amount() {
-                    Some(amount) => Text::from_format(format_args!("{}.{:02}", amount / 100, amount % 100)),
-                    None => Text::from_format(format_args!("{} {}", PAYMENT.of(language), at + 1)),
-                };
-                let date = payment.date();
-                let note = date.map_or(Note::None, |date| Note::Text(Text::from_format(format_args!("{}", Day(date)))));
-                give(Entry { name, note, opens: Opens::Part(Part::Payment(at as u8)) });
-            }
-        }
+        (Level::Tickets | Level::History, dump) => uses(dump, now, level, style, give),
         _ => {}
     }
 }

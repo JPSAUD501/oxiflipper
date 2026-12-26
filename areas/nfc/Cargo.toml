@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-app.workspace = true
+oxiflipper-cards = { path = "../../protocols/cards" }
 oxiflipper-design.workspace = true
 oxiflipper-desfire = { path = "../../protocols/desfire" }
 oxiflipper-emv = { path = "../../protocols/emv" }

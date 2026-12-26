@@ -17,15 +17,19 @@ use oxiflipper_ui::{Ending, Permit, Work as _, card_code};
 
 use crate::{
     card::{InHand, New, Numbers},
+    facts::Style,
     held::{Dump, Held, Log},
+    known::About,
     said,
-    work::{Found, Source, Wants, Work},
+    work::{As, Found, Level, Part, Source, Wants, Work},
 };
 
 mod act;
 mod copy;
+mod extra;
 mod file;
 mod given;
+mod names;
 mod read;
 mod unlock;
 
@@ -182,9 +186,13 @@ async fn go<N: Near>(
     let mut air = Air { near, clock, stop, tell };
     let permit = permit.ok_or(Trouble::Code(ProblemCode::Refused));
     match work {
-        Work::Open { path } => {
+        Work::Open { path, facts } => {
             let card = file::open(&mut files, path, held).await?;
-            air.say(Found::Card(card)).await;
+            if let Some(from) = facts {
+                let told = names::told(&mut files, &mut held.dump, clock, *from).await;
+                air.say(Found::Facts(told)).await;
+            }
+            show(&air, &mut files, held, card).await;
         }
         Work::Read { ways, goes_on, .. } => {
             held.log = Log::default();
@@ -193,20 +201,20 @@ async fn go<N: Near>(
                 if let Some(classic) = classic {
                     card.kind = classic;
                 }
-                air.say(Found::Card(card)).await;
+                show(&air, &mut files, held, card).await;
             }
         }
-        Work::Sum => {
-            let found = match said::sum(&mut held.dump) {
-                Some(card) => Found::Card(InHand { was_stopped: !card.is_whole(), ..card }),
-                None => Found::NoCard,
-            };
-            air.say(found).await;
-        }
+        Work::Sum => match said::sum(&mut held.dump) {
+            Some(card) => {
+                let card = InHand { was_stopped: !card.is_whole(), ..card };
+                show(&air, &mut files, held, card).await;
+            }
+            None => air.say(Found::NoCard).await,
+        },
         Work::Use { of, language, seconds } => {
             let permit = permit?;
             if let Some(card) = given::bring(&mut files, of, held).await? {
-                air.say(Found::Card(card)).await;
+                show(&air, &mut files, held, card).await;
             }
             let path = if let Source::File(path) = of { Some(path) } else { None };
             let until = (*seconds > 0).then(|| clock.now() + u64::from(*seconds) * 1000);
@@ -236,7 +244,7 @@ async fn go<N: Near>(
         }
         Work::Store { path, new, uid, is_numbered } => {
             if let Some(card) = given::store(*new, *uid, held) {
-                air.say(Found::Card(card)).await;
+                show(&air, &mut files, held, card).await;
             }
             let path = given::plan(&mut files, path, *is_numbered).await?;
             file::write(&mut files, path.as_str(), &mut held.dump).await?;
@@ -247,7 +255,7 @@ async fn go<N: Near>(
             given::edit(edit, &card, &mut held.dump).map_err(Trouble::Code)?;
             file::write_change(&mut files, path, &mut held.dump).await?;
             let card = file::open(&mut files, path, held).await?;
-            air.say(Found::Card(card)).await;
+            show(&air, &mut files, held, card).await;
         }
         Work::Kinds => {}
         Work::Make { new } => {
@@ -255,7 +263,7 @@ async fn go<N: Near>(
             random.fill(&mut chance);
             make(*new, chance, held);
             if let Some(card) = said::sum(&mut held.dump) {
-                air.say(Found::Card(card)).await;
+                show(&air, &mut files, held, card).await;
             }
         }
         Work::Change { numbers, path } => {
@@ -272,7 +280,8 @@ async fn go<N: Near>(
             }
             if let Some(card) = said::sum(&mut held.dump) {
                 let revision = if path.is_some() { file::revision(&mut held.dump) } else { 0 };
-                air.say(Found::Card(InHand { is_changed: path.is_some(), revision, ..card })).await;
+                let card = InHand { is_changed: path.is_some(), revision, ..card };
+                show(&air, &mut files, held, card).await;
             }
         }
         Work::TakeAny { takes, path } => {
@@ -290,13 +299,25 @@ async fn go<N: Near>(
             }
             file::undo(&mut files, path).await?;
             let card = file::open(&mut files, path, held).await?;
-            air.say(Found::Card(card)).await;
+            show(&air, &mut files, held, card).await;
         }
-        Work::Tell { part, language } => air.say(Found::Lines(said::tell(held, *part, *language))).await,
-        Work::List { level, first, language } => list(&air, held, *level, *first, *language).await,
+        Work::Tell { part, style } => {
+            let about = match part {
+                Part::Known => Some(About::Card),
+                Part::Ticket(at) => Some(About::Ticket(*at)),
+                Part::Use(at) => Some(About::Use(*at)),
+                _ => None,
+            };
+            let lines = match about {
+                Some(about) => names::lines(&mut files, &mut held.dump, clock, about, *style).await,
+                None => said::tell(held, *part, style.language),
+            };
+            air.say(Found::Lines(lines)).await;
+        }
+        Work::List { level, first, style } => list(&air, held, *level, *first, *style).await,
         Work::Bytes { of, data, from } => {
             if let Some(card) = given::bring(&mut files, of, held).await? {
-                air.say(Found::Card(card)).await;
+                show(&air, &mut files, held, card).await;
             }
             air.say(Found::Bytes(said::bytes(&mut held.dump, *data, *from))).await;
         }
@@ -311,7 +332,7 @@ async fn go<N: Near>(
         Work::CopyTo { of, over } => {
             permit?;
             if let Some(card) = given::bring(&mut files, of, held).await? {
-                air.say(Found::Card(card)).await;
+                show(&air, &mut files, held, card).await;
             }
             let copied = copy::copy_to(&mut air, *over, held).await?;
             air.say(Found::Copied(copied)).await;
@@ -319,8 +340,12 @@ async fn go<N: Near>(
         Work::Prepare { method, of } => {
             if *of == Wants::Ntag {
                 held.log = Log::default();
+                let _ = air.read(As::Ultralight, false, &mut held.dump).await?;
+                if let Some(card) = said::sum(&mut held.dump) {
+                    show(&air, &mut files, held, card).await;
+                }
             }
-            let found = unlock::prepare(&mut air, *method, *of, &mut held.dump).await?;
+            let found = unlock::prepare(*method, *of, &mut held.dump)?;
             air.say(found).await;
         }
         Work::Unlock { secret, risk, of } => {
@@ -329,7 +354,7 @@ async fn go<N: Near>(
             random.fill(&mut chance);
             let unlocked = unlock::unlock(&mut air, *secret, *risk, *of, chance, &mut held.dump).await?;
             if let Some(card) = said::sum(&mut held.dump) {
-                air.say(Found::Card(card)).await;
+                show(&air, &mut files, held, card).await;
             }
             air.say(Found::Unlocked(unlocked)).await;
         }
@@ -344,17 +369,17 @@ async fn go<N: Near>(
     Ok(())
 }
 
+/// Says which card is in hand, with what somebody knows of it.
+async fn show<N: Near>(air: &Air<'_, N>, files: &mut Files<'_>, held: &mut Held, card: InHand) {
+    let known = names::known(files, &mut held.dump, air.clock).await;
+    air.say(Found::Card(InHand { known, ..card })).await;
+}
+
 /// The rows from this one on, as many as a screen keeps, and how many there are.
-async fn list<N: Near>(
-    air: &Air<'_, N>,
-    held: &mut Held,
-    level: crate::work::Level,
-    first: u16,
-    language: oxiflipper_ui::Language,
-) {
+async fn list<N: Near>(air: &Air<'_, N>, held: &mut Held, level: Level, first: u16, style: Style) {
     let mut rows = [const { None }; crate::screen::Rows::ROWS];
     let mut count = 0;
-    said::list(&mut held.dump, level, language, &mut |entry| {
+    said::list(&mut held.dump, names::now(air.clock), level, style, &mut |entry| {
         if let Some(place) = usize::from(count).checked_sub(first.into()).and_then(|at| rows.get_mut(at)) {
             *place = Some(entry);
         }
@@ -397,7 +422,9 @@ fn renumber(numbers: &Numbers, dump: &mut Dump) {
     let uid = oxiflipper_nfc::a::Uid::new(bytes);
     let identity = match dump {
         Dump::A(identity) => identity,
-        Dump::Blocks(card) | Dump::Desfire { card, .. } | Dump::Bank { card, .. } => &mut card.identity,
+        Dump::Blocks(card) | Dump::TMoney { card, .. } | Dump::Desfire { card, .. } | Dump::Bank { card, .. } => {
+            &mut card.identity
+        }
         Dump::Type4 { rest, .. } => &mut rest.identity,
         Dump::Ultralight(card) => {
             if let Some(uid) = uid {
@@ -417,7 +444,7 @@ fn renumber(numbers: &Numbers, dump: &mut Dump) {
             }
             return;
         }
-        Dump::Nothing | Dump::B(_) | Dump::BlocksB(_) | Dump::St25tb(_) => return,
+        Dump::Nothing | Dump::B(_) | Dump::BlocksB(_) | Dump::Calypso { .. } | Dump::St25tb(_) => return,
     };
     if let Some(uid) = uid {
         identity.uid = uid;

@@ -6,10 +6,10 @@ use oxiflipper_design::{Keyboard, Line, Scroll};
 use oxiflipper_ports::NearFault;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_tags::{Broken, Hearing, Naming, Reader};
-use oxiflipper_ui::Language;
 
 use crate::{
     card::{InHand, New, Number, Uid, stem},
+    facts::Style,
     work::{
         Copied, Data, Edit, Entry, Level, Lines, LogWindow, Part, Place as Where, Risk, Secret, There, Unlocked, Window,
     },
@@ -42,11 +42,11 @@ impl Hand {
         }
     }
 
-    pub fn name(&self, language: Language) -> Line {
+    pub fn name(&self, style: Style) -> Line {
         match self {
             Self::Nothing => Line::default(),
             Self::File(path) => Line::of(stem(path.as_str())),
-            Self::Card(card) => card.name(language),
+            Self::Card(card) => card.name(style),
         }
     }
 }

@@ -8,13 +8,14 @@ use oxiflipper_design::{
 };
 use oxiflipper_felica::LiteBlock;
 use oxiflipper_ports::NearFault;
-use oxiflipper_tags::{Doors, Hearing, Menu, Menus, Reader, Reading, Sort, Tag, Wanted, commands, show_saved, why};
+use oxiflipper_tags::{Doors, Hearing, Menu, Menus, Reader, Reading, Sort, Wanted, commands, show_saved, why};
 use oxiflipper_ui::{Area, Both, Language, NoOptions, Shown, Sight, Target, words::common};
 use oxiflipper_ultralight::Model;
 
 use crate::{
     Home, InHand, Inside, Nfc, Opener,
     card::{Acts, Felica, Kind, New, Second},
+    facts::{Style, What},
     folder_of,
     screen::{Place, Purpose, Rows, SaveLog, Screen, Undoing},
     work::{As, Copied, Data, Entry, Level, Lines, LogWindow, Method, Note, Part, Place as Where, Risk, Secret, There},
@@ -66,6 +67,8 @@ const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 
 const CONTENTS: Both = Both("Contents", "Conteúdo");
 const HISTORY: Both = Both("History", "Histórico");
+const ALL_FACTS: Both = Both("All facts", "Informações");
+const TICKETS: Both = Both("Tickets", "Bilhetes");
 const KEYS: Both = Both("Keys", "Chaves");
 const PASSWORDS: Both = Both("Passwords", "Senhas");
 const TECHNICAL: Both = Both("Technical", "Ficha técnica");
@@ -75,8 +78,6 @@ const OTHER_TYPE: Both = Both("Other type", "Outro tipo");
 const KEY: Both = Both("Key", "Chave");
 const NOTHING_IN_IT: Both = Both("Nothing in it", "Não tem nada");
 const CARD_EMPTY: Both = Both("The card is empty", "O cartão está vazio");
-const NO_PAYMENTS: Both = Both("No payments", "Sem pagamentos");
-const KEEPS_NONE: Both = Both("The card keeps none", "O cartão não guarda");
 const ABOUT_IT: Both = Both("About it", "Sobre ele");
 const SOME_STAYED: Both = Both("Some parts stayed", "Faltaram partes");
 const AS_TEXT: Both = Both("As text", "Em texto");
@@ -240,7 +241,8 @@ fn percent(done: u32, total: u32) -> Progress {
 
 pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let language = sight.language();
-    let name = area.hand.name(language);
+    let style = Style::of(sight.settings);
+    let name = area.hand.name(style);
     let name = name.as_str();
     match &area.screen {
         Screen::At(place) => show_place(area, *place, name, to, sight),
@@ -278,7 +280,7 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         Screen::Use { reader, wrote, .. } => show_use(area, *reader, *wrote, name, to, sight),
         Screen::Details { scroll } => {
             if let Some(hand) = area.hand.card() {
-                hand.facts(language).show(name, folder_of(hand), scroll, to, language);
+                hand.details(style).show(name, folder_of(hand), scroll, to, language);
             }
         }
         Screen::Inside { selected, .. } => show_inside(area, *selected, name, to, sight),
@@ -551,6 +553,8 @@ fn show_inside(area: &Nfc, selected: usize, name: &str, to: &mut Shown<'_>, sigh
     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
         let Some(row) = area.inside().nth(at) else { return };
         let words = match row {
+            Inside::Known => ALL_FACTS,
+            Inside::Tickets => TICKETS,
             Inside::History => HISTORY,
             Inside::Contents => CONTENTS,
             Inside::Keys => KEYS,
@@ -600,10 +604,13 @@ fn show_part(
 ) {
     let loading = || Content::Loading(sight.say(LOADING));
     let (view, title) = match part {
+        Part::Known => ("known", View::new(Name(name), loading())),
         Part::Technical => ("technical", View::new(Name(name), loading())),
         Part::Secrets => ("card.keys", View::new(Name(name), loading())),
         Part::Stayed => ("part", View::new(sight.say(SOME_STAYED), loading())),
-        Part::About | Part::Application(_) | Part::File(..) | Part::Service(..) | Part::Payment(_) => {
+        Part::Ticket(_) => ("part", View::new(sight.say(What::Ticket.words()), loading())),
+        Part::Use(_) => ("part", View::new(sight.say(HISTORY), loading())),
+        Part::About | Part::Application(_) | Part::File(..) | Part::Service(..) => {
             ("part", View::new(sight.say(ABOUT_IT), loading()))
         }
     };
@@ -614,7 +621,11 @@ fn show_part(
 }
 
 fn show_contents(rows: &Rows, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let title = sight.say(if rows.level == Level::History { HISTORY } else { CONTENTS });
+    let title = sight.say(match rows.level {
+        Level::Tickets => TICKETS,
+        Level::History => HISTORY,
+        Level::Top | Level::Application(_) | Level::System(_) | Level::Area(..) => CONTENTS,
+    });
     let Some(count) = rows.count else {
         return to.view("contents", &View::new(title, Content::Loading(sight.say(LOADING))));
     };
@@ -630,9 +641,7 @@ fn show_contents(rows: &Rows, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) 
         }
         None => show(Row::fact("…", "")),
     };
-    let (heading, body) =
-        if rows.level == Level::History { (NO_PAYMENTS, KEEPS_NONE) } else { (NOTHING_IN_IT, CARD_EMPTY) };
-    let empty = Some(message(Picture::Icon(Icon::Card), sight.say(heading), sight.say(body)));
+    let empty = Some(message(Picture::Icon(Icon::Card), sight.say(NOTHING_IN_IT), sight.say(CARD_EMPTY)));
     let list = List { count, selected: rows.selected, row: &row, empty };
     to.view("contents", &View::new(title, Content::List(list)));
 }

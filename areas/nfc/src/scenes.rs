@@ -3,6 +3,7 @@
 //! Every screen, and each way that it goes wrong, for the pictures and for the tests. Those that send or write are not
 //! here, because only the person gets to them: the shell leaves such a screen when no key opened it.
 
+use oxiflipper_cards::{Currency, Date, Moment, Money, Time, lists::List};
 use oxiflipper_desfire::Generation;
 use oxiflipper_design::{Alphabet, Keyboard, Line, Scroll, Text};
 use oxiflipper_files::{Error, Fault};
@@ -13,8 +14,8 @@ use oxiflipper_ui::Both;
 use oxiflipper_ultralight::Model;
 
 use crate::{
-    Classic, Copied, Data, Hand, InHand, Kind, Level, Lines, LogWindow, Method, Nfc, Note, Numbers, Opens, Part, Risk,
-    Row, Secret, There, Uid, Unlocked, Wants, Where, Window,
+    Classic, Copied, Data, Fact, Hand, InHand, Kind, Level, Lines, LogWindow, Method, Nfc, Note, Numbers, Opens, Part,
+    Risk, Row, Secret, Style, There, Uid, Unlocked, Value, Wants, What, Where, Window,
     card::{Has, Secrets},
     screen::{Place, Purpose, Rows, SaveLog, Screen, Undoing},
 };
@@ -61,20 +62,36 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let part = InHand { read: 130, has: Has { is_locked: true, ..has }, ..tag.clone() };
     let saved_tag = InHand { path: Some(Line::of(FIGURE)), ..tag.clone() };
     let mut with_link = saved_tag.clone();
-    with_link.known.push(Both("Link", "Link"), format_args!("https://example.com/menu"));
+    with_link.known.push(Fact { what: What::Link, value: "https://example.com/menu".into() });
     let changed = InHand { is_changed: true, ..saved_tag.clone() };
     let mut bank = InHand::new(Kind::Bank, Uid::new(&[0x08, 0x3C, 0x11, 0x52]));
-    bank.has = Has { history: true, ..Has::default() };
-    bank.known.push(Both("Number", "Número"), format_args!("4111 1111 1111 1111"));
-    bank.known.push(Both("Expires", "Validade"), format_args!("08/29"));
+    (bank.known.has_uses, bank.known.has_more) = (true, true);
+    bank.known.push(Fact { what: What::Number, value: "4111 1111 1111 1111".into() });
+    bank.known.push(Fact { what: What::Expires, value: Value::Month(2029, 8) });
+    bank.known.push(Fact { what: What::App, value: "A0 00 00 00 03 10 10".into() });
+    let mut bank_alone = bank.clone();
+    bank_alone.known.missing.add(List::Applications);
     let transit = Kind::Desfire { generation: Some(Generation::Ev2), size: 8 };
     let transit = InHand { has: Has { contents: true, ..Has::default() }, answers, ..InHand::new(transit, uid) };
     let number = InHand { path: Some(Line::of("/ext/nfc/Trabalho.nfc")), ..transit.clone() };
     let long = InHand { path: Some(Line::of(LONG)), ..saved_tag.clone() };
 
-    let language = oxiflipper_ui::Language::English;
-    let nothing = |screen| Nfc::new(Hand::Nothing, screen, language);
-    let of = |card: &InHand, screen| Nfc::new(Hand::Card(card.clone()), screen, language);
+    let mut clipper = InHand { path: None, ..transit.clone() };
+    let day = |day, hour, minute| Moment {
+        date: Date { year: 2026, month: 12, day },
+        time: Time { hour, minute, second: 0 },
+    };
+    clipper.known.name = Some(Both("Clipper", "Clipper"));
+    (clipper.known.has_more, clipper.known.has_tickets, clipper.known.has_uses) = (true, true, true);
+    let money = |amount| Value::Money(Money { amount, currency: Currency::UsDollar });
+    clipper.known.push(Fact { what: What::Balance, value: money(1250) });
+    clipper.known.push(Fact { what: What::LastUse, value: day(24, 18, 5).into() });
+    clipper.known.push(Fact { what: What::Serial, value: 1_205_516_743_u32.into() });
+    let saved_clipper = InHand { path: Some(Line::of("/ext/nfc/Viagem.nfc")), ..clipper.clone() };
+
+    let style = Style::plain(oxiflipper_ui::Language::English);
+    let nothing = |screen| Nfc::new(Hand::Nothing, screen, style);
+    let of = |card: &InHand, screen| Nfc::new(Hand::Card(card.clone()), screen, style);
     let details = || Screen::Details { scroll: Scroll::default() };
 
     give("", nothing(Screen::At(Place::Home(0))));
@@ -95,6 +112,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let stopped = InHand { was_stopped: true, read: 40, ..tag.clone() };
     give("stopped", of(&stopped, Screen::At(Place::Found(1))));
     give("bank", of(&bank, Screen::At(Place::Found(0))));
+    give("known", of(&clipper, Screen::At(Place::Found(0))));
     let classic = InHand::new(Kind::Classic(Classic::K1), Uid::new(&[0x9A, 0x30, 0x11, 0x52]));
     give("", of(&classic, Screen::NotYet));
     give("", of(&tag, Screen::At(Place::More(0))));
@@ -110,14 +128,18 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("", of(&with_link, details()));
     give("read", of(&part, details()));
     give("bank", of(&bank, details()));
+    give("known", of(&saved_clipper, details()));
+    give("no-list", of(&bank_alone, Screen::Details { scroll: Scroll::down(20) }));
     give("changed", of(&changed, Screen::Details { scroll: Scroll::down(3) }));
     give("", of(&saved_tag, Screen::At(Place::Edit(0))));
     give("part", of(&InHand { path: saved_tag.path.clone(), ..part.clone() }, Screen::At(Place::Edit(0))));
+    give("known", of(&saved_clipper, Screen::At(Place::Edit(0))));
 
     let inside = |selected| Screen::Inside { selected, is_saving: false };
     give("", Nfc { frames: 12, ..of(&changed, inside(0)) });
     give("any", of(&changed, inside(4)));
     give("bank", of(&bank, inside(0)));
+    give("known", of(&clipper, inside(0)));
     give("read", of(&transit, inside(0)));
     let part_of = |part, lines| Screen::Part { part, lines: Some(lines), scroll: Scroll::default() };
     let technical = lines(
@@ -132,6 +154,26 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         None,
     );
     give("", of(&tag, part_of(Part::Technical, technical)));
+    let known = lines(
+        &[
+            (What::LastUse.words(), "24/12/2026 18:05"),
+            (What::Serial.words(), "1205516743"),
+            (What::Terminal.words(), "0101"),
+            (What::Count.words(), "321"),
+        ],
+        None,
+    );
+    give("", of(&clipper, part_of(Part::Known, known)));
+    let trip = lines(
+        &[
+            (What::Operator.words(), "BART"),
+            (What::At.words(), "24/12/2026 18:05"),
+            (What::On.words(), "Embarcadero"),
+            (What::Off.words(), "Balboa Park"),
+        ],
+        None,
+    );
+    give("trip", of(&clipper, part_of(Part::Use(0), trip)));
     let secrets = lines(&[(Both("Password", "Senha"), "3C 5A 91 E7"), (Both("Answer", "Resposta"), "80 80")], None);
     give("", of(&tag, part_of(Part::Secrets, secrets)));
     let file = lines(
@@ -159,11 +201,20 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("files", of(&transit, Screen::Contents(rows(Level::Application(0), &files))));
     give("empty", of(&transit, Screen::Contents(rows(Level::Top, &[]))));
     let payments = [
-        ("12/03 18:22", Note::Text(Text::of("BRL 42.90")), Opens::Part(Part::Payment(0))),
-        ("11/03 09:05", Note::Text(Text::of("BRL 8.50")), Opens::Part(Part::Payment(1))),
+        ("42.90", Note::Text(Text::of("12/03/2026")), Opens::Part(Part::Use(0))),
+        ("8.50", Note::Text(Text::of("11/03/2026")), Opens::Part(Part::Use(1))),
     ];
     give("history", of(&bank, Screen::Contents(rows(Level::History, &payments))));
-    give("no-history", of(&bank, Screen::Contents(rows(Level::History, &[]))));
+    let trips = [
+        ("BART", Note::Text(Text::of("24/12/2026")), Opens::Part(Part::Use(0))),
+        ("Muni", Note::Text(Text::of("23/12/2026")), Opens::Part(Part::Use(1))),
+    ];
+    give("trips", of(&clipper, Screen::Contents(rows(Level::History, &trips))));
+    let tickets = [
+        ("Navigo Mois", Note::Text(Text::of("31/12/2026")), Opens::Part(Part::Ticket(0))),
+        ("Tickets T+ (Réduit)", Note::None, Opens::Part(Part::Ticket(1))),
+    ];
+    give("tickets", of(&clipper, Screen::Contents(rows(Level::Tickets, &tickets))));
     let start = b"\x04\xA1\x7C\x51\x3D\x5E\x2F\x80\xCC\x48\x0F\xE0\xE1\x10\x3E\x00\x03\x14\xD1\x01\x10U\x04example.com";
     let data = |is_text, window| Screen::Data { data: Data::Whole, window, scroll: Scroll::default(), is_text };
     give("", of(&tag, data(false, Some(window(start, 4, 540)))));
@@ -238,7 +289,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let failed = |details| Screen::Failed { fault: Some(NearFault::WrongChip), details };
     give("", nothing(failed(None)));
     give("", nothing(failed(Some(Scroll::default()))));
-    let file = |screen| Nfc::new(Hand::File(Line::of(FIGURE)), screen, language);
+    let file = |screen| Nfc::new(Hand::File(Line::of(FIGURE)), screen, style);
     give("", file(Screen::Opening));
     let error = |line, fault| Broken::Inside(Error { line, fault });
     for (words, broken) in [

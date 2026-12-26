@@ -5,6 +5,7 @@
 
 use core::fmt::Write as _;
 
+use oxiflipper_cards::{Money, calypso};
 use oxiflipper_design::Text;
 use oxiflipper_nfc::blocks::{CardA, CardB};
 use oxiflipper_nfc::{Cycles, Frame, a, b};
@@ -40,6 +41,16 @@ pub(crate) enum Dump {
     Blocks(CardA),
     B(b::Identity),
     BlocksB(CardB),
+    /// A card of type A that says only its balance.
+    TMoney {
+        card: CardA,
+        balance: Money,
+    },
+    /// A card of type B, with the records that it has for transport.
+    Calypso {
+        card: CardB,
+        memory: calypso::Memory,
+    },
     Ultralight(oxiflipper_ultralight::Card),
     Type4 {
         rest: Rest,
@@ -68,8 +79,10 @@ impl Dump {
         match self {
             Self::Nothing => &[],
             Self::A(card) => card.uid.bytes(),
-            Self::Blocks(card) | Self::Desfire { card, .. } | Self::Bank { card, .. } => card.identity.uid.bytes(),
-            Self::B(card) | Self::BlocksB(CardB(card)) => &card.uid,
+            Self::Blocks(card) | Self::TMoney { card, .. } | Self::Desfire { card, .. } | Self::Bank { card, .. } => {
+                card.identity.uid.bytes()
+            }
+            Self::B(card) | Self::BlocksB(CardB(card)) | Self::Calypso { card: CardB(card), .. } => &card.uid,
             Self::Ultralight(card) => card.identity.uid.bytes(),
             Self::Type4 { rest, .. } => rest.identity.uid.bytes(),
             Self::St25tb(card) => &card.identity.uid,
@@ -81,7 +94,9 @@ impl Dump {
     pub fn identity(&self) -> Option<a::Identity> {
         match self {
             Self::A(identity) => Some(*identity),
-            Self::Blocks(card) | Self::Desfire { card, .. } | Self::Bank { card, .. } => Some(card.identity),
+            Self::Blocks(card) | Self::TMoney { card, .. } | Self::Desfire { card, .. } | Self::Bank { card, .. } => {
+                Some(card.identity)
+            }
             Self::Ultralight(card) => Some(card.identity),
             Self::Type4 { rest, .. } => Some(rest.identity),
             _ => None,
