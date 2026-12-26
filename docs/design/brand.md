@@ -56,7 +56,7 @@ How a story is made:
 - **It gets under water and into the night in front of the person.** It dives and the view follows. The night comes over the sky, and the day after it. Nothing is cut.
 - **What is quick has a picture for each step, up to 12 in a second. What is slow has half of them,** and water alone moves less often. A pose that has to be read is held. A picture that is the same as another one is one file.
 - **The top right corner is left to the status line.**
-- **A story has 254 steps at most,** because upstream counts them in one byte. All of them together are 1 MB of files. Upstream loads the pictures of one animation into memory at once, and the largest one is 49 KB.
+- **A story has 254 steps at most,** because upstream counts them in one byte. All of them together are 1.1 MB of files. Upstream loads the pictures of one animation into memory at once, and the largest one is 51 KB.
 - **At night only its outline is light,** so that it stays a dark dolphin.
 
 To judge one, `cargo dolphin sheets FOLDER` puts its pictures side by side, also as they are when the display is upright, at half the size. `cargo dolphin films FOLDER` plays it at its true speed. `cargo dolphin moves FOLDER` makes the same of what the one in the firmware does. A browser plays them.
