@@ -15,8 +15,8 @@ use crate::{
 const QUIET_FOR: u64 = 100;
 /// How long a person has to answer, as in `oxiflipper-link`.
 const ANSWER_WITHIN: u64 = 60_000;
-/// How long Back keeps a program from more than reading, as in `oxiflipper-link`.
-const REFUSED_FOR: u64 = 10_000;
+/// How long Back keeps a program from more than reading.
+const REFUSED_FOR: u64 = oxiflipper_protocol::REFUSED_FOR as u64;
 /// Who sends the content of a file does not pause for this long.
 const SENT_WITHIN: u64 = 500;
 const CTRL_C: u8 = 0x03;

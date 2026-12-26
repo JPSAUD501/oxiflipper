@@ -50,6 +50,7 @@ oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-player = { path = "crates/player" }
 oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-pretend = { path = "crates/pretend" }
+oxiflipper-programs = { path = "crates/programs" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
 oxiflipper-rescue = { path = "crates/rescue" }

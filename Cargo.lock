@@ -2661,7 +2661,6 @@ dependencies = [
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-usb",
- "oxiflipper-whole",
  "panic-probe",
 ]
 
@@ -3441,6 +3440,26 @@ dependencies = [
  "oxiflipper-keypad",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-programs"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-area-connection",
+ "oxiflipper-area-files",
+ "oxiflipper-area-home",
+ "oxiflipper-area-settings",
+ "oxiflipper-client",
+ "oxiflipper-design",
+ "oxiflipper-led",
+ "oxiflipper-link",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+ "prost",
+ "serde_json",
 ]
 
 [[package]]

@@ -2,7 +2,7 @@
 
 use core::{cell::RefCell, ops::ControlFlow};
 
-use oxiflipper_link::{Link, NotSaid, Ticket};
+use oxiflipper_link::{Asked as What, Link, NotSaid, Ticket};
 use oxiflipper_protocol::{
     pb::{CommandStatus, HeardMainContent, SaidMainContent},
     property, storage as messages,
@@ -249,14 +249,23 @@ const fn failed(failure: Failure) -> Job {
 #[derive(Clone, Copy)]
 enum Later {
     Write,
-    File(What),
+    File(Does),
     Power(Asked),
     PowerDebug(Asked),
 }
 
+#[allow(clippy::large_enum_variant, reason = "it goes from here to its place, and there is no heap to put it in")]
+enum Heard {
+    Later(Later),
+    /// Only its answer is left.
+    Now(Job),
+    /// The device is about to start again, and nobody waits for an answer.
+    Ends,
+}
+
 /// What to do with a file, whose path was taken.
 #[derive(Clone, Copy)]
-enum What {
+enum Does {
     Space,
     Stat,
     List { largest: u32, has_sums: bool },
@@ -278,7 +287,7 @@ fn begin<const LINKED: usize, D: Device>(
     device: &mut D,
 ) -> Option<(Ticket, Later, bool)> {
     let mut own = link.borrow_mut();
-    let (ticket, asked, has_more) = own.kept(index)?;
+    let (ticket, What::Old(asked), has_more) = own.kept(index)? else { return None };
     let is_this = |job: &(Ticket, Job)| job.0 == ticket;
     let was_dropped = match place.as_ref().filter(|job| is_this(job)) {
         Some((_, Job::Write { now, .. })) => *now == Writing::Adds,
@@ -296,15 +305,16 @@ fn begin<const LINKED: usize, D: Device>(
     }
     *place = Some((ticket, Job::Begins));
     let result = match read_file_request(path, other, &asked) {
-        Some(result) => result.map(|step| step.map_or_else(|answer| Err(Some(Job::Say(answer))), Ok)),
-        None => Ok(hear_about_device(device, &asked)),
+        Some(Ok(Ok(later))) => Heard::Later(later),
+        Some(Ok(Err(answer))) => Heard::Now(Job::Say(answer)),
+        Some(Err(failure)) => Heard::Now(failed(failure)),
+        None => hear_about_device(device, &asked),
     };
     let now = match result {
-        Ok(Ok(later)) => return Some((ticket, later, has_more)),
-        Ok(Err(now)) => now,
-        Err(failure) => Some(failed(failure)),
+        Heard::Later(later) => return Some((ticket, later, has_more)),
+        Heard::Now(job) => Some(job),
+        Heard::Ends => None,
     };
-    // Nothing is left of it when the device is about to start again.
     *place = now.map(|job| (ticket, job));
     own.let_go(ticket);
     None
@@ -644,7 +654,7 @@ async fn write<const LINKED: usize, C: Card>(
 
 /// Copies what came of a file from there on. None when its program is gone.
 fn copy<const LINKED: usize>(link: &Link<'_, LINKED>, index: usize, from: usize, into: &mut [u8]) -> Option<usize> {
-    let (_, HeardMainContent::StorageWriteRequest(asked), _) = link.kept(index)? else { return None };
+    let (_, What::Old(HeardMainContent::StorageWriteRequest(asked)), _) = link.kept(index)? else { return None };
     let left = asked.file.map_or(&[][..], |file| file.data).get(from..).unwrap_or_default();
     let count = left.len().min(into.len());
     into[..count].copy_from_slice(&left[..count]);
@@ -659,23 +669,23 @@ fn read_file_request(
 ) -> Option<Result<Result<Later, Answer>, Failure>> {
     let (text, what) = match asked {
         HeardMainContent::StorageWriteRequest(asked) => return Some(path.set(asked.path).map(|()| Ok(Later::Write))),
-        HeardMainContent::StorageInfoRequest(asked) => (asked.path, Some(What::Space)),
+        HeardMainContent::StorageInfoRequest(asked) => (asked.path, Some(Does::Space)),
         HeardMainContent::StorageTimestampRequest(asked) => (asked.path, None),
-        HeardMainContent::StorageStatRequest(asked) => (asked.path, Some(What::Stat)),
+        HeardMainContent::StorageStatRequest(asked) => (asked.path, Some(Does::Stat)),
         HeardMainContent::StorageListRequest(asked) if asked.path == "/" => return Some(Ok(Err(Answer::Places))),
         HeardMainContent::StorageListRequest(asked) => {
-            (asked.path, Some(What::List { largest: asked.filter_max_size, has_sums: asked.include_md5 }))
+            (asked.path, Some(Does::List { largest: asked.filter_max_size, has_sums: asked.include_md5 }))
         }
-        HeardMainContent::StorageReadRequest(asked) => (asked.path, Some(What::Read)),
+        HeardMainContent::StorageReadRequest(asked) => (asked.path, Some(Does::Read)),
         HeardMainContent::StorageDeleteRequest(asked) => {
-            (asked.path, Some(What::Delete { is_recursive: asked.recursive }))
+            (asked.path, Some(Does::Delete { is_recursive: asked.recursive }))
         }
-        HeardMainContent::StorageMkdirRequest(asked) => (asked.path, Some(What::MakeFolder)),
-        HeardMainContent::StorageMd5sumRequest(asked) => (asked.path, Some(What::Sum)),
-        HeardMainContent::StorageRenameRequest(asked) => (asked.old_path, Some(What::Rename)),
+        HeardMainContent::StorageMkdirRequest(asked) => (asked.path, Some(Does::MakeFolder)),
+        HeardMainContent::StorageMd5sumRequest(asked) => (asked.path, Some(Does::Sum)),
+        HeardMainContent::StorageRenameRequest(asked) => (asked.old_path, Some(Does::Rename)),
         _ => return None,
     };
-    if text.is_empty() && matches!(what, Some(What::Delete { .. } | What::MakeFolder | What::Sum)) {
+    if text.is_empty() && matches!(what, Some(Does::Delete { .. } | Does::MakeFolder | Does::Sum)) {
         return Some(Ok(Err(Answer::Status(CommandStatus::ErrorInvalidParameters))));
     }
     let taken = path.set(text).and_then(|()| match asked {
@@ -685,17 +695,17 @@ fn read_file_request(
     Some(taken.map(|()| what.map(Later::File).ok_or(Answer::Time)))
 }
 
-async fn carry_out<C: Card>(card: &mut C, path: &mut Path, other: &Path, what: What) -> Result<Job, Failure> {
+async fn carry_out<C: Card>(card: &mut C, path: &mut Path, other: &Path, what: Does) -> Result<Job, Failure> {
     let say = |answer| Ok(Job::Say(answer));
     let mut guard = card.storage().await?;
     let storage = &mut *guard;
     let on_card = path.on_card();
     match what {
-        What::Space => return say(Answer::Space(storage.space().await?)),
+        Does::Space => return say(Answer::Space(storage.space().await?)),
         // Upstream does not know the root of a card as a folder here.
-        What::Stat if on_card.is_empty() => return Err(Failure::BadName),
-        What::Stat => return say(Answer::Stat(path.stat(storage).await?)),
-        What::List { largest, has_sums } => {
+        Does::Stat if on_card.is_empty() => return Err(Failure::BadName),
+        Does::Stat => return say(Answer::Stat(path.stat(storage).await?)),
+        Does::List { largest, has_sums } => {
             if !path.stat(storage).await?.is_folder {
                 return Err(Failure::NotFound);
             }
@@ -706,9 +716,9 @@ async fn carry_out<C: Card>(card: &mut C, path: &mut Path, other: &Path, what: W
                 Job::List { from, largest }
             });
         }
-        What::Read => return Ok(Job::Read { file: storage.open(on_card).await?, at: 0 }),
-        What::Sum => return Ok(Job::Sum(Sum::new(storage.open(on_card).await?))),
-        What::Delete { is_recursive } => {
+        Does::Read => return Ok(Job::Read { file: storage.open(on_card).await?, at: 0 }),
+        Does::Sum => return Ok(Job::Sum(Sum::new(storage.open(on_card).await?))),
+        Does::Delete { is_recursive } => {
             let remove = Remove::new(path)?;
             match storage.delete(on_card).await {
                 Ok(()) | Err(Error::NotFound) => {}
@@ -716,8 +726,8 @@ async fn carry_out<C: Card>(card: &mut C, path: &mut Path, other: &Path, what: W
                 Err(error) => return Err(error.into()),
             }
         }
-        What::Rename => rename(storage, path, other).await?,
-        What::MakeFolder => {
+        Does::Rename => rename(storage, path, other).await?,
+        Does::MakeFolder => {
             path.prepare(storage).await?;
             storage.make_folder(on_card).await?;
         }
@@ -746,13 +756,12 @@ async fn rename<B: Blocks>(storage: &mut Storage<B>, from: &Path, to: &Path) -> 
     }
 }
 
-/// What is left to do, or the job that says the answer. There is none when nobody waits for one.
-fn hear_about_device<D: Device>(device: &mut D, asked: &HeardMainContent<'_>) -> Result<Later, Option<Job>> {
-    let facts = |asked, at| Err(Some(Job::Facts { about: About::Device, at, asked }));
+fn hear_about_device<D: Device>(device: &mut D, asked: &HeardMainContent<'_>) -> Heard {
+    let facts = |asked, at| Heard::Now(Job::Facts { about: About::Device, at, asked });
     let mut status = CommandStatus::Ok;
     match asked {
         HeardMainContent::SystemDeviceInfoRequest => return facts(Asked::Info, Some(0)),
-        HeardMainContent::SystemPowerInfoRequest => return Ok(Later::Power(Asked::Power)),
+        HeardMainContent::SystemPowerInfoRequest => return Heard::Later(Later::Power(Asked::Power)),
         HeardMainContent::PropertyGetRequest(asked) => {
             let (about, rest) = asked.key.split_once('.').unwrap_or((asked.key, ""));
             let mut start = [0; LONGEST_NAME];
@@ -763,12 +772,12 @@ fn hear_about_device<D: Device>(device: &mut D, asked: &HeardMainContent<'_>) ->
                 // No name is that long.
                 "devinfo" | "pwrinfo" | "pwrdebug" if rest.len() > LONGEST_NAME => return facts(property, None),
                 "devinfo" => return facts(property, Some(0)),
-                "pwrinfo" => return Ok(Later::Power(property)),
-                "pwrdebug" => return Ok(Later::PowerDebug(property)),
+                "pwrinfo" => return Heard::Later(Later::Power(property)),
+                "pwrdebug" => return Heard::Later(Later::PowerDebug(property)),
                 _ => status = CommandStatus::ErrorInvalidParameters,
             }
         }
-        HeardMainContent::SystemGetDatetimeRequest => return Err(Some(Job::Say(Answer::Clock(device.clock())))),
+        HeardMainContent::SystemGetDatetimeRequest => return Heard::Now(Job::Say(Answer::Clock(device.clock()))),
         HeardMainContent::SystemSetDatetimeRequest(asked) => match asked.datetime.and_then(moment_of) {
             Some(now) => device.set_clock(now),
             None => status = CommandStatus::ErrorInvalidParameters,
@@ -780,13 +789,13 @@ fn hear_about_device<D: Device>(device: &mut D, asked: &HeardMainContent<'_>) ->
                 RebootRequestRebootMode::Update => End::Update,
             };
             if device.end(end) {
-                return Err(None);
+                return Heard::Ends;
             }
             status = CommandStatus::ErrorNotImplemented;
         }
         HeardMainContent::SystemFactoryResetRequest => {
             if device.end(End::FactoryReset) {
-                return Err(None);
+                return Heard::Ends;
             }
             status = CommandStatus::ErrorNotImplemented;
         }
@@ -799,7 +808,7 @@ fn hear_about_device<D: Device>(device: &mut D, asked: &HeardMainContent<'_>) ->
         HeardMainContent::DesktopUnlockRequest => device.unlock(),
         _ => status = CommandStatus::ErrorNotImplemented,
     }
-    Err(Some(Job::Say(Answer::Status(status))))
+    Heard::Now(Job::Say(Answer::Status(status)))
 }
 
 /// None when the clock cannot hold it. Upstream writes it all the same.
