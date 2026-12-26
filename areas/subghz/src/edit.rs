@@ -28,9 +28,11 @@ const FAVORITE: Both = Both("Favorite", "Favorito");
 const MOVE_TO: Both = Both("Move to", "Levar para");
 const WHERE: Both = Both("Where", "Onde");
 const NOW: Both = Both("Now", "Agora");
-const MOVES: Both = Both("Moves", "Anda");
 const AS_USUAL: Both = Both("As usual", "Normal");
-const HOW_IT_MOVES: Both = Both("How it moves", "Como ele anda");
+const HOW_IT_MOVES: Both = Both("How it moves", "Como anda");
+const FAR: Both = Both("A big leap", "Salto grande");
+const OLD_MAY_STOP: Both = Both("The old remote may stop", "O antigo pode parar");
+const SAVE_ANYWAY: Both = Both("Save anyway", "Salvar assim");
 
 /// A row of what can be done with one.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -60,33 +62,56 @@ impl Moves {
     const USUAL: Self = Self {
         name: AS_USUAL,
         heading: Both("One more each time", "Mais um por vez"),
-        body: Both("Or the step in Sub-GHz", "Ou o passo em Sub-GHz"),
+        body: Both("Or the step in Settings", "Ou o passo em Ajustes"),
     };
+    /// For who opened this by chance.
+    const ONLY_IF: Both = Both("Only if the gate needs it", "Só se o portão pedir");
     const STAYS: Self = Self {
         name: Both("Stays", "Parado"),
-        heading: Both("It never moves", "Ele não anda"),
+        heading: Self::ONLY_IF,
         body: Both("Always the same number", "Sempre o mesmo número"),
     };
-    const ZERO: Self = Self::in_turn("0000 0001", "0000, 0001, FFFE, FFFF");
-    const MIDDLE: Self = Self::in_turn("807B 807C", "807B, 807C, 007B, 007C");
+    const ZERO: Self = Self::in_turn(
+        Both("Cycle 0000", "Ciclo 0000"),
+        Both("0000, 0001, FFFE, FFFF, in turn", "0000, 0001, FFFE, FFFF, em ciclo"),
+    );
+    const MIDDLE: Self = Self::in_turn(
+        Both("Cycle 807B", "Ciclo 807B"),
+        Both("807B, 807C, 007B, 007C, in turn", "807B, 807C, 007B, 007C, em ciclo"),
+    );
 
-    const fn in_turn(name: &'static str, numbers: &'static str) -> Self {
-        const IN_TURN: Both = Both("In turn, again and again", "Em ciclo");
-        Self { name: Both(name, name), heading: IN_TURN, body: Both(numbers, numbers) }
+    const fn in_turn(name: Both, body: Both) -> Self {
+        Self { name, heading: Self::ONLY_IF, body }
     }
 
     /// The numbers are those of upstream (Read, `lib/subghz/protocols`).
     const fn of(protocol: Protocol) -> &'static [Self] {
         match protocol {
             Protocol::NiceFlorS => {
-                const { &[Self::USUAL, Self::in_turn("0001 FFFE", "0001, FFFE"), Self::in_turn("0000 0001", "0000, 0001")] }
+                const {
+                    &[
+                        Self::USUAL,
+                        Self::in_turn(
+                            Both("Cycle FFFE", "Ciclo FFFE"),
+                            Both("0001 and FFFE, in turn", "0001 e FFFE, em ciclo"),
+                        ),
+                        Self::in_turn(
+                            Both("Cycle 0000", "Ciclo 0000"),
+                            Both("0000 and 0001, in turn", "0000 e 0001, em ciclo"),
+                        ),
+                    ]
+                }
             }
             Protocol::CameAtomo => const { &[Self::USUAL, Self::ZERO, Self::MIDDLE, Self::STAYS] },
             Protocol::AlutechAt4n => {
                 const {
                     &[
                         Self::USUAL,
-                        Self { heading: Both("For the MCSW-3.3M", "Para o MCSW-3.3M"), ..Self::ZERO },
+                        Self {
+                            name: Both("MCSW-3.3M", "MCSW-3.3M"),
+                            heading: Both("For the MCSW-3.3M board", "Para a placa MCSW-3.3M"),
+                            ..Self::ZERO
+                        },
                         Self {
                             name: Both("0 to 5", "0 a 5"),
                             heading: Both("For other boards", "Para outras placas"),
@@ -101,13 +126,19 @@ impl Moves {
                         Self::USUAL,
                         Self::ZERO,
                         Self {
-                            name: Both("+3333", "+3333"),
-                            heading: Both("In leaps", "Aos saltos"),
+                            name: Both("In leaps", "Aos saltos"),
+                            heading: Self::ONLY_IF,
                             body: Both("Adds 3333 each time", "Soma 3333 por vez"),
                         },
-                        Self::in_turn("8006 8007", "8006, 8007, 0006, 0007"),
+                        Self::in_turn(
+                            Both("Cycle 8006", "Ciclo 8006"),
+                            Both("8006, 8007, 0006, 0007, in turn", "8006, 8007, 0006, 0007, em ciclo"),
+                        ),
                         Self::MIDDLE,
-                        Self::in_turn("0000 FFFF", "0000, FFFF"),
+                        Self::in_turn(
+                            Both("Cycle FFFF", "Ciclo FFFF"),
+                            Both("0000 and FFFF, in turn", "0000 e FFFF, em ciclo"),
+                        ),
                         Self::STAYS,
                     ]
                 }
@@ -308,9 +339,9 @@ impl Subghz {
                     show(match at {
                         0 => Row::new(sight.say(NOW), change).detail(Detail::Text(number.as_str().into())),
                         _ if ways.len() > 1 => {
-                            Row::new(sight.say(MOVES), change).detail(Detail::Text(moves.as_str().into()))
+                            Row::new(sight.say(HOW_IT_MOVES), change).detail(Detail::Text(moves.as_str().into()))
                         }
-                        _ => Row::fact(sight.say(MOVES), moves.as_str()),
+                        _ => Row::fact(sight.say(HOW_IT_MOVES), moves.as_str()),
                     });
                 };
                 let list = List { count: 2, selected: self.row(), row: &row, empty: None };
@@ -334,10 +365,9 @@ impl Subghz {
             }
             Screen::TypeCounter => self.show_typing("counter.value", words::COUNTER, to, sight),
             Screen::FarAhead => {
-                let far = Both("That is far ahead", "É um salto grande");
-                let stops = Both("The old remote may stop", "O controle velho pode parar");
-                let action = Some(Action::press(sight.say(words::SAVE)).commits());
-                to.view("counter.far", &View { action, ..View::new(name, message(Icon::Warning, far, stops)) });
+                let action = Some(Action::press(sight.say(SAVE_ANYWAY)).commits());
+                let view = View::new(name, message(Icon::Warning, FAR, OLD_MAY_STOP));
+                to.view("counter.far", &View { action, ..view });
             }
             _ => {}
         }
