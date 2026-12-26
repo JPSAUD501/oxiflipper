@@ -39,6 +39,8 @@ pub struct Reading {
     options: Bytes<64>,
     /// Where they are, four bytes for each.
     files: Bytes<64>,
+    /// Whether the card said where they are.
+    has_files: bool,
     /// Which records of the files that can hide something were read, one byte for each file.
     seen: [u8; HIDDEN_FILES as usize],
     /// The file with the payments, and how many it can have.
@@ -88,6 +90,7 @@ impl Reading {
             refused: 0,
             options: Bytes::new(),
             files: Bytes::new(),
+            has_files: false,
             seen: [0; HIDDEN_FILES as usize],
             log: None,
             format: Bytes::new(),
@@ -219,14 +222,23 @@ impl Reading {
         }
     }
 
+    fn learn_files(&mut self, files: &[u8]) {
+        // The place where the reading is belongs to the list of before.
+        if self.has_files && self.files[..] != *files {
+            self.has_lost = true;
+            return;
+        }
+        self.has_lost |= !fill(&mut self.files, files);
+    }
+
     fn learn(&mut self, data: &[u8]) {
         for (tag, value) in Values(data) {
             match (tag, value) {
                 (tags::OPTIONS, _) => self.has_lost |= !fill(&mut self.options, value),
-                (tags::FILES, _) => self.has_lost |= !fill(&mut self.files, value),
+                (tags::FILES, _) => self.learn_files(value),
                 (tags::PLAIN_ANSWER, [first, second, files @ ..]) if self.now() == Stage::Options => {
                     self.card.learn(tags::PROFILE, &[*first, *second]);
-                    self.has_lost |= !fill(&mut self.files, files);
+                    self.learn_files(files);
                 }
                 (tags::LABEL, _) => self.card.applications[self.card.chosen].label = Name::of_application(value),
                 (tags::LOG, &[file, last]) if (1..=30).contains(&file) => self.log = Some((file, last)),
@@ -330,6 +342,16 @@ impl Talk for Reading {
             }
         };
         let is_done = status == Status::DONE;
+        let was_open = match self.opens {
+            Opens::No => false,
+            Opens::Application => true,
+            Opens::Options => self.has_files,
+        };
+        if was_open && !is_done {
+            // It did this before, so what it refuses now is no answer to the questions that come after.
+            self.trouble = Some(Trouble::Unexpected);
+            return;
+        }
         match self.now() {
             Stage::Directory => {
                 if is_done {
@@ -358,6 +380,7 @@ impl Talk for Reading {
             }
             _ => {}
         }
+        self.has_files |= is_done && self.now() == Stage::Options;
         match self.opens {
             Opens::No => self.go_on(!is_done),
             Opens::Application if self.stage != Stage::Options => self.opens = Opens::Options,

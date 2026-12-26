@@ -159,6 +159,53 @@ fn an_answer_that_was_cut_is_a_loss() {
     }
 }
 
+/// Knows its application only the first time that it is chosen.
+struct Forgetful(Script, u8);
+
+impl Application for Forgetful {
+    fn chosen(&mut self) {
+        self.0.chosen();
+        self.1 += 1;
+    }
+
+    fn command(&mut self, command: &[u8], answer: &mut Message) -> Work {
+        if self.1 > 1 {
+            answer.extend(&REFUSED);
+            return Work::Done;
+        }
+        self.0.command(command, answer)
+    }
+
+    fn resume(&mut self, _: &mut Message) -> Work {
+        Work::Silence
+    }
+}
+
+#[test]
+fn an_application_that_does_not_open_again_is_a_loss() {
+    for lost in 0..60 {
+        let mut card = chip(NUMBER, Forgetful(Script::of(&case(NAMES[0])), 0));
+        let mut at = 0;
+        // As often as a block is asked for, so the card is chosen again.
+        let harm = |_: &Frame| {
+            at += 1;
+            if (lost..lost + 4).contains(&at) { Harm::Lose } else { Harm::None }
+        };
+        let read = read(Reading::new(), &mut [&mut card], 5000, harm);
+        // One that was refused before anybody saw it open says nothing.
+        if read.card.is_whole() && read.card.number().is_some() {
+            assert_same(NAMES[0], &read);
+        }
+    }
+}
+
+fn assert_same(name: &str, reading: &Read) {
+    let mut card = chip(NUMBER, Script::of(&case(name)));
+    let whole = read(Reading::new(), &mut [&mut card], 5000, |_| Harm::None);
+    assert!(reading.card.number() == whole.card.number(), "it has another number");
+    assert!(reading.card.payments() == whole.card.payments(), "it has other payments");
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
