@@ -24,6 +24,8 @@ pub struct Reading<'a> {
     card: &'a mut Card,
     stage: Stage,
     losses: Losses,
+    /// The tag answered the first question about itself, or does not know it.
+    is_info_heard: bool,
     knows_locks: bool,
 }
 
@@ -42,7 +44,7 @@ enum Stage {
 
 impl<'a> Reading<'a> {
     pub fn new(card: &'a mut Card) -> Self {
-        Self { card, stage: Stage::Start, losses: Losses::default(), knows_locks: false }
+        Self { card, stage: Stage::Start, losses: Losses::default(), is_info_heard: false, knows_locks: false }
     }
 
     pub fn card(&self) -> &Card {
@@ -112,6 +114,8 @@ impl<'a> Reading<'a> {
                 if !self.describe(data, is_long) {
                     return false;
                 }
+                self.is_info_heard = true;
+                self.card.has_lost_info = !is_long && self.card.blocks() == 0;
                 match self.card.blocks() {
                     0 if is_long => Stage::Probe(0),
                     0 => Stage::LongInfo,
@@ -156,8 +160,14 @@ impl<'a> Reading<'a> {
     /// Goes on after a question to which the tag has no answer.
     fn refuse(&mut self) {
         self.stage = match self.stage {
-            Stage::Info => Stage::LongInfo,
-            Stage::LongInfo => Stage::Probe(0),
+            Stage::Info => {
+                self.is_info_heard = true;
+                Stage::LongInfo
+            }
+            Stage::LongInfo => {
+                self.card.has_lost_info = !self.is_info_heard;
+                Stage::Probe(0)
+            }
             Stage::Block(at) => self.block(at + 1),
             Stage::Probe(at) => {
                 self.card.end_at(at);
@@ -175,7 +185,10 @@ impl<'a> Reading<'a> {
             Stage::Block(at) => self.block(at + 1),
             // The block may be there, and then it is missing. Without the first one not even their size is known.
             Stage::Probe(at) if at > 0 && at + 1 < self.card.kept() => Stage::Probe(at + 1),
-            Stage::Probe(_) => self.security(0),
+            Stage::Probe(at) => {
+                self.card.has_lost_info |= at == 0;
+                self.security(0)
+            }
             Stage::Start | Stage::Security(_) | Stage::Over => Stage::Over,
         };
     }
@@ -190,6 +203,8 @@ impl<I: Named> Dialog<I> for Reading<'_> {
         if self.stage == Stage::Start {
             self.card.clear();
             self.card.uid = card.uid();
+            // Until it says so. It can leave before.
+            self.card.has_lost_info = true;
             self.stage = Stage::Info;
         }
         self.losses.start();

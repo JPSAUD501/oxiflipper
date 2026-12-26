@@ -130,6 +130,21 @@ fn a_block_that_was_lost_is_not_the_end_of_the_tag() {
     check(&card, &tag);
 }
 
+/// One that is large leaves out how large it is until it is asked another way.
+#[test]
+fn a_tag_that_says_nothing_about_itself_is_not_the_same_as_one_that_was_not_heard() {
+    let mut tags = [tag(UID, 300, 4)];
+    let mut card = Tag::new();
+    talk(Reading::new(&mut card), &mut tags, breaking(LONG_INFO, None));
+    assert_eq!((card.blocks(), card.missing().count(), card.is_whole()), (256, 0, false));
+    check(&card, &tags[0]);
+    for is_silent in [false, true] {
+        let mut tag = tag(UID, 9, 4);
+        read_quiet(&mut card, &mut tag, is_silent, |_| Harm::None);
+        assert_eq!((card.blocks(), card.is_whole()), (9, true));
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 

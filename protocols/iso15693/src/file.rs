@@ -24,10 +24,11 @@ const SECURITY: &str = "Security Status";
 /// Only in our files. It has the numbers of the blocks whose zeros are none.
 const MISSING: &str = "Blocks not read";
 /// Only in our files, for a tag of which this was lost.
+const LOST_INFO: &str = "Information not read";
 
-const KEYS: [&str; 10] = [DSFID, AFI, IC, LOCK_DSFID, LOCK_AFI, COUNT, SIZE, DATA, SECURITY, MISSING];
+const KEYS: [&str; 11] = [DSFID, AFI, IC, LOCK_DSFID, LOCK_AFI, COUNT, SIZE, DATA, SECURITY, MISSING, LOST_INFO];
 
-const LINES: usize = 18;
+const LINES: usize = 19;
 
 /// Before version 4, the security status started with one byte for these two.
 const OLD_LOCK_DSFID: u8 = 0x01;
@@ -115,7 +116,8 @@ impl<'a> Saving<'a> {
             14 => (card.blocks() > 0, Line::Field(DATA, Data::Items(&self.data))),
             15 => (card.blocks() > 0, Line::Comment("Block Security Status: 01 = locked, 00 = not locked")),
             16 => (card.blocks() > 0, Line::Field(SECURITY, Data::Items(&self.security))),
-            _ => (!card.is_whole(), Line::Field(MISSING, Data::Items(&self.missing))),
+            17 => (card.missing().next().is_some(), Line::Field(MISSING, Data::Items(&self.missing))),
+            _ => (card.has_lost_info, Line::Field(LOST_INFO, Data::Switch(true))),
         };
         is_there.then_some(line)
     }
@@ -216,6 +218,7 @@ impl Load for Loading<'_> {
             IC => self.card.ic = Some(byte(value)?),
             LOCK_DSFID => self.card.is_dsfid_locked = switch(value)?,
             LOCK_AFI => self.card.is_afi_locked = switch(value)?,
+            LOST_INFO => self.card.has_lost_info = switch(value)?,
             COUNT => {
                 self.blocks = Some(value.numbers().one()?);
                 self.format();
