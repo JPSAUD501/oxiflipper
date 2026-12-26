@@ -2112,6 +2112,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-choices"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-hid",
+ "oxiflipper-old-settings",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-client"
 version = "0.1.0"
 dependencies = [
@@ -2328,6 +2344,7 @@ dependencies = [
  "oxiflipper-card",
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
+ "oxiflipper-choices",
  "oxiflipper-counter",
  "oxiflipper-desfire",
  "oxiflipper-design",

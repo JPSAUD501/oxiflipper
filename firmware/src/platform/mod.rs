@@ -14,3 +14,5 @@ pub mod condition;
 pub mod notices;
 #[expect(dead_code, reason = "nobody gives them their work yet")]
 pub mod roles;
+#[expect(dead_code, reason = "the shell does not keep its settings yet")]
+pub mod settings;

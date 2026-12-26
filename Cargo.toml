@@ -28,6 +28,7 @@ oxiflipper-calls = { path = "crates/calls" }
 oxiflipper-card = { path = "crates/card" }
 oxiflipper-cards = { path = "crates/cards" }
 oxiflipper-catalog = { path = "crates/catalog" }
+oxiflipper-choices = { path = "crates/choices" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-console = { path = "crates/console" }
 oxiflipper-design = { path = "crates/design" }
@@ -43,6 +44,7 @@ oxiflipper-kept = { path = "crates/kept" }
 oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
+oxiflipper-old-settings = { path = "crates/old-settings" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-ports = { path = "crates/ports" }
