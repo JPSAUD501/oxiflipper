@@ -121,7 +121,7 @@ fn a_preset_does_not_move_the_signal_out_of_a_band() {
     let tuned = |preset: &Preset<Direct>, hertz| bench.radio("inside").tune(preset, at(hertz)).expect("it tunes");
     let trouble = |preset, hertz| tuned(preset, hertz).send(&rules, &airtime).err().map(|failed| failed.trouble);
     let channel_two = [0x08, 0x32, 0x0A, 2, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0];
-    let channel_two = Preset::read(&channel_two).expect("it can be used");
+    let channel_two = Preset::<Direct>::read(&channel_two).expect("it can be used");
     for (hertz, expected) in [
         // The chip is really a few hertz below it, as it is in upstream.
         (433_000_000, None),
@@ -421,8 +421,8 @@ fn a_preset_from_a_file_only_sets_what_is_a_setting() {
     // The order to send, in the place of an address.
     assert_eq!(read(&[0x35, 0x00]), Err(Problem::Address(0x35)));
     assert_eq!(read(&[0x08, 0x05]), Err(Problem::Packets));
-    assert_eq!(Preset::read(&[0x08, 0x32, 0, 0, 0x6F, 0, 0, 0, 0, 0, 0, 0]), Err(Problem::Power(0x6F)));
+    assert_eq!(Preset::<Direct>::read(&[0x08, 0x32, 0, 0, 0x6F, 0, 0, 0, 0, 0, 0, 0]), Err(Problem::Power(0x6F)));
     for length in 0..2 + end.len() {
-        assert_eq!(Preset::read(&[&[0x08, 0x32][..], &end].concat()[..length]), Err(Problem::Short), "{length}");
+        assert_eq!(Preset::<Direct>::read(&[&[0x08, 0x32][..], &end].concat()[..length]), Err(Problem::Short), "{length}");
     }
 }

@@ -17,6 +17,9 @@
 //! To send takes the [`Rules`] of the person's device and its [`Airtime`] each time, so nothing can go on the air without
 //! asking them, and nothing is on the air without being counted.
 //!
+//! Whoever is asked for one thing after another, by somebody who does not know these states, keeps a [`Tuner`], which goes
+//! from any of them to any other.
+//!
 //! What a job does with the data pin is not here. Pulses belong to a timer, and the timer to whoever holds the pin.
 //!
 //! # Why steps block and packets do not
@@ -42,6 +45,7 @@ mod radio;
 mod region;
 mod registers;
 mod rules;
+mod tuner;
 
 pub use airtime::Airtime;
 pub use chip::{Board, Front, Wiring};
@@ -55,6 +59,7 @@ pub use radio::{
 pub use region::Region;
 pub use registers::{Register, Registers};
 pub use rules::{Band, Place, Range, Refusal, Rules};
+pub use tuner::{Station, Tuner};
 
 /// In hertz. The data sheet allows 9 MHz for a byte or two, and this when more go in a row without a pause (table 22).
 /// Upstream runs the bus at 8 MHz.
