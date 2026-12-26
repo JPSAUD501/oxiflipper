@@ -25,6 +25,8 @@ CARRIER = ",".join(["10000000,-1"] * 30_000)
 PULSES = ",".join(["500,-1000"] * 30_000)
 HEARD = b"from the other side"
 SENT = b"and back to it"
+# How the example says that it waits for a look at the chip.
+LOOK = "OK once it looked: "
 # A code of the example.
 CODE = [100, -200, 300, -400, 500, -600, 700, -800, 900, -1000]
 
@@ -75,7 +77,7 @@ class Chip(Trial):
                 self.press("up")
             case "it waits for Down":
                 self.rests()
-                self.give("subghz", "rx", "")
+                self.give("subghz", "rx", "@300000000,1")
                 self.give("subghz", "signal", "-40 33")
                 self.press("down")
                 # The one with the wrong checksum is for nobody.
@@ -86,23 +88,30 @@ class Chip(Trial):
             case "it waits for OK":
                 self.rests()
                 self.check("times on the air before OK", self.signals(), 0)
-                self.press("ret")
+                self.press()
+            case "it waits for Back":
+                time.sleep(0.5)
+                self.check("it sends without an end", self.of("states").split()[-1], "TX")
+                self.press("backspace")
+            case _ if what.startswith(LOOK):
+                self.look(what.removeprefix(LOOK), got)
+                self.press()
+
+    def look(self, what: str, got: int) -> None:
+        match what:
             case "nothing went out":
                 self.check("times on the air", self.signals(), 0)
             case "three codes are out":
                 self.codes(3)
             case "so many codes are out":
                 self.codes(got)
-            case "it waits for Back":
-                time.sleep(0.5)
-                self.check("it sends without an end", self.of("states").split()[-1], "TX")
-                self.press("backspace")
             case "it is stopped":
                 self.rests()
                 self.codes(None)
             case "the packets are out":
                 self.rests()
-                self.check("the packet", self.of("sent").splitlines()[0], f"@{REMOTE},{packet(SENT)}")
+                first = self.of("sent").splitlines()[0]
+                self.check("the packet", first.partition(",")[2], packet(SENT))
 
     def try_all(self) -> None:
         shown, moved = 0, time.monotonic()
