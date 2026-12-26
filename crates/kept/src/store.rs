@@ -52,7 +52,7 @@ struct Half {
     number: u32,
     /// Where the next change goes.
     end: usize,
-    /// Its number is there twice, or that was tried since the start.
+    /// Its number is there, and nothing is missing that could still be written of it.
     is_sealed: bool,
 }
 
@@ -141,20 +141,26 @@ impl Store {
 
     /// Erases now what [`Store::needs_erase`] asks for, if that is of use.
     pub async fn make_room<W: Writer>(&mut self, pages: &mut W, key: &Key<'_>) -> Result<(), Unkept> {
+        self.settle(pages).await;
         if !self.needs_erase::<W>(key) || self.live(pages, None).await + key.room() > Self::room::<W>() {
             return Ok(());
         }
         self.renew(pages, None).await
     }
 
-    async fn change<W: Writer>(&mut self, pages: &mut W, change: Source<'_>) -> Result<(), Unkept> {
-        // Who called this before can have dropped it halfway, and then the flash knows better which half counts.
-        if match &mut self.now {
-            Some(now) => now.seal(pages).await.is_err(),
-            None => true,
-        } {
+    /// A call that was dropped halfway can leave another half than the one that counts, and the flash knows which it is.
+    async fn settle(&mut self, pages: &mut impl Writer) {
+        let is_settled = match &mut self.now {
+            Some(now) => now.seal(pages).await.is_ok(),
+            None => false,
+        };
+        if !is_settled {
             *self = Self::open(pages);
         }
+    }
+
+    async fn change<W: Writer>(&mut self, pages: &mut W, change: Source<'_>) -> Result<(), Unkept> {
+        self.settle(pages).await;
         if let Some(now) = &mut self.now
             && now.append(pages, &change).await.is_ok()
         {

@@ -8,7 +8,9 @@ How a firmware takes the place of another one, and what the device does when tha
 | --- | --- | --- |
 | 0 to 5, 24 KB | The **resident part**. It runs first, every time, and starts the firmware, the updater of the card or the recovery | Only an installation that comes from another firmware |
 | 6 and 7 | The **journal**: what was being done to the firmware | The resident part and the updater |
-| 8 to 214, 828 KB | The firmware | The updater |
+| 8 to 205, 792 KB | The firmware | The updater |
+| 206 to 209, 16 KB | The [store](#the-store) of the settings | The firmware |
+| 210 to 214, 20 KB | The theme that the person chose | The firmware |
 | 215 and up | ST's radio stack, and what ST keeps there | Nobody here |
 
 **The resident part is why an update cannot leave the device without a way on.** Momentum's firmware fills all of its 860 KB and writes over itself from RAM, so a loss of power on the way leaves nothing that starts, and a computer has to help. Ours costs 32 KB, and as long as it is there the device goes on by itself. An update of ours never erases it, so what is wrong in it stays wrong until somebody installs all of the flash. That is the reason to keep it small and to put nothing in it that can wait.
@@ -22,9 +24,20 @@ How a firmware takes the place of another one, and what the device does when tha
 | The driver and a reader of its own, for FAT12, FAT16, FAT32 and exFAT | 15 KB |
 | The same, with what finds and checks the updater | 18 KB |
 
-So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 22.9 KB with the journal, the keys and the light. The updater runs from RAM and has the real crate, because it writes.
+So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 23.5 KB with the journal, the keys, the light and the radios. The updater runs from RAM and has the real crate, because it writes.
 
 **It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not.
+
+**It stops both radio chips before anything else.** A restart of the processor does not reach them, so one that was sending when a firmware hung goes on with that (**Read** in the wiring, not seen on a device). It tells them over plain pins, in 0.5 KB, and the updater does the same, because another firmware can have started it.
+
+## The store
+
+**The settings are in the flash and not on the card,** because the lock, the alarms and the pairings have to be there without one. [`oxiflipper-kept`](../../crates/kept/src/lib.rs) keeps small values there, each under its name, and says how they lie in the pages. It is tried on a computer only, and no firmware uses it yet.
+
+- **The store and the theme have the last pages that are ours,** and [`Page`](../../crates/rescue/src/flash.rs) has their numbers. A place right behind the firmware would move with each build, and a larger one would write over it.
+- **An update writes only the pages that its package has.** So the store stays as long as no firmware of ours has any of these pages, which is for `memory.x` to say. It does not yet: it still gives the firmware all 828 KB.
+- **Another firmware takes them.** Momentum fills all of its 860 KB, and whoever comes back from it finds an empty store, or one from before if its pages were not written. Then the copy of the settings on the card is what brings them back.
+- **What lies there is not locked,** so whoever reads the flash of the device also reads the passcode and the pairings.
 
 ## The updater
 
@@ -96,4 +109,4 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 - **On the computer,** against a pretend chip and a pretend card. The power goes at every write and at every erase, with the piece untouched, torn or weak, and after each the device has to start something. The packages of the tests were made by Momentum's scripts and by ours.
 - **In the emulator,** [`run.py`](../../scripts/update-test/run.py) goes through whole updates with the battery taken out on the way, through the recovery with its keys and its light, and to a release of Momentum and back.
 
-**What the emulator cannot say:** it takes a write whole or not at all, so it has no torn piece and no error of a page that lost its power. It does not look for an empty flash, so what the chip does then was not seen. ST's bootloader is only a place where it stops. It says nothing of how long a flash takes to erase, and nothing of a real card. Assumed until a device says so are the wait of 20 ms for the keys, and that the words beside the clock can be read before the slow crystal runs.
+**What the emulator cannot say:** it takes a write whole or not at all, so it has no torn piece and no error of a page that lost its power. Its models of the radio chips hear SPI1 and not plain pins, so nobody has seen them stop. It does not look for an empty flash, so what the chip does then was not seen. ST's bootloader is only a place where it stops. It says nothing of how long a flash takes to erase, and nothing of a real card. Assumed until a device says so are the wait of 20 ms for the keys, and that the words beside the clock can be read before the slow crystal runs.

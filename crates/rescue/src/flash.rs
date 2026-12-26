@@ -28,7 +28,7 @@ impl Page {
     pub const RESIDENT: u8 = 6;
     /// The first of the firmware. The journal is between the two.
     pub const FIRMWARE: u8 = 8;
-    /// Where the firmware keeps its settings ([`oxiflipper-kept`](../../kept/src/lib.rs)), and a theme behind them. They
+    /// Where the firmware keeps its settings, with `crates/kept`, and a theme behind them. They
     /// are the last ones that are ours, so no firmware of ours reaches them however much it grows, and an update leaves
     /// them alone. Another firmware takes them as its own.
     pub const STORE: Range<u8> = Self::COUNT - 9..Self::COUNT - 5;

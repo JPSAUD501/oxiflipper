@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use embassy_futures::{poll_once, yield_now};
 use oxiflipper_kept::{Key, NotWritten, PAGE, Pages, Piece, Store, Torn, Unkept, Writer};
 use oxiflipper_rescue::finish;
 
@@ -105,6 +106,8 @@ impl<const COUNT: usize> Writer for Flash<COUNT> {
             self.hidden.extend(pieces);
             return Err(NotWritten);
         }
+        // As on the device, where others have a turn after each.
+        yield_now().await;
         Ok(())
     }
 
@@ -129,6 +132,7 @@ impl<const COUNT: usize> Writer for Flash<COUNT> {
             return Err(NotWritten);
         }
         self.bytes[place].copy_from_slice(bytes);
+        yield_now().await;
         Ok(())
     }
 }
@@ -159,17 +163,18 @@ impl Change {
     }
 
     fn run<const COUNT: usize>(self, flash: &mut Flash<COUNT>, seed: usize) -> Result<(), Unkept> {
-        let mut store = Store::open(flash);
-        finish(async {
-            match self {
-                Self::Keep(name, version, length) => {
-                    store.keep(flash, &key(name), version, &Self::value(seed, length)).await
-                }
-                Self::Forget(name) => store.forget(flash, &key(name)).await,
-                Self::MakeRoom => store.make_room(flash, &key("large")).await,
-                Self::Clear => store.clear(flash).await.map_err(Unkept::from),
+        finish(self.to(&mut Store::open(flash), flash, seed))
+    }
+
+    async fn to(self, store: &mut Store, flash: &mut impl Writer, seed: usize) -> Result<(), Unkept> {
+        match self {
+            Self::Keep(name, version, length) => {
+                store.keep(flash, &key(name), version, &Self::value(seed, length)).await
             }
-        })
+            Self::Forget(name) => store.forget(flash, &key(name)).await,
+            Self::MakeRoom => store.make_room(flash, &key("large")).await,
+            Self::Clear => store.clear(flash).await.map_err(Unkept::from),
+        }
     }
 }
 
@@ -259,6 +264,38 @@ fn cut_everywhere<const COUNT: usize>() {
 fn a_cut_at_any_write_leaves_the_old_value_or_the_new_one_and_every_other() {
     cut_everywhere::<2>();
     cut_everywhere::<4>();
+}
+
+/// Nobody waits for the end, and the store goes on with what it remembers of that.
+#[test]
+fn a_change_that_is_dropped_halfway_leaves_the_store_and_the_flash_of_one_mind() {
+    let mut flash = Flash::<2>::new();
+    let mut before = Values::new();
+    for (seed, change) in changes().into_iter().enumerate() {
+        let mut after = before.clone();
+        change.on(&mut after, seed);
+        for turns in 0.. {
+            let mut other = flash.clone();
+            let mut store = Store::open(&other);
+            let mut dropped = Box::pin(change.to(&mut store, &mut other, seed));
+            let is_done = (0..=turns).any(|_| poll_once(dropped.as_mut()).is_ready());
+            drop(dropped);
+            let next = Change::Keep("n", 9, 70);
+            finish(next.to(&mut store, &mut other, seed)).expect("room for it");
+            let [old, new] = [&before, &after].map(|values| {
+                let mut values = values.clone();
+                next.on(&mut values, seed);
+                values
+            });
+            let there = read(&other);
+            assert!(there == old || there == new, "{seed} {change:?}, dropped after {turns}: {there:?}");
+            if is_done {
+                break;
+            }
+        }
+        change.run(&mut flash, seed).expect("nobody drops it");
+        before = after;
+    }
 }
 
 #[test]
