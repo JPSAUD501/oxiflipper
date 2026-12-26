@@ -48,6 +48,8 @@ const ARROWS: i32 = 13;
 const WAIT: i32 = 20;
 /// The dots in the place of a value that only fits when its row is selected.
 const HIDDEN: i32 = 5;
+/// How many lines a name has at most upright, and a value under it, while the row is not selected.
+const MOST_AT_REST: i32 = 2;
 /// How many rows Left and Right go over.
 const LEAP: usize = 5;
 
@@ -98,7 +100,7 @@ struct Places {
     has_label: bool,
     /// It sends or cannot be taken back, so what it does has to be there. It goes after the end of a long name.
     is_label_last: bool,
-    /// The value has rows of its own, under the name. While the row is not selected it only has them to say so.
+    /// The value has rows of its own, under the name. In landscape it only has them while the row is selected.
     is_under: bool,
 }
 
@@ -179,15 +181,14 @@ impl<'a> Row<'a> {
         let needed = Weight::Regular.width_or_more(self.name.text);
         let action = self.told().filter(|_| selected && self.has_mark(portrait));
         let mark = action.map_or(0, |action| action.mark_width() + 5);
-        let detail = self.detail_beside(portrait, selected).width(portrait);
+        let detail = self.detail_beside(portrait, selected).width(portrait, selected);
         let is_under = match self.detail {
-            Detail::Choice(_) if portrait && selected => true,
             Detail::Text(_) | Detail::News(_) | Detail::Choice(_) => needed + detail + mark > name.width,
             _ => false,
         };
         if !is_under {
             name.take_right(detail);
-        } else if !selected && needed + HIDDEN + 4 <= name.width {
+        } else if !selected && !portrait && needed + HIDDEN + 4 <= name.width {
             name.take_right(HIDDEN + 4);
         }
         // Beside a switch, the word would only repeat what it says. "Open" may give its place to a long name. What
@@ -241,9 +242,16 @@ impl<'a> Row<'a> {
     /// The selected row says everything. It takes the lines it needs, instead of going by while the person waits.
     fn lines(&self, width: i32, portrait: bool) -> i32 {
         let places = self.places(width, portrait, true);
-        let value = if places.is_under { self.detail.lines(width) } else { 0 };
+        let value = if places.is_under { self.detail.lines(width, true) } else { 0 };
         let own = i32::from(self.needs_line(&places, i32::MAX));
         self.name.lines(places.name.width, Weight::Regular).max(1) + own + value
+    }
+
+    /// The same upright for the others, whose names would all look alike on one line. A longer one has its middle cut.
+    fn lines_at_rest(&self, width: i32) -> (i32, i32) {
+        let places = self.places(width, true, false);
+        let value = if places.is_under { self.detail.lines_at_rest(width) } else { 0 };
+        (self.name.lines_up_to(MOST_AT_REST, places.name.width, Weight::Regular).max(1), value)
     }
 
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_selected: bool) {
@@ -255,7 +263,7 @@ impl<'a> Row<'a> {
         let moving = self.animation.map(|animation| animation.once(age));
         let still = || self.picture.copied().or_else(|| self.icon.map(|icon| canvas.icon(icon)));
         if let Some(picture) = moving.or_else(still) {
-            let place = Area::new(2, 1, Icon::SIZE, Icon::SIZE);
+            let place = Area::new(if portrait { 1 } else { 2 }, 1, Icon::SIZE, Icon::SIZE);
             let middle = Area { x: 0, y: 0, ..place }.center(picture.width(), picture.height());
             canvas.part(place).draw(&picture, middle.x, middle.y);
         }
@@ -264,10 +272,22 @@ impl<'a> Row<'a> {
             if let Some(detail) = detail {
                 detail.draw(canvas, false, None, false);
             }
-            let line = Area { y: 1, height: LINE, ..name };
-            canvas.write_lines(self.name, line, Align::Left, Weight::Regular);
-            if is_under && line.right() < width - 1 {
+            // The last one in sight may have less room than it needs.
+            let (lines, value) = if portrait { self.lines_at_rest(width) } else { (1, 0) };
+            let has_room = canvas.height() >= ROW + (lines + value - 1) * LINE;
+            let (lines, value) = if has_room { (lines, value) } else { (1, 0) };
+            let mut place = Area { y: 1, height: lines * LINE, ..name };
+            let is_hidden = is_under && value == 0;
+            if is_hidden && portrait && Weight::Regular.width_or_more(self.name.text) + HIDDEN + 4 <= place.width {
+                place.take_right(HIDDEN + 4);
+            }
+            let taken = canvas.write_lines(self.name, place, Align::Left, Weight::Regular);
+            if is_hidden && place.right() < width - 1 {
                 canvas.write("…", width - 1, 2, Align::Right, Weight::Regular);
+            }
+            if value > 0 {
+                let area = Area::new(0, taken * LINE, width, value * LINE + 1);
+                self.detail.draw_under(&mut canvas.part(area), false, None, false);
             }
             return;
         }
@@ -275,7 +295,7 @@ impl<'a> Row<'a> {
         let all = (canvas.height() - 1) / LINE;
         let least = self.name.lines_up_to((all - i32::from(is_label_last)) / 2, name.width, Weight::Regular).max(1);
         let most_value = all - least - i32::from(self.needs_line(&places, least));
-        let value = if is_under { self.detail.lines(width).min(most_value) } else { 0 };
+        let value = if is_under { self.detail.lines(width, true).min(most_value) } else { 0 };
         let most = all - value;
         let own = i32::from(self.needs_line(&places, most));
         // What a press does is there beside what a held key does, when the name leaves room for both.
@@ -300,8 +320,8 @@ impl<'a> Row<'a> {
             detail.draw(canvas, true, self.aside(), is_target);
         }
         if is_under {
-            let area = Area::new(0, 1 + (taken + own) * LINE, width, value * LINE);
-            self.detail.draw_under(&mut canvas.part(area), self.aside(), is_target);
+            let area = Area::new(0, (taken + own) * LINE, width, value * LINE + 1);
+            self.detail.draw_under(&mut canvas.part(area), true, self.aside(), is_target);
         }
         // An arrow goes on from whatever is there by now. OK is for what the person saw.
         self.detail.aim(canvas);
@@ -352,12 +372,15 @@ impl<'a> Row<'a> {
 }
 
 impl Detail<'_> {
-    /// How much it takes from the name.
-    fn width(&self, portrait: bool) -> i32 {
+    /// How much it takes from the name. Upright, the arrows of a choice only have their place while they are there.
+    fn width(&self, portrait: bool, selected: bool) -> i32 {
         match self {
             Self::None | Self::Chosen(false) => 0,
-            Self::Choice(text) if !portrait => text.width(Weight::Regular) + ARROWS,
-            Self::Text(text) | Self::News(text) | Self::Choice(text) => text.width(Weight::Regular) + 4,
+            Self::Choice(text) if !portrait || selected => text.width(Weight::Regular) + ARROWS,
+            // Close to its name, a word would look like one more of it.
+            Self::Text(text) | Self::News(text) | Self::Choice(text) => {
+                text.width(Weight::Regular) + if !portrait || text.text.chars().count() < 4 { 4 } else { 8 }
+            }
             Self::Switch(_) => ON.width() + 4,
             Self::Chosen(true) => CHOSEN.width() + 2,
             Self::More => TO_RIGHT.width() + 3,
@@ -376,11 +399,26 @@ impl Detail<'_> {
         }
     }
 
+    /// Where a value under its name starts and ends, from the edges. The arrows of a choice are beside all of its lines.
+    const fn edge_under(&self, selected: bool) -> i32 {
+        if let (Self::Choice(_), true) = (self, selected) { ARROWS / 2 + 1 } else { 1 }
+    }
+
     /// Of a value that goes under its name.
-    fn lines(&self, width: i32) -> i32 {
+    fn lines(&self, width: i32, selected: bool) -> i32 {
         match self {
-            Self::Text(text) | Self::News(text) | Self::Choice(text) => text.lines(width - ARROWS - 2, Weight::Regular),
+            Self::Text(text) | Self::News(text) | Self::Choice(text) => {
+                text.lines(width - 2 * self.edge_under(selected), Weight::Regular)
+            }
             _ => 0,
+        }
+    }
+
+    /// The same for a row that is not selected. Of a value that would take more there is only a sign that it is there.
+    fn lines_at_rest(&self, width: i32) -> i32 {
+        match self {
+            Self::Text(text) | Self::News(text) | Self::Choice(text) if text.is_from_outside() => 1,
+            _ => Some(self.lines(width, false)).filter(|lines| *lines <= MOST_AT_REST).unwrap_or(0),
         }
     }
 
@@ -395,7 +433,7 @@ impl Detail<'_> {
         };
         match self {
             Self::Text(text) | Self::News(text) => write(canvas, *text, right),
-            Self::Choice(text) if canvas.is_portrait() => write(canvas, *text, right),
+            Self::Choice(text) if canvas.is_portrait() && !selected => write(canvas, *text, right),
             Self::Choice(text) => {
                 write(canvas, *text, right - 5);
                 if selected {
@@ -439,15 +477,30 @@ impl Detail<'_> {
         }
     }
 
-    fn draw_under(&self, canvas: &mut Canvas<'_>, acts: Option<Aside<'_>>, is_target: bool) {
+    /// On lines of its own. When it needs one, it goes where it would be beside the name.
+    fn draw_under(&self, canvas: &mut Canvas<'_>, selected: bool, acts: Option<Aside<'_>>, is_target: bool) {
         let area = canvas.area();
-        let words = area.inset(ARROWS / 2 + 1, 0);
+        let is_cut = matches!(self, Self::Text(text) | Self::News(text) | Self::Choice(text) if text.is_from_outside());
+        if area.height <= LINE + 1 && (selected || !is_cut) {
+            return self.draw(canvas, selected, acts, is_target);
+        }
+        let words = Area { y: 1, height: area.height - 1, ..area }.inset(self.edge_under(selected), 0);
         let (Self::Text(text) | Self::News(text) | Self::Choice(text)) = self else { return };
-        self.write(canvas, *text, words, Align::Center, is_target);
-        if matches!(self, Self::Choice(_)) {
+        let (words, align) = match self {
+            Self::Choice(_) if selected => (words, Align::Center),
+            // From here on it is a text to read, and no more a value beside its name.
+            _ if words.height > 2 * LINE => (Area { x: words.x + 1, ..words }, Align::Left),
+            _ => (words, Align::Right),
+        };
+        if !selected && let Some(short) = text.shortened_to(words.width) {
+            // All of it is there once the row is selected.
+            return canvas.write(short.as_str(), words.right(), 2, Align::Right, Weight::Regular);
+        }
+        self.write(canvas, *text, words, align, is_target);
+        if selected && matches!(self, Self::Choice(_)) {
             canvas.draw_arrow(Key::Left, 2, area.height / 2 - 2, acts);
             canvas.draw_arrow(Key::Right, area.width - 5, area.height / 2 - 2, acts);
-            press_choice_in(canvas, acts, Area { height: area.height - 1, ..area.inset(1, 0) });
+            press_choice_in(canvas, acts, Area { y: 1, height: area.height - 2, ..area.inset(1, 0) });
         }
     }
 }
@@ -488,43 +541,113 @@ impl List<'_> {
         (self.count > 0).then(|| within(self.selected, self.count))
     }
 
+    /// How tall a row is. Only one that is selected, or that is seen upright, has more than a line.
+    fn height_of(&self, index: usize, selected: usize, canvas: &Canvas<'_>, width: i32) -> i32 {
+        let portrait = canvas.is_portrait();
+        if index != selected && !portrait {
+            return ROW;
+        }
+        let mut lines = 1;
+        (self.row)(index, &mut |row| {
+            lines = if index == selected {
+                row.lines(width, portrait)
+            } else {
+                let (name, value) = row.lines_at_rest(width);
+                name + value
+            };
+        });
+        let most = (canvas.height() - ROW + 1).max(0) / LINE;
+        ROW + (lines - 1).min(most) * LINE
+    }
+
+    /// What is free under a row upright, where some have one line and others more: without it nobody sees where each ends.
+    const fn air_under(tall: i32, portrait: bool) -> i32 {
+        if portrait && tall > ROW { 2 } else { 0 }
+    }
+
+    /// Which rows are in sight.
+    fn sight(&self, selected: usize, canvas: &Canvas<'_>) -> Sight {
+        // The dot of air over the first one may be missing.
+        let height = canvas.height() + 1;
+        let tall_in = |index, width| {
+            let tall = self.height_of(index, selected, canvas, width);
+            tall + Self::air_under(tall, canvas.is_portrait())
+        };
+        let is_whole = !self.overflows(canvas.height())
+            && (0..self.count).map(|at| tall_in(at, canvas.width())).sum::<i32>() <= height;
+        let width = canvas.width() - if is_whole { 0 } else { BAR };
+        let tall = |index| tall_in(index, width);
+        let own = tall(selected).min(height);
+        let free = height - own;
+        let (mut first, mut end) = (selected, selected + 1);
+        let (mut above, mut below) = (0, 0);
+        // The selected row stays in the middle, so what comes next is always in sight. Where the list ends there is more
+        // room on the other side.
+        while first > 0 {
+            let next = tall(first - 1);
+            if 2 * above + next > free {
+                break;
+            }
+            (first, above) = (first - 1, above + next);
+        }
+        while end < self.count {
+            let next = tall(end);
+            if above + below + next > free {
+                break;
+            }
+            (end, below) = (end + 1, below + next);
+        }
+        while end == self.count && first > 0 {
+            let next = tall(first - 1);
+            if above + below + next > free {
+                break;
+            }
+            (first, above) = (first - 1, above + next);
+        }
+        // A row of several lines may not fit in what is left, and then it has one.
+        let left = free - above - below;
+        end += usize::from(end < self.count && left >= ROW);
+        Sight { width, is_whole, first, end, top: (left - 1).min(0) }
+    }
+
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Some(selected) = self.selected() else { return };
-        let (count, height, portrait) = (self.count as i32, canvas.height(), canvas.is_portrait());
-        let most_lines = (height - ROW + 1).max(0) / LINE;
-        let more_lines = |width| {
-            let mut lines = 0;
-            (self.row)(selected, &mut |row| lines = (row.lines(width, portrait) - 1).min(most_lines) * LINE);
-            lines
-        };
-        let mut area = canvas.area();
-        // The lines of the selected row may be what leaves another one out of sight.
-        let has_bar = self.overflows(height) || self.overflows(height - more_lines(area.width));
-        if has_bar {
-            area.take_right(3);
+        let Sight { width, is_whole, first, end, top } = self.sight(selected, canvas);
+        let mut y = top;
+        let mut own = Area::new(0, 0, width, 0);
+        for index in first..end {
+            let tall = self.height_of(index, selected, canvas, width).min(canvas.height() - y);
+            let place = Area::new(0, y, width, tall);
+            y += tall + Self::air_under(tall, canvas.is_portrait());
+            if index == selected {
+                own = place;
+            } else {
+                (self.row)(index, &mut |row| row.draw(&mut canvas.part(place), false));
+            }
         }
-        let more_lines = more_lines(area.width);
-
-        let rows = Self::rows_in(height - more_lines);
-        // The selected row stays in the middle, so what comes next is always in sight.
-        let first = (selected as i32 - rows / 2).clamp(0, (count - rows).max(0));
-        let top = (height - more_lines - rows * ROW).min(0);
-        let selected = selected as i32;
-        let mut draw = |index: i32| {
-            let is_selected = index == selected;
-            let y = top + (index - first) * ROW + if index > selected { more_lines } else { 0 };
-            let place = Area::new(area.x, y, area.width, ROW + if is_selected { more_lines } else { 0 });
-            (self.row)(index as usize, &mut |row| row.draw(&mut canvas.part(place), is_selected));
-        };
-        // The selected one comes last, because all of the others decide what OK may do.
-        (first..count.min(first + rows)).filter(|index| *index != selected).for_each(&mut draw);
-        draw(selected);
-        if has_bar {
-            let bar = canvas.area().take_right(3);
-            scroll_bar(&mut canvas.part(bar), first, rows, count);
+        // It comes last, because all of the others decide what OK may do.
+        (self.row)(selected, &mut |row| row.draw(&mut canvas.part(own), true));
+        if !is_whole {
+            let bar = canvas.area().take_right(BAR);
+            scroll_bar(&mut canvas.part(bar), first as i32, (end - first) as i32, self.count as i32);
         }
     }
 }
+
+/// The rows of a [`List`] that a picture has.
+struct Sight {
+    /// How wide each of them is, beside the bar that there is when some are missing.
+    width: i32,
+    is_whole: bool,
+    first: usize,
+    /// The one after the last of them.
+    end: usize,
+    /// Where the first one starts.
+    top: i32,
+}
+
+/// What a [`scroll_bar`] takes from the rows.
+const BAR: i32 = 3;
 
 /// Where Up and Down go in a list. A press goes round at the ends, and a key that stays down stops there.
 pub fn step(selected: usize, count: usize, touch: Touch) -> usize {

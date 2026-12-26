@@ -153,11 +153,13 @@ What does not fit depends on what the name is for:
 
 | Where | What happens |
 | --- | --- |
-| In a row that is not selected | The middle gives way to "…", at the end of a word when it can, because names that are alike differ at the end: "controle…201.sub" |
+| In a row that is not selected | In portrait it has two lines. What is still too long keeps its first words and its end, and the middle gives way to "…", because names that are alike differ at the end: "controle…201.sub" |
 | In the selected row | It takes the lines it needs, and so does a long value, under its name |
 | Where OK sends, runs, saves or deletes the thing | It is not bold, may break anywhere, and takes all the lines there are. Nearly every name of up to 64 letters, the most that can be typed here, is then whole at once |
 | The same, and still too long | It goes by one line each second and stays at its end. OK has the action from then on, and a line over dots shows how far it is. Who read it does not wait again on the next screens of the same thing |
 | On Save, on the keyboard | The whole text is in the place of the letters, when the field has no room for it |
+
+**What is read as one thing stays on one line,** in a name, in a value and in our words: a date, "25/12/2026" or "25 Dec 2026", and a number with its unit, "433.92 MHz". A line ends after a space first. When a word is wider than the line, it ends before the kind of a file, "firmware" and ".dfu", or after a "-", "/" or "_", and only then inside a word. A name or a value is bold unless only the regular letters keep all of that whole.
 
 A name is never taken for another one:
 
@@ -220,12 +222,15 @@ The device has nothing that feels which way is up, so the person chooses, in the
 | --- | --- | --- |
 | Title | Top left, one line, or three over a thing that OK acts on | Top, up to two lines, or six over a thing that OK acts on |
 | Tabs | A column on the left | A row under the clock |
-| Rows in sight | 5, or 4 with a line under the title or with something on Back | 9, or 7 at home |
+| Rows in sight | 5, or 4 with a line under the title or with something on Back | Up to 9, or 7 at home. A name has two lines when it needs them |
 | What OK does | In the selected row, or bottom right | Always at the bottom, in the middle |
 | What Back does, when it does more than go back | Bottom left | Over what OK does |
 | What Down opens, or what Right does | Bottom left, after Back. When Back and Right do the same, both marks go before one word | Right over what OK does |
-| A picture and its text | Side by side | One over the other |
-| A name and its value | On one line | The value goes under, if it has to |
+| A picture and its text | Side by side. The picture has three times its size, or twice when the words need the room | One over the other, a little over the middle, in the same two sizes |
+| A name and its value | On one line | The value goes under when the two would be closer than a word and a half, at the right in a list and at the left in `Details`. It is there in every row, and not only in the selected one |
+| The number that a screen is about | 14 dots tall | Twice that when it fits in the width, and a pair of numbers, "048 213", one over the other |
+
+**Portrait is the way most people hold it, and it has a composition of its own.** It is narrow and tall, so what is short is the width: what stands beside something in landscape goes under it, the picture has the room that is left over, and nothing is moved in from the edge only to look apart. A blank part at the foot is better than words that are cut.
 
 Turning the picture keeps everything: the screen, the selection, what was typed, and the place in a text, which is a [`Scroll`](../../crates/design/src/value.rs) and not a number of lines.
 
@@ -236,13 +241,13 @@ Turning the picture keeps everything: the screen, the selection, what was typed,
 - One alphabet, drawn for this display, in two weights. **Bold** is for titles and for the one thing the screen is about. There is no smaller size.
 - Capitals are 7 dots tall, small letters 5, and tails 2. Accents have a place of their own, so a line is always 10 dots and nothing is ever cut.
 - Each letter is as wide as it needs. Digits are all the same, so a number does not move as it changes.
-- **Large digits,** 14 dots tall, are for the one number a screen is about: a temperature, a frequency, the time on the lock. As the picture of a `Message` they are twice that where there is room.
+- **Large digits,** 14 dots tall, are for the one number a screen is about: a temperature, a frequency, the time on the lock. They are twice that where there is room for it.
 - **Letters that are all as wide,** 6 dots with their gap, are for a file and for what a script prints, where columns have to stay columns. They are the regular ones, each in a cell of its own: `Weight::Even`.
 - A letter the alphabet does not have shows as an empty box. No two letters, and no two pairs of them, look the same, which a test checks.
 
 ## Icons
 
-They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a message is the same icon at twice the size, smoothed by the code.
+They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a message is the same icon at two or three times its size, smoothed by the code.
 
 - An icon in a row is there to tell things and places apart. When all would have the same one, there is none. A setting has none either, because its value needs the room.
 - What a mod, a script or a theme brings goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
@@ -390,5 +395,5 @@ The voice is in [Brand](brand.md#voice). On the device, also:
 
 - **An action is a verb:** "Read", "Save", "Send". A place is a noun: "Files", "Settings".
 - **Capital only on the first word.**
-- **Short in both languages.** Portuguese is usually longer, so write it first. In portrait, a row with an icon has 50 dots for its words, about 11 letters.
+- **Short in both languages.** Portuguese is usually longer, so write it first. In portrait, a row with an icon has 50 dots for a line of its name, about 11 letters, and two lines. Two whole words say more than one that was cut short to fit.
 - **The same word for the same thing.** We "read", "save", "send" and "delete". We do not also "scan", "store", "transmit" or "erase" in the interface.

@@ -75,6 +75,46 @@ pub struct Journey<'a> {
 const BURST: [(i32, i32, i32, i32); 6] =
     [(1, 0, -1, -1), (8, -2, 0, -1), (20, 1, 1, -1), (-1, 15, -1, 1), (9, 20, 0, 1), (18, 15, 1, 1)];
 
+/// How large an icon is: three times its size, or two where there is less room.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scale {
+    Huge = 3,
+    Large = 2,
+}
+
+impl Scale {
+    const ALL: [Self; 2] = [Self::Huge, Self::Large];
+
+    pub(crate) const fn icon(self) -> i32 {
+        self as i32 * Icon::SIZE
+    }
+
+    /// The largest one for a picture over some words, and what is left then over it and under them. `size` is how tall
+    /// the picture is, and `room` what the words leave.
+    pub(crate) fn over(room: i32, size: impl Fn(Self) -> i32) -> Option<(Self, i32)> {
+        let left = |scale| room - size(scale) - AIR;
+        // A huge one that is close to the title looks as if it did not fit.
+        let least = |scale| if scale == Self::Huge { 5 } else { 0 };
+        Self::ALL.into_iter().map(|scale| (scale, left(scale))).find(|(scale, left)| *left >= least(*scale))
+    }
+
+    pub(crate) fn draw(self, canvas: &mut Canvas<'_>, drawing: &Drawing<'_>, x: i32, y: i32) {
+        match self {
+            Self::Huge => canvas.draw_huge(drawing, x, y),
+            Self::Large => canvas.draw_large(drawing, x, y),
+        }
+    }
+}
+
+/// Between a picture and the words under it.
+pub(crate) const AIR: i32 = 7;
+
+/// Where something this much shorter than its place goes, from the top. The middle that a person sees is over the one
+/// that a ruler finds, and what is much shorter still hangs near the title.
+pub(crate) fn above(left: i32) -> i32 {
+    (left * 2 / 5).min(24)
+}
+
 const WAVE: Drawing = drawing!(
     "#.."
     ".#."
@@ -85,10 +125,24 @@ const WAVE: Drawing = drawing!(
     "#.."
 );
 
+const LARGE_WAVE: Drawing = drawing!(
+    "#.."
+    ".#."
+    ".#."
+    ".##"
+    ".##"
+    ".##"
+    ".##"
+    ".##"
+    ".#."
+    ".#."
+    "#.."
+);
+
 impl Picture<'_> {
-    fn size(&self) -> (i32, i32) {
+    fn size(&self, scale: Scale) -> (i32, i32) {
         match self {
-            Self::Icon(_) | Self::Emitting(_) | Self::Receiving(_) => (2 * Icon::SIZE, 2 * Icon::SIZE),
+            Self::Icon(_) | Self::Emitting(_) | Self::Receiving(_) => (scale.icon(), scale.icon()),
             Self::Dolphin => (MARK.width(), MARK.height()),
             Self::Large(drawing) => (drawing.width(), drawing.height()),
             Self::Moving(animation) => (animation.width(), animation.height()),
@@ -98,43 +152,45 @@ impl Picture<'_> {
     }
 
     /// How far its waves go on each side of it, when its place is this wide. The far ones may not fit.
-    fn waves(&self, room: i32) -> i32 {
+    fn waves(&self, scale: Scale, room: i32) -> i32 {
         match self {
-            Self::Emitting(_) | Self::Receiving(_) if room >= self.size().0 + 2 * 10 => 10,
+            Self::Emitting(_) | Self::Receiving(_) if room >= scale.icon() + 2 * 10 => 10,
             Self::Emitting(_) | Self::Receiving(_) => 5,
             _ => 0,
         }
     }
 
     /// `room` is how wide its place is.
-    fn draw(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, room: i32) {
+    fn draw(&self, canvas: &mut Canvas<'_>, scale: Scale, x: i32, y: i32, room: i32) {
         match self {
-            Self::Icon(Icon::Check) => draw_check(canvas, x, y),
+            Self::Icon(Icon::Check) => draw_check(canvas, scale, x, y),
             Self::Icon(Icon::Warning) => {
                 // It shakes its head.
                 let aside = [2, -2, 1].get((canvas.moment().age / STEP) as usize).copied().unwrap_or(0);
-                canvas.draw_large(&canvas.icon(Icon::Warning), x + aside, y);
+                scale.draw(canvas, &canvas.icon(Icon::Warning), x + aside, y);
             }
-            Self::Icon(icon) => canvas.draw_large(&canvas.icon(*icon), x, y),
+            Self::Icon(icon) => scale.draw(canvas, &canvas.icon(*icon), x, y),
             Self::Dolphin => motion::draw_mark(canvas, x, y, canvas.moment().age),
             Self::Large(drawing) => canvas.draw(drawing, x, y),
             Self::Moving(animation) => canvas.draw(&animation.at(canvas.moment().age), x, y),
             // They are over their words, and not beside them: see `Message::draw_under`.
             Self::Number(_) | Self::Pins(_) => {}
             Self::Emitting(icon) | Self::Receiving(icon) => {
-                canvas.draw_large(&canvas.icon(*icon), x, y);
+                scale.draw(canvas, &canvas.icon(*icon), x, y);
                 let comes_in = matches!(self, Self::Receiving(_));
                 let step = (canvas.moment().age / (3 * STEP) % 3) as i32;
                 // The one beside the picture, both, and the one far from it. It is the other way round when they come
                 // in, and so is the bow of each. So a still picture says it too.
-                let has_both = self.waves(room) == 10;
-                let near = if comes_in { step > 0 } else { step < 2 };
+                let has_both = self.waves(scale, room) == 10;
+                let wave = if scale == Scale::Huge { &LARGE_WAVE } else { &WAVE };
+                let (size, top) = (scale.icon(), y + (scale.icon() - wave.height() + 1) / 2);
+                let near = if comes_in && has_both { step > 0 } else { step < 2 };
                 let far = has_both && if comes_in { step < 2 } else { step > 0 };
-                for (wave, _) in [(0, near), (1, far)].into_iter().filter(|(_, is_there)| *is_there) {
-                    for (column, row) in WAVE.dots() {
-                        let column = if comes_in { WAVE.width() - 1 - column } else { column };
-                        canvas.dot(x + 20 + 5 * wave + column, y + 6 + row, Ink::Dark);
-                        canvas.dot(x - 3 - 5 * wave - column, y + 6 + row, Ink::Dark);
+                for (at, _) in [(0, near), (1, far)].into_iter().filter(|(_, is_there)| *is_there) {
+                    for (column, row) in wave.dots() {
+                        let column = if comes_in { wave.width() - 1 - column } else { column };
+                        canvas.dot(x + size + 2 + 5 * at + column, top + row, Ink::Dark);
+                        canvas.dot(x - 3 - 5 * at - column, top + row, Ink::Dark);
                     }
                 }
             }
@@ -143,15 +199,15 @@ impl Picture<'_> {
 }
 
 /// Written as a hand does it, from left to right, and then it shines for a moment.
-fn draw_check(canvas: &mut Canvas<'_>, x: i32, y: i32) {
-    let step = (canvas.moment().age / STEP) as i32;
-    let seen = [7, 13].get(step as usize).copied().unwrap_or(2 * Icon::SIZE);
+fn draw_check(canvas: &mut Canvas<'_>, scale: Scale, x: i32, y: i32) {
+    let (step, size, times) = ((canvas.moment().age / STEP) as i32, scale.icon(), scale as i32);
+    let seen = [size * 2 / 5, size * 3 / 4].get(step as usize).copied().unwrap_or(size);
     let check = canvas.icon(Icon::Check);
-    canvas.part(Area::new(x, y, seen, 2 * Icon::SIZE)).draw_large(&check, 0, 0);
+    scale.draw(&mut canvas.part(Area::new(x, y, seen, size)), &check, 0, 0);
     if (2..5).contains(&step) {
         for (left, top, dx, dy) in BURST {
             for at in step - 2..step {
-                canvas.dot(x + left + dx * at, y + top + dy * at, Ink::Dark);
+                canvas.dot(x + left * times / 2 + dx * at, y + top * times / 2 + dy * at, Ink::Dark);
             }
         }
     }
@@ -169,13 +225,13 @@ impl Message<'_> {
 
     /// With the picture over the words, across the whole display, whichever way it is held.
     fn draw_under(&self, canvas: &mut Canvas<'_>) {
-        const AIR: i32 = 4;
+        const LEAST: i32 = 4;
         let mut area = canvas.area();
         self.draw_progress(canvas, &mut area);
         let words = area.inset(Self::edge(canvas.is_portrait()), 0);
         let lines = |words, weight| count_lines(words, area.width - 2, weight) * LINE;
         let tall = lines(self.heading, Weight::Bold) + lines(self.body, Weight::Regular);
-        let room = area.height - tall - if tall > 0 { AIR } else { 0 };
+        let room = area.height - tall - if tall > 0 { LEAST } else { 0 };
         let mut picture = 0;
         match self.picture {
             Picture::Number(number) => {
@@ -202,7 +258,7 @@ impl Message<'_> {
             _ => {}
         }
         let left = (room - picture).max(0);
-        let above = (left + 1) / 2 + picture + if picture > 0 && tall > 0 { AIR } else { 0 };
+        let above = (left + 1) / 2 + picture + if picture > 0 && tall > 0 { LEAST } else { 0 };
         let mut words = Area { y: words.y + above, height: words.height - above, ..words };
         let heading = canvas.write_lines(self.heading, words, Align::Center, Weight::Bold);
         words.take_top(heading * LINE);
@@ -231,11 +287,10 @@ impl Message<'_> {
 
     /// With this in the place of its body.
     fn draw_about(&self, body: Label<'_>, canvas: &mut Canvas<'_>) {
-        let (width, height) = self.picture.size();
         let lines = |width| count_lines(self.heading, width, Weight::Bold) + body.lines(width, Weight::Regular);
-        // In landscape the words are in the middle of their height, beside the picture.
-        let words = |canvas: &mut Canvas<'_>, mut area: Area, align| {
-            if !canvas.is_portrait() {
+        // Without a picture over them, the words are in the middle of their height.
+        let words = |canvas: &mut Canvas<'_>, mut area: Area, align, is_under: bool| {
+            if !is_under {
                 area.take_top((area.height - lines(area.width) * LINE).max(0) / 2);
             }
             let heading = canvas.write_lines(self.heading, area, align, Weight::Bold);
@@ -247,33 +302,41 @@ impl Message<'_> {
         // The words matter more than the picture, so a long text gets its place.
         let alone = area.inset(Self::edge(canvas.is_portrait()), 0);
         if canvas.is_portrait() {
-            let left = area.height - height - 6 - lines(alone.width) * LINE;
-            if left >= 0 {
-                let air = (left / 2).min(16);
-                self.picture.draw(canvas, (area.width - width) / 2, area.y + air, area.width);
-                area.take_top(air + height + 6);
-                return words(canvas, Area { x: alone.x, width: alone.width, ..area }, Align::Center);
-            }
-        } else {
-            let mut beside = area;
-            let place = beside.take_left(match self.picture {
-                _ if area.height >= 36 => 44,
-                // With a wave on each side.
-                Picture::Emitting(_) | Picture::Receiving(_) => 32,
-                _ => 28,
-            });
-            let room = place.width;
-            let left = place.x;
-            let place = place.center(width, height);
-            beside.width -= 2;
-            if height <= area.height && lines(beside.width) * LINE <= area.height {
-                // Close to the words, a wave would look like a bracket around them.
-                let x = if self.picture.waves(room) > 0 { left + self.picture.waves(room) } else { place.x };
-                self.picture.draw(canvas, x, place.y, room);
-                return words(canvas, beside, Align::Left);
-            }
+            let room = area.height - lines(alone.width) * LINE;
+            let Some((scale, left)) = Scale::over(room, |scale| self.picture.size(scale).1) else {
+                return words(canvas, alone, Align::Center, false);
+            };
+            let (width, height) = self.picture.size(scale);
+            self.picture.draw(canvas, scale, (area.width - width) / 2, area.y + above(left), area.width);
+            area.take_top(above(left) + height + AIR);
+            return words(canvas, Area { x: alone.x, width: alone.width, ..area }, Align::Center, true);
         }
-        words(canvas, alone, Align::Left);
+        let has_waves = matches!(self.picture, Picture::Emitting(_) | Picture::Receiving(_));
+        // The words begin at the same place on every screen of a kind. A picture gives way before they are close to the
+        // lines over and under them, and before it breaks what the heading says.
+        let places =
+            if has_waves { [(Scale::Huge, 44), (Scale::Large, 32)] } else { [(Scale::Huge, 40), (Scale::Large, 28)] };
+        let title = |(scale, wide): (Scale, i32)| {
+            count_lines(self.heading, area.width - wide.max(self.picture.size(scale).0 + 6) - 2, Weight::Bold)
+        };
+        for (scale, wide) in places {
+            let mut beside = area;
+            let (width, height) = self.picture.size(scale);
+            let place = beside.take_left(wide.max(width + 6));
+            beside.width -= 2;
+            let least = if scale == Scale::Huge { (lines(beside.width) * LINE + LINE).max(36) } else { 0 };
+            let costs_a_line = title((scale, wide)) > title(places[1]);
+            if area.height < height.max(least).max(lines(beside.width) * LINE) || costs_a_line {
+                continue;
+            }
+            // Close to the words, a wave would look like a bracket around them.
+            let waves = self.picture.waves(scale, place.width);
+            let middle = place.center(width, height);
+            let x = if waves > 0 { place.x + waves } else { middle.x };
+            self.picture.draw(canvas, scale, x, middle.y, place.width);
+            return words(canvas, beside, Align::Left, false);
+        }
+        words(canvas, alone, Align::Left, false);
     }
 }
 
@@ -401,10 +464,11 @@ impl About<'_> {
         let weight = thing.weight(area.width, most);
         let lines = thing.lines_up_to(most, area.width, weight);
         let left = area.height - (lines + words + by) * LINE;
-        if portrait && left >= 2 * Icon::SIZE + 8 {
-            let air = (left - 2 * Icon::SIZE - 4) / 2;
-            canvas.draw_large(self.icon.drawing(), (canvas.width() - 2 * Icon::SIZE) / 2, air);
-            area.take_top(air + 2 * Icon::SIZE + 4);
+        let scale = if portrait { Scale::over(left, Scale::icon) } else { None };
+        if let Some((scale, left)) = scale {
+            let top = above(left);
+            scale.draw(canvas, &self.icon.drawing(), (canvas.width() - scale.icon()) / 2, top);
+            area.take_top(top + scale.icon() + AIR);
         } else {
             area.take_top(left.max(0) / 2);
         }

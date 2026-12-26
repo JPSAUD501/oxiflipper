@@ -11,8 +11,9 @@ use crate::{
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
     letters::{Align, LINE, Label, Rule, Weight, count_lines},
+    message::{AIR, Scale, above},
     motion::{self, STEP},
-    numerals::{NUMERAL_HEIGHT, numerals_width},
+    numerals::{NUMERAL_HEIGHT, Size, numerals_width},
     signal::{Color, Light, Pattern},
     status::Status,
 };
@@ -77,11 +78,6 @@ impl Prompt<'_> {
             Who::Cable(words) => (Icon::Usb, words, "", ""),
         };
         let has_name = !matches!(self.who, Who::Cable(_));
-        let edge = (BAND - Icon::SIZE) / 2;
-        canvas.draw(Icon::Shield.drawing(), band.x + edge, band.y + edge);
-        canvas.draw(icon.drawing(), band.right() - edge - Icon::SIZE, band.bottom() - edge - Icon::SIZE);
-        canvas.fill(band, Ink::Flip);
-
         let action = Some(self.yes.commits());
         let foot = Foot {
             action,
@@ -101,23 +97,47 @@ impl Prompt<'_> {
         if [named, self.what].iter().any(|text| text.split(char::is_whitespace).any(str::is_empty)) {
             canvas.worsen(Fit::Broken);
         }
-        let mut room = area.inset(3, 2);
+        let portrait = canvas.is_portrait();
+        let mut room = area.inset(if portrait { 2 } else { 3 }, 2);
+        let (align, weight) =
+            (if portrait { Align::Center } else { Align::Left }, if has_name { Weight::Regular } else { Weight::Bold });
+        let label = Label { text: who, rule: Rule::Identity };
+        let least = if digits.is_empty() { 0 } else { NUMERAL_HEIGHT + 3 };
+        let above_name = count_lines(words, room.width, weight);
+        let what = count_lines(self.what, room.width, Weight::Regular);
+        // Who asks has the lines that what they get leaves.
+        let most = ((room.height - least) / LINE - above_name - what).max(1);
+        let name_weight = label.weight(room.width, most);
+        let name = label.lines_up_to(most, room.width, name_weight);
         if !digits.is_empty() {
             // At arm's length, to be compared with another display.
-            let place = room.take_bottom(NUMERAL_HEIGHT + 3).center(numerals_width(digits), NUMERAL_HEIGHT);
-            canvas.write_numerals(digits, place.x, place.y);
+            let left = room.height - (above_name + name + what) * LINE - 3;
+            let size = if portrait { Size::for_room(digits, room.width, left) } else { Size::Plain };
+            let (wide, tall) = size.of(digits);
+            let place = room.take_bottom(tall + 3).center(wide, tall);
+            canvas.write_number(digits, size, canvas.width(), place.y);
             canvas.aim(digits);
         }
-        let weight = if has_name { Weight::Regular } else { Weight::Bold };
-        let taken = canvas.write_lines(words, room, Align::Left, weight);
+        // Upright there is room to see from afar who asks.
+        let left = room.height - (above_name + name + what) * LINE;
+        let large = if portrait { Scale::over(left, Scale::icon) } else { None };
+        let edge = (BAND - Icon::SIZE) / 2;
+        if let Some((scale, left)) = large {
+            canvas.draw(Icon::Shield.drawing(), (band.width - Icon::SIZE) / 2, band.y + edge);
+            let top = room.y + above(left);
+            scale.draw(canvas, &icon.drawing(), (canvas.width() - scale.icon()) / 2, top);
+            room.take_top(above(left) + scale.icon() + AIR);
+        } else {
+            canvas.draw(Icon::Shield.drawing(), band.x + edge, band.y + edge);
+            canvas.draw(icon.drawing(), band.right() - edge - Icon::SIZE, band.bottom() - edge - Icon::SIZE);
+        }
+        canvas.fill(band, Ink::Flip);
+
+        let taken = canvas.write_lines(words, room, align, weight);
         room.take_top(taken * LINE);
-        // Who asks has the lines that what they get leaves.
-        let what = count_lines(self.what, room.width, Weight::Regular);
-        let name = Area { height: (room.height / LINE - what).max(1) * LINE, ..room };
-        let label = Label { text: who, rule: Rule::Identity };
-        let taken = canvas.write_lines(label, name, Align::Left, label.weight(name.width, name.height / LINE));
+        let taken = canvas.write_lines(label, Area { height: most * LINE, ..room }, align, name_weight);
         room.take_top(taken * LINE);
-        canvas.write_lines(self.what, room, Align::Left, Weight::Regular);
+        canvas.write_lines(self.what, room, align, Weight::Regular);
         canvas.aim(words);
         canvas.aim_at_name(named);
         canvas.aim(self.what);

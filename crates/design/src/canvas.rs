@@ -598,4 +598,48 @@ impl<'f> Canvas<'f> {
             }
         }
     }
+
+    /// The same at three times its size, for the one picture of a whole display.
+    pub(crate) fn draw_huge(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
+        /// How many of its columns go together: three dots of each, in the sixteen of a row.
+        const TOGETHER: i32 = 5;
+        for from in (0..drawing.width()).step_by(TOGETHER as usize) {
+            // With one more on each side.
+            let part = |row| drawing.part(from - 1, row);
+            let (mut up, mut here) = (0, part(0));
+            for row in 0..drawing.height() {
+                let down = part(row + 1);
+                let mut rows = [0_u16; 3];
+                for column in 1..=TOGETHER.min(drawing.width() - from) {
+                    let around =
+                        [up, here, down].map(|row| [column - 1, column, column + 1].map(|at| row >> at & 1 == 1));
+                    for (to, dots) in rows.iter_mut().zip(thrice(around)) {
+                        *to |= dots << (3 * (column - 1));
+                    }
+                }
+                for (dots, below) in rows.into_iter().zip(0..) {
+                    self.dots_across(x + 3 * from, y + 3 * row + below, dots);
+                }
+                (up, here) = (here, down);
+            }
+        }
+    }
+}
+
+/// The nine dots that one becomes among those around it. A stair is cut, and a corner stays one.
+fn thrice([[a, b, c], [d, e, f], [g, h, i]]: [[bool; 3]; 3]) -> [u16; 3] {
+    // Whether the two sides of each corner are alike, and unlike the other two.
+    let [ab, bc, dg, gi] = [
+        d == b && b != f && d != h,
+        b == f && b != d && f != h,
+        d == h && d != b && h != f,
+        h == f && h != d && f != b,
+    ];
+    let of = |is_cut: bool, side: bool| if is_cut { side } else { e };
+    let row = |[left, middle, right]: [bool; 3]| u16::from(left) | u16::from(middle) << 1 | u16::from(right) << 2;
+    [
+        row([of(ab, d), of(ab && e != c || bc && e != a, b), of(bc, f)]),
+        row([of(ab && e != g || dg && e != a, d), e, of(bc && e != i || gi && e != c, f)]),
+        row([of(dg, d), of(dg && e != i || gi && e != g, h), of(gi, f)]),
+    ]
 }
