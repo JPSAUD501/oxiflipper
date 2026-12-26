@@ -18,6 +18,7 @@ use oxiflipper_ui::{
 
 mod asked;
 mod book;
+mod deeds;
 mod guests;
 pub mod kept;
 mod links;
