@@ -34,9 +34,9 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-parts.workspace = true
+oxiflipper-ports.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-signal.workspace = true
-oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 
@@ -47,6 +47,7 @@ oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-modules.workspace = true
+oxiflipper-subghz = { path = "../protocols/subghz" }
 
 [lints]
 workspace = true
