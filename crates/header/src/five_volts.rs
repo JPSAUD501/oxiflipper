@@ -71,11 +71,15 @@ impl FiveVolts {
 
     /// The person's switch, which stays as it is until somebody turns it or there is a fault.
     pub const fn switch(&mut self, is_on: bool) {
+        if is_on {
+            self.wake_up();
+        }
         self.is_on = is_on;
         self.tries = 0;
     }
 
     pub const fn share(&mut self) -> Share {
+        self.wake_up();
         self.shares += 1;
         self.tries = 0;
         Share { faults: self.faults }
@@ -87,7 +91,19 @@ impl FiveVolts {
         }
     }
 
-    const fn is_wanted(&self) -> bool {
+    /// Nobody looked while nobody wanted them, so what was seen last says nothing any more.
+    const fn wake_up(&mut self) {
+        if self.is_done() {
+            self.state = State::Off;
+        }
+    }
+
+    /// Whether the person's switch is on.
+    pub const fn is_on(&self) -> bool {
+        self.is_on
+    }
+
+    pub const fn is_wanted(&self) -> bool {
         self.is_on || self.shares > 0
     }
 

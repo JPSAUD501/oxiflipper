@@ -14,6 +14,8 @@ pub mod links;
 pub mod log;
 pub mod near;
 pub mod person;
+pub mod pins;
+pub mod power;
 pub mod random;
 pub mod reader;
 pub mod store;

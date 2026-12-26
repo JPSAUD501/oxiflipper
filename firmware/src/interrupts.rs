@@ -109,7 +109,7 @@ impl<I: Lent> Direct<I> {
 
     /// Set the part up first, and then what came before is forgotten. The code looks at the flag that it runs for, because
     /// this interrupt can have others, and clears it, or it never stops running.
-    #[expect(dead_code, reason = "no radio has a driver yet")]
+    #[allow(dead_code, reason = "no radio has a driver yet")]
     pub fn run(&mut self, code: fn()) -> Running<'_, I> {
         I::code().lock(|slot| *slot = Some(code));
         // A key that was just pressed stays, because its line still asks.
