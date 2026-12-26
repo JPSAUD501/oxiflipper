@@ -5,7 +5,7 @@
 
 use core::marker::PhantomData;
 
-use oxiflipper_design::{Key, Signal, Touch};
+use oxiflipper_design::{Key, Signal, Text, Touch};
 use oxiflipper_protocol::oxi::{
     InfraredLibrariesResult, InfraredSaveResult, InfraredSendResult, InfraredSignals, InfraredTryResult, JobFound,
     Operation, ProblemCode, Request, SignalSendResult,
@@ -20,7 +20,7 @@ use crate::{
     agent::Agent,
     button::Kind,
     editing::Editing,
-    keys::{Keys, Learned, Names},
+    keys::{Keys, Learned, Mark, Names},
     learning::Learning,
     remote::Remote,
     saving::Saving,
@@ -138,7 +138,7 @@ impl Infrared {
     pub(crate) fn finds_any(&mut self, found: Found) -> Step {
         match (found, &mut self.screen, &mut self.keys) {
             (Found::Key { name, place, state }, Screen::Opening { .. }, Keys::Saved(names)) => {
-                names.push(name.as_str(), crate::keys::Mark::Signal { place, state });
+                names.push(name.as_str(), Mark::Signal { place, state });
             }
             // The file decides what it is, and another part reads those.
             (Found::Library, Screen::Opening { then }, _) => {
@@ -151,7 +151,7 @@ impl Infrared {
             (Found::More(number), ..) => self.gave.number = number,
             (Found::Revision(revision), ..) => self.gave.revision = revision,
             (Found::Added { name, position }, ..) => {
-                (self.gave.text, self.gave.number) = (oxiflipper_design::Text::of(name.as_str()), position);
+                (self.gave.text, self.gave.number) = (Text::of(name.as_str()), position);
             }
             _ => {}
         }

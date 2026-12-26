@@ -141,6 +141,10 @@ An area that is large is cut in groups of scenes, and each is a part: reading ke
 - **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes.
 - **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. The errands that the area does and the kind of tag that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
 
+- **What saves or erases is in the part where the person asked for it.** Then no loading is between the key and the card. The name of a new remote and the work that saves it are in one part of [`areas/infrared`](../../areas/infrared/src/part.rs).
+- **What a program gets is given by the part that found it.** So the screen that says how it went belongs to whoever did the work, and nothing is loaded to say it.
+- **Cut by what a person sets out to do.** Infrared has six parts: to use a remote, to learn one, to find one that is lost, to change one, to save, and what only a program asks for. Each of them has about 55 KB that the others have too: the picture of a screen, the reader of a file and the protocols. So two parts that become one save a file on the card and no memory.
+
 What is never in a part is what answers while no area is open: the guests of the card, the switches of `lasting`, and `does`. `areas/parts` is where parts are repaired.
 
 ## Another area

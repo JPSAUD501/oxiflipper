@@ -42,8 +42,14 @@ pub use light::{Light, Out};
 pub use screen::Layer;
 pub use work::{Edit, Found, Given, HearAs, How, Looks, Reason, Through, To, Trouble, What, Which, Work};
 
+use agent::Agent;
 use keys::Keys;
+use learning::Learning;
+use part::Scenes as _;
+use remote::Remote;
+use saving::Saving;
 use screen::{Goal, Screen, Used};
+use universal::Universal;
 use work::ROWS;
 
 options! {
@@ -208,16 +214,16 @@ impl Area for Infrared {
     const PARTS: u8 = part::COUNT;
     /// A file and what sends lead to the first part.
     const LEADS: &'static [(Lead, u8)] = &[
-        (Lead::Entry("learn"), 1),
-        (Lead::Entry("learn.kind"), 1),
-        (Lead::Entry("learned"), 4),
-        (Lead::Operation(Operation::InfraredListen), 1),
-        (Lead::Entry("universal"), 2),
-        (Lead::Operation(Operation::InfraredTry), 2),
-        (Lead::Operation(Operation::InfraredLibraries), 2),
-        (Lead::Operation(Operation::InfraredFacts), 5),
-        (Lead::Operation(Operation::InfraredSave), 5),
-        (Lead::Operation(Operation::InfraredEdit), 5),
+        (Lead::Entry("learn"), Learning::PART),
+        (Lead::Entry("learn.kind"), Learning::PART),
+        (Lead::Entry("learned"), Saving::PART),
+        (Lead::Operation(Operation::InfraredListen), Learning::PART),
+        (Lead::Entry("universal"), Universal::PART),
+        (Lead::Operation(Operation::InfraredTry), Universal::PART),
+        (Lead::Operation(Operation::InfraredLibraries), Universal::PART),
+        (Lead::Operation(Operation::InfraredFacts), Agent::PART),
+        (Lead::Operation(Operation::InfraredSave), Agent::PART),
+        (Lead::Operation(Operation::InfraredEdit), Agent::PART),
     ];
     type Options = Options;
     type Work = Work;
@@ -234,7 +240,7 @@ impl Area for Infrared {
 
     /// This and the ones below are for whoever has all of the code.
     fn open(&mut self, to: Opens<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
-        Self::code(0).open(self, to, around)
+        Self::code(Remote::PART).open(self, to, around)
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -255,8 +261,7 @@ impl Area for Infrared {
 }
 
 impl Infrared {
-    /// The person picks a file of a remote on the card.
-    /// It begins on this file, when there is one.
+    /// The person picks a file of a remote on the card. It begins on the last one, when there is one.
     fn pick(title: Both, last: Option<&Line>) -> Step {
         let files = Kinds::new(Self::CARD.files).unwrap_or_default();
         let folder = last.cloned().unwrap_or_else(|| Line::of(FOLDER));
