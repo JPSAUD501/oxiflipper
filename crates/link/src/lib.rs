@@ -184,7 +184,9 @@ pub enum NotSaid {
 pub struct Link<const SESSIONS: usize> {
     inboxes: [Inbox; SESSIONS],
     /// The one whose message is in the hands of who asked for the last order.
-    given: Option<usize>,
+    given: Option<(usize, Step)>,
+    /// The same for an order that cannot be done yet: see [`Link::keep`].
+    kept: Option<(usize, Step)>,
     state: State<SESSIONS>,
 }
 
@@ -277,6 +279,7 @@ enum Heard {
 }
 
 /// An [`Order`], without what is still in the inbox.
+#[derive(Clone, Copy)]
 enum Step {
     Do { ticket: Ticket, who: Who, has_more: bool },
     Start { job: u32, who: Who, index: usize },
@@ -301,6 +304,7 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         Self {
             inboxes: array::from_fn(|_| Inbox::new()),
             given: None,
+            kept: None,
             state: State {
                 sessions: array::from_fn(|_| Session::new()),
                 areas,
@@ -341,6 +345,7 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         let index = self.state.sessions.iter().position(Session::is_free)?;
         self.state.serial += 1;
         let opened = self.state.serial;
+        self.kept.take_if(|(kept, _)| *kept == index);
         self.inboxes[index].clear();
         self.state.sessions[index] = Session::open(opened, way, manners);
         Some(SessionId { index, opened })
@@ -374,12 +379,31 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         self.release();
         self.state.now = now;
         let step = self.step()?;
-        let index = match &step {
+        let index = match step {
             Step::Do { ticket, .. } => ticket.session.index,
-            Step::Start { index, .. } | Step::Draw { index } => *index,
-            Step::Other(order) => return Some(*order),
+            Step::Start { index, .. } | Step::Draw { index } => index,
+            Step::Other(order) => return Some(order),
         };
-        self.given = Some(index);
+        Some(self.give(index, step))
+    }
+
+    /// The order that [`Link::next`] just gave cannot be done yet, because the code for it comes from the card first. Its
+    /// message stays here, and nothing more is heard of its program, until [`Link::again`] gives it once more. It is
+    /// answered or ended like any other when that never happens.
+    pub fn keep(&mut self) {
+        self.kept = self.given.take();
+    }
+
+    /// The order that was kept, as it was. None when nobody waits for it any more.
+    pub fn again(&mut self) -> Option<Order<'_>> {
+        self.release();
+        self.drop_kept();
+        let (index, step) = self.kept.take()?;
+        Some(self.give(index, step))
+    }
+
+    fn give(&mut self, index: usize, step: Step) -> Order<'_> {
+        self.given = Some((index, step));
         let mut main = HeardMain::default();
         if let Frame::Whole(message) = self.inboxes[index].frame() {
             // It was read a moment ago, to know what to do with it.
@@ -389,7 +413,7 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
             HeardMainContent::Oxi(HeardMessage::Request(request)) => request,
             _ => Request::Unknown,
         };
-        Some(match step {
+        match step {
             Step::Do { ticket, who, has_more } => {
                 let asked = if ours == Request::Unknown { Asked::Old(main.content) } else { Asked::Ours(ours) };
                 Order::Do { ticket, who, asked, has_more }
@@ -400,11 +424,18 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
                 _ => Order::Draw(ScreenFrame::default()),
             },
             Step::Other(order) => order,
-        })
+        }
     }
 
     fn release(&mut self) {
-        if let Some(index) = self.given.take() {
+        if let Some((index, _)) = self.given.take() {
+            self.inboxes[index].clear();
+        }
+    }
+
+    /// Lets go of the message of an order that was kept and has its end.
+    fn drop_kept(&mut self) {
+        if let Some((index, _)) = self.kept.take_if(|(_, step)| !self.state.is_wanted(step)) {
             self.inboxes[index].clear();
         }
     }
@@ -414,9 +445,14 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
             if let Some(order) = self.state.urgent() {
                 return Some(Step::Other(order));
             }
+            self.drop_kept();
+            let kept = self.kept.map(|(index, _)| index);
             let mut went_on = false;
             for offset in 0..SESSIONS {
                 let index = (self.state.turn + offset) % SESSIONS;
+                if kept == Some(index) {
+                    continue;
+                }
                 let heard = self.state.hear(index, self.inboxes[index].frame()).unwrap_or(Heard::Waits);
                 match heard {
                     Heard::Waits => continue,
@@ -759,6 +795,18 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         // What the person accepted counts, and not what it says now.
         let accepted = session.paired.and_then(|paired| self.pairings.get(paired)).map(|pairing| pairing.program);
         Who { way: session.way, program: accepted.unwrap_or(session.program) }
+    }
+
+    /// Whether somebody still waits for this.
+    fn is_wanted(&self, step: &Step) -> bool {
+        match step {
+            Step::Do { ticket, .. } => {
+                let session = &self.sessions[ticket.session.index];
+                session.is_open && session.tickets().contains(&Some(*ticket))
+            }
+            Step::Start { job, .. } => self.jobs.get(*job).is_some_and(|job| job.state == JobState::Running),
+            Step::Draw { .. } | Step::Other(_) => false,
+        }
     }
 
     /// What the device has to do before anything else is heard.

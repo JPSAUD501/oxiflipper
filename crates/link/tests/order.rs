@@ -8,11 +8,13 @@ use oxiflipper_client::{
     pb::{CommandStatus as Status, Empty, Main, main::Content},
     pb_app, pb_desktop, pb_gui, pb_storage as storage, pb_system as system, result,
 };
-use oxiflipper_link::{Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket};
+use oxiflipper_link::{
+    Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket,
+};
 use oxiflipper_protocol::{
     app::AppState,
     gui::{InputKey, InputType, ScreenFrame},
-    oxi::{ActorWay, Effect, JobFound, Problem, ProblemCode, Reply, StatusResult, TagReadResult},
+    oxi::{ActorWay, Effect, JobFound, Problem, ProblemCode, Reply, Request, StatusResult, TagReadResult},
     pb::{CommandStatus, SaidMainContent},
 };
 use prost::Message as _;
@@ -884,6 +886,36 @@ fn one_job_at_a_time_and_none_forever() {
     assert_eq!(device.ask(id, 5, "signal.send", send_signal()), [Did::Start(2)]);
     device.ask(id, 6, "job.get", json!({ "job": 1 }));
     assert_eq!(device.replies(id)[2].1["problem"]["code"], "TOO_LONG");
+}
+
+#[test]
+fn what_waits_for_its_code_begins_when_that_came_and_not_after_back() {
+    let mut device = Device::new();
+    let id = device.paired();
+    for is_stopped in [false, true] {
+        let request = oxiflipper_client::request("signal.send", send_signal()).expect("a request");
+        let main = old(2, Content::Oxi(Ours { body: Some(Body::Request(request)) }));
+        let bytes = main.encode_length_delimited_to_vec();
+        assert_eq!(device.link.feed(id, &bytes), bytes.len());
+        let Some(Order::Start { job, .. }) = device.link.next(device.now) else { panic!("it does not start") };
+        device.link.keep();
+        assert_eq!(device.settle(), [], "it is only given once");
+        if is_stopped {
+            assert!(device.back());
+            assert_eq!(device.settle(), [Did::Stop(job)]);
+        }
+        let again = match device.link.again() {
+            Some(Order::Start { job, asked: Request::SignalSend(send), .. }) => {
+                Some((job, send.path == "/ext/subghz/gate.sub"))
+            }
+            None => None,
+            order => panic!("{order:?}"),
+        };
+        assert_eq!(again, (!is_stopped).then_some((job, true)));
+        device.link.end(job, End::Done, JobFound::default());
+        assert!(device.settle().is_empty());
+        device.received(id);
+    }
 }
 
 #[test]

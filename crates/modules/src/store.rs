@@ -104,7 +104,7 @@ struct Inside<G: Ground, E> {
     /// What comes from the card at this moment.
     comes: Option<Comes>,
     rooms: [Option<Room<G>>; ROOMS],
-    /// Which of them have bytes on the card, needed or not.
+    /// Which of them have bytes on the card, needed or not. After a start they may be there from the time before.
     has_file: [bool; ROOMS],
     /// Somebody was told to wait, and did not hear anything since.
     is_awaited: bool,
@@ -325,7 +325,7 @@ impl<G: Ground, E> Store<G, E> {
             wants: None,
             comes: None,
             rooms: [const { None }; ROOMS],
-            has_file: [false; ROOMS],
+            has_file: [true; ROOMS],
             is_awaited: false,
             news: None,
             worker: None,
