@@ -4,7 +4,9 @@ After each answer of a firmware that is a card, the record of /machine/nfc has a
 the question until the chip was told to send, or until the first edge of an answer that the firmware makes by the pin.
 
 A frame that comes over the link ends when a timer says so. The link is read between two instants of the emulated CPU, and
-the clock that is asked there is behind by whatever the CPU ran since.
+the clock that is asked there is behind by whatever the CPU ran since. The program on the link is told that its field is
+there, or gone, 5 ms later, which is what ISO14443-3 gives a card for it. Without that, one that hurried chose a card that
+did not listen yet, and one came back to a card that did not know that it was gone.
 
 A firmware can hear ISO15693 with TIM2, which takes the time of each pause on its third input, the interrupt pin. The
 reader on the link only knew a firmware that samples the pin with TIM16, as Momentum does, and waited for it. Now it sees
@@ -12,10 +14,10 @@ which of the two there is, and plays the slots of a frame by the clock for the f
 input too, each with its own time.
 
 diff --git a/qemu/hw/arm/flipper/flipper.h b/qemu/hw/arm/flipper/flipper.h
-index 31ac5ba..2efe4ec 100644
+index 31ac5ba..7e42cc0 100644
 --- a/qemu/hw/arm/flipper/flipper.h
 +++ b/qemu/hw/arm/flipper/flipper.h
-@@ -381,6 +381,19 @@ struct St25r3916State {
+@@ -381,6 +381,21 @@ struct St25r3916State {
      int64_t (*cpu_ns)(void *opaque);
      bool (*v_sending)(void *opaque);
      void *v_opaque;
@@ -31,6 +33,8 @@ index 31ac5ba..2efe4ec 100644
 +    bool rd_ends, rd_odd;        /* a frame of the link that is to end, and
 +                                  * whether its parity is right */
 +    int64_t rd_end;              /* when the reader's frame was over */
++    QEMUTimer *rd_settled;       /* its field came or went a while ago: */
++    const char *rd_says;         /* ... what its program is told then */
 +    int64_t rd_began;            /* the first edge of an answer by the pin */
      int64_t v_given;             /* when the last eight samples were given */
      int64_t v_ran;               /* ... and how long the CPU had run then */
@@ -77,7 +81,7 @@ index 3226ca4..762a240 100644
      s->nfc->port = &s->soc.spi[0];
      soc_out(s, 'E', 4, qdev_get_gpio_in_named(dev, SSI_GPIO_CS, 0));
 diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
-index 8a06ff4..6c55260 100644
+index 8a06ff4..75005e3 100644
 --- a/qemu/hw/arm/flipper/st25r3916.c
 +++ b/qemu/hw/arm/flipper/st25r3916.c
 @@ -1595,6 +1595,9 @@ static void st25_transmit(St25r3916State *s, uint8_t cmd)
@@ -90,7 +94,24 @@ index 8a06ff4..6c55260 100644
      st25_stop_air(s);
      timer_del(s->nrt_timer);
      if (!tech) {
-@@ -2147,6 +2150,7 @@ static void st25_rd_send(St25r3916State *s, const uint8_t *cmd, int n)
+@@ -1823,6 +1826,7 @@ static void st25_link_opened(void *opaque, bool open)
+                           s->field_on ? "on" : "off");
+     } else {
+         st25_link_rd_end(s);            /* a reader on it: gone with it */
++        timer_del(s->rd_settled);
+         if (s->stage == STAGE_LINK) {
+             st25_link_resume(s);        /* gone mid-frame: silence */
+             st25_answer_known(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+@@ -2105,6 +2109,8 @@ static void st25_ext_field(St25r3916State *s, bool session, bool standing)
+                                          * has no second and third send of
+                                          * its own before it hears "silence" */
+ #define RD_GAP_NS    (1 * SCALE_MS)     /* an answer to the next command */
++#define RD_SETTLES_NS (5100 * SCALE_US) /* a field to the first command, and no
++                                         * field to the next one */
+ #define RD_LATE_NS   (5 * SCALE_MS)     /* an answer that has begun: wait on, */
+ #define RD_LATE_MAX  40                 /* ... so often at most */
+ #define RD_TRIES     3                  /* sends of one command, at most */
+@@ -2147,6 +2153,7 @@ static void st25_rd_send(St25r3916State *s, const uint8_t *cmd, int n)
      st25_rd_asked(s, frame, (n + 2) * 8, NULL);
      s->rd_ans_bits = -1;
      s->rd_waiting = true;
@@ -98,7 +119,7 @@ index 8a06ff4..6c55260 100644
      st25_raise(s, I_RXS);
      st25_raise(s, I_RXE);
      timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + RD_ANSWER_NS);
-@@ -2166,6 +2170,12 @@ static void st25_rd_answer(St25r3916State *s)
+@@ -2166,6 +2173,12 @@ static void st25_rd_answer(St25r3916State *s)
          s->rd_ans_bits = nfc_air_split(s->tx, s->ntx, s->rd_ans, s->rd_par);
      }
      st25_rd_recorded(s, true);
@@ -111,7 +132,7 @@ index 8a06ff4..6c55260 100644
      s->rd_waiting = false;
      timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + RD_GAP_NS);
  }
-@@ -2421,6 +2431,7 @@ static void st25_tm_answer(St25r3916State *s)
+@@ -2421,6 +2434,7 @@ static void st25_tm_answer(St25r3916State *s)
      } else if (n > 0) {
          s->ntx = n;
          s->tm = v;                      /* (type A's have a parity to take) */
@@ -119,7 +140,7 @@ index 8a06ff4..6c55260 100644
          st25_rd_answer(s);              /* this answers the machine's reader */
      }
      s->tm_n = 0;
-@@ -2443,6 +2454,7 @@ static void st25_tm_end(St25r3916State *s)
+@@ -2443,6 +2457,7 @@ static void st25_tm_end(St25r3916State *s)
          s->v_level = false;
      }
      s->v_n = s->v_at = 0;
@@ -127,7 +148,7 @@ index 8a06ff4..6c55260 100644
      st25_update_irq(s);                 /* the pin is the interrupts' again */
  }
  
-@@ -2513,14 +2525,45 @@ static void st25_tm_idle(void *opaque)
+@@ -2513,14 +2528,45 @@ static void st25_tm_idle(void *opaque)
  #define V_STUCK_NS   (500 * SCALE_MS)   /* a firmware that takes nothing: on */
  #define V_ARM_NS     (50 * SCALE_MS)    /* the firmware may not listen yet */
  
@@ -174,7 +195,7 @@ index 8a06ff4..6c55260 100644
  static void st25_v_play(void *opaque)
  {
      St25r3916State *s = opaque;
-@@ -2530,6 +2573,14 @@ static void st25_v_play(void *opaque)
+@@ -2530,6 +2576,14 @@ static void st25_v_play(void *opaque)
          s->v_n = s->v_at = 0;
          return;
      }
@@ -189,7 +210,7 @@ index 8a06ff4..6c55260 100644
      if (s->v_at == 0 && !s->v_armed(s->v_opaque)) {
          /* nobody samples yet: the firmware is still at its last answer */
          if (now < s->v_until) {
-@@ -2560,7 +2611,7 @@ static void st25_v_play(void *opaque)
+@@ -2560,7 +2614,7 @@ static void st25_v_play(void *opaque)
                  }
              }
          }
@@ -198,7 +219,7 @@ index 8a06ff4..6c55260 100644
          s->v_request(s->v_opaque, V_REQ_SAMPLE);
          s->v_at++;
          if (s->v_at % 8 == 0) {
-@@ -2569,7 +2620,7 @@ static void st25_v_play(void *opaque)
+@@ -2569,7 +2623,7 @@ static void st25_v_play(void *opaque)
              s->v_ran = s->cpu_ns(s->v_opaque);
          }
      }
@@ -207,7 +228,7 @@ index 8a06ff4..6c55260 100644
      s->v_n = s->v_at = 0;
      /* the frame is out: the firmware's answer, or none in its time */
      timer_mod(s->rd_timer, now + RD_LINK_ANSWER_NS);
-@@ -2591,10 +2642,13 @@ static void st25_v_frame(St25r3916State *s, const uint8_t *d, int n)
+@@ -2591,10 +2645,13 @@ static void st25_v_frame(St25r3916State *s, const uint8_t *d, int n)
      s->v_code[k++] = 0x04;
      s->v_n = k;
      s->v_at = 0;
@@ -222,7 +243,7 @@ index 8a06ff4..6c55260 100644
  }
  
  /* ----------------------------------------------- a reader on the link */
-@@ -2611,7 +2665,7 @@ static void st25_link_rd_end(St25r3916State *s)
+@@ -2611,7 +2668,7 @@ static void st25_link_rd_end(St25r3916State *s)
          return;
      }
      timer_del(s->rd_timer);
@@ -231,7 +252,7 @@ index 8a06ff4..6c55260 100644
      s->rd_ans_bits = -1;
      g_free(s->rd_prog);
      s->rd_prog = NULL;
-@@ -2623,6 +2677,17 @@ static void st25_link_rd_timer(St25r3916State *s)
+@@ -2623,6 +2680,17 @@ static void st25_link_rd_timer(St25r3916State *s)
  {
      g_autoptr(GString) line = g_string_new(NULL);
  
@@ -249,7 +270,45 @@ index 8a06ff4..6c55260 100644
      if (s->rd_waiting || s->rd_ans_bits <= 0) {
          st25_rd_recorded(s, false);
          s->rd_waiting = false;
-@@ -2776,12 +2841,11 @@ static void st25_link_reader(St25r3916State *s, char *line)
+@@ -2638,6 +2706,22 @@ static void st25_link_rd_timer(St25r3916State *s)
+     flipper_link_send(&s->lk, "%s\n", line->str);
+ }
+ 
++/* A card may take 5 ms until it hears, and until it knows that the field is
++ * gone (ISO/IEC 14443-3, 5).  The program goes on when that is over. */
++static void st25_link_rd_settles(St25r3916State *s, const char *says)
++{
++    s->rd_says = says;
++    timer_mod(s->rd_settled,
++              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + RD_SETTLES_NS);
++}
++
++static void st25_link_rd_settled(void *opaque)
++{
++    St25r3916State *s = opaque;
++
++    flipper_link_send(&s->lk, "%s", s->rd_says);
++}
++
+ /*
+  * "reader on|off|activate|send BITS DATA [PARITY]|saved PATH": the program
+  * on the link is a reader in front of a Flipper that emulates a card.
+@@ -2662,12 +2746,12 @@ static void st25_link_reader(St25r3916State *s, char *line)
+         s->rd_waiting = false;
+         s->rd_ans_bits = -1;
+         st25_ext_field(s, true, s->ext_field);
+-        flipper_link_send(&s->lk, "reader field on\n");
++        st25_link_rd_settles(s, "reader field on\n");
+         return;
+     }
+     if (g_str_has_prefix(line, "off")) {
+         st25_link_rd_end(s);
+-        flipper_link_send(&s->lk, "reader field off\n");
++        st25_link_rd_settles(s, "reader field off\n");
+         return;
+     }
+     if (g_str_has_prefix(line, "saved ")) {     /* what it read, as a file */
+@@ -2776,12 +2860,11 @@ static void st25_link_reader(St25r3916State *s, char *line)
      st25_fifo_frame(s, data, nbits);
      s->rd_ans_bits = -1;
      s->rd_waiting = true;
@@ -267,7 +326,7 @@ index 8a06ff4..6c55260 100644
  }
  
  /* the reader's program, one step per timer tick */
-@@ -3031,14 +3095,16 @@ static void st25_pause_timer(void *opaque)
+@@ -3031,14 +3114,16 @@ static void st25_pause_timer(void *opaque)
  {
      St25r3916State *s = opaque;
      int at = s->pause_at / 2;
@@ -288,7 +347,7 @@ index 8a06ff4..6c55260 100644
      s->pause_at++;
      at = s->pause_at / 2;
      if (at < (int)s->pauses->len) {
-@@ -3046,6 +3112,11 @@ static void st25_pause_timer(void *opaque)
+@@ -3046,6 +3131,11 @@ static void st25_pause_timer(void *opaque)
  
          timer_mod(s->pause_timer, s->ask_start + fc_ns(cycles));
      }
@@ -300,3 +359,11 @@ index 8a06ff4..6c55260 100644
  }
  
  static void st25_ask_question(St25r3916State *s, const St25Line *l, int64_t now)
+@@ -3649,6 +3739,7 @@ static void st25_realize(SSIPeripheral *d, Error **errp)
+     s->ask_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_ask_timer, s);
+     s->pause_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_pause_timer, s);
+     s->rd_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_rd_timer, s);
++    s->rd_settled = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_link_rd_settled, s);
+     s->tm_idle = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_tm_idle, s);
+     s->v_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_v_play, s);
+     s->rec_flush = timer_new_ms(QEMU_CLOCK_REALTIME, st25_rec_flush, s);

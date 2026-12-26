@@ -138,11 +138,10 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         self.bus.listen_for(Interrupts::OSCILLATOR)?;
         self.bus.write(Register::Operation, &[operation::ON | parts])?;
         // As a card, the chip starts it by itself when a field comes. It can have said so together with that, and says it
-        // only once.
-        if !self.is_running()? {
-            let until = self.line.now().plus(STARTS_WITHIN);
-            self.next(until).await?;
-            if !self.is_running()? {
+        // only once. What it says first can also be about the job before, which was dropped while this went on.
+        let until = self.line.now().plus(STARTS_WITHIN);
+        while !self.is_running()? {
+            if self.next(until).await?.is_none() && !self.is_running()? {
                 return Err(Fault::Oscillator);
             }
         }
