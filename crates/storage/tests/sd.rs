@@ -120,8 +120,10 @@ fn an_empty_slot_and_a_card_that_is_pulled_out() {
         assert_eq!(socket.0.borrow().power_cycles, u32::from(has_no_contact));
     }
 
-    for (bytes, has_no_contact) in (0..5000).step_by(61).flat_map(|bytes| [(bytes, false), (bytes, true)]) {
-        let (socket, mut card) = started(Kind::Large);
+    // The one that goes faster is tried again after any trouble, and the other is not.
+    let ways = [Kind::Old, Kind::Large].into_iter().flat_map(|kind| [(kind, false), (kind, true)]);
+    for (bytes, (kind, has_no_contact)) in (0..5000).flat_map(|bytes| ways.clone().map(move |way| (bytes, way))) {
+        let (socket, mut card) = started(kind);
         socket.0.borrow_mut().faults.has_no_contact = has_no_contact;
         let now = socket.0.borrow().bytes;
         socket.0.borrow_mut().faults.gone_after = Some(now + bytes);
@@ -129,7 +131,7 @@ fn an_empty_slot_and_a_card_that_is_pulled_out() {
             card.write(3, &blocks(5, 4)).await?;
             card.read(3, &mut [[0; BLOCK]; 4]).await
         });
-        assert!(matches!(result, Ok(()) | Err(Fault::Gone)), "{bytes}: {result:?}");
+        assert!(matches!(result, Ok(()) | Err(Fault::Gone)), "{kind:?}, {bytes}: {result:?}");
         if result.is_ok() {
             continue;
         }

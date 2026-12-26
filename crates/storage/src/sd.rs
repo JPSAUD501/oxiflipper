@@ -501,7 +501,12 @@ impl<S: Slot> Card<S> {
         let mut second = [0];
         line.read(&mut second).await?;
         first?;
-        if second[0] == 0 { Ok(()) } else { Err(Trouble::Damaged) }
+        match second[0] {
+            0 => Ok(()),
+            // Every error at once is what the wire has when the card was pulled out between the two.
+            0xff => Err(Trouble::Silent),
+            _ => Err(Trouble::Damaged),
+        }
     }
 
     /// Gets the card ready for the next command.
@@ -616,14 +621,14 @@ impl<S: Slot> Card<S> {
             check(&started, first, from.len())?;
             let (at, range) = (Self::address(&started, first + done), done..from.len().min(done + RUN));
             if let Err(trouble) = self.write_run((started.pace, at), from, range, &mut done).await {
-                self.bear(trouble, &mut tries)?;
+                self.bear(trouble, &mut tries).await?;
             }
         }
         Ok(())
     }
 
     /// Whether to try again after some trouble.
-    fn bear(&mut self, trouble: Trouble, tries: &mut u32) -> Result<(), Fault> {
+    async fn bear(&mut self, trouble: Trouble, tries: &mut u32) -> Result<(), Fault> {
         // The wires can be the reason for anything that goes wrong at the higher speed.
         if let Some(started) = &mut self.started
             && started.pace == Pace::High
@@ -632,7 +637,12 @@ impl<S: Slot> Card<S> {
             return Ok(());
         }
         *tries += 1;
-        if trouble == Trouble::Damaged || *tries == TRIES { Err(Fault::Damaged) } else { Ok(()) }
+        if trouble != Trouble::Damaged && *tries < TRIES {
+            return Ok(());
+        }
+        // What comes from a card that is on its way out says nothing about the card.
+        self.slot.wait(0).await?;
+        Err(Fault::Damaged)
     }
 }
 
@@ -660,7 +670,7 @@ impl<S: Slot> Blocks for Card<S> {
             let at = Self::address(&started, first + done);
             let rest = into[done as usize..].iter_mut().take(RUN as usize);
             if let Err(trouble) = self.read_run((started.pace, at), rest, &mut done).await {
-                self.bear(trouble, &mut tries)?;
+                self.bear(trouble, &mut tries).await?;
             }
         }
         Ok(())
