@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use stm32_metapac::{
-    GPIOA, GPIOB, GPIOC, GPIOD, GPIOH, RCC,
+    GPIOA, GPIOB, GPIOC, GPIOD, GPIOE, GPIOH, RCC,
     gpio::{
         Gpio,
         regs::Bsrr,
@@ -10,7 +10,7 @@ use stm32_metapac::{
 };
 
 /// One of the pins below, which are all that is used here.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Pin(Gpio, usize);
 
 pub const LEFT: Pin = Pin(GPIOB, 11);
@@ -30,6 +30,13 @@ pub const SPI_OUT: Pin = Pin(GPIOB, 15);
 pub const I2C_CLOCK: Pin = Pin(GPIOA, 9);
 pub const I2C_DATA: Pin = Pin(GPIOA, 10);
 
+/// The CC1101 and the ST25R3916 share three wires.
+pub const SUBGHZ_SELECT: Pin = Pin(GPIOD, 0);
+pub const NFC_SELECT: Pin = Pin(GPIOE, 4);
+pub const RADIO_CLOCK: Pin = Pin(GPIOA, 5);
+pub const RADIO_IN: Pin = Pin(GPIOB, 4);
+pub const RADIO_OUT: Pin = Pin(GPIOB, 5);
+
 /// No pin works before this.
 pub fn wake() {
     RCC.ahb2enr().modify(|w| {
@@ -37,6 +44,7 @@ pub fn wake() {
         w.set_gpioben(true);
         w.set_gpiocen(true);
         w.set_gpioden(true);
+        w.set_gpioeen(true);
         w.set_gpiohen(true);
     });
     // The clock comes two beats after it was asked for, and this takes as long.
@@ -51,6 +59,7 @@ pub fn forget() {
             w.set_gpiobrst(is_reset);
             w.set_gpiocrst(is_reset);
             w.set_gpiodrst(is_reset);
+            w.set_gpioerst(is_reset);
             w.set_gpiohrst(is_reset);
         });
     }
@@ -59,6 +68,7 @@ pub fn forget() {
         w.set_gpioben(false);
         w.set_gpiocen(false);
         w.set_gpioden(false);
+        w.set_gpioeen(false);
         w.set_gpiohen(false);
     });
 }

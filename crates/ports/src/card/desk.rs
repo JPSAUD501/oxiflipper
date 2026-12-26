@@ -2,7 +2,7 @@
 
 use core::cell::{Cell, RefCell};
 use core::future::{Future, poll_fn};
-use core::ops::{ControlFlow, Range};
+use core::ops::{ControlFlow, DerefMut, Range};
 use core::pin::pin;
 use core::str;
 use core::task::{Context, Poll};
@@ -18,6 +18,8 @@ pub const ROOM: usize = 512;
 /// [`serve`] answers all of them.
 pub struct Desk {
     step: Cell<Step>,
+    /// Since when the question waits, once [`refuse_late`] saw it.
+    waits_since: Cell<Option<u64>>,
     /// Nobody waits for what is being done, or finishes what is being saved.
     is_given_up: Cell<bool>,
     is_saving: Cell<bool>,
@@ -78,6 +80,7 @@ impl Desk {
     pub const fn new() -> Self {
         Self {
             step: Cell::new(Step::Free),
+            waits_since: Cell::new(None),
             is_given_up: Cell::new(false),
             is_saving: Cell::new(false),
             paper: RefCell::new(Paper {
@@ -190,6 +193,7 @@ impl Card for Desk {
             Step::Free => {
                 self.paper.borrow_mut().put(ask);
                 self.step.set(Step::Asked);
+                self.waits_since.set(None);
                 self.server.wake();
             }
             // Also when it still is about a question that was given up.
@@ -433,39 +437,80 @@ fn unpack<'a>(entries: &mut &'a [u8]) -> Option<Listed<'a>> {
     })
 }
 
-/// Answers the desks, one question after the other, for as long as it is polled. It has the card, and puts the date on
-/// what changes. When nobody asked for a while, the card gets what makes its next start faster.
-pub async fn serve<B: Blocks>(storage: &mut Storage<B>, desks: &[&Desk], clock: &dyn Clock) -> ! {
+/// Answers the desks, one question after the other, for as long as it is polled. It borrows the card for each one, so
+/// that whoever has it can look after it in between, and puts the date on what changes. When nobody asked for a while,
+/// the card gets what makes its next start faster.
+pub async fn serve<B, L>(lend: impl AsyncFn() -> L, desks: &[&Desk], clock: &dyn Clock) -> !
+where
+    B: Blocks,
+    L: DerefMut<Target = Storage<B>>,
+{
     /// In milliseconds. A starting point.
     const IDLE: u64 = 2000;
 
     let mut turn = 0;
     let mut rests_at = None;
+    // Whoever comes after the one that was served last goes first.
+    let next = |turn: usize| {
+        let mut asking = (0..desks.len()).filter(|at| desks[*at].step.get() == Step::Asked);
+        asking.clone().find(|at| *at >= turn).or_else(|| asking.next())
+    };
     loop {
-        let next = poll_fn(|cx| {
+        let is_idle = poll_fn(|cx| {
             desks.iter().for_each(|desk| desk.server.register(cx.waker()));
-            let mut waiting = (0..desks.len()).filter(|at| desks[*at].step.get() == Step::Asked);
-            // Whoever comes after the one that was served last goes first.
-            let next = waiting.clone().find(|at| *at >= turn).or_else(|| waiting.next());
-            match (next, rests_at) {
-                (Some(at), _) => Poll::Ready(Some(at)),
-                (None, Some(moment)) => clock.poll_until(cx, moment).map(|()| None),
+            match (next(turn), rests_at) {
+                (Some(_), _) => Poll::Ready(false),
+                (None, Some(moment)) => clock.poll_until(cx, moment).map(|()| true),
                 (None, None) => Poll::Pending,
             }
         })
         .await;
-        match next {
-            Some(at) => {
-                storage.set_now(clock.date());
-                desks[at].serve(storage).await;
-                turn = at + 1;
-                rests_at = Some(clock.now().saturating_add(IDLE));
-            }
-            None => {
-                // Whatever is wrong with the card, the next one who asks is told.
-                let _ = storage.rest().await;
-                rests_at = None;
-            }
+        let mut storage = lend().await;
+        // That can take seconds, and in them a question can be given up and another one asked. So only what is on the
+        // desks now counts.
+        if let Some(at) = next(turn) {
+            storage.set_now(clock.date());
+            desks[at].serve(&mut *storage).await;
+            turn = at + 1;
+            rests_at = Some(clock.now().saturating_add(IDLE));
+        } else if is_idle {
+            // Whatever is wrong with the card, the next one who asks is told.
+            let _ = storage.rest().await;
+            rests_at = None;
         }
+    }
+}
+
+/// Tells whoever waits too long that the card is [in use](Error::InUse), for as long as it is polled. It goes beside
+/// [`serve`], in the same task. Who saves has the card until the file is whole, and nothing limits how long that is.
+///
+/// Nobody is told while the card is being prepared. That has an end, and what comes then is the true answer.
+pub async fn refuse_late(desks: &[&Desk], clock: &dyn Clock, is_preparing: impl Fn() -> bool) -> ! {
+    /// In milliseconds. A starting point: longer than any answer of a card that works, but for the first count of what is
+    /// free on a large one.
+    const PATIENCE: u64 = 3000;
+
+    loop {
+        poll_fn(|cx| {
+            let now = clock.now();
+            let mut next = None::<u64>;
+            for desk in desks {
+                desk.server.register(cx.waker());
+                // Whoever saves has the card.
+                if desk.step.get() != Step::Asked || desk.is_saving.get() {
+                    continue;
+                }
+                let since = desk.waits_since.get().filter(|_| !is_preparing()).unwrap_or(now);
+                desk.waits_since.set(Some(since));
+                let end = since.saturating_add(PATIENCE);
+                if now >= end {
+                    desk.answer(Some(Err(Error::InUse)));
+                } else {
+                    next = Some(next.map_or(end, |next| next.min(end)));
+                }
+            }
+            next.map_or(Poll::Pending, |moment| clock.poll_until(cx, moment))
+        })
+        .await;
     }
 }

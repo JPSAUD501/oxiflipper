@@ -1,0 +1,317 @@
+# Where HEX Viewer goes in a file.
+# Made by tools/codes/viewers.py, from Momentum-Apps 85b0cdb.
+
+[16 at 0]
+size: 16
+percent: 0
+first: 0
+
+[16 at 1]
+size: 16
+percent: 1
+first: 0
+
+[16 at 29]
+size: 16
+percent: 29
+first: 0
+
+[16 at 50]
+size: 16
+percent: 50
+first: 0
+
+[16 at 57]
+size: 16
+percent: 57
+first: 0
+
+[16 at 99]
+size: 16
+percent: 99
+first: 0
+
+[16 at 100]
+size: 16
+percent: 100
+first: 0
+
+[17 at 0]
+size: 17
+percent: 0
+first: 0
+
+[17 at 1]
+size: 17
+percent: 1
+first: 0
+
+[17 at 29]
+size: 17
+percent: 29
+first: 0
+
+[17 at 50]
+size: 17
+percent: 50
+first: 0
+
+[17 at 57]
+size: 17
+percent: 57
+first: 0
+
+[17 at 99]
+size: 17
+percent: 99
+first: 0
+
+[17 at 100]
+size: 17
+percent: 100
+first: 4
+
+[100 at 0]
+size: 100
+percent: 0
+first: 0
+
+[100 at 1]
+size: 100
+percent: 1
+first: 0
+
+[100 at 29]
+size: 100
+percent: 29
+first: 24
+
+[100 at 50]
+size: 100
+percent: 50
+first: 40
+
+[100 at 57]
+size: 100
+percent: 57
+first: 44
+
+[100 at 99]
+size: 100
+percent: 99
+first: 80
+
+[100 at 100]
+size: 100
+percent: 100
+first: 84
+
+[115 at 0]
+size: 115
+percent: 0
+first: 0
+
+[115 at 1]
+size: 115
+percent: 1
+first: 0
+
+[115 at 29]
+size: 115
+percent: 29
+first: 28
+
+[115 at 50]
+size: 115
+percent: 50
+first: 48
+
+[115 at 57]
+size: 115
+percent: 57
+first: 56
+
+[115 at 99]
+size: 115
+percent: 99
+first: 96
+
+[115 at 100]
+size: 115
+percent: 100
+first: 100
+
+[1000 at 0]
+size: 1000
+percent: 0
+first: 0
+
+[1000 at 1]
+size: 1000
+percent: 1
+first: 8
+
+[1000 at 29]
+size: 1000
+percent: 29
+first: 284
+
+[1000 at 50]
+size: 1000
+percent: 50
+first: 492
+
+[1000 at 57]
+size: 1000
+percent: 57
+first: 560
+
+[1000 at 99]
+size: 1000
+percent: 99
+first: 972
+
+[1000 at 100]
+size: 1000
+percent: 100
+first: 984
+
+[4096 at 0]
+size: 4096
+percent: 0
+first: 0
+
+[4096 at 1]
+size: 4096
+percent: 1
+first: 40
+
+[4096 at 29]
+size: 4096
+percent: 29
+first: 1180
+
+[4096 at 50]
+size: 4096
+percent: 50
+first: 2040
+
+[4096 at 57]
+size: 4096
+percent: 57
+first: 2324
+
+[4096 at 99]
+size: 4096
+percent: 99
+first: 4036
+
+[4096 at 100]
+size: 4096
+percent: 100
+first: 4080
+
+[65537 at 0]
+size: 65537
+percent: 0
+first: 0
+
+[65537 at 1]
+size: 65537
+percent: 1
+first: 652
+
+[65537 at 29]
+size: 65537
+percent: 29
+first: 19000
+
+[65537 at 50]
+size: 65537
+percent: 50
+first: 32760
+
+[65537 at 57]
+size: 65537
+percent: 57
+first: 37348
+
+[65537 at 99]
+size: 65537
+percent: 99
+first: 64868
+
+[65537 at 100]
+size: 65537
+percent: 100
+first: 65524
+
+[1000003 at 0]
+size: 1000003
+percent: 0
+first: 0
+
+[1000003 at 1]
+size: 1000003
+percent: 1
+first: 9996
+
+[1000003 at 29]
+size: 1000003
+percent: 29
+first: 289996
+
+[1000003 at 50]
+size: 1000003
+percent: 50
+first: 499992
+
+[1000003 at 57]
+size: 1000003
+percent: 57
+first: 569992
+
+[1000003 at 99]
+size: 1000003
+percent: 99
+first: 989988
+
+[1000003 at 100]
+size: 1000003
+percent: 100
+first: 999988
+
+[31457280 at 0]
+size: 31457280
+percent: 0
+first: 0
+
+[31457280 at 1]
+size: 31457280
+percent: 1
+first: 314572
+
+[31457280 at 29]
+size: 31457280
+percent: 29
+first: 9122604
+
+[31457280 at 50]
+size: 31457280
+percent: 50
+first: 15728632
+
+[31457280 at 57]
+size: 31457280
+percent: 57
+first: 17930640
+
+[31457280 at 99]
+size: 31457280
+percent: 99
+first: 31142692
+
+[31457280 at 100]
+size: 31457280
+percent: 100
+first: 31457264

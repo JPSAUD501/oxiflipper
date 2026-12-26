@@ -3,7 +3,7 @@
 //! The header from the first key to the pins, and from what is wired to them back to the display. The header and the
 //! card are pretend ones, and all else is what runs on the device.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{End, Job, Needs, News, Runner, Why};
@@ -11,7 +11,8 @@ use oxiflipper_area_pins::{self as pins, Parts, perform};
 use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{
-    self as ports, BridgeNews, Computer, Desk, DoorCode, Drives, Fault, Files, Holder, Passed, Pin, Slot, Taken, serve,
+    self as ports, BridgeNews, Computer, Connected, Desk, DoorCode, Drives, Fault, Files, Holder, Passed, Pin, Slot,
+    Taken, serve,
 };
 use oxiflipper_pretend::{Device as Pretend, Tasks};
 use oxiflipper_protocol::oxi::{
@@ -92,8 +93,8 @@ impl<'r> Stage<'r> {
     fn new(room: &'r Room) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.device.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            let storage = RefCell::new(Storage::new(room.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.map(|_| ()) });
         tasks.add(room.work());
@@ -409,7 +410,7 @@ fn a_program_reads_what_is_wired() {
     header.wires.plug(0x3C, vec![7; 16]);
     header.wires.plug(0x57, (0..512).map(|at| at as u8 ^ 0x55).collect::<Vec<u8>>());
     header.pins.set_volts(165);
-    header.modules.connect(true);
+    header.modules.connect(Connected { speed: 230_400, since: 0 });
 
     let (done, found) = stage.answer(&Request::ChipsFind);
     assert_eq!((done, found.contains("count: 2, addresses: \"3C 57\"")), (Ok(()), true), "{found}");

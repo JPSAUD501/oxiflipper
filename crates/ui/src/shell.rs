@@ -5,10 +5,13 @@
 //! [`Nature`](crate::Nature), and only gets the touches that are meant for it. What each rule is for is in
 //! docs/design/shell.md.
 
+use core::mem::MaybeUninit;
+
 use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
+    theme::Theme,
 };
 use oxiflipper_protocol::oxi::Effect;
 
@@ -149,6 +152,8 @@ enum Scene {
 pub struct Shell<A: App> {
     app: A,
     pub settings: Settings,
+    /// See [`Shell::wear`].
+    theme: Option<Theme<'static>>,
     pub favorites: Favorites,
     pub home: AtHome,
     pub condition: Option<Condition>,
@@ -252,24 +257,45 @@ pub struct Shell<A: App> {
 
 impl<A: App> Shell<A> {
     pub fn new(app: A, settings: Settings) -> Self {
-        let mut shell = Self::before_its_first_screen(app, settings);
-        shell.follow(Change::Opened);
+        Self::begun(app, settings, 0)
+    }
+
+    /// The same, by a clock that did not begin with the shell.
+    pub fn begun(app: A, settings: Settings, now: u32) -> Self {
+        let mut shell = Self::closed(app, settings, now);
+        shell.first_look();
         shell
+    }
+
+    /// The same where there is little room on the stack. The app is made here, so that nobody has it there but this.
+    pub fn new_in(place: &mut MaybeUninit<Self>, app: fn() -> A, settings: Settings) -> &mut Self {
+        let shell = Self::put_in(place, app, settings);
+        shell.first_look();
+        shell
+    }
+
+    /// What this takes on the stack is free again before the shell does anything.
+    #[inline(never)]
+    fn put_in(place: &mut MaybeUninit<Self>, app: fn() -> A, settings: Settings) -> &mut Self {
+        place.write(Self::closed(app(), settings, 0))
     }
 
     /// For the pictures of the documentation and the checks that go over all of them: with a scene in it, which may be of
     /// something that sends. The person said yes to that, and nothing begins, because no key did it.
     pub fn of_scene(app: A, settings: Settings) -> Self {
-        let mut shell = Self::before_its_first_screen(app, settings);
+        let mut shell = Self::closed(app, settings, 0);
         shell.is_of_scene = true;
+        shell.kept = shell.settings_in_short();
         shell.follow_touch(Change::Opened, true);
         shell
     }
 
-    fn before_its_first_screen(app: A, settings: Settings) -> Self {
-        let mut shell = Self {
+    #[inline]
+    fn closed(app: A, settings: Settings, now: u32) -> Self {
+        Self {
             app,
             settings,
+            theme: None,
             favorites: Favorites::default(),
             home: AtHome::default(),
             condition: None,
@@ -277,13 +303,13 @@ impl<A: App> Shell<A> {
             has: Has::default(),
             scene: None,
             fingers: Fingers::new(),
-            now: 0,
-            changed: 0,
-            began: 0,
-            used: 0,
-            lit: Some(0),
+            now,
+            changed: now,
+            began: now,
+            used: now,
+            lit: Some(now),
             tapped: None,
-            named: 0,
+            named: now,
             allowed: None,
             sends_with_arrows: false,
             pending: None,
@@ -302,11 +328,11 @@ impl<A: App> Shell<A> {
             once: None,
             started: None,
             is_unseen: false,
-            called: (Call::Nothing, 0),
+            called: (Call::Nothing, now),
             sent: None,
             names_read: NamesRead::NONE,
             shown: None,
-            drawn: 0,
+            drawn: now,
             marked: ([false; 6], None),
             is_stale: true,
             is_new: false,
@@ -328,9 +354,12 @@ impl<A: App> Shell<A> {
             changes: None,
             kept: 0,
             is_of_scene: false,
-        };
-        shell.kept = shell.settings_in_short();
-        shell
+        }
+    }
+
+    fn first_look(&mut self) {
+        self.kept = self.settings_in_short();
+        self.follow(Change::Opened);
     }
 
     /// The device was off, or an update restarted it. Its first screen comes when the picture of the start is over, and
@@ -736,14 +765,32 @@ impl<A: App> Shell<A> {
         }
     }
 
-    /// The picture, when there is another one for the display.
-    pub fn picture(&mut self) -> Option<&Frame> {
+    /// From here on, in the letters and with the icons of this theme, or in ours. What a key does stays the same. Where
+    /// the theme lies may only change after the next call of this one.
+    pub fn wear(&mut self, theme: Option<Theme<'static>>) {
+        self.theme = theme;
+        self.is_stale = true;
+    }
+
+    /// Whether [`Shell::picture`] could have another one. Whoever has to wait for the display asks this before, and goes
+    /// on with the keys meanwhile.
+    pub fn is_due(&self) -> bool {
+        self.is_new || self.is_old()
+    }
+
+    /// Whether what is there may no longer be so.
+    fn is_old(&self) -> bool {
         // A locked device has little to say, until somebody gives the passcode.
         let is_idle = self.scene.is_none()
             && !self.fingers.keys.is_down()
             && self.locked.as_ref().is_some_and(|lock| !lock.is_asking());
         let pause = if is_idle { 10 * PAUSE } else { PAUSE };
-        self.is_stale |= self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked;
+        self.is_stale || self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked
+    }
+
+    /// The picture, when there is another one for the display.
+    pub fn picture(&mut self) -> Option<&Frame> {
+        self.is_stale |= self.is_old();
         self.catch_up();
         self.shown.as_ref().filter(|_| core::mem::take(&mut self.is_new))
     }
@@ -1240,12 +1287,14 @@ impl<A: App> Shell<A> {
 
     /// `starts` is whether the person did an [`Action::sends`]. What was there before does not start with it.
     fn follow_touch(&mut self, change: Change, starts: bool) {
-        let change = if self.guests.is_on() {
-            // It is of what came over the screen, which is not what ends here.
-            self.has_news |= self.end_what_nobody_asks_for(Change::Stay) != Change::Stay;
-            change
-        } else {
-            self.end_what_nobody_asks_for(change)
+        let change = match self.end_what_nobody_asks_for() {
+            // It was behind what came over it, which is still what the person sees.
+            true if self.guests.is_on() => {
+                self.has_news = true;
+                change
+            }
+            true => Change::Returned,
+            false => change,
         };
         let nature = self.nature();
         let is_same = matches!(change, Change::Stay | Change::Progress | Change::Heard(_));
@@ -1762,7 +1811,7 @@ impl<A: App> Shell<A> {
     }
 
     fn paint(&self, frame: &mut Frame, moment: Moment, marks: Marks) {
-        let canvas = &mut Canvas::new(frame, self.settings.turn, moment);
+        let canvas = &mut Canvas::new(frame, self.settings.turn, moment).in_theme(self.theme.as_ref());
         match self.scene {
             Some((Scene::Start, since)) => system::draw_start(canvas, self.now.wrapping_sub(since)),
             scene => {

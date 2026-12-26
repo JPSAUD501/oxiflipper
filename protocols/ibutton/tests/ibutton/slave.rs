@@ -2,6 +2,7 @@
 
 //! What a reader gets from an emulated key, against the examples and the tables in the datasheets.
 
+use oxiflipper_edges::Key as _;
 use oxiflipper_ibutton::{Dallas, Hold, Rom, Served};
 
 use crate::shared::Reader;

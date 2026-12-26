@@ -1,0 +1,37 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+saved: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: \n"
+
+[a name]
+file: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: Sofa remote\n"
+saved: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: Sofa remote\n"
+
+[the longest]
+file: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: A remote of 19 byte\n"
+saved: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: A remote of 19 byte\n"
+
+[too long]
+file: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: A remote with a long name\n"
+saved: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: A remote with a lon\n"
+
+[cut in the middle of a letter]
+file: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: Controle da televi\xC3\xA7\xC3\xA3o\n"
+saved: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: Controle da televi\xC3\n"
+
+[an empty one]
+file: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: \n"
+saved: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: \n"
+
+[no line with it]
+file: "Filetype: Flipper BT Remote Settings File\nVersion: 1\n"
+saved: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: \n"
+
+[another kind]
+file: "Filetype: Flipper BT Other Settings File\nVersion: 1\nname: Sofa remote\n"
+saved: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: \n"
+
+[a newer version]
+file: "Filetype: Flipper BT Remote Settings File\nVersion: 2\nname: Sofa remote\n"
+saved: "Filetype: Flipper BT Remote Settings File\nVersion: 1\nname: \n"

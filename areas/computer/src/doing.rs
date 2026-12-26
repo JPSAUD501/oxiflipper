@@ -417,7 +417,9 @@ impl Doing<'_> {
     /// From one to the other, with both.
     fn random(&self, least: u32, most: u32) -> u32 {
         let mut bytes = [0; 4];
-        self.tools.random.fill(&mut bytes);
+        // Nothing here is a secret, so the time will do.
+        let time = (self.tools.clock.now() as u32).wrapping_mul(0x9E37_79B9);
+        self.tools.random.fill(&mut bytes).unwrap_or_else(|_| bytes = time.to_le_bytes());
         let count = u64::from(most.saturating_sub(least)) + 1;
         // Not all of them are quite as likely, by one in thousands.
         least + u32::try_from((u64::from(u32::from_le_bytes(bytes)) * count) >> 32).unwrap_or(0)

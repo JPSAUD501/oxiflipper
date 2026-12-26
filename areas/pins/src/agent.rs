@@ -24,7 +24,7 @@ use crate::{
     options::{Format, Lines, Listen, Options, Port, Speed},
     serial::Serial,
     sfp::Sfp,
-    work::{ChipPart, Computer, Drive, Fault, Few, Input, Pin, Pull, Register, Supply, Until, Use, Wave},
+    work::{ChipPart, Computer, Drive, Fault, Few, Input, Pin, PinSet, Pull, Register, Supply, Until, Use, Wave},
 };
 
 pub(crate) const OPERATIONS: &[Operation] = &[
@@ -95,7 +95,7 @@ pub(crate) fn open(request: &Request<'_>, options: &Options) -> Result<(Current,
 }
 
 /// Pins by their numbers. Each is there once.
-fn pins(numbers: &str) -> Option<u8> {
+fn pins(numbers: &str) -> Option<PinSet> {
     numbers.split_ascii_whitespace().try_fold(0, |pins, number| {
         let pin = Pin::numbered(number.parse().ok()?)?.bit();
         (pins & pin == 0).then_some(pins | pin)

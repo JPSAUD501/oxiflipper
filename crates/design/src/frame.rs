@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::ops::Range;
+
 use crate::{
     action::{Action, Aside, Meaning, Needs, Takes},
     keys::{Key, Touch},
@@ -378,17 +380,61 @@ impl Frame {
         self.strips.as_chunks().0.iter()
     }
 
+    pub(crate) const fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / STRIP_ROWS]) {
+        self.strips = *strips;
+    }
+
     pub fn is_dark(&self, x: usize, y: usize) -> bool {
         x < WIDTH && y < HEIGHT && self.strips[y / STRIP_ROWS * WIDTH + x] & 1 << (y % STRIP_ROWS) != 0
     }
 
     pub(crate) fn dot(&mut self, x: usize, y: usize, ink: Ink) {
-        let Some(byte) = self.strips.get_mut(y / STRIP_ROWS * WIDTH + x) else { return };
-        let bit = 1 << (y % STRIP_ROWS);
-        match ink {
-            Ink::Dark => *byte |= bit,
-            Ink::Clear => *byte &= !bit,
-            Ink::Flip => *byte ^= bit,
+        if let Some(byte) = self.strips.get_mut(y / STRIP_ROWS * WIDTH + x) {
+            ink.put(byte, 1 << (y % STRIP_ROWS));
+        }
+    }
+
+    /// Puts dots of one column here, from this row on, with the first one in the lowest bit. Says whether each of them
+    /// changed something.
+    pub(crate) fn dots_down(&mut self, x: usize, y: usize, dots: u16, ink: Ink) -> bool {
+        let (mut at, mut dots) = (y / STRIP_ROWS * WIDTH + x, u32::from(dots) << (y % STRIP_ROWS));
+        let mut is_new = true;
+        while dots != 0 {
+            if let Some(byte) = self.strips.get_mut(at) {
+                is_new &= ink.put(byte, dots as u8);
+            }
+            (at, dots) = (at + WIDTH, dots >> STRIP_ROWS);
+        }
+        is_new
+    }
+
+    /// The same for dots of one row, from this column on.
+    pub(crate) fn dots_across(&mut self, x: usize, y: usize, dots: u16, ink: Ink) -> bool {
+        let (from, bit) = (y / STRIP_ROWS * WIDTH + x, 1 << (y % STRIP_ROWS));
+        let (mut dots, mut is_new) = (u32::from(dots), true);
+        while dots != 0 {
+            if let Some(byte) = self.strips.get_mut(from + dots.trailing_zeros() as usize) {
+                is_new &= ink.put(byte, bit);
+            }
+            dots &= dots - 1;
+        }
+        is_new
+    }
+
+    pub(crate) fn fill(&mut self, columns: Range<usize>, rows: Range<usize>, ink: Ink) {
+        let strips = self.strips.as_chunks_mut::<WIDTH>().0.iter_mut().zip((0..).step_by(STRIP_ROWS));
+        for (strip, top) in strips.take(rows.end.div_ceil(STRIP_ROWS)).skip(rows.start / STRIP_ROWS) {
+            let below = |row: usize| 0xff_u8.checked_shl(row.saturating_sub(top) as u32).unwrap_or(0);
+            let bits = below(rows.start) & !below(rows.end);
+            if bits != 0
+                && let Some(bytes) = strip.get_mut(columns.clone())
+            {
+                match ink {
+                    Ink::Dark => bytes.iter_mut().for_each(|byte| *byte |= bits),
+                    Ink::Clear => bytes.iter_mut().for_each(|byte| *byte &= !bits),
+                    Ink::Flip => bytes.iter_mut().for_each(|byte| *byte ^= bits),
+                }
+            }
         }
     }
 }
@@ -410,4 +456,18 @@ pub enum Ink {
     Clear,
     /// Dark becomes clear and clear becomes dark.
     Flip,
+}
+
+impl Ink {
+    /// Says whether each of these bits is another one now.
+    #[inline]
+    const fn put(self, byte: &mut u8, bits: u8) -> bool {
+        let before = *byte;
+        match self {
+            Self::Dark => *byte |= bits,
+            Self::Clear => *byte &= !bits,
+            Self::Flip => *byte ^= bits,
+        }
+        *byte ^ before == bits
+    }
 }

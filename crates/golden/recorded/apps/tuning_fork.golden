@@ -1,0 +1,205 @@
+# Every tuning of Tuning Fork, with its notes in hertz.
+# Made by tools/codes/tones/record.py, from Momentum-Apps 85b0cdb.
+
+[Guitar 6 strings Standard]
+note: 329.630
+note: 246.940
+note: 196.000
+note: 146.830
+note: 110.000
+note: 82.410
+
+[Guitar 6 strings Drop D]
+note: 329.630
+note: 246.940
+note: 196.000
+note: 146.830
+note: 110.000
+note: 73.416
+
+[Guitar 6 strings DADGAD (Dsus4)]
+note: 293.660
+note: 220.000
+note: 196.000
+note: 146.830
+note: 110.000
+note: 73.416
+
+[Guitar 6 strings Standard D]
+note: 293.660
+note: 220.000
+note: 174.610
+note: 130.813
+note: 97.999
+note: 73.416
+
+[Guitar 6 strings C#G#C#F#G#C#(C#sus4)]
+note: 277.180
+note: 207.650
+note: 185.000
+note: 138.590
+note: 103.830
+note: 69.300
+
+[Guitar 6 strings Drop C]
+note: 293.660
+note: 220.000
+note: 174.610
+note: 130.813
+note: 97.999
+note: 65.410
+
+[Guitar 6 strings CGCFGC (Csus4)]
+note: 261.630
+note: 196.000
+note: 174.610
+note: 130.813
+note: 97.999
+note: 65.410
+
+[Guitar 7 strings Standard]
+note: 329.630
+note: 246.940
+note: 196.000
+note: 146.830
+note: 110.000
+note: 82.410
+note: 61.740
+
+[Guitar 7 strings Drop A]
+note: 329.630
+note: 246.940
+note: 196.000
+note: 146.830
+note: 110.000
+note: 82.410
+note: 55.000
+
+[Guitar 7 strings Standard A]
+note: 293.660
+note: 220.000
+note: 174.610
+note: 130.813
+note: 97.999
+note: 73.416
+note: 55.000
+
+[Bass 4 strings Standard]
+note: 97.999
+note: 73.416
+note: 55.000
+note: 41.203
+
+[Bass 4 strings Tenor]
+note: 130.813
+note: 97.999
+note: 73.416
+note: 55.000
+
+[Bass 4 strings Drop D]
+note: 97.999
+note: 73.416
+note: 55.000
+note: 36.710
+
+[Bass 4 strings Standard D]
+note: 87.310
+note: 65.410
+note: 49.000
+note: 36.710
+
+[Bass 4 strings Drop C#]
+note: 92.500
+note: 69.300
+note: 51.910
+note: 34.650
+
+[Bass 4 strings Drop C]
+note: 87.310
+note: 65.410
+note: 49.000
+note: 32.700
+
+[Bass 5 strings Standard]
+note: 97.999
+note: 73.416
+note: 55.000
+note: 41.203
+note: 30.868
+
+[Bass 5 strings Tenor]
+note: 130.813
+note: 97.999
+note: 73.416
+note: 55.000
+note: 41.203
+
+[Bass 5 strings Drop A]
+note: 97.999
+note: 73.416
+note: 55.000
+note: 41.203
+note: 27.500
+
+[Ukulele 4 strings Standard]
+note: 440.000
+note: 329.630
+note: 261.630
+note: 392.000
+
+[Banjo 5 strings Standard]
+note: 293.660
+note: 246.940
+note: 196.000
+note: 146.830
+note: 392.000
+
+[Cigar Box 3 strings Open G]
+note: 196.000
+note: 146.830
+note: 97.999
+
+[Cigar Box 3 strings Open D]
+note: 369.990
+note: 220.000
+note: 146.830
+
+[Cigar Box 3 strings Open A]
+note: 440.000
+note: 329.630
+note: 220.000
+
+[Cigar Box 4 strings Open G]
+note: 293.660
+note: 246.940
+note: 196.000
+note: 146.830
+
+[Miscellaneous Forks Common]
+note: 440.000
+
+[Miscellaneous Forks Sarti's]
+note: 436.000
+
+[Miscellaneous Forks 1858]
+note: 435.000
+
+[Miscellaneous Forks 1750-1820]
+note: 423.500
+
+[Miscellaneous Forks Verdi's]
+note: 256.000
+
+[Miscellaneous Other Scientific Pitch]
+note: 16.000
+note: 32.000
+note: 64.000
+note: 128.000
+note: 256.000
+note: 512.000
+note: 1024.000
+note: 2048.000
+note: 4096.000
+note: 8192.000
+note: 16384.000
+note: 32768.000

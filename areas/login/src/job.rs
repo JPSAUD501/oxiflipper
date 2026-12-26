@@ -81,7 +81,8 @@ async fn go_on<C: Chip>(parts: Parts<'_, C>, insists: bool, tell: &Tell<'_, Foun
             Err(trouble) => trouble,
             Ok((token, certificate)) => {
                 let mut channel = [0; 4];
-                random.fill(&mut channel);
+                // It only tells one computer from another, so the time will do.
+                random.fill(&mut channel).unwrap_or_else(|_| channel = (clock.now() as u32).to_le_bytes());
                 hid.restart(u32::from_le_bytes(channel));
                 let cable = match Plugged::new(cable, insists) {
                     Err(user) => return tell.fact(Found::Taken(user)).await,

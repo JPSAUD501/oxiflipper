@@ -23,8 +23,8 @@ use crate::{
     door::{Code, Way},
     sfp::Module,
     work::{
-        Bridge, ChipPart, Does, Drive, Few, Found, Keep, Look, NoModule, Pin, Reading, Register, SerialLine, Supply,
-        Taken, Until, Wave, Work,
+        Bridge, ChipPart, Does, Drive, Few, Found, Keep, Look, NoModule, Pin, PinSet, Reading, Register, SerialLine,
+        Supply, Taken, Until, Wave, Work,
     },
 };
 
@@ -98,12 +98,17 @@ async fn go_on(
     let bus = |wires| Bus::take(wires, takes_over);
     match &work.does {
         Does::Look => {
-            let look = || Found::Header(Look { supply: power.supply(), uses: pins.uses() });
+            // The two places inside have no hole.
+            let holes = || {
+                let uses = pins.uses();
+                core::array::from_fn(|at| uses[at])
+            };
+            let look = || Found::Header(Look { supply: power.supply(), uses: holes() });
             watch(look, is_once, clock, tell).await;
             Ok(())
         }
         Does::LookForModules => {
-            watch(|| Found::Modules { is_connected: modules.is_connected() }, is_once, clock, tell).await;
+            watch(|| Found::Modules { is_connected: modules.connected().is_some() }, is_once, clock, tell).await;
             Ok(())
         }
         Does::Power { is_on } => turn(power, *is_on, permit?, tell).await,
@@ -199,7 +204,7 @@ async fn turn(
 
 impl Drive {
     /// All that it needs, as a set of [`Pin::bit`].
-    fn pins(&self) -> u8 {
+    fn pins(&self) -> PinSet {
         let of = |pin: Option<Pin>| pin.map_or(0, Pin::bit);
         self.high | self.low | of(self.wave.map(|wave| wave.pin)) | of(self.reads.map(|input| input.pin))
     }

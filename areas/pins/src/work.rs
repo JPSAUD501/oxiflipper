@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Line, Text};
 pub use oxiflipper_ports::{
-    Bridge, Broken, Computer, Fault, Holder, Passed, Pin, Pull, SerialLine, Supply, Taken, Use,
+    Bridge, Broken, Computer, Fault, Holder, Passed, Pin, PinSet, Pull, SerialLine, Supply, Taken, Use,
 };
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::options::{Rgb, Value};
@@ -82,8 +82,8 @@ pub enum Does {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Drive {
     /// Sets of [`Pin::bit`].
-    pub high: u8,
-    pub low: u8,
+    pub high: PinSet,
+    pub low: PinSet,
     pub wave: Option<Wave>,
     pub reads: Option<Input>,
 }

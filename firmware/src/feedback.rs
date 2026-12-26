@@ -2,49 +2,143 @@
 
 //! What the person feels and hears. The light is in `light.rs`, because it lasts for as long as what it says.
 
+use core::convert::Infallible;
+
 use embassy_futures::{
     join::join,
     select::{Either, select},
 };
-use embassy_stm32::gpio::Output;
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use embassy_sync::{
+    blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
+    signal::Signal,
+};
 use embassy_time::Timer;
 use oxiflipper_design::{Pattern, Rhythm};
+use oxiflipper_kit::Pitch;
+use oxiflipper_services::glow::Comfort;
 
-use crate::{shared::Speaker, speaker::Tones, turns::Turns};
+use crate::{
+    light,
+    shared::{Motor, Speaker},
+    speaker::Tones,
+    turns::Turns,
+};
 
-static NEXT: Signal<CriticalSectionRawMutex, Pattern> = Signal::new();
+#[derive(Clone, Copy)]
+struct Part {
+    vibration: Rhythm,
+    tones: &'static [(u16, u16)],
+    /// Whatever the person chose.
+    is_forced: bool,
+}
 
-/// What begins ends what was still going on.
+const NOTHING: Part = Part { vibration: &[], tones: &[], is_forced: false };
+
+static NEXT: Signal<CriticalSectionRawMutex, Part> = Signal::new();
+
+/// How a key is felt, which is not at all on a new device.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Touch {
+    /// 0 is not at all.
+    pub milliseconds: u8,
+    pub when_pressed: bool,
+    pub when_let_go: bool,
+}
+
+static TOUCH: CriticalSectionMutex<Touch> =
+    CriticalSectionMutex::new(Touch { milliseconds: 0, when_pressed: false, when_let_go: false });
+static KEY: Signal<CriticalSectionRawMutex, u8> = Signal::new();
+
+/// What begins ends what was still going on, except an alarm, which has the last word.
 pub fn play(pattern: Pattern) {
-    NEXT.signal(pattern);
+    if !crate::calendar::bell().is_ringing() {
+        NEXT.signal(Part { vibration: pattern.vibration, tones: pattern.tones, is_forced: false });
+    }
+}
+
+pub fn set_touch(touch: Touch) {
+    TOUCH.lock(|now| *now = touch);
+}
+
+/// A key went down, or came up. It is not felt while a pattern goes on, which says more.
+#[expect(dead_code, reason = "the interface says it once the settings have it")]
+pub fn key(is_down: bool) {
+    let touch = TOUCH.lock(|touch| *touch);
+    if touch.milliseconds != 0 && if is_down { touch.when_pressed } else { touch.when_let_go } {
+        KEY.signal(touch.milliseconds);
+    }
+}
+
+/// Once the melody of an alarm, as upstream has it.
+pub fn ring() {
+    const HIGH: u16 = 2093;
+    const LOW: u16 = 262;
+    NEXT.signal(Part {
+        vibration: &[250, 250, 250],
+        tones: &[(HIGH, 250), (LOW, 250), (HIGH, 250), (LOW, 250)],
+        is_forced: true,
+    });
+}
+
+/// Ends whatever goes on.
+pub fn hush() {
+    NEXT.signal(NOTHING);
+}
+
+/// One short push, to feel that the device turns off.
+pub fn say_goodbye() {
+    NEXT.signal(Part { vibration: &[50], ..NOTHING });
 }
 
 #[embassy_executor::task]
-pub async fn run(mut motor: Output<'static>, speaker: &'static Turns<Speaker>) {
-    let mut pattern = NEXT.wait().await;
+pub async fn run(motor: &'static Turns<Motor>, speaker: &'static Turns<Speaker>) {
+    let mut part = NOTHING;
     loop {
-        let both = join(vibrate(&mut motor, pattern.vibration), sound(speaker, pattern.tones));
-        let newer = select(NEXT.wait(), both).await;
-        motor.set_low();
-        pattern = match newer {
+        let comfort = if part.is_forced { Comfort::MOST } else { light::comfort() };
+        let can_vibrate = can_vibrate() || part.is_forced && !light::has_colors();
+        let rhythm = if can_vibrate { part.vibration } else { &[] };
+        let both = join(vibrate(motor, rhythm), sound(speaker, part.tones, comfort));
+        let all = async {
+            both.await;
+            feel_keys(motor).await
+        };
+        part = match select(NEXT.wait(), all).await {
             Either::First(newer) => newer,
-            Either::Second(_) => NEXT.wait().await,
+            Either::Second(never) => match never {},
         };
     }
 }
 
-async fn vibrate(motor: &mut Output<'static>, rhythm: Rhythm) {
-    for part in rhythm {
-        motor.toggle();
-        Timer::after_millis((*part).into()).await;
+async fn feel_keys(motor: &Turns<Motor>) -> Infallible {
+    KEY.reset();
+    loop {
+        let time = KEY.wait().await;
+        if can_vibrate() {
+            vibrate(motor, &[time.into()]).await;
+        }
     }
-    motor.set_low();
 }
 
-/// Nothing while a radio has the speaker: when it is done, the moment for the sound is gone.
-async fn sound(speaker: &Turns<Speaker>, tones: &[(u16, u16)]) {
-    if tones.is_empty() {
+/// Not when the person does not want it, or has the wire of other lights in the place of the motor.
+fn can_vibrate() -> bool {
+    light::comfort().vibrates && !light::has_colors()
+}
+
+/// Vibrates and rests, by turns. Nothing while something else has the motor: when it is done, the moment is gone.
+pub async fn vibrate(motor: &Turns<Motor>, rhythm: &[u16]) {
+    if rhythm.is_empty() {
+        return;
+    }
+    let Some(mut turn) = motor.try_take() else { return };
+    for part in rhythm {
+        turn.0.toggle();
+        Timer::after_millis((*part).into()).await;
+    }
+}
+
+/// Nothing while an app or a radio has the speaker, as above.
+async fn sound(speaker: &Turns<Speaker>, tones: &[(u16, u16)], comfort: Comfort) {
+    if tones.is_empty() || comfort.volume == 0 {
         return;
     }
     let Some(mut turn) = speaker.try_take() else { return };
@@ -52,7 +146,7 @@ async fn sound(speaker: &Turns<Speaker>, tones: &[(u16, u16)]) {
     let mut pin = parts.pin.lend();
     let mut playing = Tones::new(parts.timer.reborrow(), pin.pin());
     for (hertz, time) in tones {
-        playing.play(*hertz);
+        playing.play(Pitch::hertz((*hertz).into()), |most| comfort.push(most));
         Timer::after_millis((*time).into()).await;
     }
 }

@@ -1,0 +1,20 @@
+[package]
+name = "oxiflipper-slix"
+description = "ICODE SLIX tags of NXP: their passwords, privacy mode, anti-theft bit and protected pages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-iso15693 = { path = "../iso15693" }
+oxiflipper-nfc = { path = "../nfc" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

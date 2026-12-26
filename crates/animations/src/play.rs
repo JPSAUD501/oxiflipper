@@ -114,7 +114,11 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
 
     fn chance(&self) -> [u8; 4] {
         let mut bytes = [0; 4];
-        self.tools.random.fill(&mut bytes);
+        // Nothing here is a secret, so the time will do.
+        self.tools
+            .random
+            .fill(&mut bytes)
+            .unwrap_or_else(|_| bytes = self.now().wrapping_mul(0x9E37_79B9).to_le_bytes());
         bytes
     }
 

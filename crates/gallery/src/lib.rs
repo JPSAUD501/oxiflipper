@@ -22,11 +22,13 @@ mod draw;
 mod guests;
 mod pieces;
 mod poses;
+mod shapes;
 
 pub use child::Child;
 use draw::Drawing;
 pub use pieces::PIECES;
 pub use poses::{EXTREMES, Extreme, MOTIONS, Pose, SCREENS};
+pub use shapes::{MOVING, SHAPES};
 
 const fn say(language: Language, english: &'static str, portuguese: &'static str) -> &'static str {
     match language {
@@ -327,7 +329,7 @@ pub struct Flows {
     keyboard: Keyboard,
     /// A name that was left before it was saved, and what it was to change.
     drafts: Vec<(About, Keyboard)>,
-    dial: Dial,
+    dial: Dial<'static>,
     /// From 0 to 100.
     battery: u8,
     is_charging: bool,
@@ -568,7 +570,7 @@ fn line(text: &str) -> Line {
 }
 
 /// The bands this radio works in.
-fn can_use(dial: &Dial) -> bool {
+fn can_use(dial: &Dial<'_>) -> bool {
     let megahertz = dial.text().split('.').next().and_then(|whole| whole.parse::<u32>().ok()).unwrap_or(0);
     matches!(megahertz, 300..=347 | 387..=463 | 779..=927)
 }

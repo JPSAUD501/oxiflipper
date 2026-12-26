@@ -29,17 +29,27 @@ pub const START: [Write; 7] = [
     [0x00, 0b1100_0000],
 ];
 
-pub const fn color(color: Option<Color>) -> [Write; 3] {
-    let [red, green, blue] = match color {
-        None => [0, 0, 0],
-        Some(Color::Green) => [0, 255, 0],
-        Some(Color::Red) => [255, 0, 0],
-        Some(Color::Blue) => [0, 0, 255],
-        Some(Color::Purple) => [255, 0, 255],
+/// How much red, green and blue there is in each color.
+pub const fn mix(color: Color) -> [u8; 3] {
+    match color {
+        Color::Green => [0, 255, 0],
+        Color::Red => [255, 0, 0],
+        Color::Blue => [0, 0, 255],
+        Color::Purple => [255, 0, 255],
         // Assumed: nobody has seen it yet. With as much green as red it is yellow.
-        Some(Color::Amber) => [255, 170, 0],
-        Some(Color::White) => [255, 255, 255],
-    };
+        Color::Amber => [255, 170, 0],
+        Color::White => [255, 255, 255],
+    }
+}
+
+/// `strength` is how bright the person wants it, from 0 to 100.
+pub fn color(color: Option<Color>, strength: u8) -> [Write; 3] {
+    mixed(color.map_or([0; 3], mix), strength)
+}
+
+/// The same for so much red, green and blue.
+pub fn mixed(parts: [u8; 3], strength: u8) -> [Write; 3] {
+    let [red, green, blue] = parts.map(|part| (u16::from(part) * u16::from(strength.min(100)) / 100) as u8);
     [[0x04, red], [0x03, green], [0x02, blue]]
 }
 

@@ -201,8 +201,12 @@ impl Session {
         Err(Problem { detail: Some(detail), ..Problem::new(Code::Failed, Retry::Later) }.into())
     }
 
-    /// Takes away what a save that failed left, and gives the reason to tell.
+    /// Takes away what a save that failed left, and gives the reason to tell. After Back it does nothing more: the person
+    /// said so, and the device may be free again already.
     fn clean_up(&self, path: &str, had_old: bool, new: &str, error: Error) -> Error {
+        if error.is(Code::StoppedByPerson) {
+            return error;
+        }
         match self.stat(path) {
             // Momentum deletes the old one before it renames the new one, so this can be all that is left.
             Ok(None) if had_old => {

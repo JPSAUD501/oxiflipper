@@ -1,0 +1,100 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+is: colors FF4500 FF4500 FF4500
+is: rainbow_interval 250
+is: rainbow_mode 0
+is: rainbow_saturation 255
+is: rainbow_speed 5
+saved: 1506CA0000000000FF4500FF4500FF4500000500FA000000FF000000
+
+[all is changed]
+file: 1506580000000000FF000000C80A010203021400E803000080000000
+is: colors FF0000 00C80A 010203
+is: rainbow_interval 1000
+is: rainbow_mode 2
+is: rainbow_saturation 128
+is: rainbow_speed 20
+saved: 1506580000000000FF000000C80A010203021400E803000080000000
+
+[more bytes than it needs]
+file: 1506580000000000FF000000C80A010203021400E803000080000000AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+is: colors FF0000 00C80A 010203
+is: rainbow_interval 1000
+is: rainbow_mode 2
+is: rainbow_saturation 128
+is: rainbow_speed 20
+saved: 1506580000000000FF000000C80A010203021400E803000080000000
+
+[one byte less]
+file: 1506580000000000FF000000C80A010203021400E8030000800000
+is: colors FF4500 FF4500 FF4500
+is: rainbow_interval 250
+is: rainbow_mode 0
+is: rainbow_saturation 255
+is: rainbow_speed 5
+saved: 1506CA0000000000FF4500FF4500FF4500000500FA000000FF000000
+
+[half a header]
+file: 15065800
+is: colors FF4500 FF4500 FF4500
+is: rainbow_interval 250
+is: rainbow_mode 0
+is: rainbow_saturation 255
+is: rainbow_speed 5
+saved: 1506CA0000000000FF4500FF4500FF4500000500FA000000FF000000
+
+[empty]
+file: 
+is: colors FF4500 FF4500 FF4500
+is: rainbow_interval 250
+is: rainbow_mode 0
+is: rainbow_saturation 255
+is: rainbow_speed 5
+saved: 1506CA0000000000FF4500FF4500FF4500000500FA000000FF000000
+
+[another sum]
+file: 1506590000000000FF000000C80A010203021400E803000080000000
+is: colors FF4500 FF4500 FF4500
+is: rainbow_interval 250
+is: rainbow_mode 0
+is: rainbow_saturation 255
+is: rainbow_speed 5
+saved: 1506CA0000000000FF4500FF4500FF4500000500FA000000FF000000
+
+[another kind]
+file: 1406580000000000FF000000C80A010203021400E803000080000000
+is: colors FF4500 FF4500 FF4500
+is: rainbow_interval 250
+is: rainbow_mode 0
+is: rainbow_saturation 255
+is: rainbow_speed 5
+saved: 1506CA0000000000FF4500FF4500FF4500000500FA000000FF000000
+
+[a newer version]
+file: 1507580000000000FF000000C80A010203021400E803000080000000
+is: colors FF4500 FF4500 FF4500
+is: rainbow_interval 250
+is: rainbow_mode 0
+is: rainbow_saturation 255
+is: rainbow_speed 5
+saved: 1506CA0000000000FF4500FF4500FF4500000500FA000000FF000000
+
+[a wave]
+file: 15064F0000000000FF000000C80A01020301140064000000FF000000
+is: colors FF0000 00C80A 010203
+is: rainbow_interval 100
+is: rainbow_mode 1
+is: rainbow_saturation 255
+is: rainbow_speed 20
+saved: 15064F0000000000FF000000C80A01020301140064000000FF000000
+
+[values that it never writes]
+file: 15061F0000000000FF000000C80A010203071400000000002C010000
+is: colors FF0000 00C80A 010203
+is: rainbow_interval 0
+is: rainbow_mode 7
+is: rainbow_saturation 44
+is: rainbow_speed 20
+saved: 15061F0000000000FF000000C80A010203071400000000002C010000

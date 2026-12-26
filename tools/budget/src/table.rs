@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The numbers as Markdown, which a terminal shows as well as the page of a pull request.
+
+use std::cmp::Reverse;
+
+use crate::FLASH;
+use crate::measure::{Crates, Measure, Part};
+use crate::parts::{PLANNED, kind_of};
+use crate::stack::Depth;
+
+/// With what changed since `before`, when there is one.
+pub fn write(now: &Measure, before: Option<&Measure>) -> String {
+    let (image, old) = (&now.image, before.map(|before| &before.image));
+    let deep = |name: &str, now: Depth, old: Option<Depth>| row([name, &depth(now, old), "", ""]);
+    let limited = |name: &str, takes: String, bytes, most| row([name, &takes, &number(most), &left(bytes, most)]);
+    let stack = image.stack.all();
+    let mut lines = vec![
+        "## Budget".to_owned(),
+        String::new(),
+        row(["The firmware", "Takes", "At most", "Left"]),
+        "| --- | ---: | ---: | ---: |".to_owned(),
+        limited("Flash", cell(image.flash, old.map(|old| old.flash)), image.flash, FLASH),
+        row(["Memory from the start on", &cell(image.memory, old.map(|old| old.memory)), "", ""]),
+        limited("Stack", depth(stack, old.map(|old| old.stack.all())), stack.bytes, image.room),
+        deep("of it, `main`", image.stack.main, old.map(|old| old.stack.main)),
+        deep(
+            &format!("on that, the deepest task: `{}`", image.stack.task_name),
+            image.stack.task,
+            old.map(|old| old.stack.task),
+        ),
+        deep("on that, the interrupts", image.stack.interrupts, old.map(|old| old.stack.interrupts)),
+        deep("on that, a panic", image.stack.panic, old.map(|old| old.stack.panic)),
+        row(["Largest future", &cell(image.future, old.map(|old| old.future)), "", ""]),
+        String::new(),
+        row(["Part from the card", "Memory", "At most", "Left", "Stack", "Largest future"]),
+        "| --- | ---: | ---: | ---: | ---: | ---: |".to_owned(),
+    ];
+    lines.extend(
+        now.parts
+            .iter()
+            .map(|(name, part)| line_of(name, part, image.arena, before.and_then(|before| before.parts.get(name)))),
+    );
+    let missing: Vec<_> = PLANNED.iter().map(|(name, _)| *name).filter(|name| !now.parts.contains_key(*name)).collect();
+    if !missing.is_empty() {
+        lines.extend([String::new(), format!("Not there yet: {}.", missing.join(", "))]);
+    }
+    lines.extend([
+        String::new(),
+        crates(&now.crates, before.map(|before| &before.crates)),
+        String::new(),
+        "In bytes. A function counts for the crate that has its source, and what the compiler put inside of another one \
+         counts there. Constants are only in the flash of the whole firmware. The stack is the deepest way through the \
+         calls that can be read, whether it is ever taken or not. `+`: someone is called there through a pointer, or \
+         calls itself, and that is not in the number."
+            .to_owned(),
+    ]);
+    lines.join("\n")
+}
+
+/// The largest first.
+pub fn crates(now: &Crates, before: Option<&Crates>) -> String {
+    let mut lines = vec![row(["Crate", "Code"]), "| --- | ---: |".to_owned()];
+    let mut sorted: Vec<_> = now.iter().collect();
+    sorted.sort_by_key(|(_, bytes)| Reverse(**bytes));
+    let old = |name: &str| before.map(|before| before.get(name).copied().unwrap_or(0));
+    lines.extend(sorted.into_iter().map(|(name, bytes)| row([name, &cell(*bytes, old(name))])));
+    let gone = before.into_iter().flatten().filter(|(name, _)| !now.contains_key(*name));
+    lines.extend(gone.map(|(name, bytes)| row([name, &cell(0, Some(*bytes))])));
+    lines.join("\n")
+}
+
+pub fn number(number: u64) -> String {
+    let digits = number.to_string();
+    let mut text = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
+fn line_of(name: &str, now: &Part, arena: u64, before: Option<&Part>) -> String {
+    let most = kind_of(name).most(arena);
+    row([
+        name,
+        &cell(now.memory, before.map(|before| before.memory)),
+        &number(most),
+        &left(now.memory, most),
+        &depth(now.stack, before.map(|before| before.stack)),
+        &cell(now.future, before.map(|before| before.future)),
+    ])
+}
+
+fn left(takes: u64, most: u64) -> String {
+    match most.checked_sub(takes) {
+        Some(left) => number(left),
+        None => format!("**−{}**", number(takes - most)),
+    }
+}
+
+fn row<const COUNT: usize>(cells: [&str; COUNT]) -> String {
+    format!("| {} |", cells.join(" | "))
+}
+
+fn depth(now: Depth, before: Option<Depth>) -> String {
+    let open = if now.is_open { "+" } else { "" };
+    format!("{}{open}{}", number(now.bytes), change(now.bytes, before.map(|before| before.bytes)))
+}
+
+fn cell(now: u64, before: Option<u64>) -> String {
+    format!("{}{}", number(now), change(now, before))
+}
+
+fn change(now: u64, before: Option<u64>) -> String {
+    match before {
+        Some(before) if now > before => format!(" (**+{}**)", number(now - before)),
+        Some(before) if now < before => format!(" (−{})", number(before - now)),
+        _ => String::new(),
+    }
+}

@@ -4,8 +4,8 @@
 # stays out of this repository, in ~/.cache/oxiflipper/emulator or where OXIFLIPPER_EMULATOR says. Run it again after a
 # change to the revision or to a patch. See docs/architecture/emulator.md.
 #
-# --unassumed builds a second one beside it, without the patch that assumes how LPTIM1 keeps the time. What holds in one
-# and not in the other rests on that patch. Its name is short because the path of a socket has at most 107 bytes.
+# --unassumed builds a second one beside it, without the patch that assumes how the timer of the clock behaves. What holds
+# in one and not in the other rests on that patch. Its name is short because the path of a socket has at most 107 bytes.
 set -eu
 
 revision=e641edb824730869cb2c494fa1c8d831a11a5979 # 2026-12-23
@@ -34,6 +34,7 @@ fi
 
 mkdir -p "$folder"
 cd "$folder"
+rm -f our-patches # It is nobody's until it is built.
 [ -d .git ] || git init --quiet
 git fetch --quiet --depth 1 https://github.com/KaraZajac/FlipperZeroEmu.git "$revision"
 git checkout --quiet --force --detach FETCH_HEAD
@@ -43,4 +44,6 @@ for patch in "$patches"/*.patch; do
 done
 rm -f build/qemu/build.ninja # Without it QEMU is configured again, as a change to the patches may ask.
 scripts/setup_qemu.sh
+# For built.py. The one left out is in it too: whoever asked for this folder knows that.
+(cd "$patches" && sha256sum -- *.patch) >our-patches
 echo "The emulator is in $folder"
