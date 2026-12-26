@@ -120,11 +120,7 @@ impl<'b> Header<'b> {
         probe: Option<&'b mut Probe>,
     ) -> Self {
         let bench = bench.map_or(Parts(0), |_| {
-            Parts::pin(Pin::OneWire)
-                .and(Parts::TIMER_1)
-                .and(Parts::SPI)
-                .and(edges::line(2))
-                .and(edges::line(14))
+            Parts::pin(Pin::OneWire).and(Parts::TIMER_1).and(Parts::SPI).and(edges::line(2)).and(edges::line(14))
         });
         let pins = pins.map_or(Parts(0), |_| {
             Parts::pins([Pin::A7, Pin::A6, Pin::A4, Pin::B3, Pin::B2, Pin::C3])
