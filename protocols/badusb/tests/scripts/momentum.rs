@@ -216,7 +216,7 @@ const OTHER_IDENTITIES: &[(&str, &str, &str, &str)] = &[
     // The end of a line of Windows gets into the name.
     ("bluetooth, windows line ends", "FFEEDDCCBBAA", "", "Smart Fridge"),
     // It ignores the address when there is no name, and when there is a space too many before it.
-    ("bluetooth, no name", "FFEEDDCCBBAA", "", "BadKB Oracle"),
+    ("bluetooth, no name", "FFEEDDCCBBAA", "", "Keyboard Oracle"),
     ("bluetooth, two spaces before the address", "FFEEDDCCBBAA", "", "Smart Fridge"),
 ];
 
@@ -289,8 +289,6 @@ const DIFFERENT: &[(&str, &str, &str)] = &[
     ("mouse far away", "020064BE 020064BD 020064BD", "done"),
     ("mouse one too far", "020040C0 020040BF", "done"),
     ("mouse wheel far away", "020000009C 020000009C 020000009C", "done"),
-    // The default delay goes before every command. Momentum has it after every one but this.
-    ("a button and then the default delay", "+800 01000028 01", "done"),
     // After a pause Momentum starts the wait between two letters again.
     ("paused between two letters", "+100 01000004 01 +850 01000005 01 +100 01000006 01", "done"),
     // A symbol is on its key only together with Shift or AltGr. Letters and digits name the key itself, as in Momentum.

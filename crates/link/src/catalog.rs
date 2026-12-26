@@ -225,7 +225,11 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::ModulesLook
         | Request::SerialWrite(_)
         | Request::SerialRead(_) => Area::Pins,
-        Request::BadusbCheck(_) | Request::BadusbType(_) | Request::BadusbLayouts => Area::Typing,
+        Request::BadusbCheck(_)
+        | Request::BadusbType(_)
+        | Request::BadusbLayouts
+        | Request::BadusbAssign(_)
+        | Request::BadusbShuffle => Area::Typing,
         Request::RegistersRead(_)
         | Request::MemoryRead
         | Request::TasksRead(_)
