@@ -24,8 +24,8 @@ const CHOOSE: Both = Both("Choose", "Escolher");
 const RECORDINGS: Both = Both("Recordings", "Gravações");
 const RECORD: Both = Both("Record", "Gravar");
 const TEN_SECONDS: Both = Both("It takes 10 seconds", "Leva 10 segundos");
-const FIRST_OF_2: Both = Both("1 of 2", "1 de 2");
-const SECOND_OF_2: Both = Both("2 of 2", "2 de 2");
+const FIRST_OF_2: Both = Both("Part 1 of 2", "Parte 1 de 2");
+const SECOND_OF_2: Both = Both("Part 2 of 2", "Parte 2 de 2");
 const RECORDED: Both = Both("Recorded", "Gravado");
 const NOT_RECORDED: Both = Both("Not recorded", "Não gravou");
 const TOO_SLOW: Both = Both("The SD card is too slow", "O cartão SD é lento");
@@ -94,7 +94,8 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         }
         Screen::NoCard => {
             let message = message(Picture::Icon(Icon::Eye), sight.say(NOTHING_FOUND), sight.say(CAN_BE_SENT));
-            to.view("no.card", &View::new(sight.say(WHICH_CARD), Content::Message(message)));
+            let action = Some(Action::press(sight.say(common::SEND)).sends().commits());
+            to.view("no.card", &View { action, ..View::new(Name(name.as_str()), Content::Message(message)) });
         }
         Screen::Kinds { .. } => {
             let content = Content::Message(message(Picture::Icon(Icon::Card), sight.say(WORKING), ""));

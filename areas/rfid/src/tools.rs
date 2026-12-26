@@ -227,6 +227,10 @@ impl Rfid {
                         self.turn(Place::Recording(0))
                     }
                 },
+                Screen::NoCard => match self.hand.recording().and_then(Recording::half) {
+                    Some(half) => self.open_screen(Screen::Sending { half, skips: false }),
+                    None => Change::Stay.into(),
+                },
                 Screen::Recorded { problem: Some(_) } => {
                     self.screen = Screen::Record { percent: 0 };
                     Change::Opened.into()
@@ -375,9 +379,9 @@ fn recording_menu(recording: &Recording) -> Menus<Plays> {
     use oxiflipper_tags::Extra;
 
     const FIRST: Extra<Plays> =
-        Extra { words: Both("Send 1", "Enviar 1"), note: "", sends: true, does: Plays::Send(Half::First) };
+        Extra { words: Both("Send ASK", "Enviar ASK"), note: "", sends: true, does: Plays::Send(Half::First) };
     const SECOND: Extra<Plays> =
-        Extra { words: Both("Send 2", "Enviar 2"), note: "", sends: true, does: Plays::Send(Half::Second) };
+        Extra { words: Both("Send PSK", "Enviar PSK"), note: "", sends: true, does: Plays::Send(Half::Second) };
     const WHICH: Extra<Plays> =
         Extra { words: Both("Which card?", "Qual cartão?"), note: "", sends: false, does: Plays::WhichCard };
     let extra: &'static [Extra<Plays>] = match recording.has {
