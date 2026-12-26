@@ -2,8 +2,7 @@
 
 //! Takes the ST25R3916 through all that a job can do with it: it is a reader, it looks for the field of another one, and it
 //! is a card. scripts/radios-test/nfc.py runs it in the emulator, is the cards and the readers around it, and breaks the
-//! chip. As a reader the chip is on the wires of the firmware. As a card it has a line of its own here, which waits for each
-//! edge that it plays. More cards, whole ones, are in nfc_test.rs.
+//! chip. It is on the wires of the firmware. More cards, whole ones, are in nfc_test.rs.
 //!
 //! Its field comes on when OK is pressed, and never by itself.
 
@@ -20,21 +19,13 @@ use cortex_m::{asm, peripheral::DWT};
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
 use embassy_futures::select::{Either, select};
-use embassy_stm32::{
-    interrupt,
-    interrupt::InterruptExt,
-    pac::{self, exti::regs::Lines, gpio::vals},
-};
-use embassy_sync::{
-    blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
-    channel::Channel,
-    signal::Signal,
-};
+use embassy_stm32::{interrupt, interrupt::InterruptExt};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::Timer;
 use oxiflipper_design::Key;
 use oxiflipper_nfc::{Card, Checksum, Cycles, Frame, Heard, Listen, Reader, Receive, Reply, Send, Step, Technology, a};
 use oxiflipper_parts::keys::Contacts;
-use oxiflipper_st25r3916::{Fault, Guise, Line, Load, Moment, Radio};
+use oxiflipper_st25r3916::{Fault, Guise};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
@@ -99,6 +90,8 @@ mod strip;
 mod time;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/urgent.rs"]
+mod urgent;
 #[path = "../src/usb.rs"]
 mod usb;
 #[path = "../src/watch.rs"]
@@ -108,12 +101,15 @@ use bench::Bench;
 use board::Board;
 use keys::Keys;
 use radios::{
-    nfc::{Parts, nfc},
-    spi::{Selected, Wires},
+    nfc::{self, Clock, Nfc, nfc},
+    nfc_card,
+    spi::Wires,
 };
 use report::Findings;
 use shared::Shared;
+use signals::{Dma, Rings};
 use turns::Turns;
+use urgent::Urgent;
 
 /// What both sides say, and scripts/radios-test/nfc.py has the same. Of the two cards of type A, the reader goes on with
 /// the one that has a one where they differ.
@@ -165,14 +161,20 @@ fn main() -> ! {
     }
 }
 
-/// The wires of the bus.
-macro_rules! wires {
+/// What the chip has of the bench.
+macro_rules! chip {
     ($bench:expr) => {
-        Wires {
-            spi: $bench.spi.reborrow(),
-            clock: $bench.spi_clock.reborrow(),
-            input: $bench.spi_in.reborrow(),
-            output: $bench.spi_out.reborrow(),
+        nfc::Parts {
+            wires: Wires {
+                spi: $bench.spi.reborrow(),
+                clock: $bench.spi_clock.reborrow(),
+                input: $bench.spi_in.reborrow(),
+                output: $bench.spi_out.reborrow(),
+            },
+            select: &mut $bench.nfc_select,
+            interrupt: $bench.nfc_or_rfid.reborrow(),
+            line: $bench.line_2.reborrow(),
+            line_interrupt: &mut $bench.line_2_interrupt,
         }
     };
 }
@@ -197,130 +199,6 @@ const fn digit(fault: Fault) -> u32 {
         Fault::WrongChip => 2,
         Fault::Oscillator => 3,
         Fault::Stuck => 4,
-    }
-}
-
-/// Which line of EXTI the pin of the interrupt has, and which of its port.
-const LINE: usize = 2;
-/// The data line to the chip, on port B.
-const DATA: usize = 5;
-
-/// Cycles of the field for beats of the processor, 13.56 MHz and 64 MHz.
-const CYCLES: u64 = 339;
-const BEATS: u64 = 1600;
-
-/// All beats until the last look, and what the counter said then. It goes round every 67 seconds, and somebody looks more
-/// often than that.
-static CLOCK: CriticalSectionMutex<(u64, u32)> = CriticalSectionMutex::new((0, 0));
-static ROSE: CriticalSectionMutex<Moment> = CriticalSectionMutex::new(Moment(0));
-static BELL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-static PAUSES: Channel<CriticalSectionRawMutex, Moment, 64> = Channel::new();
-
-fn now() -> Moment {
-    CLOCK.lock(|clock| {
-        let (all, before) = *clock;
-        let counter = DWT::cycle_count();
-        let all = all + u64::from(counter.wrapping_sub(before));
-        *clock = (all, counter);
-        Moment((all * CYCLES / BEATS) as u32)
-    })
-}
-
-async fn until(moment: Moment) {
-    loop {
-        let now = now();
-        if now.has_reached(moment) {
-            return;
-        }
-        Timer::after_micros((u64::from(moment.since(now).0) * 100).div_ceil(1356)).await;
-    }
-}
-
-/// Runs in the interrupt of the line.
-fn rose() {
-    pac::EXTI.pr(0).write_value(Lines(1 << LINE));
-    let at = now();
-    ROSE.lock(|rose| *rose = at);
-    BELL.signal(());
-    // Without a place, a question is lost, and the reader asks again.
-    let _ = PAUSES.try_send(at);
-}
-
-struct Told;
-
-impl Told {
-    /// The pin of the interrupt, on port A.
-    fn is_high() -> bool {
-        pac::GPIOA.idr().read().idr(LINE) == vals::Idr::High
-    }
-}
-
-impl Line for Told {
-    fn now(&self) -> Moment {
-        now()
-    }
-
-    async fn rise(&mut self, end: Moment) -> Option<Moment> {
-        loop {
-            BELL.reset();
-            if Self::is_high() {
-                return Some(ROSE.lock(|rose| *rose));
-            }
-            if let Either::Second(()) = select(BELL.wait(), until(end)).await {
-                return None;
-            }
-        }
-    }
-
-    async fn wait(&mut self, moment: Moment) {
-        until(moment).await;
-    }
-}
-
-struct Plain;
-
-impl Plain {
-    fn set(is_high: bool) {
-        pac::GPIOB.bsrr().write(|w| if is_high { w.set_bs(DATA, true) } else { w.set_br(DATA, true) });
-    }
-
-    fn give(mode: vals::Moder) {
-        cortex_m::interrupt::free(|_| pac::GPIOB.moder().modify(|w| w.set_moder(DATA, mode)));
-    }
-}
-
-impl oxiflipper_st25r3916::Wires for Plain {
-    const LEAD: Cycles = Cycles::micros(20);
-
-    fn open(&mut self) {
-        Self::set(false);
-        Self::give(vals::Moder::Output);
-        PAUSES.clear();
-    }
-
-    fn close(&mut self) {
-        Self::give(vals::Moder::Alternate);
-    }
-
-    async fn pause(&mut self, end: Moment) -> Option<Moment> {
-        match select(PAUSES.receive(), until(end)).await {
-            Either::First(at) => Some(at),
-            Either::Second(()) => None,
-        }
-    }
-
-    async fn play(&mut self, at: Moment, load: Load<'_>) {
-        // Another interrupt would make an edge late.
-        cortex_m::interrupt::free(|_| {
-            let start = DWT::cycle_count();
-            let lead = u64::from(at.since(now()).0);
-            for (count, edge) in load.edges().enumerate() {
-                let beats = ((lead + u64::from(edge.0)) * BEATS / CYCLES) as u32;
-                while DWT::cycle_count().wrapping_sub(start) < beats {}
-                Self::set(count % 2 == 0);
-            }
-            Self::set(false);
-        });
     }
 }
 
@@ -427,10 +305,14 @@ fn checked(bytes: &[u8], checksum: Checksum) -> Frame {
 async fn walk(bench: &'static Turns<Bench>, wires: keys::Wires) {
     let mut findings = Findings;
     let mut keys = Keys::new(wires);
+    let memory: Option<&'static mut _> = cortex_m::singleton!(
+        : [[AtomicU32; 512]; 2] = [const { [const { AtomicU32::new(0) }; 512] }; 2]
+    );
+    let rings = &mut Rings::new(defmt::unwrap!(memory));
     let bench = &mut *bench.take().await;
     let read = reads(bench, &mut findings, &mut keys).await;
     findings.check("the trouble of the chip as a reader", read.map_or_else(digit, |()| 0), 0);
-    let answered = answers(bench, &mut findings, &mut keys).await;
+    let answered = answers(bench, rings, &mut findings, &mut keys).await;
     findings.check("the trouble of the chip as a card", answered.map_or_else(digit, |()| 0), 0);
     // The bus takes no time in the emulator, and on the chip half a millisecond when its memory is full.
     const MICROSECONDS: u32 = 7_000;
@@ -444,13 +326,7 @@ const DROPS: u64 = 60;
 const LATER: u64 = 500;
 
 async fn reads(bench: &mut Bench, findings: &mut Findings, keys: &mut Keys) -> Result<(), Fault> {
-    let mut radio = nfc(Parts {
-        wires: wires!(bench),
-        select: &mut bench.nfc_select,
-        interrupt: bench.nfc_or_rfid.reborrow(),
-        line: bench.line_2.reborrow(),
-        line_interrupt: &mut bench.line_2_interrupt,
-    });
+    let mut radio = nfc(chip!(bench), Clock::new());
     radio.start().await?;
     findings.is("it is there, and is ready", true);
 
@@ -497,18 +373,45 @@ async fn reads(bench: &mut Bench, findings: &mut Findings, keys: &mut Keys) -> R
     Ok(())
 }
 
+/// The chip as a card, in the interrupt for what cannot wait, as the port has it.
+struct Disguise<'b> {
+    radio: Nfc<'b>,
+    wires: nfc_card::Wires<'b>,
+    urgent: &'b mut Urgent,
+}
+
+impl Disguise<'_> {
+    async fn be(&mut self, guise: &Guise, card: &mut Parrot<'_>) -> Fault {
+        let work = pin!(timed(self.radio.emulate(guise, card, &mut self.wires)));
+        let Err(fault) = self.urgent.run(work).await;
+        fault
+    }
+}
+
 /// It only answers here.
-async fn answers(bench: &mut Bench, findings: &mut Findings, keys: &mut Keys) -> Result<(), Fault> {
-    let _pin = embassy_stm32::gpio::Input::new(bench.nfc_or_rfid.reborrow(), embassy_stm32::gpio::Pull::None);
-    cortex_m::interrupt::free(|_| {
-        const PORT_A: u8 = 0;
-        pac::SYSCFG.exticr(LINE / 4).modify(|w| w.set_exti(LINE % 4, PORT_A));
-        pac::EXTI.rtsr(0).modify(|w| w.set_line(LINE, true));
-        pac::EXTI.pr(0).write_value(Lines(1 << LINE));
-        pac::EXTI.cpu(0).imr(0).modify(|w| w.set_line(LINE, true));
-    });
-    let _line = bench.line_2_interrupt.run(rose);
-    let mut radio = Radio::new(Selected { bus: wires!(bench).for_nfc(), select: &mut bench.nfc_select }, Told);
+async fn answers(
+    bench: &mut Bench,
+    rings: &mut Rings<'_>,
+    findings: &mut Findings,
+    keys: &mut Keys,
+) -> Result<(), Fault> {
+    let clock = Clock::new();
+    let mut chip = Disguise {
+        radio: nfc(chip!(bench), clock),
+        wires: nfc_card::Wires::new(
+            nfc_card::Parts {
+                timer: bench.timer_2.reborrow(),
+                timer_interrupt: &mut bench.timer_2_interrupt,
+                dma: Dma {
+                    first: bench.dma2_channel_1.reborrow(),
+                    second: bench.dma2_channel_2.reborrow(),
+                    rings: rings.reborrow(),
+                },
+            },
+            clock,
+        ),
+        urgent: &mut bench.urgent,
+    };
 
     let gone = Signal::new();
     let identity = a::Identity { uid: a::Uid::Four([0x08, 0x12, 0x34, 0x56]), atqa: [0x00, 0x04], sak: 0x20 };
@@ -520,14 +423,14 @@ async fn answers(bench: &mut Bench, findings: &mut Findings, keys: &mut Keys) ->
     ];
     // Its reader comes and goes many times. After the first one, the time runs for both.
     let mut card = Parrot::new(&guise_f, Checksum::F, LETTER, REPLY, &gone);
-    if let Either::First(Err(fault)) = select(radio.emulate(&guise_f, &mut card, &mut Plain), gone.wait()).await {
+    if let Either::First(fault) = select(chip.be(&guise_f, &mut card), gone.wait()).await {
         return Err(fault);
     }
     for late in 1..=DROPS {
         let (_, guise, checksum, question, answer, _) = &kinds[late as usize % kinds.len()];
         let mut card = Parrot::new(guise, *checksum, question, answer, &gone);
         let drop = Timer::after_micros(late * LATER);
-        if let Either::First(Err(fault)) = select(radio.emulate(guise, &mut card, &mut Plain), drop).await {
+        if let Either::First(fault) = select(chip.be(guise, &mut card), drop).await {
             return Err(fault);
         }
     }
@@ -537,17 +440,13 @@ async fn answers(bench: &mut Bench, findings: &mut Findings, keys: &mut Keys) ->
 
     for (what, guise, checksum, question, answer, choices) in &kinds {
         let mut card = Parrot::new(guise, *checksum, question, answer, &gone);
-        let mut wires = Plain;
-        let job = select(radio.emulate(guise, &mut card, &mut wires), gone.wait());
-        // The answer of ISO15693 is played by hand here.
-        let end = if matches!(guise, Guise::V) { job.await } else { timed(job).await };
-        if let Either::First(Err(fault)) = end {
+        if let Either::First(fault) = select(chip.be(guise, &mut card), gone.wait()).await {
             return Err(fault);
         }
         findings.check(what, card.choices, *choices);
     }
     let mut card = Parrot::new(&guise_f, Checksum::F, LETTER, REPLY, &gone);
-    let Err(broken) = timed(radio.emulate(&guise_f, &mut card, &mut Plain)).await;
+    let broken = chip.be(&guise_f, &mut card).await;
     findings.check("a chip that is gone while it is a card", digit(broken), 2);
     ok(keys).await;
     Ok(())

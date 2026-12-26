@@ -18,7 +18,6 @@ use embassy_stm32::{
     gpio::{Level, Output, Speed},
     pac,
     peripherals::{PA4, PA6, PA7, PB2, PB3, PC3},
-    spi,
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use embedded_hal::{
@@ -218,27 +217,27 @@ impl<'b> Power<'b> {
 }
 
 impl ErrorType for Line<'_> {
-    type Error = spi::Error;
+    type Error = Infallible;
 }
 
 impl SpiBus for Line<'_> {
-    fn read(&mut self, bytes: &mut [u8]) -> Result<(), spi::Error> {
+    fn read(&mut self, bytes: &mut [u8]) -> Result<(), Infallible> {
         self.bus.read(bytes)
     }
 
-    fn write(&mut self, bytes: &[u8]) -> Result<(), spi::Error> {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Infallible> {
         self.bus.write(bytes)
     }
 
-    fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), spi::Error> {
+    fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), Infallible> {
         self.bus.transfer(read, write)
     }
 
-    fn transfer_in_place(&mut self, bytes: &mut [u8]) -> Result<(), spi::Error> {
+    fn transfer_in_place(&mut self, bytes: &mut [u8]) -> Result<(), Infallible> {
         self.bus.transfer_in_place(bytes)
     }
 
-    fn flush(&mut self) -> Result<(), spi::Error> {
+    fn flush(&mut self) -> Result<(), Infallible> {
         self.bus.flush()
     }
 }

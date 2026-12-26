@@ -32,7 +32,7 @@ impl Moment {
 /// The interrupt line of the chip, and the clock that says when it rose.
 ///
 /// Its futures can be dropped at any moment.
-#[expect(async_fn_in_trait, reason = "the device has one executor, so no future has to cross to another thread")]
+#[expect(async_fn_in_trait, reason = "who sends such a future to an interrupt names the type, and then it is known")]
 pub trait Line {
     fn now(&self) -> Moment;
 
@@ -51,7 +51,7 @@ pub trait Line {
 /// other way to be an ISO15693 card, or one of type A with a parity of its own.
 ///
 /// Its futures can be dropped at any moment, and then nothing is played any more.
-#[expect(async_fn_in_trait, reason = "the device has one executor, so no future has to cross to another thread")]
+#[expect(async_fn_in_trait, reason = "who sends such a future to an interrupt names the type, and then it is known")]
 pub trait Wires {
     /// How long before an answer starts [`play`](Self::play) has to be asked for it.
     const LEAD: Cycles;

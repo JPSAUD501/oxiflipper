@@ -123,9 +123,16 @@ impl Wires for Door {
     }
 
     async fn play(&mut self, at: Moment, load: Load<'_>) {
-        let end = self.world.borrow_mut().play(self.who, at, load.edges().map(|edge| edge.0).collect());
+        let end = self.world.borrow_mut().play(self.who, at, edges(&load));
         self.wait(end).await;
     }
+}
+
+/// The moments at which the data line changes, counted from the start of the answer.
+fn edges(load: &Load<'_>) -> Vec<u32> {
+    let (half, pulse) = (load.half_length().0, load.pulse().0);
+    let loaded = (0..).map_while(|at| load.half(at)).zip(0..).filter(|(is_loaded, _)| *is_loaded);
+    loaded.flat_map(|(_, at)| (0..half / pulse).map(move |edge| at * half + edge * pulse)).collect()
 }
 
 type Task<'a> = Pin<&'a mut dyn Future<Output = ()>>;

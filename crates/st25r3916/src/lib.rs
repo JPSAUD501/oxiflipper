@@ -44,7 +44,7 @@ use embedded_hal::spi::SpiDevice;
 use oxiflipper_nfc::frame::LONGEST_STREAM;
 use oxiflipper_nfc::{Cycles, Frame};
 
-use bus::Bus;
+use bus::{Bus, Waiting};
 use registers::{Command, Interrupts, Register, display, operation};
 
 pub use card::Guise;
@@ -90,6 +90,14 @@ pub struct Radio<S: SpiDevice, L: Line> {
     is_set_up: bool,
 }
 
+/// What the line rose for.
+#[derive(Clone, Copy)]
+struct Event {
+    happened: Interrupts,
+    at: Moment,
+    waiting: Waiting,
+}
+
 impl<S: SpiDevice, L: Line> Radio<S, L> {
     /// Says nothing to the chip yet.
     pub const fn new(spi: S, line: L) -> Self {
@@ -104,12 +112,12 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     }
 
     /// Waits for one of the interrupts that pull the line. Nothing is when the other moment came first.
-    async fn next(&mut self, until: Moment) -> Result<Option<(Interrupts, Moment)>, Fault> {
+    async fn next(&mut self, until: Moment) -> Result<Option<Event>, Fault> {
         for _ in 0..RIDDLES {
             let Some(at) = self.line.rise(until).await else { return Ok(None) };
-            let happened = self.bus.interrupts()?;
+            let (happened, waiting) = self.bus.interrupts()?;
             if happened != Interrupts::NONE {
-                return Ok(Some((happened, at)));
+                return Ok(Some(Event { happened, at, waiting }));
             }
         }
         Err(Fault::Stuck)
@@ -117,12 +125,12 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
 
     /// The same for whoever waits for a reader, which may never come. Nothing is when the chip is there and had nothing to
     /// tell for a while.
-    async fn attend(&mut self) -> Result<Option<(Interrupts, Moment)>, Fault> {
-        let happened = self.next(self.line.now().plus(LOOK)).await?;
-        if happened.is_none() {
+    async fn attend(&mut self) -> Result<Option<Event>, Fault> {
+        let event = self.next(self.line.now().plus(LOOK)).await?;
+        if event.is_none() {
             self.bus.identify()?;
         }
-        Ok(happened)
+        Ok(event)
     }
 
     /// Starts the oscillator and whatever else is asked for.

@@ -10,7 +10,8 @@
 //! Every wait can be dropped, because Back stops whatever goes on. What a job borrowed rests again when it drops it, and
 //! nothing here has to be closed by hand.
 //!
-//! All sides of a port run on one executor, so nothing here is made for two threads.
+//! All sides of a port run on one executor, so nothing here is made for two threads. The one thing that a driver takes out
+//! of there is the card in [`Near::act`], and that asks for [`Send`].
 
 #![no_std]
 #![forbid(unsafe_code)]

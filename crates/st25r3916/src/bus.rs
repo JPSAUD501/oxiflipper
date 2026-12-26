@@ -30,6 +30,18 @@ pub(crate) struct Waiting {
     pub is_broken: bool,
 }
 
+impl Waiting {
+    fn new([low, high]: [u8; 2]) -> Self {
+        let bytes = usize::from(high >> 6) << 8 | usize::from(low);
+        let missing = match high >> 1 & 7 {
+            0 => 0,
+            last => 8 - usize::from(last),
+        };
+        let is_broken = high & (fifo::OVERFLOW | fifo::UNDERFLOW) != 0;
+        Self { bytes, bits: (bytes * 8).saturating_sub(missing), is_broken }
+    }
+}
+
 impl<S: SpiDevice> Bus<S> {
     pub const fn new(spi: S) -> Self {
         Self(spi)
@@ -62,14 +74,16 @@ impl<S: SpiDevice> Bus<S> {
         self.0.write(&[command as u8]).map_err(|_| Fault::Bus)
     }
 
-    /// What happened since the last time. The chip forgets it, and lets the line go.
-    pub fn interrupts(&mut self) -> Result<Interrupts, Fault> {
-        let happened = u32::from_le_bytes(self.read(Register::Interrupts)?);
+    /// What happened since the last time. The chip forgets it, and lets the line go. The registers of the FIFO come right
+    /// after these, and a card has no time to ask for them on their own.
+    pub fn interrupts(&mut self) -> Result<(Interrupts, Waiting), Fault> {
+        let [a, b, c, d, low, high] = self.read(Register::Interrupts)?;
+        let happened = u32::from_le_bytes([a, b, c, d]);
         // All of them at once is what a line says that nobody drives.
         if happened == u32::MAX {
             self.identify()?;
         }
-        Ok(Interrupts(happened))
+        Ok((Interrupts(happened), Waiting::new([low, high])))
     }
 
     /// Only these pull the line. The others are still told together with one that does.
@@ -78,14 +92,7 @@ impl<S: SpiDevice> Bus<S> {
     }
 
     pub fn waiting(&mut self) -> Result<Waiting, Fault> {
-        let [low, high] = self.read(Register::FifoStatus)?;
-        let bytes = usize::from(high >> 6) << 8 | usize::from(low);
-        let missing = match high >> 1 & 7 {
-            0 => 0,
-            last => 8 - usize::from(last),
-        };
-        let is_broken = high & (fifo::OVERFLOW | fifo::UNDERFLOW) != 0;
-        Ok(Waiting { bytes, bits: (bytes * 8).saturating_sub(missing), is_broken })
+        self.read(Register::FifoStatus).map(Waiting::new)
     }
 
     pub fn load_fifo(&mut self, bytes: &[u8]) -> Result<(), Fault> {

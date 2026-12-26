@@ -1,0 +1,41 @@
+Timers: where instructions are counted, an update comes when it is due.
+
+The model waited with the updates of TIM2 for a firmware that fills a ring for DMA, and played those that nobody hears of
+in batches of a millisecond. Both are for a computer that is slower than the chip. With -icount, as our trials run, the CPU
+is as fast as its count says, and the firmware's own clock said that a signal was over before the model had played its end.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_tim.c b/qemu/hw/arm/flipper/stm32wb55_tim.c
+index fae3d76..b00a130 100644
+--- a/qemu/hw/arm/flipper/stm32wb55_tim.c
++++ b/qemu/hw/arm/flipper/stm32wb55_tim.c
+@@ -44,6 +44,7 @@
+ #include "hw/core/qdev-clock.h"
+ #include "hw/core/qdev-properties.h"
+ #include "migration/vmstate.h"
++#include "exec/icount.h"
+ #include "wb55.h"
+ 
+ #define R_CR1   0x00
+@@ -339,7 +340,10 @@ static void tim_schedule(WB55TimState *s, int64_t now)
+     if (next != UINT64_MAX) {
+         int64_t when = tim_time_of_tick(s, next - s->cnt_base);
+ 
+-        if (s->batch_dma && tim_event_driven(s) && !(dier & SR_IRQS)) {
++        /* (where instructions are counted, a batch would come after the
++         * firmware's own clock said that the last edge was over) */
++        if (s->batch_dma && tim_event_driven(s) && !(dier & SR_IRQS) &&
++            !icount_enabled()) {
+             when = MAX(when, now + TIM_BATCH_NS);   /* DMA only: batch */
+         }
+         timer_mod(s->timer, when);
+@@ -521,7 +525,9 @@ static void tim_run_updates(WB55TimState *s, int64_t now)
+          */
+         if (s->wait_since >= 0 && now - s->wait_since >= TIM_DMA_WAIT_NS) {
+             /* (as above) */
+-        } else if ((REG(s, R_DIER) & DIER_UDE) && s->dma_marker) {
++        } else if ((REG(s, R_DIER) & DIER_UDE) && s->dma_marker && !icount_enabled()) {
++            /* (where instructions are counted, the vCPU is as fast as the
++             * chip, and one that is overtaken would be there too) */
+             int mark = s->dma_marker(s->dma_marker_opaque);
+ 
+             s->marker_seen |= mark > 0;

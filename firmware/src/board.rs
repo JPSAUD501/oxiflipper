@@ -28,6 +28,7 @@ use crate::{
     shared::{DisplayAndCard, Motor, Shared, Speaker, Supply},
     time,
     turns::Turns,
+    urgent::Urgent,
     usb::{self, Cable},
     watch,
 };
@@ -136,6 +137,7 @@ impl Board {
                     ibutton: p.PB14,
                     line_14: p.EXTI14,
                     line_14_interrupt: Direct::new(),
+                    urgent: Urgent::new(),
                 }),
                 cable: Cable::new(usb::Wires { port: p.USB, minus: p.PA11, plus: p.PA12, quiet_since: Instant::now() }),
                 speaker: Turns::new(Speaker { timer: p.TIM16, dma: p.DMA1_CH2, pin: Silent::new(p.PB8) }),

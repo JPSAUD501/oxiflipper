@@ -92,6 +92,8 @@ mod speaker;
 mod time;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/urgent.rs"]
+mod urgent;
 #[path = "../src/usb.rs"]
 mod usb;
 #[path = "../src/voice.rs"]

@@ -36,13 +36,13 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | Deep sleep, the watchdog, a crystal that stops | No. It waits instead of stopping its clocks, and its watchdog never restarts anything. |
 | Crashes that are told after the restart, ST's bootloader | Yes: [`run.py`](../../scripts/services-test/run.py) makes every kind of crash, one after the other, and then rests with alarms. The bootloader is a loop in its place. |
 | USB | Yes: what a computer reads, data both ways, and a cable that is pulled. [`scripts/usb-test/run.py`](../../scripts/usb-test/run.py) plays the computer for each role. Not waking a computer up, which the model does not know, nor how a real one takes its time. |
-| How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
+| How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. Only the bytes that the core itself moves over SPI1 take theirs. |
 | The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
 | The Sub-GHz and the NFC chip | Their registers, their states and how long each takes, their memories, interrupts and packets, with patches 14 and 15: [how to drive them](#the-radios). [`radios-test`](../../scripts/radios-test) tries the drivers on them, also with a chip that breaks. Not imitated is the air: no reach, no noise, and no shape of a wave. |
 | Our driver of the Sub-GHz chip | What it is told, which filter joins the antenna, and what it does that the data sheet forbids. [`run.py`](../../scripts/subghz-test/run.py) has a job listen, hear packets and send there, and sees that only what was asked for goes on the air, and that it stops. It hears whatever is within 500 kHz equally well, so no hop is louder than the next. |
 | Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10 and 20. It counts 16 ns for each instruction there, and access to a device takes no more. The speaker is one of them, with patch 12: [`run.py`](../../scripts/comfort-test/run.py) follows each sample there, and the light, the motor and the choices of the person with it. The wire of the LEDs of any color is measured by [`run.py`](../../scripts/colors-test/run.py), with patch 22, against their data sheets. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
-| Reading NFC cards | What is said, with cards of each family that [`run.py`](../../scripts/nfc-test/run.py) holds to it one at a time: their files are the same afterwards. [`cards.py`](../../scripts/radios-test/cards.py) has cards that leave, that answer badly and that come in twos. |
-| Other limits in microseconds, contrast of the display | No. A byte on SPI takes no time either, so a driver has more of it here than on the chip. |
+| NFC, as a reader and as a card | What is said, with cards of each family that [`run.py`](../../scripts/nfc-test/run.py) holds to it one at a time: their files are the same afterwards. Then the firmware is the card, and a reader of the emulator's gets the same of it. [`cards.py`](../../scripts/radios-test/cards.py) has cards that leave, that answer badly and that come in twos. As a card, also how long the firmware takes for an answer, in counted instructions, with patches 115 to 117. |
+| Other limits in microseconds, contrast of the display | No. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.
 
@@ -81,6 +81,12 @@ The ones from 20 on are about what the timers, the pins and the chips of the rad
 - **What only comes from outside,** such as a card at the reader, a phone, or an SD card that is pulled out.
 - **What it leaves out:** what sends, writes or erases, by its words. What comes after such a key is not walked, and the list at the end says where that is.
 - **How deep the stack can get.** It says how deep it got. `cargo budget` works out the rest.
+
+The ones from 115 on are about the time that an answer of a card takes:
+
+115. **A reader of NFC goes by the clock,** and the record of the chip says how long the firmware took. It also knows a firmware that hears ISO 15693 with TIM2, as ours does, and one that fills the FIFO after the command to send. **If a real chip wants all of an answer before that command, ours sends broken ones of type A that are longer than four bytes.** To know, hold a phone to an NTAG of ours.
+116. **A byte of SPI1 takes its time** when the core moves it. It was in as soon as it was written, so counted instructions were silent about a third of what an answer takes.
+117. **A timer is in time where instructions are counted.** The model waited for a firmware that fills a ring, and played some rounds in batches of a millisecond, for a computer that is slower than the chip. It says nothing about the chip.
 
 ## The header
 

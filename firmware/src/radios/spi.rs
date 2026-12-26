@@ -4,7 +4,7 @@
 //! else: the CC1101 has to be looked at between being selected and the first bit, so its driver has the bus and selects by
 //! itself, and the ST25R3916 gets whole transactions. The one on the header has wires of its own.
 
-use core::{convert::Infallible, marker::PhantomData};
+use core::{cell::Cell, convert::Infallible, marker::PhantomData};
 
 use cortex_m::peripheral::DWT;
 use embassy_stm32::{
@@ -50,7 +50,7 @@ impl<'b> Wires<'b> {
         // Whoever had it before may have left it on.
         reset(&mut self.spi);
         let config = config(mode, frequency);
-        Bus { spi: Spi::new_blocking(self.spi, self.clock, self.output, self.input, config), input: None }
+        Bus::new(Spi::new_blocking(self.spi, self.clock, self.output, self.input, config), None)
     }
 
     /// For the CC1101 inside and one on the header, in this order. One job has both, and talks to one at a time.
@@ -84,15 +84,23 @@ fn config(mode: spi::Mode, frequency: Hertz) -> spi::Config {
     config
 }
 
-/// Embassy's, except that `flush` waits for the last edge of the clock, which a chip has to see before it is let go.
+/// The bytes go through the registers here. An answer of a card takes a dozen short transfers in 86 microseconds, and
+/// Embassy spends more on starting one than it takes on the wire.
 pub struct Bus<'b> {
-    spi: Spi<'b, Blocking, Master>,
+    /// It keeps the clock of the part and the pins.
+    _spi: Spi<'b, Blocking, Master>,
     /// When another one shares SPI1. Two pins that lead into it at once would be mixed, so this one does only while its
     /// chip is talked to.
     input: Option<Flex<'b>>,
 }
 
 impl<'b> Bus<'b> {
+    fn new(spi: Spi<'b, Blocking, Master>, input: Option<Flex<'b>>) -> Self {
+        // Embassy only does it with the first transfer.
+        pac::SPI1.cr1().modify(|w| w.set_spe(true));
+        Self { _spi: spi, input }
+    }
+
     fn shared(
         spi: Peri<'b, SPI1>,
         clock: Peri<'b, impl SckPin<SPI1>>,
@@ -100,43 +108,69 @@ impl<'b> Bus<'b> {
         mut input: Flex<'b>,
     ) -> Self {
         input.set_as_input(PULL);
-        let spi = Spi::new_blocking_txonly(spi, clock, output, config(spi::MODE_0, SUBGHZ));
-        Self { spi, input: Some(input) }
+        Self::new(Spi::new_blocking_txonly(spi, clock, output, config(spi::MODE_0, SUBGHZ)), Some(input))
     }
 
-    fn joined<T>(&mut self, job: impl FnOnce(&mut Spi<'b, Blocking, Master>) -> T) -> T {
+    /// Sends one byte for each that it takes in, without a gap in between. They are all in when it ends.
+    fn pass(&mut self, length: usize, next: impl Fn(usize) -> u8, mut take: impl FnMut(usize, u8)) {
+        /// What the part keeps until it is read.
+        const ROOM: usize = 4;
         /// The same for both pins.
         const SPI_1: u8 = 5;
-        let Some(input) = &mut self.input else { return job(&mut self.spi) };
-        input.set_as_af_unchecked(SPI_1, AfType::input(PULL));
-        let done = job(&mut self.spi);
-        input.set_as_input(PULL);
-        done
+        if let Some(input) = &mut self.input {
+            input.set_as_af_unchecked(SPI_1, AfType::input(PULL));
+        }
+        let (mut sent, mut taken) = (0, 0);
+        while taken < length {
+            let state = pac::SPI1.sr().read();
+            if state.txe() && sent < length && sent - taken < ROOM {
+                pac::SPI1.dr8().write_value(next(sent));
+                sent += 1;
+            }
+            if state.rxne() {
+                take(taken, pac::SPI1.dr8().read());
+                taken += 1;
+            }
+        }
+        if let Some(input) = &mut self.input {
+            input.set_as_input(PULL);
+        }
     }
 }
 
 impl ErrorType for Bus<'_> {
-    type Error = spi::Error;
+    type Error = Infallible;
 }
 
 impl SpiBus for Bus<'_> {
-    fn read(&mut self, bytes: &mut [u8]) -> Result<(), spi::Error> {
-        self.joined(|spi| spi.blocking_read(bytes))
+    fn read(&mut self, bytes: &mut [u8]) -> Result<(), Infallible> {
+        self.pass(bytes.len(), |_| 0, |at, byte| bytes[at] = byte);
+        Ok(())
     }
 
-    fn write(&mut self, bytes: &[u8]) -> Result<(), spi::Error> {
-        self.joined(|spi| spi.blocking_write(bytes))
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Infallible> {
+        self.pass(bytes.len(), |at| bytes[at], |_, _| {});
+        Ok(())
     }
 
-    fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), spi::Error> {
-        self.joined(|spi| spi.blocking_transfer(read, write))
+    fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), Infallible> {
+        let next = |at| write.get(at).copied().unwrap_or(0);
+        self.pass(read.len().max(write.len()), next, |at, byte| {
+            if let Some(room) = read.get_mut(at) {
+                *room = byte;
+            }
+        });
+        Ok(())
     }
 
-    fn transfer_in_place(&mut self, bytes: &mut [u8]) -> Result<(), spi::Error> {
-        self.joined(|spi| spi.blocking_transfer_in_place(bytes))
+    fn transfer_in_place(&mut self, bytes: &mut [u8]) -> Result<(), Infallible> {
+        let bytes = Cell::from_mut(bytes).as_slice_of_cells();
+        self.pass(bytes.len(), |at| bytes[at].get(), |at, byte| bytes[at].set(byte));
+        Ok(())
     }
 
-    fn flush(&mut self) -> Result<(), spi::Error> {
+    /// Waits for the last edge of the clock, which a chip has to see before it is let go.
+    fn flush(&mut self) -> Result<(), Infallible> {
         while pac::SPI1.sr().read().bsy() {}
         Ok(())
     }
@@ -149,11 +183,11 @@ pub struct Selected<'b> {
 }
 
 impl ErrorType for Selected<'_> {
-    type Error = spi::Error;
+    type Error = Infallible;
 }
 
 impl SpiDevice for Selected<'_> {
-    fn transaction(&mut self, operations: &mut [Operation<'_, u8>]) -> Result<(), spi::Error> {
+    fn transaction(&mut self, operations: &mut [Operation<'_, u8>]) -> Result<(), Infallible> {
         self.select.set_low();
         let done = operations.iter_mut().try_for_each(|operation| match operation {
             Operation::Read(bytes) => self.bus.read(bytes),
