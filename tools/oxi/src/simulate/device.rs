@@ -283,9 +283,9 @@ impl<'r, 'b> Flipper<'r, 'b> {
             Key::Back => InputKey::Back,
         };
         // A program that reads nothing loses keys, as on a real one.
-        [InputType::Press, how, InputType::Release]
-            .into_iter()
-            .fold(false, |is_its, r#type| self.link.key(key, r#type).unwrap_or(true) || is_its)
+        let was_its =
+            [InputType::Press, how, InputType::Release].map(|r#type| self.link.key(key, r#type).unwrap_or(true));
+        was_its.contains(&true)
     }
 
     fn stops(&mut self) -> bool {

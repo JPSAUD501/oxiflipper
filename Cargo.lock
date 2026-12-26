@@ -1874,6 +1874,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
