@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 use support::{Files, Gone, Software, run};
 
 fn web(domain: &str) -> Site {
-    Site::Web(Known::new(domain).unwrap())
+    Site::Web(Known::new(domain).expect("a site in the list"))
 }
 
 /// 14 November 2023.
