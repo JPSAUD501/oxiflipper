@@ -4040,6 +4040,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-stays",
  "oxiflipper-storage",

@@ -116,7 +116,13 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 
 **The device makes room by itself.** Nobody is asked what to close. First the code of what is under others goes, from the lowest on, and its room stays. Then the lowest area folds to a `Spot`. One that has none, or that would lose something, is put on the card byte for byte and comes back as it was. Only when all of that is not enough the new area does not open. What a program asks for never shortens the way back of the person.
 
-**While code is on its way** the shell has a [`Loading`](../../crates/ui/src/loading.rs): where to, what it was asked for, who asked and what the key allowed. The last picture stays, and Back ends it. Whoever loads says `Shell::arrived`. A program hears `BUSY` and asks again after that.
+**While code is on its way** the system has a [`Loading`](../../crates/ui/src/loading.rs): where to, what it was asked for, and since when. `Memory` answers `NotHere::Waits` at once, and whoever loads says with `Shell::arrived` how it went. One part is on its way at a time. No area has a line for this:
+
+- **What came of an errand waits here,** in the one place that there is for an answer, until the code of whoever asked is back. `returned` gets it then, so an area never hears of anything while it has no code.
+- **What a key allowed stays in the shell,** with the time of the key. [What a person sees](../design/shell.md#what-opens) says how long it counts. When it does not count any more, a `Route::Use` becomes a `Route::File`, so an area that uses a kind of file at once also opens it.
+- **What does not come is a screen over whoever asked,** with the reason and "Try again". It is not `Returned::NotOpened`, which is for what can be known without the code: nobody opens this, or there is no room.
+- **A program hears `BUSY`** from `Shell::ask` and `Shell::open`, and nothing of its request is kept but the `Yes`. The link keeps it, looks at `Shell::waited` as often as at `order`, and asks for the same again, with the same number, once that is `There`. It has a second for that. With `Not` it answers with that reason.
+- **An area that a job lent its works from** cannot go to the card, so what needs its room waits for `give_back`. What only an open area wants, such as listening, has no end, and nothing waits for that.
 
 ## What may stay
 
@@ -139,6 +145,7 @@ An area that is large is cut in groups of scenes, and each is a part: reading ke
 - **`PARTS`** is how many, `part()` says which one has the screen that is on, and `code()` gives the door of each where all of the code is in the program. The first part is the one of `Whole`. Each other one is a type of its own with the trait `Door`.
 - **To go to a scene of another part** is to put that scene in the area, as to any other. The code changes, the room does not, so what was read in one is there in the other.
 - **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes.
+- **`retreat`** goes back to the scene before, in the part that led here. It is for Back while the code of this scene is on its way or does not come. It is of the area and not of a door, because it runs without the code of either. One that says no is asked with Back once the code is there.
 - **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. The errands that the area does and the kind of tag that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
 
 What is never in a part is what answers while no area is open: the guests of the card, the switches of `lasting`, and `does`. `areas/parts` is where parts are repaired.
@@ -149,7 +156,7 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 - **`Route::Spot`** goes to a place in the device: an area or one of its entries, what it is about, such as a folder or a pairing, and the row to begin on. `Route::to("settings")` is the short way to say one with only a name.
 - **`Route::File`** goes to the area that opens this file.
-- **`Route::Use`** goes to the same area, which uses or sends it at once. The key of that row said that it sends, and its permit goes along. The work is of the area that opens, and when it is over that one leaves by itself.
+- **`Route::Use`** goes to the same area, which uses or sends it at once. The key of that row said that it sends, and its permit goes along. The work is of the area that opens, and when it is over that one leaves by itself. When its code came [too late](#where-an-open-area-is) it is a `Route::File`.
 - **`Route::Errand`** asks for what one area does for all of them, and waits for the answer.
 
 | `Errand` | What comes back |

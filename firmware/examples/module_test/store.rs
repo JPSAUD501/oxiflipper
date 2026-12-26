@@ -10,7 +10,7 @@ use core::{
 
 use oxiflipper_firmware_modules::{LIST, Listed};
 use oxiflipper_modules::Refusal;
-use oxiflipper_ui::{Area, Door, Loads, Memory, PartId, Registry, Stays, oxi::ProblemCode};
+use oxiflipper_ui::{Area, Door, Memory, NotHere, PartId, Registry, Stays, oxi::ProblemCode};
 
 use crate::{
     Stored,
@@ -96,16 +96,16 @@ impl Memory for Lent {
     type Away<T: Stays> = Room<T>;
     type Code<A: Area> = Code<A>;
 
-    fn place<T: Stays + Default>(&mut self) -> Option<Self::Place<T>> {
+    fn place<T: Stays + Default>(&mut self) -> Result<Self::Place<T>, NotHere> {
         Rooms(&self.0.arena).place()
     }
 
-    fn code<A: Area>(&mut self, part: PartId) -> Loads<Code<A>> {
+    fn code<A: Area>(&mut self, part: PartId) -> Result<Code<A>, NotHere> {
         let Some(what) = self.0.find(A::CARD.name, part.part) else {
-            return Loads::Here(Code::Flash(A::code(part.part)));
+            return Ok(Code::Flash(A::code(part.part)));
         };
         let here = self.0.code().filter(|here| here.what() == what);
-        here.and_then(Loaded::of).map_or(Loads::Waits, |module| Loads::Here(Code::Card(module)))
+        here.and_then(Loaded::of).map(Code::Card).ok_or(NotHere::Waits)
     }
 
     fn put_away<T: Stays, U: Stays>(
@@ -120,7 +120,7 @@ impl Memory for Lent {
         &mut self,
         room: Self::Away<T>,
         held: Self::Away<U>,
-    ) -> Option<(Self::Place<T>, Self::Place<U>)> {
-        Some((room, held))
+    ) -> Result<(Room<T>, Room<U>), ((Room<T>, Room<U>), NotHere)> {
+        Ok((room, held))
     }
 }

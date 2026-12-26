@@ -464,7 +464,8 @@ pub enum Returned<'a> {
     Answer(&'a Answer),
     /// It did not open. [`ProblemCode::NotFound`] is for what this device does not have, and
     /// [`ProblemCode::TooManyOpen`] for when there is no room for it, with all
-    /// that can make room gone already: [`common::TOO_MANY`](crate::words::common::TOO_MANY) says so.
+    /// that can make room gone already: [`common::TOO_MANY`](crate::words::common::TOO_MANY) says so. When its code does
+    /// not come from the card, a screen of the shell says that, and this is [`Returned::Left`].
     NotOpened(ProblemCode),
 }
 
@@ -495,6 +496,14 @@ pub trait Area: Default + Stays + Sized {
     /// that is. To go to a scene of another part is to put that scene in the area, and the code comes by itself.
     fn part(&self) -> u8 {
         0
+    }
+
+    /// Back, while the code of the screen that is on is on its way or does not come: puts the screen back that led to it,
+    /// and says whether there is one. So the person is where they were, and nothing in here is lost. Like [`Area::part`] it
+    /// is asked without that code, and is only for an area that is in parts. When it says no, Back waits for the code, and
+    /// leaves the area when that does not come.
+    fn retreat(&mut self) -> bool {
+        false
     }
 
     /// The code of a part, where all of it is in the program. An area that is not cut has only one, and says nothing here.
