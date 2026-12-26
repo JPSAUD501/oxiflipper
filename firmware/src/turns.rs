@@ -32,6 +32,12 @@ impl<T: Rest> Turns<T> {
         Turn { part: self.0.take().await, _awake: sleep::stay_awake() }
     }
 
+    /// The same for who only waits for something with it. Whoever turns it on then holds [`sleep::stay_awake`] too.
+    #[allow(dead_code, reason = "only the cable waits like that, and an example may be without it")]
+    pub async fn take_asleep(&self) -> oxiflipper_turns::Turn<'_, CriticalSectionRawMutex, T> {
+        self.0.take().await
+    }
+
     /// There is none while somebody else has it.
     pub fn try_take(&self) -> Option<Turn<'_, T>> {
         self.0.try_take().map(|part| Turn { part, _awake: sleep::stay_awake() })
