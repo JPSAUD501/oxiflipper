@@ -60,6 +60,7 @@ pub enum Area {
     Home,
     /// The device as the keyboard and the mouse of a computer.
     Computer,
+    Infrared,
 }
 
 /// The areas that this device has.
@@ -289,6 +290,13 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::ComputerClick(_)
         | Request::ComputerKeepAwake(_)
         | Request::MeetingPress(_) => Area::Computer,
+        Request::InfraredFacts(_)
+        | Request::InfraredSend(_)
+        | Request::InfraredTry(_)
+        | Request::InfraredListen(_)
+        | Request::InfraredSave(_)
+        | Request::InfraredEdit(_)
+        | Request::InfraredLibraries(_) => Area::Infrared,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_files::{Data, Decimal, Line};
-use oxiflipper_signal::{self as signal, Carrier, Level, Pulse};
+use oxiflipper_signal::{self as signal, Carrier, Decoder as _, Level, Pulse};
 
-use crate::{Encoder, Message};
+use crate::{Decoder, Encoder, Message};
 
 /// What a button of a remote sends.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,6 +50,40 @@ impl<'a> Raw<'a> {
 
     pub const fn lengths(&self) -> &'a [u32] {
         self.lengths
+    }
+
+    /// What a protocol makes of it, when one knows it.
+    pub fn message(&self) -> Option<Message> {
+        let mut decoder = Decoder::default();
+        let found = self.pulses().find_map(|pulse| decoder.feed(pulse));
+        found.or_else(|| decoder.silence()).map(|found| found.message)
+    }
+
+    /// The same when the recording has nothing else, so that all of it is in the message.
+    pub fn only_message(&self) -> Option<Message> {
+        /// Fewer lengths than this say nothing (Assumed).
+        const SOMETHING: usize = 4;
+
+        let mut decoder = Decoder::default();
+        let (mut only, mut unread) = (None, 0);
+        for pulse in self.pulses() {
+            unread += 1;
+            if let Some(found) = decoder.feed(pulse) {
+                if only.is_some_and(|only| only != found.message) {
+                    return None;
+                }
+                (only, unread) = (Some(found.message), 0);
+            }
+        }
+        match decoder.silence() {
+            Some(last) => (only.is_none() || only == Some(last.message)).then_some(last.message),
+            None => only.filter(|_| unread < SOMETHING),
+        }
+    }
+
+    fn pulses(&self) -> impl Iterator<Item = Pulse> {
+        let levels = [Level::High, Level::Low].into_iter().cycle();
+        self.lengths.iter().zip(levels).map(|(length, level)| Pulse::new(level, *length))
     }
 }
 

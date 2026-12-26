@@ -16,7 +16,7 @@ use oxiflipper_ui::{
 use crate::{
     Home, Screen, TURN_OFF_PAGE,
     rows::{Entry, Source},
-    work::Shelf,
+    work::{DRAFT_PAGE, Shelf},
 };
 
 pub const READ: Both = TABS[0].words;
@@ -92,10 +92,12 @@ enum Reads {
     Gate,
     Remote,
     Contact,
+    /// Buttons that were learned and not saved. They are only there until somebody saves them.
+    Draft,
 }
 
 impl Reads {
-    const ALL: [Self; 4] = [Self::Card, Self::Gate, Self::Remote, Self::Contact];
+    const ALL: [Self; 5] = [Self::Card, Self::Gate, Self::Remote, Self::Contact, Self::Draft];
 
     const fn words(self) -> Both {
         match self {
@@ -103,6 +105,7 @@ impl Reads {
             Self::Gate => Both("Gate", "Portão"),
             Self::Remote => Both("TV remote", "TV"),
             Self::Contact => Both("Contact key", "Chave"),
+            Self::Draft => Both("Buttons", "Botões"),
         }
     }
 
@@ -112,6 +115,7 @@ impl Reads {
             Self::Gate => Icon::Gate,
             Self::Remote => Icon::Tv,
             Self::Contact => Icon::Contact,
+            Self::Draft => Icon::Remote,
         }
     }
 
@@ -122,15 +126,8 @@ impl Reads {
             Self::Gate => &["subghz.listen"],
             Self::Remote => &["infrared.learn"],
             Self::Contact => &["ibutton.read"],
+            Self::Draft => &[DRAFT_PAGE],
         }
-    }
-
-    /// Those that lead somewhere, in their order.
-    fn there(has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = (Self, &'static str)> {
-        Self::ALL.into_iter().filter_map(|one| {
-            let screen = one.screens().iter().copied().find(|screen| has(screen))?;
-            Some((one, screen))
-        })
     }
 }
 
@@ -149,6 +146,24 @@ enum Instead {
 }
 
 impl Home {
+    /// Those that lead somewhere, in their order.
+    fn reads(&self, has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = (Reads, &'static str)> {
+        let has_draft = self.has_draft;
+        Reads::ALL.into_iter().filter(move |one| *one != Reads::Draft || has_draft).filter_map(|one| {
+            let screen = one.screens().iter().copied().find(|screen| has(screen))?;
+            Some((one, screen))
+        })
+    }
+
+    /// The last row comes and goes.
+    pub(crate) fn has_draft(&mut self, has_draft: bool, has: &dyn Fn(&str) -> bool) -> Step {
+        if core::mem::replace(&mut self.has_draft, has_draft) == has_draft || self.tab != Tab::Read {
+            return Change::Stay.into();
+        }
+        self.select(within(self.selected(), self.count(has)));
+        Change::Moved.into()
+    }
+
     pub(crate) fn selected(&self) -> usize {
         self.selected[self.tab as usize]
     }
@@ -160,7 +175,7 @@ impl Home {
     /// How many rows there are, as far as anyone knows.
     fn count(&self, has: &dyn Fn(&str) -> bool) -> usize {
         match self.tab {
-            Tab::Read => Reads::there(has).count(),
+            Tab::Read => self.reads(has).count(),
             Tab::More => self.rows.count.unwrap_or_else(|| first_menu(has).count()),
             _ => self.rows.count.unwrap_or(0),
         }
@@ -198,7 +213,7 @@ impl Home {
         let count = self.count(&has);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             if self.tab == Tab::Read {
-                if let Some((one, _)) = Reads::there(&has).nth(at) {
+                if let Some((one, _)) = self.reads(&has).nth(at) {
                     show(Row::new(sight.say(one.words()), Action::press(sight.say(READ))).icon(one.icon()));
                 }
                 return;
@@ -275,7 +290,7 @@ impl Home {
     /// The row of the first tab that fills this one, if this device has it.
     fn filled_from(&self, has: &dyn Fn(&str) -> bool) -> Option<usize> {
         let by = self.tab.filled_by()?;
-        Reads::there(has).position(|(one, _)| one == by)
+        self.reads(has).position(|(one, _)| one == by)
     }
 
     pub(crate) fn touch_tabs(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
@@ -328,7 +343,7 @@ impl Home {
         }
         let selected = within(self.selected(), count);
         if self.tab == Tab::Read {
-            let Some((_, screen)) = Reads::there(&has).nth(selected) else { return Change::Stay.into() };
+            let Some((_, screen)) = self.reads(&has).nth(selected) else { return Change::Stay.into() };
             self.led = Some(Target::Place(Text::of(TABS[0].name)));
             return Step::Go(Route::to(screen));
         }
@@ -409,6 +424,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
         Target::Thing(Line::from_format(format_args!("/ext/{folder}{name}{end}")))
     };
     give("", Home::at(Tab::Read, 0));
+    give("draft", Home { has_draft: true, ..Home::at(Tab::Read, 4) });
     give("", filled(Tab::Favorites, 0, &mut favorites()));
     give("a-card", filled(Tab::Favorites, 1, &mut favorites()));
     give("an-action", filled(Tab::Favorites, 2, &mut favorites()));

@@ -1806,11 +1806,14 @@ dependencies = [
 name = "oxiflipper-area-infrared"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-infrared",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -2039,6 +2042,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-libraries",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -2302,6 +2306,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-libraries"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-infrared",
+]
+
+[[package]]
 name = "oxiflipper-link"
 version = "0.1.0"
 dependencies = [
@@ -2543,6 +2555,7 @@ dependencies = [
 name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-stays",
  "proptest",
 ]
 

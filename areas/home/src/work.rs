@@ -14,6 +14,8 @@ use oxiflipper_ui::{Needs, Stays, Target, card_code};
 
 use crate::{record::Fact, rows::WINDOW};
 
+/// The area of the remotes keeps what waits to be saved in a file of its folder, and shows it here.
+pub(crate) const DRAFT_PAGE: &str = "infrared.learned";
 /// What a path on the card begins with.
 const CARD: &str = "/ext/";
 /// In bytes, for a [`Line`].
@@ -30,6 +32,8 @@ pub enum Work {
     Files { shelf: Shelf, from: Edge },
     /// Whether anything is saved, for the first start.
     Things,
+    /// Whether buttons of a remote were learned and not saved.
+    Draft,
     /// What is in the last record of a problem.
     Record,
 }
@@ -64,6 +68,7 @@ pub enum Found {
     /// It comes after the rows, because only the end of the list says it.
     Count(usize),
     Things(bool),
+    Draft(bool),
     Fact(Fact, Text<{ Fact::LONGEST }>),
 }
 
@@ -74,7 +79,7 @@ impl oxiflipper_ui::Work for Work {
 
     fn needs(&self) -> Needs {
         match self {
-            Self::Rows { .. } | Self::Files { .. } | Self::Things | Self::Record => Needs::NOTHING,
+            Self::Rows { .. } | Self::Files { .. } | Self::Things | Self::Draft | Self::Record => Needs::NOTHING,
         }
     }
 
@@ -83,6 +88,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Rows { .. } => "home.rows",
             Self::Files { .. } => "home.files",
             Self::Things => "home.things",
+            Self::Draft => "home.draft",
             Self::Record => "home.record",
         }
     }
@@ -139,6 +145,7 @@ pub async fn run(
         Work::Rows { list, from } => rows(files, *list, *from, has, tell).await,
         Work::Files { shelf, from } => saved(files, *shelf, from, has, tell).await,
         Work::Things => things(files, tell).await,
+        Work::Draft => draft(files, has, tell).await,
         Work::Record => record(files, tell).await,
     }
     .map_err(card_code)
@@ -321,6 +328,14 @@ async fn things(files: &mut Files<'_>, tell: &mut dyn FnMut(Found)) -> Result<()
         }
     }
     tell(Found::Things(has_some));
+    Ok(())
+}
+
+async fn draft(files: &mut Files<'_>, has: &dyn Fn(&str) -> bool, tell: &mut dyn FnMut(Found)) -> Result<(), Error> {
+    if has(DRAFT_PAGE) {
+        let draft = files.stat(REMOTES[0].folder.path(".draft.ir")?).await;
+        tell(Found::Draft(draft.is_ok()));
+    }
     Ok(())
 }
 

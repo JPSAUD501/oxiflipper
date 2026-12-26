@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 158] = [
+pub const OPERATIONS: [(&str, &str); 166] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -41,6 +41,7 @@ pub const OPERATIONS: [(&str, &str); 158] = [
     ("trash.list", include_str!("schemas/trash.list.json")),
     ("trash.restore", include_str!("schemas/trash.restore.json")),
     ("trash.empty", include_str!("schemas/trash.empty.json")),
+    ("file.pack", include_str!("schemas/file.pack.json")),
     ("look.themes", include_str!("schemas/look.themes.json")),
     ("look.check", include_str!("schemas/look.check.json")),
     ("look.use", include_str!("schemas/look.use.json")),
@@ -165,6 +166,13 @@ pub const OPERATIONS: [(&str, &str); 158] = [
     ("crash.list", include_str!("schemas/crash.list.json")),
     ("crash.read", include_str!("schemas/crash.read.json")),
     ("crash.delete", include_str!("schemas/crash.delete.json")),
+    ("infrared.facts", include_str!("schemas/infrared.facts.json")),
+    ("infrared.send", include_str!("schemas/infrared.send.json")),
+    ("infrared.try", include_str!("schemas/infrared.try.json")),
+    ("infrared.listen", include_str!("schemas/infrared.listen.json")),
+    ("infrared.save", include_str!("schemas/infrared.save.json")),
+    ("infrared.edit", include_str!("schemas/infrared.edit.json")),
+    ("infrared.libraries", include_str!("schemas/infrared.libraries.json")),
     ("info", include_str!("schemas/info.json")),
     ("files.list", include_str!("schemas/files.list.json")),
     ("files.read", include_str!("schemas/files.read.json")),
