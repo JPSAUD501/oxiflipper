@@ -1191,6 +1191,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", on(Page::Language, Item::Language(Language::English)));
     give("", known(Settings::new(Screen::About(top()))));
     give("rest", known(Settings::new(Screen::About(Scroll::down(24)))));
+    give("marks", known(Settings::new(Screen::About(Scroll::down(29)))));
     give("unknown", Settings::new(Screen::About(top())));
 }
 
