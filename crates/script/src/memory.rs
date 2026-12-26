@@ -220,13 +220,14 @@ pub(crate) enum Root {
     Lists,
     Texts,
     Objects,
+    Expressions,
     /// An object with what the script put on the functions and the prototypes of the engine: an object for each of them.
     Changed,
     /// An object with the symbols that `Symbol.for` made.
     Symbols,
 }
 
-pub(crate) const ROOT_COUNT: usize = 16;
+pub(crate) const ROOT_COUNT: usize = 17;
 
 /// Why something did not come to its end.
 pub(crate) enum End {
@@ -602,6 +603,12 @@ impl<'m> Memory<'m> {
     pub fn bytes_mut(&mut self, block: u16) -> &mut [u8] {
         let span = self.span(block);
         self.words.as_flattened_mut().get_mut(span).unwrap_or_default()
+    }
+
+    /// The bytes of two places, and those of a third one to write in.
+    pub fn three(&mut self, one: Range<usize>, two: Range<usize>, three: Range<usize>) -> [&mut [u8]; 3] {
+        let bytes = self.words.as_flattened_mut();
+        bytes.get_disjoint_mut([one, two, three]).unwrap_or_else(|_| [&mut [], &mut [], &mut []])
     }
 
     pub fn byte_at(&self, at: usize) -> u8 {

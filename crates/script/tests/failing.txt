@@ -75,7 +75,6 @@ modern/library: the ones that make a new list
 modern/library: making lists
 modern/library: holes
 modern/library: pieces of a text
-modern/library: looking in a text
 modern/library: a text in another form
 modern/library: split and replace with texts
 modern/library: texts from numbers, and halves of letters
@@ -115,21 +114,8 @@ modern/ours: an encoder makes bytes of letters, whatever the text is made of
 modern/ours: a buffer without new
 modern/ours: the lines of an error have the name of the file
 modern/ours: names of the script are not fields of globalThis, and are fields of global
-modern/parts: test and exec
-modern/parts: the flag g goes on where it was
-modern/parts: names of groups
-modern/parts: as much and as little as possible
-modern/parts: looking ahead and behind
-modern/parts: the same again
-modern/parts: flags
-modern/parts: classes of letters
 modern/parts: match, matchAll, search
-modern/parts: replace
-modern/parts: split
-modern/parts: empty matches move on
-modern/parts: an expression as a text
 modern/parts: expressions that are wrong
-modern/parts: a card number, a time and a color
 modern/parts: the basic part of Math
 modern/parts: Math that needs more
 modern/parts: Math on whole numbers
@@ -151,7 +137,6 @@ modern/syntax: patterns in parameters
 modern/syntax: patterns in a loop
 modern/syntax: a pattern of nothing
 modern/syntax: an arrow with a bracket around everything
-modern/syntax: a division and a regular expression
 modern/syntax: a class, and all that is in one
 modern/syntax: with
 modern/values: a digit too many
@@ -169,7 +154,6 @@ types: an import whose names are only types
 types: an import of something called type
 types: names that are called type and as
 types: a file that gives types away
-types: a division and an expression after a type
 types: a namespace that exports a pattern, and changes what it exports
 types: export as a whole
 types: catch, loops and patterns with types

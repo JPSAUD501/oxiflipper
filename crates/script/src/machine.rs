@@ -1219,7 +1219,10 @@ impl<'m> Machine<'m> {
             && word.is_of_the_library()
             && self.is_library(self.unit)
         {
-            return Ok(Some(Value::native(word)));
+            return match word {
+                Word::Expressions => self.method(Part::Expressions, name),
+                _ => Ok(Some(Value::native(word))),
+            };
         }
         match self.find_name(name)? {
             Some(Named::Top(top)) => self.checked(self.top_value(top.unit, top.index), name).map(Some),
@@ -1235,6 +1238,7 @@ impl<'m> Machine<'m> {
             Tag::Known(Word::NaN) => self.new_number(f64::NAN).map(Some),
             Tag::Known(Word::Infinity) => self.new_number(f64::INFINITY).map(Some),
             Tag::Known(word) if word.is_global() => Ok(Some(Value::native(word))),
+            Tag::Known(Word::RegExp) => self.method(Part::Expressions, name),
             _ => self.host_member(0, name),
         }
     }
@@ -2115,6 +2119,16 @@ impl<'m> Machine<'m> {
                     1 => Fault::MisplacedContinue,
                     _ => Fault::MisplacedReturn,
                 }));
+            }
+            Step::Regex => {
+                let Some(class) = self.method(Part::Expressions, Value::known(Word::RegExp))? else {
+                    return Err(self.unknown(Value::known(Word::RegExp), Fault::Unsupported(Missing::NotYet)));
+                };
+                let flags = name_value(self.memory.code_half(at + 2), self.unit);
+                for value in [class, Value::EMPTY, class, name, flags] {
+                    self.memory.push(value);
+                }
+                self.next = Some(Call { count: 2, flags: IS_NEW });
             }
             // The reader writes them already.
             _ => return Err(self.memory.raise(Fault::Unsupported(Missing::NotYet))),

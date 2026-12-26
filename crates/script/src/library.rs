@@ -23,10 +23,12 @@ pub enum Part {
     Texts,
     /// What `Object` has.
     Objects,
+    /// `RegExp`, and what a text does with one.
+    Expressions,
 }
 
 impl Part {
-    pub const ALL: [Self; 3] = [Self::Lists, Self::Texts, Self::Objects];
+    pub const ALL: [Self; 4] = [Self::Lists, Self::Texts, Self::Objects, Self::Expressions];
 
     /// The name of its file.
     pub fn file(self) -> &'static str {
@@ -34,7 +36,13 @@ impl Part {
             Self::Lists => "lists.js",
             Self::Texts => "texts.js",
             Self::Objects => "objects.js",
+            Self::Expressions => "expressions.js",
         }
+    }
+
+    /// Whether the engine has a piece for it too, which the host [brings](crate::Classes::bring) before the file starts.
+    pub fn is_native(self) -> bool {
+        self == Self::Expressions
     }
 
     /// `undefined` when there is no such file, [`Value::EMPTY`] when nobody needed it yet, and then the function that the
@@ -44,6 +52,7 @@ impl Part {
             Self::Lists => Root::Lists,
             Self::Texts => Root::Texts,
             Self::Objects => Root::Objects,
+            Self::Expressions => Root::Expressions,
         }
     }
 }

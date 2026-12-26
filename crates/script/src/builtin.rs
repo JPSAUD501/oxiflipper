@@ -263,6 +263,11 @@ impl Machine<'_> {
                 Ok(object)
             }
 
+            Word::Pattern | Word::Match | Word::Read => {
+                let given = [0, 1, 2, 3].map(|index| self.argument_of(call, index));
+                self.call_expressions(word, call.this, given)
+            }
+
             Word::ObjectToString => {
                 let this = self.memory.stack(call.this);
                 let tag = match self.argument_of(call, 1) {

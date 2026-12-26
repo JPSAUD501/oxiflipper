@@ -65,7 +65,7 @@ impl Letters {
 }
 
 /// The bytes of a letter in UTF-8, by its first one.
-fn size_of(first: u8) -> usize {
+pub(crate) fn size_of(first: u8) -> usize {
     match first {
         0xf0.. => 4,
         0xe0.. => 3,
@@ -75,12 +75,12 @@ fn size_of(first: u8) -> usize {
 }
 
 /// Whether a byte is one of a letter behind its first.
-fn is_inside(byte: u8) -> bool {
+pub(crate) fn is_inside(byte: u8) -> bool {
     byte & 0xc0 == 0x80
 }
 
 /// The letter that starts at a place, and nothing at the end.
-fn letter_at(bytes: &[u8], at: usize) -> u32 {
+pub(crate) fn letter_at(bytes: &[u8], at: usize) -> u32 {
     let first = bytes.get(at).copied().unwrap_or(0);
     let size = size_of(first);
     let after = bytes.get(at + 1..at + size).unwrap_or_default();
@@ -89,7 +89,7 @@ fn letter_at(bytes: &[u8], at: usize) -> u32 {
 }
 
 /// The two units of a letter that takes two, and else the one and nothing.
-fn halves(letter: u32) -> (u16, Option<u16>) {
+pub(crate) fn halves(letter: u32) -> (u16, Option<u16>) {
     match letter.checked_sub(0x1_0000) {
         Some(rest) => (0xd800 + (rest >> 10) as u16, Some(0xdc00 + (rest & 0x3ff) as u16)),
         None => (letter as u16, None),
@@ -211,6 +211,11 @@ impl Machine<'_> {
         }
     }
 
+    /// The bytes of a text that is no part of the memory.
+    pub fn fixed_text(&self, value: Value) -> Option<&'static [u8]> {
+        if let Some(Place::Fixed(text)) = self.text_place(value) { Some(text) } else { None }
+    }
+
     pub fn letters(&self, value: Value) -> Letters {
         match value.tag() {
             Tag::Byte(0x80..) => Letters::Raw,
@@ -278,7 +283,7 @@ impl Machine<'_> {
     }
 
     /// Where a unit is, which byte, and whether it is the second one of the letter there.
-    fn unit_place(&self, value: Value, unit: usize) -> Result<(usize, bool), Raised> {
+    pub fn unit_place(&self, value: Value, unit: usize) -> Result<(usize, bool), Raised> {
         if self.letters(value) != Letters::Wide {
             return Ok((unit.min(self.text_size(value)), false));
         }

@@ -5,8 +5,8 @@
 use alloc::vec;
 
 use oxiflipper_script::{
-    CallId, Class, ClassId, Classes, Event, Fault, File, FileDoor, Grammar, JavaScript, Language, Object, PAGE, Part,
-    Reading, Script, TypeScript,
+    CallId, Class, ClassId, Classes, EXPRESSIONS, Event, Fault, File, FileDoor, Grammar, JavaScript, Language, Object,
+    PAGE, Part, Reading, Script, TypeScript,
 };
 
 /// Who gives the turns. A test only does it, and `tools/script-count` counts what each one takes.
@@ -71,7 +71,11 @@ pub fn load_part<'m>(
         Part::Lists => include_bytes!("../../library/lists.js"),
         Part::Texts => include_bytes!("../../library/texts.js"),
         Part::Objects => include_bytes!("../../library/objects.js"),
+        Part::Expressions => include_bytes!("../../library/expressions.js"),
     };
+    if part.is_native() {
+        classes.bring(&EXPRESSIONS);
+    }
     let source = Source { name: part.file(), bytes, names: Names::Global, page: PAGE, scratch };
     let mut script = read_in(script, classes, &source, pace);
     script.start_part(part);

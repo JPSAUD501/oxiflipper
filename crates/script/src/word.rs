@@ -135,6 +135,7 @@ words! {
     Errors "errors"
     Stack "stack"
     ValueOf "valueOf"
+    RegExp "RegExp"
 
     // What only the files of the [library](crate::library) find, up to `Ffi`.
     Own "$own"
@@ -143,6 +144,11 @@ words! {
     Level "$level"
     Parent "$parent"
     Link "$link"
+    // The object with what texts need from the file of the expressions, and what that needs from its part of the engine.
+    Expressions "$expressions"
+    Pattern "$pattern"
+    Match "$match"
+    Read "$read"
 
     // From here on, what reaches into the firmware on Momentum, and is not here.
     Ffi "ffi"
