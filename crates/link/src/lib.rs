@@ -6,13 +6,12 @@
 //! the card feeds a [`Link`], does what it asks for, and answers.
 //!
 //! ```text
+//! Link::new(room, ..)
 //! link.feed(session, bytes)  ->  link.next(now)  ->  do it  ->  link.say or link.reply  ->  link.take(session, ..)
 //! ```
 
 #![no_std]
 #![forbid(unsafe_code)]
-
-use core::array;
 
 use oxiflipper_protocol::{
     Broken, Envelope, Frame, Full, Inbox,
@@ -31,6 +30,7 @@ mod history;
 mod jobs;
 mod news;
 mod pairings;
+mod room;
 mod session;
 mod words;
 
@@ -38,6 +38,7 @@ pub use catalog::{Area, Areas};
 pub use history::Entry;
 pub use jobs::End;
 pub use pairings::{MOST_PAIRINGS, Pairing, Program, Token, Who};
+pub use room::Room;
 pub use words::Words;
 
 use catalog::Meaning;
@@ -45,6 +46,7 @@ use history::{History, PAGE};
 use jobs::Jobs;
 use news::News;
 use pairings::{Holds, Paired, Pairings};
+use room::fill;
 use session::{Session, Voice, Writing};
 
 /// It goes up when an operation is added.
@@ -178,17 +180,17 @@ pub enum NotSaid {
 }
 
 /// All the programs that are connected, at most `SESSIONS` at a time.
-pub struct Link<const SESSIONS: usize> {
-    inboxes: [Inbox; SESSIONS],
+pub struct Link<'a, const SESSIONS: usize> {
+    inboxes: [&'a mut Inbox; SESSIONS],
     /// The one whose message is in the hands of who asked for the last order.
     given: Option<usize>,
-    state: State<SESSIONS>,
+    state: State<'a, SESSIONS>,
 }
 
-struct State<const SESSIONS: usize> {
-    sessions: [Session; SESSIONS],
+struct State<'a, const SESSIONS: usize> {
+    sessions: [&'a mut Session; SESSIONS],
     areas: Areas,
-    pairings: Pairings,
+    pairings: Pairings<'a>,
     question: Option<Asking>,
     /// The question is gone, and the display does not know it yet.
     is_withdrawn: bool,
@@ -200,9 +202,9 @@ struct State<const SESSIONS: usize> {
     refused: [bool; WAYS],
     /// Who the person stopped.
     holds: Holds,
-    jobs: Jobs,
+    jobs: Jobs<'a>,
     news: News,
-    history: History,
+    history: History<'a>,
     boot: u32,
     is_locked: bool,
     /// What a program goes on having after its request was answered, until it gives it back or it is taken: the display,
@@ -282,29 +284,34 @@ enum May {
     No(ProblemCode),
 }
 
-impl<const SESSIONS: usize> Link<SESSIONS> {
+impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// With the areas that the device has, and the programs that were paired before. `boot` is another number each time
     /// that the device starts, out of the hardware's source of chance: the numbers of jobs, of events and of what was done
     /// start again then.
     ///
-    /// Build it where it stays, as with `StaticCell::init_with`: a constant one would have its empty buffers in flash.
-    pub fn new(areas: Areas, pairings: [Option<Pairing>; MOST_PAIRINGS], boot: u32) -> Self {
+    /// What was in `room` before does not matter.
+    pub fn new(
+        room: &'a mut Room<SESSIONS>,
+        areas: Areas,
+        pairings: [Option<Pairing>; MOST_PAIRINGS],
+        boot: u32,
+    ) -> Self {
         Self {
-            inboxes: array::from_fn(|_| Inbox::new()),
+            inboxes: fill(&mut room.inboxes, Inbox::new),
             given: None,
             state: State {
-                sessions: array::from_fn(|_| Session::new()),
+                sessions: fill(&mut room.sessions, Session::new),
                 areas,
-                pairings: Pairings::new(pairings),
+                pairings: Pairings::new(room.pairings.write(pairings)),
                 question: None,
                 is_withdrawn: false,
                 decided: None,
                 strangers: [None; WAYS],
                 refused: [false; WAYS],
                 holds: Holds::NONE,
-                jobs: Jobs::new(),
+                jobs: Jobs::new(&mut room.jobs),
                 news: News::new(),
-                history: History::new(),
+                history: History::new(&mut room.history),
                 boot,
                 is_locked: false,
                 display: None,
@@ -329,11 +336,11 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         if self.state.is_locked && !manners.works_locked {
             return None;
         }
-        let index = self.state.sessions.iter().position(Session::is_free)?;
+        let index = self.state.sessions.iter().position(|session| session.is_free())?;
         self.state.serial += 1;
         let opened = self.state.serial;
         self.inboxes[index].clear();
-        self.state.sessions[index] = Session::open(opened, way, manners);
+        *self.state.sessions[index] = Session::open(opened, way, manners);
         Some(SessionId { index, opened })
     }
 
@@ -704,7 +711,7 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
 
     pub fn show_picture(&mut self, picture: ScreenFrame<'_>) {
         for index in 0..SESSIONS {
-            if self.state.is_ready_for_picture(&self.state.sessions[index]) {
+            if self.state.is_ready_for_picture(self.state.sessions[index]) {
                 let session = &mut self.state.sessions[index];
                 // The outbox is empty, so it fits.
                 let _ = session.say(0, CommandStatus::Ok, false, SaidMainContent::GuiScreenFrame(picture));
@@ -738,9 +745,9 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
     }
 }
 
-impl<const SESSIONS: usize> State<SESSIONS> {
+impl<const SESSIONS: usize> State<'_, SESSIONS> {
     fn session(&mut self, id: SessionId) -> Option<&mut Session> {
-        self.sessions.get_mut(id.index).filter(|session| session.is(id))
+        self.sessions.get_mut(id.index).map(|session| &mut **session).filter(|session| session.is(id))
     }
 
     fn id(&self, index: usize) -> SessionId {
@@ -762,7 +769,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         if let Some((job, code)) = self.jobs.next_to_tell() {
             return Some(Order::Stop { job, code });
         }
-        if let Some(ticket) = self.sessions.iter_mut().find_map(Session::next_abandoned) {
+        if let Some(ticket) = self.sessions.iter_mut().find_map(|session| session.next_abandoned()) {
             return Some(Order::Abandon(ticket));
         }
         if let Some(key) = KEYS.into_iter().find(|key| core::mem::take(&mut self.is_released[*key as usize])) {

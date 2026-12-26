@@ -69,7 +69,7 @@ impl News {
     }
 
     /// The first event after a number.
-    pub fn after<'j>(&self, number: u32, jobs: &'j Jobs, now: u64) -> Option<Event<'j>> {
+    pub fn after<'j>(&self, number: u32, jobs: &'j Jobs<'_>, now: u64) -> Option<Event<'j>> {
         let Self { screen, lock, card, .. } = self;
         let of_jobs = jobs.iter().map(|job| job.event);
         let events = [screen.number, lock.number, card.number].into_iter().chain(of_jobs);

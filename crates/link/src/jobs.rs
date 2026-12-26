@@ -3,17 +3,17 @@
 //! Work that goes on after its answer. One runs at a time, as the radios and the memory have one owner. What the person
 //! starts with the keys is here too, so that a number means the same job everywhere.
 
-use core::array;
+use core::mem::MaybeUninit;
 
 use oxiflipper_protocol::{
     Kept, Writer,
     oxi::{Effect, Job as Message, JobFound, JobState, LARGEST_FOUND, Operation, Problem, ProblemCode},
 };
 
-use crate::{Actor, SessionId, history::actor, pairings::Paired, problem};
+use crate::{Actor, SessionId, history::actor, pairings::Paired, problem, room::fill};
 
 /// How many are kept, with the one that runs. An agent asks for the result after the job ended.
-const MOST: usize = 4;
+pub(crate) const MOST: usize = 4;
 
 /// How a job ended, as who did the work says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,14 +106,14 @@ impl Job {
     }
 }
 
-pub(crate) struct Jobs {
-    kept: [Option<Job>; MOST],
+pub(crate) struct Jobs<'a> {
+    kept: [&'a mut Option<Job>; MOST],
     last: u32,
 }
 
-impl Jobs {
-    pub fn new() -> Self {
-        Self { kept: array::from_fn(|_| None), last: 0 }
+impl<'a> Jobs<'a> {
+    pub fn new(places: &'a mut [MaybeUninit<Option<Job>>; MOST]) -> Self {
+        Self { kept: fill(places, || None), last: 0 }
     }
 
     pub fn get(&self, number: u32) -> Option<&Job> {
@@ -121,11 +121,15 @@ impl Jobs {
     }
 
     pub fn get_mut(&mut self, number: u32) -> Option<&mut Job> {
-        self.kept.iter_mut().flatten().find(|job| job.number == number)
+        self.iter_mut().find(|job| job.number == number)
+    }
+
+    fn iter_mut(&mut self) -> impl Iterator<Item = &mut Job> {
+        self.kept.iter_mut().filter_map(|job| job.as_mut())
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Job> {
-        self.kept.iter().flatten()
+        self.kept.iter().filter_map(|job| job.as_ref())
     }
 
     pub fn running(&self) -> Option<&Job> {
@@ -133,7 +137,7 @@ impl Jobs {
     }
 
     pub fn running_mut(&mut self) -> Option<&mut Job> {
-        self.kept.iter_mut().flatten().find(|job| job.runs())
+        self.iter_mut().find(|job| job.runs())
     }
 
     /// Starts one for a program, when none runs. It takes the place of the oldest that is kept, whose last event is given
@@ -156,20 +160,20 @@ impl Jobs {
         self.last += 1;
         let place = &mut self.kept[self.last as usize % MOST];
         let lost = place.as_ref().map_or(0, |job| job.event);
-        *place = Some(Job { number: self.last, ..job });
+        **place = Some(Job { number: self.last, ..job });
         (self.last, lost)
     }
 
     /// A pairing is gone, and its place is free for another.
     pub fn forget(&mut self, paired: Paired) {
-        for by in self.kept.iter_mut().flatten().filter_map(|job| job.by.as_mut()) {
+        for by in self.iter_mut().filter_map(|job| job.by.as_mut()) {
             by.paired.take_if(|own| *own == paired);
         }
     }
 
     /// Tells the one that runs to stop, and gives its number. The first reason is the one that counts.
     pub fn stop(&mut self, code: ProblemCode) -> Option<u32> {
-        let job = self.kept.iter_mut().flatten().find(|job| job.can_stop())?;
+        let job = self.iter_mut().find(|job| job.can_stop())?;
         job.state = JobState::Stopping;
         job.code = code;
         Some(job.number)
@@ -177,7 +181,7 @@ impl Jobs {
 
     /// The job that has to stop and does not know it yet, and why.
     pub fn next_to_tell(&mut self) -> Option<(u32, ProblemCode)> {
-        let job = self.kept.iter_mut().flatten().find(|job| job.state == JobState::Stopping && !job.is_told)?;
+        let job = self.iter_mut().find(|job| job.state == JobState::Stopping && !job.is_told)?;
         job.is_told = true;
         Some((job.number, job.code))
     }

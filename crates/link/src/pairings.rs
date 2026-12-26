@@ -33,17 +33,17 @@ pub struct Who {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Paired(usize);
 
-pub(crate) struct Pairings {
-    list: [Option<Pairing>; MOST_PAIRINGS],
+pub(crate) struct Pairings<'a> {
+    list: &'a mut [Option<Pairing>; MOST_PAIRINGS],
 }
 
-impl Pairings {
-    pub fn new(list: [Option<Pairing>; MOST_PAIRINGS]) -> Self {
+impl<'a> Pairings<'a> {
+    pub fn new(list: &'a mut [Option<Pairing>; MOST_PAIRINGS]) -> Self {
         Self { list }
     }
 
     pub const fn list(&self) -> &[Option<Pairing>; MOST_PAIRINGS] {
-        &self.list
+        self.list
     }
 
     pub fn find(&self, token: &[u8]) -> Option<Paired> {
