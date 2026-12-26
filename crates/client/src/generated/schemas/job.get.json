@@ -173,8 +173,8 @@
               },
               "id": {
                 "type": "string",
-                "maxLength": 20,
-                "description": "In hexadecimal, such as \"04A1B2C3\"."
+                "maxLength": 24,
+                "description": "In hexadecimal, such as \"04A1B2C3\". A card of 125 kHz has up to twelve bytes."
               },
               "read": {
                 "type": "integer",

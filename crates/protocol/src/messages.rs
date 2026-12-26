@@ -6800,7 +6800,7 @@ pub mod oxi {
         pub technology: TagReadTechnology,
         /// Such as "mifare_classic_1k".
         pub kind: &'a str,
-        /// In hexadecimal, such as "04A1B2C3".
+        /// In hexadecimal, such as "04A1B2C3". A card of 125 kHz has up to twelve bytes.
         pub id: &'a str,
         /// How many parts of it were read, of all there are: sectors, pages or blocks.
         pub read: u32,
@@ -6817,7 +6817,7 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, self.technology as u64);
             to.text(2, self.kind, 32);
-            to.text(3, self.id, 20);
+            to.text(3, self.id, 24);
             to.number(4, u64::from(self.read));
             to.number(5, u64::from(self.total));
             for item in self.missing.iter().take(16) {

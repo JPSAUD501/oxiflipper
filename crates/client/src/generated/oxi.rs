@@ -4533,7 +4533,7 @@ pub struct TagReadResult {
     /// Such as "mifare_classic_1k".
     #[prost(string, tag = "2")]
     pub kind: ::prost::alloc::string::String,
-    /// In hexadecimal, such as "04A1B2C3".
+    /// In hexadecimal, such as "04A1B2C3". A card of 125 kHz has up to twelve bytes.
     #[prost(string, tag = "3")]
     pub id: ::prost::alloc::string::String,
     /// How many parts of it were read, of all there are: sectors, pages or blocks.

@@ -47,8 +47,8 @@ message TagReadResult {
   TagRead.Technology technology = 1;
   // Such as "mifare_classic_1k".
   string kind = 2 [(size) = {bytes: 32}];
-  // In hexadecimal, such as "04A1B2C3".
-  string id = 3 [(size) = {bytes: 20}];
+  // In hexadecimal, such as "04A1B2C3". A card of 125 kHz has up to twelve bytes.
+  string id = 3 [(size) = {bytes: 24}];
   // How many parts of it were read, of all there are: sectors, pages or blocks.
   uint32 read = 4;
   uint32 total = 5;
