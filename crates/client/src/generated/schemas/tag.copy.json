@@ -40,7 +40,7 @@
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 8,
-        "description": "For 125 kHz: the password that the blank has now, and the one to lock the copy with. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none."
+        "description": "The password that the one to be written has now, and for 125 kHz the one to lock the copy with. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none. An NFC tag can count the wrong ones, so it hears it once, and only after it said no."
       },
       "lock": {
         "type": "string",
@@ -91,6 +91,16 @@
       "is_locked": {
         "type": "boolean",
         "description": "For 125 kHz: whether the copy has a password now."
+      },
+      "why": {
+        "type": "string",
+        "enum": [
+          "NOT_SAID",
+          "PASSWORD",
+          "LOCKED",
+          "NOT_TAKEN"
+        ],
+        "description": "For NO_CHANGE, when the device can tell. PASSWORD: It has a password, and did not hear the right one. LOCKED: It is locked for good. NOT_TAKEN: It said yes, and what it has now is something else."
       }
     },
     "required": [
@@ -99,7 +109,8 @@
       "blank",
       "written",
       "total",
-      "is_locked"
+      "is_locked",
+      "why"
     ]
   }
 }

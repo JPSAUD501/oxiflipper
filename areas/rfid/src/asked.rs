@@ -127,6 +127,11 @@ impl Rfid {
             right_check,
             memory: 0,
             revision: revision(card),
+            // Its number is all that it says.
+            name: "",
+            facts: "",
+            next: 0,
+            missing_lists: "",
         })
     }
 

@@ -14,7 +14,7 @@
 
 use oxiflipper_design::{Alphabet, Icon, Key, Keyboard, Line, Scroll, Signal, Text, Touch, step};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagCopyResultEnd, TagReadTechnology};
-use oxiflipper_rfid::{Card as Badge, t5577};
+use oxiflipper_rfid::{Card as Badge, Protocol, t5577};
 use oxiflipper_tags::{
     Broken, Chosen, Copied, Copying, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Ready, Tag, There, Wanted,
     Wrong,
@@ -47,7 +47,7 @@ pub use work::{Done, First, Found, Half, Listen, Looked, Raw, Recording, Saved, 
 options! {
     pub struct Options {
         /// The type of the last card that was typed in.
-        pub kind: Kind = Kind(oxiflipper_rfid::Protocol::Em4100) => Both("New card", "Cartão novo"),
+        pub kind: Kind = Kind(Protocol::Em4100) => Both("New card", "Cartão novo"),
         /// Eight digits, or nothing.
         pub password: Text<8> = Text::default() => Both("Last password", "Última senha"),
     }
@@ -453,6 +453,35 @@ fn bytes_of(card: &Badge) -> Screen {
     Screen::Bytes { keyboard: keyboard.clone().with_text(digits.as_str()).unwrap_or(keyboard) }
 }
 
+/// What leads to a part, and the kinds of card that are ours.
+const LEADS: [(Lead, u8); WAYS.len() + Protocol::ALL.len()] = {
+    let mut leads = [(Lead::Kind(""), 0); _];
+    let mut at = 0;
+    while at < leads.len() {
+        leads[at] = if at < WAYS.len() { WAYS[at] } else { (Lead::Kind(Protocol::ALL[at - WAYS.len()].name()), 0) };
+        at += 1;
+    }
+    leads
+};
+
+const WAYS: [(Lead, u8); 15] = [
+    (Lead::Tag(TagReadTechnology::Rfid), Part::Reading as u8),
+    (Lead::Entry("tools"), Part::Tools as u8),
+    (Lead::Entry("new"), Part::Tools as u8),
+    (Lead::Entry("add.type"), Part::Tools as u8),
+    (Lead::Entry("unlock.list"), Part::Tools as u8),
+    (Lead::Entry("unlock.ready"), Part::Copying as u8),
+    (Lead::Entry("recordings"), Part::Tools as u8),
+    (Lead::File(".ask.raw"), Part::Tools as u8),
+    (Lead::File(".psk.raw"), Part::Tools as u8),
+    (Lead::Operation(Operation::TagCopy), Part::Copying as u8),
+    (Lead::Operation(Operation::RfidKinds), Part::Tools as u8),
+    (Lead::Operation(Operation::RfidUnlock), Part::Copying as u8),
+    (Lead::Operation(Operation::RfidRecord), Part::Tools as u8),
+    (Lead::Operation(Operation::RfidSend), Part::Tools as u8),
+    (Lead::Operation(Operation::RfidAnalyze), Part::Tools as u8),
+];
+
 impl Area for Rfid {
     const CARD: Card = Card {
         name: "rfid",
@@ -485,23 +514,7 @@ impl Area for Rfid {
         guests: &[],
     };
     const PARTS: u8 = 3;
-    const LEADS: &'static [(Lead, u8)] = &[
-        (Lead::Tag(TagReadTechnology::Rfid), Part::Reading as u8),
-        (Lead::Entry("tools"), Part::Tools as u8),
-        (Lead::Entry("new"), Part::Tools as u8),
-        (Lead::Entry("add.type"), Part::Tools as u8),
-        (Lead::Entry("unlock.list"), Part::Tools as u8),
-        (Lead::Entry("unlock.ready"), Part::Copying as u8),
-        (Lead::Entry("recordings"), Part::Tools as u8),
-        (Lead::File(".ask.raw"), Part::Tools as u8),
-        (Lead::File(".psk.raw"), Part::Tools as u8),
-        (Lead::Operation(Operation::TagCopy), Part::Copying as u8),
-        (Lead::Operation(Operation::RfidKinds), Part::Tools as u8),
-        (Lead::Operation(Operation::RfidUnlock), Part::Copying as u8),
-        (Lead::Operation(Operation::RfidRecord), Part::Tools as u8),
-        (Lead::Operation(Operation::RfidSend), Part::Tools as u8),
-        (Lead::Operation(Operation::RfidAnalyze), Part::Tools as u8),
-    ];
+    const LEADS: &'static [(Lead, u8)] = &LEADS;
     type Options = Options;
     type Work = Work;
     type Found = Found;
@@ -687,8 +700,8 @@ impl Area for Rfid {
 
     fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
         match &mut self.screen {
-            Screen::Naming { is_known: is_known @ false, .. } => *is_known = true,
-            Screen::Naming { saving, .. } => *saving = None,
+            Screen::Naming { saving: saving @ Some(_), .. } => *saving = None,
+            Screen::Naming { is_known, .. } => *is_known = true,
             Screen::Numbers { is_saving, .. } => *is_saving = false,
             Screen::CopyReady { is_looking, .. } | Screen::UnlockReady { is_looking, .. } => *is_looking = false,
             Screen::Recordings(recordings) => recordings.is_stopped = true,
@@ -809,7 +822,7 @@ impl Area for Rfid {
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
         // Another area was over it, so what was being saved may not have been. The person says it again.
         match &mut self.screen {
-            Screen::Naming { saving, .. } => *saving = None,
+            Screen::Naming { is_known, .. } => *is_known = true,
             Screen::Numbers { is_saving, .. } => *is_saving = false,
             _ => {}
         }

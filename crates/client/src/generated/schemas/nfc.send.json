@@ -1,0 +1,90 @@
+{
+  "name": "nfc.send",
+  "description": "Says bytes to the card on the back just as they are, and gives what it answers. For whoever knows the commands of that card: some of them write to it or lock it for good.",
+  "effect": "WRITES_TAG",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "write_tag",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "commands": {
+        "type": "string",
+        "maxLength": 540,
+        "description": "In hexadecimal, with a space between one command and the next. All go to the same card, without a pause that would make it forget. At most 8, and 264 bytes in all."
+      },
+      "how": {
+        "type": "string",
+        "enum": [
+          "COMMANDS",
+          "COMMANDS_A",
+          "COMMANDS_B",
+          "FRAMES_A",
+          "FRAMES_B",
+          "FRAMES_V",
+          "FRAMES_F"
+        ],
+        "description": "COMMANDS: Whole commands of ISO 14443-4, such as an APDU, to a card of type A or B. FRAMES_A: Single frames, once the card was chosen. FRAMES_V: ISO 15693. FRAMES_F: FeliCa. The first byte is the length of the frame."
+      },
+      "wait_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For a frame: how long the card has to begin its answer, up to 1000. 0 is 50."
+      },
+      "has_no_checksum": {
+        "type": "boolean",
+        "description": "For a frame: the checksum is in the bytes already, or the card wants none."
+      }
+    },
+    "required": [
+      "commands"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "stop": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "NO_CARD_THERE",
+          "OTHER_KIND",
+          "SILENCE",
+          "DAMAGED",
+          "TOO_LONG"
+        ],
+        "description": "NONE: Every command has its answer. NO_CARD_THERE: Nothing came. OTHER_KIND: The card does not talk that way. SILENCE: It said nothing to the one after the last answer, or left. DAMAGED: It said something, and that did not come through. TOO_LONG: The answer to the one after the last here had no room."
+      },
+      "uid": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24,
+        "description": "Of the card that was chosen."
+      },
+      "answers": {
+        "type": "string",
+        "maxLength": 640,
+        "description": "In hexadecimal, one to a line, without the checksum. An answer of 4 bits is one byte here."
+      },
+      "answered": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "total": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "stop",
+      "uid",
+      "answers",
+      "answered",
+      "total"
+    ]
+  }
+}

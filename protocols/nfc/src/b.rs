@@ -2,6 +2,7 @@
 
 //! ISO14443-3 type B: how a reader chooses one card, and the card that lets itself be chosen.
 
+use oxiflipper_stays::Stays;
 use oxiflipper_files::{Data, Error, Fault, Line, Part};
 
 use crate::file::{Head, Load, Stored};
@@ -32,7 +33,7 @@ const ANSWER: Cycles = Cycles(9000);
 const LONGEST: u8 = 0x08;
 
 /// Who a card of type B says it is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Identity {
     /// The number of the card. Many make up a new one each time they get a field.
     pub uid: [u8; 4],
@@ -359,6 +360,7 @@ impl<T: Tag> Card for Chip<T> {
 
     fn field_lost(&mut self) {
         self.course.state = State::Idle;
+        self.tag.field_lost();
     }
 }
 

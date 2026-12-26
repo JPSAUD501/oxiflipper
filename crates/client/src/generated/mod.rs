@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 159] = [
+pub const OPERATIONS: [(&str, &str); 169] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -166,6 +166,16 @@ pub const OPERATIONS: [(&str, &str); 159] = [
     ("crash.list", include_str!("schemas/crash.list.json")),
     ("crash.read", include_str!("schemas/crash.read.json")),
     ("crash.delete", include_str!("schemas/crash.delete.json")),
+    ("nfc.undo", include_str!("schemas/nfc.undo.json")),
+    ("nfc.kinds", include_str!("schemas/nfc.kinds.json")),
+    ("nfc.edit", include_str!("schemas/nfc.edit.json")),
+    ("nfc.log", include_str!("schemas/nfc.log.json")),
+    ("nfc.open", include_str!("schemas/nfc.open.json")),
+    ("nfc.listen", include_str!("schemas/nfc.listen.json")),
+    ("nfc.scan", include_str!("schemas/nfc.scan.json")),
+    ("nfc.send", include_str!("schemas/nfc.send.json")),
+    ("page.read", include_str!("schemas/page.read.json")),
+    ("page.write", include_str!("schemas/page.write.json")),
     ("info", include_str!("schemas/info.json")),
     ("files.list", include_str!("schemas/files.list.json")),
     ("files.read", include_str!("schemas/files.read.json")),

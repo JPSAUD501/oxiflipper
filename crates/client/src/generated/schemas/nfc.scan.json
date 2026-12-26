@@ -1,0 +1,33 @@
+{
+  "name": "nfc.scan",
+  "description": "Says every way in which what is on the back answers. A phone can be several cards at once.",
+  "effect": "LISTENS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "speaks": {
+        "type": "string",
+        "maxLength": 320,
+        "description": "One to a line, with the number that it has there: \"Mifare DESFire 04A17C3D5E2F80\". What another one stands on is not here."
+      }
+    },
+    "required": [
+      "speaks"
+    ]
+  }
+}

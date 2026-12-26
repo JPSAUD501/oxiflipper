@@ -12,7 +12,7 @@ oxiflipper_ui::areas! {
     first home: Home = oxiflipper_area_home::Home;
     infrared: Infrared = oxiflipper_area_infrared::Infrared, begun;
     subghz: Subghz = oxiflipper_area_subghz::Subghz, begun;
-    nfc: Nfc = oxiflipper_area_nfc::Nfc;
+    nfc: Nfc = oxiflipper_area_nfc::Nfc, begun;
     rfid: Rfid = oxiflipper_area_rfid::Rfid, begun;
     ibutton: Ibutton = oxiflipper_area_ibutton::Ibutton, begun;
     files: Files = oxiflipper_area_files::Files, begun;

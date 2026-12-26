@@ -1,0 +1,32 @@
+{
+  "name": "nfc.log",
+  "description": "Shows what a reader and the device said to each other since `tag.use` began. Only while the card is on.",
+  "effect": "READS",
+  "isPlanned": true,
+  "tool": "look",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "frames": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many frames there were, also those that are not here. 0 is also when no card is on."
+      },
+      "log": {
+        "type": "string",
+        "maxLength": 640,
+        "description": "The last ones, one to a line: R for the reader or C for the card, the time since the one before, and the bytes. As in \"R 12.0 ms 30 04 26 EE\". A line that ends in an ellipsis was longer."
+      }
+    },
+    "required": [
+      "frames",
+      "log"
+    ]
+  }
+}
