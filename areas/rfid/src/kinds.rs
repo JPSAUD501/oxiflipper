@@ -75,8 +75,7 @@ static NUMBERS: [RfidKindsResultNumber<'static>; before(Kind::ALL.len())] = {
         let mut one = 0;
         while one < of.len() {
             let (words, most) = of[one];
-            numbers[next] =
-                RfidKindsResultNumber { name: words.0, most: most as u32, most_high: (most >> 32) as u32 };
+            numbers[next] = RfidKindsResultNumber { name: words.0, most: most as u32, most_high: (most >> 32) as u32 };
             (one, next) = (one + 1, next + 1);
         }
         at += 1;

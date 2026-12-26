@@ -32,6 +32,11 @@ pub async fn open(path: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> 
         tell.fact(Found::Recording(recording)).await;
         return Ok(());
     }
+    open_card(path, files, tell).await
+}
+
+/// Gives the card of a `.rfid` file.
+pub async fn open_card(path: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
     let (card, password) = read_card(files, place(path)?).await?;
     tell.fact(Found::Card { card, password }).await;
     Ok(())
