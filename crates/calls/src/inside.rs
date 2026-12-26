@@ -3,6 +3,7 @@
 mod air;
 mod bluetooth;
 mod cards;
+mod computer;
 mod hardware;
 mod nfc;
 mod one_wire;
@@ -13,13 +14,17 @@ use core::{cell::RefCell, fmt::Write as _};
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
     Answer as Known, App, Ask, BatteryDetails, Block, Bytes, Change, Crypt, Deed, Device, Entry, Fact, Files, Glow,
-    Language, LogLevel, MOST_FACTS, Modules, NoKey, NoRandom, Note, Over, Part, Random, Rgb, Right, SAMPLES, STROKES,
-    Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name,
+    Language, LogLevel, MOST_FACTS, Modules, News, NoKey, NoRandom, Note, Over, Part, Random, Rgb, Right, SAMPLES,
+    STROKES, Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
     Answer, BLOCKS, Beats, Called, DESK, Did, Ends, Event, LONGEST_FACTS, LONGEST_NAME, NO_MORE, REQUEST, ROW, Request,
-    Told, Tune, Wish, entries, read_reply,
+    Told, Tune, Wish,
+    computer::LED,
+    entries,
+    news::Letter,
+    read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -115,14 +120,17 @@ impl<A: App> Inside<A> {
                 return if is_for_it { Ok(air::pulses(app, part, most, with, firmware)) } else { Err(TooMuch) };
             }
             (Kept::News, Some(app)) => {
-                // An app without rights hears none, and then these take no room in it.
-                let has_none = const { A::RIGHTS.bits() == 0 };
+                // An app without rights only hears of letters, and then the others take no room in it.
+                let has_none = const { A::RIGHTS.bits() == 0 && !A::IS_LED };
                 let raw =
                     if const { A::RIGHTS.has(Right::Radio) } { air::raw(app, length, with, firmware) } else { None };
                 let did = match raw {
                     Some(did) => did,
-                    None if has_none => Change::Stay,
-                    None => news(app, length, with, firmware)?,
+                    None if has_none => {
+                        letter(length, firmware).map_or(Change::Stay, |letter| app.news(News::Typed(letter), with))
+                    }
+                    None if const { A::IS_LED } => news::<A, LONGEST_LED>(app, length, with, firmware)?,
+                    None => news::<A, LONGEST_NEWS>(app, length, with, firmware)?,
                 };
                 let did = close(app, Some(did.by_itself()), with);
                 (&*app, did)
@@ -297,10 +305,17 @@ fn strokes<A: App>(app: &mut A, from: u32, most: u8, with: &mut With<'_>, firmwa
 
 /// How long a message with news is at most. In front of them is what every event has.
 const LONGEST_NEWS: usize = ROW + 128;
+/// The same for an app that a program leads.
+const LONGEST_LED: usize = LED + 128;
 
 #[inline(never)]
-fn news<A: App>(app: &mut A, length: usize, with: &mut With<'_>, firmware: &Shared<'_>) -> Result<Change, TooMuch> {
-    let mut bytes = [0; LONGEST_NEWS];
+fn news<A: App, const MOST: usize>(
+    app: &mut A,
+    length: usize,
+    with: &mut With<'_>,
+    firmware: &Shared<'_>,
+) -> Result<Change, TooMuch> {
+    let mut bytes = [0; MOST];
     let bytes = bytes.get_mut(..length).ok_or(TooMuch)?;
     // Out of the desk, because the app may ask for something while it is at it.
     bytes.copy_from_slice(&firmware.borrow_mut().desk()[..length]);
@@ -310,6 +325,14 @@ fn news<A: App>(app: &mut A, length: usize, with: &mut With<'_>, firmware: &Shar
     let told: Told<'_> = told.open().map_err(|Bad| TooMuch)?;
     let did = told.tell::<A, _>(|news| app.news(news, with)).map_err(|Bad| TooMuch)?;
     Ok(did.unwrap_or(Change::Stay))
+}
+
+/// What a person typed on a computer.
+fn letter(length: usize, firmware: &Shared<'_>) -> Option<char> {
+    let mut firmware = firmware.borrow_mut();
+    let called: Called<'_> = Reader::new(firmware.desk().get(..length)?).take().ok()?;
+    let Event::News(told) = called.event else { return None };
+    told.open().ok().map(|Letter::Typed(letter)| letter)
 }
 
 /// The facts wait here, because the app reads its file through the desk between two of them.

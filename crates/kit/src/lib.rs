@@ -13,6 +13,7 @@
 
 mod about;
 mod app;
+mod command;
 mod day;
 mod device;
 mod disk;
@@ -37,19 +38,21 @@ mod words;
 
 pub use about::{About, Group, License, Origin};
 pub use app::{Answer, App, Ask, Bytes, Change, MOST_FACTS, OldFile, With};
+pub use command::{Command, Word};
 pub use day::is_day;
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom};
 pub use disk::NewDisk;
 pub use files::{Entry, Fault, Files, Over, Space, Trouble, read_lines, save_lines};
 pub use folders::{Copying, Erasing, Walk, free_file, path_in};
 pub use hardware::{
-    AppIdentity, Ban, Band, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, Buttons, By, Came,
-    CardId, ContactKey, ContactKeys, DataBits, DiskIdentity, Drive, Ending, Endpoint, EndpointKind, Family, Flaw,
-    Frequency, Hardware, I2C_STEPS, I2c, I2cAddress, I2cStep, Infrared, KeyRole, LONGEST_COMMAND, Lasts, Layer, Leaves,
-    MADE, Making, Missing, Nature, News, Nfc, NfcCard, NoHardware, ON_BUS, OnBus, OneWire, PULSES, Parity, Part, Pin,
-    Pins, Power, Pull, Radio, Refusal, Region, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift,
-    Spi, SpiMode, SpiSettings, Stops, SubGhz, Technology, Terminal, Try, Tuning, Usb, UsbClass, UsbInterface, UsbRole,
-    Way, Which, WireChip, WireTalk,
+    AppIdentity, Ban, Band, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, Button, Buttons,
+    By, CARD_ANSWER, Came, CardId, ContactKey, ContactKeys, DataBits, DiskIdentity, Drive, Ending, Endpoint,
+    EndpointKind, Family, Flaw, Frequency, Hardware, I2C_STEPS, I2c, I2cAddress, I2cStep, Infrared, KeyRole,
+    LONGEST_COMMAND, Lasts, Layer, Leader, Leaves, Led, MADE, MESSAGE, Making, Missing, Mistake, Nature, News, Nfc,
+    NfcCard, NoHardware, ON_BUS, OnBus, OneWire, PULSES, Parity, Part, Pin, Pins, Power, Pull, Radio, Refusal, Region,
+    Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Session, Shift, SmartCard, Spi, SpiMode,
+    SpiSettings, Stops, SubGhz, Technology, Terminal, Try, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way, Which,
+    WireChip, WireTalk,
 };
 pub use known::{BatteryDetails, Fact, Modules};
 pub use log::{LONGEST_LOG, LogLevel};
@@ -58,6 +61,8 @@ pub use next::Next;
 pub use note_name::{key_named, name_of_key};
 /// Names, pairings and characteristics, for [`Bluetooth`].
 pub use oxiflipper_bluetooth as bluetooth;
+/// What a smart card says and hears, for [`UsbRole::SmartCard`].
+pub use oxiflipper_ccid as ccid;
 /// What the firmware has for its own screens: the colors of [`Device::light`], whether two paths are one, and names for
 /// files that nobody typed.
 pub use oxiflipper_design::{Hsv, NameWords, NewName, Rgb, inside, is_same_path};
@@ -78,6 +83,8 @@ pub use oxiflipper_rfid_words as rfid_words;
 pub use oxiflipper_signal as signal;
 /// Codes and presets, for [`SubGhz`].
 pub use oxiflipper_subghz as subghz;
+/// Keys, colors and the cursor, for [`Terminal`].
+pub use oxiflipper_terminal as terminal;
 /// What was typed after the name of a command, for [`News::Command`].
 pub use oxiflipper_terminal::Arguments;
 pub use path::{file_named, name_of};
@@ -99,4 +106,10 @@ pub mod cards {
     pub use oxiflipper_iso15693 as iso15693;
     pub use oxiflipper_slix as slix;
     pub use oxiflipper_st25tb as st25tb;
+}
+
+/// The bytes of protobuf, for an app that talks to something that speaks it. A message is a type of the app that takes and
+/// gives its fields one by one.
+pub mod protobuf {
+    pub use oxiflipper_protocol::{Broken, Read, Value, Write, Writer, read};
 }

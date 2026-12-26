@@ -9,8 +9,8 @@ use oxiflipper_calls::{
 };
 use oxiflipper_design::{Canvas, Fact, Frame, Key, Line, Moment, Scroll, Signal, Text, Touch, Turn, View};
 use oxiflipper_kit::{
-    Battery, Block, Clock, Device, Entry, LONGEST_LOG, Language, Leaves, LogLevel, MADE, NOTES, Naming, News, NoKey,
-    Note, Part, Rights, SAMPLES, SLOTS, STROKES, Sound, Stroke, Trouble, Units, bluetooth::Name, signal::Pulse,
+    Battery, Block, Clock, Device, Entry, LONGEST_LOG, Language, Leaves, Led, LogLevel, MADE, NOTES, Naming, News,
+    NoKey, Note, Part, Rights, SAMPLES, SLOTS, STROKES, Sound, Stroke, Trouble, Units, bluetooth::Name, signal::Pulse,
 };
 
 use crate::{
@@ -370,7 +370,10 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
                     let request = asked(copy(&mut self.cage, &mut request, length)?)?;
                     let length = if let Some(asks) = Asks::of(request)? {
                         let screen = self.screen;
-                        let press = || screen.0.borrow().press(event, turn);
+                        // What the program presses that leads the app is a key that the person let it press.
+                        let is_led = matches!(news, Some(News::Led(Led::Press(_) | Led::Tap(_))));
+                        let led = || Press { sends: true, commits: false };
+                        let press = || if is_led { led() } else { screen.0.borrow().press(event, turn) };
                         let Self { cage, files, drivers, guard, .. } = self;
                         hardware::act(cage, files, drivers, guard, press, asks).await
                     } else if let Some(heard) = hear(&mut self.sound, request) {
@@ -637,6 +640,7 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::ContactKey(_)
         | Request::OneWire(_)
         | Request::Wired(_)
+        | Request::Computer(_)
         | Request::Bluetooth(_)
         | Request::OwnKey
         | Request::UseSlot { .. } => return Err(End::Nonsense.into()),

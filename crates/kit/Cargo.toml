@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
+oxiflipper-ccid = { path = "../../protocols/ccid" }
 oxiflipper-design.workspace = true
 oxiflipper-felica = { path = "../../protocols/felica" }
 oxiflipper-files.workspace = true
@@ -17,6 +18,7 @@ oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../../protocols/iso15693" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-protocol.workspace = true
 oxiflipper-rfid = { path = "../../protocols/rfid" }
 oxiflipper-rfid-words = { path = "../rfid-words" }
 oxiflipper-signal.workspace = true

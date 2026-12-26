@@ -104,7 +104,9 @@ impl<A: App> Shell<A> {
         // What a touch began ends here, and so does what the person does on the screen that the program used: whoever hits
         // Back wants that. What came from under what is over now goes on.
         let is_same = self.app.place() == before.place && self.app.work() == before.work;
-        if was_acting && is_same && before.work.is_some() && !self.is_covered() {
+        // An app with a screen of its own sends without a work.
+        let is_at_it = before.work.is_some() || self.app.nature().is_sending();
+        if was_acting && is_same && is_at_it && !self.is_covered() {
             self.answered = None;
             self.stop_here();
         }

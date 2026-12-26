@@ -6,6 +6,8 @@
 mod air;
 #[path = "guest/cards.rs"]
 mod cards;
+#[path = "guest/computer.rs"]
+mod computer;
 #[path = "guest/driver.rs"]
 mod driver;
 #[path = "guest/wires.rs"]

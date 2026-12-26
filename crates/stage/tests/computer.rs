@@ -191,7 +191,7 @@ impl Does for Sensor {
             News::Bytes(Part::Bluetooth, 1, bytes) => self.told.extend(bytes),
             News::Command(line) => {
                 let terminal = with.hardware.terminal();
-                assert_eq!(terminal.print(if line == "read" { "21" } else { "?" }), Ok(()));
+                assert!(terminal.print(if line == "read" { "21" } else { "?" }).is_ok());
                 assert_eq!(terminal.done(), Ok(()));
             }
             _ => {}
@@ -219,5 +219,5 @@ fn what_could_type_takes_the_right_to_type() {
 fn a_command_in_the_terminal_is_answered() {
     let mut stage = stage::<Sensor>();
     assert!(stage.news(News::Command("read")));
-    assert_eq!(stage.done().last().map(|done| &done.act), Some(&Act::Prints("21".to_owned())));
+    assert_eq!(stage.printed(), "21");
 }

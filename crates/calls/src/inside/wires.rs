@@ -33,19 +33,6 @@ impl Far<'_, '_> {
             Ok(())
         })
     }
-
-    /// Gives as much as there is room for, and says how much that was.
-    fn give<'b>(&mut self, bytes: &'b [u8], wired: impl Fn(&'b [u8]) -> Wired<'b>) -> Result<usize, Refusal> {
-        let mut given = 0;
-        for (piece, _) in pieces(bytes, ROW) {
-            let count = usize::from(self.find_wire::<u16>(wired(piece))?).min(piece.len());
-            given += count;
-            if count < piece.len() {
-                break;
-            }
-        }
-        Ok(given)
-    }
 }
 
 impl Pins for Far<'_, '_> {
@@ -208,7 +195,7 @@ impl Spi for Far<'_, '_> {
     }
 
     fn reply(&mut self, bytes: &[u8]) -> Result<usize, Refusal> {
-        self.give(bytes, Wired::Reply)
+        self.give(GROUP, bytes, Wired::Reply)
     }
 }
 
@@ -226,7 +213,7 @@ impl Serial for Far<'_, '_> {
     }
 
     fn write(&mut self, port: SerialPort, bytes: &[u8]) -> Result<usize, Refusal> {
-        self.give(bytes, |piece| Wired::Write(port, piece))
+        self.give(GROUP, bytes, |piece| Wired::Write(port, piece))
     }
 
     fn close(&mut self, port: SerialPort) {

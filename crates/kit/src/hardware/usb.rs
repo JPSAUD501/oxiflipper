@@ -3,6 +3,7 @@
 use crate::{
     Refusal, Right,
     bluetooth::Name,
+    ccid::{Atr, Status},
     hid::{Report, UsbIdentity},
 };
 
@@ -26,7 +27,17 @@ pub trait Usb {
     /// The answer to a [`News::Request`](crate::News::Request): what the computer asked for, nothing when it only told
     /// something, and None when the app does not know it. The computer waits for a second or more.
     fn answer(&mut self, answer: Option<&[u8]>) -> Result<(), Refusal>;
+
+    /// Puts the card in the reader of [`UsbRole::SmartCard`], or takes it out. It is in as the role begins. One that goes in
+    /// is a new one to the computer, which hears of it.
+    fn put_card(&mut self, is_in: bool) -> Result<(), Refusal>;
+
+    /// The answer to a [`News::CardAsked`](crate::News::CardAsked): up to [`CARD_ANSWER`] bytes, and how it went.
+    fn answer_card(&mut self, answer: &[u8], status: Status) -> Result<(), Refusal>;
 }
+
+/// The longest answer to a short command.
+pub const CARD_ANSWER: usize = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UsbRole<'a> {
@@ -44,6 +55,19 @@ pub enum UsbRole<'a> {
     Disk { file: &'a str, is_read_only: bool, identity: &'a DiskIdentity },
     /// Something that only the app knows.
     Class(&'a UsbClass<'a>),
+    /// A reader of smart cards with a card in it, which is the app. The firmware does all that the reader does, so the app
+    /// only hears [`News::CardOn`](crate::News::CardOn) and whole commands, with [`News::CardAsked`](crate::News::CardAsked).
+    SmartCard(&'a SmartCard),
+}
+
+/// What a computer finds in the reader.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SmartCard {
+    /// None is the made-up one of the firmware's reader. A computer that only takes the readers that it knows needs the
+    /// numbers of one of those.
+    pub reader: Option<UsbIdentity>,
+    /// How the card says hello when it is turned on.
+    pub hello: Atr,
 }
 
 /// What a disk says of itself.
@@ -147,6 +171,24 @@ impl<'a> UsbClass<'a> {
     }
 }
 
+impl UsbClass<'_> {
+    pub const INTERFACES: usize = 8;
+    /// The chip has seven numbers beside that of the device itself, each in two directions.
+    pub const ENDPOINTS: usize = 14;
+
+    fn is_possible(&self) -> bool {
+        let is_joined =
+            |(at, one): (usize, &UsbInterface<'_>)| usize::from(one.parts_after) < self.interfaces.len() - at;
+        let endpoints = || self.interfaces.iter().flat_map(|interface| interface.endpoints);
+        let is_alone = |one: &Endpoint<'_>| {
+            endpoints().filter(|other| (other.number, other.way) == (one.number, one.way)).count() == 1
+        };
+        (1..=Self::INTERFACES).contains(&self.interfaces.len())
+            && self.interfaces.iter().enumerate().all(is_joined)
+            && endpoints().all(|one| one.is_possible() && is_alone(one))
+    }
+}
+
 impl<'a> UsbInterface<'a> {
     /// One by itself, for a driver that the computer has.
     pub const fn new(class: [u8; 3], extra: &'a [u8], endpoints: &'a [Endpoint<'a>]) -> Self {
@@ -159,9 +201,26 @@ impl Endpoint<'_> {
     pub const fn new(number: u8, way: Way, kind: EndpointKind) -> Self {
         Self { number, way, kind, size: 64, extra: &[] }
     }
+
+    fn is_possible(&self) -> bool {
+        let has_size = match self.kind {
+            // A cable of this speed has no others.
+            EndpointKind::Bulk => matches!(self.size, 8 | 16 | 32 | 64),
+            EndpointKind::Interrupt { every } => (1..=64).contains(&self.size) && every > 0,
+        };
+        (1..=7).contains(&self.number) && has_size
+    }
 }
 
 impl UsbRole<'_> {
+    /// Whether a computer could find it as it is described. If not it is [`Refusal::NotPossible`].
+    pub fn is_possible(&self) -> bool {
+        match self {
+            Self::Class(class) => class.is_possible(),
+            Self::Controls(_) | Self::Serial | Self::TwoSerials | Self::Disk { .. } | Self::SmartCard(_) => true,
+        }
+    }
+
     /// What the app has to be allowed. A device for people (HID) could type, whatever else it says that it is.
     pub fn right(&self) -> Right {
         const HID: u8 = 3;
@@ -170,7 +229,9 @@ impl UsbRole<'_> {
             Self::Class(class) if class.class[0] == HID || class.interfaces.iter().any(|one| one.class[0] == HID) => {
                 Right::Keyboard
             }
-            Self::Serial | Self::TwoSerials | Self::Disk { .. } | Self::Class(_) => Right::Accessory,
+            Self::Serial | Self::TwoSerials | Self::Disk { .. } | Self::Class(_) | Self::SmartCard(_) => {
+                Right::Accessory
+            }
         }
     }
 }

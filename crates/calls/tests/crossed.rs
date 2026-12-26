@@ -8,6 +8,8 @@ mod air;
 mod bluetooth;
 #[path = "crossed/cards.rs"]
 mod cards;
+#[path = "crossed/computer.rs"]
+mod computer;
 #[path = "crossed/device.rs"]
 mod device;
 #[path = "crossed/files.rs"]
@@ -19,14 +21,14 @@ mod wires;
 
 use oxiflipper_calls::{
     Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, NO_MORE, REQUEST, Reader, Request,
-    Rest, Said, Tune, Wish, Writer, answer_bluetooth, put_answer, put_entry, put_news, put_reply, read_facts,
-    read_pulses, read_samples, read_strokes, show,
+    Rest, Said, Tune, Wish, Writer, answer_bluetooth, answer_computer, put_answer, put_entry, put_news, put_reply,
+    read_facts, read_pulses, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Action, Content, Drawing, Fact, Key, Line, Message, Picture, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Block, Both, Bytes, Card, Change, Crypt, Device, Family, Files, Group, Hardware, Language,
-    LogLevel, News, Next, NoKey, Note, OldFile, Origin, Over, Part, Rights, SAMPLES, Scene, Shipped, Sound, Step,
-    Stroke, Trouble, With, file_named, signal::Pulse,
+    About, Answer, App, Ask, Block, Both, Bytes, Card, Change, Command, Crypt, Device, Family, Files, Group, Hardware,
+    Language, LogLevel, News, Next, NoKey, Note, OldFile, Origin, Over, Part, Rights, SAMPLES, Scene, Shipped, Sound,
+    Step, Stroke, Trouble, With, file_named, signal::Pulse,
 };
 use oxiflipper_stage::{Slot, Stage};
 
@@ -72,6 +74,7 @@ impl Outside<'_> {
             Request::ContactKey(ask) => cards::contact_key(ask.open().ok()?, self.hardware.contact_keys()),
             Request::OneWire(ask) => cards::one_wire(ask.open().ok()?, self.hardware.one_wire(), &mut more),
             Request::Wired(ask) => wires::act(ask.open().ok()?, self.begun, self.hardware, &mut more),
+            Request::Computer(ask) => answer_computer(self.hardware, ask.open().ok()?, &mut more),
             Request::Bluetooth(ask) => answer_bluetooth(self.hardware.bluetooth(), ask.open().ok()?, &mut more),
             _ => return None,
         };
@@ -185,6 +188,7 @@ impl Firmware for Outside<'_> {
             | Request::ContactKey(_)
             | Request::OneWire(_)
             | Request::Wired(_)
+            | Request::Computer(_)
             | Request::Bluetooth(_)) => {
                 self.act(request, to).expect("the app follows the rules");
             }
@@ -368,6 +372,8 @@ impl<A: App> App for Crossed<A> {
     const SCENES: &'static [Scene] = A::SCENES;
     const EXPLAINS: &'static [Family] = A::EXPLAINS;
     const FILES: &'static [Shipped] = A::FILES;
+    const COMMAND: Option<Command> = A::COMMAND;
+    const IS_LED: bool = A::IS_LED;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
         let mut app = Self::new();

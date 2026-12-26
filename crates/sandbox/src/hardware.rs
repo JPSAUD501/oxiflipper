@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_calls::{
-    KeyUse, NfcRequest, OnAir, OnBluetooth, REQUEST, Request, RfidUse, Wave, Ways, WireUse, Wired, Writer, put_answer,
+    Computer, KeyUse, NfcRequest, OnAir, OnBluetooth, REQUEST, Request, RfidUse, UsbRoleBytes, Wave, Ways, WireUse,
+    Wired, Writer, put_answer,
 };
 use oxiflipper_design::Line;
 use oxiflipper_kit::{
-    Came, KeyRole, LONGEST_COMMAND, Part, Refusal, Role,
+    Came, KeyRole, LONGEST_COMMAND, Part, Refusal, Role, UsbRole,
     nfc::{Frame, Listen, Send, Step},
 };
 
@@ -28,6 +29,7 @@ pub(crate) enum Asks<'a> {
     Wired(Wired<'a>),
     OneWire(WireUse<'a>),
     Bluetooth(OnBluetooth<'a>),
+    Computer(Computer<'a>),
 }
 
 impl<'a> Asks<'a> {
@@ -43,6 +45,7 @@ impl<'a> Asks<'a> {
             Request::Wired(ask) => ask.open().map(Self::Wired),
             Request::OneWire(ask) => ask.open().map(Self::OneWire),
             Request::Bluetooth(ask) => ask.open().map(Self::Bluetooth),
+            Request::Computer(ask) => ask.open().map(Self::Computer),
             _ => return Ok(None),
         };
         asks.map(Some).map_err(|_| End::Nonsense)
@@ -117,6 +120,10 @@ pub(crate) async fn act(
             }),
             refused => refused,
         },
+        Asks::Computer(ask) => match guard.check(&ask, press) {
+            Ok(()) => computer(files, drivers, ask, &mut to).await.inspect(|()| guard.done(&ask)),
+            refused => refused,
+        },
     };
     // What does not fit is a mistake of the driver, and the app is not to blame for it.
     let done = done.and_then(|()| to.finish().ok_or(Refusal::Broken));
@@ -150,6 +157,20 @@ async fn air(
         *file = place(files, file, false, whole).await?;
     }
     drivers.air(ask, to).await
+}
+
+async fn computer(
+    files: &mut impl Files,
+    drivers: &mut impl Drivers,
+    ask: Computer<'_>,
+    to: &mut Writer<'_>,
+) -> Result<(), Refusal> {
+    let Computer::Be(role) = ask else { return drivers.computer(ask, to).await };
+    let Some((file, is_read_only, identity)) = role.disk() else { return drivers.computer(ask, to).await };
+    let whole = &mut Line::default();
+    let file = place(files, file, !is_read_only, whole).await?;
+    let role = UsbRole::Disk { file, is_read_only, identity: &identity };
+    drivers.computer(Computer::Be(UsbRoleBytes::Given(&role)), to).await
 }
 
 async fn rfid(files: &mut impl Files, drivers: &mut impl Drivers, ask: RfidUse<'_>) -> Result<(), Refusal> {

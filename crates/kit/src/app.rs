@@ -3,8 +3,8 @@
 use oxiflipper_design::{Drawing, Fact, LONGEST, Line, Signal, Touch, Turn, View};
 
 use crate::{
-    About, Battery, Clock, Device, Family, Files, Hardware, Language, Naming, News, Next, Part, Random, Rights, Scene,
-    Shipped, Sound, Stroke, Through, Typed, Units, signal::Pulse,
+    About, Battery, Clock, Command, Device, Family, Files, Hardware, Language, Naming, News, Next, Part, Random,
+    Rights, Scene, Shipped, Sound, Stroke, Through, Typed, Units, signal::Pulse,
 };
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
@@ -25,6 +25,14 @@ pub trait App: Sized {
     const SCENES: &'static [Scene];
     /// The files that come with it, which are not in memory while it runs.
     const FILES: &'static [Shipped] = &[];
+    /// What a person can type in the terminal for it, with [`Right::Terminal`](crate::Right::Terminal). The line comes as a
+    /// [`News::Command`](crate::News::Command), without the word. When the app is not open, the device opens it for that one
+    /// line, with no screen, and closes it when it is [`done`](crate::Terminal::done) or the person pressed Ctrl+C. There
+    /// nobody presses a key, so nothing begins that takes one.
+    const COMMAND: Option<Command> = None;
+    /// Whether a program that the person paired can open it and lead it: see [`Leader`](crate::Leader). The device refuses
+    /// that for every other app.
+    const IS_LED: bool = false;
 
     /// `file` is one that the person chose elsewhere, to open with this app. Its name starts with `/`.
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self;

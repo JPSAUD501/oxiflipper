@@ -7,6 +7,7 @@ use oxiflipper_kit::{App, Ending, News, Part, Refusal, Right, Rights, Try, hid::
 use crate::{
     air::AirNews,
     cards::CardNews,
+    computer::ComputerNews,
     hardware::{Item, ROW, Rest, Row},
     nfc::NfcNews,
     wire::{Bad, Writer, crosses_as},
@@ -34,6 +35,11 @@ pub enum Told<'a> {
     Silence(Part),
     Tried(Part, Try),
     Served(Part),
+    /// Whether what is at the other end sleeps.
+    Asleep(Part, bool),
+    /// A channel takes more again.
+    Room(Part, u8),
+    Typed(char),
     /// It has an [`AirNews`].
     Air(Rest<'a>),
     /// It has a [`NfcNews`].
@@ -42,6 +48,8 @@ pub enum Told<'a> {
     Cards(Rest<'a>),
     /// It has a [`PinNews`].
     Pins(Rest<'a>),
+    /// It has a [`ComputerNews`].
+    Computer(Rest<'a>),
 }
 
 crosses_as!(Told<'a> {
@@ -62,6 +70,10 @@ crosses_as!(Told<'a> {
     14 => Served(part),
     15 => Cards(news),
     16 => Air(news),
+    17 => Typed(letter),
+    18 => Asleep(part, is_asleep),
+    19 => Room(part, channel),
+    20 => Computer(news),
 });
 
 /// With one of these an app hears pulses that no protocol made.
@@ -86,6 +98,9 @@ pub fn put_news(news: &News<'_>, to: &mut Writer<'_>) -> bool {
         News::Silence(part) => Told::Silence(part),
         News::Tried(part, how) => Told::Tried(part, how),
         News::Served(part) => Told::Served(part),
+        News::Asleep(part, is_asleep) => Told::Asleep(part, is_asleep),
+        News::Room(part, channel) => Told::Room(part, channel),
+        News::Typed(letter) => Told::Typed(letter),
         news => {
             if let Some(news) = AirNews::of(news) {
                 to.put(Told::Air(Rest::FOLLOWS));
@@ -104,6 +119,11 @@ pub fn put_news(news: &News<'_>, to: &mut Writer<'_>) -> bool {
             }
             if let Some(news) = PinNews::of(news) {
                 to.put(Told::Pins(Rest::FOLLOWS));
+                to.put(news);
+                return true;
+            }
+            if let Some(news) = ComputerNews::of(news) {
+                to.put(Told::Computer(Rest::FOLLOWS));
                 to.put(news);
                 return true;
             }
@@ -132,11 +152,27 @@ impl<'a> Told<'a> {
             Self::Silence(part) => hear(News::Silence(part)),
             Self::Tried(part, how) => hear(News::Tried(part, how)),
             Self::Served(part) => hear(News::Served(part)),
+            Self::Asleep(part, is_asleep) => hear(News::Asleep(part, is_asleep)),
+            Self::Room(part, channel) => hear(News::Room(part, channel)),
+            Self::Typed(letter) => hear(News::Typed(letter)),
             Self::Air(news) if const { A::RIGHTS.has(Right::Radio) } => return news.open::<AirNews<'_>>()?.tell(hear),
             Self::Nfc(news) if const { A::RIGHTS.has(Right::Card) } => news.open::<NfcNews<'_>>()?.tell(hear),
             Self::Pins(news) if const { A::RIGHTS.has(Right::Pins) } => news.open::<PinNews<'_>>()?.tell(hear),
             Self::Cards(news) if const { A::RIGHTS.has(Right::Card) } => news.open::<CardNews>()?.tell(hear),
-            Self::Pulses(..) | Self::Air(_) | Self::Nfc(_) | Self::Cards(_) | Self::Pins(_) => return Ok(None),
+            Self::Computer(news) if const { A::RIGHTS.and(ComputerNews::RIGHTS).bits() != 0 || A::IS_LED } => {
+                return Ok(news.open::<ComputerNews<'_>>()?.tell::<A, _>(hear));
+            }
+            Self::Computer(_) | Self::Pulses(..) | Self::Air(_) | Self::Nfc(_) | Self::Cards(_) | Self::Pins(_) => {
+                return Ok(None);
+            }
         }))
     }
 }
+
+/// The one [`Told`] that takes no right, with the same number. An app without any only reads this one, and so nothing of the
+/// others is in its program.
+pub(crate) enum Letter {
+    Typed(char),
+}
+
+crosses_as!(Letter { 17 => Typed(letter) });

@@ -128,6 +128,8 @@ pub enum Request<'a> {
     Rfid(Rest<'a>),
     /// It has a [`KeyUse`](crate::KeyUse).
     ContactKey(Rest<'a>),
+    /// It has a [`Computer`](crate::Computer).
+    Computer(Rest<'a>),
     /// It has an [`OnBluetooth`](crate::OnBluetooth).
     Bluetooth(Rest<'a>),
     /// It has a [`Wired`](crate::Wired).
@@ -205,6 +207,7 @@ crosses_as!(Request<'a> {
     40 => OnAir(ask),
     41 => OwnKey,
     42 => UseSlot { slot, crypt, start, blocks },
+    43 => Computer(ask),
 });
 
 crosses_whole!(Space { total, free });
