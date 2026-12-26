@@ -15,7 +15,7 @@ use oxiflipper_design::{Color, Pattern};
 use oxiflipper_parts::light::{self, ADDRESS};
 use oxiflipper_services::{
     battery::Use,
-    colors::{LIGHTS, Look, Rgb},
+    colors::{LIGHTS, Look, Rgb, Told},
     glow::{Comfort, Guest, Layers},
     log::Level,
 };
@@ -36,7 +36,9 @@ struct State {
     comfort: Comfort,
     /// What the LEDs that the person put there show.
     colors: Option<Look>,
-    /// The same, while the person tries colors out.
+    /// Whether the pin of the motor is their wire. It still is when the person no longer has them, until they are off.
+    has_wire: bool,
+    /// The same as `colors`, while the person tries colors out.
     trial: Option<[Rgb; LIGHTS]>,
 }
 
@@ -45,11 +47,13 @@ static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
     said: None,
     comfort: Comfort::MOST,
     colors: None,
+    has_wire: false,
     trial: None,
 });
 /// Nobody but the firmware sets the lights.
 pub const NO_GUEST: Guest = Guest { color: None, display: None, is_alone: false };
 static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static WENT_OUT: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 fn change(act: impl FnOnce(&mut State)) {
     STATE.lock(act);
@@ -101,6 +105,14 @@ pub fn turn_off() {
     change(|state| state.layers.is_dark = true);
 }
 
+/// Waits until that is done, for who restarts the device after it. The LEDs of any color would go on with what they show
+/// through an update and the recovery, which know nothing of them. It takes 0.2 s, and has no end when the part of the
+/// lights does not answer, so it wants a limit.
+#[expect(dead_code, reason = "who ends the device in every way is not here yet")]
+pub async fn went_out() {
+    WENT_OUT.wait().await;
+}
+
 /// How the person likes it.
 pub fn set_comfort(comfort: Comfort) {
     change(|state| state.comfort = comfort);
@@ -113,7 +125,10 @@ pub fn comfort() -> Comfort {
 /// The person has LEDs of any color behind the display, and this is what they show. None is for the light that every
 /// Flipper has.
 pub fn set_colors(colors: Option<Look>) {
-    change(|state| state.colors = colors);
+    change(|state| {
+        state.colors = colors;
+        state.has_wire |= colors.is_some();
+    });
 }
 
 /// They show these for now, and what the settings say again with none. Without the LEDs it does nothing.
@@ -123,13 +138,14 @@ pub fn try_colors(lights: Option<[Rgb; LIGHTS]>) {
 
 /// Whether the pin of the motor is the wire of those LEDs.
 pub fn has_colors() -> bool {
-    STATE.lock(|state| state.colors.is_some())
+    STATE.lock(|state| state.has_wire)
 }
 
 #[embassy_executor::task]
 pub async fn run(bus: &'static Bus, motor: &'static Turns<Motor>) {
+    let mut told = Told::default();
     loop {
-        let Err(error) = shine(bus, motor).await;
+        let Err(error) = shine(bus, motor, &mut told).await;
         // The device works in the dark too, so it goes on.
         log::say!(Level::Warning, "light", "it does not answer: {error:?}");
         Timer::after_secs(1).await;
@@ -153,7 +169,7 @@ fn age(now: Instant, since: Instant) -> u32 {
     now.saturating_duration_since(since).as_millis() as u32
 }
 
-async fn shine(bus: &Bus, motor: &Turns<Motor>) -> Result<Infallible, Error> {
+async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infallible, Error> {
     let _ = bus.write(ADDRESS, &light::RESET).await;
     for write in light::START {
         bus.write(ADDRESS, &write).await?;
@@ -163,16 +179,14 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>) -> Result<Infallible, Error> {
     const STEP: Duration = Duration::from_millis(10);
     const MINUTE: Duration = Duration::from_secs(60);
     let (mut colors, mut level, mut white) = (light::color(None, 0), 0, 0);
-    // Without the LEDs nothing is ever sent to them, because they are dark already.
-    let mut lights = [Rgb::default(); LIGHTS];
     let (mut hue, mut moved) = (0, Instant::now());
     loop {
         let now = Instant::now();
         let is_saying = has_more_to_say(now);
-        let (shown, comfort, look) = STATE.lock(|state| {
+        let (shown, comfort, look, goes_out) = STATE.lock(|state| {
             let shown = layers(state, now).shown();
             let look = state.colors.map(|look| state.trial.map_or(look, Look::Still));
-            (shown, if shown.is_forced { Comfort::MOST } else { state.comfort }, look)
+            (shown, if shown.is_forced { Comfort::MOST } else { state.comfort }, look, state.layers.is_dark)
         });
         let newer = light::mixed(shown.color.into(), comfort.status);
         if colors != newer {
@@ -204,13 +218,22 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>) -> Result<Infallible, Error> {
             }
             _ => None,
         };
-        let newer = look.map_or_else(Default::default, |look| look.shown(hue, level));
-        if lights != newer && strip::send(motor, newer).await {
-            lights = newer;
+        let wanted = look.map(|look| look.shown(hue, level));
+        if let Some(lights) = told.lacks(wanted)
+            && strip::send(motor, lights).await
+        {
+            told.tell(lights);
+        }
+        let is_told = told.lacks(wanted).is_none();
+        if is_told && look.is_none() {
+            STATE.lock(|state| state.has_wire = state.colors.is_some());
         }
 
+        let is_done = level == end && is_told && !is_saying;
+        if goes_out && level == 0 && is_told {
+            WENT_OUT.signal(());
+        }
         // The night may begin or end meanwhile.
-        let is_done = level == end && lights == newer && !is_saying;
         let look_again = [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next];
         match look_again.into_iter().flatten().min() {
             Some(moment) => _ = select(CHANGED.wait(), Timer::at(moment)).await,
