@@ -1,0 +1,181 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+is: contrast 0
+is: display_brightness 1
+is: display_off_delay_ms 30000
+is: led_brightness 1
+is: speaker_volume 1
+is: vibro_on true
+saved: 1602E50000000000020000000000803F0000803F0000803F3075000000010000
+
+[all is changed]
+file: 1602E60000000000020000003333B33ECDCC4C3D3333333F88130000F8000000
+is: contrast -8
+is: display_brightness 0.35
+is: display_off_delay_ms 5000
+is: led_brightness 0.05
+is: speaker_volume 0.7
+is: vibro_on false
+saved: 1602E60000000000020000003333B33ECDCC4C3D3333333F88130000F8000000
+
+[more bytes than it needs]
+file: 1602E60000000000020000003333B33ECDCC4C3D3333333F88130000F8000000AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+is: contrast -8
+is: display_brightness 0.35
+is: display_off_delay_ms 5000
+is: led_brightness 0.05
+is: speaker_volume 0.7
+is: vibro_on false
+saved: 1602E60000000000020000003333B33ECDCC4C3D3333333F88130000F8000000
+
+[one byte less]
+file: 1602E60000000000020000003333B33ECDCC4C3D3333333F88130000F80000
+is: contrast 0
+is: display_brightness 1
+is: display_off_delay_ms 30000
+is: led_brightness 1
+is: speaker_volume 1
+is: vibro_on true
+saved: 1602E50000000000020000000000803F0000803F0000803F3075000000010000
+
+[half a header]
+file: 1602E600
+is: contrast 0
+is: display_brightness 1
+is: display_off_delay_ms 30000
+is: led_brightness 1
+is: speaker_volume 1
+is: vibro_on true
+saved: 1602E50000000000020000000000803F0000803F0000803F3075000000010000
+
+[empty]
+file: 
+is: contrast 0
+is: display_brightness 1
+is: display_off_delay_ms 30000
+is: led_brightness 1
+is: speaker_volume 1
+is: vibro_on true
+saved: 1602E50000000000020000000000803F0000803F0000803F3075000000010000
+
+[another sum]
+file: 1602E70000000000020000003333B33ECDCC4C3D3333333F88130000F8000000
+is: contrast 0
+is: display_brightness 1
+is: display_off_delay_ms 30000
+is: led_brightness 1
+is: speaker_volume 1
+is: vibro_on true
+saved: 1602E50000000000020000000000803F0000803F0000803F3075000000010000
+
+[another kind]
+file: 1702E60000000000020000003333B33ECDCC4C3D3333333F88130000F8000000
+is: contrast 0
+is: display_brightness 1
+is: display_off_delay_ms 30000
+is: led_brightness 1
+is: speaker_volume 1
+is: vibro_on true
+saved: 1602E50000000000020000000000803F0000803F0000803F3075000000010000
+
+[a newer version]
+file: 1603E60000000000020000003333B33ECDCC4C3D3333333F88130000F8000000
+is: contrast 0
+is: display_brightness 1
+is: display_off_delay_ms 30000
+is: led_brightness 1
+is: speaker_volume 1
+is: vibro_on true
+saved: 1602E50000000000020000000000803F0000803F0000803F3075000000010000
+
+[always lit]
+file: 16020B0000000000020000000000000000000000000000000000000008010000
+is: contrast 8
+is: display_brightness 0
+is: display_off_delay_ms 0
+is: led_brightness 0
+is: speaker_volume 0
+is: vibro_on true
+saved: 16020B0000000000020000000000000000000000000000000000000008010000
+
+[values that it never writes]
+file: 1602FF0000000000020000000000C03F000000BF0000C07F8813000064010000
+is: contrast 100
+is: display_brightness 1.5
+is: display_off_delay_ms 5000
+is: led_brightness -0.5
+is: speaker_volume null
+is: vibro_on true
+saved: 1602FF0000000000020000000000C03F000000BF0000C07F8813000064010000
+
+[steps 1]
+file: 16026C00000000000200000000000000CDCC4C3DCDCCCC3D3075000000010000
+is: contrast 0
+is: display_brightness 0
+is: display_off_delay_ms 30000
+is: led_brightness 0.05
+is: speaker_volume 0.1
+is: vibro_on true
+saved: 16026C00000000000200000000000000CDCC4C3DCDCCCC3D3075000000010000
+
+[steps 2]
+file: 1602130000000000020000009A99193ECDCC4C3E0000803E3075000000010000
+is: contrast 0
+is: display_brightness 0.15
+is: display_off_delay_ms 30000
+is: led_brightness 0.2
+is: speaker_volume 0.25
+is: vibro_on true
+saved: 1602130000000000020000009A99193ECDCC4C3E0000803E3075000000010000
+
+[steps 3]
+file: 1602AC0000000000020000009A99993E3333B33ECDCCCC3E3075000000010000
+is: contrast 0
+is: display_brightness 0.3
+is: display_off_delay_ms 30000
+is: led_brightness 0.35
+is: speaker_volume 0.4
+is: vibro_on true
+saved: 1602AC0000000000020000009A99993E3333B33ECDCCCC3E3075000000010000
+
+[steps 4]
+file: 1602BB0000000000020000006666E63E0000003FCDCC0C3F3075000000010000
+is: contrast 0
+is: display_brightness 0.45
+is: display_off_delay_ms 30000
+is: led_brightness 0.5
+is: speaker_volume 0.55
+is: vibro_on true
+saved: 1602BB0000000000020000006666E63E0000003FCDCC0C3F3075000000010000
+
+[steps 5]
+file: 16023C0000000000020000009A99193F6666263F3333333F3075000000010000
+is: contrast 0
+is: display_brightness 0.6
+is: display_off_delay_ms 30000
+is: led_brightness 0.65
+is: speaker_volume 0.7
+is: vibro_on true
+saved: 16023C0000000000020000009A99193F6666263F3333333F3075000000010000
+
+[steps 6]
+file: 1602160000000000020000000000403FCDCC4C3F9A99593F3075000000010000
+is: contrast 0
+is: display_brightness 0.75
+is: display_off_delay_ms 30000
+is: led_brightness 0.8
+is: speaker_volume 0.85
+is: vibro_on true
+saved: 1602160000000000020000000000403FCDCC4C3F9A99593F3075000000010000
+
+[steps 7]
+file: 1602F00000000000020000006666663F3333733F0000803F3075000000010000
+is: contrast 0
+is: display_brightness 0.9
+is: display_off_delay_ms 30000
+is: led_brightness 0.95
+is: speaker_volume 1
+is: vibro_on true
+saved: 1602F00000000000020000006666663F3333733F0000803F3075000000010000
