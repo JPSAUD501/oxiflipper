@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-emv"
+description = "Bank cards: what one says without a payment, and its part of the file"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-nfc = { path = "../nfc" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

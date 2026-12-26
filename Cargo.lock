@@ -1791,6 +1791,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-cards"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-felica",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "oxiflipper-st25tb",
+ "oxiflipper-ultralight",
+]
+
+[[package]]
 name = "oxiflipper-catalog"
 version = "0.1.0"
 dependencies = [
@@ -1856,8 +1869,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-desfire"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-emv"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
 
 [[package]]
 name = "oxiflipper-expansion"
@@ -1869,6 +1902,16 @@ dependencies = [
  "oxiflipper-protocol",
  "proptest",
  "prost",
+]
+
+[[package]]
+name = "oxiflipper-felica"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
 ]
 
 [[package]]
@@ -2000,6 +2043,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-iso15693"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-jetpack-joyride"
 version = "0.1.0"
 dependencies = [
@@ -2037,9 +2090,17 @@ dependencies = [
 name = "oxiflipper-live"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-emv",
+ "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-iso15693",
  "oxiflipper-nfc",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
+ "oxiflipper-type4",
+ "oxiflipper-ultralight",
  "serde_json",
 ]
 
@@ -2049,6 +2110,14 @@ version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-ndef"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
  "proptest",
 ]
 
@@ -2221,10 +2290,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-slix"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-iso15693",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-st25r3916"
 version = "0.1.0"
 dependencies = [
  "embedded-hal 1.0.0",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-st25tb"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
  "proptest",
@@ -2285,6 +2375,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-type4"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-u2f"
 version = "0.1.0"
 dependencies = [
@@ -2305,6 +2405,16 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-protocol",
+]
+
+[[package]]
+name = "oxiflipper-ultralight"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
 ]
 
 [[package]]

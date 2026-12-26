@@ -81,33 +81,58 @@ MOMENTUM_SOURCES := \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
 
-# The readers and cards of ISO14443, with a radio of our own in src/nfc_base.c. They are one piece with one door, so that
-# another radio can be beside this one.
-BLOCKS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
-	$(wildcard $(MOMENTUM)/lib/nfc/protocols/iso14443_*/*_$(side).c))) $(OBJECTS)/ours/src/nfc_base.o
+# Readers and cards, and the drivers of the radios, each with a radio of our own in the file of its name. A piece has only
+# the doors in its `_DOORS`, and without them one, `answer_` and its name, so that another radio can be beside this one.
+RADIOS := nfc_base nfc_cards nfc_chip nfc_felica nfc_ultralight cc1101
+nfc_base_DOORS := nfc_base nfc_desfire
+doors = $(or $($(1)_DOORS),$(1))
+both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
+	$(wildcard $(MOMENTUM)/lib/nfc/protocols/$(1)/*_$(side).c)))
 
-# The driver of the NFC chip, with a chip of our own in src/nfc_chip.c. It is a piece with one door too, because it moves
-# pins and waits for them, and nothing else here has any.
-NFC_CHIP := $(patsubst %.c, $(OBJECTS)/theirs/%.o, lib/drivers/st25r3916.c lib/drivers/st25r3916_reg.c \
+nfc_base_PARTS := $(OBJECTS)/theirs/lib/nfc/helpers/nxp_native_command.o \
+	$(foreach family, iso14443_* mf_desfire emv st25tb, $(call both_sides,$(family)))
+nfc_felica_PARTS := $(foreach family, felica iso15693_3 slix, $(call both_sides,$(family)))
+
+# One parser of NDEF for each place where a message can be.
+ndef_of_ultralight := 1
+ndef_of_classic := 2
+ndef_of_slix := 3
+ndef_of_type_4 := 4
+NDEF := $(patsubst %, $(OBJECTS)/ndef/ndef_of_%.o, ultralight classic slix type_4)
+nfc_ultralight_PARTS := $(NDEF) $(foreach family, iso14443_3a mf_ultralight type_4_tag ntag4xx mf_desfire, \
+	$(call both_sides,$(family))) $(patsubst %, $(OBJECTS)/theirs/%.o, lib/nfc/helpers/nxp_native_command \
+	lib/toolbox/pretty_format applications/main/nfc/helpers/mf_ultralight_auth)
+
+# The plugins that explain a card have no radio. They are a piece because the settings of the language that they ask for are
+# only here.
+CARDS := applications/main/nfc/plugins/supported_cards
+nfc_cards_PARTS := $(patsubst %, $(OBJECTS)/theirs/%.o, lib/datetime/datetime applications/services/locale/locale \
+	applications/main/nfc/helpers/nfc_emv_parser $(addprefix $(CARDS)/, aic all_in_one clipper itso mykey myki opal \
+	sonicare trt ventra))
+$(nfc_cards_PARTS): THEIRS += $(addprefix -I$(MOMENTUM)/lib/, flipper_application bit_lib datetime)
+$(OBJECTS)/ours/src/nfc_cards.o: OURS += $(addprefix -I$(MOMENTUM)/lib/, flipper_application datetime)
+
+# The driver of the NFC chip, with a chip of our own in src/nfc_chip.c. It is a piece too, because it moves pins and
+# waits for them, and nothing else here has any.
+nfc_chip_PARTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, lib/drivers/st25r3916.c lib/drivers/st25r3916_reg.c \
 	$(addprefix targets/f7/furi_hal/furi_hal_nfc, .c _event.c _felica.c _irq.c _iso14443a.c _iso14443b.c _iso15693.c) \
 	lib/digital_signal/digital_signal.c lib/digital_signal/presets/nfc/iso14443_3a_signal.c \
-	lib/digital_signal/presets/nfc/iso15693_signal.c lib/signal_reader/parsers/iso15693/iso15693_parser.c) \
-	$(OBJECTS)/ours/src/nfc_chip.o
-$(NFC_CHIP): OURS := -Ishim/chip $(OURS)
-$(NFC_CHIP): THEIRS := -Ishim/chip $(THEIRS)
+	lib/digital_signal/presets/nfc/iso15693_signal.c lib/signal_reader/parsers/iso15693/iso15693_parser.c)
+$(OBJECTS)/ours/src/nfc_chip.o: OURS := -Ishim/chip $(OURS)
+$(nfc_chip_PARTS): THEIRS := -Ishim/chip $(THEIRS)
 
 # The Sub-GHz chip, with a pretend one in src/cc1101.c. The drivers of the hardware that the rest of the oracle does without
 # are here, so this is one piece with one door.
-SUBGHZ_CHIP := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal_subghz targets/f7/furi_hal/furi_hal_region \
+cc1101_PARTS := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal_subghz targets/f7/furi_hal/furi_hal_region \
 	lib/drivers/cc1101 lib/subghz/devices/cc1101_configs applications/drivers/subghz/cc1101_ext/cc1101_ext \
-	applications/main/subghz/helpers/subghz_frequency_analyzer_worker) $(OBJECTS)/ours/src/cc1101.o
+	applications/main/subghz/helpers/subghz_frequency_analyzer_worker)
 
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
-	$(filter-out src/nfc_base.c src/nfc_chip.c src/cc1101.c, $(wildcard src/*.c shim/*.c)))
+	$(filter-out $(foreach radio, $(RADIOS), $(patsubst %, src/%.c, $(call doors,$(radio)))), $(wildcard src/*.c shim/*.c)))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o $(OBJECTS)/nfc_chip.o $(OBJECTS)/cc1101.o
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(RADIOS:%=$(OBJECTS)/%.o)
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -118,17 +143,17 @@ $(OBJECTS)/momentum.o: $(THEIR_OBJECTS) shim/symbols.txt
 	@ld -r -m elf_i386 $(THEIR_OBJECTS) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt $@
 
-$(OBJECTS)/nfc_base.o: $(BLOCKS) shim/symbols.txt
-	@ld -r --force-group-allocation -m elf_i386 $(BLOCKS) -o $@
-	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_base $@
+.SECONDEXPANSION:
+$(RADIOS:%=$(OBJECTS)/%.o): $(OBJECTS)/%.o: $$(addprefix $(OBJECTS)/ours/src/, $$(addsuffix .o, $$(call doors,$$*))) \
+		$$($$*_PARTS) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(filter %.o, $^) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt $(addprefix --keep-global-symbol=answer_, $(call doors,$*)) $@
 
-$(OBJECTS)/nfc_chip.o: $(NFC_CHIP) shim/symbols.txt
-	@ld -r --force-group-allocation -m elf_i386 $(NFC_CHIP) -o $@
-	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_chip $@
-
-$(OBJECTS)/cc1101.o: $(SUBGHZ_CHIP) shim/symbols.txt
-	@ld -r --force-group-allocation -m elf_i386 $(SUBGHZ_CHIP) -o $@
-	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_cc1101 $@
+# It has the length of a text as a constant, which gcc only works out when it optimizes.
+$(NDEF): $(OBJECTS)/ndef/%.o: $(MOMENTUM)/applications/main/nfc/plugins/supported_cards/ndef.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(THEIRS) $(OPTIMIZE:-O0=-O1) $(SYSROOT) $(addprefix -I$(MOMENTUM)/lib/, flipper_application bit_lib) -DNDEF_PROTO=$($*) \
+		-Dndef_plugin_ep=$* $(foreach part, record message tlv, -Dndef_parse_$(part)=$*_$(part)) -MMD -c $< -o $@
 
 $(OBJECTS)/ours/src/cc1101.o: OURS := -Ishim/cc1101 -I$(MOMENTUM)/lib/drivers $(OURS)
 
@@ -182,4 +207,5 @@ $(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
 $(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
 $(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d) $(NFC_CHIP:.o=.d) $(SUBGHZ_CHIP:.o=.d)
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(foreach radio, $(RADIOS), $($(radio)_PARTS:.o=.d) \
+	$(patsubst %, $(OBJECTS)/ours/src/%.d, $(call doors,$(radio))))
