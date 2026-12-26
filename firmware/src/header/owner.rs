@@ -12,7 +12,7 @@ use core::{
     marker::PhantomData,
     ops::Deref,
     pin::Pin as Pinned,
-    task::{Context, Poll},
+    task::{Context, Poll, Waker},
 };
 
 use embassy_stm32::{
@@ -124,9 +124,9 @@ pub(super) fn give_to_the_probe(pin: Pin) {
     core::mem::forget(wire);
 }
 
-/// Who has this pin now, or gets it next. A port that only waits for a module lets go of it, and so it does not count.
-pub fn user(pin: Pin) -> Option<Holder> {
-    with(|lending| lending.user(Parts::pin(pin)).cloned())
+/// Who has one of these now, or gets it next. A port that only waits for a module lets go of it, and so it does not count.
+pub fn user(parts: Parts) -> Option<Holder> {
+    with(|lending| lending.user(parts).cloned())
 }
 
 pub(super) fn no_power(why: Why) {
@@ -201,9 +201,16 @@ impl Future for Wish {
     type Output = Result<Loan, Lost>;
 
     fn poll(mut self: Pinned<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        self.look(Some(context.waker()))
+    }
+}
+
+impl Wish {
+    /// Whether it is there now, for a port that may not wait. Only one with a waker is told when that changes.
+    pub fn look(&mut self, waker: Option<&Waker>) -> Poll<Result<Loan, Lost>> {
         let Some(loan) = &self.0 else { return Poll::Pending };
-        let is_ready = with(|lending| lending.poll(loan.header.number, Some(context.waker())))?;
-        if is_ready.is_pending() || loan.feed.as_ref().is_some_and(|feed| feed.poll_there(context).is_pending()) {
+        let is_ready = with(|lending| lending.poll(loan.header.number, waker))?;
+        if is_ready.is_pending() || loan.feed.as_ref().is_some_and(|feed| !feed.is_there(waker)) {
             return Poll::Pending;
         }
         self.0.take().map_or(Poll::Pending, |loan| Poll::Ready(Ok(loan)))
@@ -239,19 +246,12 @@ impl Deref for Loan {
 impl Loan {
     /// Waits until the job has to let go. It drops the loan then, and all that it took out of it.
     pub async fn lost(&self) -> Lost {
-        poll_fn(|context| self.poll_lost(context)).await
+        poll_fn(|context| self.look(Some(context.waker()))).await
     }
 
-    pub fn poll_lost(&self, context: &mut Context<'_>) -> Poll<Lost> {
-        with(|lending| lending.poll_lost(self.header.number, Some(context.waker())))
-    }
-
-    /// The same without waiting.
-    pub fn is_lost(&self) -> Option<Lost> {
-        match with(|lending| lending.poll_lost(self.header.number, None)) {
-            Poll::Ready(why) => Some(why),
-            Poll::Pending => None,
-        }
+    /// Ready once the job has to let go, for a port that may not wait. Only one with a waker is told when that changes.
+    pub fn look(&self, waker: Option<&Waker>) -> Poll<Lost> {
+        with(|lending| lending.poll_lost(self.header.number, waker))
     }
 
     /// Whether it still lets go for whoever asks. One that waited [behind](Ask::behind) stops that while it has something to
@@ -281,6 +281,10 @@ impl<'b> Brings<'b> {
 
     pub fn speaker(_speaker: &'b mut Speaker) -> Self {
         Self::all(Parts::OF_THE_SPEAKER)
+    }
+
+    pub const fn parts(self) -> Parts {
+        self.parts
     }
 
     fn all(parts: Parts) -> Self {

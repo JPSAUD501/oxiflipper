@@ -147,17 +147,21 @@ impl<P: Known> Drop for Lent<'_, P> {
 /// How long a part of the chip may take to start. Upstream gives them 500 ms.
 const PATIENCE: Duration = Duration::from_millis(500);
 
-/// Waits for a part of the chip.
-async fn until(is_so: impl Fn() -> bool) -> Result<(), Refusal> {
-    // Most take a few microseconds.
+/// Most parts take a few microseconds, which is not worth to wait for.
+fn soon(is_so: impl Fn() -> bool) -> bool {
     let start = DWT::cycle_count();
     while DWT::cycle_count().wrapping_sub(start) < 64 * 20 {
         if is_so() {
-            return Ok(());
+            return true;
         }
     }
+    false
+}
+
+/// Waits for a part of the chip.
+async fn until(is_so: impl Fn() -> bool) -> Result<(), Refusal> {
     let end = Instant::now() + PATIENCE;
-    while !is_so() {
+    while !soon(&is_so) {
         if Instant::now() > end {
             return Err(Refusal::Broken);
         }
@@ -167,7 +171,7 @@ async fn until(is_so: impl Fn() -> bool) -> Result<(), Refusal> {
 }
 
 /// The number of a pin as Embassy counts them, 16 for each port.
-const fn place(pin: Pin) -> u8 {
+pub const fn place(pin: Pin) -> u8 {
     const A: u8 = 0;
     const B: u8 = 16;
     const C: u8 = 32;
