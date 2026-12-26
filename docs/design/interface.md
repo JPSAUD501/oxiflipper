@@ -303,7 +303,7 @@ Done, Failed and the bytes end by themselves, Attention and Alarm end with any k
 
 **The sounds are one chord.** The buzzer plays one square tone at a time, and has little to give below 600 Hz (**Assumed**). So all of them are the notes of E major from 659 to 1976 Hz, which sound well in any order, and B and E, a fourth apart, are in nearly all. Up is for what comes, goes on or went well. Down is for what goes, ends or did not. The last note fades, because a square tone that is cut off sounds like an error. The alarm is outside the family: it has to wake somebody.
 
-**Ticks are on at first and the sounds of keys are off.** A tick says something that the eye misses: the list went around, or the finger may go. A click for each key is heard by everyone in the room, hundreds of times in a day. Both are in the settings of vibration and sound.
+**Ticks are on at first and the sounds of keys are off.** A tick says something that the eye misses: the list went around, or the finger may go. A click for each key is heard by everyone in the room, hundreds of times in a day. Both are rows of the page Sound: **Ticks** and **Clicks**.
 
 **Silent is silent.** It turns off sound and vibration, never the light or the screen. The alarm is the exception, because the person asked to be called: its pattern `insists`, so its vibration and its notes come again with each round, and the display blinks with the light. No area has one yet.
 
