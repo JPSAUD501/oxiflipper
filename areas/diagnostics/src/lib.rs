@@ -8,7 +8,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 mod ask;
 mod body;
 pub mod card;
@@ -29,8 +28,8 @@ mod work;
 use oxiflipper_design::{Icon, Key, Signal, Touch, View};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardTrouble, Change, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step,
-    To, Told, options,
+    Area, Around, At, Both, Card, CardTrouble, Change, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Stays,
+    Step, To, Told, options,
     options::{Choice, Number},
     words::common,
 };
@@ -157,7 +156,7 @@ use inside::{Live, Log, Memory, Registers, Tasks};
 use radios::{Bluetooth, Subghz};
 use samples::{Pages, Texts};
 use start::{Links, Lists, Warning};
-use usb::{SmartCard, Usb};
+use usb::{Slot, SmartCard, Usb};
 
 places! {
     Debug = "debug" Both("Debug mode", "Modo de depuração"), from Start 0, Warning = |_, _, _: &_| Warning::debug();
@@ -190,7 +189,7 @@ places! {
     Nfc = "nfc" fields::NFC, from Radios 4, Nfc = |_, _, _: &_| Nfc::new();
     Infrared = "infrared" infrared::SIGNALS, from Radios 5, Signals = |_, _, _: &_| Signals::new();
     Usb = "usb" usb::USB, from Start 8, Usb = |row, _, _: &_| Usb::new(row);
-    Card = "usb.card" usb::CARD, from Usb 8, SmartCard = |_, _, _: &_| SmartCard::new(false);
+    Card = "usb.card" usb::CARD, from Usb 8, SmartCard = |_, _, _: &_| SmartCard::new(Slot::Empty);
 }
 
 /// Where the person is.
@@ -260,7 +259,7 @@ impl Diagnostics {
             Then::Use(place) => {
                 self.go(place, 0, around);
                 if let Screen::Card(card) = &mut self.screen {
-                    *card = SmartCard::new(true);
+                    *card = SmartCard::new(Slot::Card { takes_over: false });
                 }
                 Change::Opened.into()
             }
@@ -277,7 +276,10 @@ impl Diagnostics {
     fn act<T>(&mut self, act: impl FnOnce(&mut dyn Page) -> T) -> T {
         let before = self.screen.page().what();
         let done = act(self.screen.page_mut());
-        self.is_over &= self.screen.page().what() == before;
+        if self.is_over && self.screen.page().what() != before {
+            // What a program asked for was over, so its limit is not that of what comes after.
+            (self.is_over, self.limit) = (false, None);
+        }
         done
     }
 

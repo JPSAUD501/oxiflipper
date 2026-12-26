@@ -26,6 +26,8 @@ type System = oxiflipper_catalog::System<Heap>;
 struct Stage {
     system: System,
     next: Option<System>,
+    /// The openings of the scene count from here, so that nothing of the one before is taken for its own.
+    openings: u32,
     turns: Turns,
 }
 
@@ -108,7 +110,8 @@ impl App for Stage {
     }
 
     fn place(&self) -> Place {
-        self.system.place()
+        let place = self.system.place();
+        Place { opening: place.opening + self.openings, ..place }
     }
 
     fn keeps(&mut self) {
@@ -142,7 +145,7 @@ impl App for Stage {
     }
 
     fn beside(&self, beside: Beside) -> Option<(Wanted, Place)> {
-        let place = self.system.place();
+        let place = self.place();
         let is_listening = place.opening % 2 == 1;
         let work = match beside {
             Beside::Listening => Work::Infrared(infrared::Work::Learn),
@@ -182,6 +185,7 @@ impl App for Stage {
     fn open(&mut self, name: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         if name == SCENE {
             self.system = self.next.take().ok_or(ProblemCode::NotFound)?;
+            self.openings = 1_000;
             return Ok(Change::Opened);
         }
         self.system.open(name, file, device)
@@ -254,7 +258,7 @@ impl Play {
         settings.lock.after = LockAfter::Never;
         let turns = Turns::default();
         Self {
-            shell: Shell::new(Stage { system: scene, next, turns: turns.clone() }, settings),
+            shell: Shell::new(Stage { system: scene, next, openings: 0, turns: turns.clone() }, settings),
             random: Random(seed),
             now: 0,
             going: None,
@@ -352,8 +356,10 @@ impl Play {
         let order = match work {
             Wanted::MadeUp(work) => Order { number, work, by, permit, place, beside },
             Wanted::Real(work) => {
-                let ticket = Order { number, work, by, permit, place, beside };
-                let work = self.shell.app().system.work_of(&ticket).expect("its screen is on");
+                let stage = self.shell.app();
+                let there = Place { opening: place.opening - stage.openings, ..place };
+                let ticket = Order { number, work, by, permit, place: there, beside };
+                let work = stage.system.work_of(&ticket).expect("its screen is on");
                 Order { number, work, by, permit: ticket.permit, place, beside }
             }
         };

@@ -180,8 +180,7 @@ impl Page for Usb {
             let row = *row;
             if is_ok && *selected == 1 {
                 self.taken = None;
-                // The answer was about the cable. To be a card is to send, and only the key that says so does that.
-                return if row == UsbRow::Card { Then::To(Place::Card) } else { self.does(row) };
+                return self.does(row);
             }
             if is_ok || touch == Touch::Press(Key::Back) {
                 self.taken = None;
@@ -200,7 +199,8 @@ impl Page for Usb {
         let row = Self::row_at(self.selected);
         let user = self.look.as_ref().and_then(|look| look.user.clone()).filter(|_| self.plug.is_none());
         match user {
-            Some(user) if row != UsbRow::Now => {
+            // What is opened from here asks that itself.
+            Some(user) if !matches!(row, UsbRow::Now | UsbRow::Card | UsbRow::Mouse) => {
                 self.taken = Some((user, row, 0));
                 Then::Here(Change::Opened)
             }
@@ -247,7 +247,7 @@ impl Page for Usb {
 /// A card in its reader, and what the computer asked of it.
 #[derive(Stays)]
 pub(crate) struct SmartCard {
-    is_in: bool,
+    slot: Slot,
     has_cable: bool,
     /// One line each: the command, a space, and the answer, all in hexadecimal.
     lines: Lines<2048>,
@@ -258,10 +258,25 @@ pub(crate) struct SmartCard {
     open: Option<Scroll>,
 }
 
+/// What is in the reader.
+#[derive(Clone, PartialEq, Eq, Stays)]
+pub(crate) enum Slot {
+    Empty,
+    Card {
+        takes_over: bool,
+    },
+    /// This program is on the cable, and the person says what they want. Which answer is chosen comes with it.
+    Taken(Holder, usize),
+}
+
 impl SmartCard {
-    pub fn new(is_in: bool) -> Self {
+    pub fn new(slot: Slot) -> Self {
         let lines = Lines::default();
-        Self { is_in, has_cable: true, lines, rows: 0, count: 0, selected: 0, open: None }
+        Self { slot, has_cable: true, lines, rows: 0, count: 0, selected: 0, open: None }
+    }
+
+    const fn is_in(&self) -> bool {
+        matches!(self.slot, Slot::Card { .. })
     }
 
     fn line(&self, at: usize) -> Option<(&str, &str)> {
@@ -270,7 +285,7 @@ impl SmartCard {
 
     /// The last one is to use it again, once it is out.
     fn row_count(&self) -> usize {
-        self.rows + usize::from(!self.is_in && self.rows > 0)
+        self.rows + usize::from(!self.is_in() && self.rows > 0)
     }
 
     fn hear(&mut self, exchange: &Exchange) {
@@ -307,10 +322,17 @@ impl SmartCard {
 
 impl Page for SmartCard {
     fn nature(&self) -> Nature {
-        if self.is_in { at_work(Signal::Sending) } else { Nature::STILL }
+        if self.is_in() { at_work(Signal::Sending) } else { Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        if let Slot::Taken(user, selected) = &self.slot {
+            let [keep, take] = taken_answers(sight);
+            let answers = [keep, take.sends()];
+            let (icon, thing, selected) = (Icon::Usb, Name(user.as_str()), *selected);
+            let question = Question { icon, thing, words: "", by: "", answers: &answers, selected };
+            return to.view("usb.card.taken", &View::new(sight.say(IN_USE), Content::Question(question)));
+        }
         let using = Action::press(sight.say(common::USE)).sends();
         if let (Some(scroll), Some((command, answer))) = (&self.open, self.line(self.selected)) {
             let name = Self::name(command);
@@ -322,7 +344,7 @@ impl Page for SmartCard {
             return to.view("usb.card.command", &View::new(Name(name.as_str()), details));
         }
         let name = Name(sight.say(CARD));
-        if !self.is_in && self.rows == 0 {
+        if !self.is_in() && self.rows == 0 {
             let heading = sight.say(Both("Press OK", "Aperte OK"));
             let body =
                 sight.say(Both("The Flipper becomes a card and its reader", "O Flipper vira um cartão com leitor"));
@@ -345,11 +367,23 @@ impl Page for SmartCard {
         };
         let empty = Some(icon(Icon::Card, sight.say(heading), sight.say(body)));
         let list = List { count: self.row_count(), selected: self.selected, row: &row, empty };
-        let back = self.is_in.then_some(sight.say(common::STOP));
+        let back = self.is_in().then_some(sight.say(common::STOP));
         to.view("usb.card", &View { back, ..View::new(sight.say(CARD), Content::List(list)) });
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, Options>) -> Then {
+        if let Slot::Taken(_, selected) = &mut self.slot {
+            if is_ok && *selected == 1 {
+                self.slot = Slot::Card { takes_over: true };
+                return Then::Here(Change::Opened);
+            }
+            if is_ok || touch == Touch::Press(Key::Back) {
+                self.slot = Slot::Empty;
+                return Then::Here(Change::Returned);
+            }
+            *selected = step(*selected, 2, touch);
+            return MOVED;
+        }
         match &self.open {
             Some(_) if touch == Touch::Press(Key::Back) => {
                 self.open = None;
@@ -364,37 +398,46 @@ impl Page for SmartCard {
         if !is_ok {
             self.selected = step(self.selected, self.row_count(), touch);
             // The card stays in while the person looks at the rows.
-            return if self.is_in { STAY } else { MOVED };
+            return if self.is_in() { STAY } else { MOVED };
         }
         if self.selected < self.rows {
             self.open = Some(Scroll::default());
             // What it sent is over once another screen is here.
-            self.is_in = false;
+            self.slot = Slot::Empty;
             return Then::Here(Change::Opened);
         }
-        self.is_in = true;
+        self.slot = Slot::Card { takes_over: false };
         self.selected = self.rows.saturating_sub(1);
         Then::Here(Change::Keys)
     }
 
     fn takes_back(&self) -> bool {
-        self.open.is_some()
+        self.open.is_some() || matches!(self.slot, Slot::Taken(..))
     }
 
     fn stop(&mut self) -> Change {
-        self.is_in = false;
+        if self.is_in() {
+            self.slot = Slot::Empty;
+        }
         Change::Keys
     }
 
     fn what(&self) -> Option<What> {
-        self.is_in.then_some(What::Card)
+        let Slot::Card { takes_over } = self.slot else { return None };
+        Some(What::Card { takes_over })
     }
 
     fn found(&mut self, found: Found, _: &mut Around<'_, '_, Options>) -> Change {
         match found {
             Found::Cable(look) => {
                 self.has_cable = look.has_cable;
-                Change::Stay
+                match look.user {
+                    Some(user) if self.slot == (Slot::Card { takes_over: false }) => {
+                        self.slot = Slot::Taken(user, 0);
+                        Change::Opened
+                    }
+                    _ => Change::Stay,
+                }
             }
             Found::Exchange(exchange) => {
                 self.hear(&exchange);
@@ -426,10 +469,11 @@ pub(crate) fn scenes(give: &mut Give<'_>) {
     give("smart-card", Place::Usb, usb(8, Some(look(true, true)), None, None));
     let user = Holder::of("Flipper Lab");
     let has_user = Look { user: Some(user.clone()), ..look(true, true) };
-    give("", Place::Usb, usb(4, Some(has_user), None, Some((user, UsbRow::Role(1), 0))));
+    give("", Place::Usb, usb(4, Some(has_user), None, Some((user.clone(), UsbRow::Role(1), 0))));
+    give("", Place::Card, Screen::Card(SmartCard::new(Slot::Taken(user, 0))));
 
     let card = |is_in, commands: &[(&[u8], &[u8], [u8; 2])]| {
-        let mut card = SmartCard::new(is_in);
+        let mut card = SmartCard::new(if is_in { Slot::Card { takes_over: false } } else { Slot::Empty });
         for (command, data, status) in commands {
             let (command, data) = (Bytes::of(command, command.len()), Bytes::of(data, data.len()));
             card.hear(&Exchange { command, data, status: *status });

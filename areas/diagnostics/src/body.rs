@@ -20,7 +20,7 @@ use crate::{
     page::{MOVED, Page, STAY, Then, at_work, decimal, fill, icon, turned},
     start::LinkList,
     tune::Mistake,
-    work::{Found, Lamp, Melody},
+    work::{Found, Lamp, Melody, Strokes},
 };
 
 pub(crate) const DEVICE: Both = Both("Device", "Aparelho");
@@ -59,6 +59,7 @@ pub(crate) struct Keys {
     last: Option<Key>,
     /// A program waits for them.
     is_followed: bool,
+    strokes: Strokes,
 }
 
 impl Keys {
@@ -66,7 +67,7 @@ impl Keys {
 
     pub fn new() -> Self {
         let pressed = [KeysFollowResultPressed::default(); Self::KEPT];
-        Self { counts: [0; 5], pressed, kept: 0, last: None, is_followed: false }
+        Self { counts: [0; 5], pressed, kept: 0, last: None, is_followed: false, strokes: Strokes::default() }
     }
 
     pub fn followed() -> Self {
@@ -127,6 +128,7 @@ impl Page for Keys {
     }
 
     fn touch(&mut self, touch: Touch, _: bool, around: &mut Around<'_, '_, Options>) -> Then {
+        self.strokes.push(touch);
         let (key, is_held) = match touch {
             Touch::Press(Key::Back) => {
                 (self.counts, self.last) = ([0; 5], None);
@@ -154,12 +156,13 @@ impl Page for Keys {
     }
 
     fn stop(&mut self) -> Change {
-        self.is_followed = false;
+        // Those from before are in the log, and what comes after is for whoever writes it from now on.
+        (self.is_followed, self.strokes) = (false, Strokes::default());
         Change::Keys
     }
 
     fn what(&self) -> Option<What> {
-        self.is_followed.then_some(What::Keys)
+        Some(What::Keys(self.strokes))
     }
 
     fn told(&self) -> JobFound<'_> {
@@ -458,7 +461,7 @@ impl Page for Sound {
 
     fn found(&mut self, found: Found, _: &mut Around<'_, '_, Options>) -> Change {
         let Found::Mistake(mistake) = found else { return Change::Stay };
-        let name = match self.playing.take() {
+        let name = match &self.playing {
             Some(Melody::File(path)) => Text::of(path.as_str().rsplit('/').next().unwrap_or_default()),
             _ => Text::of("RTTTL"),
         };
@@ -473,8 +476,9 @@ impl Page for Sound {
 
     fn over(&mut self, ending: oxiflipper_ui::Ending) -> Change {
         self.playing = None;
-        // The person hears that it is over, and only what failed has more to say.
-        if matches!(ending, oxiflipper_ui::Ending::Failed(_)) { Change::Stay } else { Change::Keys }
+        // The person hears that it is over, and only what failed has more to say, unless the mistake is on the screen.
+        let is_told = self.mistake.is_some() || !matches!(ending, oxiflipper_ui::Ending::Failed(_));
+        if is_told { Change::Keys } else { Change::Stay }
     }
 
     fn returned(&mut self, with: Returned<'_>) -> Change {
@@ -485,7 +489,9 @@ impl Page for Sound {
     }
 
     fn told(&self) -> JobFound<'_> {
-        JobFound::SoundPlay(SoundPlayResult { lasts_ms: self.done })
+        let (wrong_at, wrong) =
+            self.mistake.as_ref().map_or((0, ""), |(_, mistake)| (mistake.at, mistake.letters.as_str()));
+        JobFound::SoundPlay(SoundPlayResult { lasts_ms: self.done, wrong_at, wrong })
     }
 
     fn row(&self) -> Option<usize> {

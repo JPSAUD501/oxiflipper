@@ -300,21 +300,27 @@ impl Subghz {
     }
 
     fn show_refused(&self, why: Refused, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let (heading, body) = if why == Refused::NoRegion {
-            (
+        let (key, heading, body) = match why {
+            Refused::Failed => (
+                "subghz.radio",
+                Both("No radio on the pins", "Sem rádio nos pinos"),
+                Both("Put it on them, or use the one inside", "Encaixe o rádio, ou use o interno"),
+            ),
+            Refused::NoRegion => (
+                "subghz.region",
                 Both("Your region is not set", "Região não definida"),
                 Both("Choose it in Settings, Sub-GHz", "Escolha em Ajustes, Sub-GHz"),
-            )
-        } else {
-            (
+            ),
+            _ => (
+                "subghz.region",
                 Both("Only listening here", "Aqui só dá para ouvir"),
                 Both("Sending on it is not allowed in your region", "Enviar nela não é permitido na sua região"),
-            )
+            ),
         };
         let content = Content::Message(icon(Icon::Info, sight.say(heading), sight.say(body)));
         let action = Some(Action::press(sight.say(GOT_IT)));
         let name = self.name(sight);
-        to.view("subghz.region", &View { action, ..View::new(Name(name.as_str()), content) });
+        to.view(key, &View { action, ..View::new(Name(name.as_str()), content) });
     }
 }
 
@@ -457,12 +463,16 @@ impl Page for Subghz {
     }
 
     fn found(&mut self, found: Found, _: &mut Around<'_, '_, Options>) -> Change {
-        if let Found::Refused(why @ (Refused::Region | Refused::NoRegion)) = found {
-            (self.refused, self.does) = (Some(why), Does::Nothing);
-            return Change::Opened;
+        match found {
+            Found::Refused(why @ (Refused::Region | Refused::NoRegion)) => self.refused = Some(why),
+            // The one inside is always there, so when it does not answer it is broken.
+            Found::Refused(why @ Refused::Failed) if self.is_outside => self.refused = Some(why),
+            _ => {
+                self.air.hear(&found);
+                return Change::Stay;
+            }
         }
-        self.air.hear(&found);
-        Change::Stay
+        Change::Opened
     }
 
     fn over(&mut self, ending: Ending) -> Change {
@@ -820,6 +830,8 @@ pub(crate) fn scenes(give: &mut Give<'_>) {
     give("path-that-does-not-fit", Place::Subghz, subghz(Subghz { selected: 6, path: 1, ..Subghz::new(0) }));
     give("", Place::Subghz, subghz(Subghz { refused: Some(Refused::Region), ..Subghz::new(1) }));
     give("not-set", Place::Subghz, subghz(Subghz { refused: Some(Refused::NoRegion), ..Subghz::new(1) }));
+    let outside = Subghz { refused: Some(Refused::Failed), is_outside: true, ..Subghz::new(0) };
+    give("", Place::Subghz, subghz(outside));
 
     let bluetooth = |bluetooth| Screen::Bluetooth(bluetooth);
     give("looking", Place::Bluetooth, bluetooth(Bluetooth::new()));
