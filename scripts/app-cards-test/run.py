@@ -122,10 +122,10 @@ class Cards(Trial):
         self.tell("somebody else gets it", waited < 8000 and rest[1] == "all is at rest", f"after {waited} us, {rest[1]}")
         self.wait("nobody else has it")
 
-    def closes(self, name: str) -> None:
+    def closes(self, name: str, limit: int = 8) -> None:
         said = self.wait(r"others waited for (\d+) us at most, and (\d+) bytes of its stack were used")
         self.wait(f"{name} closed")
-        self.tell(f"{name} kept others waiting for {int(said[1]) / 1000:.1f} ms at most", int(said[1]) <= 8000,
+        self.tell(f"{name} kept others waiting for {int(said[1]) / 1000:.1f} ms at most", int(said[1]) <= 1000 * limit,
                   f"{said[2]} bytes of its stack were used")
         self.rests("after it")
 
@@ -160,16 +160,29 @@ class Cards(Trial):
         self.give("ibutton", "key", text)
 
     def reader(self, words: str, what: str, wanted: str, *steps: tuple[list[int], int] | None) -> None:
-        reader = Reader(SPEEDS[words], *steps)
-        self.give("ibutton", "line", reader.signal)
-        while (said := self.look("ibutton", "line")) == "busy":
-            time.sleep(0.02)
-        reader.hear(said)
+        """One that reads something. As any master, it asks again when that is damaged, twice at most."""
+        for tries in range(1, 4):
+            reader = Reader(SPEEDS[words], *steps)
+            self.give("ibutton", "line", reader.signal)
+            while (said := self.look("ibutton", "line")) == "busy":
+                time.sleep(0.02)
+            reader.hear(said)
+            if reader.is_told and reader.read == bytes.fromhex(wanted):
+                break
         self.tell(f"{words} is told that it is there", reader.is_told, reader.presence)
         if reader.bits:
-            self.tell(f"{words} reads {what}", reader.read == bytes.fromhex(wanted),
+            self.tell(f"{words} reads {what}, asked {tries} times", reader.read == bytes.fromhex(wanted),
                       f"{reader.read.hex(' ')}, {reader.latest:.1f} us after the reader at the latest, and until "
                       f"{reader.shortest:.1f} us at least")
+
+    def writer(self, words: str, sent: list[int], pattern: str) -> None:
+        """One that tells the chip something, until the app says that it heard it. Nothing on the wire says that."""
+        for tries in range(1, 4):
+            self.reader(words, "nothing", "", (sent, 0))
+            self.pass_time(300)
+            if re.search(f"^> {pattern}\n", self.report()[1], re.M):
+                break
+        self.hears(f"the app hears what it was told {tries} times", pattern)
 
     # ---------------------------------------------------------------- the parts
 
@@ -266,9 +279,8 @@ class Cards(Trial):
             before = "50 05 4B" if says[0] == 1 else bytes(at - 3 for at in says).hex(" ")
             self.reader(words, "its number and what it measured", f"{number} {crc(number):02x} {before}",
                         ([0x33], 8), None, ([0xCC, 0xBE], 3))
-            self.reader(words, "nothing", "", ([0xCC, 0x4E, *says], 0))
             told = ", ".join(f"{byte:02X}" for byte in says)
-            self.hears("the app hears what it was told", re.escape(f"told 4E [{told}]"))
+            self.writer(words, [0xCC, 0x4E, *says], re.escape(f"told 4E [{told}]"))
         self.touch("left")
         self.wait("locked")
         self.rests("under the lock")
@@ -328,7 +340,8 @@ class Cards(Trial):
                 print(name, flush=True)
                 self.PARTS[name](self)
             self.touch("back")
-            self.closes("cards")
+            # A master at overdrive speed has the device for itself, until it is quiet for 15 ms.
+            self.closes("cards", 17 if name.startswith("chip") else 8)
             self.wait("hostile_cards opens")
             if name in ("cards", "hostile"):
                 print("hostile", flush=True)
