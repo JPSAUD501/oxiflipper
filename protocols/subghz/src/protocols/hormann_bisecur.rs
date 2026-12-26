@@ -126,15 +126,11 @@ impl Kind for HormannBiSecur {
     type Listener = Ears;
     type Frame = [u8; BYTES];
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let Some(bytes) = bytes(code) else { return };
         let [kind, a, b, c, d, .., sum] = bytes;
         tell(Fact::Kind(kind));
-        tell(Fact::Serial(u32::from_be_bytes([a, b, c, d]).into()));
+        tell(Fact::serial(u32::from_be_bytes([a, b, c, d]).into()));
         tell(Fact::Checksum(sum, is_right(&bytes)));
     }
 

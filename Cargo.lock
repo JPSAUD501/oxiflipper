@@ -2079,6 +2079,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-codes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-signal",
+]
+
+[[package]]
 name = "oxiflipper-counter"
 version = "0.1.0"
 dependencies = [
@@ -2432,6 +2440,7 @@ name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-codes",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-hid",
@@ -2626,6 +2635,7 @@ version = "0.1.0"
 name = "oxiflipper-subghz"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",

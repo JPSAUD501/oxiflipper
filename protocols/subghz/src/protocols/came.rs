@@ -41,10 +41,6 @@ impl Kind for Came {
     type Frame = Code;
 
     /// The other firmware also opens and sends files with counts that no remote has.
-    fn fits(bits: u16) -> bool {
-        matches!(bits, 1..=42)
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         match code.bits() as u8 {
             AIRFORCE => tell(Fact::Model(Model::Airforce)),

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
+oxiflipper-codes.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }

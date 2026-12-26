@@ -25,6 +25,7 @@ oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
 oxiflipper-catalog = { path = "crates/catalog" }
 oxiflipper-client = { path = "crates/client" }
+oxiflipper-codes = { path = "crates/codes" }
 oxiflipper-design = { path = "crates/design" }
 oxiflipper-edges = { path = "crates/edges" }
 oxiflipper-expansion = { path = "protocols/expansion" }
@@ -92,6 +93,9 @@ opt-level = "z"
 
 # It hears a pulse every few hundred microseconds, and there are more than fifty protocols to come.
 [profile.release.package.oxiflipper-subghz]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-codes]
 opt-level = "z"
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.

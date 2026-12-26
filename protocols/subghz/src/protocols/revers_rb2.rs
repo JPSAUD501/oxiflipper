@@ -53,12 +53,8 @@ impl Kind for ReversRb2 {
     type Listener = Ears;
     type Frame = u64;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        tell(Fact::Serial(serial(code)));
+        tell(Fact::serial(serial(code)));
     }
 
     fn remote(code: &Code, _secret: &Secret) -> Option<Remote> {

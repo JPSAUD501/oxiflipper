@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Manchester, Pulse};
 
 use super::rolling::{Halves, Lengths};
 use super::{Kind, Listener};
-use crate::remote::{around, next};
+use crate::count::{around, next};
 use crate::sender::Find;
 use crate::{Code, Fact, Key, Press, Protocol, Refused, Remote, Secret, Step};
 
@@ -89,13 +89,9 @@ impl Kind for CameAtomo {
     type Listener = Ears;
     type Frame = Parts;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let remote = read(code);
-        tell(Fact::Serial(remote.serial));
+        tell(Fact::serial(remote.serial));
         tell(Fact::Button(remote.button, None));
         remote.counter.map(Fact::Counter).into_iter().for_each(&mut *tell);
         tell(Fact::Held(open(code.key())[0].into()));
@@ -152,7 +148,7 @@ impl Kind for CameAtomo {
 
     fn blank(bits: u16) -> Option<Code> {
         let key = close([HELD_OF_NEW, 0, 0, 0, 0, 0, 0, 0]);
-        Self::fits(bits).then(|| Code::heard(Protocol::CameAtomo, bits, key))
+        Code::new(Protocol::CameAtomo, bits, key)
     }
 
     fn frame(code: &Code, _secret: &Secret) -> Result<Parts, Refused> {

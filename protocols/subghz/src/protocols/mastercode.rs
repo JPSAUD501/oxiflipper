@@ -39,10 +39,6 @@ impl Kind for Mastercode {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 36
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key() as u32;
         tell(Fact::Button((key >> 2) as u8 & 3, None));

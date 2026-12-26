@@ -69,11 +69,11 @@ pub struct Name {
 impl Code {
     /// None when no code of this protocol has that many bits.
     pub fn new(protocol: Protocol, bits: u16, key: u64) -> Option<Self> {
-        crate::protocols::fits(protocol, bits).then_some(Self::heard(protocol, bits, key))
+        protocol.fits(bits).then_some(Self::heard(protocol, bits, key))
     }
 
     /// For a protocol that has just counted the bits.
-    pub(crate) const fn heard(protocol: Protocol, bits: u16, key: u64) -> Self {
+    pub const fn heard(protocol: Protocol, bits: u16, key: u64) -> Self {
         Self { protocol, bits, key, extra: Extra::None }
     }
 
@@ -115,14 +115,9 @@ impl Code {
         }
     }
 
-    /// Whether a remote that is held said the same again. How fast it was measured to be is never twice the same, who made
-    /// it is something that we found out, and some remotes number the codes of a press.
-    pub fn is_same(&self, other: &Self) -> bool {
-        let said = |code: &Self| match code.extra {
-            Extra::Pace(_) | Extra::Maker(_) | Extra::Held(_) => Self { extra: Extra::None, ..*code },
-            _ => crate::protocols::of_press(code),
-        };
-        said(self) == said(other)
+    /// The name of who made it. None when no key on the card fits, and its file does not say it either.
+    pub fn known_maker(&self) -> Option<Name> {
+        self.maker().name.filter(|name| *name != Name::UNKNOWN)
     }
 
     /// Its lines in a file, from `Protocol` on, in the order in which upstream writes them.
@@ -159,6 +154,16 @@ impl Items for Code {
             _ => first.get(at),
         };
         write!(out, "{:02X}", byte.unwrap_or(&0))
+    }
+}
+
+impl Pace {
+    /// The guard of Princeton when the one that was heard cannot be it.
+    pub const GUARD: u8 = 30;
+
+    /// The guard that this can be: 15 to 72.
+    pub fn guard(guard: u32) -> Option<u8> {
+        u8::try_from(guard).ok().filter(|guard| (15..=72).contains(guard))
     }
 }
 
