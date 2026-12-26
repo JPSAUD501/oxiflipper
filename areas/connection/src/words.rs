@@ -1,32 +1,187 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What more than one screen of this area says.
+//! All that this area says.
 
 use oxiflipper_ui::{Both, Language, words::common};
 
-pub use common::{KEEP, OPENING};
-
-pub const CONNECTION: Both = Both("Connection", "Conexão");
-pub const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
-pub const BY_CABLE: Both = Both("By cable", "Pelo cabo");
-/// For whatever is on the cable and cannot say who it is.
-pub const COMPUTER: Both = Both("Computer", "Computador");
-pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
-pub const THEY_DID: Both = Both("What they did", "O que fizeram");
-pub const FORGET: Both = Both("Forget", "Esquecer");
-pub const FORGET_IT: Both = Both("Forget it?", "Esquecer?");
-pub const FORGET_THEM: Both = Both("Forget all?", "Esquecer tudo?");
-pub const STOPPED: Both = Both("Stopped", "Parado");
-pub const GOT_IT: Both = Both("Got it", "Entendi");
-pub const FORGETTING: Both = Both("Forgetting", "Esquecendo");
+oxiflipper_ui::words! {
+    pub(crate) enum Word {
+        KEEP = common::KEEP,
+        OPENING = common::OPENING,
+        STOP = common::STOP,
+        FAILED = common::FAILED,
+        NO = common::NO,
+        ALLOW = common::ALLOW,
+        ALLOWED = common::ALLOWED,
+        OPEN = common::OPEN,
+        CHANGE = common::CHANGE,
+        FORGOTTEN = Both("Forgotten", "Esquecido"),
+        NEW_DEVICE = Both("New device", "Novo aparelho"),
+        TYPE_IT = Both("Type it there", "Digite lá"),
+        ON_THE_PHONE = Both("On the phone or PC", "No celular ou PC"),
+        CANCEL = Both("Cancel", "Cancelar"),
+        SAME_DIGITS = Both("Does it show this?", "Ele mostra isto?"),
+        PAIR = Both("Pair", "Parear"),
+        FOR_GOOD = Both("May always act for you?", "Pode sempre agir por você?"),
+        IN_ITS_PLACE = Both("Takes the place of the old one?", "Fica no lugar do antigo?"),
+        UNTIL_UNPLUGGED = Both(
+            "Allow this computer until you unplug it?",
+            "Permitir este computador até tirar o cabo?",
+        ),
+        PAIRED = Both("Paired", "Pareado"),
+        HOW_TO_STOP = Both("Back stops it at any time", "Voltar interrompe tudo"),
+        NOT_PAIRED = Both("Not paired", "Não pareou"),
+        TRY_AGAIN_THERE = Both("Try again on the phone or PC", "Tente de novo no celular ou PC"),
+        NO_ROOM = Both("No room for it", "Não cabe mais"),
+        FORGET_ONE = Both("Forget one in Connection", "Esqueça um em Conexão"),
+        LOST = Both("Pairings lost", "Pareados perdidos"),
+        PAIR_AGAIN = Both("Pair your phone again", "Pareie o celular de novo"),
+        CONNECTED = Both("Connected", "Conectado"),
+        WAITING = Both("Waiting for a command", "Esperando um comando"),
+        USING_NFC = Both("Using the NFC", "Usando o NFC"),
+        CONNECTION_LOST = Both("Connection lost", "Conexão perdida"),
+        AGAIN = Both("It can act again in 10 s", "Pode agir de novo em 10 s"),
+        MORE = Both("More", "Mais"),
+        NOW = Both("Now", "Agora"),
+        FORGET_ALL = Both("Forget all", "Esquecer tudo"),
+        /// Upright, a row of a list that goes on has two dots too few for the words of the other way.
+        FORGET_ALL_UPRIGHT = Both("Forget all", "Tirar todos"),
+        THEY_DID_UPRIGHT = Both("What they did", "Histórico"),
+        BY = Both("By", "Por"),
+        CABLE = Both("Cable", "Cabo"),
+        SEEN = Both("Last seen", "Visto"),
+        IT_DID = Both("What it did", "O que fez"),
+        BROKEN = Both("It does not work", "Não funciona"),
+        MISSING = Both("The right Bluetooth firmware is missing", "Falta o firmware certo do Bluetooth"),
+        UNSUPPORTED = Both("Not supported", "Sem suporte"),
+        CANNOT = Both("This Bluetooth firmware cannot do it", "O firmware do Bluetooth não faz isso"),
+        HELP = Both("Help", "Ajuda"),
+        WHAT_TO_DO = Both(
+            "Bluetooth has a firmware of its own, from the maker of the chip. Install the official firmware with qFlipper, and \
+             then Oxiflipper again. Your files stay.",
+            "O Bluetooth tem um firmware próprio, do fabricante do chip. Instale o firmware oficial com o qFlipper e depois o \
+             Oxiflipper de novo. Seus arquivos ficam.",
+        ),
+        NONE = Both("none", "nenhum"),
+        LISTED_HERE = Both("What a program does is listed here", "O que um programa fizer aparece aqui"),
+        WHO = Both("Who", "Quem"),
+        WHEN = Both("When", "Quando"),
+        WHAT = Both("What", "O quê"),
+        PLACE = Both("Place", "Local"),
+        TIMES = Both("Times", "Vezes"),
+        RESULT = Both("Result", "Resultado"),
+        DONE = Both("Done", "Feito"),
+        GOES_ON = Both("Going on", "Em curso"),
+        YESTERDAY = Both("Yesterday", "Ontem"),
+        CONNECTION = Both("Connection", "Conexão"),
+        BLUETOOTH = Both("Bluetooth", "Bluetooth"),
+        BY_CABLE = Both("By cable", "Pelo cabo"),
+        /// For whatever is on the cable and cannot say who it is.
+        COMPUTER = Both("Computer", "Computador"),
+        NONE_YET = Both("None yet", "Nenhum ainda"),
+        THEY_DID = Both("What they did", "O que fizeram"),
+        FORGET = Both("Forget", "Esquecer"),
+        FORGET_IT = Both("Forget it?", "Esquecer?"),
+        FORGET_THEM = Both("Forget all?", "Esquecer tudo?"),
+        STOPPED = Both("Stopped", "Parado"),
+        GOT_IT = Both("Got it", "Entendi"),
+        FORGETTING = Both("Forgetting", "Esquecendo"),
+        SENT = Both("Sent", "Enviou"),
+        SAVED = Both("Saved", "Salvou"),
+        RECORDED = Both("Recorded", "Gravou"),
+        CHANGED = Both("Changed", "Mudou"),
+        CHANGED_THE_FREQUENCIES = Both("Changed the frequencies", "Mudou as frequências"),
+        READ_A_TAG = Both("Read a tag", "Leu uma tag"),
+        WAS_A_TAG_FOR_A_READER = Both("Was a tag for a reader", "Foi uma tag para um leitor"),
+        COPIED_TO_A_TAG = Both("Copied to a tag", "Copiou para uma tag"),
+        WROTE = Both("Wrote", "Escreveu"),
+        MADE_THE_FOLDER = Both("Made the folder", "Criou a pasta"),
+        MOVED = Both("Moved", "Moveu"),
+        DELETED = Both("Deleted", "Apagou"),
+        UNPACKED = Both("Unpacked", "Extraiu"),
+        COPIED = Both("Copied", "Copiou"),
+        BROUGHT_BACK = Both("Brought back from the trash", "Tirou algo da lixeira"),
+        EMPTIED_THE_TRASH = Both("Emptied the trash", "Esvaziou a lixeira"),
+        ERASED_THE_SD_CARD = Both("Erased the SD card", "Apagou o cartão SD"),
+        LET_GO_OF_THE_SD_CARD = Both("Let go of the SD card", "Soltou o cartão SD"),
+        USED_THE_CARD = Both("Used the SD card again", "Voltou a usar o cartão SD"),
+        MEASURED_THE_SD_CARD = Both("Measured the SD card", "Mediu o cartão SD"),
+        MADE_A_BACKUP = Both("Made a backup", "Fez um backup"),
+        RESTORED_A_BACKUP = Both("Restored a backup", "Restaurou um backup"),
+        OPENED = Both("Opened", "Abriu"),
+        CLOSED_THE_APP = Both("Closed the app", "Fechou o app"),
+        USED_THE_APP = Both("Used the app", "Usou o app"),
+        INSTALLED_AN_APP = Both("Installed an app", "Instalou um app"),
+        DELETED_AN_APP = Both("Deleted an app", "Apagou um app"),
+        TYPED_ON_A_COMPUTER = Both("Typed on a computer", "Digitou em um computador"),
+        PRESSED_KEYS = Both("Pressed keys on a computer", "Apertou teclas em um computador"),
+        USED_THE_MOUSE = Both("Used the mouse of a computer", "Usou o mouse de um computador"),
+        CONNECTED_TO_A_COMPUTER = Both("Connected to a computer", "Conectou a um computador"),
+        KEPT_A_COMPUTER_AWAKE = Both("Kept a computer awake", "Manteve um computador acordado"),
+        USED_THE_PINS = Both("Used the pins", "Usou os pinos"),
+        SWITCHED_THE_5_V = Both("Switched the 5 V", "Ligou ou desligou os 5 V"),
+        OPENED_THE_SERIAL_PORT = Both("Opened the serial port", "Abriu a porta serial"),
+        WROTE_TO_A_CHIP = Both("Wrote to a chip", "Escreveu em um chip"),
+        TURNED_THE_BEACON_ON = Both("Turned the beacon on", "Ligou o localizador"),
+        TURNED_THE_BEACON_OFF = Both("Turned the beacon off", "Desligou o localizador"),
+        CHANGED_THE_BEACON = Both("Changed the beacon", "Trocou o localizador"),
+        CHANGED_THE_SETTING = Both("Changed the setting", "Mudou o ajuste"),
+        SET_THE_CLOCK = Both("Set the clock", "Acertou o relógio"),
+        SET_AN_ALARM = Both("Set an alarm", "Marcou um alarme"),
+        DELETED_AN_ALARM = Both("Deleted an alarm", "Apagou um alarme"),
+        ANSWERED_AN_ALARM = Both("Answered an alarm", "Respondeu a um alarme"),
+        USED_THE_THEME = Both("Used the theme", "Usou o tema"),
+        ADDED_THE_FAVORITE = Both("Added the favorite", "Adicionou o favorito"),
+        MOVED_A_FAVORITE = Both("Moved a favorite", "Moveu um favorito"),
+        REMOVED_A_FAVORITE = Both("Removed a favorite", "Tirou um favorito"),
+        PUT_IN_THE_MENU = Both("Put in the menu", "Colocou no menu"),
+        CHANGED_THE_MENU = Both("Changed the menu", "Mudou o menu"),
+        CHANGED_THE_ARROWS = Both("Changed the arrows", "Mudou as setas"),
+        CHANGED_THE_DOLPHIN = Both("Changed the dolphin", "Mudou o golfinho"),
+        DELETED_A_CRASH = Both("Deleted a crash", "Apagou uma falha"),
+        CHOSE = Both("Chose", "Escolheu"),
+        PRESSED = Both("Pressed", "Apertou"),
+        TYPED_HERE = Both("Typed here", "Digitou aqui"),
+        DREW_ON_THE_DISPLAY = Both("Drew on the display", "Desenhou na tela"),
+        LOCKED_THE_DEVICE = Both("Locked the device", "Bloqueou o aparelho"),
+        UNLOCKED_THE_DEVICE = Both("Unlocked the device", "Desbloqueou o aparelho"),
+        MADE_THE_DEVICE_RING = Both("Made the device ring", "Fez o aparelho tocar"),
+        RESTARTED_THE_DEVICE = Both("Restarted the device", "Reiniciou o aparelho"),
+        TURNED_THE_DEVICE_OFF = Both("Turned the device off", "Desligou o aparelho"),
+        RESET_THE_DEVICE = Both("Reset the device", "Redefiniu o aparelho"),
+        ERASED_THE_DEVICE = Both("Erased the device", "Apagou o aparelho"),
+        WENT_TO_THE_RECOVERY = Both("Went to the recovery", "Entrou na recuperação"),
+        INSTALLED = Both("Installed", "Instalou"),
+        REPAIRED_THE_FILES = Both("Repaired the files", "Reparou os arquivos"),
+        TESTED_THE_DEVICE = Both("Tested the device", "Testou o aparelho"),
+        FORGOT = Both("Forgot", "Esqueceu"),
+        LEFT = Both("Left", "Saiu"),
+        STOPPED_A_JOB = Both("Stopped a job", "Parou um trabalho"),
+        NOTHING_MORE = Both("", ""),
+        JAN = Both("Jan", "jan"),
+        FEB = Both("Feb", "fev"),
+        MAR = Both("Mar", "mar"),
+        APR = Both("Apr", "abr"),
+        MAY = Both("May", "mai"),
+        JUN = Both("Jun", "jun"),
+        JUL = Both("Jul", "jul"),
+        AUG = Both("Aug", "ago"),
+        SEP = Both("Sep", "set"),
+        OCT = Both("Oct", "out"),
+        NOV = Both("Nov", "nov"),
+        DEC = Both("Dec", "dez"),
+        ONE_PAIRED = Both("paired", "pareado"),
+        MANY_PAIRED = Both("paired", "pareados"),
+    }
+}
 
 /// What it calls itself, or our word for one that did not say it.
-pub fn name_or(name: &str, ours: Both, language: Language) -> &str {
+pub fn name_or(name: &str, ours: Word, language: Language) -> &str {
     if name.is_empty() { ours.of(language) } else { name }
 }
 
 /// How many "Forget all" is about, in the place of a name.
 pub fn paired(count: usize, language: Language) -> oxiflipper_design::Text<24> {
-    let words = if count == 1 { Both("paired", "pareado") } else { Both("paired", "pareados") };
+    let words = if count == 1 { ONE_PAIRED } else { MANY_PAIRED };
     oxiflipper_design::Text::from_format(format_args!("{count} {}", words.of(language)))
 }

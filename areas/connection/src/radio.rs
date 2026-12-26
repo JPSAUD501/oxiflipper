@@ -4,27 +4,14 @@
 
 use oxiflipper_design::{Content, Icon, Key, Message, Page, Picture, Scroll, Signal, Text, Touch, View};
 use oxiflipper_ports::{Stack, StackKind, StackVersion};
-use oxiflipper_ui::{Both, Change, Language, Nature, Says, Shown, Stays};
+use oxiflipper_ui::{Change, Language, Nature, Says, Shown, Stays};
 
 use crate::{
     Next, Work,
     links::{Links, Origin},
     program::version,
-    words::{BLUETOOTH, OPENING},
+    words::*,
 };
-
-const BROKEN: Both = Both("It does not work", "Não funciona");
-const MISSING: Both = Both("The right Bluetooth firmware is missing", "Falta o firmware certo do Bluetooth");
-const UNSUPPORTED: Both = Both("Not supported", "Sem suporte");
-const CANNOT: Both = Both("This Bluetooth firmware cannot do it", "O firmware do Bluetooth não faz isso");
-const HELP: Both = Both("Help", "Ajuda");
-const WHAT_TO_DO: Both = Both(
-    "Bluetooth has a firmware of its own, from the maker of the chip. Install the official firmware with qFlipper, and \
-     then Oxiflipper again. Your files stay.",
-    "O Bluetooth tem um firmware próprio, do fabricante do chip. Instale o firmware oficial com o qFlipper e depois o \
-     Oxiflipper de novo. Seus arquivos ficam.",
-);
-const NONE: Both = Both("none", "nenhum");
 
 #[derive(Stays)]
 pub(crate) struct Radio {
@@ -89,7 +76,7 @@ impl Radio {
     }
 
     pub fn show(&self, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Both| words.of(language);
+        let say = |words: Word| words.of(language);
         let Some(stack) = self.stack else {
             return to.view("radio", &View::new(say(BLUETOOTH), Content::Loading(say(OPENING))));
         };

@@ -10,37 +10,11 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::LinkWay;
 use oxiflipper_protocol::oxi::Operation;
-use oxiflipper_ui::{Arrival, Both, Guest, Language, REFUSED_FOR, Rank, Shown, Spot, words::common};
+use oxiflipper_ui::{Arrival, Both, Guest, Language, REFUSED_FOR, Rank, Shown, Spot};
 
-use crate::words::{
-    BLUETOOTH, BY_CABLE, COMPUTER, FORGET, FORGET_IT, FORGET_THEM, GOT_IT, KEEP, STOPPED, name_or, paired,
-};
+use crate::words::*;
 
-const NEW_DEVICE: Both = Both("New device", "Novo aparelho");
-const TYPE_IT: Both = Both("Type it there", "Digite lá");
-const ON_THE_PHONE: Both = Both("On the phone or PC", "No celular ou PC");
-const CANCEL: Both = Both("Cancel", "Cancelar");
-const SAME_DIGITS: Both = Both("Does it show this?", "Ele mostra isto?");
-const PAIR: Both = Both("Pair", "Parear");
-const FOR_GOOD: Both = Both("May always act for you?", "Pode sempre agir por você?");
-const IN_ITS_PLACE: Both = Both("Takes the place of the old one?", "Fica no lugar do antigo?");
-const UNTIL_UNPLUGGED: Both =
-    Both("Allow this computer until you unplug it?", "Permitir este computador até tirar o cabo?");
-const PAIRED: Both = Both("Paired", "Pareado");
-const HOW_TO_STOP: Both = Both("Back stops it at any time", "Voltar interrompe tudo");
-const NOT_PAIRED: Both = Both("Not paired", "Não pareou");
-const TRY_AGAIN: Both = Both("Try again on the phone or PC", "Tente de novo no celular ou PC");
-const NO_ROOM: Both = Both("No room for it", "Não cabe mais");
-const FORGET_ONE: Both = Both("Forget one in Connection", "Esqueça um em Conexão");
-const LOST: Both = Both("Pairings lost", "Pareados perdidos");
-const PAIR_AGAIN: Both = Both("Pair your phone again", "Pareie o celular de novo");
-const CONNECTED: Both = Both("Connected", "Conectado");
-const WAITING: Both = Both("Waiting for a command", "Esperando um comando");
-const USING_NFC: Both = Both("Using the NFC", "Usando o NFC");
-const CONNECTION_LOST: Both = Both("Connection lost", "Conexão perdida");
-const AGAIN: Both = Both("It can act again in 10 s", "Pode agir de novo em 10 s");
 const _: () = assert!(REFUSED_FOR == 10_000, "the sentence says another time");
-const MORE: Both = Both("More", "Mais");
 
 /// What happened on a link, for the screen that says it. A name is what the other side calls itself.
 #[derive(Clone, Copy, Debug)]
@@ -208,15 +182,15 @@ impl Guest for Visit {
     }
 
     fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Both| words.of(language);
+        let say = |words: Word| words.of(language);
         let (who, number) = (arrival.who.as_str(), arrival.number);
         let six = Text::<8>::from_format(format_args!("{:03} {:03}", number / 1000 % 1000, number % 1000));
         let six = six.as_str();
-        let named = |ours: Both| -> Label<'_> { if who.is_empty() { say(ours).into() } else { Name(who).into() } };
+        let named = |ours: Word| -> Label<'_> { if who.is_empty() { say(ours).into() } else { Name(who).into() } };
         let message = |picture, heading, body| {
             Content::Message(Message { picture, heading: say(heading), body: say(body), progress: None })
         };
-        let nothing = Both("", "");
+        let nothing = NOTHING_MORE;
         let check = |heading, body| message(Picture::Icon(Icon::Check), heading, body);
         let warning = |heading, body| View::new(say(BLUETOOTH), message(Picture::Icon(Icon::Warning), heading, body));
         match self {
@@ -227,7 +201,7 @@ impl Guest for Visit {
             Self::Compare => {
                 let who = Who::Device { name: name_or(who, NEW_DEVICE, language), digits: six };
                 let yes = Action::press(say(PAIR)).commits();
-                to.prompt("compare", &Prompt { who, what: say(SAME_DIGITS), no: say(common::NO), yes });
+                to.prompt("compare", &Prompt { who, what: say(SAME_DIGITS), no: say(NO), yes });
             }
             Self::Pair | Self::PairAgain => {
                 let digits = Text::<8>::from_format(format_args!("{number:04}"));
@@ -236,23 +210,20 @@ impl Guest for Visit {
                     _ => ("pair.again", IN_ITS_PLACE),
                 };
                 let who = Who::Program { name: name_or(who, COMPUTER, language), digits: digits.as_str() };
-                to.prompt(
-                    name,
-                    &Prompt { who, what: say(what), no: say(common::NO), yes: Action::hold(say(common::ALLOW)) },
-                );
+                to.prompt(name, &Prompt { who, what: say(what), no: say(NO), yes: Action::hold(say(ALLOW)) });
             }
             Self::Old => {
-                let yes = Action::press(say(common::ALLOW)).commits();
+                let yes = Action::press(say(ALLOW)).commits();
                 let what = say(UNTIL_UNPLUGGED);
-                to.prompt("old", &Prompt { who: Who::Cable(say(BY_CABLE)), what, no: say(common::NO), yes });
+                to.prompt("old", &Prompt { who: Who::Cable(say(BY_CABLE)), what, no: say(NO), yes });
             }
             Self::Paired => to.view("done", &View::new(named(NEW_DEVICE), check(PAIRED, nothing))),
             Self::LetIn => {
                 let view = View::new(named(COMPUTER), check(PAIRED, HOW_TO_STOP));
                 to.view("done.program", &View { action: Some(Action::press(say(GOT_IT))), ..view });
             }
-            Self::Allowed => to.view("done.cable", &View::new(say(COMPUTER), check(common::ALLOWED, nothing))),
-            Self::NotPaired => to.view("failed", &warning(NOT_PAIRED, TRY_AGAIN)),
+            Self::Allowed => to.view("done.cable", &View::new(say(COMPUTER), check(ALLOWED, nothing))),
+            Self::NotPaired => to.view("failed", &warning(NOT_PAIRED, TRY_AGAIN_THERE)),
             Self::NoRoom => to.view("failed.full", &warning(NO_ROOM, FORGET_ONE)),
             Self::PairingsLost => to.view("failed.lost", &warning(LOST, PAIR_AGAIN)),
             Self::Stopped => {
@@ -328,8 +299,9 @@ pub struct Acting {
 
 impl Acting {
     /// It is there, and does nothing yet.
-    pub const WAITS: Self = Self { name: "acting", body: WAITING, comes_in: true, signal: Signal::Working };
-    pub const USES_NFC: Self = Self { name: "acting.nfc", body: USING_NFC, comes_in: false, signal: Signal::Sending };
+    pub const WAITS: Self = Self { name: "acting", body: WAITING.both(), comes_in: true, signal: Signal::Working };
+    pub const USES_NFC: Self =
+        Self { name: "acting.nfc", body: USING_NFC.both(), comes_in: false, signal: Signal::Sending };
 
     /// There is none when the name does not fit.
     pub fn arrival(&'static self, name: &str, way: LinkWay) -> Option<Arrival> {
@@ -359,7 +331,7 @@ impl Guest for Acting {
             "" => COMPUTER.of(language).into(),
             name => Name(name).into(),
         };
-        to.view(self.name, &View { back: Some(common::STOP.of(language)), ..View::new(title, content) });
+        to.view(self.name, &View { back: Some(STOP.of(language)), ..View::new(title, content) });
     }
 
     fn scene(&'static self) -> Arrival {
