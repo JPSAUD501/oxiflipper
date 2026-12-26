@@ -122,8 +122,8 @@ pub(crate) const ONE_WRONG: Both = Both("1 wrong. Try again", "1 erro. Tente de 
 pub(crate) const LAST_TRY: Both = Both("Last try, then it deletes everything", "Última chance antes de apagar tudo");
 /// Followed by how many seconds are left.
 pub(crate) const WRONG_WAIT: Both = Both("Wrong. Wait", "Errado. Espere");
-/// That it was wrong could not be written down. Followed by how many seconds are left.
-pub(crate) const NOT_COUNTED: Both = Both("Memory failed. Wait", "Memória falhou. Espere");
+/// That it was wrong could not be written down, which helps nobody to know. Followed by how many seconds are left.
+pub(crate) const NOT_COUNTED: Both = Both("Wait", "Espere");
 pub(crate) const LOCKED: Both = Both("Locked", "Bloqueado");
 pub(crate) const ERASING: Both = Both("Deleting all", "Apagando tudo");
 pub(crate) const TEN_WRONG: Both = Both("Ten wrong passcodes", "Dez códigos errados");
