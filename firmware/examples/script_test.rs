@@ -210,7 +210,6 @@ struct Times {
     loads: u32,
 }
 
-
 impl Times {
     async fn read(&mut self, engine: &mut Engine<'_>, wanted: Read<'_>) {
         let language = Language::of(wanted.name.as_bytes());

@@ -56,6 +56,7 @@ function fail(promise, error) {
 
 // Calls one of the two when it is known what a value comes to.
 function wait(value, yes, no) {
+  if (!isObject(value)) return $job(yes, value);
   try {
     value = promiseOf(value, Promise);
   } catch (error) {
@@ -144,8 +145,13 @@ const made = (kind) => {
 
 const promiseOf = (value, kind) => {
   if (isOurs(value) && value.constructor === kind) return value;
-  const { promise, resolve } = made(kind);
-  resolve(value);
+  if (kind === Promise) {
+    const promise = fresh();
+    resolve(promise, value);
+    return promise;
+  }
+  const { promise, resolve: yes } = made(kind);
+  yes(value);
   return promise;
 };
 

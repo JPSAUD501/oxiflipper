@@ -584,9 +584,7 @@ impl Machine<'_> {
                     Word::ValueOf,
                 ],
                 Word::FunctionType => &[Word::Constructor, Word::Apply, Word::Bind, Word::Call, Word::ToString],
-                Word::Array => {
-                    &[Word::Constructor, Word::Entries, Word::Keys, Word::Push, Word::Splice, Word::Values]
-                }
+                Word::Array => &[Word::Constructor, Word::Entries, Word::Keys, Word::Push, Word::Splice, Word::Values],
                 Word::IteratorType => &[],
                 Word::Generator | Word::AsyncGenerator => &[Word::Next, Word::Return, Word::Throw],
                 Word::ToText => &[
@@ -666,9 +664,7 @@ impl Machine<'_> {
     /// Whether the engine has something under a symbol on the prototype of a kind.
     fn has_symbol(kind: Word, symbol: Word) -> bool {
         match symbol {
-            Word::Iterator => {
-                matches!(kind, Word::Array | Word::ToText | Word::IteratorType) || kind.view().is_some()
-            }
+            Word::Iterator => matches!(kind, Word::Array | Word::ToText | Word::IteratorType) || kind.view().is_some(),
             Word::AsyncIterator => kind == Word::AsyncGenerator,
             Word::ToStringTag => matches!(kind, Word::Generator | Word::AsyncGenerator),
             _ => false,
