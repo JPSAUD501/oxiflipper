@@ -38,9 +38,13 @@ BEATS = 64
 AHEAD = 40, 50
 """How many milliseconds of a signal the light has at least while it asks for more, and how many it wants at most."""
 
-ENDS_IN_SILENCE = {"Pioneer at 105 percent": ["NEC 0x12 0x35"]}
-"""This capture ends 525 us after its last mark, which is one bit too many for NEC. In the air that space goes on, and what
-is left is a NEC code to the bit."""
+NOT_AS_UPSTREAM = {
+    # It ends 525 us after its last mark, which is one bit too many for NEC. In the air that space goes on, and what is left
+    # is a NEC code to the bit.
+    "Pioneer at 105 percent": ["NEC 0x12 0x35"],
+    # Only 6.6 ms are between these codes, and Momentum wants 9 to hear that one ends, so it hears the first.
+    "SIRC20 0x1FFF 0x7F, held": ["SIRC20 0x1FFF 0x7F"] * 3,
+}
 
 Pulses = list[int]
 """Lengths, which are negative while the pin is low or the light is off."""
@@ -287,7 +291,7 @@ class Signals(Trial):
         for name, fields in golden("infrared/decode"):
             pulses = without_ends(unpack(dict(fields)["pulses"]))
             wanted = [with_highest_bit(value) for key, value in fields if key == "message"]
-            wanted = ENDS_IN_SILENCE.get(name, wanted)
+            wanted = NOT_AS_UPSTREAM.get(name, wanted)
             found = ""
             self.forget()
             # The emulator takes no more than 4096 at once, and one capture has more.
@@ -552,7 +556,7 @@ class Signals(Trial):
                 wanted = [with_highest_bit(value) for key, value in fields if key == "message"]
                 protocol = wanted[0].split()[0] if wanted else ""
                 # One for each protocol, so that none is taken for a key that is held.
-                if wanted and protocol not in names and name not in ENDS_IN_SILENCE and len(pulses) <= 4096:
+                if wanted and protocol not in names and name not in NOT_AS_UPSTREAM and len(pulses) <= 4096:
                     names.add(protocol)
                     captures.append((name, pulses, wanted))
             before = self.report()
