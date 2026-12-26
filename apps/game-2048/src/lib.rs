@@ -7,6 +7,7 @@
 
 mod draw;
 mod game;
+mod icon;
 mod save;
 mod words;
 
@@ -152,6 +153,7 @@ impl App for Game2048 {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/game_2048.save", to: "game_2048.save" });
 
     const SCENES: &'static [Scene] = &[

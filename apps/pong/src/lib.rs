@@ -7,6 +7,7 @@
 
 mod draw;
 mod game;
+mod icon;
 mod settings;
 mod words;
 
@@ -129,6 +130,7 @@ impl App for Pong {
             authors: "nmrr, SimplyMinimal",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod beat;
+mod icon;
 mod settings;
 
 use oxiflipper_design::{
@@ -174,6 +175,7 @@ impl App for Metronome {
             authors: "panki27, xMasterX",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

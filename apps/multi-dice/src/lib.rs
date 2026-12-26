@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod draw;
+mod icon;
 mod kind;
 mod score;
 mod words;
@@ -151,6 +152,7 @@ impl App for MultiDice {
         old_folder: None,
         origin: Origin::Behavior { source: "https://github.com/RogueMaster/flipperzero-dice", authors: "RogueMaster" },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

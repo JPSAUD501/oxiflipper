@@ -48,6 +48,7 @@ oxiflipper-iconedit = { path = "../../apps/iconedit" }
 oxiflipper-image-viewer = { path = "../../apps/image-viewer" }
 oxiflipper-jetpack-joyride = { path = "../../apps/jetpack-joyride" }
 oxiflipper-key-copier = { path = "../../apps/key-copier" }
+oxiflipper-design.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-malveke-gb-photo = { path = "../../apps/malveke-gb-photo" }
 oxiflipper-metronome = { path = "../../apps/metronome" }

@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod lists;
+mod icon;
 mod words;
 
 use oxiflipper_design::{
@@ -212,6 +213,7 @@ impl App for Tasks {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: EXAMPLES, steps: &[] },

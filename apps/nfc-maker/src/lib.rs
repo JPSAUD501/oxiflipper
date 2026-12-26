@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod draft;
+mod icon;
 mod words;
 
 pub mod message;
@@ -334,6 +335,7 @@ impl App for NfcMaker {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     /// The files are for the NFC area, so they go in its folder.
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);

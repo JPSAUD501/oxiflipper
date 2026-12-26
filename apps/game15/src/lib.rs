@@ -7,6 +7,7 @@
 
 mod draw;
 mod game;
+mod icon;
 mod kept;
 mod words;
 
@@ -234,6 +235,7 @@ impl App for Game15 {
             authors: "x27",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/game15.save", to: "game15.save" });
 

@@ -13,6 +13,7 @@ mod draw;
 mod editor;
 mod faces;
 mod hand;
+mod icon;
 mod options;
 mod scenes;
 mod uri;
@@ -921,6 +922,7 @@ impl<D: Device> App for Totp<D> {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard);
 

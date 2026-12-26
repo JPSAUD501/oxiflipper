@@ -8,6 +8,7 @@
 
 mod colors;
 mod draw;
+mod icon;
 mod left;
 mod saved;
 mod words;
@@ -323,6 +324,7 @@ impl App for ColorGuess {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

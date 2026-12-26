@@ -5,6 +5,8 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
+
 use oxiflipper_design::{
     Action, Area, Canvas, Content, Detail, Icon, Ink, Key, Line, List, Row, Touch, View, Weight, step,
 };
@@ -206,6 +208,7 @@ impl App for ToneGen {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::Out, steps: &[] },

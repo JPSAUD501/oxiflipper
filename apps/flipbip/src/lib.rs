@@ -14,6 +14,7 @@
 mod base58;
 pub mod dice;
 mod draw;
+mod icon;
 pub mod keys;
 pub mod passphrase;
 pub mod phrase;
@@ -755,6 +756,7 @@ impl App for FlipBip {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 

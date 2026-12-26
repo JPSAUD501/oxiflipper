@@ -1704,6 +1704,7 @@ dependencies = [
  "oxiflipper-color-guess",
  "oxiflipper-combo-cracker",
  "oxiflipper-counter",
+ "oxiflipper-design",
  "oxiflipper-doom",
  "oxiflipper-dtmf-dolphin",
  "oxiflipper-em4100-generator",

@@ -10,6 +10,7 @@
 mod art;
 mod draw;
 mod fingers;
+mod icon;
 mod level;
 mod math;
 mod save;
@@ -295,6 +296,7 @@ impl App for Doom {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 

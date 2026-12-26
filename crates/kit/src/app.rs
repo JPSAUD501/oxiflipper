@@ -14,7 +14,8 @@ pub trait App: Sized {
     const ABOUT: About;
     /// What it asks the person for. An app that only has screens and files of its own asks for nothing.
     const RIGHTS: Rights = Rights::NONE;
-    /// Its picture in the list of apps, 9 by 9 dots. Without one it has that of its [`Group`](crate::Group).
+    /// Its picture in the list of apps, 9 by 9 dots, drawn as docs/design/app-icons.md says. An app of somebody else may
+    /// have none, and then it has that of its [`Group`](crate::Group). Each of ours has one, which `crates/apps` checks.
     const ICON: Option<Drawing<'static>> = None;
     /// A file of Momentum's app from before it had a folder.
     const OLD_FILE: Option<OldFile> = None;

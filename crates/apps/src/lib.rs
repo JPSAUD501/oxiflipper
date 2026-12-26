@@ -6,6 +6,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use oxiflipper_design::Icon;
 use oxiflipper_kit::App;
 
 /// What is done with each app. An app is a type, so this is how its type gets there.
@@ -13,7 +14,21 @@ pub trait Visit {
     fn visit<A: App>(&mut self);
 }
 
+/// Lets only an app with a picture through, or nothing that goes through all of them compiles.
+struct Drawn<'a, V>(&'a mut V);
+
+impl<V: Visit> Visit for Drawn<'_, V> {
+    fn visit<A: App>(&mut self) {
+        const {
+            let icon = A::ICON.expect("an app of ours has a picture: see docs/design/app-icons.md");
+            assert!(icon.width() == Icon::SIZE && icon.height() == Icon::SIZE, "the picture of an app has 9 by 9 dots");
+        }
+        self.0.visit::<A>();
+    }
+}
+
 pub fn each(visit: &mut impl Visit) {
+    let visit = &mut Drawn(visit);
     visit.visit::<oxiflipper_4inrow::FourInARow>();
     visit.visit::<oxiflipper_air_arkanoid::AirArkanoid>();
     visit.visit::<oxiflipper_air_labyrinth::AirLabyrinth>();

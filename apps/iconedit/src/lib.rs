@@ -10,6 +10,7 @@
 
 pub mod album;
 mod draw;
+mod icon;
 mod inflate;
 pub mod pen;
 pub mod png;
@@ -851,6 +852,7 @@ impl App for IconEdit {
             authors: "Roberto De Feo (rdefeo)",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = SCENES;
 
