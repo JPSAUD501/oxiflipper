@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_bluetooth::{Address, AddressKind, LONGEST, structures};
+use oxiflipper_stays::Stays;
 
 use crate::PublicKey;
 

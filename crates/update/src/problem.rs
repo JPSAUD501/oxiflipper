@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_rescue::Unread;
+use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 
 /// What was being done.

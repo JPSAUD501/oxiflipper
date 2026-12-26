@@ -14,51 +14,54 @@ use crate::{
     screen::{Hand, Screen},
 };
 
-pub(super) fn asked(request: &Request<'_>) -> Result<Rfid, ProblemCode> {
-    match request {
-        Request::TagCopy(copy) => {
-            // A 125 kHz card is its number, so there is no memory to copy on its own.
-            if copy.part == TagCopyPart::Memory {
-                return Err(ProblemCode::Unsupported);
-            }
-            let (old, new) = (password_bytes(copy.password)?, password_bytes(copy.lock)?);
-            let (hand, card, from) = match copy.path {
-                "" => {
-                    let card = card_of(copy.kind, copy.uid)?;
-                    (Hand::Card(InHand::new(card)), card, None)
-                }
-                path => {
-                    let path = card_path(path)?;
-                    (Hand::File(path.clone()), card_of("EM4100", &[0; 5])?, Some(path))
-                }
-            };
-            // The guard only works when the number is in the card's own kind; a saved one is read later.
-            let there = match (copy.over, &from) {
-                ([], _) | (_, Some(_)) => None,
-                (over, None) => Some(Badge::new(card.protocol(), over).ok_or(ProblemCode::Invalid)?),
-            };
-            let path = from.clone();
-            let work = Work::Copy { card, there, old, new, path, from };
-            Ok(Rfid { hand, ..Rfid::running(work) })
-        }
-        Request::RfidUnlock(unlock) => {
-            if unlock.passwords.len() % 4 != 0 {
-                return Err(ProblemCode::Invalid);
-            }
-            let first = First::of(unlock.passwords.as_chunks::<4>().0.iter().map(|bytes| u32::from_be_bytes(*bytes)));
-            // An unlocked T5577 reads as an EM4100, so the number it will say is read as one.
-            let there = match unlock.over {
-                [] => None,
-                over => Some(Badge::new(Protocol::Em4100, over).ok_or(ProblemCode::Invalid)?),
-            };
-            let work = Work::Unlock { there, first, and_known: unlock.and_known };
-            Ok(Rfid::running(work))
-        }
-        _ => Err(ProblemCode::Unsupported),
-    }
-}
-
 impl Rfid {
+    pub(super) fn ask_copying(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+        match request {
+            Request::TagCopy(copy) => {
+                // A 125 kHz card is its number, so there is no memory to copy on its own.
+                if copy.part == TagCopyPart::Memory {
+                    return Err(ProblemCode::Unsupported);
+                }
+                let (old, new) = (password_bytes(copy.password)?, password_bytes(copy.lock)?);
+                let (hand, card, from) = match copy.path {
+                    "" => {
+                        let card = card_of(copy.kind, copy.uid)?;
+                        (Hand::Card(InHand::new(card)), card, None)
+                    }
+                    path => {
+                        let path = card_path(path)?;
+                        (Hand::File(path.clone()), card_of("EM4100", &[0; 5])?, Some(path))
+                    }
+                };
+                // The guard only works when the number is in the card's own kind; a saved one is read later.
+                let there = match (copy.over, &from) {
+                    ([], _) | (_, Some(_)) => None,
+                    (over, None) => Some(Badge::new(card.protocol(), over).ok_or(ProblemCode::Invalid)?),
+                };
+                let path = from.clone();
+                let work = Work::Copy { card, there, old, new, path, from };
+                self.hand = hand;
+                self.run(work);
+            }
+            Request::RfidUnlock(unlock) => {
+                if unlock.passwords.len() % 4 != 0 {
+                    return Err(ProblemCode::Invalid);
+                }
+                let first =
+                    First::of(unlock.passwords.as_chunks::<4>().0.iter().map(|bytes| u32::from_be_bytes(*bytes)));
+                // An unlocked T5577 reads as an EM4100, so the number it will say is read as one.
+                let there = match unlock.over {
+                    [] => None,
+                    over => Some(Badge::new(Protocol::Em4100, over).ok_or(ProblemCode::Invalid)?),
+                };
+                let work = Work::Unlock { there, first, and_known: unlock.and_known };
+                self.run(work);
+            }
+            _ => return Err(ProblemCode::Unsupported),
+        }
+        Ok(())
+    }
+
     pub(super) fn gives_copying(&self) -> JobFound<'_> {
         match self.asked {
             Some(Operation::TagCopy) => JobFound::TagCopy(self.copy_result()),

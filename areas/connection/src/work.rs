@@ -2,12 +2,11 @@
 
 //! What the screens want done, and what they hear of it.
 
-use oxiflipper_ui::Stays;
-use oxiflipper_design::{Line, Text};
+use oxiflipper_design::Text;
 use oxiflipper_ports::{Deed, DeedState, LinkWay, PEER_NAME, Peer, PeerKind, Stack, Which};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::Needs;
+use oxiflipper_ui::{Needs, Stays};
 
 use crate::When;
 

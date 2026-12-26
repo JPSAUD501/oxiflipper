@@ -10,8 +10,8 @@ use crate::{Found, Options, Rfid, Work};
 
 /// What only one part does. It leads only to screens of that part.
 pub(crate) trait Does {
-    fn open(&self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Rfid>;
-    fn asked(&self, request: &Request<'_>) -> Result<Rfid, ProblemCode>;
+    fn open(&self, area: &mut Rfid, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()>;
+    fn asked(&self, area: &mut Rfid, request: &Request<'_>) -> Result<(), ProblemCode>;
     fn show(&self, area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>);
     fn touch(&self, area: &mut Rfid, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step;
     /// Whether something is typed that would be lost.
@@ -25,18 +25,13 @@ pub(crate) trait Does {
 pub(crate) struct Rest<P>(pub P);
 
 impl<P: Does + Sync> Door<Rfid> for Rest<P> {
-    fn open(&self, to: To<'_>, into: &mut Option<Rfid>, around: &mut Around<'_, '_, Options>) {
-        *into = self.0.open(to, around);
+    fn open(&self, area: &mut Rfid, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
+        self.0.open(area, to, around)
     }
 
-    fn ask(
-        &self,
-        request: &Request<'_>,
-        into: &mut Option<Rfid>,
-        _: &mut Around<'_, '_, Options>,
-    ) -> Result<(), ProblemCode> {
-        *into = Some(Rfid { asked: request.operation(), ..self.0.asked(request)? });
-        Ok(())
+    fn ask(&self, area: &mut Rfid, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        area.asked = request.operation();
+        self.0.asked(area, request)
     }
 
     fn nature(&self, area: &Rfid) -> Nature {

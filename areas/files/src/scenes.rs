@@ -25,14 +25,20 @@ fn list(kind: Kind, names: &[(&str, bool)], selected: usize) -> List {
     list
 }
 
+fn new(path: &str, screen: Screen) -> Files {
+    let mut area = Files { screen, ..Files::default() };
+    area.is_about(path);
+    area
+}
+
 fn browse(folder: &str, list: List) -> Files {
-    Files { screen: Screen::List(list), ..Files::list(folder, Seek::Start) }
+    Files { folder: Line::of(folder), ..new(folder, Screen::List(list)) }
 }
 
 fn about(path: &str, is_folder: bool, screen: Screen) -> Files {
     let source = if is_folder { Source::Here } else { Source::List };
     let folder = if is_folder { path } else { split(path).0 };
-    let area = Files::new(Why::Browse, Begin::List, path, screen);
+    let area = new(path, screen);
     Files { is_folder, source, folder: Line::of(folder), ..area }
 }
 
@@ -48,7 +54,7 @@ fn pick(title: Title, files: &[&str], takes_folder: bool, list: List) -> Files {
     let folder = Line::of("/ext/infrared");
     let files = Kinds::new(files).unwrap_or_default();
     let why = Why::Pick(Pick { title, files, takes_folder, folder: folder.clone() });
-    Files { folder, ..Files::new(why, Begin::Item, CARD, Screen::List(list)) }
+    Files { why, begin: Begin::Item, folder, ..new(CARD, Screen::List(list)) }
 }
 
 fn reader(bytes: &[u8]) -> Reader {
@@ -113,7 +119,7 @@ fn lists(give: &mut dyn FnMut(&'static str, Files)) {
     give("opening", trash(loading(Kind::Trash, 0)));
 
     let found = [(GATE, false), ("/ext/subghz/Portão 2.sub", false), ("/ext/Portões", true)];
-    let results = |list| Files { word: Text::of("portao"), ..browse(CARD, list) };
+    let results = |list| Files { word: Text::of("portao"), root: Line::of(CARD), ..browse(CARD, list) };
     give("", results(list(Kind::Results, &found, 0)));
     give("last", results(list(Kind::Results, &found, 3)));
     let searching = List { seek: Some(Seek::Start), was_there: false, ..list(Kind::Results, &found[..2], 0) };
@@ -241,7 +247,7 @@ fn jobs(give: &mut dyn FnMut(&'static str, Files)) {
 
 fn problems(give: &mut dyn FnMut(&'static str, Files)) {
     let note = |path, note| about(path, false, Screen::Note(note, After::Menu));
-    let photos = |note| Files { screen: Screen::Note(note, After::Leave), ..Files::list("/ext/Fotos", Seek::Start) };
+    let photos = |note| Files { folder: Line::of("/ext/Fotos"), ..new("/ext/Fotos", Screen::Note(note, After::Leave)) };
     give("", photos(Note::Gone));
     give("", photos(Note::FolderNotRead));
     give("", note("/ext/som.wav", Note::NoMod));

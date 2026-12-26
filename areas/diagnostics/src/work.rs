@@ -2,7 +2,6 @@
 
 //! What the screens want done, and what comes of it, as values.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_infrared::Message;
 use oxiflipper_ports::bench::{
@@ -10,7 +9,7 @@ use oxiflipper_ports::bench::{
     Subghz, Task, Wave,
 };
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::Needs;
+use oxiflipper_ui::{Needs, Stays};
 
 use crate::tune::Mistake;
 

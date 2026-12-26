@@ -68,8 +68,8 @@ pub mod front {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            matches!(to, To::Screen(_)).then(Self::default)
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            matches!(to, To::Screen(_)).then(|| *self = Self::default())
         }
 
         /// What is on the right is for the person alone.
@@ -138,11 +138,19 @@ pub mod things {
 
     pub const ACTIONS: [&str; 7] = ["Delete", "Rename", "Move", "Details", "Draft", "Favorite", "Lock"];
 
-    impl Things {
-        fn new(folder: &str, row: usize) -> Self {
-            Self { folder: Line::of(folder), row, name: Line::of("Casa"), does: None, heard: Line::default() }
+    impl Default for Things {
+        fn default() -> Self {
+            Self {
+                folder: Line::default(),
+                row: 0,
+                name: Line::of("Casa"),
+                does: None,
+                heard: Line::default(),
+            }
         }
+    }
 
+    impl Things {
         fn thing(&self) -> Thing {
             let path = Line::from_format(format_args!("{}/{}.nfc", self.folder.as_str(), self.name.as_str()));
             Thing { path, name: self.name.clone(), parts: Kinds::of(&[".nfc", ".shd"]) }
@@ -156,12 +164,13 @@ pub mod things {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<Self> {
-            match to {
-                To::Screen(At { entry: "", about, row }) => Some(Self::new(about, row.unwrap_or(0).min(2))),
-                To::File(path) => Some(Self::new(path, 0)),
-                _ => None,
-            }
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
+            (self.folder, self.row) = match to {
+                To::Screen(At { entry: "", about, row }) => (Line::of(about), row.unwrap_or(0).min(2)),
+                To::File(path) => (Line::of(path), 0),
+                _ => return None,
+            };
+            Some(())
         }
 
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, Options>) {
@@ -250,7 +259,7 @@ pub mod things {
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-            give("", Self::new("/ext/nfc", 0));
+            give("", Self { folder: Line::of("/ext/nfc"), ..Self::default() });
         }
     }
 }
@@ -264,6 +273,12 @@ pub mod keeper {
         errand: Errand,
         selected: usize,
         answer: Option<Answer>,
+    }
+
+    impl Default for Keeper {
+        fn default() -> Self {
+            Self { errand: Errand::PickMod, selected: 0, answer: None }
+        }
     }
 
     impl Keeper {
@@ -290,10 +305,10 @@ pub mod keeper {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
             let To::Errand(errand) = to else { return None };
             let is_mine = !matches!(errand, Errand::Pick(_) | Errand::PickMod);
-            is_mine.then(|| Self { errand: errand.clone(), selected: 0, answer: None })
+            is_mine.then(|| self.errand = errand.clone())
         }
 
         fn nature(&self) -> Nature {
@@ -391,8 +406,8 @@ pub mod draft {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            matches!(to, To::Screen(_)).then(Self::default)
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            matches!(to, To::Screen(_)).then_some(())
         }
 
         fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -435,8 +450,9 @@ pub mod script {
     use super::*;
 
     /// What the one that runs says of itself.
-    #[derive(Stays)]
+    #[derive(Default, Stays)]
     pub enum Script {
+        #[default]
         Runs,
         Asks { selected: usize },
         Sends,
@@ -470,8 +486,8 @@ pub mod script {
         type Found = Script;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            (to == To::Screen(At::START)).then_some(Self::Runs)
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            (to == To::Screen(At::START)).then_some(())
         }
 
         fn nature(&self) -> Nature {
@@ -528,8 +544,8 @@ pub mod script {
             Change::Opened.into()
         }
 
-        fn ask(_: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
-            Ok(Self::Runs)
+        fn ask(&mut self, _: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
+            Ok(())
         }
 
         fn is_unsaved(&self) -> bool {
@@ -546,7 +562,7 @@ pub mod script {
 pub mod gate {
     use super::*;
 
-    #[derive(Stays)]
+    #[derive(Default, Stays)]
     pub struct Gate;
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -573,8 +589,8 @@ pub mod gate {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            matches!(to, To::Use(_)).then_some(Self)
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            matches!(to, To::Use(_)).then_some(())
         }
 
         fn nature(&self) -> Nature {
@@ -626,8 +642,8 @@ pub mod dolphin {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            matches!(to, To::Screen(_)).then(Self::default)
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            matches!(to, To::Screen(_)).then_some(())
         }
 
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
@@ -708,8 +724,8 @@ pub mod pointer {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            matches!(to, To::Screen(_)).then(Self::default)
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            matches!(to, To::Screen(_)).then_some(())
         }
 
         fn nature(&self) -> Nature {
@@ -854,11 +870,13 @@ pub mod radio {
 
     pub const ROWS: [&str; 6] = ["5 V", "Beacon", "Options", "Sweep", "Save", "Send"];
 
-    impl Radio {
-        const fn new(page: Page) -> Self {
-            Self { page, heard: 0 }
+    impl Default for Radio {
+        fn default() -> Self {
+            Self { page: Page::Rows(0), heard: 0 }
         }
+    }
 
+    impl Radio {
         fn rows(&mut self) -> Step {
             self.page = Page::Rows(0);
             Change::Returned.into()
@@ -874,8 +892,8 @@ pub mod radio {
         type Found = u32;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<Self> {
-            (to == To::Screen(At::START)).then_some(Self::new(Page::Rows(0)))
+        fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
+            (to == To::Screen(At::START)).then_some(())
         }
 
         fn nature(&self) -> Nature {
@@ -1010,7 +1028,7 @@ pub mod radio {
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-            give("", Self::new(Page::Rows(0)));
+            give("", Self::default());
         }
     }
 }
@@ -1019,7 +1037,7 @@ pub mod radio {
 pub mod tape {
     use super::*;
 
-    #[derive(Stays)]
+    #[derive(Default, Stays)]
     pub struct Tape {
         is_playing: bool,
         length: u32,
@@ -1060,10 +1078,8 @@ pub mod tape {
             if part == 0 { &Records } else { &Plays }
         }
 
-        fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-            let mut tape = None;
-            Self::code(0).open(to, &mut tape, around);
-            tape
+        fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            Self::code(0).open(self, to, around)
         }
 
         fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -1086,8 +1102,8 @@ pub mod tape {
     struct Records;
 
     impl Door<Tape> for Records {
-        fn open(&self, to: To<'_>, into: &mut Option<Tape>, _: &mut Around<'_, '_, NoOptions>) {
-            *into = (to == To::Screen(At::START)).then_some(Tape { is_playing: false, length: 0 });
+        fn open(&self, _: &mut Tape, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            (to == To::Screen(At::START)).then_some(())
         }
 
         fn show(&self, tape: &Tape, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
@@ -1119,7 +1135,9 @@ pub mod tape {
     struct Plays;
 
     impl Door<Tape> for Plays {
-        fn open(&self, _: To<'_>, _: &mut Option<Tape>, _: &mut Around<'_, '_, NoOptions>) {}
+        fn open(&self, _: &mut Tape, _: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+            None
+        }
 
         fn nature(&self, _: &Tape) -> Nature {
             Nature { says: Says::Signal(Signal::Sending), ..Nature::STILL }

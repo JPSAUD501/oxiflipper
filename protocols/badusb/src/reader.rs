@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use crate::Layout;
 use crate::command::{Command, Fault, Parsed, Text, is_space};
+use oxiflipper_stays::Stays;
 
 const LONGEST_COMMAND: usize = 128;
 const MARK: [u8; 3] = [0xEF, 0xBB, 0xBF];

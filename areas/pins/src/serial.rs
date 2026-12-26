@@ -2,9 +2,8 @@
 
 //! The adapter from a serial port to USB: what goes through is on the same screen as what can be changed.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Action, Content, Detail, Line, List, Name, Row, Signal, Text, Touch, View, leap};
-use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     baud::{self, Typing},

@@ -96,6 +96,12 @@ pub struct Rfid {
     fault: Option<Wrong>,
 }
 
+impl Default for Rfid {
+    fn default() -> Self {
+        Self::new(Hand::Nothing, Screen::At(Place::Home(0)))
+    }
+}
+
 impl Rfid {
     const fn new(hand: Hand, screen: Screen) -> Self {
         let (way, listen, language) = (Way::START, Listen::Turns, Language::English);
@@ -116,14 +122,8 @@ impl Rfid {
         }
     }
 
-    fn at(place: Place) -> Self {
-        let mut area = Self::new(Hand::Nothing, Screen::At(place));
-        area.enter(place);
-        area
-    }
-
-    fn opening(path: Line, then: Then) -> Self {
-        Self::new(Hand::File(path), Screen::Opening { then })
+    fn begin_file(&mut self, path: Line, screen: Screen) {
+        (self.hand, self.screen) = (Hand::File(path), screen);
     }
 
     /// The screen of a place, as it is when somebody gets there.
@@ -522,25 +522,26 @@ impl Area for Rfid {
         }
     }
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         match to {
             // What folded with a file in hand is there again as the one that it is.
             To::File(path) | To::Screen(At { entry: "", about: path, .. }) if !path.is_empty() => {
-                Some(Self::opening(Line::whole(path)?, Then::Open))
+                self.begin_file(Line::whole(path)?, Screen::Opening { then: Then::Open });
             }
             // A recording has more than one thing to send, so none is meant. Its file does not lead here.
             To::Use(path) => {
                 let path = Line::whole(path)?;
                 let ends_after = around.settings().files.closes_after.get().unsigned_abs() * 1000;
                 let what = What::File(path.clone());
-                Some(Self::new(Hand::File(path), Screen::Use { what, reader: Reader::Unknown, ends_after }))
+                self.begin_file(path, Screen::Use { what, reader: Reader::Unknown, ends_after });
             }
             To::Screen(At { entry: "", row, .. }) => {
-                Some(Self::at(Place::Home(row.unwrap_or(0).min(Home::ALL.len() - 1))))
+                self.enter(Place::Home(row.unwrap_or(0).min(Home::ALL.len() - 1)));
             }
-            To::Screen(At { entry: "read", .. }) => Some(Self::at(Place::Read)),
-            _ => None,
+            To::Screen(At { entry: "read", .. }) => self.enter(Place::Read),
+            _ => return None,
         }
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -872,8 +873,9 @@ impl Area for Rfid {
         self.is_only_here() || matches!(self.screen, Screen::Naming { .. })
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        Self::asked(request)
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        self.asked = request.operation();
+        self.ask_reading(request)
     }
 
     fn found(&self) -> JobFound<'_> {

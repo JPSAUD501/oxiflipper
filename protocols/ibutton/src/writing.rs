@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use crate::exchange::rom;
 use crate::{Act, Answer, Exchange, Job, Op, Rom, Speed, Step};
+use oxiflipper_stays::Stays;
 
 /// A key without a number of its own, that takes one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

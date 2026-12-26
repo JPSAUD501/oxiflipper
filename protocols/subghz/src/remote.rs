@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use crate::{Code, Extra, Fact, Maker, Protocol, Secret, Sender, protocols};
+use oxiflipper_stays::Stays;
 
 /// What a code says, as numbers that can be changed to make another one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

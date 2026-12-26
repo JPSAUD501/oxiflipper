@@ -44,6 +44,8 @@ use oxiflipper_signal::{Carrier, Decoder as _, Pulse};
 use oxiflipper_ui::Change;
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/clock.rs"]
 mod clock;
 #[path = "../src/loader.rs"]
@@ -53,7 +55,8 @@ mod semaphore;
 #[path = "../src/time.rs"]
 mod time;
 
-use loader::{Arena, Module, Open};
+use arena::Arena;
+use loader::{Module, Open};
 
 mod made {
     include!(concat!(env!("OUT_DIR"), "/modules.rs"));

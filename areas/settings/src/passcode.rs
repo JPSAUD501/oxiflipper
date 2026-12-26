@@ -2,9 +2,8 @@
 
 //! The passcode, as it is chosen, given twice, and given once more to change it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Key, Touch, Turn, system::Passcode};
-use oxiflipper_ui::{Both, Code, Settings as Device, Shown, Sight, options::NoOptions};
+use oxiflipper_ui::{Both, Code, Settings as Device, Shown, Sight, Stays, options::NoOptions};
 
 use crate::say::short;
 

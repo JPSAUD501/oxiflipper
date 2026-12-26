@@ -15,14 +15,13 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Dial, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, leap};
 use oxiflipper_ports::{Antenna, Limits, Region};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_subghz::Step as CounterMoves;
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step, To,
-    Told,
+    Answer, Area, Around, At, Card, Change, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Stays,
+    Step, To, Told,
 };
 
 mod asked;
@@ -133,6 +132,12 @@ impl Radio {
     }
 }
 
+impl Default for Subghz {
+    fn default() -> Self {
+        Self::new(Place::new(Screen::Signals), &Options::default())
+    }
+}
+
 impl Subghz {
     fn new(first: Place, options: &Options) -> Self {
         Self {
@@ -161,10 +166,6 @@ impl Subghz {
             key: [0; 8],
             which: Which::Key(oxiflipper_subghz::Key::Ok),
         }
-    }
-
-    fn file(path: &str, options: &Options) -> Option<Self> {
-        Some(Self { path: Line::whole(path)?, ..Self::new(Place::new(Screen::Gate), options) })
     }
 
     fn screen(&self) -> Screen {
@@ -475,29 +476,30 @@ impl Area for Subghz {
     type Found = Found;
     type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         if let (To::Screen(At { entry: "listen", .. }), Some(first)) = (&to, around.options.first()) {
             around.options.frequency = first;
         }
-        let options = &*around.options;
-        let new = |screen| Some(Self::new(Place::new(screen), options));
-        match to {
+        self.radio = Radio::of(around.options);
+        self.way = Way::new(match to {
             To::Screen(At { entry: "", about: "", row }) => {
-                let row = row.unwrap_or(0).min(listen::Signals::ALL.len() - 1);
-                Some(Self::new(Place::new(Screen::Signals).on_row(row), options))
+                Place::new(Screen::Signals).on_row(row.unwrap_or(0).min(listen::Signals::ALL.len() - 1))
             }
-            To::Screen(At { entry: "listen", .. }) => new(Screen::Listen { is_on: true }),
-            To::Screen(At { entry: "record", .. }) => new(Screen::Record),
-            To::Screen(At { entry: "saved", .. }) => new(Screen::Folder),
-            To::Screen(At { entry: "radio", .. }) => new(Screen::Radio),
-            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => Self::file(path, options),
+            To::Screen(At { entry: "listen", .. }) => Place::new(Screen::Listen { is_on: true }),
+            To::Screen(At { entry: "record", .. }) => Place::new(Screen::Record),
+            To::Screen(At { entry: "saved", .. }) => Place::new(Screen::Folder),
+            To::Screen(At { entry: "radio", .. }) => Place::new(Screen::Radio),
+            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => {
+                self.path = Line::whole(path)?;
+                Place::new(Screen::Gate)
+            }
             To::Use(path) => {
-                let mut area = Self::file(path, options)?;
-                area.way = Way::new(Place::new(Screen::Gate).sending());
-                Some(area)
+                self.path = Line::whole(path)?;
+                Place::new(Screen::Gate).sending()
             }
-            To::Screen(_) | To::Errand(_) => None,
-        }
+            To::Screen(_) | To::Errand(_) => return None,
+        });
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -830,8 +832,8 @@ impl Area for Subghz {
         is_typing || has_draft || !is_asked && self.rows.iter(Of::Air).any(Row::can_be_saved)
     }
 
-    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        Self::begin_asked(request, around.options)
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        self.begin_asked(request, around.options)
     }
 
     fn found(&self) -> JobFound<'_> {

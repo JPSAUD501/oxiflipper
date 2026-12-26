@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_design::Text;
+use oxiflipper_stays::Stays;
 
 use crate::{
     options::{Counts, Kind, Options, Setting, Unset, Value, give, read},

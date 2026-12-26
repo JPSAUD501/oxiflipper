@@ -13,34 +13,37 @@ use crate::{
     screen::{Hand, Screen},
 };
 
-pub(super) fn asked(request: &Request<'_>) -> Result<Rfid, ProblemCode> {
-    match request {
-        Request::RfidRecord(record) => {
-            let stem = recording_stem(record.path)?;
-            let ways = match record.way {
-                TagReadWay::AnyWay => Ways::Both,
-                TagReadWay::Most => Ways::One(Half::First),
-                TagReadWay::Indala => Ways::One(Half::Second),
-            };
-            let work = Work::Record { stem, seconds: record.seconds.into(), ways };
-            Ok(Rfid::running(work))
-        }
-        Request::RfidSend(send) => {
-            let (path, recording) = recording_file(send.path)?;
-            let work = Work::Send { path, seconds: send.seconds.into() };
-            Ok(Rfid { hand: Hand::Recording(recording), ..Rfid::running(work) })
-        }
-        Request::RfidAnalyze(analyze) => {
-            let (_, recording) = recording_file(analyze.path)?;
-            let work = Work::Analyze { recording: recording.clone() };
-            Ok(Rfid { hand: Hand::Recording(recording), ..Rfid::running(work) })
-        }
-        Request::RfidKinds(kinds) => Ok(Rfid::new(Hand::Nothing, Screen::Kinds { from: kinds.from, is_over: false })),
-        _ => Err(ProblemCode::Unsupported),
-    }
-}
-
 impl Rfid {
+    pub(super) fn ask_tools(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+        match request {
+            Request::RfidRecord(record) => {
+                let stem = recording_stem(record.path)?;
+                let ways = match record.way {
+                    TagReadWay::AnyWay => Ways::Both,
+                    TagReadWay::Most => Ways::One(Half::First),
+                    TagReadWay::Indala => Ways::One(Half::Second),
+                };
+                let work = Work::Record { stem, seconds: record.seconds.into(), ways };
+                self.run(work);
+            }
+            Request::RfidSend(send) => {
+                let (path, recording) = recording_file(send.path)?;
+                let work = Work::Send { path, seconds: send.seconds.into() };
+                self.hand = Hand::Recording(recording);
+                self.run(work);
+            }
+            Request::RfidAnalyze(analyze) => {
+                let (_, recording) = recording_file(analyze.path)?;
+                let work = Work::Analyze { recording: recording.clone() };
+                self.hand = Hand::Recording(recording);
+                self.run(work);
+            }
+            Request::RfidKinds(kinds) => self.screen = Screen::Kinds { from: kinds.from, is_over: false },
+            _ => return Err(ProblemCode::Unsupported),
+        }
+        Ok(())
+    }
+
     pub(super) fn gives_tools(&self) -> JobFound<'_> {
         match self.asked {
             Some(Operation::RfidRecord) => JobFound::RfidRecord(self.record_result()),

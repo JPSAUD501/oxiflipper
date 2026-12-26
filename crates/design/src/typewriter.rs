@@ -3,7 +3,6 @@
 //! The keyboard of a computer, for six keys. Its letters are where those of [`Keyboard`](crate::Keyboard) are. That one
 //! writes a text and gives it at the end. Here each OK is a key that goes down on the computer and comes up again.
 
-use oxiflipper_stays::Stays;
 use crate::{
     action::Action,
     canvas::{Area, Canvas},
@@ -15,6 +14,7 @@ use crate::{
     list::{TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
     steps::toward,
 };
+use oxiflipper_stays::Stays;
 
 const ROWS: usize = 4;
 /// The letters of a page with places for all of them.

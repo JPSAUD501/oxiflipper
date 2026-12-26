@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use core::cell::Cell;
+use oxiflipper_stays::Stays;
 
-use crate::{Text,
+use crate::{
+    Text,
     action::{Aside, ROW},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
@@ -333,7 +334,8 @@ impl Dial {
         let (text, mut area) = (self.text(), canvas.area());
         let (unit, weight) = if self.has_words() { (self.word(), Weight::Bold) } else { (unit, Weight::Regular) };
         // The words keep their place as they change.
-        let wide = self.words.iter().flatten().map(|word| weight.width(word.as_str())).max().unwrap_or(weight.width(unit));
+        let wide =
+            self.words.iter().flatten().map(|word| weight.width(word.as_str())).max().unwrap_or(weight.width(unit));
         let digits = Digits::for_room(text, area.width - 2);
         let (place, beside) = if canvas.is_portrait() {
             let place = area.take_top(60).center(digits.width(text), digits.height());

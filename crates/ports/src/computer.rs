@@ -2,9 +2,9 @@
 
 //! The device as a keyboard, a mouse and media keys.
 
-use oxiflipper_stays::Stays;
 use core::future::poll_fn;
 use core::task::{Context, Poll};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_hid::{Buttons, Key, Keyboard, Lamps, Media, Modifiers, Mouse, Name, Report, Slots};
 

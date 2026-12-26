@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
 use oxiflipper_infrared::{Decoder, Raw, SILENCE, Signal};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
+use oxiflipper_ui::Stays;
 
 use crate::{Found, Heard, keys::Learned};
 

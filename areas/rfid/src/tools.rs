@@ -29,26 +29,30 @@ enum Plays {
 }
 
 impl Does for Tools {
-    fn open(&self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Rfid> {
+    fn open(&self, area: &mut Rfid, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         let At { entry, row, .. } = match to {
-            To::File(path) => return Some(Rfid::opening(Line::whole(path)?, Then::Open)),
+            To::File(path) => {
+                area.begin_file(Line::whole(path)?, Screen::Opening { then: Then::Open });
+                return Some(());
+            }
             To::Screen(at) => at,
             // A recording has more than one thing to send, so none is meant.
             To::Use(_) | To::Errand(_) => return None,
         };
         let row = row.unwrap_or(0);
-        Some(Rfid::at(match entry {
+        area.enter(match entry {
             "tools" => Place::Doors(Doors::Tools, row),
             "new" => Place::Doors(Doors::New, row),
             "unlock.list" => Place::Doors(Doors::Unlock, row),
             "add.type" => types(around.options.kind),
             "recordings" => Place::Recordings(row),
             _ => return None,
-        }))
+        });
+        Some(())
     }
 
-    fn asked(&self, request: &Request<'_>) -> Result<Rfid, ProblemCode> {
-        asked::asked(request)
+    fn asked(&self, area: &mut Rfid, request: &Request<'_>) -> Result<(), ProblemCode> {
+        area.ask_tools(request)
     }
 
     fn show(&self, area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

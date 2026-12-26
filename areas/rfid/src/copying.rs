@@ -21,13 +21,14 @@ mod view;
 pub(crate) struct Copying;
 
 impl Does for Copying {
-    fn open(&self, to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<Rfid> {
+    fn open(&self, area: &mut Rfid, to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
         let To::Screen(At { entry: "unlock.ready", .. }) = to else { return None };
-        Some(Rfid::at(Place::UnlockReady))
+        area.enter(Place::UnlockReady);
+        Some(())
     }
 
-    fn asked(&self, request: &Request<'_>) -> Result<Rfid, ProblemCode> {
-        asked::asked(request)
+    fn asked(&self, area: &mut Rfid, request: &Request<'_>) -> Result<(), ProblemCode> {
+        area.ask_copying(request)
     }
 
     fn show(&self, area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

@@ -21,29 +21,26 @@ use crate::{
 };
 
 impl Rfid {
-    /// Builds the area in the state that shows the one operation, so [`work`](oxiflipper_ui::Area::work) begins it.
-    pub(crate) fn asked(request: &Request<'_>) -> Result<Self, ProblemCode> {
-        let mut area = Self::for_request(request)?;
-        area.asked = request.operation();
-        Ok(area)
-    }
-
-    fn for_request(request: &Request<'_>) -> Result<Self, ProblemCode> {
+    /// Puts the area in the state that shows the one operation, so [`work`](oxiflipper_ui::Area::work) begins it.
+    pub(crate) fn ask_reading(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
         match request {
             // Another technology, or whichever is there, is for another area to answer.
             Request::TagRead(read) if read.technology == TagReadTechnology::Rfid => {
-                let listen = match read.way {
+                self.listen = match read.way {
                     TagReadWay::AnyWay => Listen::Turns,
                     TagReadWay::Most => Listen::Only(Demodulation::Ask),
                     TagReadWay::Indala => Listen::Only(Demodulation::Psk),
                 };
-                Ok(Self { listen, ..Self::new(Hand::Nothing, Screen::Read { hearing: Hearing::Nothing }) })
+                self.screen = Screen::Read { hearing: Hearing::Nothing };
             }
-            Request::TagFacts(facts) => Ok(Self::opening(card_path(facts.path)?, Then::Open)),
+            Request::TagFacts(facts) => {
+                self.begin_file(card_path(facts.path)?, Screen::Opening { then: Then::Open });
+            }
             Request::TagUse(use_it) => {
                 let (hand, what) = subject(use_it.path, use_it.kind, use_it.uid)?;
                 let work = Work::Use { what, seconds: use_it.seconds.into() };
-                Ok(Self { hand, ..Self::running(work) })
+                self.hand = hand;
+                self.run(work);
             }
             Request::TagSave(save) => {
                 let card = card_of(save.kind, save.uid)?;
@@ -53,7 +50,8 @@ impl Rfid {
                 let name = stem_of(save.path)?;
                 let by = Saved::Program { numbered: save.is_numbered };
                 let work = Work::Save { name, card, password: None, by };
-                Ok(Self { hand: Hand::Card(InHand::new(card)), ..Self::running(work) })
+                self.hand = Hand::Card(InHand::new(card));
+                self.run(work);
             }
             Request::TagEdit(edit) => {
                 let path = card_path(edit.path)?;
@@ -63,15 +61,17 @@ impl Rfid {
                 }
                 let number = Raw::new(edit.uid).ok_or(ProblemCode::Invalid)?;
                 let work = Work::Edit { path: path.clone(), revision: edit.revision, number, as_typed: edit.as_typed };
-                Ok(Self { hand: Hand::File(path), ..Self::running(work) })
+                self.hand = Hand::File(path);
+                self.run(work);
             }
-            _ => Err(ProblemCode::Unsupported),
+            _ => return Err(ProblemCode::Unsupported),
         }
+        Ok(())
     }
 
-    /// The area on the screen that shows a write, a send or a read that a program asked for.
-    pub(crate) fn running(work: Work) -> Self {
-        Self::new(Hand::Nothing, Screen::Running { work, done: false })
+    /// The screen that shows a write, a send or a read that a program asked for.
+    pub(crate) fn run(&mut self, work: Work) {
+        self.screen = Screen::Running { work, done: false };
     }
 
     /// What the last work gave, by the operation that was asked for.

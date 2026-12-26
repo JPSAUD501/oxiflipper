@@ -7,13 +7,13 @@ use oxiflipper_design::{
     Action, Content, Icon, Journey, Key as Button, Line, Message, Name, Picture, Progress, Signal, Touch, View,
 };
 use oxiflipper_ibutton::{Key, Model, Rom};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagCopyPart, TagCopyResult, TagCopyResultEnd};
-use oxiflipper_ui::{
-    Area as _, Around, Change, Door, Ending, Nature, Says, Shown, Sight, Spot, Step, To, Told, words::common,
+use oxiflipper_protocol::oxi::{
+    JobFound, Operation, ProblemCode, Request, TagCopyPart, TagCopyResult, TagCopyResultEnd,
 };
+use oxiflipper_ui::{Around, Change, Door, Ending, Nature, Says, Shown, Sight, Spot, Step, To, Told, words::common};
 
 use crate::{
-    Began, Does, End, Filling, Found, Ibutton, Options, Part, Screen, Subject, Work,
+    Does, End, Filling, Found, Ibutton, Options, Part, Screen, Subject, Work,
     asked::{Copied, subject},
     show::{check, message, percent, warning},
     subject::rom_of,
@@ -125,12 +125,14 @@ impl Ibutton {
 
 impl Door<Ibutton> for Copying {
     /// Nothing leads here from outside but a program, which [asks](Door::ask).
-    fn open(&self, _: To<'_>, _: &mut Option<Ibutton>, _: &mut Around<'_, '_, Options>) {}
+    fn open(&self, _: &mut Ibutton, _: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<()> {
+        None
+    }
 
     fn ask(
         &self,
+        area: &mut Ibutton,
         request: &Request<'_>,
-        into: &mut Option<Ibutton>,
         _: &mut Around<'_, '_, Options>,
     ) -> Result<(), ProblemCode> {
         let Request::TagCopy(request) = request else { return Err(ProblemCode::Unsupported) };
@@ -146,12 +148,8 @@ impl Door<Ibutton> for Copying {
             (TagCopyPart::Memory, Some(_)) => return Err(ProblemCode::Invalid),
             (TagCopyPart::Memory, None) => Screen::Filling { done: 0, total: 0, is: Filling::Going },
         };
-        *into = Some(Ibutton {
-            subject: Some(subject),
-            copied: Copied::over(over),
-            asked: Some(Operation::TagCopy),
-            ..Ibutton::new(Began::File, screen)
-        });
+        area.begin_with(subject, screen);
+        (area.copied, area.asked) = (Copied::over(over), Some(Operation::TagCopy));
         Ok(())
     }
 
@@ -264,13 +262,7 @@ impl Door<Ibutton> for Copying {
         }
     }
 
-    fn heard(
-        &self,
-        area: &mut Ibutton,
-        work: &Work,
-        told: Told<Found>,
-        _: &mut Around<'_, '_, Options>,
-    ) -> Step {
+    fn heard(&self, area: &mut Ibutton, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
         let ending = match told {
             Told::Progress { done: now, total: all } => {
                 if let Screen::Filling { done, total, is } = &mut area.screen {
