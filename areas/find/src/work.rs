@@ -2,12 +2,12 @@
 
 //! What the screens want done, and what comes of it.
 
-use oxiflipper_ui::Stays;
+use oxiflipper_bluetooth::Address;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_findmy::{KeyFault, KeyFileFault, Network, PublicKey, Signal, SignalFault, Tag, TagFault};
 use oxiflipper_ports::Silent;
-use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::Needs;
+use oxiflipper_protocol::oxi::{Effect, FindNetwork, FindSave, ProblemCode};
+use oxiflipper_ui::{Needs, Stays, options::Number};
 
 /// The longest name of a program, in bytes.
 pub const PROGRAM: usize = 32;
@@ -24,24 +24,69 @@ pub enum Work {
     },
     /// Puts this one in the place of the one that is there.
     Save(New),
-    /// It goes on after the screen, and it does so too when the beacon was that of a program.
-    TurnOn,
-    TurnOff,
+    /// The beacon itself. It is beside the screen, and goes on for as long as the switch is on: see
+    /// [`Keeper::ends`](crate::Keeper::ends).
+    Beacon {
+        every: Number<1, 10>,
+        strength: Number<0, 6>,
+    },
+    /// The same as to read and to save, for a program.
+    Put(Put),
+}
+
+/// The finder tag that a program wants there.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+pub struct Put {
+    pub from: Source,
+    /// Only counts when what is there does not say it.
+    pub network: Option<Network>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
+pub enum Source {
+    File(Line),
+    Key(PublicKey),
+    Signal(Signal),
+}
+
+impl Put {
+    pub(crate) fn asked(asked: &FindSave<'_>) -> Result<Self, ProblemCode> {
+        let from = match *asked {
+            FindSave { path, address: [], data: [], key: "", .. } if !path.is_empty() => {
+                Source::File(Line::whole(path).ok_or(ProblemCode::NotFound)?)
+            }
+            FindSave { path: "", address: [], data: [], key, .. } => {
+                Source::Key(PublicKey::read(key).map_err(|_| ProblemCode::Invalid)?)
+            }
+            FindSave { path: "", address, data, key: "", .. } => {
+                let address = Address(address.try_into().map_err(|_| ProblemCode::Invalid)?);
+                Source::Signal(Signal::new(address, data).ok_or(ProblemCode::Invalid)?)
+            }
+            _ => return Err(ProblemCode::Invalid),
+        };
+        let network = match asked.network {
+            FindNetwork::NotSaid => None,
+            FindNetwork::Apple => Some(Network::Apple),
+            FindNetwork::Samsung => Some(Network::Samsung),
+            FindNetwork::Tile => Some(Network::Tile),
+        };
+        Ok(Self { from, network })
+    }
 }
 
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
             Self::Watch | Self::Read { .. } => Effect::Reads,
-            Self::Save(_) => Effect::Replaces,
-            Self::TurnOn => Effect::Sends,
-            Self::TurnOff => Effect::Changes,
+            Self::Save(_) | Self::Put(_) => Effect::Replaces,
+            Self::Beacon { .. } => Effect::Sends,
         }
     }
 
     fn needs(&self) -> Needs {
         match self {
-            Self::Watch | Self::Read { .. } | Self::Save(_) | Self::TurnOn | Self::TurnOff => Needs::NOTHING,
+            Self::Watch | Self::Read { .. } | Self::Save(_) | Self::Put(_) | Self::Beacon { .. } => Needs::NOTHING,
         }
     }
 
@@ -49,10 +94,13 @@ impl oxiflipper_ui::Work for Work {
         match self {
             Self::Watch => "find.watch",
             Self::Read { .. } => "find.open",
-            Self::Save(_) => "find.save",
-            Self::TurnOn => "find.start",
-            Self::TurnOff => "find.stop",
+            Self::Save(_) | Self::Put(_) => "find.save",
+            Self::Beacon { .. } => "find.start",
         }
+    }
+
+    fn becomes(&self, next: &Self) -> bool {
+        matches!((self, next), (Self::Beacon { .. }, Self::Beacon { .. }))
     }
 }
 

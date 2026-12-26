@@ -57,11 +57,24 @@ fn snake() -> About {
         file_bytes: Some(1_300_000),
         rights,
         wiring: Wiring::default(),
+        transmits: false,
         made_for: Text::of("0.4"),
         here: Text::of("0.3"),
         license: Text::of("GPL-3.0"),
         path: Text::of("/ext/apps/Games/Snake.oxi"),
         refused: None,
+    }
+}
+
+/// One that sends.
+fn remote() -> About {
+    About {
+        key: Key::Mod(Text::of("fan-remote")),
+        name: Text::of("Fan Remote"),
+        purpose: Text::of("Turns a ceiling fan on and off"),
+        transmits: true,
+        path: Text::of("/ext/apps/Sub-GHz/Fan Remote.oxi"),
+        ..snake()
     }
 }
 
@@ -134,7 +147,8 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
 
     let unknown = |selected| Screen::Unknown { under, selected };
     give("", at(plain(), unknown(0)));
-    give("", at(snake(), Screen::Paused { under }));
+    give("transmits", at(About { trust: Trust::Unknown, ..remote() }, unknown(1)));
+    give("", at(remote(), Screen::Transmits { under }));
     let opening = Screen::Opening { under, what: What::Key(snake().key), how: How::Asking };
     give("", at(snake(), opening));
     for (words, refusal) in [
@@ -171,7 +185,10 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     give("", at(snake(), details(0)));
     give("end", at(snake(), details(40)));
     give("unknown", at(plain(), details(0)));
+    give("transmits", at(remote(), details(7)));
     give("", at(snake(), Screen::Rights { selected: 0, change: None }));
+    give("", at(snake(), Screen::Delete { selected: 0, fits_trash: true }));
+    give("too-large", at(snake(), Screen::Delete { selected: 0, fits_trash: false }));
 
     let id = || Text::of("snake");
     give(
@@ -186,7 +203,7 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     let installed = Installed { id: id(), version: Text::of("1.2"), replaced: None };
     give("", Mods::new(Screen::Installed(installed)));
     let how = Delete { is_for_good: false, keeps_files: false };
-    give("", Mods::new(Screen::Deleting { key: Key::Mod(id()), how, percent: Some(40) }));
-    give("", Mods { name: ModName::default(), ..Mods::new(Screen::Deleted(Some(7))) });
-    give("for-good", Mods::new(Screen::Deleted(None)));
+    give("", Mods::new(Screen::Deleting { under, key: Key::Mod(id()), how, percent: Some(40) }));
+    give("", Mods { name: ModName::default(), ..Mods::new(Screen::Deleted { under, number: Some(7) }) });
+    give("for-good", Mods::new(Screen::Deleted { under, number: None }));
 }
