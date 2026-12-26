@@ -3,9 +3,10 @@
 //! The five tabs: what can be read, the favorites, the remotes, the cards, and the main menu.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Picture, Row, Tabs, Text, Touch, View, step,
+    Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Name, Picture, Row, Tabs, Text, Touch, View, step,
     within,
 };
+use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, MENU, TABS, icon, label};
 use oxiflipper_ui::{
@@ -15,7 +16,7 @@ use oxiflipper_ui::{
 
 use crate::{
     Home, Screen, TURN_OFF_PAGE, Under,
-    rows::{Entry, Source},
+    rows::{Entry, Its, Source},
     work::Shelf,
 };
 
@@ -170,8 +171,13 @@ impl Home {
     pub(crate) fn target(&self, index: usize, has: &dyn Fn(&str) -> bool) -> Option<(Target, bool)> {
         match self.tab {
             Tab::More if self.rows.count.is_none() => first_menu(has).nth(index).map(|target| (target, true)),
-            _ => self.rows.get(index).map(|entry| (entry.target.clone(), entry.is_there)),
+            _ => self.rows.get(index).map(|entry| (entry.target(), entry.is_there)),
         }
+    }
+
+    /// What the mod of a row says of itself.
+    pub(crate) fn its(&self, index: usize) -> Option<&Its> {
+        self.rows.get(index)?.its()
     }
 
     /// The tabs stay, because the menu and what can be read need no card. So it is said here, and not over them.
@@ -204,7 +210,7 @@ impl Home {
                 return;
             }
             match self.target(at, &has) {
-                Some((target, is_there)) => self.show_row(&target, is_there, sight, show),
+                Some((target, is_there)) => self.show_row(&target, is_there, self.its(at), sight, show),
                 None => show(Row::fact("…", "")),
             }
         };
@@ -241,8 +247,15 @@ impl Home {
         to.view(self.tab.name(), &View { tabs, status, action, ..View::new(title, content) });
     }
 
-    fn show_row(&self, target: &Target, is_there: bool, sight: &Sight<'_, NoOptions>, show: &mut dyn FnMut(Row<'_>)) {
-        let name = label(target, sight.language());
+    fn show_row(
+        &self,
+        target: &Target,
+        is_there: bool,
+        its: Option<&Its>,
+        sight: &Sight<'_, NoOptions>,
+        show: &mut dyn FnMut(Row<'_>),
+    ) {
+        let name = its.map_or_else(|| label(target, sight.language()), |its| Name(its.name.as_str()).into());
         let open = Action::press(sight.say(common::OPEN));
         if !is_there {
             return show(Row::new(name, open).icon(Icon::Warning));
@@ -269,7 +282,10 @@ impl Home {
             },
             _ => Row::new(name, open),
         };
-        show(row.icon(icon(target)));
+        match picture(its.and_then(|its| its.icon.as_ref())) {
+            Some(picture) => show(row.picture(&picture)),
+            None => show(row.icon(icon(target))),
+        }
     }
 
     /// The row of the first tab that fills this one, if this device has it.
@@ -389,7 +405,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
         let mut count = 0;
         for target in targets {
             let is_there = !matches!(&target, Target::Thing(path) if path.as_str().ends_with("Praia.sub"));
-            home.rows.put(Entry { index: count, target, is_there });
+            home.rows.put(Entry::new(count, target, is_there));
             count += 1;
         }
         home.rows.is_read(count);

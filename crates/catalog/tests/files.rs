@@ -4,20 +4,25 @@
 //! a real file system on it, and who does each work is what runs on the device.
 
 use std::cell::{Cell, RefCell};
+use std::future::Future as _;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner};
 use oxiflipper_area_files::{Found as Fact, Worker};
 use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_ports::{Desk, Slot, serve};
+use oxiflipper_ports::{Desk, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{Device as Hardware, Tasks};
 use oxiflipper_protocol::oxi::{Effect, FileDelete, JobFound, ProblemCode, Request, ScreenContent, ScreenRow};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{App as _, Ending, Language, OPEN, Order, Rooms, SdCard, Told};
 
 mod device;
+mod shelf;
 
 use device::Device;
+use shelf::{Item, Pretend, item};
 
 struct Port {
     device: Device,
@@ -26,6 +31,7 @@ struct Port {
 
 struct World {
     hardware: Hardware,
+    mods: Pretend,
     rooms: Rooms<Held, OPEN>,
     jobs: u32,
     /// What did not end yet: it waits for a card.
@@ -58,7 +64,22 @@ impl World {
 
     /// Does it until it ends, or until only something from outside can help.
     fn work(&mut self, order: &Order<Work>) -> (Vec<Told<Found>>, Option<Ending>) {
-        let Work::Files(work) = &order.work else { panic!("nothing else has any work") };
+        let work = match &order.work {
+            Work::Files(work) => work,
+            Work::Mods(work) => {
+                let mut told = Vec::new();
+                let tell = &mut |one: Told<_>| {
+                    if let Told::Found(found) = one {
+                        told.push(Told::Found(Found::Mods(found)));
+                    }
+                };
+                let mut mods = Mods::new(&self.mods);
+                let ended = pin!(work.run(&mut mods, None, tell)).poll(&mut Context::from_waker(Waker::noop()));
+                let Poll::Ready(ending) = ended else { panic!("the pretend one answers at once") };
+                return (told, Some(ending));
+            }
+            _ => panic!("nothing else has any work"),
+        };
         let Hardware { card, clock, .. } = &self.hardware;
         let held = self.rooms.of(order.place).files();
         let (desk, runner) = (Desk::new(), Runner::<(), Fact, 4>::new());
@@ -99,7 +120,7 @@ impl Port {
     fn new(files: &[(&str, &[u8])]) -> Self {
         let hardware = Hardware::new();
         files.iter().for_each(|(path, bytes)| hardware.card.put(path, bytes));
-        let world = World { hardware, rooms: Rooms::default(), jobs: 0, going: None };
+        let world = World { hardware, mods: Pretend::new(), rooms: Rooms::default(), jobs: 0, going: None };
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
         let mut port = Self { device, world };
         port.device.shell.favorites.fill(std::iter::empty());
@@ -311,6 +332,31 @@ fn a_card_that_is_pulled_out_is_asked_for_and_the_list_is_there_when_it_is_back(
     port.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
     port.wait(500);
     assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "TV.ir"));
+}
+
+#[test]
+fn a_file_of_a_mod_opens_with_whoever_is_installed() {
+    let mut port = Port::new(&[("som.wav", b"RIFF"), ("subghz/playlist/Casa.txt", b"sub: a")]);
+    let opened = |port: &Port| port.world.mods.opened.take();
+    port.choose("som.wav");
+    port.choose("Open");
+    let said = port.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
+    assert!(port.screen() == "files.no-mod" && said.contains("WAV Player"), "{said}");
+    port.press(Key::Back);
+
+    let player = |name, files| Item { files, ..item("Media", name) };
+    port.world.mods.items.borrow_mut().push(player("One", &[".wav"]));
+    port.choose("Open");
+    assert_eq!((opened(&port), port.screen().as_str()), (vec!["One with /ext/som.wav".into()], "files.item"));
+
+    port.world.mods.items.borrow_mut().push(player("Two", &["subghz/playlist/*.txt", ".WAV"]));
+    port.choose("Open");
+    assert_eq!((opened(&port).len(), port.screen().as_str(), port.selected().as_str()), (0, "mods.with", "One"));
+    port.choose("Two");
+    assert_eq!((opened(&port), port.screen().as_str()), (vec!["Two with /ext/som.wav".into()], "files.item"));
+    port.press(Key::Back);
+    ["subghz", "playlist", "Casa.txt", "Open"].into_iter().for_each(|row| port.choose(row));
+    assert_eq!(opened(&port), ["Two with /ext/subghz/playlist/Casa.txt"]);
 }
 
 #[test]

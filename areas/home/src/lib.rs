@@ -717,7 +717,7 @@ impl Area for Home {
         let is_of_tabs = matches!(work, Work::Rows { .. } | Work::Files { .. });
         match told {
             Told::Found(Found::Row { index, target, is_there }) if is_of_tabs => {
-                let is_other = self.rows.put(rows::Entry { index, target, is_there });
+                let is_other = self.rows.put(rows::Entry::new(index, target, is_there));
                 // What OK acts on is another thing now.
                 let has = |screen: &str| around.has(screen);
                 let selected = match self.screen {
@@ -725,6 +725,10 @@ impl Area for Home {
                     _ => Some(self.selected()),
                 };
                 if is_other && selected == Some(index) { Change::Moved.into() } else { Change::Stay.into() }
+            }
+            Told::Found(Found::Its { index, its }) => {
+                self.rows.put_its(index, its);
+                Change::Stay.into()
             }
             Told::Found(Found::Count(count)) if is_of_tabs => {
                 let had = self.rows.count.replace(count);

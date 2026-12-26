@@ -11,7 +11,7 @@ use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{About, HOLD, Key, Launch, Launcher, Line, Style, Text, Touch, Turn};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Stay, Stood};
-use oxiflipper_ports::{Desk, Files, Slot, serve};
+use oxiflipper_ports::{Desk, Files, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::ScreenContent;
 use oxiflipper_shortcuts::{List, each, edit};
@@ -22,12 +22,15 @@ use oxiflipper_ui::{
 };
 
 mod device;
+mod shelf;
 
 use device::Device;
+use shelf::Pretend;
 
 struct Card {
     chip: Chip,
     desks: [Desk; 2],
+    mods: Pretend,
     jobs: u32,
 }
 
@@ -35,7 +38,7 @@ impl Card {
     fn with(paths: impl Iterator<Item = String>) -> Self {
         let chip = Chip::new();
         paths.for_each(|path| chip.card.put(&path, b"Filetype: something"));
-        Self { chip, desks: [Desk::new(), Desk::new()], jobs: 0 }
+        Self { chip, desks: [Desk::new(), Desk::new()], mods: Pretend::new(), jobs: 0 }
     }
 
     fn files(&self) -> Files<'_> {
@@ -72,7 +75,8 @@ impl Card {
         let Some(Order { number, work, .. }) = device.shell.order(begin) else { return };
         let Work::Home(work) = work else { return };
         let mut all = Vec::new();
-        let done = self.run(home::run(&mut self.files(), &work, &System::has_screen, &mut |found| all.push(found)));
+        let (files, mods) = (&mut self.files(), &mut Mods::new(&self.mods));
+        let done = self.run(home::run(files, mods, &work, &System::has_screen, &mut |found| all.push(found)));
         for found in all {
             device.shell.tell(number, Told::Found(Found::Home(found)));
         }
@@ -154,6 +158,18 @@ fn a_favorite_whose_file_is_gone_can_be_put_away_and_brought_back() {
     card.press(&mut device, &[Key::Ok]);
     assert_eq!((device.screen().as_str(), selected(&mut device, 0).as_str()), ("home.favorites", "Gate"));
     assert_eq!(text(&card), theirs);
+}
+
+#[test]
+fn a_mod_in_a_list_has_the_name_from_its_package() {
+    let mut card = Card::with(std::iter::empty());
+    // The second one is not on the card, so nobody knows more than its id.
+    for (at, id) in ["game 01", "snake", "game 00"].into_iter().enumerate() {
+        let add = Edit::Add { at, target: Target::Mod(Text::of(id)) };
+        card.run(edit(&mut card.files(), List::Favorites, &add)).expect("room");
+    }
+    let names = card.device().rows().into_iter().map(|(name, _)| name);
+    assert_eq!(names.collect::<Vec<_>>(), ["Game 01", "snake", "Game 00"]);
 }
 
 /// A page of the style with the most names, and the places at both ends of a window that is read again.

@@ -97,7 +97,7 @@ For whoever changes `crates/design`: what of Momentum has a place there, and wha
 | the other 255 icons, and the 15 that move | nothing |
 | `Anims` | the animations of the home screen |
 
-- **Our other 42 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack of Momentum they stay ours, next to those that changed. A pack made for us has them in `Icons/Oxi`, by the names in `pieces.rs`: `Icons/Oxi/Gate.bmx`. Any of our icons can be there, and wins over the one of Momentum for the same thing.
+- **Our other 43 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack of Momentum they stay ours, next to those that changed. A pack made for us has them in `Icons/Oxi`, by the names in `pieces.rs`: `Icons/Oxi/Gate.bmx`. Any of our icons can be there, and wins over the one of Momentum for the same thing.
 - **Ours are 9 by 9 dots, and most of Momentum's lists have 10 by 10.** A row and a column have to go, or the lists have to make room.
 - **Most of Momentum's icons are pictures for one screen of its own,** such as the 96 for its infrared panels, the pictures next to a question and the 14 dot icons of its main menu. Our screens are laid out in another way, so these have nowhere to go today. A main menu, a passport or a lock that has a place for a picture of a pack needs one more kind of place in `pieces.rs`, which only knows our small `Icon`s.
 - **The pieces that draw icons take one of ours by its name.** `Worn` gives a picture of the pack for that name, or none, and the piece that draws has to ask it.
