@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What happens when the firmware makes a mistake: it keeps what it was doing in memory that outlives a restart, and starts
-//! again. The start tells it. With a probe attached it stops instead, so that somebody can look.
+//! again. The start tells it, and it stays there until `platform/home.rs` has it on the card. With a probe attached it
+//! stops instead, so that somebody can look.
 
 use core::{
     arch::naked_asm,
@@ -16,16 +17,17 @@ use cortex_m::{
     asm, interrupt,
     peripheral::{DCB, MPU, SCB},
 };
-use embassy_stm32::pac::RCC;
+use embassy_stm32::pac::{PWR, RCC};
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use embassy_time::Instant;
 use oxiflipper_services::{
     Text,
+    calendar::Stamp,
     log::Level,
-    record::{self, Cause, Fault, GUARD, Last, Record, Registers, WORDS, trail},
+    record::{self, Cause, Fault, Found, GUARD, Last, RadioCore, Record, Registers, WORDS, trail},
 };
 
-use crate::log;
+use crate::{arena, calendar, log};
 
 /// Nothing sets it to zero at the start.
 #[unsafe(link_section = ".uninit.crash")]
@@ -66,37 +68,97 @@ pub fn protect(mpu: &mut MPU) {
     asm::isb();
 }
 
-static BEFORE: CriticalSectionMutex<Option<(Last, Option<Record>)>> = CriticalSectionMutex::new(None);
+/// How the last run ended, until somebody took it.
+static BEFORE: CriticalSectionMutex<Option<Last>> = CriticalSectionMutex::new(None);
+
+/// The record as it is now.
+fn with_record<T>(act: impl FnOnce(&mut [u32; WORDS]) -> T) -> T {
+    // SAFETY: only this and `keep` touch it, no call of this is inside of another, and nothing runs any more after `keep`.
+    // Any bits are good numbers.
+    interrupt::free(|_| act(unsafe { (*addr_of_mut!(RECORD)).assume_init_mut() }))
+}
 
 /// Finds out how the last run ended. Only the first call after a start finds anything.
 #[inline(never)] // Or what the record says about the stack stays in the frame of `main`, and gets into the next one.
 pub fn look_back() {
-    // SAFETY: only this and `keep` touch it, and nothing runs any more after that one. Any bits are good numbers.
-    let kept = unsafe { (*addr_of_mut!(RECORD)).assume_init_mut() };
     let flags = RCC.csr().read();
     RCC.csr().modify(|w| w.set_rmvf(true));
     RCC.csr().modify(|w| w.set_rmvf(false));
-    let record = Record::take(kept);
-    let last = Last::from_flags(flags.0, record.is_some());
-    let record = record.filter(|_| last == Last::Crash);
-    BEFORE.lock(|before| *before = Some((last, record)));
+    let last = with_record(|words| {
+        let last = Last::from_flags(flags.0, matches!(Record::find(words), Some(Found::New(_))));
+        match last {
+            // Whatever it seems to say.
+            Last::Off => Record::is_written(words),
+            Last::Hang => Record::of_a_silent_hang(version()).write(words),
+            Last::Restart | Last::Reset | Last::Crash => {}
+        }
+        last
+    });
+    BEFORE.lock(|before| *before = Some(last));
 }
 
-/// Writes it to the log. It takes more of the stack than a start has to spare, so it is for a task.
+fn version() -> Text<16> {
+    Text::from_format(format_args!("{}", env!("CARGO_PKG_VERSION")))
+}
+
+/// Writes it to the log, and gives the record its date, so it comes after the calendar has it. It takes more of the stack
+/// than a start has to spare, so it is for a task.
 #[inline(never)]
 pub fn tell() {
-    let Some((last, record)) = BEFORE.lock(|before| *before) else { return };
+    let Some(last) = BEFORE.lock(|before| *before) else { return };
     let level = if matches!(last, Last::Crash | Last::Hang) { Level::Error } else { Level::Info };
     log::say!(level, "start", "{} {}, after {:?}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"), last);
-    for line in record.iter().flat_map(Record::lines) {
-        log::say!(Level::Error, "crash", "{line}");
+    if let Some(Found::New(record)) = with_record(|words| Record::find(words)) {
+        for line in record.lines() {
+            log::say!(Level::Error, "crash", "{line}");
+        }
     }
+    let now = calendar::now();
+    with_record(|words| Record::is_told(words, now));
 }
 
 /// How the last run ended, for the screen that tells it. It is told once.
-#[expect(dead_code, reason = "the screen that tells it comes later")]
-pub fn last() -> Option<(Last, Option<Record>)> {
+#[allow(dead_code, reason = "nobody opens home yet")]
+pub fn last() -> Option<Last> {
     BEFORE.lock(Option::take)
+}
+
+/// The record that no file has yet, of this start or of one before it, and when it was told.
+#[allow(dead_code, reason = "nobody opens home yet")]
+pub fn waiting() -> Option<(Record, Stamp)> {
+    match with_record(|words| Record::find(words))? {
+        Found::New(record) => Some((record, calendar::now())),
+        Found::Waiting(record, when) => Some((record, when)),
+    }
+}
+
+/// A file has it.
+#[allow(dead_code, reason = "nobody opens home yet")]
+pub fn is_written() {
+    with_record(Record::is_written);
+}
+
+/// What the device is doing, for the record: the screen that is on, or the work.
+static DOING: CriticalSectionMutex<&'static str> = CriticalSectionMutex::new("");
+
+#[allow(dead_code, reason = "nobody opens an area yet")]
+pub fn doing(what: &'static str) {
+    DOING.lock(|doing| *doing = what);
+}
+
+/// Whatever else stopped, this can still be read.
+fn radio_core() -> RadioCore {
+    /// The start of what both cores see, as in memory.x. ST's core leaves the mark there and then its address, when it
+    /// stops by a mistake of its own (Read in upstream's `ble_glue.c`).
+    const SHARED: *const [u32; 2] = 0x2003_0000 as _;
+    const MARK: u32 = 0x1170_FD0F;
+    // SAFETY: it is memory that is always there.
+    let [mark, at] = unsafe { SHARED.read_volatile() };
+    match PWR.cr4().read().c2boot() {
+        false => RadioCore::Off,
+        true if mark == MARK => RadioCore::Stopped(at),
+        true => RadioCore::Running,
+    }
 }
 
 /// How much of the stack was never used, in bytes.
@@ -130,11 +192,14 @@ fn keep(cause: Cause, registers: Registers, place: Text<48>, message: Text<96>) 
         stack_left: stack_left(),
         registers,
         trail: trail(stack_from(registers.stack), code_before),
-        version: Text::from_format(format_args!("{}", env!("CARGO_PKG_VERSION"))),
+        version: version(),
         place,
         message,
+        doing: Text::from_format(format_args!("{}", DOING.lock(|doing| *doing))),
+        memory_left: arena::free_at_last(),
+        radio_core: radio_core(),
     };
-    // SAFETY: see `look_back`.
+    // SAFETY: see `with_record`.
     record.write(unsafe { (*addr_of_mut!(RECORD)).write([0; WORDS]) });
     asm::dsb();
     while DCB::is_debugger_attached() {

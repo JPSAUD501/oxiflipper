@@ -10,6 +10,10 @@ pub mod card;
 #[expect(dead_code, reason = "the shell does not apply the settings yet")]
 pub mod comfort;
 pub mod condition;
+#[expect(dead_code, reason = "nobody opens home yet")]
+mod factory_keys;
+#[expect(dead_code, reason = "nobody opens home yet")]
+pub mod home;
 #[expect(dead_code, reason = "the area with their screens is not here yet")]
 pub mod notices;
 #[expect(dead_code, reason = "nobody gives them their work yet")]

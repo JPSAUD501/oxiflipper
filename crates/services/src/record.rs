@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What is kept when the firmware stops by mistake, and told after the start. It lies in memory that a restart does not
-//! touch, as plain words, because what is there after the power was gone can be anything.
+//! touch, as plain words, because what is there after the power was gone can be anything. It stays there, through more
+//! restarts, until a file has it.
 
 use core::{fmt, ops::Range};
 
-use crate::Text;
+use crate::{
+    Text,
+    calendar::{Stamp, at, seconds},
+};
 
 /// How long the record is, in words.
 pub const WORDS: usize = 96;
@@ -14,14 +18,19 @@ pub const DEPTH: usize = 16;
 
 /// The first words. The emulator's script looks for them to see that a firmware crashed.
 const MARK: [u32; 3] = [u32::from_le_bytes(*b"oxi "), u32::from_le_bytes(*b"cras"), u32::from_le_bytes(*b"h 1\0")];
-/// The mark, then whether it was told, then the sum of all that follows.
-const TOLD: usize = MARK.len();
-const SUM: usize = TOLD + 1;
+/// The mark, then what became of it, then the sum of all that follows.
+const STATE: usize = MARK.len();
+const SUM: usize = STATE + 1;
 const BODY: usize = SUM + 1;
 
 const VERSION: usize = 16;
 const PLACE: usize = 48;
 const MESSAGE: usize = 96;
+const DOING: usize = 20;
+
+/// What became of a record. A word that is neither of these is the date of the start that told it.
+const NEW: u32 = 0;
+const WRITTEN: u32 = 1;
 
 /// How much lies between the stack and the rest of the memory, and may not be touched. A call that takes more than this at
 /// once can still jump over it.
@@ -67,6 +76,16 @@ pub struct Registers {
     pub status: u32,
 }
 
+/// The second core, which has the radio of Bluetooth.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum RadioCore {
+    #[default]
+    Off,
+    Running,
+    /// It stopped by a mistake of its own, at this address.
+    Stopped(u32),
+}
+
 /// Everything that a developer needs, and from which a screen can say in a sentence what happened.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Record {
@@ -82,6 +101,21 @@ pub struct Record {
     /// The file and the line where a panic was.
     pub place: Text<PLACE>,
     pub message: Text<MESSAGE>,
+    /// The screen or the work that was on. Nothing when nobody said it.
+    pub doing: Text<DOING>,
+    /// What was free of the memory that comes and goes, in bytes, when somebody said it.
+    pub memory_left: Option<u32>,
+    pub radio_core: RadioCore,
+}
+
+/// A record that is there, and what became of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "both have the record")]
+pub enum Found {
+    /// This start is the first after it.
+    New(Record),
+    /// It was told, and no file has it yet. The date is of the start that told it, a moment after it was made.
+    Waiting(Record, Stamp),
 }
 
 /// What the device did last before this start.
@@ -197,34 +231,89 @@ impl fmt::Display for Cause {
     }
 }
 
+impl fmt::Display for RadioCore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Off => f.write_str("off"),
+            Self::Running => f.write_str("running"),
+            Self::Stopped(at) => write!(f, "stopped by itself at {at:#010x}"),
+        }
+    }
+}
+
 impl Record {
+    /// Nothing noticed that nothing ran any more, until the watchdog of the chip did. So there is only this to say.
+    pub fn of_a_silent_hang(version: Text<VERSION>) -> Self {
+        Self {
+            cause: Cause::Hang,
+            uptime: 0,
+            stack_left: 0,
+            registers: Registers::default(),
+            trail: [0; DEPTH],
+            version,
+            place: Text::EMPTY,
+            message: Text::from_format(format_args!("nothing ran any more, so nothing else could be kept")),
+            doing: Text::EMPTY,
+            memory_left: None,
+            radio_core: RadioCore::Off,
+        }
+    }
+
+    /// Whether it is [`Record::of_a_silent_hang`], where no number means anything.
+    pub fn is_silent(&self) -> bool {
+        self.cause == Cause::Hang && self.registers == Registers::default()
+    }
+
     pub fn write(&self, words: &mut [u32; WORDS]) {
+        const { assert!(BODY + 4 + 2 + 13 + 4 + DEPTH + 3 + (VERSION + PLACE + MESSAGE) / 4 + 3 + DOING / 4 <= WORDS) };
         let registers = &self.registers;
         let texts = [self.version.as_str(), self.place.as_str(), self.message.as_str()].map(str::as_bytes);
         let numbers = [self.uptime, self.stack_left];
         let others = [registers.stack, registers.caller, registers.at, registers.status];
         let lengths = texts.map(|text| text.len() as u32);
-        let bytes = texts.into_iter().zip([VERSION, PLACE, MESSAGE]).flat_map(|(text, room)| {
-            (0..room / 4).map(move |at| {
-                u32::from_le_bytes(core::array::from_fn(|byte| text.get(at * 4 + byte).copied().unwrap_or_default()))
-            })
-        });
+        let bytes = texts.into_iter().zip([VERSION, PLACE, MESSAGE]).flat_map(|(text, room)| packed(text, room));
+        // These came later, and a record of an older version has zeros there.
+        let doing = self.doing.as_str().as_bytes();
+        let memory_left = self.memory_left.map_or(0, |left| left.saturating_add(1));
+        let radio_core = match self.radio_core {
+            RadioCore::Off => 0,
+            RadioCore::Running => 1,
+            RadioCore::Stopped(at) => at.max(2),
+        };
+        let later = [memory_left, radio_core, doing.len() as u32].into_iter().chain(packed(doing, DOING));
         let all =
             self.cause.words().into_iter().chain(numbers).chain(registers.general).chain(others).chain(self.trail);
         let body = &mut words[BODY..];
         body.fill(0);
-        body.iter_mut().zip(all.chain(lengths).chain(bytes)).for_each(|(to, from)| *to = from);
-        words[..TOLD].copy_from_slice(&MARK);
-        words[TOLD] = 0;
+        body.iter_mut().zip(all.chain(lengths).chain(bytes).chain(later)).for_each(|(to, from)| *to = from);
+        words[..STATE].copy_from_slice(&MARK);
+        words[STATE] = NEW;
         words[SUM] = sum(&words[BODY..]);
     }
 
-    /// The record that is there and was not told yet. From here on it was.
-    pub fn take(words: &mut [u32; WORDS]) -> Option<Self> {
-        if words[..TOLD] != MARK || words[TOLD] != 0 || words[SUM] != sum(&words[BODY..]) {
+    /// The start that found it new told it, at this moment.
+    pub fn is_told(words: &mut [u32; WORDS], now: Stamp) {
+        if words[STATE] == NEW {
+            words[STATE] = seconds(now).unwrap_or_default().max(WRITTEN + 1);
+        }
+    }
+
+    /// A file has it, and it is not needed here any more.
+    pub fn is_written(words: &mut [u32; WORDS]) {
+        words[STATE] = WRITTEN;
+    }
+
+    /// The record that is there, unless a file has it.
+    pub fn find(words: &[u32; WORDS]) -> Option<Found> {
+        let state = words[STATE];
+        if words[..STATE] != MARK || state == WRITTEN || words[SUM] != sum(&words[BODY..]) {
             return None;
         }
-        words[TOLD] = 1;
+        let record = Self::read(words)?;
+        Some(if state == NEW { Found::New(record) } else { Found::Waiting(record, at(state)) })
+    }
+
+    fn read(words: &[u32; WORDS]) -> Option<Self> {
         let mut rest = words[BODY..].iter().copied();
         let mut next = || rest.next().unwrap_or_default();
         let cause = Cause::from_words(core::array::from_fn(|_| next()))?;
@@ -247,12 +336,20 @@ impl Record {
             version: text(version, &mut next),
             place: text(place, &mut next),
             message: text(message, &mut next),
+            memory_left: next().checked_sub(1),
+            radio_core: match next() {
+                0 => RadioCore::Off,
+                1 => RadioCore::Running,
+                at => RadioCore::Stopped(at),
+            },
+            doing: text(next() as usize, &mut next),
         })
     }
 
     /// What a developer reads, a line at a time.
     pub fn lines(&self) -> impl Iterator<Item = Text<{ crate::log::LONGEST }>> {
-        let Self { cause, uptime, stack_left, registers, trail, version, place, message } = *self;
+        let Self { cause, uptime, stack_left, registers, trail, version, place, message, .. } = *self;
+        let Self { doing, memory_left, radio_core, .. } = *self;
         let what = Text::from_format(format_args!(
             "{cause}, after {uptime} s in {version}, with {stack_left} bytes of the stack never used"
         ));
@@ -275,10 +372,27 @@ impl Record {
             (!is_panic).then_some(head),
             (!is_panic).then(|| line("r0 to r12:", &general)),
             (known != 0).then(|| line("callers:", &trail[..known])),
+            (!self.is_silent()).then(|| {
+                let mut around = Text::from_format(format_args!("the radio core: {radio_core}"));
+                if let Some(left) = memory_left {
+                    around.push(Text::<40>::from_format(format_args!(", {left} bytes of memory free")).as_str());
+                }
+                if !doing.as_str().is_empty() {
+                    around.push(Text::<40>::from_format(format_args!(", during {doing}")).as_str());
+                }
+                around
+            }),
         ]
         .into_iter()
         .flatten()
     }
+}
+
+/// A text as words, with zeros after it.
+fn packed(text: &[u8], room: usize) -> impl Iterator<Item = u32> {
+    (0..room / 4).map(move |at| {
+        u32::from_le_bytes(core::array::from_fn(|byte| text.get(at * 4 + byte).copied().unwrap_or_default()))
+    })
 }
 
 fn text<const ROOM: usize>(length: usize, next: &mut impl FnMut() -> u32) -> Text<ROOM> {
@@ -331,23 +445,33 @@ mod tests {
             version: Text::from_format(format_args!("0.1.0")),
             place: Text::end_of("firmware/src/display.rs:88"),
             message: Text::from_format(format_args!("não deu, {}", 7)),
+            doing: Text::from_format(format_args!("infrared.send")),
+            memory_left: Some(0),
+            radio_core: RadioCore::Stopped(0x0803_1234),
         }
     }
 
     #[test]
-    fn a_record_is_told_once_and_only_when_it_is_whole() {
+    fn a_record_is_new_once_and_waits_until_a_file_has_it() {
+        let now = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 32, second: 7 };
         let fault = Cause::Fault(Fault { status: 0x8200, address: Some(0x6000_0000) });
         for cause in [Cause::Panic, Cause::Stack, Cause::Hang, fault, Cause::Interrupt(12)] {
             let mut words = [0xcccc_cccc; WORDS];
-            assert_eq!(Record::take(&mut words), None);
+            assert_eq!(Record::find(&words), None);
             record(cause).write(&mut words);
-            assert_eq!(Record::take(&mut words.clone()), Some(record(cause)));
+            assert_eq!(Record::find(&words), Some(Found::New(record(cause))));
             for at in BODY..WORDS {
                 let mut broken = words;
                 broken[at] ^= 1 << (at % 32);
-                assert_eq!(Record::take(&mut broken), None, "word {at}");
+                assert_eq!(Record::find(&broken), None, "word {at}");
             }
-            assert!(Record::take(&mut words).is_some() && Record::take(&mut words).is_none());
+            // The first start says the date, and not a later one.
+            for later in [now, Stamp { year: 2027, ..now }] {
+                Record::is_told(&mut words, later);
+                assert_eq!(Record::find(&words), Some(Found::Waiting(record(cause), now)));
+            }
+            Record::is_written(&mut words);
+            assert_eq!(Record::find(&words), None);
         }
     }
 
@@ -356,9 +480,10 @@ mod tests {
         let lines = |cause| record(cause).lines().map(|line| line.to_string()).collect::<Vec<_>>();
         let said = "não deu, 7, at firmware/src/display.rs:88";
         let callers = "callers: 08000101 08000111";
+        let around = "the radio core: stopped by itself at 0x08031234, 0 bytes of memory free, during infrared.send";
         assert_eq!(
             lines(Cause::Panic),
-            ["panic, after 4000 s in 0.1.0, with 90000 bytes of the stack never used", said, callers]
+            ["panic, after 4000 s in 0.1.0, with 90000 bytes of the stack never used", said, callers, around]
         );
         assert_eq!(
             lines(Cause::Hang),
@@ -369,6 +494,7 @@ mod tests {
                 "r0 to r12: 00000000 00000001 00000002 00000003 00000004 00000005 00000006 00000007 00000008 00000009 \
                  0000000a 0000000b 0000000c",
                 callers,
+                around,
             ]
         );
     }

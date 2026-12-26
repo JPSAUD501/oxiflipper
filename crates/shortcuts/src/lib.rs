@@ -4,6 +4,9 @@
 //! names, how each is shown, and the files where the three are kept. No screens are here, because more than one area shows
 //! them.
 //!
+//! The other files that home looks at are here too: the dolphin, the reports of crashes, and what was read and waits to be
+//! saved. [`Table`] keeps the card and the screens the same.
+//!
 //! The other firmware has a file for each of the three, and none of them has a word for our places. So each change goes to
 //! a file of ours, whole, and to theirs with what they know. When they changed theirs meanwhile, [`bring`] takes over
 //! their order, and each row of ours stays after the one that it was after.
@@ -11,14 +14,20 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod crashes;
+mod home;
 mod keep;
 mod momentum;
 mod rows;
+mod waiting;
 
 use oxiflipper_design::{Icon, Label, Name, Text};
 use oxiflipper_ui::{Both, Language, Target};
 
+pub use crashes::keep_crash;
+pub use home::{Home, Table};
 pub use keep::{Brought, List, OLD_MENU, Reading, bring, each, edit, keep_arrows, keep_dolphin};
+pub use waiting::{Waiting, waits};
 
 /// A screen that somebody may want at hand.
 #[derive(Clone, Copy, Debug)]

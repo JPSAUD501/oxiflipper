@@ -2348,6 +2348,7 @@ dependencies = [
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
  "oxiflipper-services",
+ "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-slix",
  "oxiflipper-speaker",
@@ -3193,10 +3194,12 @@ dependencies = [
 name = "oxiflipper-shortcuts"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-pretend",
+ "oxiflipper-services",
  "oxiflipper-storage",
  "oxiflipper-ui",
 ]

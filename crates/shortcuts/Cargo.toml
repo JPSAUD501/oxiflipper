@@ -8,9 +8,11 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+embassy-futures.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-ports.workspace = true
+oxiflipper-services.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-ui.workspace = true
 
