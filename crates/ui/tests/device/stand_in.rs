@@ -71,6 +71,10 @@ pub mod front {
             Nature { is_only_for_person: self.tab == 1, ..Nature::STILL }
         }
 
+        fn keeps_notices(&self) -> bool {
+            self.tab == 1
+        }
+
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                 let row = Row::new(Name(["Cards", "Gates", "Remotes", "Gate"][at]), Action::press("Open"));

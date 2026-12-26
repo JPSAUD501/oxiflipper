@@ -57,6 +57,11 @@ pub trait App {
     /// What the screen that is on is like. It is asked again whenever something changes.
     fn nature(&self) -> Nature;
 
+    /// See [`Area::keeps_notices`](crate::Area::keeps_notices).
+    fn keeps_notices(&self) -> bool {
+        false
+    }
+
     /// Shows the screen that is on, once. A program reads the same.
     fn show(&self, to: &mut Shown<'_>, settings: &Settings, favorites: &Favorites);
 

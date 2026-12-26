@@ -158,6 +158,10 @@ async fn try_all(bench: &'static Turns<Bench>, factory: Option<identity::Region>
         found.check("the chip and its data pin answer, version", checked.map_or(0, |chip| chip.version.into()), 20);
     }
 
+    log::take_up_to(LogLevel::Debug as u8);
+    tell("inside", &Preset::AM650);
+    found.is("the log has the settings of the chip", is_told(" 08=32") && is_told("power [00, C0"));
+
     found.is("it waits for Right", true);
     press(&mut keys, Key::Right).await;
     let loud = scan(&mut *bench.take().await).await;
@@ -186,6 +190,16 @@ async fn try_all(bench: &'static Turns<Bench>, factory: Option<identity::Region>
 
 const fn is_time_up(sent: Result<(), Trouble>) -> bool {
     matches!(sent, Err(Trouble::Refused(Refusal::TimeUp { minutes: 60..=65 })))
+}
+
+fn is_told(what: &str) -> bool {
+    let (mut lines, mut room) = (log::reader(), [0; LONGEST]);
+    while let Some(line) = log::read(&mut lines, &mut room) {
+        if matches!(line, Read::Line(line) if line.text.contains(what)) {
+            return true;
+        }
+    }
+    false
 }
 
 async fn press(keys: &mut Keys, wanted: Key) {
