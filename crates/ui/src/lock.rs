@@ -476,7 +476,7 @@ impl Locked {
             }
             (Screen::Panel(selected), _) => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match quick(settings, state.turns_off).nth(at) {
-                    Some(Quick::Unlock) => show(Row::of(Action::press(say(words::UNLOCK))).icon(Icon::Key)),
+                    Some(Quick::Unlock) => show(Row::of(Action::press(say(common::OPEN))).icon(Icon::Key)),
                     Some(Quick::TurnOff) => show(Row::of(Action::hold(say(words::TURN_OFF))).icon(Icon::Power)),
                     Some(Quick::Sound) => show(sound(settings)),
                     None => {}
