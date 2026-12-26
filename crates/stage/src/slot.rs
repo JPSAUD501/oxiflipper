@@ -258,6 +258,22 @@ impl Files for Slot {
         Ok(())
     }
 
+    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        self.is_there()?;
+        let new = self.new_name(name)?;
+        if self.has(name) {
+            return Err(Trouble::Taken);
+        }
+        let size = size as usize;
+        if let Some(room) = &mut self.room {
+            *room = room.checked_sub(size).ok_or(Trouble::Full)?;
+        }
+        self.wear()?;
+        // What was there before is anything but zeros.
+        self.put(&new, &vec![0xE5; size]);
+        Ok(())
+    }
+
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
         self.is_there()?;
         let new = self.new_name(to)?;
@@ -336,6 +352,11 @@ impl Files for Reach<'_> {
     fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Trouble> {
         self.can(Right::Write, name)?;
         self.slot.add(name, bytes)
+    }
+
+    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        self.can(Right::Write, name)?;
+        self.slot.make(name, size)
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

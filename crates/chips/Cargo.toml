@@ -1,0 +1,18 @@
+[package]
+name = "oxiflipper-chips"
+description = "What the sensors and radios on the pins are told, and what their answers mean"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+libm = { version = "0.2.15", default-features = false }
+oxiflipper-files.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true

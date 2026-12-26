@@ -227,20 +227,25 @@ pub struct Shell<A: App> {
 
 impl<A: App> Shell<A> {
     pub fn new(app: A, settings: Settings) -> Self {
-        let mut shell = Self::closed(app, settings);
+        Self::begun(app, settings, 0)
+    }
+
+    /// The same, by a clock that did not begin with the shell.
+    pub fn begun(app: A, settings: Settings, now: u32) -> Self {
+        let mut shell = Self::closed(app, settings, now);
         shell.first_look();
         shell
     }
 
-    /// The same where there is no room on the stack for one that is moved to its place.
+    /// [`Shell::new`] where there is no room on the stack for one that is moved to its place.
     pub fn new_in(place: &mut MaybeUninit<Self>, app: A, settings: Settings) -> &mut Self {
-        let shell = place.write(Self::closed(app, settings));
+        let shell = place.write(Self::closed(app, settings, 0));
         shell.first_look();
         shell
     }
 
     #[inline]
-    fn closed(app: A, settings: Settings) -> Self {
+    fn closed(app: A, settings: Settings, now: u32) -> Self {
         Self {
             app,
             settings,
@@ -250,13 +255,13 @@ impl<A: App> Shell<A> {
             has: Has::default(),
             scene: None,
             fingers: Fingers::new(),
-            now: 0,
-            changed: 0,
-            began: 0,
-            used: 0,
-            lit: Some(0),
+            now,
+            changed: now,
+            began: now,
+            used: now,
+            lit: Some(now),
             tapped: None,
-            named: 0,
+            named: now,
             allowed: None,
             sends_with_arrows: false,
             pending: None,
@@ -273,11 +278,11 @@ impl<A: App> Shell<A> {
             once: None,
             started: None,
             is_unseen: false,
-            called: (Call::Nothing, 0),
+            called: (Call::Nothing, now),
             sent: None,
             names_read: NamesRead::NONE,
             shown: None,
-            drawn: 0,
+            drawn: now,
             marked: ([false; 6], None),
             is_stale: true,
             is_new: false,
