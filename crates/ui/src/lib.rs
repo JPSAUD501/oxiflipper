@@ -41,7 +41,7 @@ pub use condition::{Condition, Date, Half};
 pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use favorites::{Edit, Favorites, Target};
 pub use guests::{Arrival, Guest, Rank, Reply, Yes};
-pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries};
+pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries, Unreadable};
 pub use look::Look;
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};

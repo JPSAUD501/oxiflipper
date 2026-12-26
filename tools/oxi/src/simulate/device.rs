@@ -277,7 +277,7 @@ impl Flipper {
             self.shell.lock_is_kept(&record, true);
         }
         if self.shell.is_erasing() {
-            self.shell.erase_is_over(None);
+            self.shell.did_not_erase();
         }
         if let Some(is_locked) = self.shell.lock_news() {
             self.link.set_locked(is_locked);

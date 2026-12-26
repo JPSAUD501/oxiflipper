@@ -11,7 +11,7 @@ use oxiflipper_ports::{
     machine::{Deed, Erase as Deletes, Machine as _, Trouble},
 };
 use oxiflipper_pretend::{Machine, Store};
-use oxiflipper_ui::{Code, Erase, Erased, Language, LockRecord};
+use oxiflipper_ui::{Code, Erase, Erased, Language, LockRecord, Unreadable};
 
 mod device;
 
@@ -42,6 +42,8 @@ struct Flipper {
     /// Seconds since 1970, by the clock of the device.
     clock: u64,
     is_erasing: bool,
+    /// Everything is gone, so whoever did that starts the device again.
+    is_empty: bool,
 }
 
 impl Flipper {
@@ -49,8 +51,16 @@ impl Flipper {
         let pretend = oxiflipper_pretend::Device::new();
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
         let (store, machine) = (pretend.store, pretend.machine);
-        let mut flipper =
-            Self { device, store, machine, keeps: Keeps::AndSaysSo, erases, clock: 50 * YEAR, is_erasing: false };
+        let mut flipper = Self {
+            device,
+            store,
+            machine,
+            keeps: Keeps::AndSaysSo,
+            erases,
+            clock: 50 * YEAR,
+            is_erasing: false,
+            is_empty: false,
+        };
         flipper.device.shell.settings.code = Code::new(&PASSCODE);
         flipper.device.shell.settings.lock.erase_after_ten = erases;
         flipper.device.shell.lock();
@@ -59,7 +69,11 @@ impl Flipper {
     }
 
     fn kept(&self) -> LockRecord {
-        self.store.get(RECORD).and_then(|bytes| LockRecord::from_bytes(&bytes)).expect("it was kept")
+        self.found().and_then(Result::ok).expect("it was kept")
+    }
+
+    fn found(&self) -> Option<Result<LockRecord, Unreadable>> {
+        self.store.get(RECORD).map(|bytes| LockRecord::from_bytes(&bytes))
     }
 
     /// The battery is out, and in again. All that was only in memory is gone.
@@ -68,27 +82,38 @@ impl Flipper {
         self.is_erasing = false;
         self.keeps = Keeps::AndSaysSo;
         self.machine.give_up();
-        let record = self.kept();
+        let found = self.found();
+        let is_empty = core::mem::take(&mut self.is_empty);
         let shell = &mut self.device.shell;
         shell.settings.lock.erase_after_ten = self.erases;
         if let Some(condition) = &mut shell.condition {
             condition.clock = self.clock;
         }
-        shell.bring_back_lock(record, 0);
+        match found {
+            Some(found) => shell.bring_back_lock(found, 0),
+            None if is_empty => shell.was_erased(Erased::All),
+            None => {}
+        }
         shell.start_up(0);
         // Whoever has the driver begins at once.
-        run(&self.store, &self.machine, self.keeps, &mut self.is_erasing, &mut self.device);
+        let Self { device, store, machine, keeps, is_erasing, is_empty, .. } = self;
+        run(store, machine, *keeps, is_erasing, is_empty, device);
     }
 
     fn wait(&mut self, milliseconds: u32) {
-        let Self { device, store, machine, keeps, is_erasing, .. } = self;
-        device.wait_and(milliseconds, &mut |device| run(store, machine, *keeps, is_erasing, device));
+        let Self { device, store, machine, keeps, is_erasing, is_empty, .. } = self;
+        device.wait_and(milliseconds, &mut |device| run(store, machine, *keeps, is_erasing, is_empty, device));
     }
 
     fn press(&mut self, keys: &[Key]) {
-        let Self { device, store, machine, keeps, is_erasing, .. } = self;
+        self.press_for(keys, 50);
+    }
+
+    fn press_for(&mut self, keys: &[Key], milliseconds: u32) {
+        let Self { device, store, machine, keeps, is_erasing, is_empty, .. } = self;
         for key in keys {
-            device.press_for(*key, 50, &mut |device| run(store, machine, *keeps, is_erasing, device));
+            let mut meanwhile = |device: &mut Device| run(store, machine, *keeps, is_erasing, is_empty, device);
+            device.press_for(*key, milliseconds, &mut meanwhile);
         }
     }
 
@@ -114,7 +139,17 @@ impl Flipper {
 }
 
 /// What whoever has the memory does all the time.
-fn run(store: &Store, machine: &Machine, keeps: Keeps, is_erasing: &mut bool, device: &mut Device) {
+fn run(
+    store: &mut Store,
+    machine: &Machine,
+    keeps: Keeps,
+    is_erasing: &mut bool,
+    is_empty: &mut bool,
+    device: &mut Device,
+) {
+    if *is_empty {
+        return;
+    }
     let shell = &mut device.shell;
     if let Some(record) = shell.lock_to_keep()
         && keeps != Keeps::Nothing
@@ -138,7 +173,8 @@ fn run(store: &Store, machine: &Machine, keeps: Keeps, is_erasing: &mut bool, de
     let cx = &mut Context::from_waker(Waker::noop());
     match machine.poll_do(cx, &Deed::Erase(Deletes::Everything), &mut progress) {
         Poll::Pending => {}
-        Poll::Ready(done) => shell.erase_is_over(done.ok().map(|_| Erased::All)),
+        Poll::Ready(Ok(_)) => (*store, *is_empty) = (Store::default(), true),
+        Poll::Ready(Err(_)) => shell.did_not_erase(),
     }
 }
 
@@ -264,18 +300,59 @@ fn what_ten_wrong_ones_delete_goes_on_after_a_cut_and_opens_only_when_all_is_gon
     assert!(flipper.device.shell.is_locked() && !flipper.device.shell.starts_again());
     flipper.press(&[Key::Ok]);
     flipper.wait(200);
-    assert!(flipper.device.shell.starts_again());
-    assert!(flipper.kept() == LockRecord { erase: Erase::Over(Erased::All), ..LockRecord::default() });
+    assert!(flipper.is_empty && flipper.device.shell.is_locked());
 
     // It says what happened until somebody read it, and only once.
     flipper.restart();
     flipper.wait(3_000);
+    assert!(flipper.kept() == LockRecord { erase: Erase::Over(Erased::All), is_locked: true, ..LockRecord::default() });
     flipper.restart();
     flipper.wait(3_000);
     assert_eq!(flipper.device.screen(), "lock.erased");
     flipper.press(&[Key::Ok]);
     assert!(!flipper.device.shell.is_locked() && !flipper.device.shell.starts_again());
     assert!(flipper.kept() == LockRecord::default());
+}
+
+/// It is damaged, or a later firmware wrote it.
+#[test]
+fn a_lock_that_cannot_be_read_opens_only_when_everything_is_deleted() {
+    let mut flipper = Flipper::new(false);
+    let later = [4; LockRecord::SIZE + 4];
+    flipper.store.put(RECORD, later);
+    flipper.restart();
+    flipper.device.shell.ask_to_forget(0);
+    flipper.wait(3_000);
+    flipper.press(&[Key::Ok]);
+    flipper.wait(3_000);
+    flipper.press_for(&[Key::Back], 2_000);
+    assert!(flipper.device.shell.is_locked());
+    flipper.press(&PASSCODE);
+    flipper.press(&[Key::Ok]);
+    assert!(flipper.device.shell.is_locked() && !flipper.is_erasing);
+    // Whoever can read it still opens the device.
+    assert_eq!(flipper.store.get(RECORD).as_deref(), Some(&later[..]));
+
+    // Nothing goes before a restart would go on with it.
+    flipper.store.set_full(true);
+    assert_eq!(flipper.device.screen(), "lock.lost");
+    flipper.press_for(&[Key::Ok], 2_000);
+    assert_eq!(flipper.device.screen(), "lock.not-erased");
+    assert!(!flipper.is_erasing);
+    flipper.store.set_full(false);
+    flipper.machine.set_hanging(true);
+    flipper.press(&[Key::Ok]);
+    assert!(flipper.is_erasing && flipper.kept().erase == Erase::Going);
+    flipper.restart();
+    flipper.wait(3_000);
+    assert_eq!(flipper.device.screen(), "lock.erasing");
+    flipper.machine.set_hanging(false);
+    flipper.wait(200);
+    assert!(flipper.is_empty);
+    flipper.restart();
+    flipper.wait(3_000);
+    flipper.press(&[Key::Ok]);
+    assert!(!flipper.device.shell.is_locked());
 }
 
 /// Whoever finds it open has no more tries in the settings than on the lock.
