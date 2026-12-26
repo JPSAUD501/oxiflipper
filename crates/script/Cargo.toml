@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+# Without what it has for one kind of computer, so that a test gets the bits that the device does.
+libm = { version = "0.2.15", default-features = false }
+
 [dev-dependencies]
 oxiflipper-golden.workspace = true
 proptest.workspace = true

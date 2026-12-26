@@ -14,7 +14,7 @@ pub mod world;
 use std::fmt::{self, Write};
 
 use oxiflipper_script::{
-    CallId, Class, ClassId, Classes, Event, Fault, Member, Object, PAGE, Part, Script, Text, Value,
+    CallId, Class, ClassId, Classes, Code, Event, Fault, Member, Object, PAGE, Part, Script, Text, Value, curve,
 };
 use show::{MOST_TEXT, arguments, show};
 use turns::{Names, Source, Steps};
@@ -201,7 +201,7 @@ fn moved<'m>(script: Script<'m>, classes: &'m Classes, spare: &mut Spare<'m>) ->
 
 impl Run<'_> {
     fn whole(mut self, name: &str, source: &[u8], memory: &mut [u8], spare: Spare) -> Outcome {
-        let classes = Classes::new(CLASSES);
+        let classes = turns::classes(CLASSES);
         let started = Script::new(memory, &classes).and_then(|mut script| set_up(&mut script, name).map(|()| script));
         let script = match started {
             Ok(script) => script,
@@ -239,6 +239,7 @@ impl Run<'_> {
             match event {
                 Event::Paused { .. } => {}
                 Event::Left(call) => self.loading.retain(|loading| loading.1 != call),
+                Event::NeedsCode(Code::Curves) => classes.bring(Some(curve)),
                 Event::Needs(part) => {
                     let Pieces { steps, scratch, .. } = self.pieces;
                     script = turns::load_part(script, classes, part, scratch, &mut Steps(steps));

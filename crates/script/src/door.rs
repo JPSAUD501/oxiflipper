@@ -7,6 +7,7 @@
 
 use core::cell::Cell;
 
+use crate::device::{Curves, Device};
 use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
 use crate::memory::{Root, Shape, WORD};
@@ -60,13 +61,15 @@ const TABLES: usize = 32;
 /// The classes of the host and of its modules. They stay for as long as a script runs that can reach them.
 pub struct Classes {
     tables: [Cell<&'static [Class]>; TABLES],
+    device: Cell<Option<&'static Device>>,
+    curves: Cell<Option<Curves>>,
 }
 
 impl Classes {
     /// The first of these classes has the names that a script finds without a module, such as `print`.
     pub const fn new(first: &'static [Class]) -> Self {
         let tables = [const { Cell::new([].as_slice()) }; TABLES];
-        let classes = Self { tables };
+        let classes = Self { tables, device: Cell::new(None), curves: Cell::new(None) };
         classes.tables[0].replace(first);
         classes
     }
@@ -90,6 +93,24 @@ impl Classes {
             first += table.get().len();
         }
         None
+    }
+
+    /// What the engine asks the device for by itself. Without it there is no chance and no time.
+    pub fn use_device(&self, device: &'static Device) {
+        self.device.set(Some(device));
+    }
+
+    /// Says where the code is that a script [needs](crate::Event::NeedsCode), or that it is not there any more.
+    pub fn bring(&self, curves: Option<Curves>) {
+        self.curves.set(curves);
+    }
+
+    pub(crate) fn device(&self) -> Option<&'static Device> {
+        self.device.get()
+    }
+
+    pub(crate) fn curves(&self) -> Option<Curves> {
+        self.curves.get()
     }
 
     pub(crate) fn get(&self, class: u8) -> Option<&'static Class> {

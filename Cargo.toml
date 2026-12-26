@@ -73,6 +73,10 @@ debug = 2
 [profile.release.package.oxiflipper-script]
 opt-level = "z"
 
+# Only scripts have it, for the curves of `Math`.
+[profile.release.package.libm]
+opt-level = "z"
+
 # It hears a pulse every few hundred microseconds, and there are more than fifty protocols to come.
 [profile.release.package.oxiflipper-subghz]
 opt-level = "z"

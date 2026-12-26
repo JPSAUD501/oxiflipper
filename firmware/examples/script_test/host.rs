@@ -4,8 +4,8 @@
 //! has nothing to do.
 
 use oxiflipper_script::{
-    CallId, Class, ClassId, Classes, Event, Fault, Function, Kept, List, Member, Object, Part, ScriptDoor, Text, Value,
-    Values,
+    CallId, Class, ClassId, Classes, Code, Device, Event, Fault, Function, Kept, List, Member, Object, Part,
+    ScriptDoor, Text, Value, Values,
 };
 
 const F: Member = Member::Function;
@@ -28,6 +28,9 @@ pub static CLASSES: &[Class] = &[
     class("flipper", &[("getName", F)]),
     class("math", &[("floor", F)]),
 ];
+
+/// It is always the same moment here, three hours before that in UTC.
+pub static DEVICE: Device = Device { random: || 7, now: || Some(1_798_292_730_007), ahead: |_| -180 };
 
 const EVENT_LOOP: ClassId = Classes::FIRST.plus(1);
 const CONTRACT: ClassId = Classes::FIRST.plus(2);
@@ -156,6 +159,7 @@ pub enum Stop {
     /// The script waits for this file.
     Load(&'static str, CallId),
     Needs(Part),
+    NeedsCode(Code),
     Over,
     Failed,
 }
@@ -255,6 +259,7 @@ impl Host {
             }
             Event::Idle => self.next(script),
             Event::Needs(part) => return Stop::Needs(part),
+            Event::NeedsCode(code) => return Stop::NeedsCode(code),
             Event::Failed(_) => return Stop::Failed,
         };
         if let Err(fault) = result {

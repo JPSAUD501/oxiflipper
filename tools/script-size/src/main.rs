@@ -17,7 +17,7 @@ use core::hint::black_box;
 use core::panic::PanicInfo;
 
 use oxiflipper_script::{
-    Choice, Class, ClassId, Classes, Event, Fault, File, Function, List, Member, Object, OneOf, Reading, Script, Text,
+    Choice, Class, ClassId, Classes, Code, Device, Event, Fault, File, Function, List, Member, Object, OneOf, Reading, Script, Text,
     TypeScript, Value, Values,
 };
 
@@ -33,6 +33,8 @@ impl Choice for Parity {
 
 static GLOBAL: &[Class] =
     &[Class { name: "global", members: &[("print", Member::Function), ("load", Member::Function)], is_owned: false }];
+
+static DEVICE: Device = Device { random: || 4, now: || None, ahead: |_| 0 };
 
 static TIMER: &[Class] = &[Class {
     name: "timer",
@@ -83,6 +85,7 @@ fn answer(values: &mut dyn Values, timer: ClassId, class: ClassId, item: u8) -> 
 #[inline(never)]
 fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
     let classes = Classes::new(GLOBAL);
+    classes.use_device(&DEVICE);
     let timer = classes.register(TIMER)?;
     let mut script = Script::new(memory, &classes).ok()?;
     let values = script.values()?;
@@ -139,6 +142,7 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
                 script.offer(part, black_box(false));
                 script.start_part(part);
             }
+            Event::NeedsCode(Code::Curves) => classes.bring(black_box(None)),
             Event::Idle => return Some(()),
         }
     }

@@ -7,7 +7,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 use oxiflipper_golden::{Golden, unquote};
-use oxiflipper_script::{CallId, Classes, Event, Fault, Object, PAGE, Part, Script, Value};
+use oxiflipper_script::{CallId, Code, Event, Fault, Object, PAGE, Part, Script, Value, curve};
 
 use super::cases::{self, Case};
 use super::turns::{self, Names, Source, Steps};
@@ -138,7 +138,7 @@ impl Run {
     }
 
     fn go(&mut self, name: &str, source: &[u8], memory: &mut [u8]) -> Result<(), Fault> {
-        let classes = Classes::new(CLASSES);
+        let classes = turns::classes(CLASSES);
         let mut script = Script::new(memory, &classes)?;
         let values = script.values().ok_or(Fault::Busy)?;
         let global = values.global();
@@ -160,6 +160,7 @@ impl Run {
                         script.fail(call, fault);
                     }
                 }
+                Event::NeedsCode(Code::Curves) => classes.bring(Some(curve)),
                 Event::Needs(part) => {
                     script = turns::load_part(script, &classes, part, SCRATCH, &mut Steps(STEPS));
                 }

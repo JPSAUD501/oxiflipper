@@ -3,10 +3,11 @@
 //! How a host gives the engine its turns: reading a file, and making room.
 
 use alloc::vec;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use oxiflipper_script::{
-    CallId, Class, ClassId, Classes, Event, Fault, File, FileDoor, Grammar, JavaScript, Language, Object, PAGE, Part,
-    Reading, Script, TypeScript,
+    CallId, Class, ClassId, Classes, Device, Event, Fault, File, FileDoor, Grammar, JavaScript, Language, Object, PAGE,
+    Part, Reading, Script, TypeScript,
 };
 
 /// Who gives the turns. A test only does it, and `tools/script-count` counts what each one takes.
@@ -59,6 +60,21 @@ pub fn load<'m>(
     (script, call)
 }
 
+/// A device whose clock stands still, in a place that is as UTC. Its chance is none.
+pub static DEVICE: Device = Device { random, now: || Some(1_798_292_730_007), ahead: |_| 0 };
+
+fn random() -> u32 {
+    static STATE: AtomicU32 = AtomicU32::new(1);
+    STATE.fetch_add(0x9e37_79b9, Ordering::Relaxed).wrapping_mul(0x85eb_ca6b)
+}
+
+/// The classes of a script that has this device, and what else it asks its host for.
+pub fn classes(first: &'static [Class]) -> Classes {
+    let classes = Classes::new(first);
+    classes.use_device(&DEVICE);
+    classes
+}
+
 /// Reads a part of the library that the script needs.
 pub fn load_part<'m>(
     script: Script<'m>,
@@ -71,6 +87,9 @@ pub fn load_part<'m>(
         Part::Lists => include_bytes!("../../library/lists.js"),
         Part::Texts => include_bytes!("../../library/texts.js"),
         Part::Objects => include_bytes!("../../library/objects.js"),
+        Part::Math => include_bytes!("../../library/math.js"),
+        Part::Dates => include_bytes!("../../library/dates.js"),
+        Part::Written => include_bytes!("../../library/written.js"),
     };
     let source = Source { name: part.file(), bytes, names: Names::Global, page: PAGE, scratch };
     let mut script = read_in(script, classes, &source, pace);
@@ -81,7 +100,10 @@ pub fn load_part<'m>(
 fn read_in<'m>(mut script: Script<'m>, classes: &'m Classes, source: &Source, pace: &mut dyn Pace) -> Script<'m> {
     while !script.ready_to_read() {
         let event = pace.run(&mut script);
-        assert!(matches!(event, Event::Paused { .. } | Event::Needs(_)), "{event:?} instead of a file");
+        assert!(
+            matches!(event, Event::Paused { .. } | Event::Needs(_) | Event::NeedsCode(_)),
+            "{event:?} instead of a file"
+        );
     }
     let names = match source.names {
         Names::Global => None,

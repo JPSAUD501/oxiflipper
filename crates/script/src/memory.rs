@@ -220,13 +220,16 @@ pub(crate) enum Root {
     Lists,
     Texts,
     Objects,
+    Math,
+    Dates,
+    Written,
     /// An object with what the script put on the functions and the prototypes of the engine: an object for each of them.
     Changed,
     /// An object with the symbols that `Symbol.for` made.
     Symbols,
 }
 
-pub(crate) const ROOT_COUNT: usize = 16;
+pub(crate) const ROOT_COUNT: usize = 19;
 
 /// Why something did not come to its end.
 pub(crate) enum End {

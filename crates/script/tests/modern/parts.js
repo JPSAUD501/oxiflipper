@@ -79,3 +79,26 @@ print(new Date(-1).toISOString(), new Date(NaN).getTime(), String(new Date(NaN))
 
 //-- a date as a text
 const d = new Date(Date.UTC(2026, 11, 6, 3, 4, 5)); print(d.toString().slice(0, 24), d.toDateString(), d.toUTCString(), typeof (d + 1), typeof (d - 1), typeof Date(), typeof Date.now());
+
+//-- Math at the edges of numbers
+const show = (n) => (n === 0 && 1 / n < 0 ? "-0" : n);
+print([-0, -0.5, 0.5, -1.5, 2 ** 52 + 1, 1e300, NaN, -Infinity].map((n) => [Math.round(n), Math.ceil(n), Math.trunc(n), Math.sign(n)].map(show).join(" ")).join(", "));
+print(Math.sqrt(5e-324), Math.sqrt(1.7976931348623157e308), show(Math.sqrt(-0)), Math.sqrt(-1), show(Math.max(-0, 0)), show(Math.min(0, -0)), Math.max(undefined, 1));
+print(2 ** 1023, 2 ** 1024, 2 ** -1074, 10 ** 22, (-2) ** 3, (-2) ** 0.5, 1 ** Infinity, NaN ** 0, show((-0) ** 3), (-0) ** -1, Math.exp(1) === Math.E);
+print(Math.hypot(), Math.hypot(3e200, 4e200), Math.hypot(NaN, Infinity), show(Math.cbrt(-0)), Math.cbrt(-1e-300), show(Math.atan2(-0, 1)), Math.sinh(-1000), Math.tanh(1e-20), Math.log(-1));
+
+//-- what Math makes of values that are no numbers
+print(Math.max("3", 2, null), Math.min({ valueOf() { return 1; } }, 4), Math.floor("7.9"), Math.abs(), Math.max.apply(null, [1, 5, 3]), [1.5, 2.5].map(Math.floor).join(), typeof Math);
+let calls = ""; const value = (n) => ({ valueOf() { calls += n; return n; } });
+print(Math.max(value(1), value(3), value(2)), Math.hypot(value(3), value(4)), Math.atan2(value(0), value(1)), calls);
+try { Math.PI = 3; } catch (error) { print(error.name, Math.PI); }
+
+//-- dates that people write
+["Dec 26, 2026", "26 December 2026 10:30", "12/26/2026 1:30 PM", "12/26/75", "2026-12-26 10:00", "2026-1-2", "Sat, 26 Dec 2026 13:45:30 GMT", "Tue Mar 01 2022 10:00:00 GMT+0530 (India)", "2026-12-26T24:00Z", "2026-12-26T24:01Z", "+012026-12-26T00:00Z", "Jan 32 2026", ""].forEach((text) => print(text, Date.parse(text)));
+
+//-- a date as a value
+const d = new Date(5000); print(d - 1, d + 1 === d.toString() + "1", `${d}` === String(d), +d, d > new Date(1), d instanceof Date, Object.prototype.toString.call(d), new Date(d).getTime(), new Date(null).getTime(), new Date(undefined).getTime(), new Date({ valueOf: () => 7 }).getTime());
+[() => new Date(NaN).toISOString(), () => Date.prototype.getTime.call({}), () => d[Symbol.toPrimitive]("x")].forEach((act) => { try { act(); } catch (error) { print(error.name); } });
+
+//-- a class of dates
+class Day extends Date { next() { return new Day(this.getTime() + 86400000); } } const day = new Day(Date.UTC(2024, 1, 28)).next(); print(day.toISOString(), day.next().toISOString(), day instanceof Day, day instanceof Date);

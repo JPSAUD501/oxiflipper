@@ -130,17 +130,8 @@ modern/parts: empty matches move on
 modern/parts: an expression as a text
 modern/parts: expressions that are wrong
 modern/parts: a card number, a time and a color
-modern/parts: the basic part of Math
-modern/parts: Math that needs more
-modern/parts: Math on whole numbers
-modern/parts: chance is between 0 and 1
-modern/parts: the constants
 modern/parts: a date from numbers, in UTC
-modern/parts: the time of the place is UTC
 modern/parts: dates from texts
-modern/parts: months that go over their end
-modern/parts: dates before 1970, and no date
-modern/parts: a date as a text
 modern/syntax: for of
 modern/syntax: a tag gets the pieces
 modern/syntax: a tag gets the same pieces each time

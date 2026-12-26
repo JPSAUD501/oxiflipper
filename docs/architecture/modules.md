@@ -14,7 +14,7 @@ cargo modules --example script_test             # the same for the script engine
 scripts/script-test/run.py target/thumbv7em-none-eabihf/release/examples/script_test EMULATOR
 ```
 
-A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bin) with one line, which says what it brings: an area, or half of the script engine. The files for the card end up in `target/modules`.
+A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bin) with one line, which says what it brings: an area, or a piece of the script engine. The files for the card end up in `target/modules`.
 
 ## Only from the same build
 
@@ -66,7 +66,11 @@ At first the block takes all that is left, because nobody knows how large the fi
 
 When a script loads a file while it runs, the reader comes and the runner after it. If a half cannot be loaded, the block is as it was.
 
-Most of what a list or a text can do, and all that `Object` has, is JavaScript of ours, in [three files](../../crates/script/library) beside the engine. The runner does not know the names in them. When a script asks a list for something that it does not have, the file for lists is read like any other, and the step begins again. This is for what calls a function of the script, where our JavaScript is as fast as a loop in the script. For a search in a list or a text it is not: each item takes about 5,000 instructions, so such a method belongs in the runner as soon as it has room.
+Most of what a list or a text can do, all that `Object` has, `Date`, and much of `Math` is JavaScript of ours, in [files](../../crates/script/library) beside the engine. The runner does not know the names in them. When a script asks a list for something that it does not have, the file for lists is read like any other, and the step begins again. This is for what calls a function of the script, where our JavaScript is as fast as a loop in the script. For a search in a list or a text it is not: each item takes about 5,000 instructions, so such a method belongs in the runner as soon as it has room.
+
+The sine, the logarithms and the powers with a fraction are a module of their own, `script_curves`, because few scripts want them and they are a fifth of the runner. The step that needs one asks for it in the same way. It then stays beside the block until the script ends. When there is no gap for it, the block gets smaller by so much, and a script that uses all of its memory ends with an error instead.
+
+What the engine asks of the device by itself is chance, the time, and how far the clock of the place is ahead of UTC. The clock of the chip knows no zone, so today a host has to answer 0 there.
 
 ## How it is moved to where there is room
 
@@ -103,4 +107,4 @@ The call itself costs the same everywhere. A generic one carries its drivers wit
 - **In time:** 2.5 million instructions for infrared, so at least 40 ms on the chip, and then the card, which nobody has measured.
 - **In RAM:** infrared takes 25 KB for itself and 10 KB for what it holds while it is open. BadUSB takes 16 KB and less than 1.
 - **To open it again** it is loaded again, because the first time changed its data.
-- **The script engine:** the reader takes 58.3 KB for JavaScript and 69.7 for TypeScript, with 16 more to work in, and the runner 70.7. So a script has 58.6 KB for its files while they are read, or 47.3 if it is in TypeScript. For one file that a running script loads, both are loaded, which takes at least 169 ms, and then the card. The first method of a list takes at least 362 ms, because that file has to be read too. It stays in the block of the script, with 4.6 KB, the one for texts with 2.3, and the one for `Object` with 4.6. What holds their place takes 1.5 KB of flash.
+- **The script engine:** the reader takes 58.4 KB for JavaScript and 69.8 for TypeScript, with 16 more to work in, the runner 73.7, and the curves of `Math` 14.2. So a script has 58.6 KB for its files while they are read, or 47.3 if it is in TypeScript. For one file that a running script loads, both are loaded, which takes at least 169 ms, and then the card. The first method of a list takes at least 362 ms, because that file has to be read too. It stays in the block of the script, with 4.6 KB, the one for texts with 2.3, the one for `Object` with 4.6, the one for `Math` with 3.1, and the one for `Date` with 9.6. That one is read in at least 340 ms. What holds their place takes 1.5 KB of flash.

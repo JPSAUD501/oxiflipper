@@ -71,6 +71,8 @@ words! {
     Gc "gc"
     IsNan "isNaN"
     ParseInt "parseInt"
+    Math "Math"
+    Date "Date"
     ArrayBuffer "ArrayBuffer"
     Uint8Array "Uint8Array"
     Int8Array "Int8Array"
@@ -135,6 +137,17 @@ words! {
     Errors "errors"
     Stack "stack"
     ValueOf "valueOf"
+    Pi "PI"
+    Abs "abs"
+    Ceil "ceil"
+    Floor "floor"
+    Max "max"
+    Min "min"
+    Random "random"
+    Round "round"
+    Sign "sign"
+    Sqrt "sqrt"
+    Trunc "trunc"
 
     // What only the files of the [library](crate::library) find, up to `Ffi`.
     Own "$own"
@@ -143,6 +156,9 @@ words! {
     Level "$level"
     Parent "$parent"
     Link "$link"
+    Clock "$clock"
+    Curve "$curve"
+    Written "$written"
 
     // From here on, what reaches into the firmware on Momentum, and is not here.
     Ffi "ffi"
@@ -198,6 +214,11 @@ impl Word {
             Self::Int32Array => (4, true),
             _ => return None,
         })
+    }
+
+    /// Whether [`Machine::do_math`](crate::machine::Machine::do_math) does it.
+    pub fn is_of_math(self) -> bool {
+        self >= Self::Abs && self <= Self::Trunc
     }
 
     pub fn is_of_the_library(self) -> bool {

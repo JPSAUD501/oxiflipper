@@ -121,3 +121,17 @@ let A = class { static [Symbol.hasInstance](v) { return v instanceof A; } }; ({}
 let all = []; for (let i = 0; i < 2000; i++) { class A { #a = i; static has(o) { return #a in o; } get b() { return this.#a++; } } let a = new A(); a.b; if (i % 9 === 0) { all.push(a); } A.has(all[0] ?? a); }
 //-- symbols
 let o = {}; for (let i = 0; i < 3000; i++) { o[Symbol('a' + i)] = i; Symbol.for('b' + i); if (i % 300 === 0) { Object.getOwnPropertySymbols(o); } }
+//-- the largest of a long list
+let a = []; for (let i = 0; i < 12000; i++) { a[i] = i % 7 === 0 ? '' + i : i; } while (true) { Math.max.apply(null, a); Math.hypot.apply(null, a); Math.min.apply(null, a); }
+//-- the largest of values that ask the script
+let v = { valueOf() { return Math.max(1, {}); } }; let a = []; a.length = 3000; a.fill(v); while (true) { Math.max.apply(null, a); }
+//-- a value that asks for the largest of itself
+let v = { valueOf() { return Math.max(v, 1); } }; Math.max(v);
+//-- every curve
+while (true) { for (let x = 1e-300; x < 1e300; x = x * 1e9) { Math.sin(x); Math.tan(x); Math.pow(x, 1.1); Math.atanh(x); Math.sinh(x); Math.cbrt(x); Math.clz32(x); 1.0000001 ** x; } }
+//-- dates from long texts
+let t = '1 '; while (true) { t += t + 'Jan:'; new Date(t); Date.parse('2026-12-26T10:00:00.' + t); Date.parse('(' + t); }
+//-- dates with parts that ask the script
+let v = { valueOf() { return new Date(v, 1); } }; new Date(v, 1);
+//-- many dates
+let all = []; while (true) { let d = new Date(all.length * 1e9, 1); d.setMonth(1e300); all.push(d); d.toString(); d.mine = d; d < all[0]; }

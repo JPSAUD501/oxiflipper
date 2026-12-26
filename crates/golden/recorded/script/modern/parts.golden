@@ -79,3 +79,18 @@ node: "1969-12-31T23:59:59.999Z NaN Invalid Date NaN true 3\nRangeError\n"
 
 [a date as a text]
 node: "Sun Dec 06 2026 03:04:05 Sun Dec 06 2026 Sun, 06 Dec 2026 03:04:05 GMT string number string number\n"
+
+[Math at the edges of numbers]
+node: "-0 -0 -0 -0, -0 -0 -0 -1, 1 1 0 1, -1 -1 -1 -1, 4503599627370497 4503599627370497 4503599627370497 1, 1e+300 1e+300 1e+300 1, NaN NaN NaN NaN, -Infinity -Infinity -Infinity -1\n2.2227587494850775e-162 1.3407807929942596e+154 -0 NaN 0 -0 NaN\n8.98846567431158e+307 Infinity 5e-324 1e+22 -8 NaN NaN 1 -0 -Infinity true\n0 4.9999999999999995e+200 Infinity -0 -1e-100 -0 -Infinity 1e-20 NaN\n"
+
+[what Math makes of values that are no numbers]
+node: "3 1 7 NaN 5 1,2 object\n3 5 0 1323401\nTypeError 3.141592653589793\n"
+
+[dates that people write]
+node: "Dec 26, 2026 1798243200000\n26 December 2026 10:30 1798281000000\n12/26/2026 1:30 PM 1798291800000\n12/26/75 188784000000\n2026-12-26 10:00 1798279200000\n2026-1-2 1767312000000\nSat, 26 Dec 2026 13:45:30 GMT 1798292730000\nTue Mar 01 2022 10:00:00 GMT+0530 (India) 1646109000000\n2026-12-26T24:00Z 1798329600000\n2026-12-26T24:01Z NaN\n+012026-12-26T00:00Z 317367763200000\nJan 32 2026 NaN\n NaN\n"
+
+[a date as a value]
+node: "4999 true true 5000 true true [object Date] 5000 0 NaN 7\nRangeError\nTypeError\nTypeError\n"
+
+[a class of dates]
+node: "2024-02-29T00:00:00.000Z 2024-03-01T00:00:00.000Z true true\n"

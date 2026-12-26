@@ -14,7 +14,7 @@ use crate::code::{Count, FILE_NAME, Step, TEXT_HEAD};
 use crate::language::{Grammar, JavaScript, Language, TypeScript};
 use crate::memory::Memory;
 use crate::reader::{File, PAGE, Reader, Reading};
-use crate::{Classes, Event, Fault, Part, Script};
+use crate::{Classes, Code, Device, Event, Fault, Part, Script, curve};
 
 /// What there is before a step: values, and scopes that were entered.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -459,6 +459,7 @@ fn read_in<'m>(mut script: Script<'m>, classes: &'m Classes, source: &str) -> Sc
 fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
     let mut memory = vec![0; memory];
     let classes = Classes::new(&[]);
+    classes.use_device(&Device { random: || 7, now: || Some(0), ahead: |_| -180 });
     let mut script = Script::new(&mut memory, &classes).expect("there is memory");
     for part in Part::ALL {
         script.offer(part, true);
@@ -471,6 +472,7 @@ fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
         longest = longest.max(script.work());
         match event {
             Event::Paused { .. } => {}
+            Event::NeedsCode(Code::Curves) => classes.bring(Some(curve)),
             Event::Needs(part) => {
                 let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("library").join(part.file());
                 let file = fs::read_to_string(path).expect("a part is a text");

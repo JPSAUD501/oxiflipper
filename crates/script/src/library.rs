@@ -23,10 +23,16 @@ pub enum Part {
     Texts,
     /// What `Object` has.
     Objects,
+    /// What `Math` has beside the part that is always there.
+    Math,
+    /// `Date`.
+    Dates,
+    /// The texts that only `Date` takes, and not the standard.
+    Written,
 }
 
 impl Part {
-    pub const ALL: [Self; 3] = [Self::Lists, Self::Texts, Self::Objects];
+    pub const ALL: [Self; 6] = [Self::Lists, Self::Texts, Self::Objects, Self::Math, Self::Dates, Self::Written];
 
     /// The name of its file.
     pub fn file(self) -> &'static str {
@@ -34,6 +40,9 @@ impl Part {
             Self::Lists => "lists.js",
             Self::Texts => "texts.js",
             Self::Objects => "objects.js",
+            Self::Math => "math.js",
+            Self::Dates => "dates.js",
+            Self::Written => "written.js",
         }
     }
 
@@ -44,6 +53,9 @@ impl Part {
             Self::Lists => Root::Lists,
             Self::Texts => Root::Texts,
             Self::Objects => Root::Objects,
+            Self::Math => Root::Math,
+            Self::Dates => Root::Dates,
+            Self::Written => Root::Written,
         }
     }
 }

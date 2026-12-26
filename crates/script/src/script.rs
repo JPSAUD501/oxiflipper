@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::code::FILE_NAME;
+use crate::device::Code;
 use crate::door::{ClassId, Classes, Function, Values};
 use crate::fault::Fault;
 use crate::library::Part;
@@ -32,6 +33,9 @@ pub enum Event {
     /// The script uses a method of this part of the library. The host reads that file as any other, and then
     /// [starts](Script::start_part) it, or [says](Script::offer) that it has none.
     Needs(Part),
+    /// The script uses code for the chip that is a file of its own. The host loads it, [gives](Classes::bring) it to the
+    /// classes for as long as the script lives, and runs on. Without it the host [ends](Script::end) the script.
+    NeedsCode(Code),
     /// The script is over. [`Script::place`] and [`Script::subject`] say where and what.
     Failed(Fault),
     /// There is nothing to run until the host answers, or calls a function.
@@ -84,10 +88,11 @@ impl<'m> Script<'m> {
 
     // Files.
 
-    /// Whether a [`File`](crate::File) can be read now: no code of the script runs, and what it does not reach any more was
-    /// thrown away, because the reader cannot do that. If it is not so, a [run](Self::run) gets nearer to it.
+    /// Whether a [`File`](crate::File) can be read now, or the block [cut](crate::shrink): no code of the script runs, and
+    /// what it does not reach any more was thrown away, because the reader cannot do that. If it is not so, a [run](Self::run) gets nearer to it.
     pub fn ready_to_read(&mut self) -> bool {
-        (self.machine.is_still() || self.machine.needs.is_some()) && self.is_tidy()
+        let Machine { needs, needs_code, .. } = &self.machine;
+        (needs.is_some() || needs_code.is_some() || self.machine.is_still()) && self.is_tidy()
     }
 
     /// Whether there is a file for a part of the library. A new script has none, and then its methods are not there.
@@ -140,6 +145,7 @@ impl<'m> Script<'m> {
             Ok(Stop::Returned(id, value)) => Event::Returned(CallId(id), value),
             Ok(Stop::Left(id)) => Event::Left(CallId(id)),
             Ok(Stop::Needs(part)) => Event::Needs(part),
+            Ok(Stop::NeedsCode(code)) => Event::NeedsCode(code),
             Ok(Stop::Idle) => Event::Idle,
             Err(fault) => {
                 // What the last step was at is given up.

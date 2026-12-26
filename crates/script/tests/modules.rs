@@ -11,8 +11,8 @@ mod shell;
 use std::collections::{BTreeMap, VecDeque};
 
 use oxiflipper_script::{
-    Bytes, CallId, Choice, Class, ClassId, Classes, Event, Fault, Function, Kept, Kind, List, Member, Object, OneOf,
-    PAGE, Part, Script, Text, Value, Values,
+    Bytes, CallId, Choice, Class, ClassId, Classes, Code, Event, Fault, Function, Kept, Kind, List, Member, Object,
+    OneOf, PAGE, Part, Script, Text, Value, Values, curve,
 };
 use shell::turns::{self, Names, Source, Steps};
 
@@ -224,7 +224,7 @@ impl<'m> Bench<'m> {
                     Some(index) => drop(self.waiting.remove(index)),
                     None => self.running = None,
                 },
-                event @ (Event::Failed(_) | Event::Needs(_)) => return event,
+                event @ (Event::Failed(_) | Event::Needs(_) | Event::NeedsCode(_)) => return event,
             }
         }
         Event::Idle
@@ -576,7 +576,7 @@ fn example(name: &str) -> Vec<u8> {
 /// Runs a script until the given time, and gives what it left behind.
 fn on_bench<T>(source: &[u8], acts: &[(u32, Act)], until: u32, look: impl FnOnce(&mut Bench, Event) -> T) -> T {
     let mut memory = vec![0; 48 * 1024];
-    let classes = Classes::new(CLASSES);
+    let classes = turns::classes(CLASSES);
     let mut script = Script::new(&mut memory, &classes).expect("there is memory");
     for part in Part::ALL {
         script.offer(part, true);
@@ -586,6 +586,7 @@ fn on_bench<T>(source: &[u8], acts: &[(u32, Act)], until: u32, look: impl FnOnce
     let mut bench = Bench::new(script, acts);
     let end = loop {
         match bench.run(until) {
+            Event::NeedsCode(Code::Curves) => classes.bring(Some(curve)),
             Event::Needs(part) => {
                 bench.script = turns::load_part(bench.script, &classes, part, 4096, &mut Steps(50));
             }
