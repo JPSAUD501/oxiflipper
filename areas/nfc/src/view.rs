@@ -315,12 +315,13 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         }
         Screen::SaveLog(saving) => {
             let save = Some(Action::press(sight.say(SAVE)).commits());
+            let again = Some(Action::press(sight.say(common::TRY_AGAIN)).commits());
             let content = |icon, heading, body| Content::Message(message(Picture::Icon(icon), heading, body));
             let (action, content) = match saving {
                 SaveLog::Asked => (save, content(Icon::Folder, sight.say(SAVE_LOG), sight.say(NEXT_TO_CARDS))),
                 SaveLog::Going => (None, Content::Loading(sight.say(LOADING))),
-                SaveLog::Done => (None, content(Icon::Check, sight.say(SAVED), "")),
-                SaveLog::Failed(code) => (save, content(Icon::Warning, sight.say(NOT_SAVED), sight.say(why(*code)))),
+                SaveLog::Done => (None, content(Icon::Check, sight.say(SAVED), sight.say(NEXT_TO_CARDS))),
+                SaveLog::Failed(code) => (again, content(Icon::Warning, sight.say(NOT_SAVED), sight.say(why(*code)))),
             };
             to.view("log.save", &View { action, ..View::new(Name(name), content) });
         }
