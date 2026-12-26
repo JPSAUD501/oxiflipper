@@ -51,6 +51,13 @@ pub struct Turn<'t, T: Rest> {
     _awake: Held,
 }
 
+impl<'t, T: Rest> Turn<'t, T> {
+    /// Waits until somebody else asks for the part, for one that needs it less than anybody.
+    pub fn wanted(&self) -> impl Future<Output = ()> + use<'t, T> {
+        self.part.wanted()
+    }
+}
+
 impl<T: Rest> Deref for Turn<'_, T> {
     type Target = T;
 
