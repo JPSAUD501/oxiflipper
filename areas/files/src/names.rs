@@ -50,6 +50,11 @@ pub fn is_image(path: &str) -> bool {
     split_image(path).is_some_and(|(_, rest)| rest.is_empty())
 }
 
+/// Whether it is the file of a mod where the device looks for them, so that it may have files of its own.
+pub fn is_mod(path: &str) -> bool {
+    is_in(path, "/ext/apps") && ends_with(path, ".oxi") && image_of(path).is_none()
+}
+
 /// Which of two names comes first. Upper and lower case are the same, and a number counts as a number: "gate 2" is before
 /// "gate 10".
 pub fn before(one: (&str, bool), other: (&str, bool), order: Order) -> Ordering {

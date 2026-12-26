@@ -93,7 +93,9 @@ When the quick panel, the lock or something of an agent comes over a screen, wha
 
 The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart. It is a switch [beside the screen](#beside-the-screen), and the work of that switch has a keeper: a value that the device has one of, and that knows the ports and no screen. It says what goes out, for how long, and what is in the file. The shell says whether it is on and whose it is, and the screen of the area reads how it is with a work of its own, for as long as it is there.
 
-- A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on, which is in a file: whoever has the keeper asks `was_on` and tells the shell.
+- A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on.
+- The device keeps the beacon in its own store and goes on with it before there is a card. So the keeper is told at its making that one was left on. Whoever has it asks `was_on`, tells the shell, and keeps that answer each time after the keeper did something. A card that has no finder tag, or whose switch says something else, does not turn that beacon off: it may be another card, and only the person takes back what they turned on.
+- When an app has the beacon, or the second core cannot send one, the switch stays where the person put it. The screen says that it is paused and why, and it goes on by itself.
 - What an agent turned on is over with its link, with the lock and with Back. To make it last takes a key of the device: the switch, turned by the person as well.
 - A program turns it on and off without a screen, with `find.start` and `find.stop`. They go through `Shell::turn_for_program`, so the mark, the row and Back are the same as for a key.
 - Whoever has the keeper calls it from time to time. It waits for nothing by itself, so a test moves the clock and asks.

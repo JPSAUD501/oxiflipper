@@ -76,6 +76,7 @@ pub struct Device {
 impl Device {
     pub fn new() -> Self {
         let clock = Clock::new();
+        let store = Store::new();
         Self {
             card: Card::new(),
             ear: Ear::new(),
@@ -84,13 +85,13 @@ impl Device {
             computer: Computer::new(clock.clone()),
             keyboard: Keyboard::new(clock.clone()),
             radio: Radio::new(clock.clone()),
-            store: Store::new(),
             random: Random::new(),
             person: Person::new(),
             battery: Battery::new(),
             cable: Cable::new(),
             machine: Machine::new(clock.clone()),
-            beacons: Beacons::new(),
+            beacons: Beacons::new(store.clone()),
+            store,
             header: Header::default(),
             backlight: Backlight::new(),
             links: Links::new(),

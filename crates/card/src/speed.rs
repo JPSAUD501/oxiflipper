@@ -26,12 +26,7 @@ pub async fn measure<B: Blocks>(
     now: &dyn Fn() -> u32,
     each: &mut dyn FnMut(Speed),
 ) -> Result<(), Error> {
-    if let Some(name) = *left {
-        match storage.delete(name).await {
-            Ok(()) | Err(Error::NotFound) => *left = None,
-            Err(error) => return Err(error),
-        }
-    }
+    clean(storage, left).await?;
     let name = free_name(storage).await?;
     let mut piece = [0; SIZES[SIZES.len() - 1]];
     for size in SIZES {
@@ -59,6 +54,22 @@ pub async fn measure<B: Blocks>(
     storage.delete(name).await?;
     *left = None;
     Ok(())
+}
+
+/// Deletes what a measurement left that did not end. While the card was somewhere else that name can have become one of
+/// the person's, so only a file of the right length goes.
+pub async fn clean<B: Blocks>(storage: &mut Storage<B>, left: &mut Option<&'static str>) -> Result<(), Error> {
+    let Some(name) = *left else { return Ok(()) };
+    let result = match storage.stat(name).await {
+        Ok(file) if file.size == u64::from(LENGTH) => storage.delete(name).await,
+        Ok(_) | Err(Error::NotFound) => Ok(()),
+        Err(error) => Err(error),
+    };
+    // A card that was pulled out can come back.
+    if result != Err(Error::Gone) {
+        *left = None;
+    }
+    result
 }
 
 async fn free_name<B: Blocks>(storage: &mut Storage<B>) -> Result<&'static str, Error> {

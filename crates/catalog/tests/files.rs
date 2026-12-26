@@ -222,7 +222,10 @@ fn a_copy_never_takes_the_place_of_what_has_its_name() {
     port.choose("badusb");
     port.choose("olá.txt");
     port.choose("Copy");
-    assert_eq!(port.screen(), "files.place");
+    // The search for another place begins where it is.
+    let titled = port.device.shell.look(0).lend(|screen| format!("{:?}", screen.title));
+    assert!(port.screen() == "files.place" && titled.contains("badusb"), "{titled}");
+    port.press(Key::Back);
     port.choose("notes");
     port.choose("Copy here");
     assert_eq!(port.screen(), "files.name");
@@ -295,6 +298,8 @@ fn a_favorite_stays_one_under_another_name_and_in_a_new_folder() {
     assert_eq!(port.names("nfc"), ["Casaa.nfc", "Casaa.shd"]);
 
     port.choose("Move to");
+    port.press(Key::Back);
+    assert_eq!(port.screen(), "files.place");
     port.choose("New folder");
     port.press(Key::Ok);
     port.save();
@@ -453,6 +458,7 @@ fn a_disk_image_is_a_folder_that_things_go_into_and_out_of() {
     port.press(Key::Up);
     port.choose("Casa.nfc");
     port.choose("Move to");
+    port.press(Key::Back);
     port.choose("Old.img");
     port.choose("Put here");
     port.wait(1500);

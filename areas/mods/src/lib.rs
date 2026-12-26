@@ -40,8 +40,7 @@ const LONGEST_WORD: usize = 30;
 
 pub struct Mods {
     screen: Screen,
-    /// It is opened for somebody who wants one, and gives it instead of opening it.
-    is_picking: bool,
+    why: Why,
     /// Whether the groups are under the list, or it was opened by itself.
     has_groups: bool,
     groups: Groups,
@@ -60,6 +59,16 @@ pub struct Mods {
 
 /// Those of the list that are at hand.
 type Rows = Window<Listed, 14>;
+
+/// What this was opened for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Why {
+    Itself,
+    /// Somebody wants a mod, and gets it instead of it being opened.
+    Pick,
+    /// The files want one of them gone. It goes with all that is its own, and they hear how that went.
+    Delete,
+}
 
 /// Where a mod was opened from.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -124,6 +133,10 @@ enum Screen {
         percent: Option<u8>,
     },
     Installed(Installed),
+    /// Which mod this file is, before the question whether it goes.
+    Looking {
+        path: Line,
+    },
     /// The question of the files, asked here because only whoever has the mods takes one and its files as one thing.
     Delete {
         selected: usize,
@@ -158,7 +171,7 @@ impl Mods {
     fn new(screen: Screen) -> Self {
         Self {
             screen,
-            is_picking: false,
+            why: Why::Itself,
             has_groups: false,
             groups: Groups::default(),
             group: 0,
@@ -183,7 +196,7 @@ impl Mods {
     /// How many rows the list or "Manage" has. Neither has one while there is no mod.
     fn rows(&self) -> usize {
         let count = usize::from(self.window.count().unwrap_or_default());
-        let has_manage = matches!(self.screen, Screen::List) && !self.is_picking && count > 0;
+        let has_manage = matches!(self.screen, Screen::List) && self.why != Why::Pick && count > 0;
         count + usize::from(has_manage)
     }
 
@@ -246,6 +259,7 @@ impl Mods {
         self.screen = match under {
             Under::Groups => Screen::Groups,
             Under::List => Screen::List,
+            Under::Item if self.why == Why::Delete => return Step::Leave,
             Under::Item => Screen::Item { selected: 0 },
             Under::Nothing => return Step::Leave,
         };
@@ -286,6 +300,7 @@ impl Mods {
             Screen::Find(_) if self.has_groups => Screen::Groups,
             Screen::Reason { under, refusal, .. } => Screen::Problem { under, refusal },
             Screen::Item { .. } if self.window.count().is_some() => Screen::Manage,
+            Screen::Delete { .. } if self.why == Why::Delete => return Step::Leave,
             Screen::Details { is_alone: false, .. } | Screen::Rights { .. } | Screen::Delete { .. } => {
                 Screen::Item { selected: self.item }
             }
@@ -356,7 +371,7 @@ impl Mods {
                 _ => Change::Stay.into(),
             };
         };
-        if self.is_picking {
+        if self.why == Why::Pick {
             return Step::Give(Answer::Picked(target(&listed.key)));
         }
         let listed = listed.clone();
@@ -501,6 +516,10 @@ impl Mods {
             Found::About(about) => {
                 (self.name, self.key) = (about.name.clone(), Some(about.key.clone()));
                 self.known = Some(Known::new(about));
+                if let Screen::Looking { .. } = self.screen {
+                    self.screen = Screen::Delete { selected: 0, fits_trash: true };
+                    return Change::Opened.into();
+                }
                 return match self.screen {
                     Screen::Item { .. } | Screen::Details { .. } | Screen::Rights { .. } => Change::Opened.into(),
                     // The name of it comes over the words.
@@ -553,6 +572,9 @@ impl Mods {
 
     /// The person is at the mod that took its place in the list.
     fn after_delete(&mut self) -> Step {
+        if let (Why::Delete, Screen::Deleted { number, .. }) = (self.why, &self.screen) {
+            return Step::Give(number.map_or(Answer::Deleted, Answer::Trashed));
+        }
         if self.under() != Under::Item || self.window.count().is_none() {
             return Step::Leave;
         }
@@ -570,6 +592,9 @@ impl Mods {
         }
         if let Some(trouble) = CardTrouble::of(code) {
             return Step::Card(trouble.saying(KEPT_ON_IT));
+        }
+        if self.why == Why::Delete && (code == ProblemCode::NotFound || matches!(self.screen, Screen::Looking { .. })) {
+            return Step::Give(Answer::NotDone(code));
         }
         let under = self.under();
         let why = match code {
@@ -626,7 +651,10 @@ impl Area for Mods {
                 Self { key, ..Self::new(Screen::Item { selected: row.unwrap_or_default() }) }
             }
             To::File(path) => Self::opening(What::Path(Line::whole(path)?)),
-            To::Errand(Errand::PickMod) => Self { is_picking: true, ..groups(None) },
+            To::Errand(Errand::PickMod) => Self { why: Why::Pick, ..groups(None) },
+            To::Errand(Errand::DeleteMod(path)) => {
+                Self { why: Why::Delete, ..Self::new(Screen::Looking { path: path.clone() }) }
+            }
             To::Screen(_) | To::Use(_) | To::Errand(_) => return None,
         })
     }
@@ -728,6 +756,8 @@ impl Area for Mods {
                 self.back_to(under)
             }
             Screen::Installing { .. } | Screen::Deleting { under: Under::Nothing, .. } => Step::Leave,
+            Screen::Looking { .. } => Step::Leave,
+            Screen::Deleting { .. } if self.why == Why::Delete => Step::Leave,
             // It is all there or all gone, and reading it again says which.
             Screen::Deleting { .. } => {
                 (self.known, self.screen) = (None, Screen::Item { selected: 0 });
@@ -752,6 +782,7 @@ impl Area for Mods {
             Screen::Item { .. } | Screen::Details { .. } | Screen::Rights { .. } if self.known.is_none() => {
                 Some(Work::About(What::Key(self.key.clone()?)))
             }
+            Screen::Looking { path } => Some(Work::About(What::Path(path.clone()))),
             Screen::Installing { path, folder, is_unsigned, .. } => {
                 Some(Work::Install { path: path.clone(), folder: folder.clone(), is_unsigned: *is_unsigned })
             }
@@ -817,7 +848,7 @@ impl Area for Mods {
     }
 
     fn fold(&self) -> Option<Spot> {
-        if self.is_picking {
+        if self.why != Why::Itself {
             return None;
         }
         match (&self.screen, &self.key) {

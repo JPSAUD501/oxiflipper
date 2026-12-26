@@ -6,15 +6,15 @@ use std::cell::{Cell, RefCell};
 use std::future::Future;
 
 use oxiflipper_area_files as files;
-use oxiflipper_area_find::{Keeper, Parts, Watching};
-use oxiflipper_bluetooth::Address;
+use oxiflipper_area_find::{Keeper, Owner, Parts, Watching};
+use oxiflipper_bluetooth::{Address, Beacon};
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Line, Turn};
-use oxiflipper_ports::{Beacons as _, Desk, Slot, serve};
+use oxiflipper_ports::{Desk, Slot, serve};
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{FindSave, FindStateOwner, ProblemCode, Reply, Request, ScreenContent};
 use oxiflipper_storage::{Fault, Stamp, Storage};
-use oxiflipper_ui::{Beside, Ending, Language, Order, SdCard, Told};
+use oxiflipper_ui::{Beside, By, Ending, Language, Order, SdCard, Told};
 
 mod device;
 
@@ -73,12 +73,18 @@ impl Room {
         done.take().expect("it ends")
     }
 
-    /// As the device starts.
-    fn keeper(&self) -> Keeper<'_> {
+    /// The device turns off and on. This is the keeper before it read anything.
+    fn start(&self) -> Keeper<'_> {
         let oxiflipper_pretend::Device { clock, battery, beacons, .. } = &self.parts;
-        let mut keeper = Keeper::new(Parts { card: &self.desks[0], clock, battery, beacons });
-        self.run(keeper.tend());
-        keeper
+        beacons.restart();
+        Keeper::new(Parts { card: &self.desks[0], clock, battery, beacons }, beacons.is_left_on())
+    }
+
+    /// Whether it had the options of a card.
+    fn tend(&self, keeper: &mut Keeper<'_>) -> bool {
+        let options = self.run(keeper.tend());
+        self.parts.beacons.keep(keeper.was_on());
+        options.is_some()
     }
 
     fn state(&self) -> String {
@@ -92,10 +98,15 @@ impl Room {
 }
 
 impl World<'_> {
+    fn tend(&mut self) {
+        self.room.tend(&mut self.keeper);
+    }
+
     /// Does what is beside the screen: it begins, is another one, or is over.
     fn beside(&mut self, device: &mut Device) {
         if let Some(order) = self.beacon.take_if(|order| !device.shell.wants(order.number)) {
             self.keeper.ends(device.shell.goes_on(Beside::Beacon));
+            self.room.parts.beacons.keep(self.keeper.was_on());
             device.shell.tell(order.number, Told::Over(Ending::Stopped));
         }
         let begin = |_, _: &Work| {
@@ -110,6 +121,7 @@ impl World<'_> {
         let Work::Find(work) = &order.work else { panic!("nothing else is beside the screen") };
         let mut found = Vec::new();
         let ending = self.room.run(self.keeper.work(work, order.permit.as_ref(), "claude", &mut |one| found.push(one)));
+        self.room.parts.beacons.keep(self.keeper.was_on());
         for one in found {
             device.shell.tell(order.number, Told::Found(Found::Find(one)));
         }
@@ -139,14 +151,18 @@ impl World<'_> {
             };
             let mut found = Vec::new();
             let ending = match &order.work {
-                Work::Files(files::Work::List { folder, show, .. }) => {
+                Work::Files(files::Work::List { folder, from, show }) => {
                     let folder = folder.as_str().trim_start_matches("/ext").trim_start_matches('/');
                     let mut names = self.room.parts.card.names(folder);
-                    names.retain(|name| show.files.have(name));
+                    names.retain(|name| show.files.have(name) && !show.without.as_str().ends_with(name.as_str()));
                     names.sort();
+                    let at = match from {
+                        files::From::Name { name, .. } => names.iter().position(|one| one == name.as_str()),
+                        _ => None,
+                    };
                     let rows =
                         names.iter().map(|name| files::Found::Row { name: Line::of(name), is_folder: false, id: 0 });
-                    let window = files::Found::Window { first: 0, total: names.len(), at: 0 };
+                    let window = files::Found::Window { first: 0, total: names.len(), at: at.unwrap_or(0) };
                     found.extend([window].into_iter().chain(rows).map(Found::Files));
                     Some(Ending::Done)
                 }
@@ -177,8 +193,9 @@ impl<'p> Port<'p> {
     /// On the screen of the finder tag.
     fn new(room: &'p Room) -> Self {
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
-        let mut port =
-            Self { device, world: World { room, keeper: room.keeper(), going: None, beacon: None, jobs: 0 } };
+        let mut keeper = room.start();
+        room.tend(&mut keeper);
+        let mut port = Self { device, world: World { room, keeper, going: None, beacon: None, jobs: 0 } };
         if port.world.keeper.was_on() {
             port.device.shell.was_on(Beside::Beacon);
         }
@@ -268,14 +285,16 @@ fn what_the_person_turned_on_goes_on_after_a_restart() {
     // To leave is not to turn it off.
     port.press(&[Key::Back]);
     assert_eq!((port.device.screen().as_str(), room.address()), ("home.favorites", Some(ADDRESS)));
-    room.run(port.world.keeper.tend());
+    port.world.tend();
 
+    // Another device goes by what the card says.
     let again = Room::new(&[(STATE, &room.state())]);
-    let mut keeper = again.keeper();
+    let mut keeper = again.start();
+    again.tend(&mut keeper);
     assert!(again.parts.beacons.sent() == Some(full), "it goes on as it was");
     // The network is told how the battery is now.
     again.parts.battery.set(oxiflipper_ports::Charge { percent: Some(10), is_charging: false });
-    again.run(keeper.tend());
+    again.tend(&mut keeper);
     let low = again.parts.beacons.sent().expect("it goes on");
     assert!(low.address == ADDRESS && low.data() != full.data());
 }
@@ -288,7 +307,7 @@ fn a_program_has_it_until_its_link_is_over_or_the_person_keeps_it() {
     port.wait(1500);
     assert_eq!((room.address(), port.active().as_str()), (Some(ADDRESS), "claude"));
     assert_eq!(owner(&port), FindStateOwner::Agent);
-    room.run(port.world.keeper.tend());
+    port.world.tend();
     assert!(room.state().contains("beacon_active: false"), "it does not outlive the link");
     // Back ends it, and does not leave the screen.
     port.press(&[Key::Back]);
@@ -315,7 +334,7 @@ fn a_program_has_it_until_its_link_is_over_or_the_person_keeps_it() {
     port.device.shell.lock();
     port.wait(1500);
     assert_eq!(room.address(), Some(ADDRESS), "the person kept it");
-    room.run(port.world.keeper.tend());
+    port.world.tend();
     assert!(room.state().contains("beacon_active: true"));
 }
 
@@ -324,31 +343,146 @@ fn the_quick_panel_turns_it_off_and_a_restart_does_not() {
     let room = with_a_tag();
     let mut port = Port::new(&room);
     port.press(&[Key::Ok]);
-    room.run(port.world.keeper.tend());
+    port.world.tend();
     let mut again = Port::new(&room);
     assert_eq!((room.address(), again.active().as_str()), (Some(ADDRESS), "on"));
     again.device.press_for(Key::Back, 1000, &mut |_| {});
     again.press(&[Key::Down, Key::Ok]);
     again.wait(1500);
     assert_eq!(room.address(), None);
-    room.run(again.world.keeper.tend());
+    again.world.tend();
     assert!(room.state().contains("beacon_active: false"));
 }
 
-#[test]
-fn a_beacon_that_was_on_comes_back_with_a_card_that_goes_in_later() {
+/// With the beacon on, and what goes out then.
+fn left_on() -> (Room, Beacon) {
     let room = with_a_tag();
     let mut port = Port::new(&room);
     port.press(&[Key::Ok]);
-    room.run(port.world.keeper.tend());
-    room.parts.beacons.rest();
+    port.world.tend();
+    let full = room.parts.beacons.sent().expect("it goes out");
+    (room, full)
+}
 
+#[test]
+fn what_was_left_on_goes_out_at_every_step_after_a_restart() {
+    let (room, full) = left_on();
+    let state = room.state();
+    let sent = || room.parts.beacons.sent();
+    // Before anybody looked at the card, without one, and with one that knows no finder tag or has another device's switch.
+    let off = state.replace("beacon_active: true", "beacon_active: false");
+    assert_ne!(off, state);
+    for text in [None, Some(""), Some("Filetype: Something else\nVersion: 1\n"), Some(&off), Some(&state)] {
+        match text {
+            None => room.parts.card.pull_out(),
+            Some(text) => {
+                room.parts.card.put_in();
+                room.parts.card.put(STATE, text.as_bytes());
+            }
+        }
+        let mut keeper = room.start();
+        assert!(keeper.was_on() && sent() == Some(full), "{text:?}");
+        assert_eq!(keeper.standing().owner, Some(Owner::Person));
+        for _ in 0..2 {
+            assert_eq!(keeper.can_begin(By::Person, ""), Ok(()));
+            room.tend(&mut keeper);
+            assert!(keeper.was_on() && sent() == Some(full), "{text:?}");
+        }
+    }
+    assert!(room.state().contains("beacon_active: true"));
+
+    // The card that knows it goes in later. By then the battery is low, and that is said.
     room.parts.card.pull_out();
-    let mut keeper = room.keeper();
-    assert!(!keeper.was_on() && room.address().is_none());
+    let mut keeper = room.start();
+    room.parts.battery.set(oxiflipper_ports::Charge { percent: Some(10), is_charging: false });
+    room.tend(&mut keeper);
+    assert_eq!(sent(), Some(full));
     room.parts.card.put_in();
-    assert!(room.run(keeper.tend()).is_some(), "it has the options of the card");
-    assert!(keeper.was_on() && room.address() == Some(ADDRESS));
+    assert!(room.tend(&mut keeper), "it has the options of the card");
+    assert!(sent().is_some_and(|low| low.address == ADDRESS && low != full));
+}
+
+#[test]
+fn what_was_turned_off_or_lent_stays_off_after_a_restart() {
+    let (room, _) = left_on();
+    // Without a card there is still a switch to turn it off with.
+    room.parts.card.pull_out();
+    let mut port = Port::new(&room);
+    assert_eq!((port.active().as_str(), port.device.rows().len()), ("on", 3));
+    port.press(&[Key::Ok]);
+    port.wait(1500);
+    assert_eq!(room.address(), None);
+    room.start();
+    assert_eq!(room.address(), None);
+
+    room.parts.card.put_in();
+    let room = with_a_tag();
+    let mut port = Port::new(&room);
+    turn(&mut port, true).expect("it can");
+    port.wait(1500);
+    port.world.tend();
+    assert_eq!(room.address(), Some(ADDRESS));
+    let mut keeper = room.start();
+    room.tend(&mut keeper);
+    assert!(room.address().is_none() && !keeper.was_on());
+}
+
+#[test]
+fn an_app_has_the_beacon_first_and_it_comes_back() {
+    let (room, full) = left_on();
+    let beacons = &room.parts.beacons;
+    let mut of_app = full;
+    of_app.address = Address([0xC0, 1, 2, 3, 4, 5]);
+    beacons.set_app(Some(of_app));
+    let mut port = Port::new(&room);
+    // The restart ended the app, so it takes it again.
+    beacons.set_app(Some(of_app));
+    port.wait(1500);
+    assert_eq!((beacons.sent(), port.active().as_str()), (Some(of_app), "on"));
+    port.press(&[Key::Down, Key::Ok]);
+    assert_eq!(port.device.screen(), "find.radio");
+    port.press(&[Key::Back]);
+    assert_eq!((port.device.screen().as_str(), port.device.selected().as_str()), ("find", "Paused"));
+    // The battery changes meanwhile, and the switch is the person's all the time.
+    room.parts.battery.set(oxiflipper_ports::Charge { percent: Some(10), is_charging: false });
+    port.world.tend();
+    assert_eq!(beacons.sent(), Some(of_app));
+    beacons.set_app(None);
+    port.wait(1500);
+    assert!(beacons.sent().is_some_and(|sent| sent.address == ADDRESS && sent != full));
+    assert_eq!(port.device.selected(), "Active");
+
+    beacons.set_app(Some(of_app));
+    port.wait(1500);
+    port.press(&[Key::Ok]);
+    beacons.set_app(None);
+    assert_eq!(beacons.sent(), None, "it was turned off while the app had it");
+}
+
+#[test]
+fn the_list_of_files_opens_on_the_last_one_and_has_only_what_can_be_added() {
+    let room = with_a_tag();
+    room.parts.card.put("apps_data/findmy/a.keys", OTHER.as_bytes());
+    room.parts.card.put("apps_data/findmy/z.keys", OTHER.as_bytes());
+    let mut port = Port::new(&room);
+    let open = |port: &mut Port<'_>| {
+        // Up from the first row is the last one, and over it is the one that changes the tag.
+        port.press(&[Key::Up, Key::Up, Key::Ok, Key::Ok]);
+        port.wait(500);
+        let names = port.device.rows().into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+        assert_eq!(names, ["a.keys", "test.keys", "z.keys"]);
+    };
+    open(&mut port);
+    assert_eq!(port.device.selected(), "a.keys");
+    port.press(&[Key::Down, Key::Ok]);
+    assert_eq!(port.device.screen(), "find.file");
+    // It is known after all of this was closed, too.
+    port.press(&[Key::Back, Key::Back, Key::Back, Key::Back]);
+    assert_eq!(port.device.screen(), "home.favorites");
+    port.device.shell.open("find", None).expect("there is such a screen");
+    port.wait(1000);
+    open(&mut port);
+    assert_eq!(port.device.selected(), "test.keys");
 }
 
 #[test]
@@ -407,7 +541,7 @@ fn the_keys_of_one_file_take_turns() {
     port.press(&[Key::Ok]);
     let heard = [30, 44, 45, 59].map(|minute| {
         room.parts.clock.set_date(Stamp { year: 2026, month: 12, day: 25, hour: 12, minute, second: 0 });
-        room.run(port.world.keeper.tend());
+        port.world.tend();
         room.address()
     });
     assert!(heard[0] == heard[1] && heard[1] != heard[2] && heard[2] == heard[3], "{heard:?}");

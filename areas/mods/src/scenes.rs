@@ -9,7 +9,7 @@ use oxiflipper_ports::mods::{
 use oxiflipper_ui::{Both, words::card};
 
 use crate::{
-    Among, How, Mods, Screen, Under, What,
+    Among, How, Mods, Screen, Under, What, Why,
     known::Known,
     words::{NOT_DONE, NOT_HERE, ONE_IS_OPEN, TOO_MANY_FAVORITES},
 };
@@ -127,7 +127,7 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
 
     give("", games());
     give("end", Mods { row: 5, ..games() });
-    give("pick", Mods { is_picking: true, ..games() });
+    give("pick", Mods { why: Why::Pick, ..games() });
     let odd = |refused, name| Listed { refused, ..listed(name, 9) };
     give(
         "other-firmware",
@@ -189,6 +189,9 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     give("", at(snake(), Screen::Rights { selected: 0, change: None }));
     give("", at(snake(), Screen::Delete { selected: 0, fits_trash: true }));
     give("too-large", at(snake(), Screen::Delete { selected: 0, fits_trash: false }));
+
+    let path = Line::of("/ext/apps/Games/Snake.oxi");
+    give("", Mods { why: Why::Delete, ..Mods::new(Screen::Looking { path }) });
 
     let id = || Text::of("snake");
     give(

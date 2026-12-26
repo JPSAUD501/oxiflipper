@@ -3455,6 +3455,7 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-rfid",
+ "oxiflipper-second-core",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",

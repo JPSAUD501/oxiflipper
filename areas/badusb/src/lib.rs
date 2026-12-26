@@ -453,7 +453,7 @@ impl Badusb {
 
     fn pick(folder: &str) -> Step {
         let files = Kinds::new(Self::CARD.files).unwrap_or_default();
-        let pick = Pick { title: Title::Ours(WHICH), files, takes_folder: false, folder: Line::of(folder) };
+        let pick = Pick::new(Title::Ours(WHICH), files, Line::of(folder));
         Step::Go(Route::Errand(Errand::Pick(pick)))
     }
 

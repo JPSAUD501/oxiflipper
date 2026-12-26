@@ -398,6 +398,14 @@ fn a_measurement_leaves_nothing_behind() {
     bench.run(bench.keeper.measure(&mut |_| {})).unwrap();
     bench.pass(500);
     assert_eq!((left(), bench.has("rwfiletest3.bin")), (Err(Error::NotFound), Err(Error::NotFound)));
+    for millis in (0..100).step_by(7) {
+        bench.run_for(millis, bench.keeper.measure(&mut |_| {}));
+        bench.pull_out();
+        bench.pass(1000);
+        bench.put_in();
+        bench.pass(5000);
+        assert_eq!(left(), Err(Error::NotFound), "the card was out after {millis}");
+    }
     let own = bench.run(async { bench.keeper.files().await.stat("rwfiletest.bin").await }).unwrap();
     assert_eq!(own.size, 3000);
 }
