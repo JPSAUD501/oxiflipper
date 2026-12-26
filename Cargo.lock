@@ -2086,6 +2086,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-ccid"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-client"
 version = "0.1.0"
 dependencies = [
