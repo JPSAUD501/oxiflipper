@@ -62,8 +62,9 @@ pub mod common {
     pub const FAILED: Both = Both("Failed", "Falhou");
     /// The last row of a list that has more than there is room for, and what is said when nothing more fits.
     pub const NOT_ALL: Both = Both("Not all fit", "Só cabe isto");
-    /// So many screens are open, each with something to lose, that there is no room for one more.
-    pub const TOO_MANY: Both = Both("Go back first", "Volte antes");
+    /// The device puts away by itself what it can. This is for when all that is open has something to lose, which is only
+    /// for the person to decide.
+    pub const TOO_MANY: Both = Both("Save what is open first", "Salve antes o que está aberto");
 }
 
 /// What a person reads when the card is in the way, whatever they were doing.

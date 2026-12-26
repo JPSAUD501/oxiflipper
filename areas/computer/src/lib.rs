@@ -552,7 +552,7 @@ const TAKE_ONE_OUT: Both = Both("Take one out first", "Tire um antes");
 
 /// What the person can do about something that did not open.
 fn why(code: ProblemCode) -> Both {
-    if code == ProblemCode::Busy { common::TOO_MANY } else { NOTHING }
+    if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { NOTHING }
 }
 
 fn show_problem(to: &mut Shown<'_>, sight: &Sight<'_, Options>, heading: Both, why: Both) {
