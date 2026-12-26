@@ -14,6 +14,7 @@ use oxiflipper_nfc::blocks::{self, CardA};
 use oxiflipper_nfc::file::{Head, Load, Stored, bytes};
 
 use crate::File;
+use crate::facts::MOST_RIGHTS;
 use crate::memory::{Command, Entries, Kind, Memory, Reason, Status};
 
 const VERSION: &str = "Version";
@@ -485,7 +486,7 @@ impl<'m> Loading<'m> {
         match (name, open.len()) {
             (SHARING, 2) => self.memory.add(&[value.bytes().one()?]),
             (RIGHTS, 3) => {
-                let rights = bytes::<32>(value)?;
+                let rights = bytes::<MOST_RIGHTS>(value)?;
                 if rights.is_empty() || !rights.len().is_multiple_of(2) {
                     return Err(value.error(Fault::TooFew));
                 }
