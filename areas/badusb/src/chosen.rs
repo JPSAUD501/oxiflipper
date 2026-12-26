@@ -535,7 +535,7 @@ impl Choosing {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let Some(at) = at.checked_sub(above) else {
                         let is_on = Detail::Chosen(in_use.is_empty());
-                        return show(Row::new(sight.say(AS_USUAL), choose).detail(is_on));
+                        return show(Row::new(sight.say(THE_USUAL), choose).detail(is_on));
                     };
                     let Some(layout) = layouts(on_card, language).nth(at) else {
                         return show(Row::fact(sight.say(common::NOT_ALL), ""));

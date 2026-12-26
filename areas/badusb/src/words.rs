@@ -96,6 +96,8 @@ pub const SHUFFLE: Both = Both("Shuffle", "Sortear");
 pub const RESET: Both = Both("Reset", "Restaurar");
 pub const RESET_IT: Both = Both("Reset?", "Restaurar?");
 pub const AS_USUAL: Both = Both("As usual", "O de sempre");
+/// The same, where a mark stands beside it.
+pub const THE_USUAL: Both = Both("As usual", "O normal");
 pub const ASKS_FOR_IT: Both = Both("Bluetooth asks for it", "O Bluetooth exige isso");
 pub const TOO_LONG: Both = Both("Too long", "Longo demais");
 
