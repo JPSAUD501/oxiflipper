@@ -22,10 +22,11 @@ pub const EVERYTHING: Both = Both("All", "Tudo");
 
 pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 pub const COPY_THEM: Both = Both("Copy them to apps on the SD card", "Copie para apps no cartão SD");
-/// Those that come with the device, when they are missing.
-pub const PUT_BACK: Both = Both("Install ours", "Instalar os nossos");
+/// Those that come with the device, when they are missing. It is all that fits under a screen that is upright.
+pub const PUT_BACK: Both = Both("Install ours", "Os nossos");
 /// Right over the row that finds.
-pub const USE_FIND: Both = Both("There are more: use Find", "Há mais: use Procurar");
+pub const MORE_OF_THEM: Both = Both("And more", "Há mais");
+pub const USE_FIND: Both = Both("Use Find", "Use Procurar");
 pub const KEPT_ON_IT: Both = Both("Mods are kept on it", "Os mods ficam nele");
 pub const NOTHING_FOUND: Both = Both("Nothing found", "Nada encontrado");
 pub const SHORTER: Both = Both("Try a shorter word", "Tente uma palavra menor");
@@ -58,8 +59,7 @@ pub const THIS_ONE_HAS: Both = Both("This one has", "Este tem");
 
 pub const TRUST: Both = Both("Trust this one?", "Confiar nele?");
 pub const NOBODY_KNOWS: Both = Both("We do not know who made it", "Não sabemos quem fez");
-pub const NOBODY_KNOWS_AND_SENDS: Both =
-    Both("Maker unknown, and it transmits", "Autor desconhecido, e transmite");
+pub const NOBODY_KNOWS_AND_SENDS: Both = Both("Maker unknown, and it transmits", "Autor desconhecido, e transmite");
 pub const TRANSMITS: Both = Both("This mod transmits", "Este mod transmite");
 pub const ON_A_KEY: Both = Both("Only on a key that you press", "Só na tecla que você apertar");
 pub const UPDATE: Both = Both("Update", "Atualizar");
@@ -107,6 +107,19 @@ pub const fn right(right: Right) -> Both {
         Right::Radio => Both("Hear the radio", "Ouvir o rádio"),
         Right::Card => Both("Read cards", "Ler cartões"),
         Right::Internet => Both("Use internet", "Usar internet"),
+    }
+}
+
+/// The same in a word, for a row that has its switch beside it and is not selected.
+pub const fn right_in_short(right: Right) -> Both {
+    match right {
+        Right::Keyboard => Both("Type", "Digitar"),
+        Right::AllFiles => Both("Files", "Arquivos"),
+        Right::Write => Both("Change", "Mudar"),
+        Right::Pins => Both("Pins", "Pinos"),
+        Right::Radio => Both("Radio", "Rádio"),
+        Right::Card => Both("Cards", "Cartões"),
+        Right::Internet => Both("Internet", "Internet"),
     }
 }
 

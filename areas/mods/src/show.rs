@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{
     Action, Commands, Content, Detail, Details, Drawing, Icon, Label, Line, List, Message, Name, Picture, Progress,
-    Question, Row, Scroll, View, within,
+    Question, Row, Scroll, Turn, View, within,
 };
 use oxiflipper_ports::mods::{Key, Listed, Right};
 use oxiflipper_ui::{Both, NoOptions, Shown, Sight, words::common};
@@ -164,7 +164,9 @@ impl Mods {
                     Called::Ours(words) => show(Row::new(sight.say(words), open).icon(icon).detail(Detail::More)),
                     Called::Theirs(name) => show(Row::new(Name(name), open).icon(icon).detail(Detail::More)),
                 },
-                None if at == groups + 1 && self.groups.is_cut => show(Row::fact(sight.say(USE_FIND), "")),
+                None if at == groups + 1 && self.groups.is_cut => {
+                    show(Row::fact(sight.say(MORE_OF_THEM), sight.say(USE_FIND)));
+                }
                 None => show(Row::of(Action::press(sight.say(FIND)))),
             }
         };
@@ -250,7 +252,10 @@ impl Mods {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some((right, was)) = known.about.rights.asked().nth(at) else { return };
             let is_allowed = change.filter(|(changed, _)| *changed == right).map_or(was, |(_, is_allowed)| is_allowed);
-            show(Row::new(sight.say(crate::words::right(right)), act).detail(Detail::Switch(is_allowed)));
+            // Upright a row that is not selected has one line, and a switch in it.
+            let is_short = sight.settings.turn == Turn::Portrait && at != selected;
+            let words = if is_short { right_in_short(right) } else { crate::words::right(right) };
+            show(Row::new(sight.say(words), act).detail(Detail::Switch(is_allowed)));
         };
         let list = List { count: known.about.rights.asked().count(), selected, row: &row, empty: None };
         to.view("rights", &View::new(sight.say(MAY_DO), Content::List(list)));

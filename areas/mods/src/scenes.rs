@@ -3,9 +3,7 @@
 //! Made-up mods, for the pictures of the documentation and the checks that go over all screens.
 
 use oxiflipper_design::{Line, Scroll, Text};
-use oxiflipper_ports::mods::{
-    About, Bus, Delete, Dots, Installed, Key, Listed, Refusal, Right, Rights, Trust, Wiring,
-};
+use oxiflipper_ports::mods::{About, Bus, Delete, Dots, Installed, Key, Listed, Refusal, Right, Rights, Trust, Wiring};
 
 use crate::{Again, Among, How, Mods, Screen, Under, What, Why, known::Known};
 
