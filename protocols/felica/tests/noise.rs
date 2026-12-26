@@ -4,10 +4,10 @@
 //! nothing about other cards: `momentum.rs` is for that.
 
 use oxiflipper_felica::{
-    Card, Chip, Identity, Kind, LiteBlock, Loading, Login, Proof, Reader, Reading, Trust, Writing,
+    Card, Chip, Identity, Kind, LiteBlock, Loading, Login, Proof, Reader, Reading, Saving, Trust, Writing,
 };
 use oxiflipper_nfc::air::{Harm, meet};
-use oxiflipper_nfc::file::load;
+use oxiflipper_nfc::file::{load, save};
 use oxiflipper_nfc::{Card as _, Checksum, Cycles, Dialog, Frame, Protocol, Reply, Technology, Trouble};
 use proptest::prelude::*;
 
@@ -381,6 +381,67 @@ fn one_of_two_cards_is_read() {
         assert!(card.is_whole());
     }
     assert!(firsts[0] > 50 && firsts[1] > 50, "{firsts:?}");
+}
+
+fn text(card: &Card) -> String {
+    let saving = Saving::new(card);
+    let mut writer = save(&saving);
+    let mut text = Vec::new();
+    let mut piece = [0; 64];
+    loop {
+        match writer.fill(&mut piece) {
+            0 => return String::from_utf8(text).expect("a file is text"),
+            count => text.extend_from_slice(&piece[..count]),
+        }
+    }
+}
+
+/// Says no more than the card has, and is only called whole when it is all of it. The file says the same.
+fn check(card: &Card, known: &Card) {
+    let again = opened(&text(card));
+    assert_eq!(text(&again), text(card));
+    assert_eq!(again.is_whole(), card.is_whole());
+    if !card.is_whole() {
+        return;
+    }
+    // These are not said, or another one after a login.
+    let is_own = |block: &LiteBlock| {
+        !matches!(block, LiteBlock::Ck | LiteBlock::MacA | LiteBlock::Rc | LiteBlock::Wcnt | LiteBlock::State)
+    };
+    for block in LiteBlock::all().filter(is_own) {
+        assert_eq!(card.block(block), known.block(block), "{block}");
+    }
+    let of = |card: &Card| {
+        let systems = card.systems().map(|system| (system.code, system.nodes().count(), system.blocks().count()));
+        systems.collect::<Vec<_>>()
+    };
+    assert_eq!(of(card), of(known));
+}
+
+/// This many answers to a command are broken.
+fn broken(command: u8, mut count: usize) -> impl FnMut(&Frame) -> Harm {
+    move |frame| {
+        if count == 0 || frame.bytes().get(1) != Some(&(command + 1)) {
+            return Harm::None;
+        }
+        count -= 1;
+        Harm::Break
+    }
+}
+
+/// A card that does not know the question is silent. One that is not has a list, even if nobody understands it.
+#[test]
+fn a_card_with_two_systems_is_none_with_one() {
+    for (count, systems) in [(5, 2), (6, 1)] {
+        let mut theirs = standard();
+        let known = theirs.clone();
+        let mut card = Room::new();
+        let reader = Reader::new(Reading::new(&mut card));
+        let reader = talk(reader, &mut Chip::new(&mut theirs, 7), broken(0x0C, count));
+        assert_eq!(reader.result(), Some(Ok(())));
+        assert_eq!((card.systems().count(), card.is_whole()), (systems, systems == 2));
+        check(&card, &known);
+    }
 }
 
 proptest! {

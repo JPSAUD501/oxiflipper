@@ -34,6 +34,8 @@ const MISSING: &str = "Blocks not read";
 const UNREAD: &str = "Services not read";
 /// Whether there can be more areas and services than these.
 const IS_CUT: &str = "List not complete";
+/// The same for the systems.
+const HAS_MORE_SYSTEMS: &str = "Systems not complete";
 
 const NOW: u32 = 2;
 /// Every card was a Lite in this one.
@@ -291,7 +293,9 @@ impl<'a> Saving<'a> {
             1 => Some(count(SYSTEMS, self.card.systems().count())),
             _ => {
                 let mut at = at - 2;
-                self.card.systems().find_map(|system| self.system(system, &mut at))
+                let line = self.card.systems().find_map(|system| self.system(system, &mut at));
+                let is_last = self.card.has_more_systems && at == 0;
+                line.or(is_last.then_some(Line::Field(Key::Named(HAS_MORE_SYSTEMS), Data::Switch(true))))
             }
         }
     }
@@ -489,6 +493,10 @@ impl<'a> Loading<'a> {
                 return Err(value.error(Fault::OutOfRange));
             }
             self.systems = self.systems.or(Some(count));
+            return Ok(true);
+        }
+        if key == HAS_MORE_SYSTEMS {
+            self.card.has_more_systems |= value.switches().one()?;
             return Ok(true);
         }
         let hex = |prefix: &str| u16::from_str_radix(key.strip_prefix(prefix)?, 16).ok();

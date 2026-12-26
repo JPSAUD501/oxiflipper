@@ -30,6 +30,8 @@ pub struct Card<M: ?Sized = [u8]> {
     pub(crate) read: u8,
     codes: [u16; MOST_SYSTEMS],
     systems: u8,
+    /// The card said which systems it has, and that was lost.
+    pub(crate) has_more_systems: bool,
     /// How much of the memory a Standard has filled.
     used: usize,
     memory: M,
@@ -46,6 +48,7 @@ impl<const ROOM: usize> Card<[u8; ROOM]> {
             read: 0,
             codes: [0; MOST_SYSTEMS],
             systems: 0,
+            has_more_systems: false,
             used: 0,
             memory: [0; ROOM],
         }
@@ -78,6 +81,7 @@ impl Card {
         (self.identity, self.kind) = (identity, kind);
         (self.asked, self.blocks, self.read) = (0, if kind == Kind::Lite { LiteBlock::COUNT as u8 } else { 0 }, 0);
         (self.codes, self.systems, self.used) = ([0; MOST_SYSTEMS], 0, 0);
+        self.has_more_systems = false;
         self.memory.fill(0);
     }
 
@@ -89,7 +93,9 @@ impl Card {
     pub fn is_whole(&self) -> bool {
         match self.kind {
             Kind::Lite => self.missing().next().is_none(),
-            Kind::Standard => self.systems > 0 && self.systems().all(|system| system.is_whole()),
+            Kind::Standard => {
+                !self.has_more_systems && self.systems > 0 && self.systems().all(|system| system.is_whole())
+            }
             Kind::Other => true,
         }
     }
