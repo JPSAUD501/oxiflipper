@@ -14,14 +14,15 @@ MEMORY
   STORE : ORIGIN = 0x080D1000, LENGTH = 24K
   RAM   : ORIGIN = 0x20000000, LENGTH = 68K
   ARENA : ORIGIN = 0x20011000, LENGTH = 124K
-  /* What both cores see. The second one looks for its first word, and keeps what comes after this, how much depends on
-     the radio stack. second_core.rs checks that before it touches it. */
-  SHARED : ORIGIN = 0x20030000, LENGTH = 10K
+  /* What both cores see. The second one looks for its first word. The radio stack that comes on the Flipper keeps what
+     comes after this, and others keep more: see beside.rs. */
+  SHARED : ORIGIN = 0x20030000, LENGTH = 18K
 }
 
 SECTIONS
 {
   .shared (NOLOAD) : ALIGN(4) { *(.shared) } > SHARED
+  .beside (NOLOAD) : ALIGN(8) { *(.beside) } > SHARED
 }
 INSERT BEFORE .vector_table;
 

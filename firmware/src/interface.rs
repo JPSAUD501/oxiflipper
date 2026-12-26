@@ -5,7 +5,6 @@
 
 use core::{
     future::{Future, pending},
-    mem::MaybeUninit,
     pin::pin,
 };
 
@@ -25,6 +24,8 @@ use oxiflipper_ui::Shell;
 
 use crate::{
     areas::{self, App},
+    arena::Arena,
+    beside::beside,
     calendar,
     card::Keeper,
     display::{self, Display},
@@ -52,6 +53,7 @@ pub struct Around {
     pub store: &'static Store,
     pub keeper: &'static Keeper,
     pub roles: &'static Roles,
+    pub arena: &'static Arena,
 }
 
 #[embassy_executor::task]
@@ -62,12 +64,12 @@ pub async fn run(
     keys: keys::Wires,
     around: Around,
 ) {
-    let Around { foreman, store, keeper, roles } = around;
+    let Around { foreman, store, keeper, roles, arena } = around;
     // The others get a turn after each part of the start, which together would keep them waiting for too long.
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     yield_now().await;
     let mut keys = Keys::new(keys);
-    let shell = shell(store);
+    let shell = shell(store, arena);
     let mut chosen = Chosen::bring_back(shell, store);
     let mut presence = Presence::new(roles, keeper);
     yield_now().await;
@@ -188,8 +190,8 @@ pub async fn run(
 
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
-fn shell(store: &Store) -> &'static mut Shell<App> {
-    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<App>> = MaybeUninit::uninit()));
+fn shell(store: &Store, arena: &'static Arena) -> &'static mut Shell<App> {
+    let place = defmt::unwrap!(beside!(Shell<App>, arena));
     let shell = Shell::new_in(place, App::default, chosen::first(store));
     (shell.has.volume, shell.has.light, shell.has.turn_off) = (true, true, true);
     shell

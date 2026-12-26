@@ -9,6 +9,7 @@ mod areas;
 #[expect(dead_code, reason = "no module and no app is opened yet")]
 mod arena;
 mod bench;
+mod beside;
 #[expect(dead_code, reason = "no screen and no setting for it yet")]
 mod bluetooth;
 mod board;

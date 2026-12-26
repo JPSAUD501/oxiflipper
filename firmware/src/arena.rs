@@ -68,6 +68,14 @@ impl<'a> Block<'a> {
         unsafe { start.add(self.range.start - start.addr().get()) }
     }
 
+    /// For something that stays until the device is off.
+    #[allow(dead_code, reason = "only what is always there needs it")]
+    pub fn keep(self) -> NonNull<u8> {
+        let start = self.start();
+        core::mem::forget(self);
+        start
+    }
+
     pub fn bytes(&mut self) -> &mut [u8] {
         // SAFETY: only this has the range. The arena is outside of the program, so what is there before anyone writes it is
         // some number, and never undefined.

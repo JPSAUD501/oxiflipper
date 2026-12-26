@@ -31,6 +31,8 @@ mod arena;
 mod bench;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/board.rs"]
 mod board;
 #[path = "../src/bus.rs"]
@@ -111,6 +113,7 @@ mod voice;
 mod watch;
 
 use board::Board;
+use arena::Arena;
 use interface::Around;
 use platform::{jobs::Foreman, presence};
 use ports::store::Store;
@@ -182,6 +185,7 @@ fn around(shared: &'static Shared, keeper: &'static card::Keeper, identity: &Ide
         store: defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core))),
         keeper,
         roles: presence::roles(shared, identity),
+        arena: defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take()))),
     }
 }
 

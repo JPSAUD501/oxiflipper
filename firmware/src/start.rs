@@ -12,6 +12,7 @@ use oxiflipper_services::{kept::LogPort, log::Level};
 
 use crate::{
     arena::Arena,
+    beside::beside,
     bluetooth,
     board::{self, Board},
     cage::{self, Seat},
@@ -98,7 +99,8 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    let keeper = card_keeper(card, shared);
+    let Outside { cable, arena } = outside();
+    let keeper = card_keeper(card, shared, arena);
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     for port in Which::ALL {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
@@ -106,10 +108,9 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, shared.bluetooth)));
 
     // And one for each owner of what the drivers are for.
-    let Outside { cable, arena } = outside();
     tasks.spawn(defmt::unwrap!(platform::cable::run(cable, &shared.cable, arena, &Absent)));
     tasks.spawn(defmt::unwrap!(platform::plugged::run(cable)));
-    let Owners { store, pool, cipher, foreman } = owners(shared);
+    let Owners { store, pool, cipher, foreman } = owners(shared, arena);
     tasks.spawn(defmt::unwrap!(ports::store::run(store)));
     tasks.spawn(defmt::unwrap!(platform::ending::run(store, keeper, shared)));
     tasks.spawn(defmt::unwrap!(ports::random::run(pool, &shared.random)));
@@ -133,7 +134,7 @@ async fn begin(parts: Parts) {
         finder,
     };
     tasks.spawn(defmt::unwrap!(jobs::front(foreman, store, given)));
-    let around = Around { foreman, store, keeper, roles };
+    let around = Around { foreman, store, keeper, roles, arena };
     tasks.spawn(defmt::unwrap!(interface::run(display, identity.panel, &shared.display_and_card, keys, around)));
 }
 
@@ -160,9 +161,9 @@ struct Owners {
 
 /// Apart from the first task, which would need the room for a second one of each on the stack, also under what it calls.
 #[inline(never)]
-fn owners(shared: &'static Shared) -> Owners {
+fn owners(shared: &'static Shared, arena: &'static Arena) -> Owners {
     Owners {
-        store: defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core))),
+        store: defmt::unwrap!(beside!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core)),
         pool: defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new())),
         cipher: defmt::unwrap!(cortex_m::singleton!(: KeyDesk = KeyDesk::new())),
         foreman: defmt::unwrap!(cortex_m::singleton!(: jobs::Foreman = jobs::Foreman::new())),
@@ -171,8 +172,8 @@ fn owners(shared: &'static Shared) -> Owners {
 
 /// As the owners.
 #[inline(never)]
-fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
+    defmt::unwrap!(beside!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
 }
 
 /// What goes on by itself in the second core's radio, and who is there. The beacon that the person left on goes out from
