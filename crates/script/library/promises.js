@@ -341,7 +341,7 @@ class FromSync {
 
   constructor(value) {
     const method = value?.[Symbol.iterator];
-    if (typeof method !== "function") wrong("it is not iterable");
+    if (typeof method !== "function") wrong(`${value === null ? value : typeof value} is not iterable`);
     this.#iterator = object(method.call(value));
     this.#next = this.#iterator.next;
   }
