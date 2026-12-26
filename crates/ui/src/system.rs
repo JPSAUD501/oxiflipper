@@ -213,8 +213,10 @@ impl<R: Registry> System<R> {
         let target = request.target();
         let mut cards = Self::cards().filter(|card| card.operations.contains(&operation)).peekable();
         cards.peek().ok_or(ProblemCode::Unsupported)?;
+        // What is done with any file, such as to copy it, is not about who opens it.
+        let is_for_any = target.is_empty() || operation.name().starts_with("file.");
         // Two areas may do the same, each with its own files. One that opens no kind of its own does it with any.
-        let takes = |card: &&Card| target.is_empty() || card.files.is_empty() || card.opens(target);
+        let takes = |card: &&Card| is_for_any || card.files.is_empty() || card.opens(target);
         cards.find(takes).ok_or(ProblemCode::Invalid)
     }
 
@@ -441,7 +443,12 @@ impl<R: Registry> System<R> {
             To::Screen(_) => card.name == area,
         });
         let with = &mut With { options: &mut self.options, device };
-        let here = { cards }.find_map(|card| R::Here::open(card.name, to, with));
+        let here = { cards }.find_map(|card| R::Here::open(card.name, to, with)).or_else(|| {
+            let To::File(_) = to else { return None };
+            let mut finds =
+                Self::cards().filter(|card| card.finds_who_opens() && (area.is_empty() || card.name == area));
+            finds.find_map(|card| R::Here::open(card.name, to, with))
+        });
         Ok(self.put(room, here.ok_or(ProblemCode::NotFound)?, is_asking))
     }
 
@@ -463,8 +470,11 @@ impl<R: Registry> System<R> {
     fn follow_here(&mut self, step: Step, device: &mut Device<'_>) -> Change {
         match step {
             Step::Here(change) => change,
-            Step::Leave => self.leave(None, device),
-            Step::Give(answer) => self.leave(Some(answer), device),
+            Step::Leave => self.leave(Returned::Left, device),
+            Step::Give(answer) => self.leave(Returned::Answer(&answer), device),
+            // What is under it did not ask for what a program opened.
+            Step::NotOpened(_) if self.is_asked => self.leave(Returned::Left, device),
+            Step::NotOpened(code) => self.leave(Returned::NotOpened(code), device),
             Step::Card(mut trouble) => {
                 if let CardTrouble { problem: CardProblem::Full(bytes), .. } = &mut trouble {
                     *bytes = bytes.or(self.lacks);
@@ -480,8 +490,7 @@ impl<R: Registry> System<R> {
         }
     }
 
-    fn leave(&mut self, answer: Option<Answer>, device: &mut Device<'_>) -> Change {
-        let mut with = answer.as_ref().map_or(Returned::Left, Returned::Answer);
+    fn leave(&mut self, mut with: Returned<'_>, device: &mut Device<'_>) -> Change {
         // There is nowhere to go from the first screen.
         let Some(last) = self.links().count().checked_sub(1) else { return Change::Stay };
         if let Some(Link::Open(at)) = self.chain[last].take() {

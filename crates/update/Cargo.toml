@@ -11,6 +11,7 @@ publish.workspace = true
 oxiflipper-archive.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-hash.workspace = true
+oxiflipper-modules.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-storage.workspace = true
 

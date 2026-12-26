@@ -3,9 +3,10 @@
 //! The five tabs: what can be read, the favorites, the remotes, the cards, and the main menu.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Picture, Row, Tabs, Text, Touch, View, step,
+    Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Name, Picture, Row, Tabs, Text, Touch, View, step,
     within,
 };
+use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, MENU, TABS, icon, label};
 use oxiflipper_ui::{
@@ -14,8 +15,8 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Home, Screen, TURN_OFF_PAGE,
-    rows::{Entry, Source},
+    Home, Screen, TURN_OFF_PAGE, Under,
+    rows::{Entry, Its, Source},
     work::Shelf,
 };
 
@@ -28,7 +29,7 @@ const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 const MARK_ONE: Both = Both("Mark one in its details", "Marque um nos detalhes dele");
 const READ_ONE: Both = Both("Read one, or use one of ours", "Leia um, ou use um dos nossos");
 const READ_CARD: Both = Both("Read a card to keep it", "Leia um cartão para guardar");
-const EMPTY: Both = Both("Empty", "Vazio");
+pub const EMPTY: Both = Both("Empty", "Vazio");
 const FILL_IT: Both = Both("Fill it in Settings, Home", "Encha em Ajustes, Início");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -158,7 +159,7 @@ impl Home {
     }
 
     /// How many rows there are, as far as anyone knows.
-    fn count(&self, has: &dyn Fn(&str) -> bool) -> usize {
+    pub(crate) fn count(&self, has: &dyn Fn(&str) -> bool) -> usize {
         match self.tab {
             Tab::Read => Reads::there(has).count(),
             Tab::More => self.rows.count.unwrap_or_else(|| first_menu(has).count()),
@@ -167,11 +168,16 @@ impl Home {
     }
 
     /// The thing of a row, and whether its file is there.
-    fn target(&self, index: usize, has: &dyn Fn(&str) -> bool) -> Option<(Target, bool)> {
+    pub(crate) fn target(&self, index: usize, has: &dyn Fn(&str) -> bool) -> Option<(Target, bool)> {
         match self.tab {
             Tab::More if self.rows.count.is_none() => first_menu(has).nth(index).map(|target| (target, true)),
-            _ => self.rows.get(index).map(|entry| (entry.target.clone(), entry.is_there)),
+            _ => self.rows.get(index).map(|entry| (entry.target(), entry.is_there)),
         }
+    }
+
+    /// What the mod of a row says of itself.
+    pub(crate) fn its(&self, index: usize) -> Option<&Its> {
+        self.rows.get(index)?.its()
     }
 
     /// The tabs stay, because the menu and what can be read need no card. So it is said here, and not over them.
@@ -204,7 +210,7 @@ impl Home {
                 return;
             }
             match self.target(at, &has) {
-                Some((target, is_there)) => self.show_row(&target, is_there, sight, show),
+                Some((target, is_there)) => self.show_row(&target, is_there, self.its(at), sight, show),
                 None => show(Row::fact("…", "")),
             }
         };
@@ -241,8 +247,15 @@ impl Home {
         to.view(self.tab.name(), &View { tabs, status, action, ..View::new(title, content) });
     }
 
-    fn show_row(&self, target: &Target, is_there: bool, sight: &Sight<'_, NoOptions>, show: &mut dyn FnMut(Row<'_>)) {
-        let name = label(target, sight.language());
+    fn show_row(
+        &self,
+        target: &Target,
+        is_there: bool,
+        its: Option<&Its>,
+        sight: &Sight<'_, NoOptions>,
+        show: &mut dyn FnMut(Row<'_>),
+    ) {
+        let name = its.map_or_else(|| label(target, sight.language()), |its| Name(its.name.as_str()).into());
         let open = Action::press(sight.say(common::OPEN));
         if !is_there {
             return show(Row::new(name, open).icon(Icon::Warning));
@@ -269,7 +282,10 @@ impl Home {
             },
             _ => Row::new(name, open),
         };
-        show(row.icon(icon(target)));
+        match picture(its.and_then(|its| its.icon.as_ref())) {
+            Some(picture) => show(row.picture(&picture)),
+            None => show(row.icon(icon(target))),
+        }
     }
 
     /// The row of the first tab that fills this one, if this device has it.
@@ -286,6 +302,9 @@ impl Home {
             |tab: Tab, by: isize| Tab::ALL.get((tab as usize).saturating_add_signed(by)).copied().unwrap_or(tab);
         let next = match touch {
             Touch::Press(Key::Back) => {
+                if let Some(from) = self.tabs_from.take() {
+                    return self.back_to(from);
+                }
                 if self.tab == Tab::Favorites {
                     self.end_of_way(around);
                 } else {
@@ -335,7 +354,9 @@ impl Home {
         let Some((target, is_there)) = self.target(selected, &has) else { return Change::Stay.into() };
         let is_held = touch == Touch::Hold(Key::Ok);
         match (&target, self.tab.source()) {
-            (_, Some(Source::List(list))) if !is_there => return self.goes(Screen::Gone { list, target }),
+            (_, Some(Source::List(list))) if !is_there => {
+                return self.goes(Screen::Gone { from: Under::Tabs, list, target });
+            }
             (Target::Thing(path), _)
                 if is_held && Kind::of(path.as_str()).is_some_and(|kind| kind.at_once.is_some()) =>
             {
@@ -367,7 +388,7 @@ const fn verb(does: Does) -> Both {
 }
 
 /// What a held key does at once, because nothing asks after it.
-fn held_wish(does: Does, has_page: bool) -> Option<Wish> {
+pub fn held_wish(does: Does, has_page: bool) -> Option<Wish> {
     match does {
         Does::LockAndTurnOff => Some(Wish::LockAndTurnOff),
         Does::TurnOff if !has_page => Some(Wish::TurnOff),
@@ -384,7 +405,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
         let mut count = 0;
         for target in targets {
             let is_there = !matches!(&target, Target::Thing(path) if path.as_str().ends_with("Praia.sub"));
-            home.rows.put(Entry { index: count, target, is_there });
+            home.rows.put(Entry::new(count, target, is_there));
             count += 1;
         }
         home.rows.is_read(count);

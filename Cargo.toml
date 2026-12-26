@@ -21,6 +21,7 @@ repository = "https://github.com/JPSAUD501/oxiflipper"
 publish = false
 
 [workspace.dependencies]
+oxiflipper-animations = { path = "crates/animations" }
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }

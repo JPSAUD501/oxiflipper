@@ -2,8 +2,6 @@
 
 //! The mods from the first key to whoever has them, with keys and with a program. Only that one is a pretend one.
 
-use std::cell::{Cell, RefCell};
-use std::ops::ControlFlow;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
@@ -11,144 +9,16 @@ use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key as Button, Text, Turn};
 use oxiflipper_ports::{
     Permit,
-    mods::{
-        About, Among, Answer, Ask, Installed, Key, Listed, Mods, Refusal, Right, Rights, Shelf, Trouble, Trust, Which,
-        Wiring,
-    },
+    mods::{Mods, Refusal, Right, Trust},
 };
 use oxiflipper_protocol::oxi::{AppDelete, AppGet, AppInstall, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Target, Told};
 
 mod device;
+mod shelf;
 
 use device::Device;
-
-struct Item {
-    folder: &'static str,
-    about: About,
-}
-
-#[derive(Default)]
-struct Pretend {
-    items: RefCell<Vec<Item>>,
-    has_card: Cell<bool>,
-    script_waits: Cell<bool>,
-    /// What was opened, one after the other. Each one closes at once.
-    opened: RefCell<Vec<String>>,
-}
-
-fn item(folder: &'static str, name: &str) -> Item {
-    let mut rights = Rights::default();
-    rights.set(Right::Radio, true);
-    let about = About {
-        key: Key::Mod(Text::of(&name.to_lowercase())),
-        name: Text::of(name),
-        purpose: Text::of("Something to do"),
-        version: Text::of("1.0"),
-        maker: Text::of("Somebody"),
-        trust: Trust::Checked,
-        bytes: 2048,
-        file_bytes: None,
-        rights,
-        wiring: Wiring::default(),
-        made_for: Text::of("0.1"),
-        here: Text::of("0.1"),
-        license: Text::of("MIT"),
-        path: Text::from_format(format_args!("/ext/apps/{folder}/{name}.oxi")),
-        refused: None,
-    };
-    Item { folder, about }
-}
-
-impl Pretend {
-    fn new() -> Self {
-        let games = (0..40).map(|at| item("Games", &format!("Game {at:02}")));
-        let items = games.chain([item("Da Ana", "Agenda")]).collect();
-        Self { items: RefCell::new(items), has_card: Cell::new(true), ..Self::default() }
-    }
-
-    fn change<T>(&self, key: &Key, with: impl FnOnce(&mut About) -> T) -> Result<T, Trouble> {
-        let mut items = self.items.borrow_mut();
-        let found = items.iter_mut().find(|item| item.about.key == *key);
-        found.map(|item| with(&mut item.about)).ok_or(Trouble::NotFound)
-    }
-
-    fn answer(&self, ask: &mut Ask<'_>) -> Result<Answer, Trouble> {
-        self.has_card.get().then_some(()).ok_or(Trouble::NoCard)?;
-        match ask {
-            Ask::Folders(each) => {
-                let items = self.items.borrow();
-                let mut folders: Vec<_> = items.iter().map(|item| item.folder).collect();
-                folders.dedup();
-                folders.into_iter().for_each(&mut **each);
-                Ok(Answer::Count(items.len() as u16))
-            }
-            Ask::List { of, from, each } => {
-                let items = self.items.borrow();
-                let is_in = |item: &&Item| match of {
-                    Among::All => true,
-                    Among::Folders(folders) => folders.contains(&item.folder),
-                    Among::With(word) => item.about.name.as_str().to_lowercase().contains(&word.to_lowercase()),
-                };
-                let all: Vec<_> = items.iter().filter(is_in).collect();
-                for Item { about, .. } in all.iter().skip((*from).into()) {
-                    let (key, name) = (about.key.clone(), about.name.clone());
-                    let listed = Listed { key, name, icon: None, bytes: about.bytes, refused: about.refused };
-                    if let ControlFlow::Break(()) = each(listed) {
-                        break;
-                    }
-                }
-                Ok(Answer::Count(all.len() as u16))
-            }
-            Ask::About { which, show } => {
-                let items = self.items.borrow();
-                let is_it = |item: &&Item| match which {
-                    Which::Key(key) => item.about.key == **key,
-                    Which::Path(path) => item.about.path.as_str() == *path,
-                };
-                show(items.iter().find(is_it).ok_or(Trouble::NotFound)?.about.clone());
-                Ok(Answer::Done)
-            }
-            Ask::Trust(key) => self.change(key, |about| about.trust = Trust::Accepted).map(|()| Answer::Done),
-            Ask::Allow { key, right, is_allowed } => {
-                self.change(key, |about| about.rights.set(*right, *is_allowed)).map(|()| Answer::Done)
-            }
-            Ask::Open(_) if self.script_waits.get() => Err(Trouble::ScriptWaits),
-            Ask::Open(key) => {
-                let name = self.change(key, |about| about.name.as_str().to_owned())?;
-                self.opened.borrow_mut().push(name);
-                Ok(Answer::Done)
-            }
-            Ask::EndScript => {
-                self.script_waits.set(false);
-                Ok(Answer::Done)
-            }
-            Ask::Install { is_unsigned: false, .. } => Err(Trouble::Unsigned),
-            Ask::Install { from, folder, progress, .. } => {
-                assert_eq!((*from, *folder), ("/ext/Download/Snake.oxi", "Games"));
-                progress(1, 2);
-                let mut snake = item("Games", "Snake");
-                snake.about.trust = Trust::Accepted;
-                self.items.borrow_mut().push(snake);
-                Ok(Answer::Installed(Installed { id: Text::of("snake"), version: Text::of("1.0"), replaced: None }))
-            }
-            Ask::Delete { key, how, progress, .. } => {
-                self.change(key, |_| ())?;
-                progress(1, 1);
-                self.items.borrow_mut().retain(|item| item.about.key != **key);
-                Ok(Answer::Trashed((!how.is_for_good).then_some(7)))
-            }
-        }
-    }
-}
-
-impl Shelf for Pretend {
-    fn poll_ask(&self, _: &mut Context<'_>, ask: &mut Ask<'_>) -> Poll<Result<Answer, Trouble>> {
-        Poll::Ready(self.answer(ask))
-    }
-
-    fn give_up(&self) {}
-}
+use shelf::Pretend;
 
 /// Whoever runs the work, and asks after every key.
 struct Port {

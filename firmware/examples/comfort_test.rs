@@ -21,7 +21,7 @@ use oxiflipper_kit::{Note, Pitch, SAMPLES, Sound as _};
 use oxiflipper_parts::{identity::Panel, light::ADDRESS};
 use oxiflipper_ports::{Backlight as _, Person as _};
 use oxiflipper_services::{
-    colors::{Look, Rgb},
+    colors::{Look, ORANGE, Rgb},
     glow,
 };
 use oxiflipper_signal::Pulse;
@@ -255,7 +255,8 @@ async fn color(shared: &Shared, found: &mut Findings) {
     apply(&Comfort { colors: Some(Look::Still(look)), ..dimmer() });
     Timer::after(SETTLED).await;
     let sent = || strip::SENT.lock(|sent| *sent);
-    let dimmed = look.map(|light| dimmed(light, 127));
+    let half = |full: u8| (u16::from(full) * 127 / 255) as u8;
+    let dimmed = look.map(|Rgb { red, green, blue }| Rgb { red: half(red), green: half(green), blue: half(blue) });
     found.is("the three LEDs show what was chosen", sent() == Some(dimmed));
     found.check("in the place of the white one", number(lights(shared).await), number([0, 102, 0, 0]));
     feedback::play(Signal::Done.pattern());

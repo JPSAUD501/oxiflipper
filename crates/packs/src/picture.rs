@@ -31,8 +31,8 @@ pub struct Slides {
     pub pictures: u8,
 }
 
-/// One bit per dot, dark when it is 1. Each row starts on a byte, and its first dot is the highest bit, as in the
-/// drawings of `oxiflipper-design`. In the files it is the lowest.
+/// One bit per dot, dark when it is 1. Each row starts on a byte, and its first dot is the highest bit. In the files it is
+/// the lowest.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Picture<'a> {
     pub size: Size,

@@ -33,6 +33,9 @@ description: Uses a Flipper Zero that runs Oxiflipper through the `oxi` program 
 Files are in `/ext`, the SD card: `/ext/infrared` (`.ir`), `/ext/subghz` (`.sub`), `/ext/nfc` (`.nfc`), `/ext/lfrfid`
 (`.rfid`), `/ext/ibutton` (`.ibtn`), `/ext/badusb` (`.txt`).
 
+A theme is a folder in `/ext/asset_packs`. `oxi theme pack <folder>` makes one from PNG pictures, with no Flipper, and
+`oxi theme check <folder>` says what the Flipper would leave out of it.
+
 ## When it does not work
 
 | Code | Exit | Do this |

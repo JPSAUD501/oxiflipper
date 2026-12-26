@@ -25,6 +25,7 @@ mod list;
 mod problem;
 mod run;
 mod settings;
+mod there;
 mod work;
 
 pub use oxiflipper_archive::{Damaged, Event, Unpacker, header};
@@ -40,4 +41,5 @@ pub use list::{LIST, Line, Lines};
 pub use problem::{Part, Problem, Reason, Step};
 pub use run::{End, LAST, run};
 pub use settings::{BACKUP, SETTINGS, restore_settings, save_settings};
+pub use there::has_files;
 pub use work::Workspace;

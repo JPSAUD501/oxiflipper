@@ -3,6 +3,7 @@
 //! What the device knows about itself, from the date and the battery. Neither waits for the other.
 
 use oxiflipper_design::Text;
+use oxiflipper_parts::gauge::is_tired;
 use oxiflipper_services::{
     battery::Use,
     calendar::{seconds, weekday},
@@ -24,6 +25,7 @@ pub fn now(clock: &Clock) -> Condition {
     let condition = Condition {
         battery: known.battery.map(|(reading, _)| reading.level),
         charging: known.battery.is_some_and(|(_, does)| does == Use::Charging),
+        is_battery_tired: known.battery.is_some_and(|(reading, _)| is_tired(reading.health.into())),
         has_cable: known.has_cable,
         is_limited: known.is_limited,
         ..Condition::default()

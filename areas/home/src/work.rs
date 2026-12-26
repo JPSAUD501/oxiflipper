@@ -4,15 +4,22 @@
 
 use core::{cmp::Ordering, ops::ControlFlow};
 
+use oxiflipper_animations::{Piece, Play};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::Place as TextPlace;
-use oxiflipper_ports::{Files, Folder, Listed};
+use oxiflipper_ports::{
+    Files, Folder, Listed,
+    mods::{self, Among, Key, Mods},
+};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_shortcuts::{KINDS, List, Reading, find};
 use oxiflipper_storage::{Error, Place};
 use oxiflipper_ui::{Target, card_code};
 
-use crate::{record::Fact, rows::WINDOW};
+use crate::{
+    record::Fact,
+    rows::{Its, WINDOW},
+};
 
 /// What a path on the card begins with.
 const CARD: &str = "/ext/";
@@ -32,6 +39,9 @@ pub enum Work {
     Things,
     /// What is in the last record of a problem.
     Record,
+    /// The animations of the dolphin, for as long as it is on the screen. It is not for [`run`], but for
+    /// [`play`](oxiflipper_animations::play), which waits for the clock and takes each new value.
+    Play(Play),
 }
 
 /// Things of the person that have a tab.
@@ -63,8 +73,20 @@ pub enum Found {
     },
     /// It comes after the rows, because only the end of the list says it.
     Count(usize),
+    /// Of the mod in this row. It comes last, and only of one that is there.
+    Its {
+        index: usize,
+        its: Its,
+    },
     Things(bool),
     Fact(Fact, Text<{ Fact::LONGEST }>),
+    Piece(Piece),
+}
+
+impl From<Piece> for Found {
+    fn from(piece: Piece) -> Self {
+        Self::Piece(piece)
+    }
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -78,7 +100,12 @@ impl oxiflipper_ui::Work for Work {
             Self::Files { .. } => "home.files",
             Self::Things => "home.things",
             Self::Record => "home.record",
+            Self::Play(_) => "home.dolphin",
         }
+    }
+
+    fn becomes(&self, next: &Self) -> bool {
+        matches!((self, next), (Self::Play(_), Self::Play(_)))
     }
 }
 
@@ -118,22 +145,24 @@ fn has_end(name: &str, end: &str) -> bool {
     start.is_some_and(|start| name.as_bytes()[start..].eq_ignore_ascii_case(end.as_bytes()))
 }
 
-/// Does one of them, and gives what it finds as it finds it. `has` is whether this device has a screen, because what
+/// Does one of those that end by themselves, and gives what it finds as it finds it. `has` is whether this device has a screen, because what
 /// leads nowhere is not shown.
 ///
 /// Whoever runs this writes first what waits in [`Favorites::next`](oxiflipper_ui::Favorites::next), or the rows are
 /// those from before the last change.
 pub async fn run(
     files: &mut Files<'_>,
+    mods: &mut Mods<'_>,
     work: &Work,
     has: &dyn Fn(&str) -> bool,
     tell: &mut dyn FnMut(Found),
 ) -> Result<(), ProblemCode> {
     match work {
-        Work::Rows { list, from } => rows(files, *list, *from, has, tell).await,
+        Work::Rows { list, from } => rows(files, mods, *list, *from, has, tell).await,
         Work::Files { shelf, from } => saved(files, *shelf, from, has, tell).await,
         Work::Things => things(files, tell).await,
         Work::Record => record(files, tell).await,
+        Work::Play(_) => return Err(ProblemCode::Unsupported),
     }
     .map_err(card_code)
 }
@@ -148,6 +177,7 @@ fn is_shown(target: &Target, has: &dyn Fn(&str) -> bool) -> bool {
 
 async fn rows(
     files: &mut Files<'_>,
+    mods: &mut Mods<'_>,
     list: List,
     from: usize,
     has: &dyn Fn(&str) -> bool,
@@ -155,17 +185,34 @@ async fn rows(
 ) -> Result<(), Error> {
     let mut reading = Reading::new(files, list).await?;
     let mut count = 0;
+    let mut keys: [Key; WINDOW] = core::array::from_fn(|_| Key::Mod(Text::default()));
+    let (mut places, mut mods_here) = ([0; WINDOW], 0);
     while let Some((_, target)) = reading.next(files).await? {
         if !is_shown(&target, has) {
             continue;
         }
         if (from..from + WINDOW).contains(&count) {
             let is_there = is_there(files, &target).await?;
+            if let Target::Mod(id) = &target {
+                (keys[mods_here], places[mods_here]) = (Key::Mod(id.clone()), count);
+                mods_here += 1;
+            }
             tell(Found::Row { index: count, target, is_there });
         }
         count += 1;
     }
     tell(Found::Count(count));
+    let keys = &keys[..mods_here];
+    if !keys.is_empty() {
+        let each = &mut |listed: mods::Listed| {
+            for (_, index) in keys.iter().zip(places).filter(|(key, _)| **key == listed.key) {
+                tell(Found::Its { index, its: Its { name: listed.name.clone(), icon: listed.icon } });
+            }
+            ControlFlow::Continue(())
+        };
+        // The rows are of use without it, and a mod that is gone says so when it opens.
+        let _ = mods.list(Among::Keys(keys), 0, each).await;
+    }
     Ok(())
 }
 

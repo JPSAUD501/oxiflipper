@@ -34,7 +34,7 @@ use oxiflipper_ports::{
 use oxiflipper_sandbox::{
     Bell, Counters, Door, Guest, Keeper, Machine, Numbers, Opening, Sorter, Visit, World, apart, run,
 };
-use oxiflipper_services::{glow, log::Level};
+use oxiflipper_services::{colors, glow, log::Level};
 
 use crate::{
     arena::{Arena, Block},
@@ -370,7 +370,7 @@ impl Body {
         let flash = self.flash.get().map(|(color, _)| color);
         let color = flash.or(glow.map(|glow| glow.color));
         light::lend(glow::Guest {
-            color,
+            color: color.map(|Rgb { red, green, blue }| colors::Rgb { red, green, blue }),
             display: self.backlight.get().filter(|_| is_on).map(|percent| (u16::from(percent) * 255 / 100) as u8),
             is_alone: false,
         });
