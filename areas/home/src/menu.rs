@@ -90,7 +90,7 @@ fn short(target: &Target, language: Language) -> Option<&'static str> {
 /// The same for a tab.
 const fn short_of(tab: Tab) -> Option<Both> {
     match tab {
-        Tab::Remotes => Some(Both("Remotes", "TV")),
+        Tab::Remotes => Some(Both("Remotes", "Contr.")),
         Tab::Favorites => Some(Both("Faves", "Favor.")),
         _ => None,
     }
