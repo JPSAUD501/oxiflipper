@@ -443,7 +443,8 @@ impl Seen<'_> {
             Item::Set("vibration.when") => settings.vibration.keys.get() > 0,
             Item::Set("clock.midnight") => settings.clock.hours == Hours::H12,
             Item::Set("identity.address") => settings.identity.name.get().is_some(),
-            Item::Set("lock.asks")
+            // Without a passcode there is nothing that it would do without.
+            Item::Set("lock.asks" | "lock.turns_off")
             | Item::Person("lock.at_start" | ERASE_AFTER_TEN)
             | Item::LockKeys
             | Item::LockAndTurnOff => has_code,
