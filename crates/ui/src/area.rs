@@ -163,7 +163,8 @@ pub struct Pick {
     pub files: Kinds,
     /// Whether it can be a folder.
     pub takes_folder: bool,
-    /// Where to begin.
+    /// Where to begin: a folder, which Back leaves, or one of these files. That one is selected in its folder, and Back
+    /// goes up to the folder of its area, such as `/ext/infrared`.
     pub folder: Line,
 }
 

@@ -271,6 +271,11 @@ fn before_ending(keyboard: Keyboard) -> Keyboard {
     keyboard.with_cursor(at)
 }
 
+/// `/ext/infrared` of all that is in there.
+fn area_of(folder: &str) -> &str {
+    folder.match_indices('/').nth(2).map_or(folder, |(at, _)| folder.split_at(at).0)
+}
+
 impl Files {
     fn new(why: Why, begin: Begin, path: &str, screen: Screen) -> Self {
         Self {
@@ -1083,7 +1088,9 @@ impl Files {
             Told::Over(Ending::Failed(ProblemCode::NotFound)) if kind == Kind::Pick && !is_root => {
                 // The person begins in the nearest folder that is there.
                 let step = self.go_up(kind);
-                if let Why::Pick(pick) = &mut self.why {
+                if let Why::Pick(pick) = &mut self.why
+                    && pick.folder.as_str().len() > self.folder.as_str().len()
+                {
                     pick.folder = self.folder.clone();
                 }
                 step
@@ -1215,9 +1222,20 @@ impl Area for Files {
                 area
             }
             To::Errand(Errand::Pick(pick)) => {
-                let screen = Screen::List(List::new(Kind::Pick, Seek::Start));
-                let folder = pick.folder.clone();
-                Self { folder, ..Self::new(Why::Pick(pick.clone()), Begin::Item, CARD, screen) }
+                let mut pick = pick.clone();
+                let from = pick.folder.clone();
+                let (folder, name) = split(from.as_str());
+                if folder.is_empty() || !pick.files.have(name) {
+                    let screen = Screen::List(List::new(Kind::Pick, Seek::Start));
+                    Self { folder: from, ..Self::new(Why::Pick(pick), Begin::Item, CARD, screen) }
+                } else {
+                    let screen = Screen::List(List::new(Kind::Pick, Seek::Mark));
+                    pick.folder = Line::of(area_of(folder));
+                    let mut area =
+                        Self { folder: Line::of(folder), ..Self::new(Why::Pick(pick), Begin::Item, CARD, screen) };
+                    area.mark(from.as_str(), false);
+                    area
+                }
             }
             To::Errand(
                 errand @ (Errand::Delete(thing) | Errand::Name(thing) | Errand::Place(thing) | Errand::Details(thing)),
