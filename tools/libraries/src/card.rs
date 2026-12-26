@@ -13,9 +13,10 @@ pub const LIBRARIES: &str = "protocols/infrared/libraries";
 /// Where Momentum has them too.
 const REMOTES: &str = "infrared/assets";
 /// What goes as it is, with the folders in it, and where to.
-const FOLDERS: [(&str, &str); 5] = [
+const FOLDERS: [(&str, &str); 6] = [
     ("protocols/infrared/libraries/remotes", "infrared"),
     ("protocols/rfid/lists", "lfrfid/assets"),
+    ("protocols/subghz/makers", "subghz/assets"),
     ("protocols/subghz/recordings", "subghz"),
     ("protocols/subghz/samples", "subghz/assets"),
     ("protocols/ultralight/samples", "nfc"),
