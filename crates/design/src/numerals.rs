@@ -293,8 +293,22 @@ const fn numeral(character: char) -> Option<&'static Drawing<'static>> {
     })
 }
 
+/// How wide each one is with the gap after it, by its code up to that of "°", which is the last one that there is.
+static WIDTHS: [u8; '°' as usize + 1] = {
+    let mut widths = [0; '°' as usize + 1];
+    let mut code = 0;
+    while code < widths.len() {
+        if let Some(drawing) = numeral(code as u8 as char) {
+            widths[code] = (drawing.width() + GAP) as u8;
+        }
+        code += 1;
+    }
+    widths
+};
+
 pub fn numerals_width(text: &str) -> i32 {
-    text.chars().filter_map(numeral).map(|drawing| drawing.width() + GAP).sum::<i32>().max(GAP) - GAP
+    let width_of = |letter: char| WIDTHS.get(letter as usize).map_or(0, |width| i32::from(*width));
+    text.chars().map(width_of).sum::<i32>().max(GAP) - GAP
 }
 
 /// One number over the words of a screen, as large as there is room for: at twice the size when it can be. When the
@@ -344,7 +358,9 @@ impl Canvas<'_> {
                     canvas.worsen(Fit::Broken);
                     continue;
                 };
-                canvas.draw_large(drawing, left, y);
+                if left < canvas.width() {
+                    canvas.draw_large(drawing, left, y);
+                }
                 left += 2 * (drawing.width() + GAP);
             }
         };
@@ -369,10 +385,13 @@ impl Canvas<'_> {
                 continue;
             };
             if left < sight.end && left + drawing.width() > sight.start {
-                drawing.dots().for_each(|(column, row)| self.letter_dot(left + column, y + row));
+                self.draw_letter(drawing, left, y);
             } else {
-                // Each of its dots is lost.
+                // Each of its dots is lost, and so are all that come after it.
                 self.worsen(Fit::Broken);
+                if left >= sight.end {
+                    return;
+                }
             }
             left += drawing.width() + GAP;
         }
