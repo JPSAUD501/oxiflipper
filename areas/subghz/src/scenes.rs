@@ -546,6 +546,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
 
     give("begin", blank(Screen::Record));
     give("", recording(blank(Screen::Record)));
+    give("outside", Subghz { hears_from: HearsFrom::Outside, ..blank(Screen::Record) });
     let mut lost = recording(blank(Screen::Record));
     lost.samples.is_cut = true;
     give("lost", lost);
