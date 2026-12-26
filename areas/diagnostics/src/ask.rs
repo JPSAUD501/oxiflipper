@@ -78,7 +78,8 @@ pub(crate) fn screen(
         }
         Request::LightSet(asked) => {
             let light = Rgb([byte("red", asked.red)?, byte("green", asked.green)?, byte("blue", asked.blue)?]);
-            let lamp = if asked.blinks { Lamp::Blinks(light) } else { Lamp::With(light, byte("display", asked.display)?) };
+            let lamp =
+                if asked.blinks { Lamp::Blinks(light) } else { Lamp::With(light, byte("display", asked.display)?) };
             (Place::Light, Screen::Light(Light::asked(lamp)), lasts("lasts_ms", asked.lasts_ms, 1000, MINUTE)?)
         }
         Request::VibrationSet(_) if is_silent(around.settings()) => return Err(Wrong::VIBRATION_OFF),
@@ -95,7 +96,10 @@ pub(crate) fn screen(
             };
             let melody = if asked.tune.is_empty() {
                 let hertz = u16::try_from(asked.hertz).ok().filter(|hertz| (100..=10_000).contains(hertz));
-                Melody::Tone(hertz.ok_or(Wrong::value("hertz"))?, lasts("lasts_ms", asked.lasts_ms, 1000, Sound::LONGEST)?)
+                Melody::Tone(
+                    hertz.ok_or(Wrong::value("hertz"))?,
+                    lasts("lasts_ms", asked.lasts_ms, 1000, Sound::LONGEST)?,
+                )
             } else {
                 // The work reads it all before it plays, and says where a mistake is.
                 if tune::length(asked.tune).is_ok_and(|length| length > Sound::LONGEST) {

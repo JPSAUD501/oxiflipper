@@ -3,21 +3,19 @@
 //! The simulated device and its card, for the messages that every Flipper knows. `crates/device` answers them, as on a
 //! real one.
 
+use oxiflipper_catalog::System;
 use oxiflipper_design::Key;
 use oxiflipper_device::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, HeapTrack, Hours, Light, LogLevel, Memory, Moment, Power,
     PowerDebug, Rail, Setting, Settings, State, Still, Task, Units,
 };
-use oxiflipper_catalog::System;
 use oxiflipper_ports::bench::{Charging, Inside as _};
 use oxiflipper_protocol::gui::{InputKey, InputType};
 use oxiflipper_services::calendar;
 use oxiflipper_storage::{Stamp, Storage, sd};
 use oxiflipper_ui::{
     Shell,
-    settings::{
-        DateOrder as OrderShown, Hours as HoursShown, LogLevel as LevelKept, TrackMemory, Units as UnitsShown,
-    },
+    settings::{DateOrder as OrderShown, Hours as HoursShown, LogLevel as LevelKept, TrackMemory, Units as UnitsShown},
 };
 use tokio::sync::MutexGuard;
 
@@ -170,7 +168,8 @@ impl Device for DeviceDoor<'_> {
 
     async fn power_debug(&mut self) -> PowerDebug {
         let power = self.body.power();
-        let charger = [power.input_millivolts, power.battery_millivolts, power.battery_millivolts, power.limit_millivolts];
+        let charger =
+            [power.input_millivolts, power.battery_millivolts, power.battery_millivolts, power.limit_millivolts];
         PowerDebug { charger: charger.map(|part| part as u16), charge_current: 0, charger_heat: 0, gauge: None }
     }
 

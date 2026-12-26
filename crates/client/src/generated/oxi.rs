@@ -385,7 +385,7 @@ pub mod badusb_trouble {
 /// person is.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct BadusbType {
-    /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad". A longer one is a file, and goes in `path`.
+    /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
     #[prost(string, tag = "1")]
     pub text: ::prost::alloc::string::String,
     /// As in "badusb.check".
@@ -693,6 +693,9 @@ pub struct ComputerType {
     /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
     #[prost(string, tag = "3")]
     pub layout: ::prost::alloc::string::String,
+    /// In place of `text`: a file on the SD card that has it, of any length.
+    #[prost(string, tag = "4")]
+    pub text_file: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ComputerTypeResult {
@@ -3338,8 +3341,7 @@ pub struct InfraredSend {
     #[prost(uint32, tag = "5")]
     pub hold: u32,
     /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in
-    /// "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that
-    /// with "signal.send".
+    /// "9024 4512 564 564". A signal has up to 1024 of them.
     #[prost(string, tag = "6")]
     pub timings: ::prost::alloc::string::String,
     /// Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
@@ -3348,6 +3350,9 @@ pub struct InfraredSend {
     /// Of the timings: how much of each wave is light, in percent. 0 is a third.
     #[prost(uint32, tag = "8")]
     pub duty: u32,
+    /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+    #[prost(string, tag = "9")]
+    pub timings_file: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredSendResult {
@@ -3437,7 +3442,6 @@ pub struct InfraredSave {
     pub address: u32,
     #[prost(uint32, tag = "5")]
     pub command: u32,
-    /// There is room for about 130. More is answered with TOO_LONG: write them to a file.
     #[prost(string, tag = "6")]
     pub timings: ::prost::alloc::string::String,
     #[prost(uint32, tag = "7")]
@@ -3450,6 +3454,9 @@ pub struct InfraredSave {
     /// When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
     #[prost(bool, tag = "10")]
     pub is_numbered: bool,
+    /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+    #[prost(string, tag = "11")]
+    pub timings_file: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredSaveResult {
@@ -3493,6 +3500,9 @@ pub struct InfraredEdit {
     pub new_timings: ::prost::alloc::string::String,
     #[prost(uint32, tag = "12")]
     pub duty: u32,
+    /// In place of `new_timings`: a text file on the SD card that has them, and nothing else.
+    #[prost(string, tag = "13")]
+    pub new_timings_file: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `InfraredEdit`.
 pub mod infrared_edit {
@@ -4694,6 +4704,9 @@ pub mod screen {
     pub struct Lines {
         #[prost(message, repeated, tag = "1")]
         pub lines: ::prost::alloc::vec::Vec<super::Text>,
+        /// Give it to "screen.look" as `first` for the lines that come after these. 0 when these were the last ones.
+        #[prost(uint32, tag = "2")]
+        pub next: u32,
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
@@ -4805,7 +4818,7 @@ pub mod screen {
 /// Reads the screen as data.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ScreenLook {
-    /// The first row to read, in a list that is longer than one answer.
+    /// The first row to read, in a list that is longer than one answer. Of a page it is the first line.
     #[prost(uint32, tag = "1")]
     pub first: u32,
 }

@@ -196,12 +196,7 @@ const fn format(format: SerialOpenFormat) -> Format {
 }
 
 /// What the program leaves out is as the person has it in the serial monitor.
-fn line(
-    port: SerialOpenPort,
-    speed: u32,
-    format: SerialOpenFormat,
-    options: &Options,
-) -> Result<SerialLine, Wrong> {
+fn line(port: SerialOpenPort, speed: u32, format: SerialOpenFormat, options: &Options) -> Result<SerialLine, Wrong> {
     let theirs = options.line();
     let format = self::format(format).bytes().unwrap_or(theirs.format);
     let speed = if speed == 0 { theirs.speed } else { self::speed(speed)?.get().unsigned_abs() };

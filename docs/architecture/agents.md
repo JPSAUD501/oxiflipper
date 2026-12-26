@@ -24,7 +24,7 @@ The `.proto` files say it all: the messages, how large each text can be, and for
 
 **What a computer does by itself is defined in the same way,** in `computer.proto`. Saving a file takes a run of old messages, and nobody who asks for it should have to know that. The device never hears of these, and no code for them goes to it.
 
-**What no device does yet says so.** An operation is marked `is_planned` until a firmware does it. Until then no tool and no help offers it, and the simulated device answers `UNSUPPORTED`. Whoever builds it takes the mark away and teaches it to the simulated device, and a test fails when only one of the two happened.
+**What no device does yet says so.** An operation is marked `is_planned` until a firmware does it. Until then no tool and no help offers it, and the simulated device answers `UNSUPPORTED`, unless it was started with `--planned`. Whoever builds it takes the mark away and gives its area to the simulated device, and a test fails when only one of the two happened.
 
 **The types of the device come from a generator of ours.** Flash is the scarcest thing we have, and upstream does all of its RPC, handlers too, in 25,591 bytes. These are the same messages in each, for the chip, with the firmware's own settings, on top of a program with none:
 
@@ -90,11 +90,15 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **An old message never asks the person in the name of a program that knows ours.** The device cannot tell an old program from one that lost its pairing a moment ago, and asks the person about both. So the library asks in our words first whether it may read, before each old message. That costs one more answer each time. What it asks changes nothing in the session, because several threads share one: a job is followed by its events, and whoever ends these for one thread ends them for all.
 
+**What is longer than a message goes whole all the same.** A message has room for 1,136 bytes, because each session of the device keeps two of them. So a long text, such as a recorded signal or a script, goes to the card as a file, and a field beside it says where. The definitions say which field that is (`in_file`), and `crates/client` does the rest: it writes the file, asks, and deletes it when the job is over. A file that nobody waited for stays in `/ext/badusb/.oxi`, under the MD5 of what it has, so the same text never takes more room. Another way would be pieces in several messages, but the device would have to keep them in memory for a program that may never send the last one. A screen with more rows than one answer has is read on in the same way, up to 50 rows, for as long as it stays the same screen.
+
 **A model gets few tools.** Operations that do the same to the world share one, and an argument says which: `read`, or the whole name where two areas have the same word, as `app.delete` and `files.delete` do. A program for agents lets a person allow a tool as a whole, so one that reads never deletes too: the generator refuses that. A picture goes as an image, a job tells how far it is, and one that takes longer than 45 seconds is given back as a number to ask for again.
 
 **Being stopped is told as a decision, and not as a failure.** An agent treats an error as something to get around, and the device refuses for a few seconds only. So the words are what protects the person: who stopped it, that this was no fault, that nothing should be tried again or reached by another way until they say so in the conversation, and that the end of the time is no permission. `crates/client` makes them in one place, `said`, and the command line, its JSON and the tools of a model all take them from there.
 
-**The simulated device has its keys somewhere else.** `oxi simulate` runs `crates/link` and `crates/ui` with files in memory, on a socket that only this computer reaches. Whoever started it presses the keys by typing there. No message can press one or answer the question of a pairing, or an agent could say yes to itself.
+**The simulated device runs the areas of the real one.** `oxi simulate` puts `crates/link`, `crates/device` and the areas over the ports of `crates/pretend`, on a socket that only this computer reaches. So an area answers as it does on a device, and nothing is written a second time. Only reading a tag and sending a saved signal are made up there, as they need a radio.
+
+**The person holds it somewhere else.** Whoever started it presses its keys by typing there. A program can press a key too, as on a device, but never where only the person may answer: a pairing, an old program that wants in, or a deletion. Or an agent could say yes to itself.
 
 **The model context protocol comes from its official SDK for Rust.** In December 2026 the version in use was `2026-07-28`, which has no session, and many programs still spoke `2025-11-25`. The SDK answers both. `tools/oxi/examples/mcp_http.rs` says how to run the conformance suite. What fails there is what we do not have and do not announce: prompts, resources, completion, and the made-up tools that the suite asks for by name.
 

@@ -1629,30 +1629,46 @@ impl Area for Files {
         let mut wrong = |wrong| around.refuses(wrong);
         let mut area = match request {
             Request::FileFind(request) => {
-                let folder = on_card("folder", if request.folder.is_empty() { CARD } else { request.folder }).map_err(&mut wrong)?;
+                let folder = on_card("folder", if request.folder.is_empty() { CARD } else { request.folder })
+                    .map_err(&mut wrong)?;
                 let word = Text::whole(request.text).filter(|word| !word.as_str().is_empty());
                 let about = About::Find { word: word.ok_or_else(|| wrong(Wrong::value("text")))?, folder };
                 new(CARD, read(about, request.from))
             }
             Request::FileTree(request) => {
-                let about = About::Tree { folder: on_card("folder", request.folder).map_err(&mut wrong)?, depth: request.depth };
+                let about = About::Tree {
+                    folder: on_card("folder", request.folder).map_err(&mut wrong)?,
+                    depth: request.depth,
+                };
                 new(CARD, read(about, request.from))
             }
             Request::TrashList(request) => new(CARD, read(About::Trash, request.from)),
-            Request::FileCopy(request) => {
-                job(on_card("path", request.path).map_err(&mut wrong)?.as_str(), Task::Copy, on_card("to", request.to).map_err(&mut wrong)?, request.on_taken)
-            }
+            Request::FileCopy(request) => job(
+                on_card("path", request.path).map_err(&mut wrong)?.as_str(),
+                Task::Copy,
+                on_card("to", request.to).map_err(&mut wrong)?,
+                request.on_taken,
+            ),
             Request::FileMove(request) => {
-                let (path, to) = (on_card("path", request.path).map_err(&mut wrong)?, on_card("to", request.to).map_err(&mut wrong)?);
+                let (path, to) = (
+                    on_card("path", request.path).map_err(&mut wrong)?,
+                    on_card("to", request.to).map_err(&mut wrong)?,
+                );
                 let task = new(path.as_str(), Screen::Menu).moves(&to, request.merge);
                 job(path.as_str(), task, to, request.on_taken)
             }
-            Request::FileUnpack(request) => {
-                job(on_card("path", request.path).map_err(&mut wrong)?.as_str(), Task::Unpack, on_card("to", request.to).map_err(&mut wrong)?, OnTaken::Refuse)
-            }
-            Request::FilePack(request) => {
-                job(on_card("path", request.path).map_err(&mut wrong)?.as_str(), Task::Pack, on_card("to", request.to).map_err(&mut wrong)?, OnTaken::Refuse)
-            }
+            Request::FileUnpack(request) => job(
+                on_card("path", request.path).map_err(&mut wrong)?.as_str(),
+                Task::Unpack,
+                on_card("to", request.to).map_err(&mut wrong)?,
+                OnTaken::Refuse,
+            ),
+            Request::FilePack(request) => job(
+                on_card("path", request.path).map_err(&mut wrong)?.as_str(),
+                Task::Pack,
+                on_card("to", request.to).map_err(&mut wrong)?,
+                OnTaken::Refuse,
+            ),
             Request::FileDelete(request) => {
                 let task = if request.for_good { Task::Delete } else { Task::ToTrash };
                 job(on_card("path", request.path).map_err(&mut wrong)?.as_str(), task, nowhere(), OnTaken::Refuse)

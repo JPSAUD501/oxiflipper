@@ -22,8 +22,7 @@ const KEPT: usize = 60;
 /// For how long the log takes finer lines after somebody followed it, in milliseconds.
 const FOLLOWED_FOR: u64 = 5000;
 
-const PIECES: [Piece; 2] =
-    [Piece { address: 0x2000_8000, size: 60_000 }, Piece { address: 0x2002_1000, size: 20_000 }];
+const PIECES: [Piece; 2] = [Piece { address: 0x2000_8000, size: 60_000 }, Piece { address: 0x2002_1000, size: 20_000 }];
 const REGISTERS: [Register; 2] = [
     Register { chip: "BQ25896", name: "REG00", address: 0x00, value: 0x3f },
     Register { chip: "BQ27220", name: "Voltage", address: 0x08, value: 4020 },

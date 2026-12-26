@@ -28,18 +28,24 @@ fn more(about: About, subject: &str) -> Option<String> {
     Some(match about {
         About::Nothing => return None,
         About::WrongValue => {
-            format!("The value of \"{subject}\" is not one that can be. Look at what it takes, change it and ask again.")
+            format!(
+                "The value of \"{subject}\" is not one that can be. Look at what it takes, change it and ask again."
+            )
         }
         About::FreeName => format!("Something has that name already. \"{subject}\" is free: ask again with that one."),
         About::HeldBy => {
             format!("{subject} has what this needs. Ask again when that is over, or ask the person to end it.")
         }
-        About::SoundOff => "The person turned the sound off in the settings of the Flipper, so nothing was played. Leave \
+        About::SoundOff => {
+            "The person turned the sound off in the settings of the Flipper, so nothing was played. Leave \
                             it so, or ask them to turn it on."
-            .into(),
-        About::VibrationOff => "The person turned vibration off in the settings of the Flipper, so it did not vibrate. \
+                .into()
+        }
+        About::VibrationOff => {
+            "The person turned vibration off in the settings of the Flipper, so it did not vibrate. \
                                 Leave it so, or ask them to turn it on."
-            .into(),
+                .into()
+        }
     })
 }
 

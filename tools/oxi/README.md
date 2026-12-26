@@ -1,6 +1,6 @@
 # oxi
 
-The program for a computer: it finds a Flipper on its cable, asks it, moves files, and serves it to an agent with `oxi mcp`. `oxi --help` has every command, and `oxi simulate` is a Flipper for who has none at hand.
+The program for a computer: it finds a Flipper on its cable, asks it, moves files, and serves it to an agent with `oxi mcp`. `oxi --help` has every command, and `oxi simulate` is a Flipper for who has none at hand: the same screens and the same answers, with no radio.
 
 **There is no release yet.** Until the first one, [build it](#build-it). What follows is how a release is installed.
 

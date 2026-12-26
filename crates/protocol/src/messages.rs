@@ -1910,7 +1910,7 @@ pub mod oxi {
     /// Types on the computer that the Flipper is connected to, as a keyboard. It does it for real, wherever the cursor of the person is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BadusbType<'a> {
-        /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad". A longer one is a file, and goes in `path`.
+        /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
         pub text: &'a str,
         /// As in "badusb.check".
         pub layout: &'a str,
@@ -2278,6 +2278,8 @@ pub mod oxi {
         pub gap_ms: u32,
         /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
         pub layout: &'a str,
+        /// In place of `text`: a file on the SD card that has it, of any length.
+        pub text_file: &'a str,
     }
 
     impl<'a> Read<'a> for ComputerType<'a> {
@@ -2286,6 +2288,7 @@ pub mod oxi {
                 1 => self.text = value.text(255)?,
                 2 => self.gap_ms = value.uint32()?,
                 3 => self.layout = value.text(48)?,
+                4 => self.text_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -5453,12 +5456,14 @@ pub mod oxi {
         pub times: u32,
         /// In place of `times`: goes on for so long, as when a person holds the button. In milliseconds, and 10000 at most.
         pub hold: u32,
-        /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that with "signal.send".
+        /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in "9024 4512 564 564". A signal has up to 1024 of them.
         pub timings: &'a str,
         /// Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
         pub carrier: u32,
         /// Of the timings: how much of each wave is light, in percent. 0 is a third.
         pub duty: u32,
+        /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+        pub timings_file: &'a str,
     }
 
     impl<'a> Read<'a> for InfraredSend<'a> {
@@ -5472,6 +5477,7 @@ pub mod oxi {
                 6 => self.timings = value.text(900)?,
                 7 => self.carrier = value.uint32()?,
                 8 => self.duty = value.uint32()?,
+                9 => self.timings_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -5580,7 +5586,6 @@ pub mod oxi {
         pub protocol: &'a str,
         pub address: u32,
         pub command: u32,
-        /// There is room for about 130. More is answered with TOO_LONG: write them to a file.
         pub timings: &'a str,
         pub carrier: u32,
         pub duty: u32,
@@ -5588,6 +5593,8 @@ pub mod oxi {
         pub position: u32,
         /// When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
         pub is_numbered: bool,
+        /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+        pub timings_file: &'a str,
     }
 
     impl<'a> Read<'a> for InfraredSave<'a> {
@@ -5603,6 +5610,7 @@ pub mod oxi {
                 8 => self.duty = value.uint32()?,
                 9 => self.position = value.uint32()?,
                 10 => self.is_numbered = value.number()? != 0,
+                11 => self.timings_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -5644,6 +5652,8 @@ pub mod oxi {
         pub new_command: u32,
         pub new_timings: &'a str,
         pub duty: u32,
+        /// In place of `new_timings`: a text file on the SD card that has them, and nothing else.
+        pub new_timings_file: &'a str,
     }
 
     impl<'a> Read<'a> for InfraredEdit<'a> {
@@ -5661,6 +5671,7 @@ pub mod oxi {
                 10 => self.new_command = value.uint32()?,
                 11 => self.new_timings = value.text(600)?,
                 12 => self.duty = value.uint32()?,
+                13 => self.new_timings_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -6958,7 +6969,7 @@ pub mod oxi {
     /// Reads the screen as data.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenLook {
-        /// The first row to read, in a list that is longer than one answer.
+        /// The first row to read, in a list that is longer than one answer. Of a page it is the first line.
         pub first: u32,
     }
 
@@ -7139,6 +7150,8 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenLines<'a> {
         pub lines: &'a [Text<'a>],
+        /// Give it to "screen.look" as `first` for the lines that come after these. 0 when these were the last ones.
+        pub next: u32,
     }
 
     impl Write for ScreenLines<'_> {
@@ -7146,6 +7159,7 @@ pub mod oxi {
             for item in self.lines.iter().take(10) {
                 to.message(1, item);
             }
+            to.number(2, u64::from(self.next));
         }
     }
 

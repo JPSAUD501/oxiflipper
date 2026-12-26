@@ -340,9 +340,8 @@ impl<'r, 'b> Flipper<'r, 'b> {
             match order {
                 Order::Do { ticket, who, asked: Asked::Old(asked), has_more } => {
                     inside.is_asked_by(who.program.as_str());
-                    let is_heard = inside.with_doors(async |device, card| {
-                        messages.hear(ticket, &asked, has_more, device, card).await
-                    });
+                    let is_heard = inside
+                        .with_doors(async |device, card| messages.hear(ticket, &asked, has_more, device, card).await);
                     if !is_heard {
                         self.answers.push_back((ticket, Answer::NotThere));
                     }

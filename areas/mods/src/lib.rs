@@ -864,7 +864,12 @@ impl Area for Mods {
             }
             Request::AppDelete(request) => {
                 let how = Delete { is_for_good: request.for_good, keeps_files: request.keep_files };
-                Self::new(Screen::Deleting { under: Under::Nothing, key: mod_with(request.id, around)?, how, percent: None })
+                Self::new(Screen::Deleting {
+                    under: Under::Nothing,
+                    key: mod_with(request.id, around)?,
+                    how,
+                    percent: None,
+                })
             }
             _ => return Err(ProblemCode::Unsupported),
         })

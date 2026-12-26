@@ -53,4 +53,4 @@ since: ask the person before you add `--over`.
 | `UNSUPPORTED` | 7 | This firmware cannot do it yet. Do not try again, and say so. |
 
 With no Flipper at hand, `oxi simulate` runs one, and `--device sim:4242` uses it. Its keys are typed where it runs, and they
-are the person's too.
+are the person's too. It has no radio, so it says nothing about whether a real card or gate would answer.

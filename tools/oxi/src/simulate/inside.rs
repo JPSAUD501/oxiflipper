@@ -210,7 +210,11 @@ impl<'r, 'b> Inside<'r, 'b> {
 
     pub fn put_card(&mut self, is_in: bool) {
         let card = &self.room.body.parts.card;
-        if is_in { card.put_in() } else { card.pull_out() }
+        if is_in {
+            card.put_in()
+        } else {
+            card.pull_out()
+        }
         self.finds_card();
     }
 
@@ -352,9 +356,7 @@ impl<'r, 'b> Inside<'r, 'b> {
         }
         let next = match &self.beacon {
             Some(order) => self.shell.change(order.number),
-            None => {
-                self.shell.order_beside(|beside, _| (beside == Beside::Beacon).then(|| room.jobs.number()))
-            }
+            None => self.shell.order_beside(|beside, _| (beside == Beside::Beacon).then(|| room.jobs.number())),
         };
         let Some((order, work)) = next.as_ref().and_then(|order| match &order.work {
             Work::Find(work) => Some((order, work)),

@@ -19,7 +19,7 @@ use crate::{
     meeting::{Keys, Program},
     on,
     settings::{Options, System},
-    work::{Does, Every, Found, Keeps, Known, Most, Now, Press, Then, Work},
+    work::{Does, Every, Found, Keeps, Known, Most, Now, Press, Then, Typed, Work},
 };
 
 /// What a program was told that it can ask for, and no more.
@@ -59,11 +59,14 @@ impl Acting {
                 Does::Connects
             }
             Request::ComputerPress(press) => presses(press)?,
-            Request::ComputerType(ComputerType { text, gap_ms, layout }) => {
-                if text.is_empty() {
-                    return Err(Wrong::value("text"));
-                }
-                let text = Line::whole(text).ok_or(Wrong::too_long("text"))?;
+            Request::ComputerType(ComputerType { text, gap_ms, layout, text_file }) => {
+                let text = match (*text, *text_file) {
+                    // There is nothing to type, or two things.
+                    ("", "") => return Err(Wrong::value("text")),
+                    (text, "") => Typed::Text(Line::whole(text).ok_or(Wrong::too_long("text"))?),
+                    ("", file) => Typed::File(Text::whole(file).ok_or(Wrong::too_long("text_file"))?),
+                    _ => return Err(Wrong::value("text_file")),
+                };
                 let layout = Text::whole(layout).ok_or(Wrong::value("layout"))?;
                 Does::Types { text, gap_ms: within("gap_ms", *gap_ms, LONGEST_HOLD)?, layout }
             }

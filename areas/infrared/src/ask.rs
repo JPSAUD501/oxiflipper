@@ -40,21 +40,22 @@ struct Said<'a> {
     address: u32,
     command: u32,
     timings: &'a str,
+    file: &'a str,
     carrier: u32,
     duty: u32,
-    /// What the request calls the first four of them.
-    fields: [&'static str; 4],
+    /// What the request calls the first five of them.
+    fields: [&'static str; 5],
 }
 
-const FIELDS: [&str; 4] = ["protocol", "address", "command", "timings"];
-const NEW_FIELDS: [&str; 4] = ["new_protocol", "new_address", "new_command", "new_timings"];
+const FIELDS: [&str; 5] = ["protocol", "address", "command", "timings", "timings_file"];
+const NEW_FIELDS: [&str; 5] = ["new_protocol", "new_address", "new_command", "new_timings", "new_timings_file"];
 
 impl Said<'_> {
     fn signal(&self) -> Result<Given> {
-        let Self { protocol, address, command, timings, carrier, duty, fields } = *self;
-        let [a_protocol, an_address, a_command, its_timings] = fields;
-        match (protocol, timings) {
-            (protocol, "") => {
+        let Self { protocol, address, command, timings, file, carrier, duty, fields } = *self;
+        let [a_protocol, an_address, a_command, its_timings, a_file] = fields;
+        match (protocol, timings, file) {
+            (protocol, "", "") => {
                 let protocol = Protocol::named(protocol).ok_or(Wrong::value(a_protocol))?;
                 let message = Message::new(protocol, address, command).ok_or_else(|| {
                     let is_address = Message::new(protocol, address, 0).is_none();
@@ -62,7 +63,7 @@ impl Said<'_> {
                 });
                 message.map(Given::Message)
             }
-            ("", timings) => {
+            ("", timings, file) if timings.is_empty() || file.is_empty() => {
                 let frequency = if carrier == 0 { Held::CARRIER.frequency } else { carrier };
                 let duty = if duty == 0 { Held::CARRIER.duty } else { duty.saturating_mul(10_000) };
                 if !CARRIERS.contains(&frequency) {
@@ -71,9 +72,14 @@ impl Said<'_> {
                 if duty > 1_000_000 {
                     return Err(Wrong::value("duty"));
                 }
-                Ok(Given::Raw(Carrier { frequency, duty }, Lengths::read(timings, its_timings)?))
+                let carrier = Carrier { frequency, duty };
+                Ok(match file {
+                    "" => Given::Raw(carrier, Lengths::read(timings, its_timings)?),
+                    file => Given::File(carrier, Text::whole(file).ok_or(Wrong::too_long(a_file))?),
+                })
             }
-            // It is one or the other.
+            // It is one of them.
+            (_, "", _) => Err(Wrong::value(a_file)),
             _ => Err(Wrong::value(its_timings)),
         }
     }
@@ -81,7 +87,7 @@ impl Said<'_> {
 
 fn edit(asked: &InfraredEdit<'_>) -> Result<Edit> {
     let InfraredEdit { new_protocol: protocol, new_address: address, new_command: command, .. } = *asked;
-    let InfraredEdit { new_timings: timings, carrier, duty, .. } = *asked;
+    let InfraredEdit { new_timings: timings, new_timings_file: file, carrier, duty, .. } = *asked;
     if asked.button.is_empty() && asked.change != InfraredEditChange::Recognize {
         return Err(Wrong::value("button"));
     }
@@ -95,19 +101,21 @@ fn edit(asked: &InfraredEdit<'_>) -> Result<Edit> {
         InfraredEditChange::Delete => Edit::Delete { which },
         InfraredEditChange::Carrier if CARRIERS.contains(&carrier) => Edit::Carrier { which, frequency: carrier },
         InfraredEditChange::Carrier => return Err(Wrong::value("carrier")),
-        InfraredEditChange::Replace => {
-            Edit::Replace { which, signal: Said { protocol, address, command, timings, carrier, duty, fields: NEW_FIELDS }.signal()? }
-        }
+        InfraredEditChange::Replace => Edit::Replace {
+            which,
+            signal: Said { protocol, address, command, timings, file, carrier, duty, fields: NEW_FIELDS }.signal()?,
+        },
         InfraredEditChange::Recognize => Edit::Recognize { which: (!asked.button.is_empty()).then_some(which) },
     })
 }
 
 fn insert(asked: &InfraredSave<'_>) -> Result<Edit> {
-    let InfraredSave { protocol, address, command, timings, carrier, duty, is_numbered, .. } = *asked;
+    let InfraredSave { protocol, address, command, timings, timings_file: file, .. } = *asked;
+    let InfraredSave { carrier, duty, is_numbered, .. } = *asked;
     Ok(Edit::Insert {
         name: Line::of(name(asked.button, "button")?),
         is_numbered,
-        signal: Said { protocol, address, command, timings, carrier, duty, fields: FIELDS }.signal()?,
+        signal: Said { protocol, address, command, timings, file, carrier, duty, fields: FIELDS }.signal()?,
         at: asked.position.checked_sub(1).map_or(usize::MAX, |at| at as usize),
     })
 }
@@ -117,8 +125,9 @@ const LONGEST_HOLD: u32 = 10_000;
 
 /// What to send that is not saved, and for how long.
 fn sending(asked: &InfraredSend<'_>) -> Result<Screen> {
-    let InfraredSend { protocol, address, command, times, hold, timings, carrier, duty } = *asked;
-    let what = Wanted::Given(Said { protocol, address, command, timings, carrier, duty, fields: FIELDS }.signal()?);
+    let InfraredSend { protocol, address, command, times, hold, timings, timings_file: file, carrier, duty } = *asked;
+    let said = Said { protocol, address, command, timings, file, carrier, duty, fields: FIELDS };
+    let what = Wanted::Given(said.signal()?);
     let how = match (times, hold) {
         (times, 0) => How::Times(times.max(1)),
         (0, hold @ 1..=LONGEST_HOLD) => How::For(hold),

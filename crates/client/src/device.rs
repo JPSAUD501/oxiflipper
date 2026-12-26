@@ -18,6 +18,7 @@ use crate::{
     Address, Connection, Error, Key, Keys, Refused, computed, computer,
     connection::{ANSWERS_WITHIN, lock},
     job, json,
+    long::{Given, take_given},
     oxi::{
         self, ConnectionLeave, EventsFollow, Hello, HelloResult, HistoryRead, Job, JobGet, Pair, ScreenImageResult,
         event::What, job::State, problem::Code, reply::Result as Said, request::Operation as Ask,
@@ -48,6 +49,7 @@ pub struct Device {
     keys: Keys,
     patience: Duration,
     session: Mutex<Option<Arc<Session>>>,
+    given: Mutex<Given>,
 }
 
 /// One connection, and what the device said when it began.
@@ -114,7 +116,7 @@ impl Done {
 
 impl Device {
     pub fn new(address: Address, keys: Keys) -> Self {
-        Self { address, keys, patience: PATIENCE, session: Mutex::default() }
+        Self { address, keys, patience: PATIENCE, session: Mutex::default(), given: Mutex::default() }
     }
 
     /// How long a connection that was lost has to come back, and a port that another program has to be free.
@@ -127,7 +129,27 @@ impl Device {
     }
 
     /// Does an operation by its name, such as "tag.read", with arguments that follow its `inputSchema`.
-    pub fn run(&self, operation: &str, arguments: Value, wait: &mut Wait<'_>) -> Result<Done, Error> {
+    pub fn run(&self, operation: &str, mut arguments: Value, wait: &mut Wait<'_>) -> Result<Done, Error> {
+        let paths = self.put_long(operation, &mut arguments)?;
+        let done = self.run_short(operation, arguments, wait);
+        match &done {
+            Ok(Done::Job(job)) => {
+                let mut given = lock(&self.given);
+                if !paths.is_empty() {
+                    given.push((job.job, paths));
+                }
+                let over = if has_ended(job) { take_given(&mut given, job) } else { Vec::new() };
+                drop(given);
+                self.forget(over);
+            }
+            // The job may go on and need them.
+            Err(error) if error.is_lost() => {}
+            _ => self.forget(paths),
+        }
+        done
+    }
+
+    fn run_short(&self, operation: &str, arguments: Value, wait: &mut Wait<'_>) -> Result<Done, Error> {
         match request::<oxi::Request>(operation, arguments.clone()) {
             Ok(oxi::Request { operation: Some(asked) }) => {
                 let (said, boot) = self.ask(asked, json::only_reads(operation))?;
@@ -135,7 +157,10 @@ impl Device {
                     Said::Job(started) => self.wait(started.job, Some(boot), wait).map(Done::Job),
                     Said::JobGet(job) | Said::JobStop(job) => Ok(Done::Job(job)),
                     Said::ScreenImage(image) => Ok(Done::Image(image)),
-                    said => Ok(Done::Said(result(&oxi::Reply { result: Some(said) }))),
+                    Said::ScreenLook(screen) => Ok(said_of(Said::ScreenLook(self.read_on(screen)))),
+                    Said::ScreenChoose(screen) => Ok(said_of(Said::ScreenChoose(self.read_on(screen)))),
+                    Said::ScreenPress(screen) => Ok(said_of(Said::ScreenPress(self.read_on(screen)))),
+                    said => Ok(said_of(said)),
                 }
             }
             Err(Refused::Arguments(why)) => Err(Refused::Arguments(why).into()),
@@ -152,7 +177,7 @@ impl Device {
 
     /// Asks, and asks again after a lost connection when that can do no harm. It also gives the `boot` that the numbers in
     /// the answer belong to.
-    fn ask(&self, asked: Ask, only_reads: bool) -> Result<(Said, u32), Error> {
+    pub(crate) fn ask(&self, asked: Ask, only_reads: bool) -> Result<(Said, u32), Error> {
         let mut session = self.session()?;
         let mut is_second = false;
         loop {
@@ -326,6 +351,10 @@ impl Device {
             }
         }
     }
+}
+
+fn said_of(said: Said) -> Done {
+    Done::Said(result(&oxi::Reply { result: Some(said) }))
 }
 
 const fn has_ended(job: &Job) -> bool {

@@ -175,7 +175,7 @@ pub fn command() -> Command {
                     .default_value(PORT)
                     .help("Where it listens, on this computer alone"),
             )
-            .arg(planned("Also pretends to read tags and to send signals, which no firmware does yet")),
+            .arg(planned("Also does what no firmware does yet, such as the login key, the lost tag and the jobs of files")),
     )
     .subcommand(Command::new("skill").about("Prints the skill that teaches an agent to use oxi"))
     .subcommand(

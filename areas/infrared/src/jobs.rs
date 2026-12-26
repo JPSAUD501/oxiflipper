@@ -23,7 +23,7 @@ use crate::{
     keys::{Heard, Learned, MOST, Purpose, State},
     light::{Out, Unlit, find},
     screen::{LIBRARIES, Library},
-    work::{Edit, Given, How, ROWS, To, What, Which, Work, row},
+    work::{Edit, Given, How, Lengths, ROWS, To, What, Which, Work, row},
 };
 
 const CARD: &str = "/ext/";
@@ -991,19 +991,50 @@ async fn send(
     };
     let signal = match (found, what) {
         (Some(entry), _) => entry.kept?.signal(held),
-        (None, What::Given(signal)) => given(signal, held),
+        (None, What::Given(signal)) => Some(given(files, signal, held).await?),
         (None, _) => None,
     };
     go_out(unlit, &signal.ok_or(Reason::Gone)?, how, is_toggled, stop, tell).await
 }
 
-fn given<'h>(signal: &Given, held: &'h mut Held) -> Option<Signal<'h>> {
-    match signal {
-        Given::Message(message) => Some(Signal::Known(*message)),
+async fn given<'h>(files: &mut Files<'_>, signal: &Given, held: &'h mut Held) -> Result<Signal<'h>> {
+    let (carrier, count) = match signal {
+        Given::Message(message) => return Ok(Signal::Known(*message)),
         Given::Raw(carrier, lengths) => {
-            let count = held.room().iter_mut().zip(lengths.iter()).map(|(place, length)| *place = length).count();
-            held.recorded(*carrier, count).map(Signal::Raw)
+            (carrier, held.room().iter_mut().zip(lengths.iter()).map(|(place, length)| *place = length).count())
         }
+        Given::File(carrier, path) => (carrier, lengths_of(files, path.as_str(), held.room()).await?),
+    };
+    Ok(Signal::Raw(held.recorded(*carrier, count).ok_or(Reason::Damaged)?))
+}
+
+/// Reads a file with nothing but lengths, and says how many there are.
+async fn lengths_of(files: &mut Files<'_>, path: &str, room: &mut [u32]) -> Result<usize> {
+    /// The longest number that one can be, and one more letter to see that a word is longer.
+    const WORD: usize = 8;
+    let mut file = files.open(path_of(path)?).await?;
+    let (mut bytes, mut kept, mut at, mut count) = ([0; 128], 0, 0, 0);
+    loop {
+        // The start of a word that goes on in the next part is still there.
+        let new = files.read(&mut file, at, &mut bytes[kept..]).await?;
+        at += new as u64;
+        let there = &bytes[..kept + new];
+        let is_last = kept + new < bytes.len();
+        let whole = match there.iter().rposition(u8::is_ascii_whitespace) {
+            _ if is_last => there.len(),
+            Some(end) if there.len() - end <= WORD => end,
+            _ => return Err(Reason::Damaged.into()),
+        };
+        for word in there[..whole].split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
+            let length = str::from_utf8(word).ok().and_then(Lengths::one).ok_or(Reason::Damaged)?;
+            *room.get_mut(count).ok_or(Reason::TooLong)? = length;
+            count += 1;
+        }
+        if is_last {
+            return Ok(count);
+        }
+        kept = there.len() - whole;
+        bytes.copy_within(whole.., 0);
     }
 }
 
@@ -1324,7 +1355,8 @@ async fn change<'f>(
     let change = match edit {
         Edit::Insert { .. } | Edit::Recognize { .. } => return recognize(files, path, Some(at), held).await,
         Edit::Replace { signal, .. } => {
-            return replace(files, path, at, given(signal, held).ok_or(Reason::Gone)?).await;
+            let signal = given(files, signal, held).await?;
+            return replace(files, path, at, signal).await;
         }
         Edit::Rename { name, .. } => {
             if is_taken(files, path, at, name.as_str()).await? {
@@ -1377,7 +1409,7 @@ async fn insert<'f>(
     let mut file = match files.open(path_of(path)?).await {
         Err(Error::NotFound) => {
             tell.fact(Found::Added { name: name.clone(), position: 1 }).await;
-            let signal = given(signal, held).ok_or(Reason::Gone)?;
+            let signal = given(files, signal, held).await?;
             let mut saving = files.save(path_of(path)?).await?;
             saving.write_text(header(KINDS[0].name, 1)).await?;
             saving.write_text(signal.lines(name.as_str())).await?;
@@ -1396,7 +1428,7 @@ async fn insert<'f>(
         tell.fact(Found::Free(free)).await;
         return Err(Reason::Taken.into());
     }
-    let signal = given(signal, held).ok_or(Reason::Gone)?;
+    let signal = given(files, signal, held).await?;
     let editor = scan(files, &mut file, Change::Insert { at, name: free.as_str(), signal }).await?;
     tell.fact(Found::Added { name: free.clone(), position: at.min(editor.count()) as u32 + 1 }).await;
     let mut pieces = editor.pieces().ok_or(Reason::Gone)?;

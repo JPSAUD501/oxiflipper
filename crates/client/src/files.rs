@@ -67,7 +67,7 @@ impl Device {
                 Done::FilesReplace(FilesReplaceResult { size: content.len() as u32 })
             }
             Operation::FilesFolder(asked) => {
-                self.change(|session| session.tell(Content::StorageMkdirRequest(MkdirRequest { path: asked.path })))?;
+                self.make_folder(&asked.path)?;
                 Done::FilesFolder(FilesFolderResult {})
             }
             Operation::FilesMove(asked) => {
@@ -96,6 +96,14 @@ impl Device {
             // It is not about a file, and `Device::run` does it.
             Operation::JobWait(_) => return Err(Problem::new(Code::Unsupported, Retry::Never).into()),
         })
+    }
+
+    pub(crate) fn make_folder(&self, path: &str) -> Result<(), Error> {
+        self.change(|session| session.tell(Content::StorageMkdirRequest(MkdirRequest { path: path.into() })))
+    }
+
+    pub(crate) fn delete(&self, path: &str) -> Result<(), Error> {
+        self.change(|session| session.delete(path, false))
     }
 
     /// All that is in a folder, in the order of the names.

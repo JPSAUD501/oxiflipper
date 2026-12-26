@@ -877,6 +877,22 @@ fn a_program_sends_timings_and_holds_a_button() {
     ] {
         assert_eq!(port.ask_for(&Request::InfraredSend(wrong)), Err(code), "{wrong:?}");
     }
+
+    // All that a signal can have, which no message has room for.
+    let all: Vec<u32> = (0..1023).map(|at| 400 + at % 7 * 100).collect();
+    let text: String = all.iter().map(|length| format!("{length} ")).collect();
+    port.world.put("infrared/long.txt", &text);
+    port.world.forget();
+    let from = |timings_file| Request::InfraredSend(InfraredSend { timings_file, ..Default::default() });
+    port.ask_for(&from("/ext/infrared/long.txt")).expect("nothing goes on");
+    port.wait(3000);
+    assert_eq!(lengths(&port)[1..], all);
+    port.wait(2000);
+    port.world.forget();
+    port.world.put("infrared/long.txt", &text.repeat(2));
+    port.ask_for(&from("/ext/infrared/long.txt")).expect("nobody read it yet");
+    port.wait(3000);
+    assert!(port.world.plays().is_empty(), "{}", port.read());
 }
 
 /// The names of the libraries, and a part of one of them, is all that an agent needs to look for a TV with the person.

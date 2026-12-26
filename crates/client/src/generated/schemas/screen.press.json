@@ -109,7 +109,6 @@
           },
           "rows": {
             "type": "array",
-            "maxItems": 5,
             "items": {
               "type": "object",
               "properties": {
@@ -184,7 +183,6 @@
         "properties": {
           "lines": {
             "type": "array",
-            "maxItems": 10,
             "items": {
               "type": "object",
               "properties": {
@@ -202,10 +200,17 @@
                 "is_from_outside"
               ]
             }
+          },
+          "next": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "Give it to \"screen.look\" as `first` for the lines that come after these. 0 when these were the last ones."
           }
         },
         "required": [
-          "lines"
+          "lines",
+          "next"
         ]
       },
       "ok": {
