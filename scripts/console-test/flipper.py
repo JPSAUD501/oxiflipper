@@ -52,6 +52,7 @@ class Device(boot.Flipper):
         with socket.create_server(("127.0.0.1", 0)) as free:
             self.port = free.getsockname()[1]
         super().__init__(firmware, card, ["--usbip", str(self.port)], PATIENCE)
+        self.has_cable = True
 
     def report(self) -> Report:
         ram = self.ram()
@@ -83,6 +84,7 @@ class Device(boot.Flipper):
 
     def cable(self, is_in: bool) -> None:
         """Its data and its power, as `flipperemu usb` does it."""
+        self.has_cable = is_in
         now = "on" if is_in else "off"
         answer = self.command(f"qom-set /machine/soc/usb attached {now}") + self.command(f"qom-set /machine/charger usb {now}")
         assert not answer.strip(), answer

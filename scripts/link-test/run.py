@@ -72,6 +72,8 @@ class Bridge:
             with suppress(TimeoutError):
                 line, _ = self.server.accept()
                 with line:
+                    if not self.device.has_cable:
+                        continue
                     try:
                         self.carry(line)
                     except (OSError, Refused) as problem:
@@ -141,7 +143,10 @@ class Agent:
 
     def pair(self) -> None:
         pairing = self.start("pair", "--name", NAME)
-        self.bridge.device.answers(2, held=1500)
+        try:
+            self.bridge.device.answers(2, held=1500)
+        except AssertionError as problem:
+            raise AssertionError(f"{problem} {self.end(pairing)} {self.bridge.problem!r}") from None
         code, said = self.end(pairing)
         assert code == WORKED, said
 

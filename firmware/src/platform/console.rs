@@ -16,7 +16,7 @@ use embassy_futures::{
     yield_now,
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, pipe::Pipe, signal::Signal};
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use oxiflipper_console::{Effect, Greeting, Shell, Trust, Work};
 use oxiflipper_device::{DeviceCommands, FileCommands};
 use oxiflipper_link::Program;
@@ -40,6 +40,8 @@ use crate::{
 const PACKET: usize = 64;
 /// How long the last answer may take before the device turns off or starts again.
 const LAST_WORDS: Duration = Duration::from_millis(100);
+/// How long the charger can take to notice a cable, which is **Assumed**.
+const CHARGER_KNOWS: Duration = Duration::from_millis(300);
 const GREETING: Greeting = Greeting { drawing: "", firmware: concat!("Oxiflipper ", env!("CARGO_PKG_VERSION")) };
 
 type Commands = (FileCommands<&'static Files>, DeviceCommands<Asked>);
@@ -210,6 +212,10 @@ impl Console {
             self.parts.users.plugged(has_cable);
             if let Either::Second(()) = select(power::cable(!has_cable), self.parts.users.doubted()).await {
                 power::look();
+                // The wires say it first, and then the charger may not know it yet.
+                if with_timeout(CHARGER_KNOWS, power::cable(!has_cable)).await.is_err() {
+                    power::look();
+                }
             }
         }
     }

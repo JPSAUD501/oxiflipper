@@ -151,7 +151,12 @@ impl Flipper {
         let known = Known::read(kept);
         let mut shell = Shell::of_scene(System::default(), Settings::new(Language::English, Turn::Landscape));
         shell.condition = Some(Condition { time: Text::of("14:32"), battery: Some(78), ..Condition::default() });
-        let can = Can::NONE.with(Part::Screen).with(Part::Files).with(Part::Connection).with(Part::Settings);
+        let can = Can::NONE
+            .with(Part::Screen)
+            .with(Part::Files)
+            .with(Part::Connection)
+            .with(Part::Settings)
+            .with(Part::FactoryReset);
         let mut flipper = Self {
             link: Link::new(Box::leak(Box::default()), can, known.pairings(), 7),
             shell,
@@ -431,26 +436,29 @@ fn whoever_types_is_asked_about_once_and_back_stops_them_too() {
 #[test]
 fn what_erases_asks_each_time_also_in_the_old_words() {
     let mut flipper = Flipper::new();
-    let id = flipper.paired("qFlipper");
+    let id = flipper.connect();
     let reset = |command_id| {
         let content = Content::SystemFactoryResetRequest(Default::default());
         Main { command_id, content: Some(content), ..Main::default() }.encode_length_delimited_to_vec()
     };
     for (command_id, keys, is_done) in [(2, &[Key::Ok][..], false), (3, &[Key::Down, Key::Ok], true)] {
         flipper.link.feed(id, &reset(command_id));
+        if command_id == 2 {
+            // Such a program has no name, so first it is asked whether it may act at all.
+            flipper.says_yes();
+        }
         flipper.wait(1_100);
-        assert!(!flipper.desk.has_reset, "the person is asked first");
+        let mut packet = [0; 64];
+        assert_eq!(flipper.link.take(id, &mut packet), 0, "the person is asked first: {packet:?}");
+        assert!(!flipper.desk.has_reset);
         for key in keys {
             // What erases is held.
-            if *key == Key::Ok {
-                flipper.hold(*key)
-            } else {
-                flipper.press(*key)
-            }
+            flipper.down(*key);
+            flipper.wait(if *key == Key::Ok { 1_500 } else { 100 });
+            flipper.shell.up(*key, flipper.now as u32);
             flipper.wait(1_000);
         }
         assert_eq!(flipper.desk.has_reset, is_done);
-        let mut packet = [0; 64];
         assert_eq!(flipper.link.take(id, &mut packet) > 0, !is_done, "only a no is answered");
     }
 
@@ -458,4 +466,26 @@ fn what_erases_asks_each_time_also_in_the_old_words() {
     flipper.wait(1_100);
     flipper.press(Key::Back);
     assert_eq!(flipper.desk.typist, Typist::default());
+}
+
+#[test]
+fn a_no_is_final_until_the_cable_was_out() {
+    for wait in [0, 50, 200, 1_000, 2_500, 5_000, 12_000] {
+        let mut flipper = Flipper::new();
+        let id = flipper.connect();
+        flipper.ask(id, 1, "pair", json!({ "program": "claude" }));
+        flipper.wait(1_000);
+        flipper.press(Key::Back);
+        flipper.wait(wait);
+        assert_eq!(problem(&flipper.heard(id)).0, "REFUSED");
+        flipper.link.close(id);
+        let id = flipper.connect();
+        assert_eq!(problem(&flipper.ask(id, 2, "pair", json!({ "program": "claude" }))).0, "REFUSED");
+        flipper.link.close(id);
+        flipper.link.ask_again(ActorWay::Usb);
+        let id = flipper.connect();
+        assert_eq!(flipper.ask(id, 3, "pair", json!({ "program": "claude" })), []);
+        flipper.says_yes();
+        assert!(flipper.heard(id).first().is_some_and(|(_, answer)| answer["token"].is_string()), "{wait}");
+    }
 }
