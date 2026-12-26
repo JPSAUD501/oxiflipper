@@ -521,7 +521,13 @@ impl Area for Subghz {
         };
         let is_awaited =
             matches!(place.screen, Screen::Asked(_) | Screen::Decode { is_on: true }) || self.is_sending_recording();
-        Nature { says, end, is_awaited, ..Nature::STILL }
+        // How far it may send is for whoever answers for it.
+        let is_only_for_person = match place.screen {
+            Screen::Region => place.row > 0,
+            Screen::Allow { .. } => true,
+            _ => false,
+        };
+        Nature { says, end, is_awaited, is_only_for_person, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
