@@ -70,7 +70,7 @@ fn sensed(mut area: Subghz) -> Subghz {
 }
 
 fn weather() -> Report {
-    Report::Weather(Reading::again(Sensor::NexusTh, 36, 0x7_81B1_F39, 0))
+    Report::Weather(Reading::again(Sensor::NexusTh, 36, 0x781B_1F39, 0))
 }
 
 /// Below zero, with a weak battery.

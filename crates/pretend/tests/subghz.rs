@@ -424,7 +424,7 @@ fn a_modulation_of_the_person_goes_with_what_is_heard_with_it() {
     stage.start(listen("Wide"));
     stage.give(&pressed(&remote(7)));
     stage.run_for(1_000);
-    stage.give(&nexus(0x0781_B1F3_9));
+    stage.give(&nexus(0x781B_1F39));
     let found = stage.stop(Why::Person);
     let [Found::Heard(gate), Found::Heard(sensor)] = &found[..] else { panic!("{found:?}") };
     assert_eq!(stage.does(save(What::Heard(gate.at), "Gate")).0, Ok(()));
@@ -523,9 +523,9 @@ fn a_sensor_has_one_row_with_what_it_says_now_and_its_file_opens() {
     let room = Room::new();
     let mut stage = Stage::new(&room);
     stage.start(LISTEN);
-    stage.give(&nexus(0x0781_B1F3_9));
+    stage.give(&nexus(0x781B_1F39));
     stage.run_for(40_000);
-    stage.give(&nexus(0x0780_CDF2_D));
+    stage.give(&nexus(0x780C_DF2D));
     let found = stage.stop(Why::Person);
     let [Found::Heard(first), Found::Heard(now)] = &found[..] else { panic!("{found:?}") };
     let gist = |hundredths, percent| Gist::Weather {
