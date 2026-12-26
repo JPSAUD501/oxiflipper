@@ -42,6 +42,7 @@ oxiflipper-hid = { path = "../protocols/hid" }
 oxiflipper-kept.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
+oxiflipper-packages.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-rescue.workspace = true
@@ -54,6 +55,7 @@ oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
 oxiflipper-usb.workspace = true
 oxiflipper-whole.workspace = true
 

@@ -9,15 +9,19 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod after;
 mod card;
 mod hand;
+mod install;
 mod last;
 mod look;
 mod package;
 pub mod words;
 
+pub use after::{told, untold};
 pub use card::{OnCard, beside, is_file, kilobytes, path};
 pub use hand::{Asker, Ports, Word, is_too_low, leave_word, restart};
+pub use install::{Against, Agreed, Parts, RadioStack, Stayed, Weighed, Yes, hand_over, too_low, weigh};
 pub use last::{Asked, Last, Outcome, last, put_back_for, screen_after};
 pub use look::{NEWS, Walk, describe, described};
 pub use package::{Package, Packages, Place, Radios, Version, called, version, version_of};

@@ -11,9 +11,9 @@ use crate::{ASKED, OnCard, Place, VERSION, path};
 /// With less than this many percent and no cable the power could end in the middle.
 const ENOUGH: u8 = 30;
 /// Long enough for the last picture to get to the display, which keeps it over the restart.
-const LAST_PICTURE: u64 = 500;
+pub(crate) const LAST_PICTURE: u64 = 500;
 /// A device that is still here after this did not start again.
-const RESTART: u64 = 5_000;
+pub(crate) const RESTART: u64 = 5_000;
 
 /// The parts of the device that this needs.
 #[derive(Clone, Copy)]
@@ -66,7 +66,7 @@ pub async fn leave_word(card: &mut OnCard<'_, '_>, place: &Place, word: Word<'_>
     if there[..count] == *pointer.as_str().as_bytes() { Ok(()) } else { Err(Error::Damaged) }
 }
 
-async fn save(card: &mut OnCard<'_, '_>, name: &str, text: &str) -> Result<(), Error> {
+pub(crate) async fn save(card: &mut OnCard<'_, '_>, name: &str, text: &str) -> Result<(), Error> {
     let mut saving = card.files.save(path(name)?).await?;
     saving.write(text.as_bytes()).await?;
     saving.finish().await

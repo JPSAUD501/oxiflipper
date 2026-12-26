@@ -2343,6 +2343,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-nfc",
+ "oxiflipper-packages",
  "oxiflipper-parts",
  "oxiflipper-ports",
  "oxiflipper-qrcode",
@@ -2361,6 +2362,7 @@ dependencies = [
  "oxiflipper-type4",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
+ "oxiflipper-update",
  "oxiflipper-usb",
  "oxiflipper-whole",
  "panic-probe",
@@ -2912,9 +2914,11 @@ dependencies = [
 name = "oxiflipper-packages"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bundle",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-ui",
