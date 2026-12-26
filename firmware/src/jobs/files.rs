@@ -10,12 +10,7 @@ use oxiflipper_ports::{Card, Disk, ImageSlot, Images, Stop, serve};
 use oxiflipper_storage::{Storage, sd};
 use oxiflipper_ui::{Ending, Permit, oxi::ProblemCode};
 
-use crate::{
-    arena::Arena,
-    card::Socket,
-    placed::Placed,
-    ports::clock::Ticking,
-};
+use crate::{arena::Arena, card::Socket, placed::Placed, ports::clock::Ticking};
 
 /// Does one work of the area, until it is done, or until `stop` says so. The card and the arena have nothing of it when
 /// this is over, also when it is dropped halfway.

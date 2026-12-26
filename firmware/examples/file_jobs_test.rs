@@ -272,12 +272,7 @@ static REPORT: Report = Report {
     title: Words::new(),
     says: Words::new(),
     answers: [const {
-        Answer {
-            ending: AtomicU32::new(0),
-            took: AtomicU32::new(0),
-            number: AtomicU32::new(0),
-            words: Words::new(),
-        }
+        Answer { ending: AtomicU32::new(0), took: AtomicU32::new(0), number: AtomicU32::new(0), words: Words::new() }
     }; ASKS],
 };
 

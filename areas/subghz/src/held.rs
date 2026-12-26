@@ -85,13 +85,7 @@ fn nothing<T: Copy, const COUNT: usize>() -> [Option<T>; COUNT] {
 
 impl Default for Held {
     fn default() -> Self {
-        Self {
-            items: nothing(),
-            makers: nothing(),
-            tunings: nothing(),
-            bits: BinRaw::EMPTY,
-            last: 0,
-        }
+        Self { items: nothing(), makers: nothing(), tunings: nothing(), bits: BinRaw::EMPTY, last: 0 }
     }
 }
 
