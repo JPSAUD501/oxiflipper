@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use oxiflipper_animations::{Act, Bench, Paused, Piece, Play, Tools, play};
+use oxiflipper_animations::{Act, Bench, Paused, Picture, Piece, Play, Tools, play};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_design::{Canvas, Frame, Moment, Text, Turn};
 use oxiflipper_packs::{Conditions, Pace, Stay};
@@ -18,6 +18,7 @@ struct Room {
     desks: [Desk; 2],
     jobs: Runner<Play, Piece, 2>,
     act: RefCell<Act>,
+    next: RefCell<Picture>,
     ended: RefCell<Option<Result<(), Error>>>,
 }
 
@@ -28,6 +29,7 @@ impl Room {
             desks: [Desk::new(), Desk::new()],
             jobs: Runner::new(),
             act: RefCell::default(),
+            next: RefCell::default(),
             ended: RefCell::default(),
         }
     }
@@ -64,7 +66,7 @@ impl Room {
         let mut frame = Frame::new();
         // The bubble would be over it.
         let mut silent = act.clone();
-        silent.hear(Piece::Bubble(None));
+        silent.hear(Piece::Bubble(None), &mut Picture::new());
         silent.draw(&mut Canvas::new(&mut frame, Turn::Landscape, Moment::default()));
         ((0..16).find(|x| frame.is_dark(*x, 56)), act.says().map(str::to_owned))
     }
@@ -111,7 +113,7 @@ fn all_of(room: &Room) -> Tasks<'_> {
     tasks.add(async {
         loop {
             if let (_, News::Fact(piece)) = room.jobs.news().await {
-                room.act.borrow_mut().hear(piece);
+                room.act.borrow_mut().hear(piece, &mut room.next.borrow_mut());
             }
         }
     });

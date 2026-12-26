@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::ops::RangeInclusive;
+use core::{mem, ops::RangeInclusive};
 use oxiflipper_stays::Stays;
 
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Weight};
@@ -8,13 +8,35 @@ use oxiflipper_packs::{Bubble, Size, Stood, Tail};
 
 use crate::{Paused, Piece};
 
-/// What the screen has of an animation: the picture that shows and the next one, and what the dolphin says.
+/// A picture of an animation, as it comes.
+#[derive(Clone, Stays)]
+pub struct Picture {
+    size: Option<Size>,
+    dots: [u8; Size::MOST_BYTES],
+}
+
+impl Default for Picture {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Picture {
+    pub const fn new() -> Self {
+        Self { size: None, dots: [0; Size::MOST_BYTES] }
+    }
+
+    fn drawing(&self) -> Option<Drawing<'_>> {
+        let size = self.size?;
+        Drawing::of(size.width().into(), size.height().into(), &self.dots)
+    }
+}
+
+/// What the screen has of an animation: the picture that shows, and what the dolphin says. The next picture is apart,
+/// because it is only there while something plays.
 #[derive(Clone, Stays)]
 pub struct Act {
-    pictures: [[u8; Size::MOST_BYTES]; 2],
-    sizes: [Option<Size>; 2],
-    /// Which of the two shows.
-    shown: usize,
+    shown: Picture,
     bubble: Option<Bubble>,
     speaks: bool,
     /// The one that plays, and where it is.
@@ -32,36 +54,28 @@ impl Act {
     const TAIL: i32 = 4;
 
     pub const fn new() -> Self {
-        Self {
-            pictures: [[0; Size::MOST_BYTES]; 2],
-            sizes: [None; 2],
-            shown: 0,
-            bubble: None,
-            speaks: false,
-            plays: None,
-        }
+        Self { shown: Picture::new(), bubble: None, speaks: false, plays: None }
     }
 
-    /// Whether another picture shows now.
-    pub fn hear(&mut self, piece: Piece) -> bool {
-        let next = 1 - self.shown;
+    /// Whether another picture shows now. `next` is the same one from the beginning of a [`play`](crate::play) to its end.
+    pub fn hear(&mut self, piece: Piece, next: &mut Picture) -> bool {
         match piece {
             Piece::Begins(name) => self.plays = Some(Paused { name, stood: Stood::default() }),
             Piece::Stands => {
                 *self = Self::new();
                 return true;
             }
-            Piece::Size(size) => self.sizes[next] = Some(size),
+            Piece::Size(size) => next.size = Some(size),
             Piece::Dots { at, dots } => {
                 let from = usize::from(at) * Piece::DOTS;
-                if let Some(place) = self.pictures[next].get_mut(from..from + Piece::DOTS) {
+                if let Some(place) = next.dots.get_mut(from..from + Piece::DOTS) {
                     place.copy_from_slice(&dots);
                 }
             }
             Piece::Bubble(bubble) => (self.bubble, self.speaks) = (bubble, false),
             Piece::Shows { is_other, speaks, stood } => {
                 if is_other {
-                    self.shown = next;
+                    mem::swap(&mut self.shown, next);
                 }
                 self.speaks = speaks;
                 if let Some(plays) = &mut self.plays {
@@ -80,7 +94,7 @@ impl Act {
 
     /// There is no picture before the first one came, and when none can be read.
     pub fn has_picture(&self) -> bool {
-        self.picture().is_some()
+        self.shown.size.is_some()
     }
 
     /// What the dolphin says now.
@@ -88,15 +102,10 @@ impl Act {
         self.bubble.as_ref().filter(|_| self.speaks).map(|bubble| bubble.text.as_str())
     }
 
-    fn picture(&self) -> Option<Drawing<'_>> {
-        let size = self.sizes[self.shown]?;
-        Drawing::of(size.width().into(), size.height().into(), &self.pictures[self.shown])
-    }
-
     /// The picture stands on the lower edge, where its author put it, and a bubble goes over it. Held upright there is only
     /// room for half of it, so it is drawn at half its size, with the words below.
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let Some(picture) = self.picture() else { return };
+        let Some(picture) = self.shown.drawing() else { return };
         if !canvas.is_portrait() {
             canvas.draw(&picture, 0, canvas.height() - picture.height());
             if let Some(bubble) = self.bubble.as_ref().filter(|_| self.speaks) {

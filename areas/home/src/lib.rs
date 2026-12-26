@@ -11,14 +11,15 @@ mod guests;
 mod menu;
 mod record;
 mod rows;
+mod shared;
 mod start;
 mod tabs;
 mod words;
 mod work;
 
 use oxiflipper_design::{
-    Action, Content, Details, Icon, Key, Line, Message, Name, Picture, Progress, Scroll, Signal, Style, Touch, Turn,
-    View, brand::MARK,
+    Action, Content, Details, Icon, Key, Label, Line, Message, Name, Picture, Progress, Scroll, Signal, Style, Touch,
+    Turn, View, brand::MARK,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, List, find, label};
@@ -29,15 +30,17 @@ use oxiflipper_ui::{
 };
 
 use dolphin::Stage;
+use oxiflipper_animations::Picture as NextPicture;
 use record::Record;
 use rows::Rows;
+use shared::Shared;
 use start::Start;
 use tabs::Tab;
 use words::*;
 
 pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, NO_POWER, Notice, OTHER_VERSION, crash};
 pub use record::Fact;
-pub use work::{Edge, Found, Shelf, Work, run};
+pub use work::{Edge, Found, Part, Shelf, Work, run};
 
 /// How long the picture of a new level stands, in milliseconds.
 const CELEBRATES: u32 = 3_000;
@@ -55,9 +58,10 @@ pub struct Home {
     selected: [usize; Tab::ALL.len()],
     /// Of the tab that is on.
     rows: Rows,
-    record: Record,
-    /// What the person opened from here, until it is known whether it opened.
-    led: Option<Target>,
+    shared: Shared,
+    /// What the person opened from here, until it is known whether it opened. On a screen about one thing it is that one,
+    /// and nothing opens from there.
+    about: Option<Target>,
     stage: Stage,
     /// The selected place of the menu, for who does not have the tabs.
     on_menu: usize,
@@ -81,7 +85,6 @@ enum Under {
     Menu(Style),
 }
 
-#[allow(clippy::large_enum_variant, reason = "there is one of it, and no heap to put the path in")]
 #[derive(Stays)]
 enum Screen {
     /// The one that the person chose, which is known once the settings are back.
@@ -111,18 +114,15 @@ enum Screen {
     Gone {
         from: Under,
         list: List,
-        target: Target,
     },
     Removed {
         from: Under,
         list: List,
-        target: Target,
         row: usize,
     },
+    /// Something did not open.
     Problem {
         from: Under,
-        /// What did not open, by its name. It is ours for a place.
-        target: Target,
         why: Why,
     },
     Start(Start),
@@ -148,8 +148,8 @@ impl Home {
             tab: Tab::Favorites,
             selected: [0; Tab::ALL.len()],
             rows: Rows::default(),
-            record: Record::default(),
-            led: None,
+            shared: Shared::default(),
+            about: None,
             stage: Stage::new(),
             on_menu: 0,
             tabs_from: None,
@@ -179,7 +179,24 @@ impl Home {
     /// Those of another tab are not known yet.
     fn hold_rows(&mut self, tab: Tab) {
         if self.tab != tab {
-            (self.tab, self.rows) = (tab, Rows::default());
+            self.tab = tab;
+            self.forget_rows();
+        }
+    }
+
+    fn forget_rows(&mut self) {
+        self.rows = Rows::default();
+        self.shared.forget_rows();
+    }
+
+    fn put_row(&mut self, index: usize, target: &Target, is_there: bool) -> bool {
+        let near = if matches!(self.screen, Screen::Menu { .. }) { self.row_near() } else { self.selected() };
+        self.shared.rows_mut().is_some_and(|rows| self.rows.put(rows, index, (target, is_there), near))
+    }
+
+    fn has_rows(&mut self, count: usize) {
+        if let Some(rows) = self.shared.rows_mut() {
+            self.rows.is_read(rows, count);
         }
     }
 
@@ -188,7 +205,17 @@ impl Home {
         Change::Opened.into()
     }
 
+    const fn is_about_one(&self) -> bool {
+        matches!(self.screen, Screen::Gone { .. } | Screen::Removed { .. } | Screen::Problem { .. })
+    }
+
+    fn goes_about(&mut self, target: Target, screen: Screen) -> Step {
+        self.about = Some(target);
+        self.goes(screen)
+    }
+
     fn back_to(&mut self, from: Under) -> Step {
+        self.about = None;
         match from {
             Under::Tabs => self.screen = Screen::Tabs,
             Under::Dolphin => self.screen = Screen::Dolphin,
@@ -205,9 +232,8 @@ impl Home {
     /// As if the device had just started, on this screen. Only the dolphin goes on where it stood.
     fn begin_on(&mut self, screen: Screen) {
         (self.screen, self.tab, self.selected) = (screen, Tab::Favorites, [0; Tab::ALL.len()]);
-        self.rows = Rows::default();
-        self.record = Record::default();
-        (self.led, self.on_menu, self.tabs_from) = (None, 0, None);
+        self.forget_rows();
+        (self.about, self.on_menu, self.tabs_from) = (None, 0, None);
         self.stage.try_again();
     }
 
@@ -226,7 +252,7 @@ impl Home {
 
     fn fail(&mut self, target: Target, why: Why) -> Step {
         let from = self.under();
-        self.goes(Screen::Problem { from, target, why })
+        self.goes_about(target, Screen::Problem { from, why })
     }
 
     /// The list could not be changed.
@@ -260,7 +286,7 @@ impl Home {
             Target::Folder(path) => Route::Spot(Spot::new("files").about(path.clone())),
             Target::Mod(name) => Route::Spot(Spot::new("mods").about(Line::of(name.as_str()))),
         };
-        self.led = Some(target.clone());
+        self.about = Some(target.clone());
         Step::Go(route)
     }
 
@@ -290,7 +316,7 @@ impl Home {
             }
         };
         if around.has(page) {
-            self.led = Some(target.clone());
+            self.about = Some(target.clone());
             Step::Go(Route::to(page))
         } else {
             self.fail(target.clone(), Why::NotHere)
@@ -325,7 +351,8 @@ impl Home {
         }
     }
 
-    fn remove(&mut self, from: Under, list: List, target: Target, around: &mut Around<'_, '_, NoOptions>) -> Step {
+    fn remove(&mut self, from: Under, list: List, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let Some(target) = self.about.clone() else { return self.back_to(from) };
         let home = match list {
             List::Favorites => around.favorites(),
             List::Menu => &mut around.home().menu,
@@ -333,20 +360,14 @@ impl Home {
         let removed = home.remove(&target);
         self.rows.read_again();
         match removed {
-            Ok(Some(row)) => self.goes(Screen::Removed { from, list, target, row }),
+            Ok(Some(row)) => self.goes_about(target, Screen::Removed { from, list, row }),
             Ok(None) => self.back_to(from),
             Err(code) => self.not_saved(target, code, around),
         }
     }
 
-    fn put_back(
-        &mut self,
-        from: Under,
-        list: List,
-        target: Target,
-        row: usize,
-        around: &mut Around<'_, '_, NoOptions>,
-    ) -> Step {
+    fn put_back(&mut self, from: Under, list: List, row: usize, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let Some(target) = self.about.clone() else { return self.back_to(from) };
         let home = match list {
             List::Favorites => around.favorites(),
             List::Menu => &mut around.home().menu,
@@ -404,7 +425,12 @@ impl Home {
         to.view("passport", &View { action: Some(Action::press(sight.say(does))), more, ..view });
     }
 
-    fn show_problem(&self, target: &Target, why: Why, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The name of what the screen is about. It is ours for a place.
+    fn name_of(&self, language: Language) -> Label<'_> {
+        self.about.as_ref().map_or(Name("").into(), |target| label(target, language))
+    }
+
+    fn show_problem(&self, why: Why, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (icon, heading, body) = match why {
             Why::TooMany => (Icon::Warning, DOES_NOT_OPEN, TOO_MANY),
             Why::NotHere => (Icon::Warning, DOES_NOT_OPEN, NOT_MADE),
@@ -412,7 +438,7 @@ impl Home {
         };
         let (heading, body) = (sight.say(heading), sight.say(body));
         let message = Message { picture: Picture::Icon(icon), heading, body, progress: None };
-        to.view("problem", &View::new(label(target, sight.language()), Content::Message(message)));
+        to.view("problem", &View::new(self.name_of(sight.language()), Content::Message(message)));
     }
 }
 
@@ -537,26 +563,25 @@ impl Area for Home {
                     if has_page { (press(CHOOSE_ONE), press(LOCK_NOW)) } else { (press(LOCK_NOW), None) };
                 to.view("lock.none", &View { action, right, ..View::new(sight.say(LOCK), content) });
             }
-            Screen::Gone { target, .. } => {
+            Screen::Gone { .. } => {
                 let content = message(Picture::Icon(Icon::Warning), NOT_THERE, MOVED);
                 let action = press(REMOVE).map(Action::commits);
-                to.view("gone", &View { action, ..View::new(label(target, sight.language()), content) });
+                to.view("gone", &View { action, ..View::new(self.name_of(sight.language()), content) });
             }
-            Screen::Removed { target, .. } => {
+            Screen::Removed { .. } => {
                 let content = message(Picture::Icon(Icon::Check), REMOVED, NOTHING_MORE);
-                to.view(
-                    "removed",
-                    &View { action: press(UNDO), ..View::new(label(target, sight.language()), content) },
-                );
+                to.view("removed", &View { action: press(UNDO), ..View::new(self.name_of(sight.language()), content) });
             }
-            Screen::Problem { target, why, .. } => self.show_problem(target, *why, to, sight),
+            Screen::Problem { why, .. } => self.show_problem(*why, to, sight),
             Screen::Start(start) => start.show(to, sight),
             Screen::Record { is_read, scroll } => {
-                let (facts, count) = self.record.facts(sight.language());
-                let content = match (is_read, count) {
+                let read = self.shared.record().map(|record| record.facts(sight.language()));
+                let content = match (is_read, &read) {
                     (false, _) => Content::Loading(sight.say(OPENING)),
-                    (true, 0) => message(Picture::Icon(Icon::Warning), NOT_THERE, MOVED),
-                    (true, count) => Content::Details(Details { facts: &facts[..count], scroll }),
+                    (true, Some((facts, count))) if *count > 0 => {
+                        Content::Details(Details { facts: &facts[..*count], scroll })
+                    }
+                    (true, _) => message(Picture::Icon(Icon::Warning), NOT_THERE, MOVED),
                 };
                 to.view("record", &View::new(sight.say(DETAILS), content));
             }
@@ -601,13 +626,13 @@ impl Area for Home {
                 around.asks(Wish::LockKeys);
                 self.back_to(from)
             }
-            Screen::Gone { from, list, target } if is_ok => {
-                let (from, list, target) = (*from, *list, target.clone());
-                self.remove(from, list, target, around)
+            Screen::Gone { from, list } if is_ok => {
+                let (from, list) = (*from, *list);
+                self.remove(from, list, around)
             }
-            Screen::Removed { from, list, target, row } if is_ok => {
-                let (from, list, target, row) = (*from, *list, target.clone(), *row);
-                self.put_back(from, list, target, row, around)
+            Screen::Removed { from, list, row } if is_ok => {
+                let (from, list, row) = (*from, *list, *row);
+                self.put_back(from, list, row, around)
             }
             Screen::Start(start) => match start.touch(touch, is_ok, around) {
                 start::Next::Stays(change) => change.into(),
@@ -676,12 +701,12 @@ impl Area for Home {
     fn work(&self) -> Option<Work> {
         match &self.screen {
             Screen::First | Screen::Tabs => {
-                self.tab.source().and_then(|source| self.rows.work(source, self.selected()))
+                self.tab.source().and_then(|source| self.rows.work(self.shared.rows(), source, self.selected()))
             }
             Screen::Dolphin => self.stage.work().map(Work::Play),
             Screen::Menu { style } => {
                 let seen = menu::seen(*style, self.on_menu, self.turn);
-                self.rows.work_to_see(rows::Source::List(List::Menu), seen)
+                self.rows.work_to_see(self.shared.rows(), rows::Source::List(List::Menu), seen, self.row_near())
             }
             Screen::Start(start) if start.wants_things() => Some(Work::Things),
             Screen::Record { is_read: false, .. } => Some(Work::Record),
@@ -690,17 +715,31 @@ impl Area for Home {
     }
 
     fn begins(&mut self, work: &Work) {
-        if matches!(work, Work::Rows { .. } | Work::Files { .. }) {
-            self.rows.begins(work);
+        match work {
+            Work::Rows { from, .. } | Work::Files(Part { from, .. }) => {
+                self.rows.begins(*from);
+                if self.shared.rows().is_none() {
+                    self.shared = Shared::default();
+                }
+            }
+            Work::Play(_) => {
+                self.rows = Rows::default();
+                self.shared = Shared::Next(NextPicture::new());
+            }
+            Work::Record => {
+                self.rows = Rows::default();
+                self.shared = Shared::Record(Record::default());
+            }
+            Work::Things => {}
         }
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, NoOptions>) -> Step {
         self.begin(around);
-        let is_of_tabs = matches!(work, Work::Rows { .. } | Work::Files { .. });
+        let is_of_tabs = matches!(work, Work::Rows { .. } | Work::Files(_));
         match told {
             Told::Found(Found::Row { index, target, is_there }) if is_of_tabs => {
-                let is_other = self.rows.put(rows::Entry { index, target, is_there });
+                let is_other = self.put_row(index, &target, is_there);
                 // What OK acts on is another thing now.
                 let has = |screen: &str| around.has(screen);
                 let selected = match self.screen {
@@ -711,13 +750,15 @@ impl Area for Home {
             }
             Told::Found(Found::Count(count)) if is_of_tabs => {
                 let had = self.rows.count.replace(count);
-                self.rows.is_read(count);
+                self.has_rows(count);
                 let selected = &mut self.selected[self.tab as usize];
                 *selected = (*selected).min(count.saturating_sub(1));
                 if had == Some(count) { Change::Stay.into() } else { Change::Moved.into() }
             }
             Told::Found(Found::Piece(piece)) => {
-                self.stage.hear(piece);
+                if let Shared::Next(next) = &mut self.shared {
+                    self.stage.hear(piece, next);
+                }
                 Change::Stay.into()
             }
             Told::Found(Found::Things(has_some)) => {
@@ -727,7 +768,9 @@ impl Area for Home {
                 Change::Moved.into()
             }
             Told::Found(Found::Fact(fact, value)) => {
-                self.record.put(fact, value);
+                if let Shared::Record(record) = &mut self.shared {
+                    record.put(fact, value);
+                }
                 Change::Stay.into()
             }
             Told::Over(ending) if is_of_tabs => {
@@ -758,7 +801,7 @@ impl Area for Home {
         self.begin(around);
         self.stage.try_again();
         self.rows.read_again();
-        let target = self.led.take();
+        let target = if self.is_about_one() { None } else { self.about.take() };
         match (with, target) {
             (Returned::NotOpened(ProblemCode::TooManyOpen), Some(target)) => self.fail(target, Why::TooMany),
             (Returned::NotOpened(_), Some(target)) => self.fail(target, Why::NotHere),
@@ -785,7 +828,8 @@ impl Area for Home {
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         tabs::scenes(give);
         let from = Under::Tabs;
-        let gone = || Target::Thing(Line::of("/ext/subghz/Garagem.sub"));
+        let gone = Target::Thing(Line::of("/ext/subghz/Garagem.sub"));
+        let about = |screen| Self { about: Some(gone.clone()), ..Self::on(screen) };
         Stage::scenes(&mut |words, stage| give(words, Self { stage, ..Self::on(Screen::Dolphin) }));
         Self::menu_scenes(give);
         give("", Self::on(Screen::Arrows));
@@ -794,14 +838,14 @@ impl Area for Home {
         give("all-points", Self::on(Screen::Passport { from, shows_all: true }));
         give("", Self::on(Screen::Level { from }));
         give("", Self::on(Screen::NoPasscode { from }));
-        give("", Self::on(Screen::Gone { from, list: List::Favorites, target: gone() }));
-        give("", Self::on(Screen::Removed { from, list: List::Favorites, target: gone(), row: 0 }));
+        give("", about(Screen::Gone { from, list: List::Favorites }));
+        give("", about(Screen::Removed { from, list: List::Favorites, row: 0 }));
         for (words, why) in [("too-many", Why::TooMany), ("not-here", Why::NotHere), ("not-saved", Why::NotSaved)] {
-            give(words, Self::on(Screen::Problem { from, target: gone(), why }));
+            give(words, about(Screen::Problem { from, why }));
         }
         Start::scenes(&mut |start| give("", Self::on(Screen::Start(start))));
         let read = || Screen::Record { is_read: true, scroll: Scroll::default() };
-        give("", Self { record: Record::made_up(), ..Self::on(read()) });
+        give("", Self { shared: Shared::Record(Record::made_up()), ..Self::on(read()) });
         give("nothing-kept", Self::on(read()));
     }
 }

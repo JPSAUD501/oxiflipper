@@ -106,6 +106,11 @@ impl Home {
         }
     }
 
+    /// The row of the list where the person is, or the nearest one to a tab.
+    pub(crate) fn row_near(&self) -> usize {
+        self.on_menu.saturating_sub(PLACES.len())
+    }
+
     fn menu_count(&self, has: &dyn Fn(&str) -> bool) -> usize {
         self.count(has) + PLACES.len()
     }
@@ -208,7 +213,7 @@ impl Home {
         };
         let Some((target, is_there)) = self.target(row, &has) else { return Change::Stay.into() };
         if !is_there {
-            return self.goes(Screen::Gone { from: self.under(), list: List::Menu, target });
+            return self.goes_about(target, Screen::Gone { from: self.under(), list: List::Menu });
         }
         let takes_a_hold = matches!(&target, Target::Action(name)
             if Does::find(name.as_str()).is_some_and(|does| held_wish(does, around.has(TURN_OFF_PAGE)).is_some()));

@@ -10,12 +10,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, MENU, TABS, icon, label};
 use oxiflipper_ui::{Around, Change, NoOptions, Route, SdCard, Shown, Sight, Stays, Step, Target, Wish};
 
-use crate::{
-    Home, Screen, TURN_OFF_PAGE, Under,
-    rows::{Entry, Source},
-    words::*,
-    work::Shelf,
-};
+use crate::{Home, Screen, TURN_OFF_PAGE, Under, rows::Source, words::*, work::Shelf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Tab {
@@ -156,7 +151,7 @@ impl Home {
     pub(crate) fn target(&self, index: usize, has: &dyn Fn(&str) -> bool) -> Option<(Target, bool)> {
         match self.tab {
             Tab::More if self.rows.count.is_none() => first_menu(has).nth(index).map(|target| (target, true)),
-            _ => self.rows.get(index).map(|entry| (entry.target.clone(), entry.is_there)),
+            _ => self.shared.rows().and_then(|rows| rows.get(index)),
         }
     }
 
@@ -302,7 +297,7 @@ impl Home {
         match self.instead(around.card()) {
             Instead::Nothing => {}
             Instead::Failed => {
-                self.rows = Default::default();
+                self.forget_rows();
                 return Change::Moved.into();
             }
             Instead::NoCard | Instead::NotRead | Instead::Loading => return Change::Stay.into(),
@@ -318,20 +313,20 @@ impl Home {
         let selected = within(self.selected(), count);
         if self.tab == Tab::Read {
             let Some((_, screen)) = Reads::there(&has).nth(selected) else { return Change::Stay.into() };
-            self.led = Some(Target::Place(Text::of(TABS[0].name)));
+            self.about = Some(Target::Place(Text::of(TABS[0].name)));
             return Step::Go(Route::to(screen));
         }
         let Some((target, is_there)) = self.target(selected, &has) else { return Change::Stay.into() };
         let is_held = touch == Touch::Hold(Key::Ok);
         match (&target, self.tab.source()) {
             (_, Some(Source::List(list))) if !is_there => {
-                return self.goes(Screen::Gone { from: Under::Tabs, list, target });
+                return self.goes_about(target, Screen::Gone { from: Under::Tabs, list });
             }
             (Target::Thing(path), _)
                 if is_held && Kind::of(path.as_str()).is_some_and(|kind| kind.at_once.is_some()) =>
             {
                 let route = Route::Use(path.clone());
-                self.led = Some(target);
+                self.about = Some(target);
                 return Step::Go(route);
             }
             (Target::Action(name), _) => {
@@ -375,10 +370,10 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
         let mut count = 0;
         for target in targets {
             let is_there = !matches!(&target, Target::Thing(path) if path.as_str().ends_with("Praia.sub"));
-            home.rows.put(Entry { index: count, target, is_there });
+            home.put_row(count, &target, is_there);
             count += 1;
         }
-        home.rows.is_read(count);
+        home.has_rows(count);
         home
     };
     let favorites = || {

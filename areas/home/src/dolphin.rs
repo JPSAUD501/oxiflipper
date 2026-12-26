@@ -2,7 +2,7 @@
 
 //! The dolphin of the home screen: the animations of the card, what it has to say, and how it goes up a level.
 
-use oxiflipper_animations::{Act, Piece, Play, balloon, balloon_size};
+use oxiflipper_animations::{Act, Picture, Piece, Play, balloon, balloon_size};
 use oxiflipper_design::{Action, Align, Area, Canvas, Content, Ink, LINE, Text, View, Weight, brand::MARK};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
@@ -128,8 +128,8 @@ impl Stage {
         self.play.others = self.play.others.wrapping_add(1);
     }
 
-    pub fn hear(&mut self, piece: Piece) {
-        self.act.hear(piece);
+    pub fn hear(&mut self, piece: Piece, next: &mut Picture) {
+        self.act.hear(piece, next);
     }
 
     pub fn is_over(&mut self) {
@@ -178,8 +178,8 @@ impl Stage {
         ] {
             give(words, Self { saying: Some(saying), ..Self::new() });
         }
-        let mut stage = Self::new();
-        Self::made_up(&mut |piece| stage.hear(piece));
+        let (mut stage, mut next) = (Self::new(), Picture::new());
+        Self::made_up(&mut |piece| stage.hear(piece, &mut next));
         give("an-animation", stage);
     }
 
