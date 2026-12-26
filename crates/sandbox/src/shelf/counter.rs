@@ -213,16 +213,11 @@ impl Counter {
         .await;
     }
 
-    fn poll_question(&self, cx: &mut Context<'_>) -> Poll<Question> {
-        self.keeper.register(cx.waker());
+    fn question(&self) -> Option<Question> {
         let mut inner = self.inner.borrow_mut();
-        match inner.question.take().filter(|_| inner.state == State::Asked) {
-            Some(question) => {
-                inner.state = State::Served;
-                Poll::Ready(question)
-            }
-            None => Poll::Pending,
-        }
+        let question = inner.question.take()?;
+        inner.state = State::Served;
+        Some(question)
     }
 }
 
@@ -276,17 +271,36 @@ impl Counters {
         Self { front: Counter::new(), asked: Counter::new() }
     }
 
-    /// The next question, and where it was asked.
-    pub(super) async fn next(&self) -> (&Counter, Question) {
+    /// Comes back when somebody asks for something.
+    pub async fn wanted(&self) {
+        let counters = [&self.front, &self.asked];
         poll_fn(|cx| {
-            for counter in [&self.front, &self.asked] {
-                if let Poll::Ready(question) = counter.poll_question(cx) {
-                    return Poll::Ready((counter, question));
-                }
-            }
-            Poll::Pending
+            counters.iter().for_each(|counter| counter.keeper.register(cx.waker()));
+            let is_asked = counters.iter().any(|counter| counter.inner.borrow().question.is_some());
+            if is_asked { Poll::Ready(()) } else { Poll::Pending }
         })
-        .await
+        .await;
+    }
+
+    /// Whoever asks hears that it did not work. It is for when there is no memory to answer.
+    pub fn refuse(&self) {
+        while let Some((counter, _)) = self.question() {
+            counter.finish(Err(Trouble::Failed));
+        }
+    }
+
+    /// The next question, and where it was asked.
+    pub(super) fn question(&self) -> Option<(&Counter, Question)> {
+        [&self.front, &self.asked].into_iter().find_map(|counter| Some((counter, counter.question()?)))
+    }
+
+    pub(super) async fn next(&self) -> (&Counter, Question) {
+        loop {
+            match self.question() {
+                Some(next) => return next,
+                None => self.wanted().await,
+            }
+        }
     }
 
     pub(super) fn is_front(&self, counter: &Counter) -> bool {

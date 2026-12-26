@@ -12,6 +12,7 @@ use oxiflipper_storage::{Error, File, Stamp};
 use oxiflipper_trash::{Seen, Walk};
 
 use super::{APPS, OWN, file, path, record::Record};
+use crate::apart::apart;
 
 const FILE: &str = "/ext/.mods/list";
 const RAW: &str = "/ext/.mods/list.new";
@@ -193,7 +194,7 @@ impl Index {
             Some(count) => count,
             None => {
                 let mut sorter = room().ok_or(Trouble::Failed)?;
-                let count = make(card, language, &mut sorter, &digest).await;
+                let count = apart(|| make(card, language, &mut sorter, &digest)).await;
                 // It is only there for this.
                 let _ = files.delete(path(RAW).map_err(file::trouble)?).await;
                 count?

@@ -19,7 +19,10 @@ use super::{
     path,
     record::Record,
 };
-use crate::package::{Allowed, Checked, Package};
+use crate::{
+    apart::apart,
+    package::{Allowed, Checked, Package},
+};
 
 /// Where a mod is until all of it is checked.
 const NEW: &str = "/ext/.mods/new.oxi";
@@ -182,9 +185,9 @@ impl<M: Machine> Keeper<'_, M> {
             return Err(Trouble::Failed);
         }
         // Until it is checked nothing of the card changes, so there it can stop.
-        let copied = select(self.bring(counter, from, is_unsigned), counter.given_up()).await;
+        let copied = select(apart(|| self.bring(counter, from, is_unsigned)), counter.given_up()).await;
         let installed = match copied {
-            Either::First(Ok(new)) => self.put_in(counter, new, group, name).await,
+            Either::First(Ok(new)) => apart(|| self.put_in(counter, new, group, name)).await,
             Either::First(Err(trouble)) => Err(trouble),
             Either::Second(()) => Err(Trouble::Failed),
         };

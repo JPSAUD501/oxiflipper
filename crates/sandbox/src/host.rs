@@ -11,6 +11,7 @@ use oxiflipper_design::{Line, free_name, is_same_name};
 use oxiflipper_kit::{Battery, Clock, Device, End as Typing, Entry, Right, SAMPLES, Sound, Typed, file_named, name_of};
 
 use crate::{
+    apart::apart,
     ask::{Given, Kind, Refused, bytes_of},
     cage::Cage,
     files::Home,
@@ -91,14 +92,17 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
         while next == Next::GoesOn {
             let due = self.wait().await;
             next = match due {
-                Due::Job(job) => self.act(job).await?,
+                Due::Job(job) => apart(|| self.act(job)).await?,
                 Due::Samples(stream) => {
                     let mut samples = [0; SAMPLES];
-                    let count = self.guest.samples(self.now(), &mut samples).await?;
+                    let count = {
+                        let now = self.now();
+                        apart(|| self.guest.samples(now, &mut samples)).await?
+                    };
                     self.world.feed(stream, &samples[..count]);
                     Next::GoesOn
                 }
-                Due::Time => self.go_on().await?,
+                Due::Time => apart(|| self.go_on()).await?,
             };
         }
         Ok(())
@@ -159,7 +163,7 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
     async fn tell(&mut self, event: Event<'_>, from: From) -> Result<Next, End> {
         self.visit.lend(|is_on| self.world.lend(is_on));
         let (visit, world, now) = (self.visit, self.world, self.now());
-        let heard = self.guest.tell(event, now, |did| visit.hear(did, from, world.time())).await?;
+        let heard = apart(|| self.guest.tell(event, now, |did| visit.hear(did, from, world.time()))).await?;
         if heard.is_felt {
             world.felt();
         }
@@ -172,7 +176,7 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
                 self.tell(Event::Leave, From::Itself).await?;
                 return Ok(Next::Closed);
             }
-            Job::Answer(given) => return self.answer(given).await,
+            Job::Answer(given) => return apart(|| self.answer(given)).await,
             Job::Pause => return self.tell(Event::Pause, From::Itself).await,
             Job::Touch { touch, is_ok, is_game } => {
                 let from = if is_game { From::Game } else { From::Key };
@@ -194,7 +198,7 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
             }
             Job::CheckName => {
                 if let Some((typed, ends, own)) = self.visit.name() {
-                    let other = self.check(typed.as_str(), ends.as_str(), own.as_ref()).await;
+                    let other = apart(|| self.check(typed.as_str(), ends.as_str(), own.as_ref())).await;
                     self.visit.named(other.as_ref().map(|(name, why)| (name.as_str(), *why)));
                 }
             }
@@ -253,7 +257,7 @@ impl<C: Cage, S: Sound, D: Device, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
             self.visit.lend(|is_on| self.world.lend(is_on));
             let (visit, world, now) = (self.visit, self.world, self.now());
             let event = Event::Answered(Answer::OneOf { file: file.as_str(), left });
-            let heard = self.guest.tell(event, now, |did| visit.hear_one_of(did, left, world.time())).await?;
+            let heard = apart(|| self.guest.tell(event, now, |did| visit.hear_one_of(did, left, world.time()))).await?;
             if heard.is_closed {
                 return Ok(Next::Closed);
             }

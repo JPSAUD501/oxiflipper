@@ -10,6 +10,7 @@ use oxiflipper_design::{Scroll, Signal, Turn, View};
 use oxiflipper_kit::{Battery, Clock, Device, Entry, Language, NOTES, Note, SAMPLES, STROKES, Sound, Stroke, Trouble};
 
 use crate::{
+    apart::apart,
     cage::{Cage, Left},
     fault::Fault,
     files::{Files, Piece, Pieces},
@@ -146,6 +147,9 @@ pub struct Guest<'s, C, F, S, D> {
     sound: S,
     device: D,
     screen: &'s Screen,
+    /// What it asked for last, and what goes back. They are here because a future with them is too large to be moved about.
+    request: [u8; REQUEST],
+    reply: [u8; REQUEST],
 }
 
 impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
@@ -156,7 +160,7 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
     pub fn new(cage: C, files: F, sound: S, device: D, screen: &'s Screen) -> Self {
         let mut last = screen.0.borrow_mut();
         (last.length, last.wakes, last.is_at_work, last.end) = (0, None, false, None);
-        Self { cage, files, sound, device, screen }
+        Self { cage, files, sound, device, screen, request: [0; _], reply: [0; _] }
     }
 
     /// To say what the person chose, before the app hears of it.
@@ -208,7 +212,7 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
                 return Err(end);
             }
         }
-        let answer = self.talk(event, now).await;
+        let answer = apart(|| self.talk(event, now)).await;
         let mut last = self.screen.0.borrow_mut();
         last.is_at_work = false;
         answer.map_err(|quit| {
@@ -237,18 +241,17 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
         // Only a name that is longer than the card can have would not fit.
         let length = to.finish().ok_or(End::Nonsense)?;
         let mut left = self.cage.call(length).await;
-        let mut request = [0; REQUEST];
         loop {
             left = match called(left)? {
                 Wants::Next(length) => return Ok(length),
                 Wants::Answer(length) => {
-                    let request = asked(copy(&mut self.cage, &mut request, length)?)?;
+                    let request = asked(copy(&mut self.cage, &mut self.request, length)?)?;
                     let length = if let Some(heard) = hear(&mut self.sound, request) {
                         heard.answer(&mut self.cage)
                     } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {
                         length
                     } else {
-                        act(&mut self.cage, &mut self.files, request).await?
+                        apart(|| act(&mut self.cage, &mut self.files, &mut self.reply, request)).await?
                     };
                     self.cage.go_on(length).await
                 }
@@ -365,11 +368,15 @@ fn serve(cage: &mut impl Cage, device: &mut impl Device, request: Request<'_>) -
 }
 
 /// Does what the app asked for, and says how long the answer is that is on the desk now.
-async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>) -> Result<usize, Quit> {
+async fn act(
+    cage: &mut impl Cage,
+    files: &mut impl Files,
+    room: &mut [u8; REQUEST],
+    request: Request<'_>,
+) -> Result<usize, Quit> {
     let reply = match request {
         Request::List { folder, from } => {
-            let mut answer = [0; REQUEST];
-            let mut to = Writer::new(&mut answer);
+            let mut to = Writer::new(room);
             put_reply(&mut to, Ok(()));
             to.put(false);
             let is_all_at = to.length() - 1;
@@ -383,23 +390,22 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             if found.is_ok() {
                 to.change(is_all_at, is_all.into());
                 let length = to.length();
-                return Ok(give(cage, &answer[..length]));
+                return Ok(give(cage, &room[..length]));
             }
             found
         }
         Request::Read { name, from, most } => {
-            let mut bytes = [0; REQUEST];
             let most = usize::from(most).min(REQUEST);
-            let read = files.read(name, from, &mut bytes[..most]).await;
+            let read = files.read(name, from, &mut room[..most]).await;
             if let Ok(count) = read {
                 let length = answer(cage, Ok(()));
-                cage.desk()[length..length + count].copy_from_slice(&bytes[..count]);
+                cage.desk()[length..length + count].copy_from_slice(&room[..count]);
                 return Ok(length + count);
             }
             read.map(drop)
         }
         Request::Save { name, over } => {
-            let mut pieces = Asked { cage, piece: [0; _], quit: None };
+            let mut pieces = Asked { cage, piece: room, quit: None };
             let saved = files.save(name, over, &mut pieces).await;
             if let Some(quit) = pieces.quit {
                 return Err(quit);
@@ -464,7 +470,7 @@ fn answer(cage: &mut impl Cage, reply: Result<(), Trouble>) -> usize {
 /// What the app gives to be saved, one piece for each time that it is asked.
 struct Asked<'c, C> {
     cage: &'c mut C,
-    piece: [u8; REQUEST],
+    piece: &'c mut [u8; REQUEST],
     /// It ended on the way.
     quit: Option<Quit>,
 }
@@ -474,7 +480,7 @@ impl<C: Cage> Asked<'_, C> {
     async fn go_on(&mut self) -> Result<Option<Range<usize>>, Quit> {
         let length = answer(self.cage, Ok(()));
         let Wants::Answer(length) = called(self.cage.go_on(length).await)? else { return Err(End::Nonsense.into()) };
-        let request = copy(self.cage, &mut self.piece, length)?;
+        let request = copy(self.cage, self.piece, length)?;
         match asked(request)? {
             Request::Piece(bytes) => Ok(Some(length - bytes.len()..length)),
             Request::Keep => Ok(None),

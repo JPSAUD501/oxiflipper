@@ -15,6 +15,7 @@ use oxiflipper_ui::{Change, Device, End as Until, Language as Spoken, Nature, Sa
 
 use crate::{
     ask::{Asking, Folder, Given, Kind, Refused},
+    bell::Bell,
     guest::Screen,
 };
 
@@ -40,7 +41,7 @@ pub struct Visit<'w> {
     /// Whether the light and the sound are the app's may have changed, or whether it goes on.
     changed: WakerSlot,
     /// Who has the shell. It also waits while no app is open, so it is not in here.
-    shell: &'w WakerSlot,
+    shell: &'w Bell,
     /// Whether the app has the light and the sound.
     lent: Cell<bool>,
 }
@@ -128,7 +129,7 @@ pub(crate) enum From {
 
 impl<'w> Visit<'w> {
     #[inline]
-    pub const fn new(shell: &'w WakerSlot, language: Language, turn: Turn) -> Self {
+    pub const fn new(shell: &'w Bell, language: Language, turn: Turn) -> Self {
         Self {
             screen: Screen::new(),
             state: RefCell::new(State {
@@ -413,7 +414,7 @@ impl<'w> Visit<'w> {
             state.keys.keep_backs();
         }
         state.news.add(change, matches!(from, From::Key | From::Answer), is_first);
-        self.shell.wake();
+        self.shell.ring();
         self.changed.wake();
         heard
     }
@@ -433,7 +434,7 @@ impl<'w> Visit<'w> {
     /// Something of the app itself goes on, for a person who only looks at it.
     pub(crate) fn go_on(&self) {
         self.state.borrow_mut().news.add(Change::Progress, false, false);
-        self.shell.wake();
+        self.shell.ring();
     }
 
     /// When the app hears that it may not type.
@@ -466,7 +467,7 @@ impl<'w> Visit<'w> {
         let state = &mut *self.state.borrow_mut();
         if state.folder.finish(end) {
             state.news.add(Change::Moved, true, false);
-            self.shell.wake();
+            self.shell.ring();
         }
     }
 
@@ -487,7 +488,7 @@ impl<'w> Visit<'w> {
                 let Some((keyboard, naming)) = asking.naming() else { return };
                 naming.offer(keyboard, other, why);
                 state.news.add(Change::Corrected, true, false);
-                self.shell.wake();
+                self.shell.ring();
             }
         }
     }

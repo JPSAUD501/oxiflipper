@@ -13,9 +13,9 @@ use std::{
 use oxiflipper_calls::{Answer, Did, Ends, Event, Request, Wish};
 use oxiflipper_design::{DELAY, HOLD, Key, REPEAT, Signal, Touch, Turn};
 use oxiflipper_kit::{self as kit, End as Typing, Rights, Through, Typed};
-use oxiflipper_ports::{Desk, Files, Slot, WakerSlot, serve};
+use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Clock as Hand, Device, Tasks};
-use oxiflipper_sandbox::{Beside, Door, End, Game, Guest, Home, Visit, catch_up, run};
+use oxiflipper_sandbox::{Bell, Beside, Door, End, Game, Guest, Home, Visit, catch_up, run};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{
     App, Change, Device as Around, Favorites, Language, Nature, NoWork, Settings, Shell, Shown, settings::LockAfter,
@@ -124,7 +124,7 @@ fn with_app(
     };
     let (desk, person) = (Desk::new(), Desk::new());
     let desks = [&desk, &person];
-    let (shell, end, is_lent) = (WakerSlot::new(), Cell::new(None), Cell::new(false));
+    let (shell, end, is_lent) = (Bell::new(), Cell::new(None), Cell::new(false));
     let visit = Visit::new(&shell, kit::Language::English, Turn::Landscape);
     let storage = RefCell::new(Storage::new(device.card.clone()));
     let puppet = Puppet::new(device.clock.clone(), act);

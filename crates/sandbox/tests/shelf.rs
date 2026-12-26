@@ -16,13 +16,13 @@ use oxiflipper_design::{Text, Turn};
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{Language, Right as KitRight, Rights};
 use oxiflipper_ports::{
-    Desk, Permit, Slot, WakerSlot,
+    Desk, Permit, Slot,
     mods::{Among, Delete, Installed, Key, Mods, Refusal, Right, Trouble, Trust, Which},
     serve,
 };
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_sandbox::{
-    Counters, Door, Files as _, Guest, Head, Keeper, Machine, Opening, Piece, Pieces, Sizes, Sorter, Visit, run,
+    Bell, Counters, Door, Files as _, Guest, Head, Keeper, Machine, Opening, Piece, Pieces, Sizes, Sorter, Visit, run,
 };
 use oxiflipper_storage::Storage;
 use puppet::{Does, Mute, Outside, Puppet};
@@ -72,7 +72,7 @@ fn package(made: Made<'_>) -> Vec<u8> {
 /// Opens an app that saves `it.txt` in its folder, and goes on until it is closed.
 struct Fake<'a> {
     device: &'a Device,
-    shell: &'a WakerSlot,
+    shell: &'a Bell,
     visit: &'a RefCell<Option<Rc<Visit<'a>>>>,
     log: &'a RefCell<Vec<String>>,
 }
@@ -222,14 +222,20 @@ fn with_card(
     let (desk, person) = (Desk::new(), Desk::new());
     let desks = [&desk, &person];
     let storage = RefCell::new(Storage::new(device.card.clone()));
-    let (counters, shell) = (Counters::new(), WakerSlot::new());
+    let (counters, shell) = (Counters::new(), Bell::new());
     let (visit, log, end) = (RefCell::new(None), RefCell::default(), Cell::new(None));
     let mut tasks = Tasks::new();
     tasks.add(serve(async || storage.borrow_mut(), &desks, &device.clock));
     tasks.add(async { Slot::new(desks[1]).mount().await.expect("a card") });
     tasks.settle();
     let machine = Fake { device: &device, shell: &shell, visit: &visit, log: &log };
-    tasks.add(Keeper::new(&counters, &desk, &device.clock, [7; 32], machine).run());
+    let mut keeper = Keeper::new(&counters, &desk, &device.clock, [7; 32], machine);
+    tasks.add(async {
+        loop {
+            counters.wanted().await;
+            keeper.serve().await;
+        }
+    });
     test(&mut Rig { tasks, device: &device, counters: &counters, visit: &visit, log: &log }, &end);
 }
 

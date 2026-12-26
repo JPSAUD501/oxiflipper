@@ -27,6 +27,7 @@ pub use counter::{Counter, Counters};
 pub use index::Sorter;
 
 use crate::{
+    apart::apart,
     beside::Door,
     cage::Placed,
     files::Home,
@@ -131,25 +132,24 @@ impl<'a, M: Machine> Keeper<'a, M> {
         Self { counters, card, clock, grants: Grants::new(secret), machine, index: Index::new(), ended: None }
     }
 
-    pub async fn run(mut self) -> ! {
+    /// Answers until nobody asks any more. What it needs for that is only there meanwhile, and is about 7 KB: whoever has
+    /// the memory makes it when [`Counters::wanted`] says so.
+    pub async fn serve(&mut self) {
         let mut waits = None;
-        loop {
-            let (counter, question) = match waits.take() {
-                Some(next) => next,
-                None => self.counters.next().await,
-            };
+        while let Some((counter, question)) = waits.take().or_else(|| self.counters.question()) {
             if let Question::Open(key) = question {
-                waits = self.open(counter, key).await;
+                waits = apart(|| self.open(counter, key)).await;
                 continue;
             }
             self.ended = None;
             let answer = match question {
                 // These are done or not done, so they do not stop in the middle.
                 Question::Install { from, folder, is_unsigned } => {
-                    self.install(counter, from.as_str(), folder.as_str(), is_unsigned).await.map(Answer::Installed)
+                    let work = apart(|| self.install(counter, from.as_str(), folder.as_str(), is_unsigned));
+                    work.await.map(Answer::Installed)
                 }
-                Question::Delete { key, how } => self.delete(counter, &key, how).await.map(Answer::Trashed),
-                question => match select(self.answer(counter, question), counter.given_up()).await {
+                Question::Delete { key, how } => apart(|| self.delete(counter, &key, how)).await.map(Answer::Trashed),
+                question => match select(apart(|| self.answer(counter, question)), counter.given_up()).await {
                     Either::First(answer) => answer,
                     Either::Second(()) => Err(Trouble::Failed),
                 },
@@ -165,7 +165,7 @@ impl<'a, M: Machine> Keeper<'a, M> {
             return None;
         }
         self.ended = None;
-        let prepared = match select(self.prepare(&key), counter.given_up()).await {
+        let prepared = match select(apart(|| self.prepare(&key)), counter.given_up()).await {
             Either::First(Ok(prepared)) => prepared,
             Either::First(Err(trouble)) => {
                 counter.finish(Err(trouble));
@@ -178,7 +178,7 @@ impl<'a, M: Machine> Keeper<'a, M> {
         };
         let Prepared { path, folder, allowed, memory } = &prepared;
         let opening = Opening { card: self.card, path: path.as_str(), folder, allowed: *allowed, memory: *memory };
-        let mut running = pin!(self.machine.run(opening));
+        let mut running = pin!(apart(|| self.machine.run(opening)));
         let mut waits = Some(counter);
         let mut next = None;
         loop {
@@ -250,6 +250,7 @@ impl<'a, M: Machine> Keeper<'a, M> {
     }
 
     async fn count(&mut self) -> Result<u16, Trouble> {
-        self.index.count(self.card, self.machine.language(), || self.machine.room()).await
+        let Self { index, card, machine, .. } = self;
+        apart(|| index.count(*card, machine.language(), || machine.room())).await
     }
 }
