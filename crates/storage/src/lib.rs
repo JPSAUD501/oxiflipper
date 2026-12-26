@@ -79,8 +79,12 @@ pub enum Error {
     TooLarge,
     /// The file is not where it was when it was opened: it was renamed or deleted, or the card is another one.
     Changed,
-    /// Somebody else had the card for too long. A [`Storage`] never says this, only who lends one to several.
+    /// Somebody else had the card for too long, which only who lends a [`Storage`] to several says, or is making it ready
+    /// with [`Storage::start_format`]. It can be asked again.
     InUse,
+    /// A part is done, and the same call goes on from there. Only a [`Storage`] that works [in pieces](Storage::in_pieces)
+    /// says this, and whoever lends it asks again, so nobody else ever hears it.
+    Unfinished,
 }
 
 impl From<Fault> for Error {

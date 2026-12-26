@@ -8,10 +8,16 @@ use crate::{
     plan::crc32,
     shape::{Chain, Shape},
     storage::NEW_FILE,
-    table::Link,
+    table::{Link, PIECE},
 };
 
 const BLOCK_SIZE: u64 = BLOCK as u64;
+/// How many bytes become zeros in one piece.
+const ZEROS: u64 = PIECE as u64 * BLOCK_SIZE;
+/// How many clusters a file gets at once while it is made longer: on exFAT it only takes them, and on FAT they are for the
+/// next zeros.
+const ROOM: u32 = 64;
+const ROOM_EXFAT: u32 = 1024;
 
 /// A file that was opened. It is only a note of where the file is, so there is nothing to close, and dropping it
 /// loses nothing.
@@ -33,6 +39,8 @@ pub struct File {
     pub(crate) valid: u64,
     is_read_only: bool,
     at: Cursor,
+    /// The clusters are where they were as long as nobody cut a file since.
+    cuts: u32,
 }
 
 /// The cluster that was used last, and its number in the chain, so that going on from there does not start over.
@@ -43,7 +51,7 @@ pub(crate) struct Cursor {
 }
 
 impl File {
-    fn of(found: &Found, mark: u32, shape: &Shape, changes: u32) -> Result<Self, Error> {
+    fn of(found: &Found, mark: u32, shape: &Shape, (changes, cuts): (u32, u32)) -> Result<Self, Error> {
         Ok(Self {
             span: found.span,
             mark,
@@ -54,6 +62,7 @@ impl File {
             valid: found.valid(),
             is_read_only: found.is_read_only(),
             at: Cursor::default(),
+            cuts,
         })
     }
 
@@ -111,7 +120,7 @@ impl<B: Blocks> Storage<B> {
             return Err(Error::IsAFolder);
         }
         let (found, mark) = self.found_at(shape, found.span).await?;
-        File::of(&found, mark, shape, self.changes)
+        File::of(&found, mark, shape, (self.changes, self.cuts))
     }
 
     /// What some entries have now, and the sum of what lasts in them.
@@ -165,7 +174,9 @@ impl<B: Blocks> Storage<B> {
         if mark != file.mark || found.is_folder() {
             return Err(Error::Changed);
         }
-        *file = File::of(&found, mark, shape, self.changes)?;
+        let now = File::of(&found, mark, shape, (self.changes, self.cuts))?;
+        let is_whole = now.chain.first == file.chain.first && now.cuts == file.cuts;
+        *file = File { at: if is_whole { file.at } else { now.at }, ..now };
         Ok(())
     }
 
@@ -231,7 +242,11 @@ impl<B: Blocks> Storage<B> {
         } else if cursor.cluster == 0 || cursor.number > number {
             *cursor = Cursor { number: 0, cluster: chain.first };
         }
+        let from = self.cache.work;
         while cursor.number < number {
+            if self.is_enough(from) {
+                return Err(Error::Unfinished);
+            }
             let next = self.after(shape, chain, cursor.cluster, cursor.number).await?.ok_or(Error::Corrupt)?;
             *cursor = Cursor { number: cursor.number + 1, cluster: next };
         }
@@ -285,6 +300,9 @@ impl<B: Blocks> Storage<B> {
     /// All that comes after what the file has goes in one call, whole or not at all, and a gap before it becomes
     /// zeros. Over what the file has already, a call ends with the block, because that is what the card can change
     /// as one. It then has to be called again for the rest, and it does not touch the date of the file.
+    ///
+    /// In pieces, a gap of more than 8 KB closes from its start, and what is closed stays so. When it is past the end, the
+    /// file has grown by that much.
     pub async fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
         let shape = self.begin().await?;
         let result = self.write_inside(&shape, file, at, bytes).await;
@@ -295,7 +313,7 @@ impl<B: Blocks> Storage<B> {
 
     /// The file is as the last change left it, and that one was its own.
     fn follow(&self, file: &mut File) {
-        file.changes = self.changes;
+        (file.changes, file.cuts) = (self.changes, self.cuts);
     }
 
     async fn write_inside(&mut self, shape: &Shape, file: &mut File, at: u64, bytes: &[u8]) -> Result<usize, Error> {
@@ -316,21 +334,46 @@ impl<B: Blocks> Storage<B> {
             self.cache.store(&mut self.card, slot, block).await?;
             return Ok(count);
         }
-        let end = at.checked_add(bytes.len() as u64).ok_or(Error::TooLarge)?;
+        if self.in_pieces && at - file.valid > ZEROS {
+            check_size(shape, at)?;
+            let zeros = ZEROS - file.valid % ZEROS;
+            self.add(shape, file, file.valid, Bytes::Zeros(zeros), 0).await?;
+            self.settle().await?;
+            self.follow(file);
+            return Err(Error::Unfinished);
+        }
+        self.add(shape, file, at, Bytes::These(bytes), 0).await?;
+        Ok(bytes.len())
+    }
+
+    /// Puts bytes at a place where the file has none yet. New clusters are for the file up to the size of `room`.
+    async fn add(
+        &mut self,
+        shape: &Shape,
+        file: &mut File,
+        at: u64,
+        bytes: Bytes<'_>,
+        room: u64,
+    ) -> Result<(), Error> {
+        let end = at.checked_add(bytes.len()).ok_or(Error::TooLarge)?;
         let size = end.max(file.size);
         check_size(shape, size)?;
+        let takes = end.max(room);
 
         // First the room that the file has after its last byte, which nobody reads yet, and then new clusters. A file of
-        // FAT can have more of that than its size says, as after a power cut.
+        // FAT can have more of that than its size says, as while it is made longer, or after a power cut.
         let mut has = shape.clusters_for(file.size).max(u32::from(file.chain.first != 0));
         let mut last = 0;
-        if has > 0 {
+        if has > 0 && u64::from(has) * shape.cluster() < size {
             let start = u64::from(has - 1) * shape.cluster();
+            // The first bytes go there, and in pieces it is not far from there to the end.
+            self.run(shape, file.chain, &mut file.at, start.min(file.valid), 1).await?;
             let mut place = file.at;
             self.run(shape, file.chain, &mut place, start, 1).await?;
             last = place.cluster;
         }
-        while file.chain.count == Chain::ALL
+        while !shape.is_exfat()
+            && has > 0
             && u64::from(has) * shape.cluster() < size
             && let Link::To(next) = self.link(shape, last).await?
             && shape.has(next)
@@ -340,13 +383,13 @@ impl<B: Blocks> Storage<B> {
         }
         let mut place = file.valid;
         let room = u64::from(has) * shape.cluster();
-        for part in [Bytes::Zeros(at - file.valid), Bytes::These(bytes)] {
+        for part in [Bytes::Zeros(at - file.valid), bytes] {
             let mut part = part;
             while part.len() > 0 {
                 let (block, left) = if place < room {
                     self.run(shape, file.chain, &mut file.at, place, part.len()).await?
                 } else {
-                    self.new_room(shape, last, place - room, part.len()).await?
+                    self.new_room(shape, last, place - room, takes - place).await?
                 };
                 let left = if place < room { left.min(room - place) } else { left };
                 let (now, rest) = part.split(left);
@@ -359,7 +402,56 @@ impl<B: Blocks> Storage<B> {
         self.plan_place(&file.span, chain, size, end, true).await?;
         self.decide(Chain::NONE)?;
         (file.chain, file.size, file.valid) = (chain, size, end);
-        Ok(bytes.len())
+        Ok(())
+    }
+
+    /// Makes a file longer, up to a size, and says how long it is now. A call only does a part, so it is called until that
+    /// is the size. What the file gets reads as zeros.
+    ///
+    /// On exFAT only the room is taken, because there a file knows up to where it was written. The first write far behind
+    /// that makes zeros of all that is before it. FAT knows no such thing, so the zeros are written here, 8 KB in a call:
+    /// if not, the file would have what was deleted on the card before, and take it along wherever it goes.
+    pub async fn lengthen(&mut self, file: &mut File, size: u64) -> Result<u64, Error> {
+        let shape = self.begin().await?;
+        let result = self.lengthen_inside(&shape, file, size).await;
+        self.end(result).await?;
+        self.follow(file);
+        Ok(file.size)
+    }
+
+    async fn lengthen_inside(&mut self, shape: &Shape, file: &mut File, size: u64) -> Result<(), Error> {
+        self.refresh(shape, file).await?;
+        if file.is_read_only {
+            return Err(Error::Protected);
+        }
+        if size <= file.size {
+            return Ok(());
+        }
+        check_size(shape, size)?;
+        let wanted = shape.clusters_for(size);
+        if file.chain.first == 0 && self.free.is_some_and(|free| free < wanted) {
+            return Err(Error::Full);
+        }
+        if !shape.is_exfat() {
+            let zeros = (ZEROS - file.size % ZEROS).min(size - file.size);
+            let room = size.min(file.size + u64::from(ROOM) * shape.cluster());
+            return self.add(shape, file, file.size, Bytes::Zeros(zeros), room).await;
+        }
+        let (mut has, mut last) = (shape.clusters_for(file.size), 0);
+        if has < wanted {
+            if has > 0 {
+                let start = u64::from(has - 1) * shape.cluster();
+                self.run(shape, file.chain, &mut file.at, start, 1).await?;
+                last = file.at.cluster;
+            }
+            has += self.take(shape, last, (wanted - has).min(ROOM_EXFAT)).await?.1;
+        }
+        let size = size.min(u64::from(has) * shape.cluster());
+        let chain = self.attach(shape, file.chain, last).await?;
+        self.plan_place(&file.span, chain, size, file.valid, true).await?;
+        self.decide(Chain::NONE)?;
+        (file.chain, file.size) = (chain, size);
+        Ok(())
     }
 
     /// Room at a place of the loose clusters, which takes more of them when the place is after the last one. `last` is
@@ -385,7 +477,7 @@ impl<B: Blocks> Storage<B> {
         self.run(shape, self.loose.chain, &mut cursor, at, wanted).await
     }
 
-    /// Cuts the end of a file off. It never makes one longer.
+    /// Cuts the end of a file off. It never makes one longer, for that there is [`Storage::lengthen`].
     pub async fn shorten(&mut self, file: &mut File, size: u64) -> Result<(), Error> {
         let shape = self.begin().await?;
         let result = self.shorten_inside(&shape, file, size).await;
@@ -426,7 +518,7 @@ impl<B: Blocks> Storage<B> {
                 (last, number) = (next, number + 1);
             }
             if chain.count != Chain::ALL {
-                chain.count = keeps;
+                chain.count = number;
             }
         }
         let valid = file.valid.min(size);

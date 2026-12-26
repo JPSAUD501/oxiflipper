@@ -4,6 +4,7 @@
 
 mod card;
 mod look;
+mod pieces;
 
 use std::{collections::BTreeSet, ops::ControlFlow};
 
@@ -1392,11 +1393,11 @@ fn a_format_goes_on_whoever_looks_at_the_card_meanwhile() {
         let mut format = run(files.start_format("", 1)).unwrap();
         let mut pieces = 0;
         loop {
-            assert_eq!(run(files.stat("")), Err(Error::Gone));
-            assert_eq!(run(files.space()), Err(Error::Gone));
-            assert_eq!(run(files.make_folder("dir")), Err(Error::Gone));
-            assert_eq!(run(files.delete("keep.txt")), Err(Error::Gone));
-            assert_eq!(run(files.rest()), Err(Error::Gone));
+            assert_eq!(run(files.stat("")), Err(Error::InUse));
+            assert_eq!(run(files.space()), Err(Error::InUse));
+            assert_eq!(run(files.make_folder("dir")), Err(Error::InUse));
+            assert_eq!(run(files.delete("keep.txt")), Err(Error::InUse));
+            assert_eq!(run(files.rest()), Err(Error::InUse));
             pieces += 1;
             if run(files.go_on_formatting(&mut format)).unwrap().1.is_some() {
                 break;

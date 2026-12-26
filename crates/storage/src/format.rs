@@ -3,6 +3,8 @@
 //! An empty file system for a whole card, the way the SD Association lays it out: one partition, and everything on
 //! the bounds of what the card erases as one, which is what keeps a card fast.
 
+use core::ops::Range;
+
 use crate::{
     Error, Storage,
     blocks::{BLOCK, Block, Blocks},
@@ -10,6 +12,7 @@ use crate::{
     names::Table,
     shape::System,
     storage::{COUNT_MARKS, label_entry},
+    table::PIECE,
 };
 
 /// From here on a card is SDXC, and those have exFAT: 32 GB.
@@ -17,8 +20,10 @@ const EXFAT_FROM: u32 = 0x0400_0000;
 /// What a large card erases as one: 4 MB.
 const LARGE_UNIT: u32 = 8192;
 const SMALL_UNIT: u32 = 64;
-/// How many blocks become zeros before the progress moves on.
+/// How many blocks become zeros before the progress moves on, when nobody else waits for the card.
 const STRIDE: u32 = 2048;
+/// How many of the others are written in one step.
+const LAID: u32 = 6;
 const TABLES: u32 = 2;
 /// How many entries the root of FAT12 and FAT16 has.
 const ROOT_ENTRIES: u32 = 512;
@@ -229,6 +234,12 @@ fn put(block: &mut [u8], at: usize, bytes: &[u8]) {
     block[at..at + bytes.len()].copy_from_slice(bytes);
 }
 
+/// The blocks that are not zeros, in their order: which one comes, and those that are written now.
+struct Lay {
+    number: u32,
+    now: Range<u32>,
+}
+
 /// Takes how much is done, in percent.
 type Progress<'a> = &'a mut dyn FnMut(u8);
 
@@ -239,6 +250,8 @@ pub struct Format {
     label: Option<[u8; ENTRY]>,
     /// How many of the blocks that have to be zeros are.
     done: u32,
+    /// How many of the others are written.
+    laid: u32,
     /// The card is still the one that it began with.
     changes: u32,
 }
@@ -260,11 +273,11 @@ impl Format {
     }
 
     /// The next blocks that become zeros, and how many. `None` when all are.
-    fn next(&self) -> Option<(u32, u32)> {
+    fn next(&self, most: u32) -> Option<(u32, u32)> {
         let mut before = self.done;
         for (from, to) in self.parts() {
             if before < to - from {
-                return Some((from + before, (to - from - before).min(STRIDE)));
+                return Some((from + before, (to - from - before).min(most)));
             }
             before -= to - from;
         }
@@ -289,9 +302,9 @@ impl<B: Blocks> Storage<B> {
         }
     }
 
-    /// The same as [`Storage::format`] in short pieces, for who has something else to do between them. Nothing on the card
-    /// changes yet, but it is no longer mounted. Until the last piece, calls about files give [`Error::Gone`] and hurt
-    /// nothing.
+    /// The same as [`Storage::format`] one step at a time, for who has something else to do between them. The steps are
+    /// short [in pieces](Storage::in_pieces). Nothing on the card changes yet, but it is no longer mounted. From here to the
+    /// last step, calls about files give [`Error::InUse`] and hurt nothing. Whoever gives it up mounts the card again.
     pub async fn start_format(&mut self, label: &str, serial: u32) -> Result<Format, Error> {
         self.forget_card();
         self.card.start().await?;
@@ -300,7 +313,8 @@ impl<B: Blocks> Storage<B> {
         // Before anything is lost.
         let entry = label_entry(layout.system == System::ExFat, label)?;
         let label = (!label.is_empty()).then_some(entry);
-        Ok(Format { layout, serial, label, done: 0, changes: self.changes })
+        self.is_formatting = true;
+        Ok(Format { layout, serial, label, done: 0, laid: 0, changes: self.changes })
     }
 
     /// Does the next piece, and says how much is done, in percent. With the last one the card is mounted. A piece that was
@@ -310,8 +324,16 @@ impl<B: Blocks> Storage<B> {
         if format.changes != self.changes {
             return Err(Error::Changed);
         }
-        let Format { layout, serial, label, .. } = *format;
-        if let Some((from, count)) = format.next() {
+        let result = self.format_step(format).await;
+        if !matches!(result, Ok((_, None))) {
+            self.is_formatting = false;
+        }
+        result
+    }
+
+    async fn format_step(&mut self, format: &mut Format) -> Result<(u8, Option<System>), Error> {
+        let Format { layout, serial, label, laid, .. } = *format;
+        if let Some((from, count)) = format.next(if self.in_pieces { PIECE } else { STRIDE }) {
             if format.done == 0 {
                 // From here on nobody finds what was there before, and what makes the new one count comes last.
                 self.card.zero(0, 1).await?;
@@ -321,35 +343,55 @@ impl<B: Blocks> Storage<B> {
             let all: u32 = format.parts().iter().map(|(from, to)| to - from).sum();
             return Ok(((u64::from(format.done) * 99 / u64::from(all)) as u8, None));
         }
+        let mut lay = Lay { number: 0, now: laid..laid + LAID };
         if layout.system == System::ExFat {
-            self.lay_exfat(&layout, serial, label).await?;
+            self.lay_exfat(&mut lay, &layout, serial, label).await?;
         } else {
-            self.lay_fat(&layout, serial, label).await?;
+            self.lay_fat(&mut lay, &layout, serial, label).await?;
+        }
+        if laid < lay.number {
+            format.laid = lay.now.end;
+            return Ok((99, None));
         }
         self.cache.forget();
         Ok((100, Some(self.find_system().await?)))
     }
 
-    async fn put_block(&mut self, at: u32, make: impl FnOnce(&mut Block)) -> Result<(), Error> {
+    async fn put_block(&mut self, lay: &mut Lay, at: u32, make: impl FnOnce(&mut Block)) -> Result<(), Error> {
         let slot = self.cache.blank();
         make(self.cache.change(slot));
-        self.cache.store(&mut self.card, slot, at).await?;
+        if lay.now.contains(&lay.number) {
+            self.cache.store(&mut self.card, slot, at).await?;
+        }
+        lay.number += 1;
         self.cache.forget();
         Ok(())
     }
 
-    async fn lay_fat(&mut self, layout: &Layout, serial: u32, label: Option<[u8; ENTRY]>) -> Result<(), Error> {
+    async fn lay_fat(
+        &mut self,
+        lay: &mut Lay,
+        layout: &Layout,
+        serial: u32,
+        label: Option<[u8; ENTRY]>,
+    ) -> Result<(), Error> {
         let at = layout.at;
         let root = label.is_some().then(|| layout.fat_root());
         // The first ones of FAT32, and their copy.
         let others = [at + 7, at + 8, at + 1, at + 2, at + 6].into_iter().filter(|_| layout.system == System::Fat32);
         for number in layout.fat_tables().into_iter().chain(root).chain(others).chain([at, 0]) {
-            self.put_block(number, |block| *block = layout.fat_block(number, serial, label.as_ref())).await?;
+            self.put_block(lay, number, |block| *block = layout.fat_block(number, serial, label.as_ref())).await?;
         }
         Ok(())
     }
 
-    async fn lay_exfat(&mut self, layout: &Layout, serial: u32, label: Option<[u8; ENTRY]>) -> Result<(), Error> {
+    async fn lay_exfat(
+        &mut self,
+        lay: &mut Lay,
+        layout: &Layout,
+        serial: u32,
+        label: Option<[u8; ENTRY]>,
+    ) -> Result<(), Error> {
         let at = layout.at;
         let bitmap = layout.bitmap_clusters();
         let mut cells = layout.first_cells().peekable();
@@ -357,7 +399,7 @@ impl<B: Blocks> Storage<B> {
             if cells.peek().is_none() {
                 break;
             }
-            self.put_block(at + layout.table + block, |block| {
+            self.put_block(lay, at + layout.table + block, |block| {
                 for (place, cell) in block.as_chunks_mut().0.iter_mut().zip(&mut cells) {
                     *place = cell.to_le_bytes();
                 }
@@ -365,7 +407,7 @@ impl<B: Blocks> Storage<B> {
             .await?;
         }
         // The bitmap has a few clusters even on the largest card, so what is in use fits in its first block.
-        self.put_block(layout.block_of(2), |block| {
+        self.put_block(lay, layout.block_of(2), |block| {
             for cluster in 0..bitmap + 2 {
                 block[(cluster / 8) as usize] |= 1 << (cluster % 8);
             }
@@ -373,14 +415,14 @@ impl<B: Blocks> Storage<B> {
         .await?;
         let mut letters = Table::new().peekable();
         for block in 0..Table::LENGTH.div_ceil(BLOCK as u32) {
-            self.put_block(layout.block_of(2 + bitmap) + block, |block| {
+            self.put_block(lay, layout.block_of(2 + bitmap) + block, |block| {
                 for (place, letter) in block.as_chunks_mut().0.iter_mut().zip(&mut letters) {
                     *place = letter.to_le_bytes();
                 }
             })
             .await?;
         }
-        self.put_block(layout.block_of(3 + bitmap), |block| {
+        self.put_block(lay, layout.block_of(3 + bitmap), |block| {
             let mut entries = block.as_chunks_mut::<ENTRY>().0.iter_mut();
             // An entry of zeros would be the end of the root, so without a label there is none.
             if let Some(label) = label
@@ -414,16 +456,16 @@ impl<B: Blocks> Storage<B> {
                 sum = boot_sum(sum, &block, number == 0);
                 // The block that makes it count is the first one, and it comes when all the others are there.
                 if number > 0 || copy > 0 {
-                    self.put_block(at + copy + number, |place| *place = block).await?;
+                    self.put_block(lay, at + copy + number, |place| *place = block).await?;
                 }
             }
-            self.put_block(at + copy + 11, |block| {
+            self.put_block(lay, at + copy + 11, |block| {
                 block.as_chunks_mut().0.fill(sum.to_le_bytes());
             })
             .await?;
         }
-        self.put_block(at, |block| *block = boot).await?;
-        self.put_block(0, |block| *block = layout.partitions()).await
+        self.put_block(lay, at, |block| *block = boot).await?;
+        self.put_block(lay, 0, |block| *block = layout.partitions()).await
     }
 }
 
