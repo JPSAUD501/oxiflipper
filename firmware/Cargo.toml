@@ -38,6 +38,7 @@ oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
 oxiflipper-modules.workspace = true
 oxiflipper-parts.workspace = true
+oxiflipper-ports.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-sandbox.workspace = true
 oxiflipper-second-core.workspace = true

@@ -2335,6 +2335,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-ports",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
@@ -3134,9 +3135,14 @@ name = "oxiflipper-second-core"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-parts",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
 ]
 
 [[package]]
