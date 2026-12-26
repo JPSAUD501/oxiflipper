@@ -9,7 +9,7 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     app::{App, Change, Device, Nature},
-    area::{Answer, Area, Around, At, Card, Returned, Route, Spot, Step, To, has},
+    area::{Answer, Area, Around, At, Backdrop, Card, Returned, Route, Spot, Step, To, has},
     beside::Beside,
     favorites::Favorites,
     guests::{Arrival, Guest},
@@ -188,7 +188,7 @@ const fn apart(beside: Beside) -> Option<usize> {
         Beside::FiveVolts => Some(0),
         Beside::Beacon => Some(1),
         Beside::Asked => Some(2),
-        Beside::Listening | Beside::Gps => None,
+        Beside::Listening | Beside::Gps | Beside::Lock => None,
     }
 }
 
@@ -764,8 +764,11 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     fn follow_here(&mut self, step: Step, device: &mut Device<'_>) -> Change {
         match step {
             Step::Here(change) => change,
-            Step::Leave => self.leave(None, device),
-            Step::Give(answer) => self.leave(Some(answer), device),
+            Step::Leave => self.leave(Returned::Left, device),
+            Step::Give(answer) => self.leave(Returned::Answer(&answer), device),
+            // What is under it did not ask for what a program opened.
+            Step::NotOpened(_) if self.is_asked => self.leave(Returned::Left, device),
+            Step::NotOpened(code) => self.leave(Returned::NotOpened(code), device),
             Step::Card(mut trouble) => {
                 if let CardTrouble { problem: CardProblem::Full(bytes), .. } = &mut trouble {
                     *bytes = bytes.or(self.lacks);
@@ -781,14 +784,14 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         }
     }
 
-    fn leave(&mut self, answer: Option<Answer>, device: &mut Device<'_>) -> Change {
+    fn leave(&mut self, with: Returned<'_>, device: &mut Device<'_>) -> Change {
         // There is nowhere to go from the first screen.
         let Some(last) = self.links().count().checked_sub(1) else { return Change::Stay };
         if let Some(Link::Open(at)) = self.chain[last].take() {
             self.rooms[at] = None;
         }
         self.is_asked = false;
-        self.unfold(answer.as_ref().map_or(Returned::Left, Returned::Answer), device)
+        self.unfold(with, device)
     }
 
     /// The one that is on now may have no room any more. The file that a spot is about may be gone, and then the one before
@@ -936,7 +939,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
                 return self.unfold(Returned::Left, device);
             }
             What::GoesOn { came: None, .. } if self.top_mut().0.retreat() => return Change::Returned,
-            What::GoesOn { .. } if has_failed => return self.leave(None, device),
+            What::GoesOn { .. } if has_failed => return self.leave(Returned::Left, device),
             What::GoesOn { is_back, .. } => *is_back = true,
         }
         self.loading = Some(loading);
@@ -1118,6 +1121,10 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         self.all().find_map(|(place, here)| Some((here.beside(beside)?, place)))
     }
 
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
+        self.first.backdrop()
+    }
+
     fn lasting(&self, beside: Beside) -> Option<Ticket> {
         let work = R::lasting(beside, &self.options)?;
         let mark = Kept::beside(self.apart[apart(beside)?].as_ref(), &work);
@@ -1289,7 +1296,7 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             && (self.place() == place || self.is_asked)
             && !self.top().is_unsaved()
         {
-            change = self.leave(None, device);
+            change = self.leave(Returned::Left, device);
         }
         self.done(change, device)
     }

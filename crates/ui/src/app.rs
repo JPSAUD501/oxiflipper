@@ -6,7 +6,7 @@ use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
-    area::Spot,
+    area::{Backdrop, Spot},
     arrows::AtHome,
     beside::{Beside, Goes},
     condition::Condition,
@@ -116,6 +116,12 @@ pub trait App {
 
     /// What an open area wants beside its screen, and whose it is. The one that is on comes first.
     fn beside(&self, _: Beside) -> Option<(Self::Work, Place)> {
+        None
+    }
+
+    /// What is behind the words of the lock, whatever is open. It moves for as long as [`App::beside`] has something for
+    /// [`Beside::Lock`]. Without one the lock has our mark beside them.
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
         None
     }
 

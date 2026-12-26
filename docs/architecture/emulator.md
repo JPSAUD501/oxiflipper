@@ -61,6 +61,10 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 11. **The charger says when it makes 5 V.** Its state had nothing of them. That it does so is upstream's reading (**Read** in `bq25896_reg.h`, `VBusStatOTG`), but upstream itself only reads back the bit that it wrote. **If the state is wrong, the 5 V of the header fail on every device,** because our driver believes it. To know, turn them on and look at `0x0B`. That their voltage is measured like a cable's is assumed, and ours does not rest on it.
 12. **A torn piece of the flash can be put there.** The property `torn` names pieces that a lost battery left half written. Reading one gives wrong bytes, the error `ECCD` with its address, and the interrupt that cannot be masked (**Read** in RM0434, 3.3.4). Assumed is that the error comes at every read, while on a chip a weak piece can read as right once and as wrong the next time, and that a write over such a piece is refused. **If the patch is wrong, a start after a lost battery can still crash on a device.** To know, take the power of one away in the middle of an erase and read the page.
 
+The numbers between are free.
+
+30. **The radio chips hear pins that a program moves by hand.** They only heard SPI1. The CC1101 takes a bit when the clock rises and the ST25R3916 when it falls (**Read** in their data sheets, SWRS061I and DS12484), and `/machine/radio-wires` has what each heard, with the shortest times on the wires. The answer of a chip is not on the wire, except that the CC1101 is ready, and `silent` takes that away too. Its model is ready at once, where a real one needs 150 µs after its sleep. **If an edge is the wrong one, the resident part stops no radio on a device, and the trial says that it does.** To know, let a CC1101 send, restart the chip, and listen.
+
 ## The header
 
 [`run.py`](../../scripts/header-test/run.py) plugs things into the header and tells [an example of the firmware](../../firmware/examples/header_console.rs) what to do with them, over the serial port that is on trial itself. Run it when a file in `firmware/src/header`, the board or the revision of Embassy changes. What it cannot say:

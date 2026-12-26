@@ -3,7 +3,7 @@
 //! The packages that are on the card, as the screens need them.
 
 use oxiflipper_design::Text;
-use oxiflipper_ui::Stays;
+use oxiflipper_ui::{Language, Stays};
 use oxiflipper_update::Reason;
 
 /// Where a file is on the card, from its root: "update/oxiflipper-1.3.0/update.fuf". It is as long as a program can name
@@ -16,9 +16,12 @@ pub struct Package {
     pub place: Place,
     /// As a person knows it: "Oxiflipper 1.3.0". It is the name of its folder when it does not say it.
     pub name: Text<40>,
-    pub has_news: bool,
+    /// A language that it says what is new in, in a file beside the description.
+    pub news: Option<Language>,
     /// Both radio stacks, when it brings another one than the one that is there.
     pub radios: Option<Radios>,
+    /// It expects other option bytes than those of the chip. They stay as they are.
+    pub has_other_options: bool,
     /// What is wrong with its description, or that it is for another model.
     pub wrong: Option<Reason>,
 }
@@ -59,6 +62,14 @@ pub fn version(text: &str) -> Option<Version> {
         *numbers.get_mut(at)? = part.parse().ok()?;
     }
     Some(numbers)
+}
+
+/// The name of the file that says what is new.
+pub const fn news_in(language: Language) -> &'static str {
+    match language {
+        Language::English => "news.en.txt",
+        Language::Portuguese => "news.pt.txt",
+    }
 }
 
 /// What a package says about itself, as a person knows it. Momentum calls itself "mntm-012" there.

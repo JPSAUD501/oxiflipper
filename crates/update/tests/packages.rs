@@ -11,7 +11,9 @@ use oxiflipper_bundle::{archive, dfu, gzip};
 use oxiflipper_pretend::run as finish;
 use oxiflipper_rescue::{Crc, PAGE, PackageReader, Page};
 use oxiflipper_storage::Storage;
-use oxiflipper_update::{Checked, Device, PICTURES, Part, Problem, Reason, Step, UNTOLD, Unpacker, Workspace, check};
+use oxiflipper_update::{
+    Checked, Device, PICTURES, Part, Problem, Reason, Step, UNTOLD, Unpacker, Workspace, check, check_files,
+};
 use proptest::prelude::*;
 
 type Files = BTreeMap<String, Vec<u8>>;
@@ -25,7 +27,9 @@ fn checked(files: &Files, device: &Device) -> Result<Checked, Problem> {
     let mut work = Box::new(Workspace::new());
     finish(async {
         storage.mount().await.expect("a card");
-        check(&mut storage, "update/it/update.fuf", device, &mut work).await
+        let mut checked = check(&mut storage, "update/it/update.fuf", device, &mut work.desk()).await?;
+        check_files(&mut storage, &mut checked, &mut work).await?;
+        Ok(checked)
     })
 }
 
@@ -398,7 +402,7 @@ fn the_files_of_a_package_of_momentum_go_where_it_puts_them() {
         let mut work = Box::new(Workspace::new());
         let kept = finish(async {
             storage.mount().await.expect("a card");
-            let kept = oxiflipper_update::put_files(&mut storage, name, &mut work, &mut |_, _| {}).await;
+            let kept = oxiflipper_update::put_files(&mut storage, name, 0, &mut work, &mut |_, _| {}).await;
             storage.unmount().await.expect("a card");
             kept
         });

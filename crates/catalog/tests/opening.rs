@@ -14,7 +14,7 @@ use oxiflipper_area_home as home;
 use oxiflipper_area_subghz as subghz;
 use oxiflipper_catalog::{Found, Held, Work};
 use oxiflipper_design::{Key, Line, Turn};
-use oxiflipper_ports::{Desk, Files, Slot, serve};
+use oxiflipper_ports::{Desk, Files, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{Device as Hardware, Small, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode, Request, ScreenContent, SignalSend};
 use oxiflipper_storage::{Stamp, Storage};
@@ -23,8 +23,10 @@ use oxiflipper_ui::{By, Ending, Language, Order, Target, Told, Waited};
 use oxiflipper_update::Workspace;
 
 mod device;
+mod shelf;
 
 use device::Device;
+use shelf::Pretend;
 
 type System = oxiflipper_catalog::System<Small>;
 
@@ -93,8 +95,9 @@ impl World {
         let (told, ending) = match &order.work {
             Work::Home(work) => {
                 let mut told = Vec::new();
-                let mut files = Files::new(&self.desks[0]);
-                let done = self.on_card(home::run(&mut files, work, &System::has_screen, &mut |found| {
+                let shelf = Pretend::new();
+                let (files, mods) = (&mut Files::new(&self.desks[0]), &mut Mods::new(&shelf));
+                let done = self.on_card(home::run(files, mods, work, &System::has_screen, &mut |found| {
                     told.push(Found::Home(found))
                 }));
                 (told, done.map_or_else(Ending::Failed, |()| Ending::Done))
@@ -372,7 +375,10 @@ fn one_question_loads_at_most_one_part() {
     for card in System::cards() {
         opens(card.name, None);
         card.entries.iter().for_each(|entry| opens(&format!("{}.{}", card.name, entry.name), None));
-        card.files.iter().for_each(|ending| opens("", Some(&format!("/ext/apps/A{ending}"))));
+        card.files.iter().for_each(|files| {
+            let (folder, ending) = files.split_once('*').unwrap_or(("apps/", files));
+            opens("", Some(&format!("/ext/{folder}A{ending}")));
+        });
     }
     // What nobody has is nobody's.
     let mut port = Port::new();

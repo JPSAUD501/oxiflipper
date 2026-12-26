@@ -9,7 +9,7 @@ use oxiflipper_ui::{
     settings::{LockAfter, ModsSend},
 };
 
-use super::stand_in::{ALARM, Device, FORMAT, Found, NEWS, PAIRING, RUN, script::Script};
+use super::stand_in::{ALARM, Device, FORMAT, Found, GOES_OFF, NEWS, PAIRING, RUN, script::Script};
 
 const FORMATS: Request<'_> = Request::CardFormat(CardFormat { serial: 7 });
 
@@ -24,6 +24,7 @@ fn replies(device: &mut Device) -> Vec<(u32, String)> {
             let said = match reply {
                 Reply::Yes(_) => "yes",
                 Reply::No => "no",
+                Reply::Right => "right",
                 Reply::NotAnswered => "not answered",
                 Reply::Locked => "locked",
                 Reply::NotDone(_) => "not done",
@@ -86,6 +87,24 @@ fn what_matters_most_comes_first() {
         assert_eq!(replies(&mut device), [(number, "no".to_owned())], "{screen}");
     }
     assert_eq!(screen(&mut device), "front.left");
+}
+
+/// What it says is about the device, whose time does not wait for the person.
+#[test]
+fn one_that_counts_down_goes_on_under_what_matters_more() {
+    let mut device = Device::new();
+    device.come(&GOES_OFF);
+    assert_eq!(screen(&mut device), "script.goes-off");
+    device.come(&ALARM);
+    device.wait(30_000);
+    device.press(Key::Ok);
+    assert_eq!((screen(&mut device).as_str(), reply(&mut device).as_str()), ("script.goes-off", "yes"));
+    device.wait(29_000);
+    assert_eq!((screen(&mut device).as_str(), reply(&mut device).as_str()), ("front.left", "not answered"));
+
+    device.come(&GOES_OFF);
+    device.press(Key::Right);
+    assert_eq!((screen(&mut device).as_str(), reply(&mut device).as_str()), ("front.left", "right"));
 }
 
 #[test]

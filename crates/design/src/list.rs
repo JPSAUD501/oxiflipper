@@ -171,6 +171,9 @@ impl<'a> Row<'a> {
         let is_under = match self.detail {
             Detail::Choice(_) if portrait && selected => true,
             Detail::Text(_) | Detail::News(_) | Detail::Choice(_) => needed + detail + mark > name.width,
+            Detail::Chosen(true) if portrait && selected => {
+                self.name.is_split(name.width - detail) && !self.name.is_split(name.width)
+            }
             _ => false,
         };
         if !is_under {
@@ -361,6 +364,7 @@ impl Detail<'_> {
     fn lines(&self, width: i32) -> i32 {
         match self {
             Self::Text(text) | Self::News(text) | Self::Choice(text) => text.lines(width - ARROWS - 2, Weight::Regular),
+            Self::Chosen(true) => 1,
             _ => 0,
         }
     }
@@ -421,7 +425,9 @@ impl Detail<'_> {
     fn draw_under(&self, canvas: &mut Canvas<'_>, acts: Option<Aside<'_>>, is_target: bool) {
         let area = canvas.area();
         let words = area.inset(ARROWS / 2 + 1, 0);
-        let (Self::Text(text) | Self::News(text) | Self::Choice(text)) = self else { return };
+        let (Self::Text(text) | Self::News(text) | Self::Choice(text)) = self else {
+            return self.draw(canvas, true, acts, is_target);
+        };
         self.write(canvas, *text, words, Align::Center, is_target);
         if matches!(self, Self::Choice(_)) {
             canvas.draw_arrow(Key::Left, 2, area.height / 2 - 2, acts);

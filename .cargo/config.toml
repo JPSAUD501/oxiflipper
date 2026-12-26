@@ -90,6 +90,7 @@ device-lint = [
     "--package=oxiflipper-uhf",
     "--package=oxiflipper-ultralight",
     "--package=oxiflipper-update",
+    "--package=oxiflipper-updating",
     "--package=oxiflipper-usb",
     "--package=oxiflipper-viewer",
     "--package=oxiflipper-voice",

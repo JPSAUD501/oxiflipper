@@ -86,7 +86,7 @@ options! {
         pub hint: bool = true => Both("How to open it", "Como abrir"),
         /// It goes on behind the time.
         pub dolphin: bool = false => Both("Dolphin behind", "Golfinho atrás"),
-        /// A cover comes down.
+        /// The dolphin behind moves, for as long as somebody can see it. Without this it stands still.
         pub motion: bool = true => Both("Motion", "Movimento"),
     }
 }

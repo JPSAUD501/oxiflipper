@@ -23,6 +23,8 @@ pub const CARD_CONTACT: Pin = Pin(GPIOC, 10);
 pub const CARD_SELECT: Pin = Pin(GPIOC, 12);
 pub const DISPLAY_SELECT: Pin = Pin(GPIOC, 11);
 pub const DISPLAY_RESET: Pin = Pin(GPIOB, 0);
+/// High for pixels, low for commands.
+pub const DISPLAY_DATA: Pin = Pin(GPIOB, 1);
 pub const SPI_CLOCK: Pin = Pin(GPIOD, 1);
 pub const SPI_IN: Pin = Pin(GPIOC, 2);
 pub const SPI_OUT: Pin = Pin(GPIOB, 15);

@@ -407,14 +407,14 @@ impl<B: Blocks> Storage<B> {
 
     /// The file or folder at a path.
     pub(crate) async fn at(&mut self, shape: &Shape, path: &str) -> Result<Found, Error> {
-        let (folder, name) = names::split(path).ok_or(Error::IsAFolder)?;
+        let (folder, name) = names::split_path(path).ok_or(Error::IsAFolder)?;
         let folder = self.folder(shape, folder, None).await?;
         self.find(shape, folder, name).await?.ok_or(Error::NotFound)
     }
 
     pub async fn stat(&mut self, path: &str) -> Result<Info, Error> {
         let shape = self.begin_to_read().await?;
-        if names::split(path).is_none() {
+        if names::split_path(path).is_none() {
             let modified = Stamp::EARLIEST;
             return Ok(Info { is_folder: true, is_read_only: false, is_hidden: false, size: 0, modified });
         }
@@ -467,7 +467,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     async fn make_folder_inside(&mut self, shape: &Shape, path: &str) -> Result<(), Error> {
-        let (folder, name) = names::split(path).ok_or(Error::Exists)?;
+        let (folder, name) = names::split_path(path).ok_or(Error::Exists)?;
         names::check(name)?;
         let mut folder = self.folder(shape, folder, None).await?;
         let (span, short) = self.make_room(shape, &mut folder, name, None).await?;
@@ -532,8 +532,8 @@ impl<B: Blocks> Storage<B> {
     }
 
     async fn rename_inside(&mut self, shape: &Shape, from: &str, to: &str, replaces: bool) -> Result<(), Error> {
-        let (from_folder, from_name) = names::split(from).ok_or(Error::Inside)?;
-        let (to_folder, name) = names::split(to).ok_or(Error::Exists)?;
+        let (from_folder, from_name) = names::split_path(from).ok_or(Error::Inside)?;
+        let (to_folder, name) = names::split_path(to).ok_or(Error::Exists)?;
         names::check(name)?;
         let from_folder = self.folder(shape, from_folder, None).await?;
         let found = self.find(shape, from_folder, from_name).await?.ok_or(Error::NotFound)?;

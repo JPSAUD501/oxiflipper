@@ -32,7 +32,7 @@ use crate::{
     settings::{Lock, Settings},
     shown::{Eye, Known, Painter, Seen, Shown},
     words::{self, common},
-    work::{By, Order, Permit, Place, Told, Work, is_same, needs_permit},
+    work::{By, Order, Permit, Place, Program, Told, Work, is_same, needs_permit},
 };
 
 mod agent;
@@ -200,6 +200,8 @@ pub struct Shell<A: App> {
     acted: Option<u32>,
     /// What the command line on the cable does, or did a moment ago.
     typed: Option<terminal::Typed>,
+    /// The one that did.
+    program: Program,
     /// When the person stopped a program with Back. None does anything for [`REFUSED_FOR`] after that.
     refused: Option<u32>,
     /// The number of the screen as programs know it, and what it said then, in short.
@@ -335,6 +337,7 @@ impl<A: App> Shell<A> {
             askers: Askers::NONE,
             acted: None,
             typed: None,
+            program: Program::default(),
             refused: None,
             revision: 0,
             said: None,
@@ -808,7 +811,8 @@ impl<A: App> Shell<A> {
         // A locked device has little to say, until somebody gives the passcode.
         let is_idle = self.scene.is_none()
             && !self.fingers.keys.is_down()
-            && self.locked.as_ref().is_some_and(|lock| !lock.is_asking());
+            && self.locked.as_ref().is_some_and(|lock| !lock.is_asking())
+            && !self.goes_on(Beside::Lock);
         let pause = if is_idle { 10 * PAUSE } else { PAUSE };
         self.is_stale || self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked
     }
@@ -934,7 +938,7 @@ impl<A: App> Shell<A> {
         self.is_stale = true;
         let place = self.app.place();
         self.given = Some(Given { number, work: work.clone(), place, by, is_command, done: 0, is_wanted: true });
-        let permit = needs_permit(&work).then(|| Permit::new(by, work.effect()));
+        let permit = needs_permit(&work).then(|| Permit::new(by, work.effect(), &self.program));
         Order { number, work, by, permit, place, beside: None }
     }
 
@@ -952,7 +956,7 @@ impl<A: App> Shell<A> {
         let given = self.given.as_mut().filter(|given| !given.is_command && given.work != work)?;
         given.work = work.clone();
         self.app.changes(&work);
-        let permit = needs_permit(&work).then(|| Permit::new(given.by, work.effect()));
+        let permit = needs_permit(&work).then(|| Permit::new(given.by, work.effect(), &self.program));
         Some(Order { number, work, by: given.by, permit, place: given.place, beside: None })
     }
 
@@ -1859,6 +1863,7 @@ impl<A: App> Shell<A> {
             now: self.now,
             age: self.now.wrapping_sub(self.changed),
             ok_down_for: if is_for_held { down_for(Key::Ok) } else { 0 },
+            ok_held_for: self.fingers.keys.ok_held_for(self.now),
             name_late: self.now.wrapping_sub(self.changed).saturating_sub(self.now.wrapping_sub(self.named)),
             names_read: self.names_read,
             reads_all: is_program,
@@ -1915,7 +1920,8 @@ impl<A: App> Shell<A> {
             let down_for = holding.map_or(0, |(_, time)| time);
             let (settings, known) = (&self.settings, self.known());
             let (is_waiting, turns_off) = (self.is_waiting(), self.has.turn_off);
-            locked.show(eye, &lock::State { settings, known, is_waiting, down_for, turns_off });
+            let behind = self.backdrop();
+            locked.show(eye, &lock::State { settings, known, is_waiting, down_for, turns_off, behind });
         } else if let Some(selected) = self.panel {
             self.show_panel(eye, selected);
         } else if let Some(lent) = &self.lent {

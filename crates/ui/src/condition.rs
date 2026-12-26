@@ -22,6 +22,8 @@ pub struct Condition {
     /// From 0 to 100. There is none when the battery does not answer.
     pub battery: Option<u8>,
     pub charging: bool,
+    /// It holds much less than when it was new, by the limit of the gauge.
+    pub is_battery_tired: bool,
     /// Power comes from outside, also when nothing charges.
     pub has_cable: bool,
     /// The person chose that it never charges to its end.
@@ -35,6 +37,9 @@ pub struct Condition {
     pub name: Text<32>,
     /// Of the memory that an app gets, in bytes. There is none while nobody counts it.
     pub free_memory: Option<u32>,
+    /// Whether the files that came with this version are on the card. There is none without a card, and until somebody
+    /// looked.
+    pub has_our_files: Option<bool>,
 }
 
 /// The programs that are connected in another way, and what they see. Whoever has the link fills it in.

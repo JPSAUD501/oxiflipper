@@ -10,32 +10,14 @@ use embassy_stm32::{
 };
 use embassy_time::Timer;
 use oxiflipper_design::Frame;
-use oxiflipper_parts::identity::Panel;
+use oxiflipper_parts::{identity::Panel, panel};
 
 use crate::{shared::DisplayAndCard, turns::Turns};
 
 /// SPI2, while the display has it.
 type Turn<'t> = crate::turns::Turn<'t, DisplayAndCard>;
 
-const SPEED: Hertz = Hertz::mhz(4);
-
-mod command {
-    pub const RESET: u8 = 0xe2;
-    pub const BIAS_1_9: u8 = 0xa2;
-    pub const COLUMNS_NORMAL: u8 = 0xa0;
-    pub const ROWS_REVERSED: u8 = 0xc8;
-    pub const FIRST_LINE_0: u8 = 0x40;
-    /// The resistor ratio in the last three bits.
-    pub const RESISTOR_RATIO: u8 = 0x20;
-    /// The contrast is the next byte, from 0 to 63.
-    pub const CONTRAST: u8 = 0x81;
-    pub const POWER_ON: u8 = 0x2f;
-    pub const SHOW_MEMORY: u8 = 0xa4;
-    pub const DISPLAY_ON: u8 = 0xaf;
-    /// The strip in the last four bits.
-    pub const STRIP: u8 = 0xb0;
-    pub const COLUMN_0: [u8; 2] = [0x10, 0x00];
-}
+const SPEED: Hertz = Hertz::khz(panel::KILOHERTZ);
 
 /// What it has for itself.
 pub struct Wires {
@@ -58,23 +40,9 @@ impl Display {
 
         let mut turn = bus.take().await;
         let mut link = Link::new(&mut wires.data, &mut turn);
-        let (ratio, contrast) = panel.contrast();
-        link.send(
-            Level::Low,
-            &[
-                command::RESET,
-                command::BIAS_1_9,
-                command::COLUMNS_NORMAL,
-                command::ROWS_REVERSED,
-                command::FIRST_LINE_0,
-                command::RESISTOR_RATIO | ratio,
-                command::CONTRAST,
-                contrast,
-                command::POWER_ON,
-            ],
-        )?;
+        link.send(Level::Low, &panel::start(panel))?;
         link.clear()?;
-        link.send(Level::Low, &[command::SHOW_MEMORY, command::DISPLAY_ON])?;
+        link.send(Level::Low, &panel::ON)?;
         drop(link);
         Ok(Self { wires })
     }
@@ -107,8 +75,8 @@ impl<'t> Link<'t> {
     }
 
     fn draw(&mut self, frame: &Frame) -> Result<(), Error> {
-        for (strip, pixels) in (command::STRIP..).zip(frame.strips()) {
-            self.send(Level::Low, &[strip, command::COLUMN_0[0], command::COLUMN_0[1]])?;
+        for (strip, pixels) in (0..).zip(frame.strips()) {
+            self.send(Level::Low, &panel::strip(strip))?;
             self.send(Level::High, pixels)?;
         }
         Ok(())

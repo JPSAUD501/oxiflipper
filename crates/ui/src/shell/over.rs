@@ -182,6 +182,7 @@ impl<A: App> Shell<A> {
             Next::Stay | Next::Opens(_) => Change::Stay,
             Next::Moved => Change::Moved,
             Next::Says => Change::Opened,
+            Next::Asks => Change::Returned,
             // What came behind it meanwhile is news.
             Next::Leaves if core::mem::take(&mut self.has_news) => Change::Opened,
             Next::Leaves => Change::Returned,
@@ -235,7 +236,7 @@ impl<A: App> Shell<A> {
             Some(false) => Lets::No,
             Some(true) => {
                 answered.is_let = true;
-                Lets::Yes(Permit::new(By::Person, effect))
+                Lets::Yes(Permit::new(By::Person, effect, &self.program))
             }
         }
     }
@@ -265,7 +266,12 @@ impl<A: App> Shell<A> {
     }
 
     pub(super) fn show_guest(&self, eye: &mut dyn Eye) {
-        self.guests.show(&mut Shown::to(eye, self.known()), self.settings.language);
+        self.guests.show(
+            &|give| self.each_setting(give),
+            &mut Shown::to(eye, self.known()),
+            self.settings.language,
+            self.now,
+        );
     }
 
     /// Turns it off, if it can. Nothing comes back from this.

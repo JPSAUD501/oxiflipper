@@ -29,7 +29,7 @@ impl<'a> Line<'a> {
     /// None is for a line that says nothing here. One that should be a file and makes no sense is an error, and not
     /// skipped, because then nobody would know that a file is missing.
     pub fn read(line: &'a str) -> Result<Option<Self>, Damaged> {
-        let Some((kind, value)) = line.trim().split_once(':') else { return Ok(None) };
+        let Some((kind, value)) = line.trim_ascii().split_once(':') else { return Ok(None) };
         Ok(Some(match kind {
             "V" => Self::Version(value),
             "T" => Self::Time(value),
@@ -52,7 +52,7 @@ impl<'a> Line<'a> {
 }
 
 fn is_inside(name: &str) -> bool {
-    !name.contains('\\') && name.split('/').all(|part| !matches!(part, "" | "." | ".."))
+    name.bytes().all(|letter| letter != b'\\') && name.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
 fn bytes(text: &str) -> Result<[u8; 16], Damaged> {

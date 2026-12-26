@@ -290,7 +290,7 @@ const FIN: Drawing<'static> = drawing!(
 const WAVES: [i32; 12] = [0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 1, 1];
 
 /// The same on calm water.
-fn ripple(at: i32) -> i32 {
+pub(crate) fn ripple(at: i32) -> i32 {
     WAVES[at.rem_euclid(WAVES.len() as i32) as usize] / 2
 }
 

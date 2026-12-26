@@ -82,11 +82,11 @@ Momentum wants the lines of both text files in one order, and drops the rest of 
 
 ## Which animation plays
 
-An animation may play when the level and the mood of the dolphin are in its range, or when the person asked for all of them. Two are inside the firmware and join every list: one for a battery that does not hold its charge, one for no card. Chance chooses among those, by weight, and the one that plays now only plays again when there is no other.
+An animation may play when the level and the mood of the dolphin are in its range, or when the person asked for all of them. Two are inside the firmware and join every list: one for a battery that does not hold its charge, one for no card. The gauge says how much the battery still holds of what it held when it was new, and at 70% or less it is worn out. **Read** in upstream, `POWER_HEALTH_LOW_THRESHOLD`. Chance chooses among those, by weight, and the one that plays now only plays again when there is no other.
 
 [`Tally`](../../crates/packs/src/choice.rs) goes through the list twice, adding up and then finding, so the list stays on the card. Each animation comes as often as in Momentum. For the same number of chance it is another one, because Momentum goes through its list from the end.
 
-Before all of that comes what [the dolphin](../../areas/home/src/dolphin.rs) has to tell, in words of ours: that it can go up a level, that there is no card, that the card cannot be read, and that a new card works. The first three stay for as long as they are true, and the last goes by itself. In Momentum each one stays until a short press of Right. Here none has to be sent away, so the arrows open what the person chose for them, except that Right goes up a level when there is one to go up.
+Before all of that comes what [the dolphin](../../areas/home/src/dolphin.rs) has to tell, in words of ours: that it can go up a level, that there is no card, that the card cannot be read, that the files of this version are not on it, and that a new card works. The first three stay for as long as they are true, and the last goes by itself. With files missing, OK opens their repair. OK is also the way to the menu, so after any key it is silent about them until a card goes in again. In Momentum each one stays until a short press of Right. Here none has to be sent away, so the arrows open what the person chose for them, except that Right goes up a level when there is one to go up. A paired program reads what is in the bubble. The words of an animation come and go by themselves, so they do not make another screen for it.
 
 A person chooses how long an animation stays: as its file says, for ever, or any time up to a day.
 
@@ -110,7 +110,7 @@ For whoever changes `crates/design`: what of Momentum has a place there, and wha
 | the other 255 icons, and the 15 that move | nothing |
 | `Anims` | the animations of the home screen |
 
-- **Our other 42 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack of Momentum they stay ours, next to those that changed. A pack made for us has them in `Icons/Oxi`, by the names in `pieces.rs`: `Icons/Oxi/Gate.bmx`. Any of our icons can be there, and wins over the one of Momentum for the same thing.
+- **Our other 43 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack of Momentum they stay ours, next to those that changed. A pack made for us has them in `Icons/Oxi`, by the names in `pieces.rs`: `Icons/Oxi/Gate.bmx`. Any of our icons can be there, and wins over the one of Momentum for the same thing.
 - **Ours are 9 by 9 dots, and most of Momentum's lists have 10 by 10.** A row and a column have to go, or the lists have to make room.
 - **Most of Momentum's icons are pictures for one screen of its own,** such as the 96 for its infrared panels, the pictures next to a question and the 14 dot icons of its main menu. Our screens are laid out in another way, so these have nowhere to go today. A main menu, a passport or a lock that has a place for a picture of a pack needs one more kind of place in `pieces.rs`, which only knows our small `Icon`s.
 - **The pieces that draw icons take one of ours by its name.** `Worn` gives a picture of the pack for that name, or none, and the piece that draws has to ask it.

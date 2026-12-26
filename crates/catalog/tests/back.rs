@@ -639,7 +639,8 @@ impl Play {
                 at + 1
             );
         }
-        panic!("{MOST} times Back, and it is still on {}", self.read());
+        let last = self.read();
+        assert!(last.starts_with("home.dolphin"), "{MOST} times Back, and it is still on {last}");
     }
 }
 

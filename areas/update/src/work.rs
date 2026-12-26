@@ -7,6 +7,7 @@ use oxiflipper_packages::{Last, Package, Place};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::{Language, Needs, Stays};
 use oxiflipper_update::{Problem, Repaired};
+use oxiflipper_updating::Reader;
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Work {
@@ -20,7 +21,7 @@ pub enum Work {
     Check { place: Place },
     /// Reads all of a package, and restarts the device to install it. Until [`Found::Installing`] it can be stopped, and
     /// nothing has changed.
-    Install { place: Place, may_be_unsigned: bool },
+    Install { place: Place, may_be_unsigned: bool, reader: Reader },
     /// Reads what is new in a package.
     News { place: Place, language: Language },
     /// Reads how the last update ended.
@@ -33,8 +34,17 @@ pub enum Work {
     Restore { from: Place },
     /// Puts back the files that came with this version.
     Repair { replaces: bool },
-    /// Restarts the device into the bootloader of its chip.
-    Bootloader,
+    /// Restarts the device without its firmware.
+    Recovery(Recovery),
+}
+
+/// Where the device can be without its firmware.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum Recovery {
+    /// The one of the chip, for a computer with a cable.
+    Chip,
+    /// Ours, with a light and three keys.
+    Ours,
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -50,7 +60,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Save { .. } | Self::Repair { replaces: false } => Effect::Changes,
             // What is critical cannot be stopped, and most of this one can. Its screen says when it cannot any more.
             Self::Install { .. } | Self::Restore { .. } | Self::Repair { replaces: true } => Effect::Replaces,
-            Self::Bootloader => Effect::Critical,
+            Self::Recovery(_) => Effect::Critical,
         }
     }
 
@@ -67,7 +77,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Save { .. }
             | Self::Restore { .. }
             | Self::Repair { .. }
-            | Self::Bootloader => Needs::NOTHING,
+            | Self::Recovery(_) => Needs::NOTHING,
         }
     }
 
@@ -84,7 +94,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Save { .. } => "settings.save",
             Self::Restore { .. } => "settings.restore",
             Self::Repair { .. } => "update.repair",
-            Self::Bootloader => "device.recovery",
+            Self::Recovery(_) => "device.recovery",
         }
     }
 }
@@ -100,7 +110,6 @@ pub enum Found {
     /// All of the package was read, and it can be installed.
     Fits {
         kilobytes: u32,
-        has_other_options: bool,
     },
     /// The package cannot be installed. Nothing has changed.
     Refused(Problem),

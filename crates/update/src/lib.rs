@@ -4,7 +4,8 @@
 //!
 //! [`run`] does all of it, and can be cut at any point and run again. In order:
 //!
-//! 1. [`check`] reads the whole package and says why it cannot be installed. Nothing has changed by then.
+//! 1. [`check`] and [`check_files`] read the whole package and say why it cannot be installed. Nothing has changed by
+//!    then. Only the second one unpacks something, so the first needs little memory.
 //! 2. [`save_settings`] keeps the settings beside the package, as Momentum does.
 //! 3. [`Install`] says which page of the flash comes next, and [`write`] does it.
 //! 4. [`put_files`] puts the files of the package on the card.
@@ -20,25 +21,31 @@ mod card;
 mod check;
 mod dfu;
 mod files;
+mod inflate;
 mod install;
 mod list;
 mod md5;
 mod problem;
+mod progress;
 mod run;
 mod settings;
 mod tar;
+mod there;
+mod trash;
 mod unpack;
 
 pub use archive::{Sink, read_archive};
 pub use card::Files;
-pub use check::{Checked, Device, check};
+pub use check::{Checked, Device, check, check_files};
 pub use dfu::Image;
-pub use files::{Repaired, STAGING, TRASH, put_files, repair_files};
+pub use files::{Repaired, STAGING, put_files, repair_files};
 pub use install::{Act, Install, Way, write};
 pub use list::{LIST, Line, Lines};
 pub use md5::Md5;
 pub use problem::{Part, Problem, Reason, Step};
-pub use run::{End, LAST, PICTURES, UNTOLD, run};
+pub use run::{End, LAST, PICTURES, UNTOLD, has_firmware, run};
 pub use settings::{BACKUP, SETTINGS, restore_settings, save_settings};
 pub use tar::{Event, Tar, header};
-pub use unpack::{Damaged, Unpacker, Workspace};
+pub use there::has_files;
+pub use trash::Trash;
+pub use unpack::{Damaged, Desk, Unpacker, Workspace};

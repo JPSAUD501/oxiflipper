@@ -3,11 +3,11 @@
 //! What the mods are for. A group is a folder of `apps`, so what a person arranges on a computer is what shows here. Two
 //! folders of Momentum that are the same thing for a person are one group.
 
-use oxiflipper_design::{Icon, Text};
+use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_ports::mods as port;
 use oxiflipper_ui::{Both, Stays};
 
-use crate::words::ALL;
+use crate::words::{ALL, OPEN_WITH};
 
 pub(crate) type Folder = Text<32>;
 
@@ -33,6 +33,7 @@ const KNOWN: [Known; 10] = [
 
 /// Which mods a list has.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 pub enum Among {
     #[default]
     All,
@@ -42,6 +43,8 @@ pub enum Among {
     Folder(Folder),
     /// Those with this in their name, or in what they are for.
     With(Text<64>),
+    /// Those that open this file.
+    For(Line),
 }
 
 /// What a list is called: our words, or what somebody typed or gave to a folder.
@@ -61,11 +64,12 @@ impl Among {
         KNOWN.iter().position(is_it).map(Self::Known).or_else(|| Text::whole(folder).map(Self::Folder))
     }
 
-    /// How a place names it: nothing for all of them, a folder, or `?` and what is looked for.
+    /// How a place names it: nothing for all of them, a folder, `?` and what is looked for, or the path of a file.
     pub(crate) fn read(about: &str) -> Option<Self> {
         match about.strip_prefix('?') {
             _ if about.is_empty() => Some(Self::All),
             Some(word) => Text::whole(word).map(Self::With),
+            None if about.starts_with('/') => Line::whole(about).map(Self::For),
             None => Self::of(about),
         }
     }
@@ -80,6 +84,7 @@ impl Among {
                 to("?");
                 to(word.as_str());
             }
+            Self::For(path) => to(path.as_str()),
         }
     }
 
@@ -89,6 +94,7 @@ impl Among {
             Self::Known(at) => Called::Ours(KNOWN[*at].words),
             Self::Folder(name) => Called::Theirs(name.as_str()),
             Self::With(word) => Called::Theirs(word.as_str()),
+            Self::For(_) => Called::Ours(OPEN_WITH),
         }
     }
 
@@ -102,6 +108,7 @@ impl Among {
                 port::Among::Folders(folder)
             }
             Self::With(word) => port::Among::With(word.as_str()),
+            Self::For(path) => port::Among::Opening(path.as_str()),
         }
     }
 }

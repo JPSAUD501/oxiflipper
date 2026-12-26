@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Battery, Canvas, Content, Gauge, Launcher, Mark, Status, Turn, View,
+    Battery, Canvas, Content, Gauge, Label, Launcher, Mark, Progress, Status, Turn, View,
     system::{Lock, Passcode, Prompt},
 };
 
@@ -9,6 +9,7 @@ use crate::{
     arrows::AtHome,
     beside::{Goes, Marks},
     condition::Condition,
+    guests::Arrival,
     sdcard::SdCard,
     settings::Settings,
 };
@@ -84,7 +85,17 @@ pub(crate) enum Seen<'a> {
     Prompt(&'a Prompt<'a>),
     Lock(&'a Lock<'a>),
     Passcode(&'a Passcode<'a>),
-    Launcher { title: &'a str, launcher: &'a Launcher<'a>, turn: Turn },
+    Launcher {
+        title: &'a str,
+        launcher: &'a Launcher<'a>,
+        turn: Turn,
+    },
+    /// A picture with words in it, which nobody could read from the picture.
+    Speaking {
+        view: &'a View<'a>,
+        words: Label<'a>,
+        passes: bool,
+    },
 }
 
 /// Whoever looks at it.
@@ -99,15 +110,21 @@ pub struct Shown<'a> {
     eye: &'a mut dyn Eye,
     area: &'static str,
     known: Known<'a>,
+    left: Option<u8>,
 }
 
 impl<'a> Shown<'a> {
     pub(crate) fn to(eye: &'a mut dyn Eye, known: Known<'a>) -> Self {
-        Self { eye, area: "", known }
+        Self { eye, area: "", known, left: None }
     }
 
     pub const fn known(&self) -> Known<'a> {
         self.known
+    }
+
+    /// For a [`Guest`](crate::Guest) that counts down: how much of its time is left, as its picture shows it.
+    pub fn left(&self) -> Option<Progress> {
+        self.left.map(Progress::Left)
     }
 
     pub fn view(&mut self, name: &'static str, view: &View<'_>) {
@@ -118,6 +135,12 @@ impl<'a> Shown<'a> {
     /// it looks like, and the title is for that one.
     pub fn launcher(&mut self, name: &'static str, title: &str, launcher: &Launcher<'_>, turn: Turn) {
         self.eye.see(self.area, name, Seen::Launcher { title, launcher, turn });
+    }
+
+    /// A picture of its own that says something, such as the dolphin with its bubble. `passes` is for words that come and
+    /// go by themselves, so that they make no other screen for a program that reads it.
+    pub fn speaking(&mut self, name: &'static str, view: &View<'_>, words: Label<'_>, passes: bool) {
+        self.eye.see(self.area, name, Seen::Speaking { view, words, passes });
     }
 
     pub fn prompt(&mut self, name: &'static str, prompt: &Prompt<'_>) {
@@ -132,7 +155,12 @@ impl<'a> Shown<'a> {
 
     /// For a screen of this area. The registry gives it.
     pub fn of(&mut self, area: &'static str) -> Shown<'_> {
-        Shown { eye: self.eye, area, known: self.known }
+        Shown { eye: self.eye, area, known: self.known, left: None }
+    }
+
+    /// For a guest that came at `since`.
+    pub(crate) fn of_guest(&mut self, arrival: &Arrival, since: u32, now: u32) -> Shown<'_> {
+        Shown { left: arrival.percent_left(since, now), ..self.of(arrival.guest().area()) }
     }
 }
 
@@ -168,7 +196,7 @@ impl Painter<'_, '_> {
 impl Eye for Painter<'_, '_> {
     fn see(&mut self, _: &'static str, _: &'static str, seen: Seen<'_>) {
         match seen {
-            Seen::View(view) => self.view(view),
+            Seen::View(view) | Seen::Speaking { view, .. } => self.view(view),
             Seen::Prompt(prompt) => prompt.draw(self.canvas),
             Seen::Lock(lock) => lock.draw(self.canvas),
             Seen::Passcode(passcode) => passcode.draw(self.canvas),

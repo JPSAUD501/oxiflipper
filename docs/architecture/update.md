@@ -26,9 +26,9 @@ How a firmware takes the place of another one, and what the device does when tha
 
 So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 23.5 KB with the journal, the keys, the light and the radios. The updater runs from RAM and has the real crate, because it writes.
 
-**It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not.
+**It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not. The letters alone would take 8 KB, and it has less than 2 left.
 
-**It stops both radio chips before anything else.** A restart of the processor does not reach them, so one that was sending when a firmware hung goes on with that (**Read** in the wiring, not seen on a device). It tells them over plain pins, in 0.5 KB, and the updater does the same, because another firmware can have started it.
+**It stops both radio chips before anything else.** A restart of the processor does not reach them, so one that was sending when a firmware hung goes on with that (**Read** in the wiring, not seen on a device). It tells them over plain pins, in 0.5 KB, and the updater does the same, because another firmware can have started it. A start gets 3 to 4 ms longer by it, or 28 to 45 with a CC1101 that never says that it is ready, by the instructions that ran in the emulator and what the manual of the core says of each.
 
 ## The store
 
@@ -44,7 +44,16 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 
 ## The updater
 
-It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It takes 117 KB, and Momentum's takes 118 KB. The place has room for 128 KB, and the stack and 54 KB of work have to fit behind it.
+It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It has a place of 128 KB, and one that is larger does not link. Behind it are 41 KB of work and a stack of 33 KB, of which the deepest way through the program takes 18, counted in what the compiler made.
+
+**It takes 127.6 KB of them, so what comes new has to make its own room.** The place could be larger for our resident part, but Momentum first takes as much memory from its heap as the file is long, in one piece. That it has 128 KB so early is **Assumed**, and its own updater takes 118. So the program has only one copy of what reads files, packages and compressed data, no formatter for texts, and no zeros that lie in it.
+
+**It shows what it does,** because the person has nothing else to look at for minutes. The picture says which step runs, how far the whole update is, and that the battery and the cable stay as they are. It costs 14 KB, and 3 of them are the letters. [`oxiflipper-updating`](../../crates/updating/src/lib.rs) draws all of it with the pieces of `crates/design`, so `cargo screens` shows it too.
+
+- **There is one bar for the whole update, and it never goes back,** not even when the installation begins again after a failure. The area of the firmware fills it up to 60 percent while it checks the package, and leaves the way from there to the updater. Another firmware leaves nothing, so then it begins at 0. Each step counts by the time that it takes, and the times are **Assumed** until a device gives them. After a cut nobody knows where the bar was, and it begins again where the updater does.
+- **A picture never stands between a write and its end.** It is sent between two things that are done, takes about 2 ms on the wire, and comes when a percent is full or five times a second, so that nobody takes a long step for one that stopped.
+- **Nothing waits for the display.** It gets its picture over the bus that it shares with the card and never answers. When it does not work the update goes on, and the light says all that it said before.
+- **A failure says what happened and what to do.** When there is a firmware, the picture stays for ten seconds or until a key, and then the version of before starts. When there is none, it stays, with OK to try again and Back to turn the device off, and it does so by itself after ten minutes. A card that came out has its own picture, and the update goes on when it is back. Which file it was is only told by the firmware afterwards: a name is wider than portrait, and what writes it is what the updater has no room for.
 
 **The updater of another firmware is never started.** Its last part would write the option bytes and ST's radio stack. Our updater reads the package of the other firmware and writes its flash itself. What comes after that is up to the other firmware, which does it when it starts: it brings back the settings that we saved for it and puts its files on the card. A copy of our updater stays in `update/.updater`, because the package of another firmware has none that could go on after a cut.
 
@@ -52,7 +61,7 @@ It is loaded to the start of the RAM and started there, in the way that Momentum
 
 ## What is never written
 
-**The only name for a place in the flash is a [`Page`](../../crates/rescue/src/flash.rs),** and there is none after the last one that is ours. The driver looks once more where the radio stack of this device starts, in the option bytes (`SFSA`). So no package, however it is made, reaches the radio stack, the keys that ST keeps there, the one-time memory or the option bytes. They are compared with what the package expects, and that is told. A package with a piece for any of them is refused before the first write, where Momentum skips the piece without a word.
+**The only name for a place in the flash is a [`Page`](../../crates/rescue/src/flash.rs),** and there is none after the last one that is ours. The driver looks once more where the radio stack of this device starts, in the option bytes (`SFSA`). So no package, however it is made, reaches the radio stack, the keys that ST keeps there, the one-time memory or the option bytes. They are compared with what the package expects, and the person reads before the update that theirs stay as they are. A package with a piece for any of them is refused before the first write, where Momentum skips the piece without a word.
 
 **An update of ours leaves the theme and the store alone.** `Page` has their borders from [`memory.x`](../../firmware/memory.x), where the linker keeps the firmware out of them, and a package of ours that reaches them is refused. Another firmware takes those pages as its own. So when ours comes after it, they can have anything in them.
 
@@ -77,20 +86,22 @@ The updater notes in the journal that the firmware is not whole, writes page aft
 
 ## Files
 
-Files are unpacked to `update/.new`, compared with their list, and moved into place, and the list comes last. Files that came with the version before and are not in the new one are taken away. If the person changed one, it goes to `.trash`, and no other file of theirs is touched.
+Files are unpacked to `update/.new`, compared with their list, and moved into place, and the list comes last. Files that came with the version before and are not in the new one are taken away. If the person changed one, it goes to the trash of the card, from where the files area puts it back, and no other file of theirs is touched. The parts of the firmware in [`oxiflipper/parts`](modules.md) are no files of anybody, so an old one just goes.
 
-The settings are saved to `backup.tar` beside the package, in the shape that Momentum has. `update/.last` says how the last update ended: the package, whether it worked, the step, the reason and the file that it is about, and the number that Momentum shows for the same. It also says how many files of the person went to the trash. `update/.untold` is beside it until the person was told, and the firmware takes it away.
+The settings are saved to `backup.tar` beside the package, in the shape that Momentum has. **The updater never puts any back.** An update of ours leaves them where they are, and another firmware brings back its own when it starts, as Momentum does. `update/.last` says how the last update ended: the package, whether it worked, the step, the reason and the file that it is about, and the number that Momentum shows for the same. It also says how many files of the person went to the trash. `update/.untold` is beside it until the person was told, and the firmware takes it away.
 
 ## How a firmware asks for an update
 
 It writes the path of the package to `.fupdate` in the root of the card, puts the mode for an update into the words beside the clock, and restarts. The file, the place and the numbers are Momentum's (**Read** in `lib/update_util/update_operation.c` and `targets/f7/furi_hal/furi_hal_rtc.h`), so each firmware can start what the other one left. [`Mode`](../../crates/rescue/src/boot.rs) has them. The check has to come first, and the person's yes.
 
-Two areas do that: `areas/update`, and `areas/parts` for [what is missing on the card](#the-parts-on-the-card). What they share is in [`crates/packages`](../../crates/packages/src/lib.rs): it finds the packages, leaves the word for the updater, restarts, and reads afterwards how it went. `areas/update` holds to more than the updater asks for:
+**The person gets the package that they asked for, or none.** When `.fupdate` is there and cannot be read, or names nothing, the updater says so and the version of before starts. Only a device without any firmware gets another package of the card then. A firmware from before there was that file leaves a number among the words beside the clock: which one of the things in `update/` it is, in the order that the card lists them (**Read** in `lib/update_util/update_operation.c`). It counts only when another firmware started the updater and there is no `.fupdate`.
+
+Two areas ask for one: `areas/update`, and `areas/parts` for [what is missing on the card](#the-parts-on-the-card). What they share is in [`crates/packages`](../../crates/packages/src/lib.rs): it finds the packages, leaves the word for the updater, restarts, and reads afterwards how it went. `areas/update` holds to more than the updater asks for:
 
 - **It reads the whole package before it restarts,** so what is wrong is said on a screen, while the version of before is in use.
 - **It does not begin below 30 percent without a cable.** A cut does no harm, but a device that is empty in the middle cannot go on.
 - **It asks before every package whether the person trusts it,** because none has a signature yet. A program has to say `may_be_unsigned`.
-- **It writes `update/.asked`:** which package, from which version, when, whether a person or a program wanted it, and for a repair which screen the person was on their way to (`For`). The updater does not know these and `update/.last` does not have them, so the screen after the restart reads both. When they are not about the same folder, as after an installation from the recovery, only `.last` counts.
+- **It writes `update/.asked`:** which package, from which version, when, whether a person or a program wanted it, and for a repair which screen the person was on their way to (`For`). It also has the language and the way the device is held, for the updater. `update/.last` has none of it, so the screen after the restart reads both. When they are not about the same folder, as after an installation from the recovery, only `.last` counts.
 - **It takes `.fupdate` away** when the device is still there five seconds after it was told to restart, so that no update begins later that nobody expects.
 
 ## What the person sees after it
@@ -103,7 +114,9 @@ Two areas do that: `areas/update`, and `areas/parts` for [what is missing on the
 - **Each comes once.** Both files are deleted when the person is at the end or leaves with Back. A file that is broken is deleted too, and nothing is said about it.
 - **After the very first start** an update that worked is not told again, because the pages of the first start just said what this is.
 
-**Files can be put back** from the package of the version in use, for as long as it is on the card. What is missing comes back at once. What is different asks first, because it may be the person's, and then theirs goes to `.trash`.
+**Files can be put back** from the package of the version in use, for as long as it is on the card. What is missing comes back at once, and so does a part of the firmware that is not as it should be. What is different asks first, because it may be the person's, and then theirs goes to the trash.
+
+**The area comes in four parts,** because only one is in memory at a time: looking, installing, restoring and repairing. Checking a package and unpacking it are two steps for the same reason, and the second one unpacks with 32 KB behind it, which is as far back as an archive may point. The largest part is the one that installs. With its 36 KB of work, its state and what waits, it takes about 112 KB. That is all of the [arena](modules.md#memory) as it is today, so the area can only come from the card once the arena is larger. Until then no firmware shows it.
 
 ## The parts on the card
 
@@ -121,16 +134,16 @@ Most areas are [modules](modules.md) on the SD card, and a card that is new, was
 
 ## The recovery
 
-It comes when there is no firmware to start, when one never says that it works, and when Left is held while the device starts.
+It comes when there is no firmware to start, when one never says that it works, when Left is held while the device starts, and when a paired agent sends the device there with `device.recovery`.
 
 | Light | What it does |
 | --- | --- |
 | Blue | Waits. OK installs the package that is on the card, Left starts ST's bootloader for a computer, and Back turns the device off |
 | Purple | Reads or checks |
 | White | Writes the flash |
-| Red | It did not work. Then it waits again |
+| Red | It did not work. Then it waits again, or the firmware starts when there is one |
 
-It turns itself off after ten minutes. If an update was cut, a card that is put in is enough, and nobody has to press a key.
+It turns itself off after ten minutes, and so does the updater when it has to wait. If an update was cut, a card that is put in is enough, and nobody has to press a key.
 
 ## The package
 
@@ -140,12 +153,13 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 - `firmware.dfu`, with the resident part, an empty journal and the firmware in one piece. A computer that writes it to a device with no way on brings everything back.
 - `update.fuf`, which describes the others.
 - `resources.tar.gz`, the files for the card: what is in [`assets/card`](../../assets/card), such as the examples of scripts, and with `--files FOLDER` also what is in there. `cargo libraries` puts the universal remotes, an example of a remote and the samples for Sub-GHz in `target/card`, so `cargo bundle --files target/card` has them.
+- `news.en.txt` and `news.pt.txt`, from `assets/news`, and `splash.bin` with `--pictures FILE`.
 
 `cargo firmware` still makes a program for the start of the flash, which a debug probe can write and which has no recovery. A package has no signature yet, so it says that it is whole and not who made it.
 
 ## How it is tested
 
 - **On the computer,** against a pretend chip and a pretend card. The power goes at every write and at every erase, with the piece untouched, torn or weak, and after each the device has to start something. The packages of the tests were made by Momentum's scripts and by ours.
-- **In the emulator,** [`run.py`](../../scripts/update-test/run.py) goes through whole updates with the battery taken out on the way, through the recovery with its keys and its light, and to a release of Momentum and back. [Another one](../../scripts/store-test/run.py) takes the battery out while the store is written, and puts torn pieces in it.
+- **In the emulator,** [`run.py`](../../scripts/update-test/run.py) goes through whole updates with the battery taken out on the way, through the recovery with its keys and its light, and to a release of Momentum and back. It holds what the updater shows against `docs/screens`, for a whole update and for a package that is damaged. It hears what both programs tell the radio chips before anything else, bit by bit, with a CC1101 that answers and with one that never does. A step that fails says what it waited for, what the light did meanwhile, and where the firmware stopped. [Another one](../../scripts/store-test/run.py) takes the battery out while the store is written, and puts torn pieces in it.
 
-**What the emulator cannot say:** it takes a write whole or not at all, so a torn piece is only there where a test puts one, and the error that comes with it is as the manual says and not as a chip did it. Its models of the radio chips hear SPI1 and not plain pins, so nobody has seen them stop. It does not look for an empty flash, so what the chip does then was not seen. ST's bootloader is only a place where it stops. It says nothing of how long a flash takes to erase, and nothing of a real card. Assumed until a device says so are the wait of 20 ms for the keys, and that the words beside the clock can be read before the slow crystal runs.
+**What the emulator cannot say:** it takes a write whole or not at all, so a torn piece is only there where a test puts one, and the error that comes with it is as the manual says and not as a chip did it. Its radio chips sleep after what they were told, but none was sending, and the way that they hear plain pins is ours ([patch 30](emulator.md#what-our-patches-assume)). It does not look for an empty flash, so what the chip does then was not seen. ST's bootloader is only a place where it stops. It says nothing of how long a flash takes to erase, and nothing of a real card. Assumed until a device says so are the wait of 20 ms for the keys, and that the words beside the clock can be read before the slow crystal runs.

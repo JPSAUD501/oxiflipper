@@ -5,9 +5,9 @@
 
 use oxiflipper_design::{
     About, Action, Alphabet, Area, Axis, Battery, Button, Bytes, Canvas, Commands, Content, Dial, Dialing, Drawing,
-    Fixture, Gauge, Graph, Ground, Icon, Ink, Key, Keyboard, LONGEST, Launch, Launcher, List, Mark, Marks, Message,
-    Moment, Name, Pad, Page, Panel, Picture, Question, Reading, Row, Scroll, Side, Status, Style, Tabs, Text, Touch,
-    Turn, Typewriter, TypewriterWords, View, Weight,
+    Face, Fixture, Gauge, Graph, Ground, Grown, Icon, Ink, Key, Keyboard, LONGEST, Launch, Launcher, List, Mark, Marks,
+    Message, Moment, Name, Pad, Page, Panel, Picture, Portrait, Progress, Question, Reading, Row, Scroll, Side, Status,
+    Style, Tabs, Text, Touch, Turn, Typewriter, TypewriterWords, View, Weight,
     brand::MARK,
     system::{Lock, Prompt, Who},
 };
@@ -20,6 +20,7 @@ const START: Moment = Moment {
     age: 0,
     name_late: 0,
     ok_down_for: 0,
+    ok_held_for: None,
     names_read: oxiflipper_design::NamesRead::NONE,
     reads_all: false,
     hides_hold: false,
@@ -28,6 +29,9 @@ const START: Moment = Moment {
 };
 /// OK is on its way to what a held one does.
 const HOLDING: Moment = Moment { ok_down_for: 300, ..START };
+
+/// It was held, and still is. By now the waves took the dolphin down.
+const HELD: Moment = Moment { ok_held_for: Some(480), ..START };
 
 pub const PIECES: &[Extreme] = &[
     ("dial-of-a-clock", START, |canvas, language| {
@@ -240,6 +244,16 @@ pub const PIECES: &[Extreme] = &[
         }
         .draw(canvas);
     }),
+    ("dolphin-young-and-happy", START, |canvas, language| portrait(canvas, language, Grown::Calf, Face::Happy)),
+    ("dolphin-young-and-calm", START, |canvas, language| portrait(canvas, language, Grown::Calf, Face::Calm)),
+    ("dolphin-young-and-angry", START, |canvas, language| portrait(canvas, language, Grown::Calf, Face::Angry)),
+    ("dolphin-grown-up-and-happy", START, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Happy)),
+    ("dolphin-grown-up-and-calm", START, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Calm)),
+    ("dolphin-grown-up-and-angry", START, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Angry)),
+    ("dolphin-old-and-happy", START, |canvas, language| portrait(canvas, language, Grown::Old, Face::Happy)),
+    ("dolphin-old-and-calm", START, |canvas, language| portrait(canvas, language, Grown::Old, Face::Calm)),
+    ("dolphin-old-and-angry", START, |canvas, language| portrait(canvas, language, Grown::Old, Face::Angry)),
+    ("dolphin-under-a-held-ok", HELD, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Happy)),
     ("two-uses-of-ok", START, |canvas, language| things(canvas, language, 0)),
     ("two-uses-of-ok-held", HOLDING, |canvas, language| things(canvas, language, 0)),
     ("two-uses-of-a-long-name", START, |canvas, language| things(canvas, language, 1)),
@@ -295,6 +309,17 @@ pub const PIECES: &[Extreme] = &[
     ("panel-of-buttons", START, |canvas, language| panel(canvas, language, false)),
     ("panel-with-a-button-that-is-down", START, |canvas, language| panel(canvas, language, true)),
 ];
+
+fn portrait(canvas: &mut Canvas<'_>, language: Language, grown: Grown, face: Face) {
+    let message = Message {
+        picture: Picture::Portrait(Portrait { grown, face }),
+        heading: say(language, "Level 14", "Nível 14"),
+        body: say(language, "120 of 300 points", "120 de 300 pontos"),
+        progress: Some(Progress::Known(40)),
+    };
+    let action = Some(Action::press(say(language, "All points", "Todos")));
+    View { action, ..View::new(Name("Tucano"), Content::Message(message)) }.draw(canvas);
+}
 
 /// The place of a name that no style has room for beside others.
 const LONG: usize = 9;

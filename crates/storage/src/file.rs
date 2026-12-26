@@ -143,7 +143,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     async fn create_inside(&mut self, shape: &Shape, path: &str) -> Result<(), Error> {
-        let (folder, name) = names::split(path).ok_or(Error::IsAFolder)?;
+        let (folder, name) = names::split_path(path).ok_or(Error::IsAFolder)?;
         names::check(name)?;
         let mut folder = self.folder(shape, folder, None).await?;
         let (span, short) = self.make_room(shape, &mut folder, name, None).await?;

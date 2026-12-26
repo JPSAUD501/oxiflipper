@@ -1524,7 +1524,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::UpdateLast
             | Request::SettingsSave(_)
             | Request::SettingsRestore(_)
-            | Request::DeviceRecovery
+            | Request::DeviceRecovery(_)
             | Request::PartsList
             | Request::PartsRepair(_)
             | Request::FindRead

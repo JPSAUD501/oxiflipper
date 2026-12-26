@@ -114,9 +114,8 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
 
     fn chance(&self) -> [u8; 4] {
         let mut bytes = [0; 4];
-        // When there are none left, the first one that may play does.
-        self.tools.random.fill(&mut bytes).ok();
-        bytes
+        // Nobody is harmed by one that can be guessed, so the time does when there is no other.
+        if self.tools.random.fill(&mut bytes).is_err() { self.now().to_le_bytes() } else { bytes }
     }
 
     async fn says(&self, piece: Piece) {

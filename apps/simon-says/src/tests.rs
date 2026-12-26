@@ -58,7 +58,8 @@ fn after_a_pause_simon_plays_the_round_from_its_beginning() {
     while !is_listening(&stage) {
         stage.wait(10);
     }
-    stage.tap(key(stage.app().game.way(0)));
+    let next = key(stage.app().game.way(0));
+    stage.tap(next);
     stage.tap(Key::Back);
     stage.wait(60_000);
     let before = stage.heard().len();

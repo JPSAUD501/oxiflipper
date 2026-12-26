@@ -3,7 +3,11 @@
 //! A Flipper with no hardware: the crates that a real one runs, `crates/link` and `crates/ui`, joined as the firmware
 //! will join them. Time and bytes come in as values, and the only one who holds its keys is whoever calls [`Flipper::act`].
 
-use std::{collections::VecDeque, ops::ControlFlow};
+use std::{
+    collections::VecDeque,
+    ops::ControlFlow,
+    task::{Context, Poll},
+};
 
 use oxiflipper_area_connection as connection;
 use oxiflipper_area_home as home;
@@ -14,7 +18,10 @@ use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
     Ticket, Who, problem,
 };
-use oxiflipper_ports::Permit;
+use oxiflipper_ports::{
+    Permit,
+    mods::{self, Mods, Shelf},
+};
 use oxiflipper_pretend::Heap;
 use oxiflipper_protocol::{
     Kept, LARGEST, Write as _, Writer,
@@ -42,6 +49,17 @@ use super::{
 use crate::picture::Picture;
 
 type System = oxiflipper_catalog::System<Heap>;
+
+/// Whoever would have the mods. None runs here.
+struct NoMods;
+
+impl Shelf for NoMods {
+    fn poll_ask(&self, _: &mut Context<'_>, _: &mut mods::Ask<'_>) -> Poll<Result<mods::Answer, mods::Trouble>> {
+        Poll::Ready(Err(mods::Trouble::NotFound))
+    }
+
+    fn give_up(&self) {}
+}
 
 /// Programs that can be connected at once.
 pub const SESSIONS: usize = 2;
@@ -284,7 +302,10 @@ impl Flipper {
         if let Some(Ordered { number, work: Work::Home(work), .. }) = order.and_then(|order| shell.whole(order)) {
             let mut all = Vec::new();
             let tell = &mut |found| all.push(found);
-            let done = card.run(async |files| home::run(files, &work, &System::has_screen, tell).await);
+            let done = card.run(async |files| {
+                let mods = &mut Mods::new(&NoMods);
+                home::run(files, mods, &work, &System::has_screen, tell).await
+            });
             for found in all {
                 shell.tell(number, Told::Found(Found::Home(found)));
             }
@@ -596,7 +617,8 @@ impl Flipper {
                     Err(code) => End::Failed(code),
                 }
             }
-            Some((_, Answered::No)) => End::Failed(ProblemCode::Refused),
+            // Only a guest with a third answer has Right, and this question has two.
+            Some((_, Answered::No | Answered::Right)) => End::Failed(ProblemCode::Refused),
             Some((_, Answered::NotAnswered)) => End::Failed(ProblemCode::NotAnswered),
             Some((_, Answered::Locked)) => End::Failed(ProblemCode::Locked),
             Some((_, Answered::NotDone(code))) => End::Failed(code),

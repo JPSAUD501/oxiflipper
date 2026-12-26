@@ -10,7 +10,7 @@ use oxiflipper_kit::{
 };
 use oxiflipper_stage::{Slot, Stage};
 
-fn stage<A: App>(turn: Turn) -> Stage<A> {
+fn stage<A: App + 'static>(turn: Turn) -> Stage<A> {
     Stage::new(Slot::new(Card::In(&[])), Language::English, turn)
 }
 

@@ -25,6 +25,7 @@ use oxiflipper_ui::{
     Code, Ending, Language, Order, Reply as Said, Settings, Ticket, Told, Yes,
     settings::{Alarm, Alarms, DateOrder, Days, Hours, LockAfter, OwnName},
 };
+use oxiflipper_whole::Wiped;
 
 mod device;
 
@@ -654,6 +655,34 @@ fn a_restart_is_told_which_one() {
 }
 
 /// The scenes have the settings that the device comes with. These are the ones that make its rows longest.
+#[test]
+fn what_a_card_wants_can_be_read_before_the_yes() {
+    let all =
+        ["lock.usb", "lock.bluetooth", "lock.at_start", "mods.send", "subghz.wider", "subghz.beyond", "look.theme"];
+    let mut port = Port::new();
+    // More than one question has room for. The rest is for the next one.
+    let arrival = settings::asks(all.iter().map(|name| (*name, "a value that is long")));
+    assert_eq!((arrival.number, arrival.thing.as_str().lines().count()), (3, 3));
+    let number = port.device.shell.come(arrival).expect("there is room");
+    port.wait(1_000);
+    port.press(&[Key::Down, Key::Ok]);
+    assert_eq!(port.device.screen(), "settings.card.asks.details");
+    port.press(&[Key::Back]);
+    assert_eq!(port.device.screen(), "settings.card.asks");
+    assert!(port.device.shell.reply(|asked| asked == number).is_none(), "reading is no answer");
+    port.press(&[Key::Down, Key::Ok]);
+    assert!(matches!(port.device.shell.reply(|asked| asked == number), Some((_, Said::Yes(_)))));
+}
+
+#[test]
+fn an_erase_that_was_cut_short_is_asked_for_again() {
+    let mut port = Port::new();
+    port.device.shell.come(settings::wiped(Wiped::Halfway)).expect("there is room");
+    port.wait(1_000);
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.screen(), "settings.wipe");
+}
+
 #[test]
 fn every_row_can_be_read_whatever_was_chosen() {
     let mut broken = Vec::new();

@@ -1990,6 +1990,7 @@ dependencies = [
  "oxiflipper-animations",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-packages",
  "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
@@ -2052,6 +2053,7 @@ dependencies = [
  "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-services",
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",
@@ -2106,6 +2108,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]
@@ -2154,6 +2157,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",
+ "oxiflipper-whole",
 ]
 
 [[package]]
@@ -2178,12 +2182,14 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-modules",
  "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]
@@ -2408,6 +2414,7 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-known-cards",
  "oxiflipper-libraries",
+ "oxiflipper-modules",
  "oxiflipper-nfc",
  "oxiflipper-packages",
  "oxiflipper-packs",
@@ -2420,11 +2427,13 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-trash",
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-update",
  "oxiflipper-weather",
+ "oxiflipper-whole",
  "p256",
 ]
 
@@ -2814,6 +2823,7 @@ dependencies = [
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-update",
+ "oxiflipper-updating",
  "stm32-metapac",
 ]
 
@@ -3484,11 +3494,13 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-modules",
  "oxiflipper-ports",
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]
@@ -3884,6 +3896,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-stage",
  "oxiflipper-ui",
+ "oxiflipper-updating",
  "png",
 ]
 
@@ -4314,11 +4327,22 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "oxiflipper-bundle",
  "oxiflipper-files",
+ "oxiflipper-hash",
+ "oxiflipper-modules",
  "oxiflipper-pretend",
  "oxiflipper-rescue",
  "oxiflipper-stays",
  "oxiflipper-storage",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-updating"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]

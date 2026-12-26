@@ -55,6 +55,7 @@ oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-known-cards = { path = "../../protocols/cards" }
 oxiflipper-libraries = { path = "../../tools/libraries" }
+oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-packages.workspace = true
 oxiflipper-packs = { path = "../packs" }
@@ -67,10 +68,12 @@ oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
+oxiflipper-trash = { path = "../trash" }
 oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ultralight = { path = "../../protocols/ultralight" }
 oxiflipper-update.workspace = true
 oxiflipper-weather = { path = "../../protocols/weather" }
+oxiflipper-whole.workspace = true
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 [lints]

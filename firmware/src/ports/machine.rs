@@ -114,6 +114,7 @@ impl Machine {
             Deed::Measure => self.measure(progress).await,
             Deed::Restart(Start::Again) => end(End::then(Next::Again)).await,
             Deed::Restart(Start::Recovery) => end(End::then(Next::Bootloader)).await,
+            Deed::Restart(Start::OwnRecovery) => end(End::then(Next::Recovery)).await,
             Deed::Install => {
                 self.has_a_turn().await?;
                 self.keeper.files().await.stat(POINTER).await.map_err(trouble)?;

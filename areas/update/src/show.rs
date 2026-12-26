@@ -11,10 +11,11 @@ use oxiflipper_ui::{
     Both, Language, NoOptions, Shown, Sight,
     words::{card, common},
 };
-use oxiflipper_update::{Problem, Reason, Step};
+use oxiflipper_update::Reason;
 
 use crate::{
-    Before, BeforeNews, COPIED, COPY, Item, Last, Names, Outcome, Package, Screen, Trouble, Update, packages,
+    Before, BeforeNews, COPIED, COPY, Group, Item, Last, Names, Outcome, Package, Recovery, Screen, Trouble, Update,
+    packages,
     words::{self, *},
 };
 
@@ -27,14 +28,24 @@ fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Content
 
 impl Update {
     pub(crate) fn draw(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        match self.group() {
+            Group::Look => self.draw_look(to, sight),
+            Group::Install => self.draw_install(to, sight),
+            Group::Restore => self.draw_restore(to, sight),
+            Group::Repair => self.draw_repair(to, sight),
+        }
+    }
+
+    /// The screens of [`Group::Look`].
+    pub fn draw_look(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let title = say(UPDATE);
         let stop = Some(say(common::STOP));
         let more = self.is_home().then(|| say(MORE));
-        let package = self.chosen.as_ref();
-        let name = package.map_or("", |package| package.name.as_str());
+        let name = self.chosen.as_ref().map_or("", |package| package.name.as_str());
         let view = |icon, heading: Both, body: &'static str| View::new(title, message(icon, say(heading), body));
         let close = Some(Action::press(say(CLOSE)));
+        let trash = self.trash_key(sight.has(crate::TRASH), sight.card());
         match &self.screen {
             Screen::Look { for_versions } => {
                 to.view(
@@ -66,70 +77,6 @@ impl Update {
                     if *is_there { (card::NOT_READ, card::TRY_ANOTHER) } else { (card::MISSING, COME_ON_IT) };
                 to.view("none", &View { more, ..view(Picture::Icon(Icon::SdCard), heading, say(body)) });
             }
-            Screen::Unknown { selected } => {
-                let answers = [Action::press(say(common::NO)), Action::press(say(INSTALL)).commits()];
-                let question = Question {
-                    icon: Icon::Shield,
-                    thing: Name(name),
-                    words: say(UNSIGNED),
-                    by: "",
-                    answers: &answers,
-                    selected: *selected,
-                };
-                to.view("unknown", &View::new(say(TRUST), Content::Question(question)));
-            }
-            Screen::Battery => {
-                let action = Some(Action::press(say(common::TRY_AGAIN)).commits());
-                to.view("battery", &View { action, ..view(Picture::Icon(Icon::Power), BATTERY, say(PLUG_IT)) });
-            }
-            Screen::Bluetooth => {
-                let action = Some(Action::press(say(INSTALL)).commits());
-                let view = view(Picture::Icon(Icon::Bluetooth), BLUETOOTH, say(OTHER_BLUETOOTH));
-                to.view("bluetooth", &View { action, ..view });
-            }
-            Screen::Refused(trouble) => {
-                let missing;
-                let (heading, body) = match trouble.problem.reason {
-                    Reason::NotWhole => (NOT_WHOLE, say(COPY_ALL)),
-                    Reason::OtherModel(_) => (OTHER_FLIPPER, say(OTHER_MODEL)),
-                    Reason::TooOld(_) => (TOO_OLD, say(GET_NEWER)),
-                    Reason::NoRoom(kilobytes) => {
-                        missing = words::missing(kilobytes, language);
-                        (card::FULL, missing.as_str())
-                    }
-                    Reason::CardRead | Reason::CardWrite => (card::NOT_READ, say(card::TRY_ANOTHER)),
-                    _ => (DAMAGED, say(COPY_AGAIN)),
-                };
-                let content = message(Picture::Icon(Icon::Warning), say(heading), body);
-                to.view("refused", &View { more: Some(say(common::DETAILS)), ..View::new(title, content) });
-            }
-            Screen::Check { percent } | Screen::Copy { percent, .. } => {
-                let (name, heading) =
-                    if matches!(self.screen, Screen::Check { .. }) { ("check", CHECKING) } else { ("copy", COPYING) };
-                let journey = Journey { heading: say(heading), body: say(CAN_STOP), percent: *percent };
-                to.view(name, &View { back: stop, ..View::new(title, Content::Journey(journey)) });
-            }
-            Screen::Stopped(trouble) => {
-                let (icon, heading, body, label) = match trouble {
-                    None => (Icon::Stop, COPY_STOPPED, NOTHING_CHANGED, INSTALL),
-                    Some(_) => (Icon::Warning, COPY_FAILED, SEE_CARD, common::TRY_AGAIN),
-                };
-                let (action, more) =
-                    (Some(Action::press(say(label)).commits()), trouble.as_ref().map(|_| say(common::DETAILS)));
-                to.view("stopped", &View { action, more, ..view(Picture::Icon(icon), heading, say(body)) });
-            }
-            Screen::Install { .. } => {
-                let journey = Journey { heading: say(INSTALLING), body: say(NOT_OFF), percent: COPIED };
-                to.view("install", &View::new(title, Content::Journey(journey)));
-            }
-            Screen::Failed(_) => {
-                let (action, more) = (Some(Action::press(say(common::KEEP))), Some(say(common::DETAILS)));
-                let view = view(Picture::Icon(Icon::Warning), NOT_INSTALLED, say(STILL_HERE));
-                to.view("failed", &View { action, more, ..view });
-            }
-            Screen::Problem { trouble, scroll, before } => {
-                self.show_problem(to, trouble, scroll, *before, language);
-            }
             Screen::Ending { is_new } => {
                 to.view(
                     if *is_new { "done" } else { "last" },
@@ -140,16 +87,16 @@ impl Update {
                 let last = self.last.as_ref();
                 let (thrown, is_without) = (last.map_or(0, |last| last.thrown), self.is_without_files());
                 let in_trash = words::in_trash(thrown, language);
-                let body = match last.and_then(|last| last.problem) {
+                let body = match thrown {
                     _ if is_without => say(NO_FILES),
-                    Some(Problem { step: Step::Restore, .. }) => say(SOME_SETTINGS),
-                    _ if thrown > 0 => in_trash.as_str(),
-                    _ => say(AS_BEFORE),
+                    0 => say(AS_BEFORE),
+                    _ => in_trash.as_str(),
                 };
                 let more = self.below(language).map(|below| match below {
                     Screen::News { .. } => say(words::NEWS),
                     _ => say(common::DETAILS),
                 });
+                let more = trash.map(|_| say(WHICH_ONES)).or(more);
                 let action = if is_without { Some(Action::press(say(REPAIR)).commits()) } else { close };
                 to.view(
                     "done",
@@ -157,7 +104,7 @@ impl Update {
                 );
             }
             Screen::Last { scroll } => match &self.last {
-                Some(last) => show_last(to, last, scroll, language),
+                Some(last) => show_last(to, last, scroll, trash.is_some(), language),
                 None => to.view("last", &View::new(say(LAST), message(Picture::Icon(Icon::Clock), say(NO_UPDATE), ""))),
             },
             Screen::News { is_there: false, .. } => {
@@ -186,11 +133,17 @@ impl Update {
             Screen::Versions { selected } => {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let Some(package) = self.packages.get(at) else { return give(Row::fact(say(common::NOT_ALL), "")) };
-                    let icon = if package.wrong.is_some() { Icon::Warning } else { Icon::Update };
-                    let row = Row::new(Name(package.name.as_str()), Action::press(say(common::OPEN))).icon(icon);
                     let is_here =
                         package.version().is_some() && package.version() == packages::version(self.here.as_str());
-                    give(if is_here { row.detail(Detail::Chosen(true)) } else { row });
+                    let icon = match package.wrong {
+                        Some(_) => Icon::Warning,
+                        None if is_here => Icon::Check,
+                        None => Icon::Update,
+                    };
+                    let row = Row::new(Name(package.name.as_str()), Action::press(say(common::OPEN))).icon(icon);
+                    // Two can have the same name, and then only the folder tells them apart.
+                    let folder = Detail::Text(Name(package.folder()).into());
+                    give(if at == *selected && !package.folder().is_empty() { row.detail(folder) } else { row });
                 };
                 let picture = Picture::Icon(Icon::Folder);
                 let empty = Message { picture, heading: say(NONE_YET), body: say(COPY_ONE), progress: None };
@@ -236,6 +189,122 @@ impl Update {
                 };
                 to.view("backup.restore", &View::new(say(CHANGE_ALL), Content::Question(question)));
             }
+            Screen::Help { scroll } => {
+                to.view("help", &View::new(say(HELP), Content::Page(Page::new(say(HELP_TEXT), scroll))));
+            }
+            _ => {}
+        }
+    }
+
+    /// The screens of [`Group::Install`].
+    pub fn draw_install(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let (say, language) = (|words: Both| sight.say(words), sight.language());
+        let title = say(UPDATE);
+        let stop = Some(say(common::STOP));
+        let package = self.chosen.as_ref();
+        let name = package.map_or("", |package| package.name.as_str());
+        let view = |icon, heading: Both, body: &'static str| View::new(title, message(icon, say(heading), body));
+        let close = Some(Action::press(say(CLOSE)));
+        let trash = self.trash_key(sight.has(crate::TRASH), sight.card());
+        match &self.screen {
+            Screen::Unknown { selected } => {
+                let answers = [Action::press(say(common::NO)), Action::press(say(INSTALL)).commits()];
+                let unsigned = words::unsigned(package.map_or("", Package::folder), language);
+                let question = Question {
+                    icon: Icon::Shield,
+                    thing: Name(name),
+                    words: unsigned.as_str(),
+                    by: "",
+                    answers: &answers,
+                    selected: *selected,
+                };
+                to.view("unknown", &View::new(say(TRUST), Content::Question(question)));
+            }
+            Screen::Battery => {
+                let action = Some(Action::press(say(common::TRY_AGAIN)).commits());
+                to.view("battery", &View { action, ..view(Picture::Icon(Icon::Power), BATTERY, say(PLUG_IT)) });
+            }
+            Screen::Bluetooth => {
+                let action = Some(Action::press(say(INSTALL)).commits());
+                let view = view(Picture::Icon(Icon::Bluetooth), BLUETOOTH, say(OTHER_BLUETOOTH));
+                to.view("bluetooth", &View { action, ..view });
+            }
+            Screen::Options => {
+                let action = Some(Action::press(say(INSTALL)).commits());
+                to.view(
+                    "options",
+                    &View { action, ..view(Picture::Icon(Icon::Settings), CHIP_STAYS, say(OTHER_OPTIONS)) },
+                );
+            }
+            Screen::Refused(trouble) => {
+                let missing;
+                let (heading, body) = match trouble.problem.reason {
+                    Reason::NotWhole => (NOT_WHOLE, say(COPY_ALL)),
+                    Reason::OtherModel(_) => (OTHER_FLIPPER, say(OTHER_MODEL)),
+                    Reason::TooOld(_) => (TOO_OLD, say(GET_NEWER)),
+                    Reason::NoRoom(kilobytes) => {
+                        missing = words::missing(kilobytes, language);
+                        (card::FULL, missing.as_str())
+                    }
+                    Reason::CardRead | Reason::CardWrite => (card::NOT_READ, say(card::TRY_ANOTHER)),
+                    _ => (DAMAGED, say(COPY_AGAIN)),
+                };
+                let content = message(Picture::Icon(Icon::Warning), say(heading), body);
+                let action = trash.map(|_| Action::press(say(TRASH)));
+                to.view("refused", &View { action, more: Some(say(common::DETAILS)), ..View::new(title, content) });
+            }
+            Screen::Check { percent } | Screen::Copy { percent, .. } => {
+                let (name, heading) =
+                    if matches!(self.screen, Screen::Check { .. }) { ("check", CHECKING) } else { ("copy", COPYING) };
+                let journey = Journey { heading: say(heading), body: say(CAN_STOP), percent: *percent };
+                to.view(name, &View { back: stop, ..View::new(title, Content::Journey(journey)) });
+            }
+            Screen::Stopped(trouble) => {
+                let (icon, heading, body, label) = match trouble {
+                    None => (Icon::Stop, COPY_STOPPED, NOTHING_CHANGED, INSTALL),
+                    Some(_) => (Icon::Warning, COPY_FAILED, SEE_CARD, common::TRY_AGAIN),
+                };
+                let (action, more) =
+                    (Some(Action::press(say(label)).commits()), trouble.as_ref().map(|_| say(common::DETAILS)));
+                to.view("stopped", &View { action, more, ..view(Picture::Icon(icon), heading, say(body)) });
+            }
+            Screen::Install { .. } => {
+                let journey = Journey { heading: say(INSTALLING), body: say(NOT_OFF), percent: COPIED };
+                to.view("install", &View::new(title, Content::Journey(journey)));
+            }
+            Screen::Failed(_) => {
+                let (action, more) = (Some(Action::press(say(common::KEEP))), Some(say(common::DETAILS)));
+                let view = view(Picture::Icon(Icon::Warning), NOT_INSTALLED, say(STILL_HERE));
+                to.view("failed", &View { action, more, ..view });
+            }
+            Screen::Problem { trouble, scroll, before } => {
+                self.show_problem(to, trouble, scroll, *before, language);
+            }
+            Screen::Recovery(Recovery::Chip) => {
+                let content = message(Picture::Icon(Icon::Usb), say(CONNECT), say(TO_LEAVE));
+                to.view("computer", &View::new(say(FROM_COMPUTER), content));
+            }
+            Screen::Recovery(Recovery::Ours) => {
+                let content = message(Picture::Icon(Icon::Tools), say(BLUE_LIGHT), say(RECOVERY_KEYS));
+                to.view("recovery", &View::new(say(RECOVERY), content));
+            }
+            Screen::NotRestarted(which) => {
+                let (name, title) = match which {
+                    Recovery::Chip => ("computer.failed", FROM_COMPUTER),
+                    Recovery::Ours => ("recovery.failed", RECOVERY),
+                };
+                let content = message(Picture::Icon(Icon::Warning), say(DID_NOT_START), say(NOTHING_CHANGED));
+                to.view(name, &View { action: close, ..View::new(say(title), content) });
+            }
+            _ => {}
+        }
+    }
+
+    /// The screens of [`Group::Restore`].
+    pub fn draw_restore(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let say = |words: Both| sight.say(words);
+        let close = Some(Action::press(say(CLOSE)));
+        match &self.screen {
             Screen::Restore { .. } => {
                 let progress = Some(Progress::Unknown);
                 let (picture, heading) = (Picture::Icon(Icon::Settings), say(RESTORING));
@@ -254,6 +323,16 @@ impl Update {
                 let content = message(Picture::Icon(Icon::Warning), say(heading), say(body));
                 to.view("backup.not-restored", &View { action: close, ..View::new(say(BACKUP), content) });
             }
+            _ => {}
+        }
+    }
+
+    /// The screens of [`Group::Repair`].
+    pub fn draw_repair(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let (say, language) = (|words: Both| sight.say(words), sight.language());
+        let stop = Some(say(common::STOP));
+        let close = Some(Action::press(say(CLOSE)));
+        match &self.screen {
             Screen::Repair => {
                 let action = Some(Action::press(say(REPAIR)).commits());
                 let content = message(Picture::Icon(Icon::Tools), say(READY), say(PUTS_BACK));
@@ -281,9 +360,15 @@ impl Update {
                 };
                 to.view("repair.changed", &View::new(say(PUT_OURS), Content::Question(question)));
             }
-            Screen::Changed { names, selected, .. } => show_changed(to, names, self.rows(), *selected, language),
-            Screen::Repaired { back, left } => {
-                let body = words::put_back(*back, *left, language);
+            Screen::Changed { names, selected, .. } => {
+                show_changed(to, names, self.rows(), *selected, sight.has("files"), language);
+            }
+            Screen::PartsMissing => {
+                let content = message(Picture::Icon(Icon::Warning), say(PARTS_MISSING), say(OTHER_BUILD));
+                to.view("repair.parts", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
+            }
+            Screen::Repaired { done, left } => {
+                let body = words::put_back(done.back, done.parts, *left, language);
                 let content = message(Picture::Icon(Icon::Check), say(ALL_THERE), body.as_str());
                 to.view("repair.done", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
             }
@@ -301,17 +386,7 @@ impl Update {
                 let content = message(Picture::Icon(Icon::Warning), heading, body);
                 to.view("repair.failed", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
             }
-            Screen::Help { scroll } => {
-                to.view("help", &View::new(say(HELP), Content::Page(Page::new(say(HELP_TEXT), scroll))));
-            }
-            Screen::Computer => {
-                let content = message(Picture::Icon(Icon::Usb), say(CONNECT), say(TO_LEAVE));
-                to.view("computer", &View::new(say(FROM_COMPUTER), content));
-            }
-            Screen::NotRestarted => {
-                let content = message(Picture::Icon(Icon::Warning), say(DID_NOT_START), say(NOTHING_CHANGED));
-                to.view("computer.failed", &View { action: close, ..View::new(say(FROM_COMPUTER), content) });
-            }
+            _ => {}
         }
     }
 
@@ -360,6 +435,14 @@ impl Update {
     }
 }
 
+/// The files did not open over what the person sees.
+pub fn not_opened(to: &mut Shown<'_>, code: ProblemCode, language: Language) {
+    let body = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { NOT_THERE };
+    let content = message(Picture::Icon(Icon::Warning), NOT_OPENED.of(language), body.of(language));
+    let action = Some(Action::press(common::CLOSE.of(language)));
+    to.view("not-opened", &View { action, ..View::new(UPDATE.of(language), content) });
+}
+
 /// Only those that are known.
 struct Facts<'a> {
     each: [Fact<'a>; 10],
@@ -384,7 +467,7 @@ impl<'a> Facts<'a> {
     }
 }
 
-fn show_last(to: &mut Shown<'_>, last: &Last, scroll: &oxiflipper_design::Scroll, language: Language) {
+fn show_last(to: &mut Shown<'_>, last: &Last, scroll: &oxiflipper_design::Scroll, has_trash: bool, language: Language) {
     let result = match last.result {
         Some(Outcome::Done) => UPDATED,
         Some(Outcome::WithoutFiles) => NO_FILES,
@@ -409,12 +492,16 @@ fn show_last(to: &mut Shown<'_>, last: &Last, scroll: &oxiflipper_design::Scroll
     facts.add(CODE, trouble.as_ref().map_or("", |trouble| trouble.code.as_str()));
     facts.add(FOLDER, last.folder.as_str());
     let details = Content::Details(Details { facts: facts.all(), scroll });
-    to.view("last", &View::new(LAST.of(language), details));
+    let action = has_trash.then(|| Action::press(TRASH.of(language)));
+    to.view("last", &View { action, ..View::new(LAST.of(language), details) });
 }
 
-fn show_changed(to: &mut Shown<'_>, names: &Names, count: usize, selected: usize, language: Language) {
+fn show_changed(to: &mut Shown<'_>, names: &Names, count: usize, selected: usize, has_files: bool, language: Language) {
     let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
         give(match names.get(at).and_then(Option::as_ref) {
+            Some(name) if has_files => {
+                Row::new(Name(name.as_str()), Action::press(common::OPEN.of(language))).icon(Icon::File)
+            }
             Some(name) => Row::fact(Name(name.as_str()), "").icon(Icon::File),
             None => Row::fact(common::NOT_ALL.of(language), ""),
         });

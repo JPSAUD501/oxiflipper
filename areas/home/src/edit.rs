@@ -5,15 +5,16 @@
 
 use oxiflipper_design::{
     Action, Content, Detail, Drawing, Icon, Key, Line, List as Rows, Message, Name, Picture, Question, Row, Text,
-    Touch, View, drawing, leap, step,
+    Touch, Turn, View, drawing, leap, step,
 };
+use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{
     Action as Does, Kind, List, MENU, PAGES, Place, REMOTES, TABS, TECHNICAL, TOOLS, first_menu, icon, label, places,
 };
 use oxiflipper_ui::{
     Answer, Around, Arrow, Both, CardProblem, CardTrouble, Change, Errand, Favorites, Kinds, NoOptions, Pick, Route,
-    SdCard, Shown, Sight, Stays, Step, Target, Title, Words,
+    SdCard, Shown, Sight, Stays, Step, Target, Title,
     words::{card, common},
 };
 
@@ -29,12 +30,13 @@ const ARROWS: Both = Both("Arrows", "Setas");
 const RESET: Both = Both("Reset", "Restaurar");
 const RESETS: Both = Both("Reset?", "Restaurar?");
 const MOVE: Both = Both("Move", "Mover");
+/// Why "Move" does nothing: there is nothing to move it past.
+const ONLY_ONE: Both = Both("Only one", "Só há um");
 const DROP: Both = Both("Drop", "Soltar");
 const NOTHING: Both = Both("Nothing", "Nada");
 /// What is there already is not put there twice.
 const SHOW: Both = Both("Show", "Mostrar");
-const WHICH_FILE: Both = Both("Which file", "Qual arquivo");
-const WHICH_FOLDER: Both = Both("Which folder", "Qual pasta");
+const WHICH_ONE: Both = Both("Which one", "Qual");
 const SETTINGS_PAGES: Both = Both("Settings pages", "Páginas de Ajustes");
 const CARD: &str = "/ext";
 
@@ -95,8 +97,8 @@ enum Offer {
     Place,
     Action,
     Mod,
-    File,
-    Folder,
+    /// A file or a folder.
+    Card,
 }
 
 impl What {
@@ -186,7 +188,7 @@ const fn arrow_picture(arrow: Arrow) -> Drawing<'static> {
 }
 
 impl Offer {
-    const ALL: [Self; 6] = [Self::Nothing, Self::Place, Self::Action, Self::Mod, Self::File, Self::Folder];
+    const ALL: [Self; 5] = [Self::Nothing, Self::Place, Self::Action, Self::Mod, Self::Card];
 
     const fn words(self) -> Both {
         match self {
@@ -194,9 +196,13 @@ impl Offer {
             Self::Place => Both("Place", "Lugar"),
             Self::Action => Both("Action", "Ação"),
             Self::Mod => Both("Mod", "Mod"),
-            Self::File => Both("File", "Arquivo"),
-            Self::Folder => Both("Folder", "Pasta"),
+            Self::Card => Both("File or folder", "Arquivo ou pasta"),
         }
+    }
+
+    /// The same upright, where only the selected row has room for more than a word.
+    const fn short_words(self) -> Both {
+        if let Self::Card = self { Both("File", "Arquivo") } else { self.words() }
     }
 
     const fn icon(self) -> Icon {
@@ -205,8 +211,7 @@ impl Offer {
             Self::Place => Icon::House,
             Self::Action => Icon::Tools,
             Self::Mod => Icon::Mod,
-            Self::File => Icon::File,
-            Self::Folder => Icon::Folder,
+            Self::Card => Icon::Folder,
         }
     }
 
@@ -216,8 +221,7 @@ impl Offer {
             Some(Target::Place(_)) => Self::Place,
             Some(Target::Action(_)) => Self::Action,
             Some(Target::Mod(_)) => Self::Mod,
-            Some(Target::Thing(_) | Target::File(_)) => Self::File,
-            Some(Target::Folder(_)) => Self::Folder,
+            Some(Target::Thing(_) | Target::File(_) | Target::Folder(_)) => Self::Card,
         }
     }
 
@@ -226,7 +230,7 @@ impl Offer {
             Self::Nothing => is_arrow,
             Self::Place | Self::Action => true,
             Self::Mod => has("mods"),
-            Self::File | Self::Folder => has("files"),
+            Self::Card => has("files"),
         })
     }
 }
@@ -382,14 +386,13 @@ impl Home {
             },
             Page::Item { target, selected } => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    show(if at == 0 && self.can_move() {
-                        Row::of(press(MOVE)).icon(Icon::Move)
-                    } else {
-                        Row::of(press(REMOVE)).icon(Icon::Cross)
+                    show(match at {
+                        0 if self.can_move() => Row::of(press(MOVE)).icon(Icon::Move),
+                        0 => Row::fact(sight.say(MOVE), sight.say(ONLY_ONE)).icon(Icon::Move),
+                        _ => Row::of(press(REMOVE)).icon(Icon::Cross),
                     });
                 };
-                let count = 1 + usize::from(self.can_move());
-                let list = Rows { count, selected: *selected, row: &row, empty: None };
+                let list = Rows { count: 2, selected: *selected, row: &row, empty: None };
                 to.view("edit.item", &View::new(label(target, language), Content::Menu(list)));
             }
             Page::Carries { target, from, at } => {
@@ -410,7 +413,9 @@ impl Home {
                         Offer::Nothing => (common::USE, Detail::Chosen(now.is_none())),
                         _ => (common::OPEN, Detail::More),
                     };
-                    show(Row::new(sight.say(offer.words()), press(does)).icon(offer.icon()).detail(detail));
+                    let is_short = at != *selected && sight.settings.turn == Turn::Portrait;
+                    let words = if is_short { offer.short_words() } else { offer.words() };
+                    show(Row::new(sight.say(words), press(does)).icon(offer.icon()).detail(detail));
                 };
                 let title = arrow.map_or(ADD, arrow_words);
                 show_list(to, "edit.add", title, Offer::all(arrow.is_some(), &has).count(), *selected, &row);
@@ -451,12 +456,18 @@ impl Home {
         sight: &Sight<'_, NoOptions>,
         show: &mut dyn FnMut(Row<'_>),
     ) {
-        let Some(Entry { target, is_there, .. }) = self.rows.get(at) else { return show(Row::fact("…", "")) };
-        let name = label(target, sight.language());
-        show(match action {
-            Some(action) => Row::new(name, action).icon(if *is_there { icon(target) } else { Icon::Warning }),
-            None => Row::fact(name, "").icon(icon(target)),
-        });
+        let Some(entry) = self.rows.get(at) else { return show(Row::fact("…", "")) };
+        let (target, its) = (&entry.target(), entry.its());
+        let name = its.map_or_else(|| label(target, sight.language()), |its| Name(its.name.as_str()).into());
+        let is_there = entry.is_there || action.is_none();
+        let row = match action {
+            Some(action) => Row::new(name, action),
+            None => Row::fact(name, ""),
+        };
+        match picture(its.and_then(|its| its.icon.as_ref())).filter(|_| is_there) {
+            Some(picture) => show(row.picture(&picture)),
+            None => show(row.icon(if is_there { icon(target) } else { Icon::Warning })),
+        }
     }
 
     /// Why there are no rows. Nothing in it is that they are on their way.
@@ -512,7 +523,10 @@ impl Home {
                 let can_move = self.rows.count.unwrap_or(0) > 1;
                 if is_ok {
                     let target = target.clone();
-                    if can_move && *selected == 0 {
+                    if *selected == 0 {
+                        if !can_move {
+                            return Change::Stay.into();
+                        }
                         let from = self.editor.index();
                         self.screen = Screen::Edit(Page::Carries { target, from, at: from });
                         return Change::Opened.into();
@@ -520,7 +534,7 @@ impl Home {
                     let What::List(list) = self.editor.what else { return Change::Stay.into() };
                     return self.remove(Under::Editor, list, target, around);
                 }
-                (1 + usize::from(can_move), selected)
+                (2, selected)
             }
             Page::Carries { target, from, at } => {
                 if is_ok {
@@ -579,7 +593,7 @@ impl Home {
             Page::Kinds(0)
         } else {
             let Some(entry) = self.rows.get(row - 1) else { return Change::Stay.into() };
-            Page::Item { target: entry.target.clone(), selected: 0 }
+            Page::Item { target: entry.target(), selected: 0 }
         };
         self.goes(Screen::Edit(page))
     }
@@ -591,16 +605,17 @@ impl Home {
 
     /// Goes on to the things of this kind.
     fn offers(&mut self, offer: Offer, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        let pick = |title: Words, files, takes_folder| {
-            Errand::Pick(Pick { title: Title::Ours(title), files, takes_folder, folder: Line::of(CARD) })
-        };
         let errand = match offer {
             Offer::Nothing => return self.takes(None, around),
             Offer::Place => return self.chooses(Choices::Places, around),
             Offer::Action => return self.chooses(Choices::Actions, around),
             Offer::Mod => Errand::PickMod,
-            Offer::File => pick(WHICH_FILE.into(), Kinds::new(&[Kinds::ANY]).unwrap_or_default(), false),
-            Offer::Folder => pick(WHICH_FOLDER.into(), Kinds::none(), true),
+            Offer::Card => Errand::Pick(Pick {
+                title: Title::Ours(WHICH_ONE.into()),
+                files: Kinds::new(&[Kinds::ANY]).unwrap_or_default(),
+                takes_folder: true,
+                folder: Line::of(CARD),
+            }),
         };
         if around.card() == Some(SdCard::Missing) {
             return Step::Card(CardProblem::Unusable.into());
@@ -621,12 +636,10 @@ impl Home {
 
     /// What the person picked in the lists of files or of mods.
     pub(crate) fn picked(&mut self, answer: &Answer, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        let Screen::Edit(Page::Kinds(selected)) = self.screen else { return Change::Returned.into() };
-        let is_arrow = self.editor.what == What::Arrows;
-        let offer = Offer::all(is_arrow, &|screen| around.has(screen)).nth(selected);
+        let Screen::Edit(Page::Kinds(_)) = self.screen else { return Change::Returned.into() };
         let target = match answer {
             Answer::Picked(target) => target.clone(),
-            Answer::Path(path) if offer == Some(Offer::Folder) => Target::Folder(path.clone()),
+            Answer::Folder(path) => Target::Folder(path.clone()),
             Answer::Path(path) if Kind::of(path.as_str()).is_some() => Target::Thing(path.clone()),
             Answer::Path(path) => Target::File(path.clone()),
             _ => return Change::Returned.into(),
@@ -654,7 +667,7 @@ impl Home {
                 let index = Self::shown_row(list, row, around);
                 self.editor.row = index + 1;
                 if is_new {
-                    self.rows.add(Entry { index, target: target.clone(), is_there: true });
+                    self.rows.add(Entry::new(index, target.clone(), true));
                 }
                 self.screen = Screen::Edit(Page::Rows);
                 Change::Returned.into()
@@ -674,7 +687,7 @@ impl Home {
     /// The person put it down here. What is not shown on this device keeps its place beside its neighbor.
     fn drops(&mut self, target: &Target, from: usize, at: usize, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let What::List(list) = self.editor.what else { return Change::Stay.into() };
-        let Some(there) = self.rows.get(at).map(|entry| entry.target.clone()) else { return Change::Stay.into() };
+        let Some(there) = self.rows.get(at).map(|entry| entry.target()) else { return Change::Stay.into() };
         let rows = Self::list_of(list, around);
         let moved = match (rows.row(target), rows.row(&there)) {
             (Some(from), Some(to)) => rows.shift(from, to),
@@ -718,7 +731,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
         home.editor.row = row;
         let mut count = 0;
         for target in targets {
-            home.rows.put(Entry { index: count, target, is_there: true });
+            home.rows.put(Entry::new(count, target, true));
             count += 1;
         }
         home.rows.is_read(count);
@@ -735,6 +748,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
     give("held", filled(What::Arrows, 7, Page::Rows, &mut core::iter::empty()));
     let badge = || thing("/ext/nfc/Crachá do escritório.nfc");
     give("", filled(list, 2, Page::Item { target: badge(), selected: 0 }, &mut favorites()));
+    give("alone", filled(list, 1, Page::Item { target: badge(), selected: 0 }, &mut core::iter::once(badge())));
     give("", filled(list, 2, Page::Carries { target: badge(), from: 1, at: 0 }, &mut favorites()));
     give("", filled(more, 0, kinds(), &mut menu()));
     give("an-arrow", filled(What::Arrows, 7, Page::Kinds(2), &mut core::iter::empty()));

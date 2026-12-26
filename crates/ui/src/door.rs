@@ -8,7 +8,7 @@ use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Reply, Request};
 
 use crate::{
     app::{Change, Nature},
-    area::{Area, Around, Returned, Sight, Spot, Step, To},
+    area::{Area, Around, Backdrop, Returned, Sight, Spot, Step, To},
     beside::Beside,
     sdcard::SdCard,
     shown::Shown,
@@ -59,6 +59,10 @@ pub trait Door<A: Area> {
 
     fn stopped(&self, _: &mut A, _: &A::Work, _done: u32, _: &mut Around<'_, '_, A::Options>) -> Step {
         Change::Stay.into()
+    }
+
+    fn backdrop<'a>(&self, _: &'a A) -> Option<&'a dyn Backdrop> {
+        None
     }
 
     fn beside(&self, _: &A, _: Beside) -> Option<A::Work> {
@@ -153,6 +157,10 @@ impl<A: Area> Door<A> for Whole {
 
     fn stopped(&self, area: &mut A, work: &A::Work, done: u32, around: &mut Around<'_, '_, A::Options>) -> Step {
         area.stopped(work, done, around)
+    }
+
+    fn backdrop<'a>(&self, area: &'a A) -> Option<&'a dyn Backdrop> {
+        area.backdrop()
     }
 
     fn beside(&self, area: &A, beside: Beside) -> Option<A::Work> {

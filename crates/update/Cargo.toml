@@ -9,12 +9,14 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-stays.workspace = true
-miniz_oxide = { version = "0.9.1", default-features = false }
 oxiflipper-files.workspace = true
+oxiflipper-hash.workspace = true
+oxiflipper-modules.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-storage.workspace = true
 
 [dev-dependencies]
+miniz_oxide = { version = "0.9.1", features = ["with-alloc"] }
 oxiflipper-bundle = { path = "../../tools/bundle" }
 oxiflipper-pretend = { path = "../pretend" }
 proptest.workspace = true

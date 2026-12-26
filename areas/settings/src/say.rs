@@ -54,11 +54,11 @@ fn decimal(number: i32, places: u32, language: Language) -> Short {
 /// How much a card has, as the maker of the card counts.
 pub(crate) fn size(kilobytes: u64, language: Language) -> Short {
     match kilobytes {
-        0..1_000 => short!("{kilobytes} KB"),
-        1_000..999_500 => short!("{} MB", (kilobytes + 500) / 1_000),
+        0..1_000 => short!("{kilobytes}\u{a0}KB"),
+        1_000..999_500 => short!("{}\u{a0}MB", (kilobytes + 500) / 1_000),
         _ => {
             let tenths = i32::try_from((kilobytes + 50_000) / 100_000).unwrap_or(i32::MAX);
-            short!("{} GB", decimal(tenths, 1, language).as_str())
+            short!("{}\u{a0}GB", decimal(tenths, 1, language).as_str())
         }
     }
 }
@@ -69,15 +69,15 @@ pub(crate) fn speed(bytes: u32) -> Short {
 }
 
 pub(crate) fn volts(millivolts: u16, language: Language) -> Short {
-    short!("{} V", decimal((i32::from(millivolts) + 5) / 10, 2, language).as_str())
+    short!("{}\u{a0}V", decimal((i32::from(millivolts) + 5) / 10, 2, language).as_str())
 }
 
 /// What a cable gives. It says no current while there is none.
 pub(crate) fn charger(millivolts: u16, milliamps: u16, language: Language) -> Short {
     let tenths = |thousandths: u16| decimal((i32::from(thousandths) + 50) / 100, 1, language);
     match milliamps {
-        0 => short!("{} V", tenths(millivolts).as_str()),
-        _ => short!("{} V, {} A", tenths(millivolts).as_str(), tenths(milliamps).as_str()),
+        0 => short!("{}\u{a0}V", tenths(millivolts).as_str()),
+        _ => short!("{}\u{a0}V, {}\u{a0}A", tenths(millivolts).as_str(), tenths(milliamps).as_str()),
     }
 }
 
@@ -85,8 +85,8 @@ pub(crate) fn charger(millivolts: u16, milliamps: u16, language: Language) -> Sh
 pub(crate) fn degrees(tenths: i16, units: Units, language: Language) -> Short {
     let tenths = i32::from(tenths);
     match units {
-        Units::Metric => short!("{} °C", decimal(tenths, 1, language).as_str()),
-        Units::Imperial => short!("{} °F", decimal((tenths * 9 + 2).div_euclid(5) + 320, 1, language).as_str()),
+        Units::Metric => short!("{}\u{a0}°C", decimal(tenths, 1, language).as_str()),
+        Units::Imperial => short!("{}\u{a0}°F", decimal((tenths * 9 + 2).div_euclid(5) + 320, 1, language).as_str()),
     }
 }
 
@@ -94,9 +94,9 @@ pub(crate) fn degrees(tenths: i16, units: Units, language: Language) -> Short {
 pub(crate) fn duration(seconds: u32) -> Short {
     let minutes = seconds / 60;
     match (minutes / 1_440, minutes / 60 % 24, minutes % 60) {
-        (0, 0, minutes) => short!("{minutes} min"),
-        (0, hours, minutes) => short!("{hours} h {minutes} min"),
-        (days, hours, _) => short!("{days} d {hours} h"),
+        (0, 0, minutes) => short!("{minutes}\u{a0}min"),
+        (0, hours, minutes) => short!("{hours}\u{a0}h {minutes}\u{a0}min"),
+        (days, hours, _) => short!("{days}\u{a0}d {hours}\u{a0}h"),
     }
 }
 
@@ -227,13 +227,13 @@ mod tests {
     #[test]
     fn numbers_are_rounded_and_written_in_the_language() {
         let (english, portuguese) = (Language::English, Language::Portuguese);
-        assert_eq!(size(12_449_000, english).as_str(), "12.4 GB");
-        assert_eq!(size(999_600, portuguese).as_str(), "1,0 GB");
-        assert_eq!(volts(4_018, portuguese).as_str(), "4,02 V");
-        assert_eq!(charger(4_900, 480, english).as_str(), "4.9 V, 0.5 A");
-        assert_eq!(degrees(246, Units::Imperial, english).as_str(), "76.3 °F");
-        assert_eq!(degrees(-52, Units::Metric, portuguese).as_str(), "−5,2 °C");
-        assert_eq!(degrees(-200, Units::Imperial, english).as_str(), "−4.0 °F");
+        assert_eq!(size(12_449_000, english).as_str(), "12.4\u{a0}GB");
+        assert_eq!(size(999_600, portuguese).as_str(), "1,0\u{a0}GB");
+        assert_eq!(volts(4_018, portuguese).as_str(), "4,02\u{a0}V");
+        assert_eq!(charger(4_900, 480, english).as_str(), "4.9\u{a0}V, 0.5\u{a0}A");
+        assert_eq!(degrees(246, Units::Imperial, english).as_str(), "76.3\u{a0}°F");
+        assert_eq!(degrees(-52, Units::Metric, portuguese).as_str(), "−5,2\u{a0}°C");
+        assert_eq!(degrees(-200, Units::Imperial, english).as_str(), "−4.0\u{a0}°F");
     }
 
     #[test]

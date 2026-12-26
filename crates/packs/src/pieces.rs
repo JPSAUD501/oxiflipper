@@ -62,6 +62,7 @@ pub const fn icon_names(icon: Icon) -> &'static [&'static str] {
         Icon::Bluetooth => &["Oxi/Bluetooth", "StatusBar/Bluetooth_Idle_5x8"],
         Icon::SdCard => &["Oxi/SdCard"],
         Icon::Mod => &["Oxi/Mod", "Archive/Apps_10px", "Archive/js_script_10px"],
+        Icon::App => &["Oxi/App"],
         Icon::Game => &["Oxi/Game"],
         Icon::Folder => &["Oxi/Folder", "Archive/dir_10px"],
         Icon::Settings => &["Oxi/Settings", "Archive/settings_10px"],

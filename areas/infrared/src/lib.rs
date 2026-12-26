@@ -401,7 +401,9 @@ impl Area for Infrared {
                 let from = self.from;
                 self.go(from)
             }
-            (Returned::Answer(Answer::Yes | Answer::Picked(_) | Answer::NotDone(_)), _) => Change::Returned.into(),
+            (Returned::Answer(Answer::Yes | Answer::Folder(_) | Answer::Picked(_) | Answer::NotDone(_)), _) => {
+                Change::Returned.into()
+            }
             (Returned::NotOpened(code), screen) => {
                 let (heading, before) = match screen {
                     Screen::Edit { selected } => (words::NOTHING_CHANGED, Goal::Edit(*selected)),

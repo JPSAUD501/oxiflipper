@@ -71,6 +71,8 @@ pub enum Start {
     Again,
     /// ST's bootloader, where a computer can put another firmware on it.
     Recovery,
+    /// Our recovery, which can install what is on the card too.
+    OwnRecovery,
 }
 
 /// What the chip under the firmware says about itself, only to compare a package with it.

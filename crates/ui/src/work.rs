@@ -2,6 +2,7 @@
 
 //! What a screen wants done and cannot do itself, because it knows no hardware, and what lets it be done.
 
+use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_stays::Stays;
 
@@ -63,6 +64,9 @@ pub enum By {
     Agent,
 }
 
+/// What a program calls itself.
+pub type Program = Text<32>;
+
 /// It lets one work send, erase or write. Whatever does one of these takes a reference to it, so that nothing can by
 /// mistake.
 ///
@@ -73,16 +77,24 @@ pub enum By {
 pub struct Permit {
     by: By,
     effect: Effect,
+    who: Program,
 }
 
 impl Permit {
-    pub(crate) const fn new(by: By, effect: Effect) -> Self {
-        Self { by, effect }
+    /// `who` is the program that acted last. It only counts when one asked for this.
+    pub(crate) fn new(by: By, effect: Effect, who: &Program) -> Self {
+        Self { by, effect, who: if by == By::Agent { who.clone() } else { Program::default() } }
     }
 
     /// For the record of what was done.
     pub const fn by(&self) -> By {
         self.by
+    }
+
+    /// The name of the program that asked for it, which is empty for one that never said it. There is none when the person
+    /// did it.
+    pub fn program(&self) -> Option<&Program> {
+        (self.by == By::Agent).then_some(&self.who)
     }
 
     /// What it is for, and nothing else.

@@ -38,8 +38,8 @@ mod work;
 
 pub use app::{App, Change, Device, End, Nature, Says, Wish};
 pub use area::{
-    Answer, Area, Around, At, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step, Thing,
-    Title, To,
+    Answer, Area, Around, At, Backdrop, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step,
+    Thing, Title, To,
 };
 pub use arrows::{Arrow, Arrows, AtHome};
 pub use beside::{Beside, Goes, Marks};
@@ -47,7 +47,7 @@ pub use condition::{Condition, Date, Half, Programs};
 pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use door::{Door, Whole};
 pub use favorites::{Edit, Favorites, Target};
-pub use guests::{Arrival, Guest, Rank, Reply, Yes};
+pub use guests::{Arrival, Everything, Guest, Rank, Reply, Yes};
 pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
 pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries};
@@ -65,7 +65,7 @@ pub use system::{OPEN, System};
 pub use ticket::Ticket;
 pub use window::Window;
 pub use words::{Both, Language, Words};
-pub use work::{By, Ending, NoWork, Order, Permit, Place, Told, Work};
+pub use work::{By, Ending, NoWork, Order, Permit, Place, Program, Told, Work};
 /// What [`areas!`] says of the design and of the protocol, so that a registry needs neither.
 #[doc(hidden)]
 pub use {

@@ -37,6 +37,15 @@ pub fn set_mode(mode: Mode) {
     }
 }
 
+/// How firmwares from before there was a file that names the package said which one it is: by its number in the folder for
+/// them. None for one that is taken back (**Read** in `lib/update_util/update_operation.c`, and the place in
+/// `targets/f7/furi_hal/furi_hal_rtc.h`).
+pub fn folder_number() -> Option<u32> {
+    const WORD: usize = 6;
+    const TAKEN_BACK: u32 = i32::MAX as u32;
+    Some(read(WORD)).filter(|number| *number < TAKEN_BACK)
+}
+
 pub fn notes() -> Notes {
     Notes::read(read(Notes::WORD))
 }

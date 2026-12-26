@@ -4,13 +4,14 @@
 
 use std::{env, error::Error, fs, path::Path};
 
-use oxiflipper_design::{Fit, HOLD, Key, Line, Text, Turn};
+use oxiflipper_design::{Fit, Frame, HOLD, Key, Line, Text, Turn};
 use oxiflipper_pretend::Heap;
 use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_ui::{
     Beside, Code, Condition, Date, Erase, Erased, Has, LENT_PICTURE, Language, LockRecord, Problem, Programs, Reason,
     SdCard, Settings, Shell,
 };
+use oxiflipper_updating::Reader;
 
 mod apps;
 mod brand;
@@ -69,10 +70,20 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
             });
             result?;
             for guest in System::guests() {
-                let mut shell = shell(System::default());
-                shell.come(guest.scene()).map_err(|problem| format!("a guest has no room: {problem:?}"))?;
-                save(Hand { shell, now: 0, keeps: true }, None, "")?;
+                let mut first = shell(System::default());
+                first.come(guest.scene()).map_err(|problem| format!("a guest has no room: {problem:?}"))?;
+                save(Hand { shell: first, now: 0, keeps: true }, None, "")?;
+                let Some(details) = guest.details() else { continue };
+                let mut hand = Hand { shell: shell(System::default()), now: 0, keeps: true };
+                _ = hand.shell.come(guest.scene());
+                // Until the person saw it, a tick at a time.
+                (0..100).for_each(|_| hand.wait(10));
+                (0..details).for_each(|_| hand.press(Key::Down, TAP));
+                hand.press(Key::Ok, TAP);
+                save(hand, None, "")?;
             }
+
+            updater(folder, language, suffix, turn, held)?;
 
             // What the device shows by itself is the same over every area.
             for (words, area, pose) in POSES {
@@ -85,11 +96,29 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// What the updater shows, which has no shell around it, beside the screens before and after it.
+fn updater(folder: &Path, language: Language, suffix: &str, turn: Turn, held: &str) -> Result<(), Box<dyn Error>> {
+    /// The dolphin is over the sea.
+    const AGE: u32 = 400;
+    let mut result = Ok(());
+    oxiflipper_updating::scenes(&mut |words, shows| {
+        let name = format!("update/updater.{words}.{held}.{suffix}");
+        let mut frame = Frame::new();
+        shows.draw(&mut frame, Reader { language, turn }, AGE);
+        if result.is_ok() {
+            result = gallery::check(&name, &frame, Fit::Shortened).and_then(|()| {
+                Sheet { scale: 4, columns: 1, turn }.save(&[frame], &folder.join(format!("{name}.png")))
+            });
+        }
+    });
+    result
+}
+
 /// What the device shows by itself, over whatever is there: what is special about it, whether it is of no area, and how to
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 28] = [
+const POSES: [Pose; 29] = [
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -101,6 +130,18 @@ const POSES: [Pose; 28] = [
         hand.press(Key::Back, HOLD);
     }),
     ("", true, |hand| hand.shell.lock()),
+    ("over-the-dolphin", true, |hand| {
+        // One that plays already, because nothing reads the card here.
+        System::scenes(&mut |words, system| {
+            if words == "an-animation" {
+                let settings = Settings::new(hand.shell.settings.language, hand.shell.settings.turn);
+                hand.shell = Shell::of_scene(system, settings);
+            }
+        });
+        hand.shell.condition = Some(condition());
+        hand.shell.settings.lock_shows.dolphin = true;
+        hand.shell.lock();
+    }),
     ("", true, |hand| {
         hand.lock_with_code();
         hand.press(Key::Back, TAP);

@@ -5,12 +5,13 @@
 //! comes, with what it is about and who asked. No room of an area is needed for it, so there is always place for one. The
 //! rules of which one is seen, and when, are here and in the shell, and no area has any of them.
 
-use oxiflipper_design::{Content, Icon, Key, Message, Name, Picture, Signal, Text, Touch, View, step};
+use oxiflipper_design::{Content, Icon, Key, Message, Name, Picture, Scroll, Signal, Text, Touch, View, step};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 
 use crate::{
     app::{Nature, Says},
     area::Spot,
+    options::Setting,
     shown::Shown,
     words::{Both, Language, common},
 };
@@ -28,6 +29,9 @@ pub enum Rank {
     Alarm,
 }
 
+/// Gives each setting of the device and of its areas, with the name of its group.
+pub type Everything<'a> = &'a dyn Fn(&mut dyn FnMut(&'static str, &Setting<'_>));
+
 /// A screen that comes by itself. It is one value in the program, and all that is different from one time to the next is in
 /// the [`Arrival`].
 pub trait Guest: Sync {
@@ -36,7 +40,8 @@ pub trait Guest: Sync {
 
     fn rank(&self) -> Rank;
 
-    /// How long it stands when nobody answers, in milliseconds. It is counted from when the person sees it.
+    /// How long it stands when nobody answers, in milliseconds. It is counted from when the person sees it, unless it
+    /// [counts down](Guest::left).
     fn lasts(&self) -> Option<u32> {
         match self.rank() {
             Rank::Notice => None,
@@ -49,6 +54,19 @@ pub trait Guest: Sync {
     /// only felt then, once.
     fn cannot_wait(&self) -> bool {
         self.rank() == Rank::Alarm
+    }
+
+    /// For one that counts down: how much of what it [`lasts`](Guest::lasts) was left when it came, in milliseconds. That
+    /// goes on behind the lock and under what matters more, because it is about the device and not about the person. Its
+    /// picture shows it, with [`Shown::left`].
+    fn left(&self, _: &Arrival) -> Option<u32> {
+        None
+    }
+
+    /// Whether Right is a third answer, which is [`Reply::Right`]. Its picture says which one, as `right` of its view. Not
+    /// for an alarm, where any arrow is a yes, nor for one with rows.
+    fn takes_right(&self) -> bool {
+        false
     }
 
     /// What says that it is there to who is not looking. A question has its own.
@@ -75,6 +93,14 @@ pub trait Guest: Sync {
     fn more(&self, _: &Arrival) -> Option<Spot> {
         None
     }
+
+    /// Which of the rows shows more about it, for a question that nobody should answer without that. OK there is no answer.
+    fn details(&self) -> Option<usize> {
+        None
+    }
+
+    /// What that row shows. Back leads to the question again.
+    fn show_details(&self, _: &Arrival, _: &Scroll, _: Everything<'_>, _: &mut Shown<'_>, _: Language) {}
 
     /// What is said after the yes to a question.
     fn done(&self) -> Both {
@@ -133,6 +159,18 @@ impl Arrival {
     pub fn guest(&self) -> &'static dyn Guest {
         self.guest
     }
+
+    /// How much of its time is left, in milliseconds, for one that counts down and came at `since`.
+    fn left(&self, since: u32, now: u32) -> Option<u32> {
+        self.guest.left(self).map(|left| left.saturating_sub(now.wrapping_sub(since)))
+    }
+
+    /// The same as a part of what it lasts, from 0 to 100, for its picture.
+    pub(crate) fn percent_left(&self, since: u32, now: u32) -> Option<u8> {
+        let (left, whole) = (self.left(since, now)?, self.guest.lasts()?);
+        let percent = u64::from(left) * 100 / u64::from(whole.max(1));
+        u8::try_from(percent.min(100)).ok()
+    }
 }
 
 /// A yes of the person, on the device. Like a [`Permit`](crate::Permit) it is only made by a key and cannot be copied, so
@@ -148,6 +186,8 @@ pub enum Reply {
     Yes(Yes),
     /// Back is a no, too, and for an alarm it is a little later.
     No,
+    /// The third answer, of one that [takes](Guest::takes_right) it.
+    Right,
     /// Nobody was there for as long as it stood.
     NotAnswered,
     /// The device is locked, or locked before there was an answer.
@@ -187,6 +227,7 @@ enum Stage {
     Asks {
         selected: usize,
     },
+    Details,
     Done,
     /// Whoever asked did not wait.
     Expired,
@@ -209,8 +250,10 @@ struct On {
 pub(crate) enum Next {
     Stay,
     Moved,
-    /// It says what came of it.
+    /// It says something else: more about it, or what came of it.
     Says,
+    /// It asks again.
+    Asks,
     Opens(Spot),
     Leaves,
 }
@@ -219,6 +262,8 @@ pub(crate) enum Next {
 pub(crate) struct Guests {
     slots: [Option<Slot>; Self::MOST],
     on: Option<On>,
+    /// In the details of the one that is on.
+    scroll: Scroll,
     last: u32,
 }
 
@@ -300,8 +345,13 @@ impl Guests {
     }
 
     fn here(&self) -> Option<(On, &Arrival)> {
+        self.here_since().map(|(on, arrival, _)| (on, arrival))
+    }
+
+    /// With when it came, which is before the person saw it.
+    fn here_since(&self) -> Option<(On, &Arrival, u32)> {
         let on = self.on?;
-        self.slot(on.number).map(|slot| (on, &slot.arrival))
+        self.slot(on.number).map(|slot| (on, &slot.arrival, slot.since))
     }
 
     pub const fn is_on(&self) -> bool {
@@ -350,17 +400,18 @@ impl Guests {
 
     pub fn nature(&self) -> Option<Nature> {
         self.here().map(|(on, arrival)| match on.stage {
-            Stage::Asks { .. } => nature(arrival.guest),
+            Stage::Asks { .. } | Stage::Details => nature(arrival.guest),
             Stage::Done => Nature { says: Says::Signal(Signal::Done), ..Nature::STILL },
             Stage::Expired | Stage::NotDone { .. } => Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL },
         })
     }
 
-    pub fn show(&self, to: &mut Shown<'_>, language: Language) {
-        let Some((on, arrival)) = self.here() else { return };
-        let to = &mut to.of(arrival.guest.area());
+    pub fn show(&self, everything: Everything<'_>, to: &mut Shown<'_>, language: Language, now: u32) {
+        let Some((on, arrival, since)) = self.here_since() else { return };
+        let to = &mut to.of_guest(arrival, since, now);
         let (name, icon, words) = match on.stage {
             Stage::Asks { selected } => return arrival.guest.show(arrival, selected, to, language),
+            Stage::Details => return arrival.guest.show_details(arrival, &self.scroll, everything, to, language),
             Stage::Done => ("done", Icon::Check, arrival.guest.done()),
             Stage::Expired => ("expired", Icon::Clock, common::EXPIRED),
             Stage::NotDone { is_full: true } => ("failed", Icon::Warning, common::TOO_MANY),
@@ -374,6 +425,18 @@ impl Guests {
     /// A held Back is a no as well, and goes on to do what it always does.
     pub fn touch(&mut self, touch: Touch, is_ok: bool, now: u32) -> Next {
         let Some((on, arrival)) = self.here() else { return Next::Leaves };
+        if on.stage == Stage::Details && touch != Touch::Hold(Key::Back) {
+            if touch == Touch::Press(Key::Back) {
+                let selected = arrival.guest.details().unwrap_or(0);
+                self.on = Some(On { since: now, stage: Stage::Asks { selected }, ..on });
+                return Next::Asks;
+            }
+            self.scroll.touch(touch);
+            return Next::Stay;
+        }
+        if on.stage == Stage::Details {
+            return self.say_no(on.number);
+        }
         let Stage::Asks { selected } = on.stage else {
             return if matches!(touch, Touch::Press(_) | Touch::Hold(_)) { self.leave() } else { Next::Stay };
         };
@@ -393,6 +456,11 @@ impl Guests {
                 }
                 self.leave()
             }
+            _ if is_ok && guest.details() == Some(selected) => {
+                self.scroll = Scroll::default();
+                self.on = Some(On { stage: Stage::Details, ..on });
+                Next::Says
+            }
             _ if is_ok => self.say_no(on.number),
             Touch::Press(Key::Down)
                 if guest.rank() != Rank::Alarm
@@ -401,6 +469,10 @@ impl Guests {
                 Next::Opens(spot)
             }
             Touch::Press(Key::Back) | Touch::Hold(Key::Back) => self.say_no(on.number),
+            Touch::Press(Key::Right) if guest.takes_right() => {
+                self.answer(on.number, Reply::Right);
+                self.leave()
+            }
             // Who reaches for it in the dark finds any key but Back.
             _ if is_arrow && guest.rank() == Rank::Alarm => {
                 self.say_yes(on.number, guest);
@@ -449,13 +521,19 @@ impl Guests {
 
     /// Its time is over. `is_touched` is whether a key is down, for what is there.
     pub fn tick(&mut self, now: u32, is_touched: bool) -> Next {
-        let Some((on, arrival)) = self.here().filter(|_| !is_touched) else { return Next::Stay };
-        let lasts = match on.stage {
-            Stage::Asks { .. } => arrival.guest.lasts(),
-            Stage::Done => Some(SAID),
-            Stage::Expired | Stage::NotDone { .. } => Some(SAID_LATE),
+        let Some((on, arrival, came)) = self.here_since().filter(|_| !is_touched) else { return Next::Stay };
+        let is_past = |lasts| now.wrapping_sub(on.since) >= lasts;
+        let is_over = match on.stage {
+            Stage::Asks { .. } => match arrival.left(came, now) {
+                Some(left) => left == 0,
+                None => arrival.guest.lasts().is_some_and(is_past),
+            },
+            // The person reads.
+            Stage::Details => false,
+            Stage::Done => is_past(SAID),
+            Stage::Expired | Stage::NotDone { .. } => is_past(SAID_LATE),
         };
-        if lasts.is_none_or(|lasts| now.wrapping_sub(on.since) < lasts) {
+        if !is_over {
             return Next::Stay;
         }
         let is_question = arrival.guest.rank() == Rank::Question;

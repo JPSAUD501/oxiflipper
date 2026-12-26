@@ -7,7 +7,7 @@ use core::ops::ControlFlow;
 use core::task::{Context, Poll};
 use oxiflipper_stays::Stays;
 
-use oxiflipper_design::Text;
+use oxiflipper_design::{Drawing, Text};
 
 use crate::Permit;
 
@@ -29,7 +29,7 @@ pub enum Ask<'a> {
     About { which: Which<'a>, show: &'a mut dyn FnMut(About) },
     Trust(&'a Key),
     Allow { key: &'a Key, right: Right, is_allowed: bool },
-    Open(&'a Key),
+    Open { key: &'a Key, file: Option<&'a str> },
     Install { from: &'a str, folder: &'a str, is_unsigned: bool, progress: &'a mut dyn FnMut(u32, u32) },
     Delete { key: &'a Key, how: Delete, permit: &'a dyn Permit, progress: &'a mut dyn FnMut(u32, u32) },
 }
@@ -67,10 +67,33 @@ pub enum Among<'a> {
     Folders(&'a [&'a str]),
     /// Those with this in their name, or in the sentence that says what they are for.
     With(&'a str),
+    /// Those that are any of these. One that is gone is left out.
+    Keys(&'a [Key]),
+    /// Those whose packages say that they open this file, by its path from `/ext` on: see [`is_for`]. A script says
+    /// nothing about files.
+    Opening(&'a str),
+}
+
+/// Whether this file is one of those that a mod says it opens. `files` is the end of a name, `.wav`, or a folder of the
+/// card with an end, `subghz/playlist/*.txt`, which are the files in it and in its folders.
+pub fn is_for(files: &str, path: &str) -> bool {
+    let (folder, end) = files.split_once('*').unwrap_or(("", files));
+    let (path, folder, end) =
+        (path.strip_prefix("/ext/").unwrap_or(path).as_bytes(), folder.as_bytes(), end.as_bytes());
+    let has_room = path.len() > folder.len() + end.len() && !end.is_empty();
+    has_room
+        && path[..folder.len()].eq_ignore_ascii_case(folder)
+        && path[path.len() - end.len()..].eq_ignore_ascii_case(end)
 }
 
 /// The dots of a picture of 9 by 9, as a [`Drawing`](oxiflipper_design::Drawing) has them.
 pub type Dots = [u8; 18];
+
+/// The picture that a mod brought. One without a dot says nothing, so it is none.
+pub fn picture(icon: Option<&Dots>) -> Option<Drawing<'_>> {
+    let dots = icon.filter(|dots| dots.iter().any(|dots| *dots != 0))?;
+    Drawing::of(9, 9, dots)
+}
 
 /// The longest name of a mod has 30 letters.
 pub type ModName = Text<40>;
@@ -134,11 +157,27 @@ pub enum Right {
     Radio,
     Card,
     Internet,
+    /// To be another thing than a keyboard for a computer or a phone: a disk, a serial port, an accessory of its own.
+    Accessory,
+    /// To answer commands in the terminal while it is open.
+    Terminal,
+    /// To know which device this is, out of all that there are.
+    Identity,
 }
 
 impl Right {
-    pub const ALL: [Self; 7] =
-        [Self::Keyboard, Self::AllFiles, Self::Write, Self::Pins, Self::Radio, Self::Card, Self::Internet];
+    pub const ALL: [Self; 10] = [
+        Self::Keyboard,
+        Self::AllFiles,
+        Self::Write,
+        Self::Pins,
+        Self::Radio,
+        Self::Card,
+        Self::Internet,
+        Self::Accessory,
+        Self::Terminal,
+        Self::Identity,
+    ];
 }
 
 /// What the person said to each right. One that was never asked for has no answer.
@@ -292,8 +331,10 @@ impl<'p> Mods<'p> {
 
     /// Opens it, and is over when it closed. While it is open it has the display. Whoever has the mods makes the room that
     /// it needs, and asks nobody what to close for it. What does not fit with all else away is [`Refusal::TooBig`].
-    pub async fn open(&mut self, key: &Key) -> Result<(), Trouble> {
-        self.ask(Ask::Open(key)).await.map(drop)
+    /// `file` is one of the person's, from `/ext` on, that it opens with, and that it may read although it is not in its
+    /// own folder.
+    pub async fn open(&mut self, key: &Key, file: Option<&str>) -> Result<(), Trouble> {
+        self.ask(Ask::Open { key, file }).await.map(drop)
     }
 
     /// Puts a file that is on the card in this folder of `apps`. All of it is checked before the one with the same id

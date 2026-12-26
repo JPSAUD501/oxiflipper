@@ -5,6 +5,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    collections::HashSet,
     future::Future,
     ops::ControlFlow,
 };
@@ -13,8 +14,9 @@ use oxiflipper_animations::Piece;
 use oxiflipper_area_home as home;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{About, HOLD, Key, Launch, Launcher, Line, Style, Text, Touch, Turn};
-use oxiflipper_packs::{Stay, Stood};
-use oxiflipper_ports::{Desk, Files, Slot, serve};
+use oxiflipper_files::Place;
+use oxiflipper_packs::{Bubble, Size, Stay, Stood};
+use oxiflipper_ports::{Desk, Files, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::{
     ArrowKey, ArrowsSet, CrashDelete, CrashList, CrashRead, DolphinSet, DolphinSetWhat, FavoritesAdd, FavoritesList,
@@ -30,14 +32,17 @@ use oxiflipper_ui::{
 };
 
 mod device;
+mod shelf;
 
 use device::{Device, System};
+use shelf::Pretend;
 
 const NOW: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 32, second: 8 };
 
 struct Card {
     chip: Chip,
     desks: [Desk; 2],
+    mods: Pretend,
     jobs: u32,
 }
 
@@ -45,7 +50,7 @@ impl Card {
     fn with(paths: impl Iterator<Item = String>) -> Self {
         let chip = Chip::new();
         paths.for_each(|path| chip.card.put(&path, b"Filetype: something"));
-        Self { chip, desks: [Desk::new(), Desk::new()], jobs: 0 }
+        Self { chip, desks: [Desk::new(), Desk::new()], mods: Pretend::new(), jobs: 0 }
     }
 
     fn files(&self) -> Files<'_> {
@@ -84,7 +89,8 @@ impl Card {
         let Some(Order { number, work, .. }) = device.next(begin) else { return };
         let Work::Home(work) = work else { return };
         let mut all = Vec::new();
-        let done = self.run(home::run(&mut self.files(), &work, &System::has_screen, &mut |found| all.push(found)));
+        let (files, mods) = (&mut self.files(), &mut Mods::new(&self.mods));
+        let done = self.run(home::run(files, mods, &work, &System::has_screen, &mut |found| all.push(found)));
         for found in all {
             device.shell.tell(number, Told::Found(Found::Home(found)));
         }
@@ -561,7 +567,46 @@ fn a_program_reads_the_records_of_problems_and_puts_one_in_the_trash() {
     assert_eq!(card.ask(&mut device, &delete, &mut |_| {}), Err(ProblemCode::NotFound));
 }
 
+#[test]
+fn a_mod_in_a_list_has_the_name_from_its_package() {
+    let mut card = Card::with(std::iter::empty());
+    // The second one is not on the card, so nobody knows more than its id.
+    for (at, id) in ["game 01", "snake", "game 00"].into_iter().enumerate() {
+        let add = Edit::Add { at, target: Target::Mod(Text::of(id)) };
+        card.run(edit(&mut card.files(), List::Favorites, &add)).expect("room");
+    }
+    let names = card.device().rows().into_iter().map(|(name, _)| name);
+    assert_eq!(names.collect::<Vec<_>>(), ["Game 01", "snake", "Game 00"]);
+}
+
 /// A page of the style with the most names, and the places at both ends of a window that is read again.
+/// Holding OK is only to look at the dolphin, so the words are as they were when the thumb lets go.
+#[test]
+fn a_held_ok_moves_the_portrait_and_a_press_changes_the_points() {
+    let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
+    device.shell.open("home.passport", None).expect("a screen");
+    device.wait_and(500, &mut |_| {});
+    let points = |device: &mut Device| {
+        device.shell.look(0).lend(|screen| {
+            let ScreenContent::Lines(lines) = screen.content else { panic!("{} has no lines", screen.name) };
+            lines.lines.iter().map(|line| line.text.to_owned()).collect::<Vec<_>>()
+        })
+    };
+    let of_level = points(&mut device);
+    let mut pictures = HashSet::new();
+    device.press_for(Key::Ok, HOLD + 1_000, &mut |device| {
+        if let Some(frame) = device.shell.picture() {
+            // The left part has the dolphin, and the bar with its glint is under it.
+            let dots = (16..44).flat_map(|y| (0..36).map(move |x| (x, y)));
+            pictures.insert(dots.map(|(x, y)| frame.is_dark(x, y)).collect::<Vec<_>>());
+        }
+    });
+    assert!(pictures.len() > 5, "{}", pictures.len());
+    assert_eq!(points(&mut device), of_level);
+    device.press_for(Key::Ok, 50, &mut |_| {});
+    assert_ne!(points(&mut device), of_level);
+}
+
 #[test]
 fn each_place_of_a_long_menu_opens_what_it_says() {
     const ROWS: usize = 41;
@@ -663,4 +708,88 @@ fn the_dolphin_plays_from_the_card_and_goes_on_where_it_stood() {
     device.shell.sd_card(ready);
     let (_, new) = play(device.next(|_| Some(3))).expect("there is a card");
     assert_eq!(new.goes_on, None);
+}
+
+/// It is a picture and not news, so nothing about it lights the device, and in the dark there is nothing to do.
+#[test]
+fn the_dolphin_moves_behind_the_lock_when_the_person_wants_it_and_sees_it() {
+    let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
+    device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+    device.shell.lock();
+    // It has to be held to open the device, so this is only for the light.
+    let light = |device: &mut Device| device.press_for(Key::Back, 50, &mut |_| {});
+    let begins = |device: &mut Device, number| device.shell.order_beside(|_, _| Some(number)).is_some();
+    let give = |device: &mut Device, number, piece: Piece| {
+        device.shell.tell(number, Told::Found(Found::Home(piece.into())));
+    };
+    light(&mut device);
+    assert!(!begins(&mut device, 1), "nobody asked for it");
+    device.shell.settings.lock_shows.dolphin = true;
+    assert!(begins(&mut device, 1));
+    let shows = || Piece::Shows { is_other: true, speaks: false, stood: Stood::default() };
+    device.wait_and(40_000, &mut |device| give(device, 1, shows()));
+    assert!(!device.shell.is_lit() && !device.shell.wants(1) && !begins(&mut device, 2));
+    device.shell.tell(1, Told::Over(Ending::Stopped));
+    assert!(!device.shell.is_lit() && device.shell.is_locked());
+
+    // It stands still, and is there all the same.
+    device.shell.settings.lock_shows.motion = false;
+    light(&mut device);
+    assert!(begins(&mut device, 2) && device.shell.wants(2));
+    give(&mut device, 2, Piece::Size(Size::new(128, 64).expect("it is the whole display")));
+    give(&mut device, 2, shows());
+    assert!(!device.shell.wants(2));
+    device.shell.tell(2, Told::Over(Ending::Stopped));
+    light(&mut device);
+    assert!(!begins(&mut device, 3) && device.shell.is_lit());
+}
+
+/// What the bubble of the dolphin says, line by line.
+fn bubble(device: &mut Device) -> Vec<(String, bool)> {
+    device.shell.look(0).lend(|screen| match screen.content {
+        ScreenContent::Lines(said) => {
+            said.lines.iter().map(|line| (line.text.to_owned(), line.is_from_outside)).collect()
+        }
+        _ => Vec::new(),
+    })
+}
+
+#[test]
+fn the_dolphin_says_that_our_files_are_missing_and_ok_goes_to_put_them_back() {
+    let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
+    let home = &mut device.shell.settings.home;
+    (home.opens_on, home.knows_arrows) = (OpensOn::Dolphin, true);
+    let ready = SdCard::Ready { serial: 1, has_trash: false };
+    device.shell.sd_card(ready);
+    device.shell.condition.as_mut().expect("it is known").has_our_files = Some(false);
+    let said = [("Files", false), ("missing", false), ("OK repairs", false)].map(|(line, is)| (line.to_owned(), is));
+    assert_eq!(bubble(&mut device), said);
+    device.press_for(Key::Ok, 50, &mut |_| {});
+    assert_eq!(device.screen(), "update.repair");
+    // It was said, so OK is for the menu again until another card goes in.
+    device.press_for(Key::Back, 50, &mut |_| {});
+    assert_eq!((device.screen().as_str(), bubble(&mut device)), ("home.dolphin", Vec::new()));
+    device.shell.sd_card(SdCard::Missing);
+    device.shell.sd_card(ready);
+    device.wait_and(home::SAYS_FOR + 100, &mut |_| {});
+    assert_eq!(bubble(&mut device), said);
+}
+
+#[test]
+fn a_program_reads_the_bubble_of_an_animation_which_makes_no_other_screen() {
+    let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
+    let home = &mut device.shell.settings.home;
+    (home.opens_on, home.knows_arrows) = (OpensOn::Dolphin, true);
+    device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+    device.press_for(Key::Back, 50, &mut |_| {});
+    let order = device.shell.order(|_| Some(1)).expect("there is a card");
+    let revision = device.shell.revision();
+    let text = oxiflipper_packs::Text::new("Hi!\nI swim").expect("it has room");
+    let bubble_of = Bubble { slot: 0, x: 0, y: 0, text, tail: None, first: 0, last: 0, next: Place::START };
+    let shows = Piece::Shows { is_other: false, speaks: true, stood: Stood::default() };
+    for piece in [Piece::Bubble(Some(bubble_of)), shows] {
+        device.shell.tell(order.number, Told::Found(Found::Home(piece.into())));
+    }
+    assert_eq!(bubble(&mut device), [("Hi!".to_owned(), true), ("I swim".to_owned(), true)]);
+    assert_eq!(device.shell.revision(), revision);
 }

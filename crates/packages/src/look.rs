@@ -6,12 +6,10 @@ use oxiflipper_design::Text;
 use oxiflipper_ports::machine::Chip;
 use oxiflipper_rescue::{DESCRIPTION, PACKAGES, Package as Description, PackageReader};
 use oxiflipper_storage::{Error, Info, Place as InFolder};
+use oxiflipper_ui::Language;
 use oxiflipper_update::{Files as _, Reason};
 
-use crate::{OnCard, Package, Place, Radios, beside, called, is_file};
-
-/// What is new, in a file beside the description.
-pub const NEWS: [&str; 2] = ["news.en.txt", "news.pt.txt"];
+use crate::{OnCard, Package, Place, Radios, beside, called, is_file, news_in};
 
 /// Finds the packages: in the folder for them, in any folder at the root, where a person may have put one as it came, and
 /// at the root itself.
@@ -69,16 +67,23 @@ pub async fn described(
     place: &Place,
     chip: Chip,
 ) -> Result<(Package, Option<Description>), Error> {
-    let Chip { target, radio, .. } = chip;
-    let described = match describe(card, place).await {
+    let Chip { target, options, radio, .. } = chip;
+    let described = match describe(card, place, &options).await {
         Err(Error::NotFound) => return Err(Error::NotFound),
         described => described?,
     };
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
-    let mut package =
-        Package { place: place.clone(), name: Text::default(), has_news: false, radios: None, wrong: None };
+    let mut package = Package {
+        place: place.clone(),
+        name: Text::default(),
+        news: None,
+        radios: None,
+        has_other_options: false,
+        wrong: None,
+    };
     let description = match described {
-        Ok(description) => {
+        Ok((description, has_other_options)) => {
+            package.has_other_options = has_other_options;
             package.name = called(&description.info);
             package.wrong =
                 (target != 0 && description.target != target).then_some(Reason::OtherModel(description.target));
@@ -95,27 +100,34 @@ pub async fn described(
     if package.name.as_str().trim().is_empty() {
         package.name = Text::of(folder.rsplit('/').next().unwrap_or_default());
     }
-    package.has_news = has_news(card, place).await?;
+    package.news = news_of(card, place).await?;
     Ok((package, description))
 }
 
-pub(crate) async fn has_news(card: &mut OnCard<'_, '_>, place: &Place) -> Result<bool, Error> {
-    for name in NEWS {
-        if is_file(card, beside(place, name).as_str()).await? {
-            return Ok(true);
+/// The first language that a package says in what is new.
+pub async fn news_of(card: &mut OnCard<'_, '_>, place: &Place) -> Result<Option<Language>, Error> {
+    for language in Language::ALL {
+        if is_file(card, beside(place, news_in(language)).as_str()).await? {
+            return Ok(Some(language));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
-/// Reads a description, or says what is wrong with it.
-pub async fn describe(card: &mut OnCard<'_, '_>, place: &Place) -> Result<Result<Description, Reason>, Error> {
+/// Reads a description, or says what is wrong with it. It also says whether the package expects other option bytes than
+/// those that are there.
+pub async fn describe(
+    card: &mut OnCard<'_, '_>,
+    place: &Place,
+    there: &[u8; 128],
+) -> Result<Result<(Description, bool), Reason>, Error> {
     let mut file = card.open(place.as_str()).await?;
     let (mut reader, mut at, mut text) = (PackageReader::new(), 0, [0; 256]);
     loop {
         let count = card.read(&mut file, at, &mut text).await?;
         if count == 0 {
-            return Ok(reader.finish().map_err(Reason::from));
+            let has_other_options = reader.options().is_some_and(|options| !options.fit(there));
+            return Ok(reader.finish().map(|package| (package, has_other_options)).map_err(Reason::from));
         }
         if let Err(unread) = reader.read(&text[..count]) {
             return Ok(Err(unread.into()));

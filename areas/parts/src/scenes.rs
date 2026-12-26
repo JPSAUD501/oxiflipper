@@ -6,6 +6,7 @@ use oxiflipper_design::{Scroll, Text};
 use oxiflipper_packages::Version;
 use oxiflipper_ports::parts::{Part, State};
 use oxiflipper_update::Reason;
+use oxiflipper_updating::Reader;
 
 use crate::{Offer, Page, Parts};
 
@@ -52,8 +53,9 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Parts)) {
     give("", nfc(Page::How { scroll: Scroll::default() }));
     give("", nfc(Page::Ask { selected: 0 }));
     give("another", on(Page::Ask { selected: 0 }, "nfc", none, package(Some([1, 4, 0]))));
-    give("", nfc(Page::PutBack { place: None, may_be_unsigned: true, restarts: false }));
-    give("", nfc(Page::PutBack { place: None, may_be_unsigned: true, restarts: true }));
+    let putting = |restarts| Page::PutBack { place: None, may_be_unsigned: true, reader: Reader::default(), restarts };
+    give("", nfc(putting(false)));
+    give("", nfc(putting(true)));
     give("", nfc(Page::Battery));
     give("", nfc(Page::InUse));
     give("", on(Page::AllHere { refused: None }, "nfc", [Here; 4], Offer::Nothing));

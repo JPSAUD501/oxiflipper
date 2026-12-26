@@ -69,6 +69,12 @@ impl Page {
     pub const fn address(self) -> u32 {
         Self::START + self.0 as u32 * PAGE as u32
     }
+
+    /// Whether what is here begins as a program does that starts here.
+    pub fn has_program(self, flash: &mut impl Flash) -> bool {
+        let mut first = [0; 8];
+        flash.read(self, 0, &mut first).is_ok() && Vectors::read(&first).fit(self.address()..Self::END)
+    }
 }
 
 /// What was there cannot be told anymore, because the power went while it was written or erased.

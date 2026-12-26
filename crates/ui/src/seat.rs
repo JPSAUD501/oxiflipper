@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Reply, Request};
 
 use crate::{
     app::{Change, Nature},
-    area::{Area, Around, Card, Returned, Sight, Spot, Step, To},
+    area::{Area, Around, Backdrop, Card, Returned, Sight, Spot, Step, To},
     beside::Beside,
     door::Door,
     favorites::Favorites,
@@ -293,6 +293,7 @@ pub trait Screens<R: Registry> {
     fn stopped(&mut self, ticket: &Ticket, done: u32, with: &mut With<'_, '_, R>) -> Step;
     fn beside(&self, beside: Beside) -> Option<Ticket>;
     fn begins_beside(&mut self, beside: Beside, is_new: bool);
+    fn backdrop(&self) -> Option<&dyn Backdrop>;
     /// What stands in for its screen, while the card is in the way.
     fn stood(&mut self) -> &mut Option<Stood>;
     fn stand(&self) -> Option<&Stand>;
@@ -428,6 +429,11 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
             Some(work) => code.stopped(area, work, done, &mut with.around(<R as OnLine<LINE>>::options_mut)),
             None => Change::Stay.into(),
         }
+    }
+
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
+        let (code, area) = self.there()?;
+        code.backdrop(area)
     }
 
     fn beside(&self, beside: Beside) -> Option<Ticket> {

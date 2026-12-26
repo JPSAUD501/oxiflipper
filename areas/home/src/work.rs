@@ -7,7 +7,10 @@ use core::{cmp::Ordering, ops::ControlFlow};
 use oxiflipper_animations::{Piece, Play};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_packs::Slides;
-use oxiflipper_ports::{Files, Folder, Listed};
+use oxiflipper_ports::{
+    Files, Folder, Listed,
+    mods::{self, Among, Key, Mods},
+};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_shortcuts::{KINDS, List, Reading, find};
 use oxiflipper_storage::{Error, Place};
@@ -17,7 +20,7 @@ use crate::{
     crashes,
     fresh::{self, Outcome, PART},
     record::Fact,
-    rows::WINDOW,
+    rows::{Its, WINDOW},
 };
 
 /// What a path on the card begins with.
@@ -127,6 +130,11 @@ pub enum Found {
     /// It comes after the rows, because only the end of the list says it.
     Count(usize),
     Waits(Waits),
+    /// Of the mod in this row. It comes last, and only of one that is there.
+    Its {
+        index: usize,
+        its: Its,
+    },
     Things(bool),
     Fact(Fact, Text<{ Fact::LONGEST }>),
     Piece(Piece),
@@ -242,12 +250,13 @@ fn has_end(name: &str, end: &str) -> bool {
 /// those from before the last change.
 pub async fn run(
     files: &mut Files<'_>,
+    mods: &mut Mods<'_>,
     work: &Work,
     has: &dyn Fn(&str) -> bool,
     tell: &mut dyn FnMut(Found),
 ) -> Result<(), ProblemCode> {
     match work {
-        Work::Rows { list, from } => rows(files, *list, *from, has, tell).await,
+        Work::Rows { list, from } => rows(files, mods, *list, *from, has, tell).await,
         Work::Files { shelf, from } => saved(files, *shelf, from, has, tell).await,
         Work::Waits => waits(files, tell).await,
         Work::Things => things(files, tell).await,
@@ -270,6 +279,7 @@ pub fn is_shown(target: &Target, has: &dyn Fn(&str) -> bool) -> bool {
 
 async fn rows(
     files: &mut Files<'_>,
+    mods: &mut Mods<'_>,
     list: List,
     from: usize,
     has: &dyn Fn(&str) -> bool,
@@ -277,17 +287,34 @@ async fn rows(
 ) -> Result<(), Error> {
     let mut reading = Reading::new(files, list).await?;
     let mut count = 0;
+    let mut keys: [Key; WINDOW] = core::array::from_fn(|_| Key::Mod(Text::default()));
+    let (mut places, mut mods_here) = ([0; WINDOW], 0);
     while let Some((_, target)) = reading.next(files).await? {
         if !is_shown(&target, has) {
             continue;
         }
         if (from..from + WINDOW).contains(&count) {
             let is_there = is_there(files, &target).await?;
+            if let Target::Mod(id) = &target {
+                (keys[mods_here], places[mods_here]) = (Key::Mod(id.clone()), count);
+                mods_here += 1;
+            }
             tell(Found::Row { index: count, target, is_there });
         }
         count += 1;
     }
     tell(Found::Count(count));
+    let keys = &keys[..mods_here];
+    if !keys.is_empty() {
+        let each = &mut |listed: mods::Listed| {
+            for (_, index) in keys.iter().zip(places).filter(|(key, _)| **key == listed.key) {
+                tell(Found::Its { index, its: Its { name: listed.name.clone(), icon: listed.icon } });
+            }
+            ControlFlow::Continue(())
+        };
+        // The rows are of use without it, and a mod that is gone says so when it opens.
+        let _ = mods.list(Among::Keys(keys), 0, each).await;
+    }
     Ok(())
 }
 

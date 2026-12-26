@@ -11,7 +11,7 @@ use crate::{
     keys::{Key, Touch},
     letters::{
         Align, Cut, ExactLine, Exactly, LINE, Weight, after_spaces, count_lines, cut_words, exact_width_within,
-        shortened,
+        shortened, splits_word,
     },
     line::Line,
     list::scroll_bar,
@@ -708,9 +708,14 @@ impl Lines for Known<'_> {
         let following = || (next < self.facts.len()).then_some((2 * next, 0));
         let Some(fact) = self.facts.get(of / 2) else { return (LINE, None) };
         if of.is_multiple_of(2) {
+            if Details::beside(fact, self.width, self.is_exact).is_some() {
+                return (ROW, following());
+            }
+            if let Some(next) = self.cut_name(fact, start).next {
+                return (ROW, Some((of, start + next)));
+            }
             let first = if self.is_exact { 0 } else { fact.value.len() - after_spaces(fact.value).len() };
-            let is_under = Details::beside(fact, self.width, self.is_exact).is_none();
-            let has_lines = is_under && (self.is_exact || first < fact.value.len());
+            let has_lines = self.is_exact || first < fact.value.len();
             return (ROW, if has_lines { Some((of + 1, first)) } else { following() });
         }
         (LINE, self.cut(fact, start).next.map(|next| (of, start + next)).or_else(following))
@@ -723,6 +728,12 @@ impl Known<'_> {
         Exactly { room: self.width - 8, further: 0, weight: Weight::Bold, has_ends: false }
     }
 
+    /// A line of a name that has its value under it.
+    #[inline]
+    fn cut_name(&self, fact: &Fact<'_>, start: usize) -> Cut {
+        cut_words(&fact.name[start..], self.width - 4, Weight::Regular)
+    }
+
     #[inline]
     fn cut(&self, fact: &Fact<'_>, start: usize) -> Cut {
         let rest = &fact.value[start..];
@@ -732,13 +743,26 @@ impl Known<'_> {
     fn draw(&self, canvas: &mut Canvas<'_>, (of, start): Place, y: i32) {
         let Some(fact) = self.facts.get(of / 2) else { return };
         if of.is_multiple_of(2) {
-            return Details::draw_fact(canvas, fact, y, self.width, self.is_exact);
+            return self.draw_name(canvas, fact, start, y);
         }
         let (rest, cut) = (&fact.value[start..], self.cut(fact, start));
         if self.is_exact {
             canvas.write_exactly(&ExactLine::cut(rest, cut, start > 0), 6, y + 1, Weight::Bold);
         } else {
             canvas.write(rest[..cut.end].trim_end(), 6, y + 1, Align::Left, Weight::Bold);
+        }
+    }
+
+    fn draw_name(&self, canvas: &mut Canvas<'_>, fact: &Fact<'_>, start: usize, y: i32) {
+        let value = Details::beside(fact, self.width, self.is_exact);
+        let name = if value.is_some() { fact.name } else { &fact.name[start..][..self.cut_name(fact, start).end] };
+        let line = Area::new(2, y + 1, self.width - 4, LINE);
+        canvas.write_lines(name.trim_end(), line, Align::Left, Weight::Regular);
+        let Some(value) = value else { return };
+        if self.is_exact {
+            canvas.write_exactly(&ExactLine::of(fact.value), self.width - 2 - value, y + 2, Weight::Bold);
+        } else {
+            canvas.write(fact.value, self.width - 2, y + 2, Align::Right, Weight::Bold);
         }
     }
 }
@@ -766,7 +790,7 @@ impl<'a> Details<'a> {
                 canvas.need_words(fact.name);
             }
             // Wherever the person is in it, so that whoever makes the screen sees it at once.
-            if count_lines(fact.name, width - 4, Weight::Regular) > 1 {
+            if splits_word(fact.name, width - 4, Weight::Regular) {
                 canvas.worsen(Fit::Broken);
             }
         }
@@ -783,17 +807,6 @@ impl<'a> Details<'a> {
         if furthest > 0 {
             let bar = canvas.area().take_right(3);
             scroll_bar(&mut canvas.part(bar), first as i32, (count - furthest) as i32, count as i32);
-        }
-    }
-
-    fn draw_fact(canvas: &mut Canvas<'_>, fact: &Fact<'_>, y: i32, width: i32, is_exact: bool) {
-        let line = Area::new(2, y + 1, width - 4, LINE);
-        canvas.write_lines(fact.name, line, Align::Left, Weight::Regular);
-        let Some(value) = Self::beside(fact, width, is_exact) else { return };
-        if is_exact {
-            canvas.write_exactly(&ExactLine::of(fact.value), width - 2 - value, y + 2, Weight::Bold);
-        } else {
-            canvas.write(fact.value, width - 2, y + 2, Align::Right, Weight::Bold);
         }
     }
 }

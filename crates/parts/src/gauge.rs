@@ -48,6 +48,12 @@ pub mod order {
     pub const OPEN_ALL: [u16; 2] = [0xffff, 0xffff];
 }
 
+/// Whether a battery with this [`HEALTH`] is worn out. The limit is upstream's, `POWER_HEALTH_LOW_THRESHOLD` in
+/// `power_service/power.c`.
+pub const fn is_tired(health: u16) -> bool {
+    health <= 70
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Access {
     Full,
