@@ -19,7 +19,7 @@ use std::{
 use oxiflipper_kit::{
     Ban, BitShape, Bluetooth, By, CardId, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c, Infrared, Lasts,
     Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right, Rights,
-    Serial, SerialPort, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
+    Serial, SerialPort, SerialSettings, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
     hid::Report,
     infrared::Message,
     rfid,
@@ -61,8 +61,7 @@ pub struct Bench {
     pins: HashMap<Pin, PinUse>,
     /// The second of each two is what the first is not.
     opposites: HashMap<Pin, Pin>,
-    /// Those that are open, and whether the app also talks there.
-    ports: HashMap<SerialPort, bool>,
+    ports: HashMap<SerialPort, Open>,
     /// The parts that have a computer or a phone at the other end.
     connected: HashSet<Part>,
     is_sampling: bool,
@@ -89,6 +88,14 @@ enum PinDoes {
     Bus {
         is_driven: bool,
     },
+}
+
+/// A serial port in use.
+#[derive(Clone, Copy)]
+struct Open {
+    hears: bool,
+    talks: bool,
+    settings: SerialSettings,
 }
 
 /// Something that the app did.
@@ -378,11 +385,14 @@ impl Bench {
             News::Port { .. } => self.connected.contains(&Part::Usb) && self.does(Part::Usb, Does::Serial),
             News::Disk { .. } => self.does(Part::Usb, Does::Works),
             News::Bytes(part, channel, _) | News::Broken(part, channel) => match part {
-                Part::Serial => self.has_port(channel) && !self.is_locked,
+                Part::Serial => self.has_port(channel, |open| open.hears) && !self.is_locked,
                 Part::Spi => self.does(part, Does::Own) && channel == 0,
                 _ => self.connected.contains(&part) && (self.does(part, Does::Serial) || self.does(part, Does::Own)),
             },
-            News::Pause(channel) => self.has_port(channel) && !self.is_locked,
+            News::Pause(channel) | News::Flawed(channel, _) => {
+                self.has_port(channel, |open| open.hears) && !self.is_locked
+            }
+            News::Sent(Part::Serial, channel) => self.has_port(channel, |open| open.talks),
             News::Request(..) => self.does(Part::Usb, Does::Own),
             News::Pin(pin, level, _) => {
                 self.levels.insert(pin, level);
@@ -397,8 +407,8 @@ impl Bench {
         }
     }
 
-    fn has_port(&self, channel: u8) -> bool {
-        self.ports.keys().any(|port| port.channel() == channel)
+    fn has_port(&self, channel: u8, which: impl Fn(&Open) -> bool) -> bool {
+        self.ports.iter().any(|(port, open)| port.channel() == channel && which(open))
     }
 
     /// Something outside makes a pin high or low.
@@ -424,11 +434,18 @@ impl Bench {
         self.part_opposites();
         self.connected.remove(&part);
         if part == Part::Serial {
-            self.ports.retain(|_, talks| !*talks);
+            self.ports.retain(|_, open| !open.talks);
+            self.forget_sent();
         }
         if self.uses.get_mut(&part).and_then(|with| with.begun.take()).is_some() {
             self.log(now, Act::Ends(part));
         }
+    }
+
+    /// What a closed port did not send is not sent.
+    fn forget_sent(&mut self) {
+        let is_open = |channel| self.ports.iter().any(|(port, open)| port.channel() == channel && open.talks);
+        self.later.retain(|(_, news)| !matches!(news, News::Sent(Part::Serial, channel) if !is_open(*channel)));
     }
 
     /// One that is not driven any more has no opposite.

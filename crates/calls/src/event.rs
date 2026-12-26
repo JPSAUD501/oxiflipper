@@ -4,6 +4,7 @@ use oxiflipper_design::{Key, Reached, Touch, Turn};
 use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, Order, Typed, Units};
 
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
+use crate::wires::Told;
 
 /// How long the name of a device can be. All of ours are shorter.
 pub const LONGEST_NAME: usize = 32;
@@ -56,6 +57,8 @@ pub enum Event<'a> {
         from: u32,
         most: u8,
     },
+    /// What came of the pins and the buses, for [`App::news`](oxiflipper_kit::App::news).
+    Told(Told<'a>),
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).
@@ -90,6 +93,7 @@ crosses_as!(Event<'a> {
     8 => ClockSet,
     9 => Samples,
     10 => Strokes { from, most },
+    11 => Told(told),
 });
 
 crosses_as!(Answer<'a> {

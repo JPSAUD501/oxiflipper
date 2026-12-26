@@ -2,14 +2,17 @@
 
 //! Every screen of every app is the same when all that the app hears and says crosses as bytes.
 
+#[path = "crossed/wires.rs"]
+mod wires;
+
 use oxiflipper_calls::{
-    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune,
-    Wish, Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Told,
+    Tune, Wish, Writer, put_entry, put_reply, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Bytes, Change, Device, Files, Language, Note, OldFile, Over, Rights, SAMPLES, Scene,
-    Sound, Stroke, Trouble, With, file_named,
+    About, Answer, App, Ask, Bytes, Change, Device, Files, Hardware, Language, News, Note, OldFile, Over, Rights,
+    SAMPLES, Scene, Sound, Stroke, Trouble, With, file_named,
 };
 use oxiflipper_stage::Stage;
 
@@ -20,6 +23,7 @@ struct Crossed<A> {
     length: usize,
     scroll: Scroll,
     has_left: bool,
+    begun: wires::Begun,
 }
 
 /// The firmware does what it is asked with the files and the speaker that a test has.
@@ -28,6 +32,8 @@ struct Outside<'a> {
     files: &'a mut dyn Files,
     sound: &'a mut dyn Sound,
     device: &'a mut dyn Device,
+    hardware: &'a mut dyn Hardware,
+    begun: &'a mut wires::Begun,
     saving: Option<(String, Over, Vec<u8>)>,
 }
 
@@ -115,6 +121,7 @@ impl Firmware for Outside<'_> {
                 to.put(given.ok().map(|()| &bytes[..]));
             }
             Request::Tell(deed) => put_done(to, || self.device.did(deed)),
+            request @ (Request::Stop(_) | Request::Wired(_)) => wires::answer(request, self.begun, self.hardware, to),
         }
         let length = to.length();
         self.desk[..length].copy_from_slice(&answer[..length]);
@@ -158,7 +165,15 @@ impl<A: App> Crossed<A> {
         let mut to = Writer::new(desk);
         to.put(called);
         let length = to.finish().expect("an event is short");
-        let mut outside = Outside { desk, files: with.files, sound: with.sound, device: with.device, saving: None };
+        let mut outside = Outside {
+            desk,
+            files: with.files,
+            sound: with.sound,
+            device: with.device,
+            hardware: with.hardware,
+            begun: &mut self.begun,
+            saving: None,
+        };
         self.inside.answer(length, &mut outside).expect("it crosses")
     }
 
@@ -241,8 +256,14 @@ impl<A: App> App for Crossed<A> {
     const SCENES: &'static [Scene] = A::SCENES;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app =
-            Self { inside: Inside::new(), desk: [0; DESK], length: 0, scroll: Scroll::default(), has_left: false };
+        let mut app = Self {
+            inside: Inside::new(),
+            desk: [0; DESK],
+            length: 0,
+            scroll: Scroll::default(),
+            has_left: false,
+            begun: wires::Begun::default(),
+        };
         // Where the stage starts its numbers too.
         app.call(Event::Open { file, random: 2026 }, with);
         app
@@ -278,6 +299,11 @@ impl<A: App> App for Crossed<A> {
             _ => panic!("an answer that does not cross"),
         };
         self.call(Event::Answered(answer), with).expect("only Back closes it")
+    }
+
+    fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
+        let told = Told::of(news).expect("news that cross");
+        self.call(Event::Told(told), with).expect("only Back closes it")
     }
 
     fn wakes(&self) -> Option<u32> {

@@ -3,9 +3,9 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::{
-    BitShape, Bluetooth, BluetoothRole, ContactKeys, Drive, Family, Frequency, Hardware, I2c, Infrared, KeyRole, Lasts,
-    Layer, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal, Rfid, Role, Sent, Serial, SerialPort,
-    SerialSettings, Shift, Spi, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbRole,
+    BitShape, Bluetooth, BluetoothRole, ContactKeys, Drive, Family, Frequency, Hardware, I2c, I2cAddress, I2cStep,
+    Infrared, KeyRole, Lasts, Layer, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal, Rfid, Role, Sent,
+    Serial, SerialPort, SerialSettings, Shift, Spi, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbRole,
     hid::Report,
     infrared::Signal,
     rfid::{Card, t5577},
@@ -324,6 +324,10 @@ impl I2c for NoHardware {
         REFUSED
     }
 
+    fn steps(&mut self, _: I2cAddress, _: &mut [I2cStep<'_>]) -> Result<(), Refusal> {
+        REFUSED
+    }
+
     fn overhear(&mut self) -> Result<(), Refusal> {
         REFUSED
     }
@@ -357,6 +361,10 @@ impl Serial for NoHardware {
     }
 
     fn open(&mut self, _: SerialPort, _: SerialSettings) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn talk(&mut self, _: SerialPort, _: SerialSettings) -> Result<(), Refusal> {
         REFUSED
     }
 

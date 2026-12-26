@@ -2,6 +2,9 @@
 
 //! What an app may say and ask, with a made-up app that says anything, and files on a card in memory.
 
+#[path = "guest/wires.rs"]
+mod wires;
+
 use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending};
 
 use embassy_futures::select::select;
