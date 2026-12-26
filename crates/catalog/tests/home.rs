@@ -429,7 +429,7 @@ fn a_program_reads_the_records_of_problems_and_puts_one_in_the_trash() {
 /// A page of the style with the most names, and the places at both ends of a window that is read again.
 /// Holding OK is only to look at the dolphin, so the words are as they were when the thumb lets go.
 #[test]
-fn a_held_ok_moves_the_portrait_and_a_press_changes_the_points() {
+fn a_held_ok_moves_the_portrait_and_a_press_says_how_it_grows() {
     let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
     device.shell.open("home.passport", None).expect("a screen");
     device.wait_and(500, &mut |_| {});
@@ -451,7 +451,9 @@ fn a_held_ok_moves_the_portrait_and_a_press_changes_the_points() {
     assert!(pictures.len() > 5, "{}", pictures.len());
     assert_eq!(points(&mut device), of_level);
     device.press_for(Key::Ok, 50, &mut |_| {});
-    assert_ne!(points(&mut device), of_level);
+    assert_eq!(device.screen(), "home.passport.grows");
+    device.press_for(Key::Back, 50, &mut |_| {});
+    assert_eq!(device.screen(), "home.passport");
 }
 
 #[test]

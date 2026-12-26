@@ -75,8 +75,14 @@ const TAKE_ONE_OUT: Both = Both("Take one out first", "Tire um antes");
 const CHOOSE: Both = Both("Choose", "Escolher");
 const ON_THE_CARD: Both = Both("It is on the card. Put it in", "Ele fica no cartão. Coloque-o");
 const SETTINGS: Both = Both("Settings", "Ajustes");
-const ALL_POINTS: Both = Both("All points", "Todos");
-const THIS_LEVEL: Both = Both("This level", "Este nível");
+const HOW_IT_GROWS: Both = Both("How it grows", "Como cresce");
+/// What [`Deed`](oxiflipper_ui::Deed) says that each thing is worth, for who does not want a table.
+const GROWS: Both = Both(
+    "Save something: 3 points.\nRead a card or learn a remote: 3.\nUse what you saved: 1 or 2.\nLook around or listen: \
+     1.\nEach kind has a limit for a day.",
+    "Salvar algo: 3 pontos.\nLer um cartão ou aprender um controle: 3.\nUsar o que você salvou: 1 ou 2.\nOlhar ou \
+     ouvir: 1.\nCada tipo tem um limite por dia.",
+);
 const LAST_LEVEL: Both = Both("The last level", "O último nível");
 const NEW_LEVEL: Both = Both("A new level", "Nível novo");
 const GO_UP: Both = Both("Go up", "Subir");
@@ -147,7 +153,11 @@ enum Screen {
     },
     Passport {
         from: Under,
-        shows_all: bool,
+    },
+    /// What makes it go up, and all the points that it has.
+    Grows {
+        from: Under,
+        scroll: Scroll,
     },
     Level {
         from: Under,
@@ -339,7 +349,7 @@ impl Home {
         let page = match Does::find(name) {
             None => return self.fail(target.clone(), Why::NotHere),
             Some(Does::Clock) => return self.goes(Screen::Clock { from }),
-            Some(Does::Dolphin) => return self.goes(Screen::Passport { from, shows_all: false }),
+            Some(Does::Dolphin) => return self.goes(Screen::Passport { from }),
             Some(Does::DarkDisplay) => {
                 let display = &mut around.change_device().display;
                 display.dark = !display.dark;
@@ -440,13 +450,12 @@ impl Home {
         to.view("clock", &View { action: action(ALARMS, ALARM_PAGE), ..view });
     }
 
-    fn show_passport(&self, shows_all: bool, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    fn show_passport(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let dolphin = &sight.home().dolphin;
         let language = sight.language();
         let level = say_level(language, dolphin.level());
         let is_ready = dolphin.is_ready();
         let (body, percent) = match dolphin.progress() {
-            _ if shows_all => (say_all(language, dolphin.points()), None),
             None => (Line::of(sight.say(LAST_LEVEL)), None),
             Some((now, all)) => (say_points(language, dolphin.mood(), now, all), Some((now * 100 / all.max(1)) as u8)),
         };
@@ -454,15 +463,11 @@ impl Home {
         let message = Message {
             picture: Picture::Portrait(portrait(dolphin)),
             heading: if is_ready { sight.say(NEW_LEVEL) } else { level.as_str() },
-            body: if is_out && !shows_all { sight.say(card::MISSING) } else { body.as_str() },
+            body: if is_out { sight.say(card::MISSING) } else { body.as_str() },
             progress: percent.filter(|_| !is_out).map(Progress::Known),
         };
         let name = sight.condition().map(|condition| condition.name.as_str()).filter(|name| !name.is_empty());
-        let does = match (is_ready, shows_all) {
-            (true, _) => GO_UP,
-            (false, true) => THIS_LEVEL,
-            (false, false) => ALL_POINTS,
-        };
+        let does = if is_ready { GO_UP } else { HOW_IT_GROWS };
         let more = sight.has(DOLPHIN_PAGE).then(|| sight.say(SETTINGS));
         let view = View::new(Name(name.unwrap_or("Oxiflipper")), Content::Message(message));
         to.view("passport", &View { action: Some(Action::press(sight.say(does))), more, ..view });
@@ -593,7 +598,7 @@ impl Area for Home {
             "" => Screen::First,
             "dolphin" => Screen::Dolphin,
             "clock" => Screen::Clock { from },
-            "passport" => Screen::Passport { from, shows_all: false },
+            "passport" => Screen::Passport { from },
             "record" => Screen::Record { is_read: false, scroll: Scroll::default() },
             "start" => Screen::Start(Start::go_on(around)),
             "start.language" => Screen::Start(Start::again(around)),
@@ -650,7 +655,13 @@ impl Area for Home {
             Screen::Menu { style } => self.show_menu(*style, to, sight),
             Screen::Arrows => show_arrows(to, sight),
             Screen::Clock { .. } => self.show_clock(to, sight),
-            Screen::Passport { shows_all, .. } => self.show_passport(*shows_all, to, sight),
+            Screen::Passport { .. } => self.show_passport(to, sight),
+            Screen::Grows { scroll, .. } => {
+                let notes = say_all(sight.language(), sight.home().dolphin.points());
+                let page = oxiflipper_design::Page::new(sight.say(GROWS), scroll);
+                let page = oxiflipper_design::Page { notes: notes.as_str(), ..page };
+                to.view("passport.grows", &View::new(sight.say(HOW_IT_GROWS), Content::Page(page)));
+            }
             Screen::Level { .. } => dolphin::show_level(to, sight),
             Screen::Gone { target, .. } => {
                 let content = message(Picture::Icon(Icon::Warning), NOT_THERE, MOVED);
@@ -702,13 +713,20 @@ impl Area for Home {
             Screen::Passport { .. } if touch == Touch::Hold(Key::Ok) && !around.home().dolphin.is_ready() => {
                 Change::Stay.into()
             }
-            Screen::Passport { from, shows_all } if is_ok => {
+            Screen::Passport { from } if is_ok => {
                 let from = *from;
                 if around.home().dolphin.go_up() {
                     return self.goes(Screen::Level { from });
                 }
-                *shows_all = !*shows_all;
-                Change::Moved.into()
+                self.goes(Screen::Grows { from, scroll: Scroll::default() })
+            }
+            Screen::Grows { from, .. } if is_back => {
+                self.screen = Screen::Passport { from: *from };
+                Change::Returned.into()
+            }
+            Screen::Grows { scroll, .. } => {
+                scroll.touch(touch);
+                Change::Stay.into()
             }
             Screen::Passport { .. } if touch == Touch::Press(Key::Down) && around.has(DOLPHIN_PAGE) => {
                 Step::Go(Route::to(DOLPHIN_PAGE))
@@ -716,7 +734,7 @@ impl Area for Home {
             // Any key ends it.
             Screen::Level { from } if matches!(touch, Touch::Press(_)) => {
                 let from = *from;
-                self.screen = Screen::Passport { from, shows_all: false };
+                self.screen = Screen::Passport { from };
                 Change::Returned.into()
             }
             Screen::Gone { from, list, target } if is_ok => {
@@ -773,7 +791,7 @@ impl Area for Home {
         self.begin(around);
         match self.screen {
             Screen::Level { from } => {
-                self.screen = Screen::Passport { from, shows_all: false };
+                self.screen = Screen::Passport { from };
                 Change::Returned.into()
             }
             Screen::Removed { from, .. } => self.back_to(from),
@@ -947,8 +965,8 @@ impl Area for Home {
         Self::menu_scenes(give);
         give("", Self::on(Screen::Arrows));
         give("", Self::on(Screen::Clock { from }));
-        give("", Self::on(Screen::Passport { from, shows_all: false }));
-        give("all-points", Self::on(Screen::Passport { from, shows_all: true }));
+        give("", Self::on(Screen::Passport { from }));
+        give("", Self::on(Screen::Grows { from, scroll: Scroll::default() }));
         give("", Self::on(Screen::Level { from }));
         give("", Self::on(Screen::Gone { from, list: List::Favorites, target: gone() }));
         give("", Self::on(Screen::Removed { from, list: List::Favorites, target: gone(), row: 0 }));

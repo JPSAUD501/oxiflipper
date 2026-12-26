@@ -12,6 +12,7 @@ use oxiflipper_ui::{Around, Backdrop, Both, NoOptions, SdCard, Shown, Sight, set
 
 use crate::{CARD_PAGE, CELEBRATES, DOLPHIN, say_level};
 
+const IT_GREW: Both = Both("It grew!", "Ele cresceu!");
 /// Before the mark of the key that does something about what it says.
 const PRESS: Both = Both("Press", "Aperte");
 /// The mark and not its name, because the name is another one when the device is held another way.
@@ -284,7 +285,7 @@ pub fn show_level(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let draw = |canvas: &mut Canvas<'_>| {
         let age = canvas.moment().age.min(CELEBRATES) as i32;
         let (across, down) = (canvas.width(), canvas.height());
-        let words = Area::new(0, down - LINE - 4, across, LINE);
+        let words = Area::new(0, down - 2 * LINE - 2, across, 2 * LINE);
         let place = Area::new(0, 0, across, words.y).center(MARK.width(), MARK.height());
         // It slows down on its way up.
         let left = (LEAP - age).max(0);
@@ -302,7 +303,10 @@ pub fn show_level(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
             }
         }
         canvas.fill(Area { y: words.y - 1, height: down - words.y + 1, ..words }, Ink::Clear);
-        canvas.write_lines(level.as_str(), words, Align::Center, Weight::Bold);
+        let Area { y, .. } = words;
+        canvas.write_lines(level.as_str(), Area { height: LINE, ..words }, Align::Center, Weight::Bold);
+        let below = Area { y: y + LINE, height: LINE, ..words };
+        canvas.write_lines(sight.say(IT_GREW), below, Align::Center, Weight::Regular);
     };
     let view = View::new(level.as_str(), Content::Drawing(&draw));
     to.view("level", &View { action: None::<Action<'_>>, ..view });
