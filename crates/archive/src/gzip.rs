@@ -31,7 +31,15 @@ enum GzipPart {
 
 impl Gzip {
     pub(crate) const fn new() -> Self {
-        Self { part: GzipPart::Head, seen: [0; 10], count: 0, flags: 0, sum: Crc32::new(), length: 0, inflate: Inflate::new() }
+        Self {
+            part: GzipPart::Head,
+            seen: [0; 10],
+            count: 0,
+            flags: 0,
+            sum: Crc32::new(),
+            length: 0,
+            inflate: Inflate::new(),
+        }
     }
 
     pub(crate) fn finish(&self) -> Result<(), Damaged> {
@@ -39,7 +47,13 @@ impl Gzip {
     }
 
     /// How many bytes there are now from `at` on.
-    pub(crate) fn next(&mut self, input: &mut &[u8], window: &mut [u8], at: usize, end: usize) -> Result<usize, Damaged> {
+    pub(crate) fn next(
+        &mut self,
+        input: &mut &[u8],
+        window: &mut [u8],
+        at: usize,
+        end: usize,
+    ) -> Result<usize, Damaged> {
         const HAS_HEAD_SUM: u8 = 2;
         const HAS_EXTRA: u8 = 4;
         const HAS_NAME: u8 = 8;
@@ -57,7 +71,9 @@ impl Gzip {
                 }
                 continue;
             }
-            let Some(byte) = self.inflate.left_over().or_else(|| input.split_off_first().copied()) else { return Ok(0) };
+            let Some(byte) = self.inflate.left_over().or_else(|| input.split_off_first().copied()) else {
+                return Ok(0);
+            };
             let place = self.count.min(self.seen.len() - 1);
             self.seen[place] = byte;
             self.count += 1;

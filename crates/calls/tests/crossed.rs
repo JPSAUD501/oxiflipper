@@ -8,8 +8,8 @@ use oxiflipper_calls::{
 };
 use oxiflipper_design::{Action, Content, Drawing, Key, Line, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Block, Both, Bytes, Card, Change, Crypt, Device, Files, Group, Language, NoKey, Note, OldFile, Origin, Over, Rights, SAMPLES, Scene,
-    Sound, Stroke, Trouble, With, file_named,
+    About, Answer, App, Ask, Block, Both, Bytes, Card, Change, Crypt, Device, Files, Group, Language, NoKey, Note,
+    OldFile, Origin, Over, Rights, SAMPLES, Scene, Sound, Stroke, Trouble, With, file_named,
 };
 use oxiflipper_stage::{Slot, Stage};
 

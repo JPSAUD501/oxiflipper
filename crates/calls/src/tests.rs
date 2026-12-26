@@ -9,9 +9,9 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Battery, Both, Change, Clock, Crypt, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
-    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
-    Units, With, hid,
+    About, App, Battery, Both, Change, Clock, Crypt, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License,
+    NOTES, Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through,
+    Typed, Units, With, hid,
 };
 use proptest::prelude::*;
 

@@ -39,11 +39,11 @@ pub use hardware::{
     SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
 };
 pub use note_name::{key_named, name_of_key};
+/// Names, pairings and characteristics, for [`Bluetooth`].
+pub use oxiflipper_bluetooth as bluetooth;
 /// What the firmware has for its own screens: the colors of [`Device::light`], whether two paths are one, and names for
 /// files that nobody typed.
 pub use oxiflipper_design::{Hsv, NameWords, NewName, Rgb, inside, is_same_path};
-/// Names, pairings and characteristics, for [`Bluetooth`].
-pub use oxiflipper_bluetooth as bluetooth;
 /// The keys of a computer, for [`Stroke`], and what is pressed, for [`Usb`] and [`Bluetooth`].
 pub use oxiflipper_hid as hid;
 /// The signals of remotes, for [`Infrared`].

@@ -6,9 +6,7 @@ use aes::{
     Aes256,
     cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit},
 };
-use oxiflipper_kit::{
-    BEATS, Battery, Block, Crypt, Deed, Device, Glow, NoKey, NoRandom, Rgb, SLOTS, Units,
-};
+use oxiflipper_kit::{BEATS, Battery, Block, Crypt, Deed, Device, Glow, NoKey, NoRandom, Rgb, SLOTS, Units};
 
 /// The light, the motor, the light of the display, the battery and the chip's random numbers. It writes down what an app
 /// did with them.
@@ -67,7 +65,20 @@ impl Body {
         let (shaken, deeds) = (Vec::new(), Vec::new());
         let (units, name) = (Units::Metric, "Flipper");
         let (own_key, slots) = (Some([0x5A; 32]), BTreeMap::new());
-        Self { battery, units, name, random, own_key, slots, given: 0, glow: None, backlight: None, blink: None, shaken, deeds }
+        Self {
+            battery,
+            units,
+            name,
+            random,
+            own_key,
+            slots,
+            given: 0,
+            glow: None,
+            backlight: None,
+            blink: None,
+            shaken,
+            deeds,
+        }
     }
 
     /// The color that the app shows while nothing covers it.

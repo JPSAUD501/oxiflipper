@@ -3,13 +3,13 @@
 use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
-    BLOCKS, Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader, Request,
-    Said, Tune, Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    BLOCKS, Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader,
+    Request, Said, Tune, Writer, put_entry, put_reply, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Scroll, Signal, Turn, View};
 use oxiflipper_kit::{
-    Battery, Block, Clock, Device, Entry, Language, NOTES, NoKey, Note, SAMPLES, SLOTS, STROKES, Sound, Stroke, Trouble, Units,
-    bluetooth::Name,
+    Battery, Block, Clock, Device, Entry, Language, NOTES, NoKey, Note, SAMPLES, SLOTS, STROKES, Sound, Stroke,
+    Trouble, Units, bluetooth::Name,
 };
 
 use crate::{

@@ -24,8 +24,9 @@ use oxiflipper_calls::{Answer, Did, Event, LONGEST_CARD};
 use oxiflipper_counter::Counter;
 use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Touch, Turn, View};
 use oxiflipper_kit::{
-    self as kit, Answer as Known, App, Battery, Block, Clock, Crypt, DateTime, Deed, Entry, Files, Glow, Hours, Language, NoHardware,
-    NoKey, NoRandom, Note, Order, Over, Random, Rgb, Sound, Trouble, Units, With, bluetooth::Name,
+    self as kit, Answer as Known, App, Battery, Block, Clock, Crypt, DateTime, Deed, Entry, Files, Glow, Hours,
+    Language, NoHardware, NoKey, NoRandom, Note, Order, Over, Random, Rgb, Sound, Trouble, Units, With,
+    bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
@@ -218,7 +219,8 @@ async fn compare<A: App>(
         same += u32::from(opened.is_ok() && picture(screen) == picture_of(&here) && is_as(&here, screen));
         now = now.wrapping_add(170);
         let event = step(number);
-        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut NoHardware);
+        let mut hardware = NoHardware;
+        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware);
         match event {
             Event::Touch { touch, is_ok } => drop(here.touch(touch, is_ok, with)),
             Event::Wake => drop(here.wake(with)),
@@ -255,7 +257,21 @@ fn with<'a>(
     hardware: &'a mut NoHardware,
 ) -> With<'a> {
     let Now { language, units, turn, clock, battery, .. } = at(now);
-    With { now, language, units, name: NAME, turn, clock, battery, random, files, sound, device, hardware, room: &mut [] }
+    With {
+        now,
+        language,
+        units,
+        name: NAME,
+        turn,
+        clock,
+        battery,
+        random,
+        files,
+        sound,
+        device,
+        hardware,
+        room: &mut [],
+    }
 }
 
 fn picture(screen: &Screen) -> Frame {

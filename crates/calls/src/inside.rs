@@ -4,12 +4,13 @@ use core::{cell::RefCell, fmt::Write as _};
 
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
-    Answer as Known, App, Ask, Block, Bytes, Change, Crypt, Deed, Device, Entry, Files, Glow, Language, NoHardware, NoKey, NoRandom, Note,
-    Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
+    Answer as Known, App, Ask, Block, Bytes, Change, Crypt, Deed, Device, Entry, Files, Glow, Language, NoHardware,
+    NoKey, NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
-    Answer, BLOCKS, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, Request, Tune, Wish, entries, read_reply,
+    Answer, BLOCKS, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, REQUEST, Request, Tune, Wish, entries,
+    read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -77,8 +78,21 @@ impl<A: App> Inside<A> {
         // Each part of it needs requests of its own, and a driver in the firmware that answers them.
         let hardware = &mut NoHardware;
         let name = name.as_str();
-        let with =
-            &mut With { now, language, units, name, turn, clock, battery, random, files, sound, device, hardware, room };
+        let with = &mut With {
+            now,
+            language,
+            units,
+            name,
+            turn,
+            clock,
+            battery,
+            random,
+            files,
+            sound,
+            device,
+            hardware,
+            room,
+        };
         let (app, did) = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
                 (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))

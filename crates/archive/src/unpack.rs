@@ -20,6 +20,7 @@ pub struct Unpacker {
     at: usize,
 }
 
+#[expect(clippy::large_enum_variant, reason = "there is no heap, and an app has only one")]
 enum Packing {
     Nothing,
     Gzip(Gzip),
@@ -78,7 +79,7 @@ impl Unpacker {
             Packing::Gzip(gzip) => {
                 let end = window.len().min(at + AT_ONCE);
                 gzip.next(input, window, at, end)?
-            },
+            }
             Packing::Heatshrink(stream) => return stream.step(input, window, AT_ONCE),
             Packing::HeatshrinkHead(..) => 0,
         };

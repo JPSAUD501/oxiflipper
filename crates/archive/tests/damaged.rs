@@ -2,7 +2,7 @@
 
 //! What nobody packed. None of it makes a file outside of the folder that it is given, or ends the program.
 
-use oxiflipper_archive::{Archive, Damaged, END, Event, Heatshrink, WINDOW, Tar, Tokens, expand, header};
+use oxiflipper_archive::{Archive, Damaged, END, Event, Heatshrink, Tar, Tokens, WINDOW, expand, header};
 use proptest::prelude::*;
 
 const SUM: std::ops::Range<usize> = 148..156;

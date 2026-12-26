@@ -8,8 +8,8 @@ use embassy_futures::select::select;
 use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
 use oxiflipper_design::{Signal, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Block, Clock, Crypt, DateTime, Deed, Glow, Hours, Language, NoKey, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
-    Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
+    self as kit, Battery, Block, Clock, Crypt, DateTime, Deed, Glow, Hours, Language, NoKey, NoRandom, Note, Order,
+    Over, Pitch, Rgb, Right, Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};

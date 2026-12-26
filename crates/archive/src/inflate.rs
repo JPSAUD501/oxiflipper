@@ -37,12 +37,29 @@ enum Now {
     Stored(u16),
     Counts,
     /// So many of the lengths for `letters` came, and there are `all` symbols in the block.
-    LengthCodes { letters: u16, all: u16, codes: u8, at: u8 },
-    Lengths { letters: u16, all: u16, at: u16 },
+    LengthCodes {
+        letters: u16,
+        all: u16,
+        codes: u8,
+        at: u8,
+    },
+    Lengths {
+        letters: u16,
+        all: u16,
+        at: u16,
+    },
     Letter,
-    Back { count: u16 },
-    BackMore { count: u16, symbol: u16 },
-    Copy { back: u16, count: u16 },
+    Back {
+        count: u16,
+    },
+    BackMore {
+        count: u16,
+        symbol: u16,
+    },
+    Copy {
+        back: u16,
+        count: u16,
+    },
     Over,
 }
 
@@ -152,12 +169,7 @@ impl Inflate {
 
     /// Puts what comes next in this place of the window, and says how much. When that is nothing it took everything, or it is
     /// over.
-    pub(crate) fn step(
-        &mut self,
-        input: &mut &[u8],
-        window: &mut [u8],
-        place: Range<usize>,
-    ) -> Result<usize, Damaged> {
+    pub(crate) fn step(&mut self, input: &mut &[u8], window: &mut [u8], place: Range<usize>) -> Result<usize, Damaged> {
         let mut to = place.start;
         while to < place.end {
             if !matches!(self.now, Now::Stored(_)) {
