@@ -71,7 +71,7 @@ impl Record {
                 self.rows.put(did.at, did);
                 Change::Stay
             }
-            Found::Stack(_) | Found::Thing(_) => Change::Stay,
+            Found::Stack(_) | Found::Thing { .. } | Found::Things(_) => Change::Stay,
         }
     }
 

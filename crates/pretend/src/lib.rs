@@ -29,6 +29,7 @@ mod clock;
 mod computer;
 mod header;
 mod keyboard;
+mod links;
 mod machine;
 mod radio;
 mod tasks;
@@ -41,6 +42,7 @@ pub use clock::Clock;
 pub use computer::{Computer, Told};
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
+pub use links::Links;
 pub use machine::Machine;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
@@ -65,6 +67,7 @@ pub struct Device {
     pub beacons: Beacons,
     pub header: Header,
     pub backlight: Backlight,
+    pub links: Links,
 }
 
 impl Device {
@@ -86,6 +89,7 @@ impl Device {
             beacons: Beacons::new(),
             header: Header::default(),
             backlight: Backlight::new(),
+            links: Links::new(),
             clock,
         }
     }
