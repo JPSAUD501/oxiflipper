@@ -447,6 +447,8 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
         area
     };
     give("weather", sensor(0, weather()));
+    give("cold", sensor(1, cold()));
+    give("tire", sensor(2, tire()));
     give("page", sensor(3, paged("Fogo no galpao 3, Rua das Flores 120")));
     give("", known(listened(over(listening, Screen::Removed)), About::Heard, simple()));
 
