@@ -15,9 +15,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod bench;
 mod card;
 mod cipher;
 mod clock;
+pub mod disk;
 mod ear;
 mod emitter;
 pub mod log;

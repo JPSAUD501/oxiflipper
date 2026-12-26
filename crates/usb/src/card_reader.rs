@@ -1,292 +1,393 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::cell::Cell;
+use core::{
+    cell::RefCell,
+    future::poll_fn,
+    task::{Context, Poll},
+};
 
+use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_sync::waitqueue::WakerRegistration;
+use embassy_time::{Duration, Timer};
 use embassy_usb::{
     control::Request,
     driver::{Driver, EndpointIn, EndpointOut, EndpointType},
 };
+use oxiflipper_ccid::{
+    ABORT, Atr, CLASS, Commands, DESCRIPTOR, FROM_COMPUTER, Message, NEWS, NEWS_MS, PACKET, Reader, Status, Step,
+    TO_COMPUTER, asked,
+};
 use oxiflipper_hid::{Name, UsbIdentity};
+use oxiflipper_ports::{
+    Permit, WakerSlot,
+    bench::{self, Refused},
+};
 
 use crate::{
-    Device, Gone, Line, Room,
+    By, Claim, Device, Gone, Line, Room, Users,
     device::{Role, add_in, add_out, config, plain},
     hid,
 };
 
-const CLASS: u8 = 0x0B;
-const DESCRIPTOR: u8 = 0x21;
-const PACKET: usize = 64;
 const INTERVAL: u8 = 5;
-
-/// In kHz. The card is a program, so its clock and its speed are only told.
-const CLOCK: [u8; 4] = 16_000_u32.to_le_bytes();
-const GET_CLOCKS: u8 = 0x02;
-
-/// The class's own descriptor, without the two bytes that every descriptor begins with.
-#[rustfmt::skip]
-const ABILITIES: [u8; 52] = [
-    0x10, 0x01, // version 1.10
-    0, // the number of the last slot
-    1, // 5 V
-    1, 0, 0, 0, // T=0
-    CLOCK[0], CLOCK[1], CLOCK[2], CLOCK[3], // the usual clock
-    CLOCK[0], CLOCK[1], CLOCK[2], CLOCK[3], // the fastest one
-    0, // which has no others
-    0x00, 0xB0, 0x04, 0x00, // 307,200 bits a second
-    0x00, 0xB0, 0x04, 0x00, // the fastest speed
-    0, // which has no others
-    0xF6, 0x07, 0, 0, // 2,038 bytes in a block, which T=0 has not
-    0, 0, 0, 0, // no card with a clock of its own
-    0, 0, 0, 0, // no moving parts
-    0x0E, 0, 0x02, 0, // whole short commands, and it chooses parameters, power and voltage by itself
-    0, 0x0C, 0, 0, // 3,072 bytes in a message
-    0xFF, 0xFF, // as the command says
-    0, 0, // no display
-    0, // no keys for a PIN
-    1, // cards at work at once
-];
-
-/// The head of every message, in either direction: its kind, how much follows it, the slot, a number that the answer says
-/// again, and three bytes of its own.
-const HEAD: usize = 10;
-/// The longest short command: 4 bytes that say what to do, a length, 255 bytes, and how much it wants back.
-const COMMAND: usize = 4 + 1 + 255 + 1;
-/// The longest answer to one, with the two bytes that say how it went.
-const ANSWER: usize = 256 + 2;
-
-/// What the computer asks for, by the first byte of its message.
-const SET_PARAMETERS: u8 = 0x61;
-const TURN_ON: u8 = 0x62;
-const TURN_OFF: u8 = 0x63;
-const GET_STATE: u8 = 0x65;
-const ASK: u8 = 0x6F;
-
-/// What the reader answers with.
-const DATA: u8 = 0x80;
-const STATE: u8 = 0x81;
-const PARAMETERS: u8 = 0x82;
-
-/// In the state, next to what the slot has.
-const REFUSED: u8 = 1 << 6;
-/// Why it was refused. Most are the place in the message of what is wrong with it.
-const UNKNOWN: u8 = 0;
-const BAD_LENGTH: u8 = 1;
-const NO_SUCH_SLOT: u8 = 5;
-const BAD_PROTOCOL: u8 = 7;
-const NO_ANSWER: u8 = 0xFE;
+/// How often the computer hears that the card is still at work. It gives up on one that is silent for a few seconds.
+const ASKS_FOR_TIME: Duration = Duration::from_secs(1);
 
 /// Who the reader says it is when nobody chose. The numbers are made up, as there. A computer with a list of the readers
 /// that it takes needs the numbers of one of those.
 pub const READER: UsbIdentity =
     UsbIdentity { vendor: 0x1234, product: 0xABCD, manufacturer: Name::EMPTY, name: Name::EMPTY };
 
-/// A reader of smart cards with one slot, for a card that is a program. The computer has to ask whether a card is there.
+/// One that the drivers of all computers know: the "OMNIKEY 3x21", as the test app of Momentum has it.
+pub const KNOWN_READER: UsbIdentity = UsbIdentity { vendor: 0x076B, product: 0x3A21, ..READER };
+
+/// A reader of smart cards with one slot, for a card that is a program. What is in the slot is up to the [`Cards`].
 pub struct CardReader<'d, D: Driver<'d>> {
     from_computer: D::EndpointOut,
     to_computer: D::EndpointIn,
+    news: D::EndpointIn,
     line: &'d Line,
-    state: &'d CardReaderState,
+    cards: &'d Cards,
 }
 
-/// A smart card as ISO 7816 has it. Its answers go in a room of 258 bytes, the longest one with its status, and each
-/// function gives how long the answer is.
-#[expect(async_fn_in_trait, reason = "the device has one executor, so no future has to cross to another thread")]
-pub trait SmartCard {
-    /// The computer turns it on, or starts it over.
-    async fn turn_on(&mut self, room: &mut [u8]) -> usize;
-
-    /// A short command, of at least four bytes. The answer ends with the two bytes that say how it went.
-    async fn answer(&mut self, command: &[u8], room: &mut [u8]) -> usize;
+/// The slot of the reader, between a card that is a program and the role. It is there also while the reader is not.
+///
+/// Everybody who has a reference to it runs on one executor.
+pub struct Cards {
+    commands: Commands,
+    table: RefCell<Table>,
+    /// The card, which waits for a command.
+    card: WakerSlot,
 }
 
-/// Where the card goes, also while the reader is at work.
-#[derive(Clone, Copy)]
-pub struct Slot<'d>(&'d CardReaderState);
-
-#[derive(Default)]
-pub struct CardReaderState {
-    card: Cell<Card>,
+/// Room for one command, for its answer, and for a message on its way to the computer. These are for short commands.
+pub struct CardRooms<const COMMAND: usize = 261, const ANSWER: usize = 256, const MESSAGE: usize = 268> {
+    command: [u8; COMMAND],
+    answer: [u8; ANSWER],
+    message: [u8; MESSAGE],
 }
 
-/// As the computer hears of it.
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Card {
-    On = 0,
-    Off = 1,
-    #[default]
-    None = 2,
+struct Table {
+    reader: Reader<'static>,
+    hello: Atr,
+    /// The card has the command that the reader has.
+    is_told: bool,
+    outbox: Outbox,
+    role: WakerRegistration,
 }
 
-/// One message of the computer, of which all that is too much is only counted.
-struct Question {
-    bytes: [u8; HEAD + COMMAND],
+/// What the computer has to take next.
+struct Outbox {
+    message: &'static mut [u8],
     length: usize,
+    /// How much of it went. None when all did.
+    sent: Option<usize>,
+}
+
+/// The port of a card. The role is the one that plays these [`Cards`].
+pub struct CardPort<'u, R: Copy> {
+    users: &'u Users<R>,
+    role: R,
+    cards: &'u Cards,
+    who: &'static str,
+    claim: Option<Claim<'u, R>>,
+}
+
+impl<const COMMAND: usize, const ANSWER: usize, const MESSAGE: usize> CardRooms<COMMAND, ANSWER, MESSAGE> {
+    pub const fn new() -> Self {
+        Self { command: [0; _], answer: [0; _], message: [0; _] }
+    }
+}
+
+impl<const COMMAND: usize, const ANSWER: usize, const MESSAGE: usize> Default for CardRooms<COMMAND, ANSWER, MESSAGE> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Cards {
+    /// The slot is empty at first.
+    pub fn new<const COMMAND: usize, const ANSWER: usize, const MESSAGE: usize>(
+        commands: Commands,
+        rooms: &'static mut CardRooms<COMMAND, ANSWER, MESSAGE>,
+    ) -> Self {
+        let table = Table {
+            reader: Reader::new(commands, &mut rooms.command, &mut rooms.answer),
+            hello: Atr::SHORTEST,
+            is_told: false,
+            outbox: Outbox { message: &mut rooms.message, length: 0, sent: None },
+            role: WakerRegistration::new(),
+        };
+        Self { commands, table: RefCell::new(table), card: WakerSlot::new() }
+    }
+
+    /// Puts a card in that says this when it gets power.
+    pub fn insert(&self, hello: Atr) {
+        self.change(|table| {
+            table.hello = hello;
+            table.reader.insert();
+        });
+    }
+
+    /// The command that it had fails.
+    pub fn remove(&self) {
+        self.change(|Table { reader, outbox, .. }| outbox.put(reader.remove()));
+    }
+
+    /// Ready when the card has a command that it does not know yet. It is as ISO 7816-4 has it, whole, whatever way it
+    /// came. Gives its length, and as much of it as there is room for.
+    pub fn poll_command(&self, cx: &mut Context<'_>, into: &mut [u8]) -> Poll<usize> {
+        let table = &mut *self.table.borrow_mut();
+        let Some(command) = table.reader.command().filter(|_| !table.is_told) else {
+            self.card.register(cx.waker());
+            return Poll::Pending;
+        };
+        let mut length = 0;
+        for byte in command.bytes() {
+            if let Some(place) = into.get_mut(length) {
+                *place = byte;
+            }
+            length += 1;
+        }
+        table.is_told = true;
+        Poll::Ready(length)
+    }
+
+    /// The answer to that command, with the two bytes at its end that say how it went. When the computer does not wait for
+    /// it any more nothing comes of this.
+    pub fn answer(&self, answer: &[u8]) {
+        self.change(|Table { reader, outbox, is_told, .. }| {
+            if !*is_told {
+                return;
+            }
+            outbox.put(reader.answer(|_, reply| match answer.split_last_chunk() {
+                Some((data, status)) if reply.push(data).is_ok() => Status(u16::from_be_bytes(*status)),
+                _ => Status::BROKEN,
+            }));
+        });
+    }
+
+    fn change<T>(&self, change: impl FnOnce(&mut Table) -> T) -> T {
+        let table = &mut *self.table.borrow_mut();
+        let result = change(table);
+        table.role.wake();
+        self.card.wake();
+        result
+    }
+
+    fn hear(&self, packet: &[u8]) {
+        self.change(|Table { reader, hello, is_told, outbox, .. }| {
+            let message = match reader.hear(packet) {
+                Step::Nothing => None,
+                Step::Reset => reader.hello(*hello),
+                Step::Command => {
+                    *is_told = false;
+                    None
+                }
+                Step::Answer(message) => Some(message),
+            };
+            outbox.put(message);
+        });
+    }
+
+    fn asks_for_time(&self) {
+        self.change(|Table { reader, outbox, .. }| outbox.put(reader.still_working()));
+    }
+
+    async fn until<T>(&self, mut look: impl FnMut(&mut Table) -> Option<T>) -> T {
+        poll_fn(|context| {
+            let table = &mut *self.table.borrow_mut();
+            if let Some(found) = look(table) {
+                return Poll::Ready(found);
+            }
+            table.role.register(context.waker());
+            Poll::Pending
+        })
+        .await
+    }
+
+    /// Nobody waits for an answer any more.
+    fn starts_over(&self) {
+        self.change(|table| {
+            table.reader.reset();
+            table.outbox.sent = None;
+        });
+    }
+}
+
+impl Outbox {
+    /// Whatever was here is not wanted any more: the reader has one answer at a time, and at most it had said that the card
+    /// is still at work.
+    fn put(&mut self, message: Option<Message<'_>>) {
+        let Some(message) = message else { return };
+        self.length = 0;
+        for packet in message.packets() {
+            let end = self.length + packet.len();
+            if let Some(room) = self.message.get_mut(self.length..end) {
+                room.copy_from_slice(&packet);
+                self.length = end;
+            }
+        }
+        self.sent = Some(0);
+    }
+
+    /// The next packet. A message ends with one that is not full, and that one can be empty.
+    fn take(&mut self, packet: &mut [u8; PACKET]) -> Option<usize> {
+        let sent = self.sent?;
+        let rest = self.message.get(sent..self.length).unwrap_or_default();
+        let length = rest.len().min(PACKET);
+        for (place, byte) in packet.iter_mut().zip(rest) {
+            *place = *byte;
+        }
+        self.sent = (length == PACKET).then_some(sent + PACKET);
+        Some(length)
+    }
 }
 
 impl<'d, D: Driver<'d>> CardReader<'d, D> {
-    /// The slot is empty at first.
     pub fn start(
         driver: D,
-        room: &'d mut Room<'d, CardReaderState>,
+        room: &'d mut Room<'d, ()>,
         identity: &'d UsbIdentity,
+        cards: &'d Cards,
     ) -> (Device<'d, D>, Self) {
-        let (line, state) = (&room.line, &room.state);
+        let line = &room.line;
         let mut config = config(identity.vendor, identity.product);
         plain(&mut config);
         config.manufacturer = Some(identity.manufacturer.as_str()).filter(|text| !text.is_empty());
         config.product = Some(identity.name.as_str()).filter(|text| !text.is_empty());
         let mut builder = room.pages.builder(driver, config);
 
-        let mut function = builder.function(CLASS, 0, 0);
+        let [class, subclass, protocol] = CLASS;
+        let mut function = builder.function(class, subclass, protocol);
         let mut interface = function.interface();
-        let mut it = interface.alt_setting(CLASS, 0, 0, None);
-        it.descriptor(DESCRIPTOR, &ABILITIES);
-        let to_computer = add_in(&mut it, 2, EndpointType::Bulk, PACKET as u16, INTERVAL);
-        let from_computer = add_out(&mut it, 1, EndpointType::Bulk, PACKET as u16, INTERVAL);
+        let mut it = interface.alt_setting(class, subclass, protocol, None);
+        let [_, _, abilities @ ..] = cards.commands.descriptor();
+        it.descriptor(DESCRIPTOR, &abilities);
+        let to_computer = add_in(&mut it, TO_COMPUTER, EndpointType::Bulk, PACKET as u16, INTERVAL);
+        let from_computer = add_out(&mut it, FROM_COMPUTER, EndpointType::Bulk, PACKET as u16, INTERVAL);
+        let news = add_in(&mut it, NEWS, EndpointType::Interrupt, 8, NEWS_MS);
         drop(function);
-        (Device::new(builder, line, &mut room.requests, Some(state)), Self { from_computer, to_computer, line, state })
+        let device = Device::new(builder, line, &mut room.requests, Some(cards));
+        (device, Self { from_computer, to_computer, news, line, cards })
     }
 
     pub const fn line(&self) -> &'d Line {
         self.line
     }
 
-    pub const fn slot(&self) -> Slot<'d> {
-        Slot(self.state)
-    }
-
-    /// Answers the computer once it is there, until it is gone. The card is asked only while it is in the slot.
-    pub async fn serve(&mut self, card: &mut impl SmartCard) {
-        self.line.here().await;
-        while let Ok(question) = self.read().await {
-            let mut answer = [0; HEAD + ANSWER];
-            let length = self.state.answer(&question, card, &mut answer).await;
-            let sent = self.to_computer.write_transfer(&answer[..length], true);
-            if self.line.while_here(sent).await.is_err() {
-                return;
-            }
-        }
-    }
-
-    async fn read(&mut self) -> Result<Question, Gone> {
-        let mut question = Question { bytes: [0; _], length: 0 };
-        let mut packet = [0; PACKET];
+    /// Answers the computer whenever it is there. When this is dropped, a command that the card had is over.
+    pub async fn serve(&mut self) -> ! {
+        let _end = Quits(self.cards);
         loop {
-            let length = self.line.while_here(self.from_computer.read_transfer(&mut packet)).await?;
-            question.push(&packet[..length]);
-            if question.length < HEAD {
-                // Not even a head, so there is no telling what to answer.
-                question.length = 0;
-            } else if length < PACKET || question.length >= question.told_length() {
-                return Ok(question);
-            }
+            self.line.here().await;
+            let (Either::First(Gone) | Either::Second(Gone)) = select(
+                talk(self.line, self.cards, &mut self.from_computer, &mut self.to_computer),
+                tell_news(self.line, self.cards, &mut self.news),
+            )
+            .await;
         }
     }
 }
 
-impl Slot<'_> {
-    /// The reader turns a card on by itself.
-    pub fn insert(&self) {
-        self.0.card.set(Card::On);
-    }
+struct Quits<'d>(&'d Cards);
 
-    /// An answer that the card was making does not arrive any more.
-    pub fn remove(&self) {
-        self.0.card.set(Card::None);
+impl Drop for Quits<'_> {
+    fn drop(&mut self) {
+        self.0.starts_over();
     }
 }
 
-impl Question {
-    fn push(&mut self, packet: &[u8]) {
-        let room = self.bytes.get_mut(self.length..).unwrap_or_default();
-        for (place, byte) in room.iter_mut().zip(packet) {
-            *place = *byte;
+async fn talk(line: &Line, cards: &Cards, from: &mut impl EndpointOut, to: &mut impl EndpointIn) -> Gone {
+    let mut packet = [0; PACKET];
+    loop {
+        // An answer goes out before the next message comes in, so there is never more than one.
+        let next = cards.table.borrow_mut().outbox.take(&mut packet);
+        if let Some(length) = next {
+            if line.while_here(to.write_transfer(&packet[..length], false)).await.is_err() {
+                return Gone;
+            }
+            continue;
         }
-        self.length = self.length.saturating_add(packet.len());
-    }
-
-    fn told_length(&self) -> usize {
-        let [_, a, b, c, d, ..] = self.bytes;
-        HEAD.saturating_add(u32::from_le_bytes([a, b, c, d]) as usize)
-    }
-
-    /// What follows the head, if it is as long as the head says and has room.
-    fn data(&self) -> Option<&[u8]> {
-        (self.length == self.told_length()).then(|| self.bytes.get(HEAD..self.length)).flatten()
+        let read = line.while_here(from.read_transfer(&mut packet));
+        let has_answer = cards.until(|table| table.outbox.sent.map(|_| ()));
+        match select3(read, has_answer, Timer::after(ASKS_FOR_TIME)).await {
+            Either3::First(Ok(length)) => cards.hear(&packet[..length]),
+            Either3::First(Err(Gone)) => return Gone,
+            Either3::Second(()) => {}
+            Either3::Third(()) => cards.asks_for_time(),
+        }
     }
 }
 
-impl CardReaderState {
-    /// Gives the length of the whole message.
-    async fn answer(&self, question: &Question, card: &mut impl SmartCard, answer: &mut [u8; HEAD + ANSWER]) -> usize {
-        let [kind, _, _, _, _, slot, number, ..] = question.bytes;
-        let result = self.obey(question, card, &mut answer[HEAD..]).await;
-        let answers_with = match kind {
-            TURN_ON | ASK => DATA,
-            SET_PARAMETERS => PARAMETERS,
-            _ => STATE,
-        };
-        let has = if slot == 0 { self.card.get() } else { Card::None };
-        let (length, refused, why) = result.map_or_else(|why| (0, REFUSED, why), |length| (length, 0, 0));
-        let [a, b, c, d] = (length as u32).to_le_bytes();
-        // The last is the protocol, the state of the clock, or whether more follows, and is always 0.
-        let head = [answers_with, a, b, c, d, slot, number, has as u8 | refused, why, 0];
-        answer[..HEAD].copy_from_slice(&head);
-        HEAD + length
-    }
-
-    async fn obey(&self, question: &Question, card: &mut impl SmartCard, room: &mut [u8]) -> Result<usize, u8> {
-        let [kind, _, _, _, _, slot, _, protocol, ..] = question.bytes;
-        if slot != 0 {
-            return Err(NO_SUCH_SLOT);
+async fn tell_news(line: &Line, cards: &Cards, to: &mut impl EndpointIn) -> Gone {
+    loop {
+        let news = cards.until(|table| table.reader.news()).await;
+        if line.while_here(to.write_transfer(&news, false)).await.is_err() {
+            return Gone;
         }
-        let data = question.data().ok_or(BAD_LENGTH)?;
-        let length = match (kind, self.card.get()) {
-            (GET_STATE, _) | (TURN_OFF, Card::None) => return Ok(0),
-            (TURN_OFF, _) => {
-                self.card.set(Card::Off);
-                return Ok(0);
-            }
-            (TURN_ON | SET_PARAMETERS, Card::None) | (ASK, Card::None | Card::Off) => return Err(NO_ANSWER),
-            (TURN_ON, _) => {
-                self.card.set(Card::On);
-                card.turn_on(room).await
-            }
-            (ASK, Card::On) if data.len() < 4 => return Err(BAD_LENGTH),
-            (ASK, Card::On) => card.answer(data, room).await,
-            // Only T=0 is offered. Nothing depends on the parameters, so the computer hears its own.
-            (SET_PARAMETERS, _) if protocol != 0 => return Err(BAD_PROTOCOL),
-            (SET_PARAMETERS, _) if data.len() != 5 => return Err(BAD_LENGTH),
-            (SET_PARAMETERS, _) => {
-                room.first_chunk_mut::<5>().ok_or(BAD_LENGTH)?.copy_from_slice(data);
-                5
-            }
-            _ => return Err(UNKNOWN),
-        };
-        // It can be taken out while it answers.
-        if self.card.get() == Card::None { Err(NO_ANSWER) } else { Ok(length.min(ANSWER)) }
     }
 }
 
-impl Role for CardReaderState {
-    fn reset(&self) {
-        if self.card.get() == Card::Off {
-            self.card.set(Card::On);
-        }
+impl Role for Cards {
+    fn begins(&self) {
+        self.starts_over();
     }
 
-    /// It could be told to stop a command. No command takes long enough for that, so it refuses, as there.
-    fn told(&self, _: &Line, _: Request, _: &[u8]) -> Option<()> {
-        None
+    fn told(&self, _: &Line, request: Request, _: &[u8]) -> Option<()> {
+        if !hid::is_of_class(request) || request.request != ABORT {
+            return None;
+        }
+        self.change(|Table { reader, outbox, .. }| {
+            // The answer is on its way, so there is nothing to stop any more.
+            if outbox.sent.is_some_and(|sent| sent > 0) {
+                return None;
+            }
+            match reader.abort(request.value)? {
+                Step::Answer(message) => outbox.put(Some(message)),
+                Step::Nothing | Step::Reset | Step::Command => outbox.sent = None,
+            }
+            Some(())
+        })
     }
 
     fn asked<'a>(&self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
-        if !hid::is_of_class(request) || request.request != GET_CLOCKS {
+        if !hid::is_of_class(request) {
             return None;
         }
         let room = room.first_chunk_mut()?;
-        *room = CLOCK;
+        *room = asked(request.request)?;
         Some(room)
+    }
+}
+
+impl<'u, R: Copy> CardPort<'u, R> {
+    /// `who` is the name that others hear when they want the cable.
+    pub const fn new(users: &'u Users<R>, role: R, cards: &'u Cards, who: &'static str) -> Self {
+        Self { users, role, cards, who, claim: None }
+    }
+}
+
+impl<R: Copy> bench::Reader for CardPort<'_, R> {
+    /// The person opened this, so the cable is theirs.
+    fn insert(&mut self, answer_to_reset: &'static [u8], _: &dyn Permit) -> Result<(), Refused> {
+        let hello = Atr::read(answer_to_reset).map_err(|_| Refused::Unsupported)?;
+        let claim = self.users.claim(self.who, By::Person, self.role).map_err(|_| Refused::Busy)?;
+        self.claim = Some(claim);
+        self.cards.insert(hello);
+        Ok(())
+    }
+
+    fn poll_command(&mut self, cx: &mut Context<'_>, into: &mut [u8]) -> Poll<usize> {
+        self.cards.poll_command(cx, into)
+    }
+
+    fn answer(&mut self, answer: &[u8]) {
+        self.cards.answer(answer);
+    }
+
+    fn rest(&mut self) {
+        self.cards.remove();
+        self.claim = None;
     }
 }

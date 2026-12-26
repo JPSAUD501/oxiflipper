@@ -66,6 +66,11 @@ impl File {
     pub fn size(&self) -> u64 {
         self.size
     }
+
+    /// It says that it is only for reading.
+    pub fn is_read_only(&self) -> bool {
+        self.is_read_only
+    }
 }
 
 /// What to write: bytes, as many zeros, or nothing at all, so that so many have whatever was there.

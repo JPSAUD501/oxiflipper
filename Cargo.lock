@@ -2981,6 +2981,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-hid",
  "oxiflipper-nfc",
  "oxiflipper-services",
  "oxiflipper-signal",
@@ -3524,7 +3525,11 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "embassy-usb",
+ "oxiflipper-ccid",
+ "oxiflipper-design",
  "oxiflipper-hid",
+ "oxiflipper-ports",
+ "oxiflipper-storage",
  "oxiflipper-u2f",
 ]
 

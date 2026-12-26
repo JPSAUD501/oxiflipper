@@ -54,6 +54,11 @@ impl<M: RawMutex, S: Slot, O: Outside> Held<'_, M, S, O> {
         self.file.size()
     }
 
+    /// The file says that it is only for reading.
+    pub fn is_read_only(&self) -> bool {
+        self.file.is_read_only()
+    }
+
     /// Gives how much there was, which is less than the room only at the end of the file.
     pub async fn read(&mut self, at: u64, into: &mut [u8]) -> Result<usize, Error> {
         self.keeper.files().await.read(&mut self.file, at, into).await
