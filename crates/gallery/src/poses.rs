@@ -249,6 +249,7 @@ pub const MOTIONS: &[Motion] = &[
     ("done", |gallery| gallery.show(Screen::Saved { about: About::Thing(BADGE), is_new: true }), 80),
     ("failed", |gallery| gallery.show(Screen::Moved), 80),
     ("wrong", |gallery| gallery.locked().press(&[Key::Back]).press(&[Key::Up; PASSCODE.len()]), 80),
+    ("hold", |gallery| gallery.show(Screen::Hold), 80),
     ("receiving", |gallery| gallery.show(Screen::Searching), 240),
     ("emitting", |gallery| gallery.show(Screen::Thing(BADGE)).press(&[Key::Ok]), 240),
     ("loading", |gallery| gallery.show(Screen::Checking), 240),

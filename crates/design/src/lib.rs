@@ -11,6 +11,7 @@ pub mod brand;
 mod canvas;
 mod drawing;
 mod frame;
+mod hold;
 mod icons;
 mod keyboard;
 mod keys;
@@ -39,6 +40,7 @@ pub use drawing::Drawing;
 #[doc(hidden)]
 pub use drawing::pack;
 pub use frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH};
+pub use hold::Hold;
 pub use icons::Icon;
 pub use keyboard::{Alphabet, Commands, Keyboard, Typing};
 pub use keys::{Begins, DELAY, HOLD, Key, Keys, REPEAT, TAP, Touch, Turn};

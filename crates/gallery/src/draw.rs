@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Axis, Battery, Commands, Content, Detail, Details, Dialing, Fact, Found, Graph, Icon, Journey, Line, List,
-    Mark, Message, Name, Pad, Page, Picture, Progress, Question, Row, Side, Status, Tabs, Value, View,
+    Action, Axis, Battery, Commands, Content, Detail, Details, Dialing, Fact, Found, Graph, Hold, Icon, Journey, Line,
+    List, Mark, Message, Name, Pad, Page, Picture, Progress, Question, Row, Side, Status, Tabs, Value, View,
     system::{Prompt, Who},
 };
 use oxiflipper_ui::{Language, Settings, Shown, words};
@@ -291,7 +291,7 @@ impl Drawing<'_> {
                 ..view(
                     self.say("Read a card", "Ler cartão"),
                     Content::Message(Message {
-                        picture: Picture::Receiving(Icon::Card),
+                        picture: Picture::Holding(Hold::Card),
                         ..icon(
                             Icon::Card,
                             self.say("Hold a card", "Encoste o cartão"),

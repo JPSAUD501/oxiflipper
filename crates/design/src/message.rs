@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    Drawing, Icon,
+    Drawing, Hold, Icon,
     action::{Action, ROW},
     brand::MARK,
     canvas::{Area, Canvas},
@@ -32,6 +32,10 @@ pub enum Picture<'a> {
     Emitting(Icon),
     /// It is listening, or waiting for something to come near. The waves come in.
     Receiving(Icon),
+    /// Where on the device to hold what this is about, before anything begins. It comes once, and stays.
+    Hold(Hold),
+    /// The same while the device listens, or answers a reader. Waves go in or out, as they do beside an icon.
+    Holding(Hold),
     /// For the moments that are ours: the first start, an empty list, the end of a long job.
     Dolphin,
     Large(&'a Drawing<'a>),
@@ -72,7 +76,7 @@ pub struct Journey<'a> {
 const BURST: [(i32, i32, i32, i32); 6] =
     [(1, 0, -1, -1), (8, -2, 0, -1), (20, 1, 1, -1), (-1, 15, -1, 1), (9, 20, 0, 1), (18, 15, 1, 1)];
 
-const WAVE: Drawing = drawing!(
+pub(crate) const WAVE: Drawing = drawing!(
     "#.."
     ".#."
     ".##"
@@ -86,10 +90,20 @@ impl Picture<'_> {
     fn size(&self) -> (i32, i32) {
         match self {
             Self::Icon(_) | Self::Emitting(_) | Self::Receiving(_) => (2 * Icon::SIZE, 2 * Icon::SIZE),
+            Self::Hold(_) | Self::Holding(_) => (Hold::WIDTH, Hold::HEIGHT),
             Self::Dolphin => (MARK.width(), MARK.height()),
             Self::Large(drawing) => (drawing.width(), drawing.height()),
             Self::Number(number) => (numerals_width(number), NUMERAL_HEIGHT),
             Self::Pins(_) => (0, 0),
+        }
+    }
+
+    /// What says it in less room, when there is not enough for this one.
+    const fn small(self) -> Self {
+        match self {
+            Self::Hold(hold) => hold.small(false),
+            Self::Holding(hold) => hold.small(true),
+            _ => self,
         }
     }
 
@@ -112,6 +126,10 @@ impl Picture<'_> {
                 canvas.draw_large(Icon::Warning.drawing(), x + aside, y);
             }
             Self::Icon(icon) => canvas.draw_large(icon.drawing(), x, y),
+            Self::Hold(hold) | Self::Holding(hold) => {
+                let place = Area::new(x, y, Hold::WIDTH, Hold::HEIGHT);
+                hold.draw(&mut canvas.part(place), matches!(self, Self::Holding(_)));
+            }
             Self::Dolphin => motion::draw_mark(canvas, x, y, canvas.moment().age),
             Self::Large(drawing) => canvas.draw(drawing, x, y),
             // They are over their words, and not beside them: see `Message::draw_under`.
@@ -225,7 +243,6 @@ impl Message<'_> {
 
     /// With this in the place of its body.
     fn draw_about(&self, body: Label<'_>, canvas: &mut Canvas<'_>) {
-        let (width, height) = self.picture.size();
         let lines = |width| count_lines(self.heading, width, Weight::Bold) + body.lines(width, Weight::Regular);
         // In landscape the words are in the middle of their height, beside the picture.
         let words = |canvas: &mut Canvas<'_>, mut area: Area, align| {
@@ -240,17 +257,22 @@ impl Message<'_> {
         self.draw_progress(canvas, &mut area);
         // The words matter more than the picture, so a long text gets its place.
         let alone = area.inset(Self::edge(canvas.is_portrait()), 0);
+        let room = area.height - if canvas.is_portrait() { 6 + lines(alone.width) * LINE } else { 0 };
+        let picture = if self.picture.size().1 <= room { self.picture } else { self.picture.small() };
+        let (width, height) = picture.size();
         if canvas.is_portrait() {
-            let left = area.height - height - 6 - lines(alone.width) * LINE;
+            let left = room - height;
             if left >= 0 {
                 let air = (left / 2).min(16);
-                self.picture.draw(canvas, (area.width - width) / 2, area.y + air, area.width);
+                picture.draw(canvas, (area.width - width) / 2, area.y + air, area.width);
                 area.take_top(air + height + 6);
                 return words(canvas, Area { x: alone.x, width: alone.width, ..area }, Align::Center);
             }
         } else {
             let mut beside = area;
-            let place = beside.take_left(match self.picture {
+            let place = beside.take_left(match picture {
+                // It is as wide as its place, and the words stay clear of it.
+                Picture::Hold(_) | Picture::Holding(_) => Hold::WIDTH + 3,
                 _ if area.height >= 36 => 44,
                 // With a wave on each side.
                 Picture::Emitting(_) | Picture::Receiving(_) => 32,
@@ -262,8 +284,8 @@ impl Message<'_> {
             beside.width -= 2;
             if height <= area.height && lines(beside.width) * LINE <= area.height {
                 // Close to the words, a wave would look like a bracket around them.
-                let x = if self.picture.waves(room) > 0 { left + self.picture.waves(room) } else { place.x };
-                self.picture.draw(canvas, x, place.y, room);
+                let x = if picture.waves(room) > 0 { left + picture.waves(room) } else { place.x };
+                picture.draw(canvas, x, place.y, room);
                 return words(canvas, beside, Align::Left);
             }
         }

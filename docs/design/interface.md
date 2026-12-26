@@ -256,6 +256,7 @@ They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a m
 | A mark of exclamation in a circle | Something came that the person has not seen |
 | 18 dots in a line, some of them large | The pins, as one sees them, and the ones to connect. Their numbers are bold |
 | Small marks under a graph | One for each second, or as it says |
+| The device from behind, with a card, a key or a reader at it | Where to hold it, as `Picture::Hold` and `Picture::Holding`. For every screen that asks for that, in place of an icon |
 | Arcs that open away from a picture | The device is sending, typing, or answering a reader |
 | Arcs that open towards it | It listens, or waits for something to come near |
 | A fin along the water | Something goes on, and nobody knows how long it takes |
@@ -305,6 +306,7 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 | A job whose end is known | A glint goes through what is done, and then a gap along the edge of what is not, so nobody takes a slow one for one that stopped | While it lasts |
 | Sending, or answering a reader | Waves go out from the picture | While it lasts |
 | Listening, or waiting for something to come near | Waves come in | While it lasts |
+| Where to hold a card, a key or the device | What the hand moves comes to its place, and stays | 0.3 s |
 | It worked | The check is written, and shines | 0.4 s |
 | It did not, or the passcode is wrong | The warning, or the passcode, shakes | 0.3 s |
 | The first start, an empty list, the end of a long job | The dolphin goes around its circle once | 0.4 s |
