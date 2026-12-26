@@ -39,10 +39,14 @@ pub enum Does {
 }
 
 const COPY: Extra<Does> = Extra { words: Both("Copy", "Copiar"), note: "", sends: false, does: Does::Copy };
-/// Only this blank can have a password.
-const COPY_LOCKED: Extra<Does> =
-    Extra { words: Both("Copy locked", "Cópia travada"), note: "T5577", sends: false, does: Does::CopyLocked };
-const NUMBERS: Extra<Does> = Extra { words: Both("Numbers", "Números"), note: "", sends: false, does: Does::Numbers };
+const COPY_LOCKED: Extra<Does> = Extra {
+    words: Both("Lock a copy", "Travar cópia"),
+    note: "",
+    sends: false,
+    does: Does::CopyLocked,
+};
+const NUMBERS: Extra<Does> =
+    Extra { words: Both("Edit number", "Mudar número"), note: "", sends: false, does: Does::Numbers };
 
 impl InHand {
     pub fn new(card: Card) -> Self {
@@ -285,28 +289,29 @@ impl Tag for InHand {
     fn facts(&self, language: Language) -> Lines {
         let mut lines = Lines::default();
         let (card, facts) = (&self.card, self.card.facts());
-        lines.push(Both("Type", "Tipo"), format_args!("{}", card.protocol().name()));
-        if let Some(maker) = card.protocol().manufacturer() {
-            lines.push(Both("Maker", "Fabricante"), format_args!("{maker}"));
+        if let Some(wrong) = wrong(card) {
+            lines.push(LOOKS_WRONG, format_args!("{}", wrong.of(language)));
         }
-        for Number { words, value, .. } in numbers(card) {
+        // Whoever opens this has the card in the other hand, and compares what is printed on it.
+        if let Facts::Em4100(_, card) | Facts::Electra(card, _) = facts {
+            let (long, facility, number) = (card.long(), card.facility, card.number);
+            lines.push(Both("Printed", "Impresso"), format_args!("{long:010} {facility:03},{number:05}"));
+        }
+        let own = numbers(card).filter(|number| number.words == NUMBER);
+        for Number { words, value, .. } in own.chain(numbers(card).filter(|number| number.words != NUMBER)) {
             match self.country.as_str() {
                 name if words == COUNTRY && !name.is_empty() => lines.push(words, format_args!("{value} {name}")),
                 _ => lines.push(words, format_args!("{value}")),
             }
         }
         if let Some((facility, number)) = read_only(&facts) {
+            lines.push(NUMBER, format_args!("{number}"));
             if let Some(facility) = facility {
                 lines.push(FACILITY, format_args!("{facility}"));
             }
-            lines.push(NUMBER, format_args!("{number}"));
         }
         let is = |yes| if yes { Both("Yes", "Sim") } else { Both("No", "Não") }.of(language);
         match facts {
-            Facts::Em4100(_, card) | Facts::Electra(card, _) => {
-                let (long, facility, number) = (card.long(), card.facility, card.number);
-                lines.push(Both("Printed", "Impresso"), format_args!("{long:010} {facility:03},{number:05}"));
-            }
             Facts::FdxB(chip) => {
                 lines.push(Both("Animal", "Animal"), format_args!("{}", is(chip.is_animal)));
                 if let Some(warmth) = chip.temperature() {
@@ -323,12 +328,13 @@ impl Tag for InHand {
             }
             _ => {}
         }
+        lines.push(Both("Type", "Tipo"), format_args!("{}", card.protocol().name()));
+        if let Some(maker) = card.protocol().manufacturer() {
+            lines.push(Both("Maker", "Fabricante"), format_args!("{maker}"));
+        }
         lines.push(BYTES, format_args!("{}", hex(card.data()).as_str()));
         if let Some(password) = self.password {
             lines.push(Both("Password", "Senha"), format_args!("{password:08X}"));
-        }
-        if let Some(wrong) = wrong(card) {
-            lines.push(LOOKS_WRONG, format_args!("{}", wrong.of(language)));
         }
         lines
     }
