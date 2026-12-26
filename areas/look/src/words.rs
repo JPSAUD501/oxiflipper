@@ -21,7 +21,8 @@ pub(crate) const HUNDRED: Both = Both("100 favorites are the most", "O máximo s
 pub(crate) const READING: Both = Both("Reading the card", "Lendo o cartão");
 pub(crate) const ADD: Both = Both("Add", "Adicionar");
 pub(crate) const PUT_IT: Both = Both("Put it on the card", "Ponha no cartão");
-pub(crate) const IN_FOLDER: Both = Both("In the folder asset_packs", "Na pasta asset_packs");
+pub(crate) const IN_FOLDER: Both = 
+    Both("On a computer, copy the theme to asset_packs", "No computador, copie o tema para asset_packs");
 pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
 pub(crate) const THEMES_ON_IT: Both = Both("Themes come on it", "Os temas vêm nele");
 

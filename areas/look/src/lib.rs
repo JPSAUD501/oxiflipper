@@ -149,10 +149,11 @@ struct Report {
     before: ThemeName,
 }
 
-/// "Add" and "Original" come before the themes.
-const ADD_ROW: usize = 0;
-const ORIGINAL_ROW: usize = 1;
-const BEFORE_THEMES: usize = 2;
+/// "Original" comes before the themes, and "Add" after them.
+const ORIGINAL_ROW: usize = 0;
+const BEFORE_THEMES: usize = 1;
+/// The main menu, in the style of the settings, for whoever wants to see one: Back comes from there to the list of them.
+const TRY_MENU: &str = "home.menu";
 /// Two pages of the settings, which say how the device looks and are kept there.
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const TOP_BAR_PAGE: &str = "settings.line";
@@ -191,7 +192,11 @@ impl Look {
     /// How many themes there are, and how many rows the list has.
     fn counts(&self) -> (usize, usize) {
         let themes = self.names().map_or(0, Themes::count);
-        (themes, BEFORE_THEMES + themes + usize::from(self.names().is_some_and(Themes::is_cut)))
+        (themes, BEFORE_THEMES + themes + usize::from(self.names().is_some_and(Themes::is_cut)) + 1)
+    }
+
+    fn add_row(&self) -> usize {
+        self.counts().1 - 1
     }
 
     fn row_of(&self, theme: &str) -> usize {
@@ -239,7 +244,7 @@ impl Look {
             Screen::Rows { page: Page::Light, .. } => first(Item::Light),
             Screen::Themes(_) | Screen::Parts { is_used: false, .. } => first(Item::Theme),
             Screen::Menus { .. } => first(Item::Menu),
-            Screen::Add => Screen::Themes(Listing::Ready { selected: ADD_ROW, problem: None }),
+            Screen::Add => Screen::Themes(Listing::Ready { selected: self.add_row(), problem: None }),
             Screen::Working { job, .. } | Screen::Failed { job, .. } => Self::themes(Wanted::Theme(job.theme.clone())),
             Screen::NotAll => Self::themes(Wanted::InUse),
             Screen::TooMany(page) => Self::page(*page, page.row(Item::Favorite, look)),
@@ -419,11 +424,13 @@ impl Look {
         let look = self.sees(&sight.settings.look);
         // The first time it writes on the card.
         let uses = Action::press(sight.say(common::USE)).commits();
-        let (_, count) = self.counts();
+        let (count, add_row) = (self.counts().1, self.add_row());
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let theme = at.checked_sub(BEFORE_THEMES).and_then(|at| self.names()?.get(at));
             show(match (at, theme) {
-                (ADD_ROW, _) => Row::new(sight.say(ADD), Action::press(sight.say(common::OPEN))).icon(Icon::Folder),
+                (at, _) if at == add_row => {
+                    Row::new(sight.say(ADD), Action::press(sight.say(common::OPEN))).icon(Icon::Plus)
+                }
                 (ORIGINAL_ROW, _) => {
                     Row::new(sight.say(ORIGINAL), uses).detail(Detail::Chosen(look.theme.as_str().is_empty()))
                 }
@@ -526,8 +533,10 @@ impl Look {
         let now = self.sees(&sight.settings.look).menu;
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(menu) = Menu::ALL.get(at) else { return };
-            let row = Row::new(sight.say(menu.words()), Action::press(sight.say(common::USE)));
-            show(row.detail(Detail::Chosen(*menu == now)));
+            let is_in_use = *menu == now;
+            let does = if is_in_use { common::OPEN } else { common::USE };
+            let row = Row::new(sight.say(menu.words()), Action::press(sight.say(does)));
+            show(row.detail(Detail::Chosen(is_in_use)));
         };
         let list = List { count: Menu::ALL.len(), selected, row: &row, empty: None };
         to.view("menus", &View::new(sight.say(MENU), Content::List(list)));
@@ -641,7 +650,7 @@ impl Area for Look {
             }
             (Screen::Themes(Listing::Ready { selected, .. }), _) => self.show_themes(*selected, to, sight),
             (Screen::Add, _) => {
-                Self::show_message(("themes.add", ADD), Icon::Folder, [PUT_IT, IN_FOLDER, GOT_IT], to, sight);
+                Self::show_message(("themes.add", ADD), Icon::SdCard, [PUT_IT, IN_FOLDER, GOT_IT], to, sight);
             }
             (Screen::Working { job, done, total }, _) => Self::show_working(job, *done, *total, to, sight),
             (Screen::NotAll, Kept::Report(report)) => Self::show_not_all(report, to, sight),
@@ -876,7 +885,8 @@ impl Area for Look {
         );
         give("too-many-favorites", Self::new(Screen::TooMany(Page::First)));
 
-        give("", Self { made_up: Some(uses_watch_dogs), ..listed(&mut THEMES.into_iter(), 6) });
+        give("", Self { made_up: Some(uses_watch_dogs), ..listed(&mut THEMES.into_iter(), 5) });
+        give("last", listed(&mut THEMES.into_iter(), 6));
         give("none", listed(&mut [].into_iter(), ORIGINAL_ROW));
         give("reading", Self::new(Self::themes(Wanted::InUse)));
         // The one in use is not on this card.
@@ -948,7 +958,7 @@ impl Area for Look {
 
 impl Look {
     fn follow(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        let rows = self.counts().1;
+        let (rows, add_row) = (self.counts().1, self.add_row());
         let goes = matches!(touch, Touch::Press(_) | Touch::Repeat(_));
         // The keyboard has its own.
         let is_back = touch == Touch::Press(Key::Back) && !matches!(self.screen, Screen::Code { .. });
@@ -983,7 +993,7 @@ impl Look {
                 let (selected, problem) = (*selected, *problem);
                 let theme = selected.checked_sub(BEFORE_THEMES).and_then(|at| self.names()?.get(at)).map(Text::of);
                 self.screen = match (selected, theme) {
-                    (ADD_ROW, _) => match problem.and_then(about_themes) {
+                    (at, _) if at == add_row => match problem.and_then(about_themes) {
                         None => Screen::Add,
                         Some(trouble) => return Step::Card(trouble),
                     },
@@ -1019,7 +1029,8 @@ impl Look {
                 if let Some(menu) = Menu::ALL.get(*selected) {
                     around.change_device().look.menu = *menu;
                 }
-                Change::Moved.into()
+                // Its name says little to who never had one of these, so it is seen at once.
+                if around.has(TRY_MENU) { Step::Go(Route::to(TRY_MENU)) } else { Change::Moved.into() }
             }
             Screen::Menus { selected } if goes => {
                 *selected = leap(*selected, Menu::ALL.len(), touch);
@@ -1033,6 +1044,11 @@ impl Look {
             Screen::Colors { which, selected } if is_ok => {
                 let (which, look) = (*which, &mut around.change_device().look);
                 if let Some((color, _)) = COLORS.get(*selected) {
+                    // The one in use was chosen already.
+                    if which.color(look) == Some(*color) {
+                        let look = look.clone();
+                        return self.back(&look);
+                    }
                     look.set_lights(which.with(look.lights(), *color));
                     return Change::Moved.into();
                 }

@@ -85,6 +85,9 @@ const CELEBRATES: u32 = 3_000;
 const ALARM_PAGE: &str = "settings.clock";
 const PASSCODE_PAGE: &str = "settings.lock.passcode";
 const DOLPHIN_PAGE: &str = "settings.dolphin";
+const MENUS_PAGE: &str = "look.menus";
+/// How long a menu waits for the person who only wanted to see it, in milliseconds.
+const TRIED_FOR: u32 = 60_000;
 const TURN_OFF_PAGE: &str = "settings.battery.off";
 
 pub struct Home {
@@ -108,6 +111,8 @@ pub struct Home {
     tabs_from: Option<Under>,
     /// How the device was held when something was last done here.
     turn: Turn,
+    /// Since when nothing was done in a menu that the person only wants to see. Back goes to the list of the styles then.
+    tried: Option<u32>,
 }
 
 impl Default for Home {
@@ -201,6 +206,7 @@ impl Home {
             on_menu: 0,
             tabs_from: None,
             turn: Turn::Landscape,
+            tried: None,
         }
     }
 
@@ -506,6 +512,7 @@ impl Area for Home {
             Entry { name: "remotes", words: tabs::REMOTES },
             Entry { name: "cards", words: tabs::CARDS },
             Entry { name: "more", words: tabs::MORE },
+            Entry { name: "menu", words: tabs::MORE },
             Entry { name: "dolphin", words: DOLPHIN },
             Entry { name: "clock", words: CLOCK },
             Entry { name: "passport", words: DOLPHIN },
@@ -531,6 +538,11 @@ impl Area for Home {
         let screen = match entry {
             "" => Screen::First,
             "dolphin" => Screen::Dolphin,
+            // For who is choosing a style: see `tried`.
+            "menu" => {
+                tab = Tab::More;
+                menu::style(around.settings().look.menu).map_or(Screen::Tabs, |style| Screen::Menu { style })
+            }
             "clock" => Screen::Clock { from },
             "passport" => Screen::Passport { from, shows_all: false },
             "record" => Screen::Record { is_read: false, scroll: Scroll::default() },
@@ -547,6 +559,10 @@ impl Area for Home {
         // Made in one place, because each one more would take its several kilobytes of the stack.
         let mut home = Self::on(screen);
         home.tab = tab;
+        if let Screen::Menu { style } = home.screen {
+            home.open_menu(style);
+        }
+        home.tried = (entry == "menu").then_some(around.now);
         match edits {
             Some(what) => {
                 home.edits(what, Page::Rows);
@@ -628,6 +644,12 @@ impl Area for Home {
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         self.begin(around);
         let is_back = touch == Touch::Press(Key::Back);
+        // Who opened something from the menu, or left it for a while, is not choosing any more.
+        let is_trying = self.tried.take().is_some_and(|since| around.now.wrapping_sub(since) < TRIED_FOR);
+        if is_trying && is_back && around.has(MENUS_PAGE) {
+            return Step::Go(Route::Spot(Spot::new(MENUS_PAGE).about(Line::of("look"))));
+        }
+        self.tried = Some(around.now).filter(|_| is_trying && !is_ok);
         match &mut self.screen {
             Screen::First | Screen::Tabs => self.touch_tabs(touch, is_ok, around),
             Screen::Dolphin => self.touch_dolphin(touch, around),

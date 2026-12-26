@@ -114,7 +114,7 @@ Pick by what the person is doing.
 | Choosing something to do | `List` with `Row::of` | The name is the action |
 | What to do with one thing, or the buttons of a remote | `Menu` | The title is its `Name`, and everything acts on it |
 | Putting things in order | `List` with `Carried` | Up and Down carry the row, OK leaves it there, and Back takes it to where it was |
-| Changing settings | `List` with `Choice` or `Switch` | They change on the spot, with no screen of their own. `Row::fact` is for what can only be read there. What the person should know about a row before they choose it is its value, which takes its own lines while the row is selected |
+| Changing settings | `List` with `Choice`, `Switch` or `Level` | They change on the spot, with no screen of their own. A `Level` is a bar, for what is felt and not read, such as how loud and how bright in the quick panel. `Row::fact` is for what can only be read there. What the person should know about a row before they choose it is its value, which takes its own lines while the row is selected |
 | Using a remote | `Pad` | The keys, each with what it does. `Adjust` for more and less of one thing, `Pair` for two different ones, or only one when the remote has no other. Each `Side` of a `Pair` says whether its key sends `once`, such as Power, sends `repeated` while it is down, acts for as long as it is `held`, or only `shows` other keys, and the shell keeps to that. Until the name of the remote was read, a bar is in the place of OK and no arrow is there |
 | Setting one amount | `Value` | It is sent as it changes, and the screen says so. All four directions are taken, so OK opens a list with the rest. Whatever the values become, the keys stay: what has no room gives up its air, then its bold letters, and at last its middle, with "…", the one that Left and Right change after all the others. `pressed` shows the key that was used, also when the number is at its end |
 | Setting an exact number | `Dial` | Digit by digit. A sign at the start is a place too, and so is a word after the digits, such as AM or PM, which `with_words` gives. Digits that have no room as large ones are written small. The number is a part of what OK does: a key that went down for one never sends another. While the number cannot be used, a note says why and there is nothing on OK |
@@ -222,7 +222,7 @@ Turning the picture keeps everything: the screen, the selection, what was typed,
 
 They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a message is the same icon at twice the size, smoothed by the code.
 
-- An icon in a row is there to tell things and places apart. When all would have the same one, there is none. A setting has none either, because its value needs the room.
+- An icon in a row is there to tell things and places apart. When all would have the same one, there is none. The pages of Settings have one each, and then no arrow, because every row there opens. A setting has none, because its value needs the room.
 - What a mod, a script or a theme brings goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
 - An icon never stands alone, except on a tab, and there the title says its name.
 
