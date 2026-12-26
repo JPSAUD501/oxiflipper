@@ -98,6 +98,13 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **What is too large does not get in.** `cargo budget` reads the firmware and the parts from the card as they are linked. The firmware may take 811,008 bytes of flash, which is all that is before the pages where a theme and the settings are kept. Its stack has to fit in the memory that nothing static takes. A part may take 96,000 bytes of the arena, and some take less: [`parts.rs`](../../tools/budget/src/parts.rs) says which and why. A part that is too large fails in CI. The firmware only gets a warning until the first one with all areas in it is linked. The stack is worked out from the instructions, as the deepest way through the calls whether it is ever taken or not, and without what is called through a pointer, so it is no proof.
 
+**The stack is shared, so its deepest way is everybody's.** All tasks run in one interrupt, one at a time, on what `main` has there. So the stack takes the deepest task and not the sum of them, and on top of it each interrupt that can come in between, and a panic. The start is over before the first task runs, and counts apart. `cargo budget --stack` lists the deepest ways, function by function, also for an example. What holds them down:
+
+- A large value is made where it stays, in a `static`, the arena or the future of a task, by a closure or a `const fn`. Given by value it is on the stack once in each function that it goes through.
+- The compiler merges a function into the only one that calls it, and the caller then has the room of all of them for as long as it runs. Two things that never happen at the same time, such as the pieces of a view or the first and the last step of a job, stay apart with `#[inline(never)]`.
+- A picture is 1 KB, and there is one, lent to who draws. A number or a word is a `Text` of its size, and not a `Line`, which has room for the longest one.
+- Whoever waits holds a buffer all that time, in memory that is taken from the stack for good. So one that is only needed now and then is a `Block` of the arena, lent by who asks.
+
 **A job asks through ports, and gives everything back however it ends.** What takes time, such as learning a signal, is an `async` function that knows no driver. One place starts it, stops it and numbers it, for a person and for a program alike ([Jobs](jobs.md)).
 
 **A protocol never waits.** It is given pulses, or pieces of a file, and gives back what it found, so the same code runs against a capture and against a radio. Waiting for a card or a timer is up to whoever has it. Nothing has to fit in memory as a whole: a signal is sent a piece at a time from a `Source`, and a line of a file can be longer than the room there is for it.
