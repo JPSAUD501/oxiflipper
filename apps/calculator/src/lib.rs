@@ -252,7 +252,7 @@ impl App for Calculator {
             "{} [{}] {}",
             WORDS.of(language).title,
             PAD.face(self.keypad.at),
-            under.text(i32::MAX).as_str()
+            under.text(i32::MAX, false).as_str()
         ));
         // Last, because it may be longer than there is room for.
         title.push(':');

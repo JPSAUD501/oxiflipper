@@ -107,8 +107,13 @@ impl Number {
 
     /// With at most this many digits, and no more than there is room for, in dots.
     pub fn fitted(&self, most: usize, room: i32, weight: Weight) -> Line {
-        let texts = (1..=most).rev().map(|most| self.text(most));
-        texts.into_iter().find(|text| width(text.as_str(), weight) <= room).unwrap_or_else(|| self.text(1))
+        self.longest(most, |text| width(text, weight) <= room)
+    }
+
+    /// With at most this many digits, and no more than what `fits` takes.
+    pub fn longest(&self, most: usize, fits: impl Fn(&str) -> bool) -> Line {
+        let mut texts = (1..=most).rev().map(|most| self.text(most));
+        texts.find(|text| fits(text.as_str())).unwrap_or_else(|| self.text(1))
     }
 
     /// The same number for a unit with a prefix: 4700 is 4.7 with a "k". `prefixes` are for each thousand from
@@ -119,6 +124,15 @@ impl Number {
         let prefix = usize::try_from(thousands - first).ok().and_then(|at| prefixes.get(at)).copied();
         (Self { exponent: self.exponent - 3 * thousands, ..self }, prefix.unwrap_or_default())
     }
+}
+
+/// A number on two lines at most, and none on the second one while there is room on the first. It goes on after any of
+/// its signs. A break between words would leave a "-" alone, and take all of the digits to the next line.
+pub fn halves(text: &str, room: i32, weight: Weight) -> [&str; 2] {
+    let ends = text.char_indices().map(|(at, _)| at).chain([text.len()]);
+    let end = ends.take_while(|end| width(&text[..*end], weight) <= room).last().unwrap_or(0);
+    let (first, rest) = text.split_at(end);
+    [first, rest]
 }
 
 /// The nearest number with no more digits than a person sees, so that 434.99999999999994 is 435.

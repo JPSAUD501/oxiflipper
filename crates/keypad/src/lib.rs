@@ -17,7 +17,7 @@ mod signs;
 
 pub use base::Base;
 pub use kept::{keep, kept};
-pub use number::{Number, are_whole, sum, tidy};
+pub use number::{Number, are_whole, halves, sum, tidy};
 #[doc(hidden)]
 pub use oxiflipper_kit::Card;
 pub use pad::{Cap, Keypad, Layout, Look, Pad, Pressed};
