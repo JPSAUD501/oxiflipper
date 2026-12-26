@@ -361,7 +361,15 @@ impl Nfc {
                     Some(Copied::NotTaken) => TagCopyResultWhy::NotTaken,
                     _ => TagCopyResultWhy::NotSaid,
                 };
-                JobFound::TagCopy(TagCopyResult { end, had: to.uid.bytes(), blank: "", written, total: memory, why })
+                JobFound::TagCopy(TagCopyResult {
+                    end,
+                    had: to.uid.bytes(),
+                    blank: "",
+                    written,
+                    total: memory,
+                    why,
+                    is_locked: false,
+                })
             }
             Operation::NfcKinds => JobFound::NfcKinds(NfcKindsResult { kinds: &KINDS }),
             Operation::NfcOpen => {

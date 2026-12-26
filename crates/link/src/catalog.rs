@@ -60,6 +60,7 @@ pub enum Area {
     Home,
     /// The device as the keyboard and the mouse of a computer.
     Computer,
+    Infrared,
 }
 
 /// The areas that this device has.
@@ -173,6 +174,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
     let area = match request {
         Request::Unknown => return None,
         Request::Hello(_) | Request::Pair(_) | Request::HistoryRead(_) => Area::Link,
+        Request::ConnectionLeave => Area::Link,
         Request::JobGet(_) | Request::JobStop(_) | Request::EventsFollow(_) | Request::EventsLeave => Area::Link,
         Request::Status => Area::Device,
         Request::ScreenLook(_) | Request::ScreenImage | Request::ScreenChoose(_) | Request::ScreenPress(_) => {
@@ -186,7 +188,12 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::TagUse(_)
         | Request::TagCopy(_)
         | Request::IbuttonKinds
-        | Request::IbuttonSearch(_) => Area::Tags,
+        | Request::IbuttonSearch(_)
+        | Request::RfidKinds(_)
+        | Request::RfidUnlock(_)
+        | Request::RfidRecord(_)
+        | Request::RfidSend(_)
+        | Request::RfidAnalyze(_) => Area::Tags,
         Request::NfcUndo(_) | Request::NfcKinds | Request::NfcEdit(_) | Request::NfcLog => Area::Tags,
         Request::NfcOpen(_) | Request::NfcListen(_) | Request::NfcScan(_) | Request::NfcSend(_) => Area::Tags,
         Request::PageRead(_) | Request::PageWrite(_) => Area::Tags,
@@ -197,10 +204,20 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::SubghzEdit(_)
         | Request::SubghzRecord(_)
         | Request::SubghzDecode(_)
-        | Request::SubghzFrequencies(_) => Area::Signals,
+        | Request::SubghzFrequencies(_)
+        | Request::SubghzFind(_)
+        | Request::SubghzRepeat(_)
+        | Request::SubghzStatus
+        | Request::SubghzKinds(_)
+        | Request::SubghzCreate(_)
+        | Request::SubghzSteps(_)
+        | Request::SubghzRegion
+        | Request::SubghzEncrypt(_)
+        | Request::SubghzKeep(_)
+        | Request::SubghzSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
-        Request::ConnectionList(_) | Request::ConnectionLeave | Request::ConnectionForget(_) => Area::Connection,
+        Request::ConnectionList(_) | Request::ConnectionForget(_) => Area::Connection,
         Request::LoginRead | Request::LoginOpen => Area::Login,
         Request::SettingsList(_) | Request::SettingsGet(_) | Request::SettingsSet(_) => Area::Settings,
         Request::AlarmList | Request::AlarmSave(_) | Request::AlarmDelete(_) | Request::AlarmAnswer(_) => {
@@ -287,6 +304,13 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::ComputerClick(_)
         | Request::ComputerKeepAwake(_)
         | Request::MeetingPress(_) => Area::Computer,
+        Request::InfraredFacts(_)
+        | Request::InfraredSend(_)
+        | Request::InfraredTry(_)
+        | Request::InfraredListen(_)
+        | Request::InfraredSave(_)
+        | Request::InfraredEdit(_)
+        | Request::InfraredLibraries(_) => Area::Infrared,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

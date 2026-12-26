@@ -226,7 +226,9 @@ impl<C: Contacts> Commands for ContactCommands<C> {
 
     fn effect(run: &Run) -> Effect {
         match run {
-            Run::Search { .. } | Run::Key { work: Work::Read, .. } => Effect::Listens,
+            // It gives power to whatever is on the bus.
+            Run::Search { .. } => Effect::Changes,
+            Run::Key { work: Work::Read, .. } => Effect::Listens,
             Run::Key { work: Work::Write(_), .. } => Effect::WritesTag,
             Run::Key { work: Work::Emulate(_), .. } => Effect::Sends,
         }

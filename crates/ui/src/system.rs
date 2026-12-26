@@ -207,8 +207,8 @@ impl<R: Registry> System<R> {
         });
     }
 
-    /// Of the areas that may do what a program asks for. There is at least one.
-    fn cards_for<'a>(request: &'a Request<'_>) -> Result<impl Iterator<Item = &'static Card> + 'a, ProblemCode> {
+    /// Of the areas that do what a program asks for, in the order of the menu. There is at least one.
+    fn cards_for(request: &Request<'_>) -> Result<impl Iterator<Item = &'static Card>, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let target = request.target();
         let mut cards = Self::cards().filter(move |card| card.operations.contains(&operation)).peekable();
@@ -697,7 +697,7 @@ impl<R: Registry> App for System<R> {
 
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let mut cards = Self::cards_for(request)?;
-        let card = cards.next().ok_or(ProblemCode::Invalid)?;
+        let card = cards.next().ok_or(ProblemCode::Unsupported)?;
         if R::CARDS.first().is_some_and(|first| first.name == card.name) {
             let first = R::First::ask(card.name, request, &mut With { options: &mut self.options, device })?;
             self.close(device);
@@ -705,14 +705,14 @@ impl<R: Registry> App for System<R> {
             return Ok(Change::Opened);
         }
         let room = self.room(true)?;
-        let mut with = With { options: &mut self.options, device };
-        let mut here = R::Here::ask(card.name, request, &mut with);
-        // Not all that is asked for is in a target, such as what sort of card is to be read.
+        let with = &mut With { options: &mut self.options, device };
+        let mut here = R::Here::ask(card.name, request, with);
+        // Not all that is asked for is in a target, such as what sort of card is to be read. The one that it is for
+        // knows best what is wrong with it.
         while matches!(here, Err(ProblemCode::Unsupported))
             && let Some(card) = cards.next()
         {
-            let other = R::Here::ask(card.name, request, &mut with);
-            here = if other.is_ok() { other } else { here };
+            here = R::Here::ask(card.name, request, with);
         }
         Ok(self.put(room, here?, true))
     }

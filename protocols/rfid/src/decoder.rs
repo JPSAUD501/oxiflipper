@@ -2,6 +2,7 @@
 
 use oxiflipper_signal::{Level, Manchester, Pulse, Width};
 
+use crate::code::Line;
 use crate::register::{Register, take_first};
 use crate::{Card, Demodulation, Protocol};
 
@@ -29,9 +30,9 @@ impl Decoder {
             demodulation,
             last: None,
             whole: Whole::NEW,
-            rf64: Halves::new(256, 100),
-            rf32: Halves::new(128, 50),
-            rf16: Halves::new(64, 25),
+            rf64: Halves::RF64,
+            rf32: Halves::RF32,
+            rf16: Halves::RF16,
             waves: Waves::NEW,
             ask: Ask::NEW,
             psk: Psk::NEW,
@@ -61,6 +62,70 @@ impl oxiflipper_signal::Decoder for Decoder {
 
     fn reset(&mut self) {
         *self = Self::new(self.demodulation);
+    }
+}
+
+/// Hears the bits of one line, whatever they say, for the answer of a chip that is no card.
+#[derive(Clone, Debug)]
+pub(crate) struct Bits {
+    whole: Whole,
+    line: Heard,
+}
+
+/// The same that hears the cards of each line.
+#[derive(Clone, Debug)]
+enum Heard {
+    Halves(Halves<2>),
+    Changes(Changes<2>),
+    Waves(Waves),
+    Direct(Direct),
+    Psk(Psk),
+}
+
+impl Bits {
+    pub const fn new(line: Line) -> Self {
+        let line = match line {
+            Line::Manchester { half: 8 } => Heard::Halves(Halves::RF16),
+            Line::Manchester { half: 16 } => Heard::Halves(Halves::RF32),
+            Line::Manchester { half: 20 } => Heard::Halves(Halves::RF40),
+            Line::Manchester { .. } => Heard::Halves(Halves::RF64),
+            Line::Biphase { half: 16, .. } => Heard::Changes(Changes::RF32),
+            Line::Biphase { .. } => Heard::Changes(Changes::RF64),
+            Line::Fsk { .. } => Heard::Waves(Waves::NEW),
+            Line::Direct { .. } => Heard::Direct(Direct::NEW),
+            Line::Psk => Heard::Psk(Psk::NEW),
+        };
+        Self { whole: Whole::NEW, line }
+    }
+
+    /// Takes a pulse, and gives what `find` finds in the bits until now. Where nobody knows which level is a one, or how
+    /// long a bit is, they are given in each way that they may be.
+    pub fn feed<Found>(&mut self, pulse: Pulse, find: impl Fn(&Register<[u32]>) -> Option<Found>) -> Option<Found> {
+        // Waves are as short as noise.
+        if let Heard::Waves(waves) = &mut self.line {
+            waves.feed(pulse);
+            return find(&waves.rf50).or_else(|| find(&waves.rf64));
+        }
+        let pulse = self.whole.feed(pulse)?;
+        match &mut self.line {
+            Heard::Halves(halves) => {
+                halves.feed(pulse, &[]);
+                find(&halves.register)
+            }
+            Heard::Changes(changes) => {
+                changes.feed(pulse, &[]);
+                find(&changes.register)
+            }
+            Heard::Direct(direct) => {
+                direct.feed(pulse);
+                find(&direct.register)
+            }
+            Heard::Psk(psk) => {
+                psk.feed(pulse);
+                psk.0.iter().find_map(|register| find(register))
+            }
+            Heard::Waves(_) => None,
+        }
     }
 }
 
@@ -110,10 +175,10 @@ struct Ask {
 impl Ask {
     const NEW: Self = Self {
         rf32: Terminated { halves: Halves::new(128, 60), next: Terminator::Long },
-        rf40: Halves::new(160, 64),
-        fdx_b: Changes::new(128, 60),
-        rf64: Changes::new(256, 120),
-        direct: Direct { is_inverted: false, register: Register::EMPTY },
+        rf40: Halves::RF40,
+        fdx_b: Changes::RF32,
+        rf64: Changes::RF64,
+        direct: Direct::NEW,
     };
 
     fn feed(&mut self, pulse: Pulse, found: &mut Option<Card>) {
@@ -135,6 +200,11 @@ struct Halves<const WORDS: usize> {
 }
 
 impl<const WORDS: usize> Halves<WORDS> {
+    const RF16: Self = Self::new(64, 25);
+    const RF32: Self = Self::new(128, 50);
+    const RF40: Self = Self::new(160, 64);
+    const RF64: Self = Self::new(256, 100);
+
     const fn new(half: u16, tolerance: u16) -> Self {
         Self { half, tolerance, place: Manchester::INSIDE_BIT, register: Register::EMPTY }
     }
@@ -224,6 +294,9 @@ struct Changes<const WORDS: usize> {
 }
 
 impl<const WORDS: usize> Changes<WORDS> {
+    const RF32: Self = Self::new(128, 60);
+    const RF64: Self = Self::new(256, 120);
+
     const fn new(half: u16, tolerance: u16) -> Self {
         // One that is off by all of the tolerance is taken here, as in upstream.
         Self { half, tolerance: tolerance + 1, is_inside: false, register: Register::EMPTY }
@@ -305,6 +378,8 @@ struct Direct {
 }
 
 impl Direct {
+    const NEW: Self = Self { is_inverted: false, register: Register::EMPTY };
+
     fn feed(&mut self, pulse: Pulse) -> Option<Card> {
         /// Twice the longest row, which has 16 bits: the last letter may end in as many ones as the start has. Upstream takes
         /// nothing beyond 4 ms, so it never hears a card that has this row.

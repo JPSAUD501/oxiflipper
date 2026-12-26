@@ -129,7 +129,7 @@ impl<const COUNT: usize> Digits<COUNT> {
 }
 
 impl<const COUNT: usize> Value for Digits<COUNT> {
-    const KIND: Kind = Kind::Text { most: COUNT };
+    const KIND: Kind = Kind::Text { least: 0, most: COUNT };
 
     fn say(&self, give: &mut dyn FnMut(&str)) {
         give(self.as_str());

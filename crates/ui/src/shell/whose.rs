@@ -75,11 +75,23 @@ impl<A: App> Shell<A> {
             {
                 given.by = by;
             }
+            // It may still wait for the job before it.
+            if let Some(pending) = &mut self.pending
+                && !pending.is_command
+                && !needs_permit(&pending.work)
+            {
+                pending.by = by;
+            }
         }
     }
 
     /// Whether a program is doing something for the person, or just did. The picture says so, and Back stops it.
     pub(super) fn is_acting(&self) -> bool {
+        self.typed.is_some() || self.is_acting_here()
+    }
+
+    /// The same for the screens, without the command line on the cable, which uses none of them.
+    fn is_acting_here(&self) -> bool {
         self.acted.is_some()
             || self.is_beside_acting()
             || self.pending.as_ref().is_some_and(|pending| pending.by == By::Agent)
@@ -100,17 +112,18 @@ impl<A: App> Shell<A> {
         if !self.is_covered() && self.app.nature().says == Says::Critical && self.pending.is_none() {
             return false;
         }
-        let (was_acting, before) = (self.is_acting(), self.before());
+        let (was_acting, was_here, before) = (self.is_acting(), self.is_acting_here(), self.before());
         if was_acting {
             (self.refused, self.acted, self.is_stale) = (Some(self.now), None, true);
             // The program may have changed the screen just now, and the person already answers that.
             self.fingers.guards.listen();
         }
+        self.typed = None;
         self.take_from_program();
         // What a touch began ends here, and so does what the person does on the screen that the program used: whoever hits
         // Back wants that. What came from under what is over now goes on.
         let is_same = self.app.place() == before.place && self.app.work() == before.work;
-        if was_acting && is_same && before.work.is_some() && !self.is_covered() {
+        if was_here && is_same && before.work.is_some() && !self.is_covered() {
             self.answered = None;
             self.stop_here();
         }

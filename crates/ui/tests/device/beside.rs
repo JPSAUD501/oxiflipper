@@ -11,7 +11,10 @@ use super::stand_in::{
     radio::{ROWS, Work as Does},
 };
 
-const LOOK: Request<'_> = Request::TagRead(TagRead { technology: oxiflipper_protocol::oxi::TagReadTechnology::Nfc });
+const LOOK: Request<'_> = Request::TagRead(TagRead {
+    technology: oxiflipper_protocol::oxi::TagReadTechnology::Nfc,
+    way: oxiflipper_protocol::oxi::TagReadWay::AnyWay,
+});
 const READY: SdCard = SdCard::Ready { serial: 1, has_trash: false };
 
 /// The device, with whoever does the work. Numbers go up.

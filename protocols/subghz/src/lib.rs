@@ -4,7 +4,7 @@
 //!
 //! - [`Receiver`] hears all protocols at once, and gives a [`Code`].
 //! - [`Code::facts`] says what is in it, and [`Code::press`] what the remote would send next.
-//! - [`Search`] and [`SecretReader`] find the key of a maker on the card.
+//! - [`Search`] and [`SecretReader`] find the key of a maker on the card, and [`Sealer`] encrypts such a file.
 //! - [`SubReader`] reads a `.sub` file, and [`Radio::lines`] with [`Code::lines`] writes one.
 //! - [`Recorder`] and [`Player`] pass a recording between the radio and the card.
 //!
@@ -29,6 +29,7 @@ mod protocols;
 mod raw;
 mod receiver;
 mod remote;
+mod seal;
 mod sender;
 mod settings;
 mod strength;
@@ -36,7 +37,7 @@ mod strength;
 pub use bin_raw::{BinRaw, BinRawFinder, BinRawSender};
 pub use code::{Code, Extra, Maker, Name, Pace};
 pub use fact::{Action, Alert, Channel, Device, Event, Fact, Model, PinKey, State, Switch, Switches};
-pub use file::{Position, Radio, Saved, Signal, SubReader};
+pub use file::{Edit, Position, Radio, Saved, Signal, SubReader};
 pub use history::{Added, Heard, History, WhenFull};
 pub use keys::{Cipher, Learning, MakerKey, SecretReader, Secrets};
 pub use last::{Feedback, Hidden, LastSettings, LastSettingsReader, Repeater};
@@ -46,6 +47,7 @@ pub use protocol::{Group, Protocol, Selection};
 pub use raw::{Player, RawReader, Recorder, Recording, Text};
 pub use receiver::{Debounce, Receiver, SILENCE};
 pub use remote::{Key, New, Press, Refused, Remote, Sending, Step};
+pub use seal::{Sealed, Sealer};
 pub use sender::Sender;
 pub use settings::{Settings, SettingsReader, is_frequency};
 pub use strength::{Gate, Hopper, Strength};

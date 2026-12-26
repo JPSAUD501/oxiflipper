@@ -34,13 +34,19 @@
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 24,
-        "description": "The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers."
+        "description": "The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had` is then empty."
       },
       "password": {
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 8,
-        "description": "Of the one to be written, when it is not that of the card. Only an NFC tag has one. It can count the wrong ones, so it hears it once, and only after it said no."
+        "description": "The password that the one to be written has now: four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none. An NFC tag can count the wrong ones, so it hears this one once, and only after it said no."
+      },
+      "lock": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 8,
+        "description": "For 125 kHz: the password to lock the copy with, or empty for none."
       }
     },
     "additionalProperties": false
@@ -83,6 +89,10 @@
         "minimum": 0,
         "maximum": 4294967295
       },
+      "is_locked": {
+        "type": "boolean",
+        "description": "For 125 kHz: whether the copy has a password now."
+      },
       "why": {
         "type": "string",
         "enum": [
@@ -100,6 +110,7 @@
       "blank",
       "written",
       "total",
+      "is_locked",
       "why"
     ]
   }

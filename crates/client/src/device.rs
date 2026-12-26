@@ -19,8 +19,8 @@ use crate::{
     connection::{ANSWERS_WITHIN, lock},
     job, json,
     oxi::{
-        self, EventsFollow, Hello, HelloResult, HistoryRead, Job, JobGet, Pair, ScreenImageResult, event::What,
-        job::State, reply::Result as Said, request::Operation as Ask,
+        self, ConnectionLeave, EventsFollow, Hello, HelloResult, HistoryRead, Job, JobGet, Pair, ScreenImageResult,
+        event::What, job::State, problem::Code, reply::Result as Said, request::Operation as Ask,
     },
     pb::main::Content,
     pb_system::DeviceInfoRequest,
@@ -96,7 +96,7 @@ pub enum Done {
     /// As the `outputSchema` of the operation has it.
     Said(Value),
     /// The operation is about a job: it started one, waited for it, looked at it or stopped it. It can still be running.
-    Job(Job),
+    Job(Box<Job>),
     /// The picture of the display.
     Image(ScreenImageResult),
 }
@@ -132,15 +132,17 @@ impl Device {
             Ok(oxi::Request { operation: Some(asked) }) => {
                 let (said, boot) = self.ask(asked, json::only_reads(operation))?;
                 match said {
-                    Said::Job(started) => self.wait(started.job, Some(boot), wait).map(Done::Job),
-                    Said::JobGet(job) | Said::JobStop(job) => Ok(Done::Job(job)),
+                    Said::Job(started) => self.wait(started.job, Some(boot), wait).map(|job| Done::Job(Box::new(job))),
+                    Said::JobGet(job) | Said::JobStop(job) => Ok(Done::Job(Box::new(job))),
                     Said::ScreenImage(image) => Ok(Done::Image(image)),
                     said => Ok(Done::Said(result(&oxi::Reply { result: Some(said) }))),
                 }
             }
             Err(Refused::Arguments(why)) => Err(Refused::Arguments(why).into()),
             _ => match request::<computer::Request>(operation, arguments)?.operation {
-                Some(computer::request::Operation::JobWait(asked)) => self.wait(asked.job, None, wait).map(Done::Job),
+                Some(computer::request::Operation::JobWait(asked)) => {
+                    self.wait(asked.job, None, wait).map(|job| Done::Job(Box::new(job)))
+                }
                 Some(asked) => {
                     let done = self.compute(asked)?;
                     Ok(Done::Said(computed(&computer::Reply { result: Some(done) })))
@@ -158,7 +160,12 @@ impl Device {
         loop {
             let boot = session.hello()?.boot;
             match session.connection.ask(asked.clone(), ANSWERS_WITHIN) {
-                Ok(said) => return Ok((said, boot)),
+                Ok(said) => {
+                    if matches!(said, Said::ConnectionLeave(_)) {
+                        self.has_left(&session)?;
+                    }
+                    return Ok((said, boot));
+                }
                 Err(error) if error.is_lost() && !only_reads => return Err(Error::LinkLost { may_be_done: true }),
                 Err(error) if error.is_lost() && !is_second => session = self.patient()?,
                 Err(error) => return Err(error),
@@ -218,10 +225,24 @@ impl Device {
         }
     }
 
-    /// Forgets the pairing on this computer. The device has it until the person takes it back there.
+    /// Gives the pairing back, and forgets it on this computer.
     pub fn unpair(&self) -> Result<(), Error> {
         let session = self.session()?;
+        // The secret is good for nothing when the person took the pairing back before, and one of an older firmware stays
+        // there until they do.
+        if session.hello.is_some_and(|hello| hello.is_paired) {
+            let asked = Ask::ConnectionLeave(ConnectionLeave {});
+            match session.connection.ask(asked, ANSWERS_WITHIN) {
+                Err(error) if !error.is(Code::NotPaired) && !error.is(Code::Unsupported) => return Err(error),
+                _ => {}
+            }
+        }
+        self.has_left(&session)
+    }
+
+    fn has_left(&self, session: &Session) -> Result<(), Error> {
         self.keys.remove(session.chip())?;
+        // The next one says that it is a stranger.
         self.close();
         Ok(())
     }

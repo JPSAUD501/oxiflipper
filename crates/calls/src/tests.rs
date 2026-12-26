@@ -356,6 +356,8 @@ fn each_did() -> Vec<Vec<u8>> {
         Signal::ByteOut,
         Signal::ByteIn,
         Signal::ByteBroken,
+        Signal::DoneQuietly,
+        Signal::DoneInLight,
     ];
     let others = [Did::Stay, Did::Progress, Did::Moved, Did::Felt, Did::Keys, Did::Opened, Did::Returned, Did::Closed];
     let all = others.into_iter().chain(signals.map(Did::Says)).chain(wishes.map(Did::Ask));
@@ -385,7 +387,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["1caeb8fb", "6993a1c0", "df50ab35", "ba388f5a", "69a84cce"],
+        ["1caeb8fb", "6993a1c0", "32b969fe", "ba388f5a", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }

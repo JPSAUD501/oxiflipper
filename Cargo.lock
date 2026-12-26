@@ -1865,8 +1865,10 @@ dependencies = [
 name = "oxiflipper-area-connection"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-storage",
  "oxiflipper-ui",
@@ -1945,11 +1947,14 @@ dependencies = [
 name = "oxiflipper-area-infrared"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-infrared",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -2033,6 +2038,15 @@ dependencies = [
 name = "oxiflipper-area-rfid"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-rfid",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-tags",
  "oxiflipper-ui",
 ]
 
@@ -2061,6 +2075,7 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-gps",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
@@ -2278,11 +2293,13 @@ dependencies = [
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-known-cards",
+ "oxiflipper-libraries",
  "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-rescue",
+ "oxiflipper-rfid",
  "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-storage",
@@ -2923,6 +2940,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-libraries"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-infrared",
+]
+
+[[package]]
 name = "oxiflipper-link"
 version = "0.1.0"
 dependencies = [
@@ -3043,6 +3068,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-operations"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-area-ibutton",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-rfid",
+ "oxiflipper-area-subghz",
+ "oxiflipper-catalog",
+ "oxiflipper-cc1101",
+ "oxiflipper-console",
+ "oxiflipper-design",
+ "oxiflipper-device",
+ "oxiflipper-golden",
+ "oxiflipper-ibutton",
+ "oxiflipper-infrared",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-rfid",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-tags",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-oracle"
 version = "0.1.0"
 dependencies = [
@@ -3061,12 +3114,15 @@ dependencies = [
  "gethostname",
  "getrandom",
  "md-5",
+ "oxiflipper-area-connection",
  "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",
  "oxiflipper-findmy",
  "oxiflipper-link",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
  "p224",
  "png",
@@ -3174,11 +3230,13 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-link",
  "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-rfid",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",

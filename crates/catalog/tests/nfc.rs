@@ -537,7 +537,7 @@ fn a_program_makes_a_tag_changes_it_and_puts_it_on_another_one() {
     let written = stage.read_back();
     assert_eq!((written.identity.uid, written.page(4)), (number, Some([1, 3, 7, 8])));
 
-    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Nfc });
+    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Nfc, ..TagRead::default() });
     let Ok(JobFound::TagRead(found)) = stage.ask(&read, 3000) else { panic!("it is read") };
     assert_eq!((found.kind, found.read, found.total, found.id.len()), ("NTAG213", 45, 45, 14));
 

@@ -106,6 +106,48 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 4294967295
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "latitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the north, unless `is_south`."
+              },
+              "is_south": {
+                "type": "boolean"
+              },
+              "longitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the east, unless `is_west`."
+              },
+              "is_west": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "latitude",
+              "is_south",
+              "longitude",
+              "is_west"
+            ],
+            "description": "Where it was heard, when a GPS said so."
+          },
+          "mode": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How the counter moves with each press. 0 for the usual way, and \"subghz.edit\" says what the others are."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "What some receivers know all of their remotes by. A remote says it while it teaches, and else only its file has it."
           }
         },
         "required": [
@@ -122,7 +164,8 @@
           "has_counter",
           "counter",
           "milliseconds",
-          "pulses"
+          "pulses",
+          "mode"
         ],
         "description": "Nothing when there is no such one."
       }

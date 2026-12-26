@@ -17,6 +17,16 @@ message TagRead {
     IBUTTON = 3;
   }
   Technology technology = 1;
+  // For 125 kHz: which way to listen. The others listen whatever is said.
+  enum Way {
+    // Both, one after the other, until a card begins to answer.
+    ANY_WAY = 0;
+    // The strength of the field: most cards.
+    MOST = 1;
+    // The phase: Indala and Keri.
+    INDALA = 2;
+  }
+  Way way = 2;
 }
 
 message TagReadResult {
@@ -88,14 +98,15 @@ message TagFactsResult {
   string missing_lists = 14 [(size) = {bytes: 128}];
 }
 
-// Saves a card or a key that nobody read, as a new file.
+// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device
+// and that nobody saved. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
 message TagSave {
   option (operation) = {effect: CHANGES, is_job: true, longest_ms: 10000, tool: FILES_WRITE, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
   // Such as "DS1990". `ibutton.kinds` has those of contact keys.
-  string kind = 2 [(size) = {bytes: 32, is_required: true}];
+  string kind = 2 [(size) = {bytes: 32}];
   // The bytes of its number, as many as the kind has. The check of a contact key can be left out, and is then worked out.
-  bytes uid = 3 [(size) = {bytes: 16, is_required: true}];
+  bytes uid = 3 [(size) = {bytes: 16}];
   // Also when the check or the parity is wrong.
   bool as_typed = 4;
   // When the name is taken, it gets the next one that is free, with a number, and the result says which. If not, the answer is EXISTS.
@@ -142,7 +153,8 @@ message TagUse {
 }
 
 message TagUseResult {
-  // How often a reader asked for the number and got it. Not every kind can know.
+  // How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those
+  // cards it is how often a field came near.
   uint32 asked = 1;
 }
 
@@ -160,11 +172,15 @@ message TagCopy {
   bytes uid = 3 [(size) = {bytes: 16}];
   Part part = 4;
   // The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one
-  // that answers.
+  // that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had`
+  // is then empty.
   bytes over = 5 [(size) = {bytes: 16}];
-  // Of the one to be written, when it is not that of the card. Only an NFC tag has one. It can count the wrong ones, so it
-  // hears it once, and only after it said no.
+  // The password that the one to be written has now: four bytes, or empty for none. 00000000 is a password like any other,
+  // so empty, not zero, says that there is none. An NFC tag can count the wrong ones, so it hears this one once, and only
+  // after it said no.
   bytes password = 6 [(size) = {bytes: 4}];
+  // For 125 kHz: the password to lock the copy with, or empty for none.
+  bytes lock = 7 [(size) = {bytes: 4}];
 }
 
 message TagCopyResult {
@@ -192,6 +208,8 @@ message TagCopyResult {
   // How many bytes of the memory it has by now, of all.
   uint32 written = 4;
   uint32 total = 5;
+  // For 125 kHz: whether the copy has a password now.
+  bool is_locked = 6;
   enum Why {
     NOT_SAID = 0;
     // It has a password, and did not hear the right one.
@@ -202,7 +220,7 @@ message TagCopyResult {
     NOT_TAKEN = 3;
   }
   // For NO_CHANGE, when the device can tell.
-  Why why = 6;
+  Why why = 7;
 }
 
 // Lists the kinds of contact keys that there are.
@@ -236,4 +254,120 @@ message IbuttonSearchResult {
   bytes numbers = 1 [(size) = {bytes: 128}];
   // One bit for each whose check is wrong. The lowest is for the first.
   uint32 wrong = 2;
+}
+
+// Lists the 25 kinds of 125 kHz cards that there are, a page at a time.
+message RfidKinds {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 1000, is_planned: true};
+  // The first one to tell. The result says how many there are in all.
+  uint32 from = 1;
+}
+
+message RfidKindsResult {
+  message Kind {
+    // Such as "EM4100".
+    string name = 1 [(size) = {bytes: 16}];
+    string maker = 2 [(size) = {bytes: 16}];
+    // How many bytes it has.
+    uint32 bytes = 3;
+    // How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none
+    // when nobody knows how it keeps them, so that only its bytes can be typed.
+    uint32 numbers = 4;
+  }
+  // One that a person can type, and that is printed on many cards.
+  message Number {
+    // Such as "Facility" or "Number".
+    string name = 1 [(size) = {bytes: 16}];
+    // The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes.
+    uint32 most = 2;
+    uint32 most_high = 3;
+  }
+  uint32 from = 1;
+  repeated Kind kinds = 2 [(size) = {items: 4}];
+  uint32 total = 3;
+  repeated Number numbers = 4 [(size) = {items: 16}];
+}
+
+// Takes the password from a locked T5577, trying one after another, and leaves it an open card with the number it had.
+message RfidUnlock {
+  option (operation) = {effect: WRITES_TAG, is_job: true, longest_ms: 300000, tool: WRITE_TAG, is_planned: true};
+  // Tried first, in this order: four bytes for each, one after the other.
+  bytes passwords = 1 [(size) = {bytes: 32}];
+  // After those, try the ones that card copiers are known to use, and then those of `/ext/lfrfid/passwords.txt`.
+  bool and_known = 2;
+  // The number that the card to open says now. Any other is left alone. Empty is the first one that answers.
+  bytes over = 3 [(size) = {bytes: 16}];
+}
+
+message RfidUnlockResult {
+  // The same list as `tag.copy`, where COPIED means that it was opened.
+  TagCopyResult.End end = 1;
+  // The one that opened it. Four bytes, or empty.
+  bytes password = 2 [(size) = {bytes: 4}];
+  // Whether the card still says the number it had before. It is an empty card otherwise.
+  bool kept_number = 3;
+  // How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over.
+  uint32 skipped = 4;
+}
+
+// Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.
+message RfidRecord {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 120000, tool: FILES_WRITE, is_planned: true};
+  // Either of its two files, such as `/ext/lfrfid/Gate.ask.raw`: one half ends with `.ask.raw` and the other one with
+  // `.psk.raw`. EXISTS when one of them is there already. Empty is the next "Record 1" that is free.
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // How long each half is, up to 55. 5 when 0.
+  uint32 seconds = 2;
+  // Which halves to make. ANY_WAY is both, one after the other.
+  TagRead.Way way = 3;
+}
+
+message RfidRecordResult {
+  // Where it was saved, without the end of its name.
+  string path = 1 [(size) = {bytes: 255}];
+  // How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept
+  // and the answer is TOO_LONG.
+  uint32 pulses = 2;
+}
+
+// Plays a recording to a reader again and again, until it is stopped.
+message RfidSend {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 600000, tool: SEND, is_planned: true};
+  // An `.ask.raw` or a `.psk.raw` file.
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // 0 is until somebody stops it.
+  uint32 seconds = 2;
+}
+
+message RfidSendResult {
+  // How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it.
+  uint32 played = 1;
+  // How often there was a hole in it, because the SD card was slow.
+  uint32 holes = 2;
+}
+
+// Looks for a card in a recording that is already on the SD card.
+message RfidAnalyze {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 10000, tool: FILES_READ, is_planned: true};
+  // An `.ask.raw` or a `.psk.raw` file.
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+}
+
+message RfidAnalyzeResult {
+  // The field it was recorded in: waves in a second, and which part of each is high, in millionths.
+  uint32 frequency = 1;
+  uint32 duty = 2;
+  // Waves with nothing in one of their two parts: it was recorded badly or is noise.
+  uint32 warnings = 3;
+  // The sum of the highs, and of the periods, in microseconds.
+  uint32 high_sum = 4;
+  uint32 period_sum = 5;
+  // The card that was found, empty when there is none.
+  string kind = 6 [(size) = {bytes: 16}];
+  bytes number = 7 [(size) = {bytes: 16}];
+  // How many waves came before it was known.
+  uint32 at = 8;
+  uint32 waves = 9;
+  // The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that.
+  bool is_cut = 10;
 }

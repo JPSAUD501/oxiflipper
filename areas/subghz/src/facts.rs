@@ -10,7 +10,7 @@ use oxiflipper_ui::{Both, Language};
 
 use crate::words;
 
-pub(crate) type Value = Text<48>;
+pub type Value = Text<48>;
 
 const YES: Both = Both("Yes", "Sim");
 const NO: Both = Both("No", "Não");
@@ -20,7 +20,7 @@ pub(crate) const fn yes(is_so: bool) -> Both {
 }
 
 /// The name of the row, and what is in it.
-pub(crate) fn row(fact: Fact, language: Language) -> (Both, Value) {
+pub fn row(fact: Fact, language: Language) -> (Both, Value) {
     let hex = |number: u64| Value::from_format(format_args!("{number:X}"));
     let number = |number: u32| Value::from_format(format_args!("{number}"));
     let say = |words: Both| Value::of(words.of(language));

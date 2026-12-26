@@ -1,6 +1,6 @@
 {
   "name": "tag.save",
-  "description": "Saves a card or a key that nobody read, as a new file.",
+  "description": "Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device and that nobody saved. Until then a contact key is in \"/ext/ibutton/.draft.ibtn\".",
   "effect": "CHANGES",
   "longestMs": 10000,
   "isPlanned": true,
@@ -33,9 +33,7 @@
       }
     },
     "required": [
-      "path",
-      "kind",
-      "uid"
+      "path"
     ],
     "additionalProperties": false
   },

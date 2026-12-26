@@ -407,8 +407,10 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             };
             to.view("failed.details", &View::new(sight.say(NFC), Content::Page(Page::new(text, scroll))));
         }
-        Screen::Broken { broken, details: None } => broken.show(name, to, language),
-        Screen::Broken { broken, details: Some(scroll) } => broken.show_details(name, scroll, to, language),
+        Screen::Broken { broken, details: None } => broken.show(Name(name).into(), to, language),
+        Screen::Broken { broken, details: Some(scroll) } => {
+            broken.show_details(Name(name).into(), scroll, to, language)
+        }
     }
 }
 

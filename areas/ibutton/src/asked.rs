@@ -13,7 +13,7 @@ use oxiflipper_ui::Area as _;
 
 use crate::{
     Began, By, Edit, End, Filling, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW, Which,
-    subject::{kind_of, make, rom_of},
+    subject::{DRAFT, kind_of, make, rom_of},
     words::{blank_name, digits, memory_of},
 };
 
@@ -144,10 +144,13 @@ impl Ibutton {
                 of(Subject::saved(path(request.path)?), Screen::Opening { then: Then::Details })
             }
             Request::TagSave(request) => {
-                let new = New::Bare(said(request.kind, request.uid, request.as_typed)?);
+                let subject = match (request.kind, request.uid) {
+                    ("", []) => Subject::saved(Line::of(DRAFT)),
+                    (kind, number) => Subject::New(New::Bare(said(kind, number, request.as_typed)?)),
+                };
                 let by = By::Program { is_numbered: request.is_numbered };
                 let keep = Keep::New { path: path(request.path)?, by };
-                of(Subject::New(new), Self::keeping(keep))
+                of(subject, Self::keeping(keep))
             }
             Request::TagEdit(request) => {
                 let edit = match (request.uid, request.contents) {

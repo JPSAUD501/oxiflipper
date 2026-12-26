@@ -181,7 +181,7 @@ impl ports::Pins for Pins {
 
 /// 5 V on pin 1.
 #[derive(Clone, Default)]
-pub struct Power(Rc<Cell<(Supply, Option<Fault>)>>);
+pub struct Power(Rc<Cell<(Supply, Option<Fault>)>>, Rc<Cell<u32>>);
 
 impl Power {
     /// What is wrong from now on. It goes off when it is on.
@@ -196,6 +196,11 @@ impl Power {
     pub fn is_on(&self) -> bool {
         self.0.get().0 == Supply::On
     }
+
+    /// How often it was turned on.
+    pub fn turns(&self) -> u32 {
+        self.1.get()
+    }
 }
 
 impl ports::Power for Power {
@@ -205,6 +210,7 @@ impl ports::Power for Power {
 
     fn poll_on(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Fault>> {
         let (_, fault) = self.0.get();
+        self.1.set(self.1.get() + 1);
         self.0.set((fault.map_or(Supply::On, Supply::Failed), fault));
         Poll::Ready(fault.map_or(Ok(()), Err))
     }
