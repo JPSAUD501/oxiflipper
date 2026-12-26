@@ -18,11 +18,14 @@ mod device;
 mod disk;
 mod files;
 mod folders;
+mod foot;
+mod game_over;
 mod hardware;
 mod known;
 mod log;
 mod naming;
 mod next;
+mod not_saved;
 mod path;
 mod random;
 mod rights;
@@ -40,6 +43,8 @@ pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
 pub use disk::NewDisk;
 pub use files::{Entry, Fault, Files, Over, Space, Trouble, read_lines, save_lines};
 pub use folders::{Copying, Erasing, Walk, free_file, path_in};
+pub use foot::{Mark, draw_foot, draw_key, draw_mark, key_width};
+pub use game_over::{AtEnd, GameOver};
 pub use hardware::{
     AppIdentity, Ban, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, By, Came, CardId,
     ContactKey, ContactKeys, DataBits, DiskIdentity, Drive, Ending, Endpoint, EndpointKind, Family, Flaw, Frequency,
@@ -52,6 +57,7 @@ pub use known::{BatteryDetails, Fact, Modules};
 pub use log::{LONGEST_LOG, LogLevel};
 pub use naming::{NamedBy, Naming};
 pub use next::Next;
+pub use not_saved::{NotSaved, try_again};
 /// Names, pairings and characteristics, for [`Bluetooth`].
 pub use oxiflipper_bluetooth as bluetooth;
 /// The keys of a computer, for [`Stroke`], and what is pressed, for [`Usb`] and [`Bluetooth`].
