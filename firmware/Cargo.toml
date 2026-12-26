@@ -52,6 +52,7 @@ oxiflipper-speaker.workspace = true
 oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
+oxiflipper-theme.workspace = true
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 oxiflipper-usb.workspace = true

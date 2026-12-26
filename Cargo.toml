@@ -44,6 +44,7 @@ oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
+oxiflipper-packs = { path = "crates/packs" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-pretend = { path = "crates/pretend" }
@@ -60,6 +61,7 @@ oxiflipper-speaker = { path = "crates/speaker" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-table = { path = "crates/table" }
+oxiflipper-theme = { path = "crates/theme" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
 oxiflipper-tunes = { path = "crates/tunes" }
@@ -118,6 +120,10 @@ opt-level = "z"
 
 # It is asked once at the start, and then a few times in an hour.
 [profile.release.package.oxiflipper-kept]
+opt-level = "z"
+
+# It goes through a theme when the person chooses one, and once at the start.
+[profile.release.package.oxiflipper-theme]
 opt-level = "z"
 
 # Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.

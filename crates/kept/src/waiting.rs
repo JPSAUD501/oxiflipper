@@ -5,7 +5,7 @@ use core::cell::RefCell;
 use crate::{Bytes, Changed, Key, Unkept};
 
 /// For how long no key was pressed when pages are erased, in milliseconds. A starting point.
-const QUIET: u64 = 2000;
+pub const QUIET: u64 = 2000;
 
 /// What is to be kept and is not written yet: the newest value of each name. It takes `ROOM` bytes, for at most `MOST`
 /// names.
