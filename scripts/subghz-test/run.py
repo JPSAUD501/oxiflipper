@@ -73,6 +73,8 @@ class Chip(Trial):
                 shown, moved = count, time.monotonic()
             if is_over:
                 self.look(SENT)
+                forbidden = super().look_at("subghz", "misuse")
+                self.tell("what the data sheet forbids", not forbidden, forbidden or "nothing")
                 return
         self.tell("it gets to its end", False, self.fault() or "it hangs")
 

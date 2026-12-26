@@ -2794,7 +2794,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
 +        if (s->port) {                  /* section 4.3.3 and table 125 */
 +            flipper_spi_check(s->port, 1, 10000000, &s->misuse);
 +        }
-+        if (s->act) {                   /* section 4.3.3, direct commands */
++        if (s->act && b >> 2 != 0x30) { /* 4.3.3. Table 13: C2 may end it */
 +            flipper_misuse(&s->misuse, "it was spoken to while the command "
 +                           "0x%02X went on", s->act);
 +        }
