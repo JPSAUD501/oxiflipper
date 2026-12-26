@@ -41,6 +41,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
 impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
     /// Does what the reader says until it is done. It can be dropped at any moment, and another reader can go on.
     pub async fn talk(&mut self, reader: &mut dyn Reader) -> Result<(), Fault> {
+        self.job.prepare().await?;
         loop {
             let send = match reader.next() {
                 Step::Send(send) => send,
