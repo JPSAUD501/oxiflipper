@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The interface's letter, in two weights. Capitals are 7 dots tall, small letters 5, and tails go 2 below the line.
+//! The interface's letter, in two weights, and the lighter one with one width for all of its letters. Capitals are 7 dots tall, small letters 5, and tails go 2 below the line.
 //! Accents fit in what is left, so a line of text is always [`LINE`] rows, from one above the capitals. Each letter is
 //! as wide as it needs, and every digit is 4 dots wide so that a number does not move as it changes.
 
@@ -24,6 +24,9 @@ pub enum Weight {
     #[default]
     Regular,
     Bold,
+    /// The regular letters, each in the middle of a place that is as wide for all of them. What is in one line is under
+    /// what has the same place in the line over it.
+    Even,
 }
 
 /// Which side of the point the text is on.
@@ -45,7 +48,7 @@ struct Letter {
 impl Weight {
     const fn table(self) -> &'static [Letter; COUNT] {
         match self {
-            Self::Regular => &REGULAR,
+            Self::Regular | Self::Even => &REGULAR,
             Self::Bold => &BOLD,
         }
     }
@@ -88,6 +91,9 @@ impl Weight {
 
     /// The same for a character that this alphabet has. A picture measures each letter of a long text a few times.
     fn known_width(self, character: char) -> Option<i32> {
+        if self == Self::Even {
+            return self.has(character).then_some(CELL - 1);
+        }
         if character.is_ascii() && character != ' ' {
             let place = (character as usize).checked_sub(FIRST.into())?;
             return self.table().get(place).map(|letter| letter.width.into());
@@ -104,7 +110,8 @@ impl Weight {
         let mut digit = 0;
         while digit < widths.len() {
             let first = if digit < 10 { b'0' } else { b'a' - 10 };
-            widths[digit] = self.table()[first as usize + digit - FIRST as usize].width;
+            let width = self.table()[first as usize + digit - FIRST as usize].width;
+            widths[digit] = if matches!(self, Self::Even) { CELL as u8 - 1 } else { width };
             digit += 1;
         }
         widths
@@ -213,7 +220,7 @@ impl<'a> Label<'a> {
 }
 
 /// Where a line may end. A file often has a name without spaces.
-const BREAKS: [char; 4] = [' ', '_', '-', '/'];
+pub(crate) const BREAKS: [char; 4] = [' ', '_', '-', '/'];
 /// How long each line of a name that goes by stays, in milliseconds.
 const LINE_TIME: u32 = 1000;
 
@@ -377,6 +384,7 @@ fn spelled_width(letter: char, weight: Weight) -> i32 {
     let widths = match weight {
         Weight::Regular => const { &Weight::Regular.digit_widths() },
         Weight::Bold => const { &Weight::Bold.digit_widths() },
+        Weight::Even => const { &Weight::Even.digit_widths() },
     };
     let code = u32::from(letter);
     let (boxes, digits) = boxes_and_digits(code);
@@ -813,7 +821,7 @@ impl Canvas<'_> {
 }
 
 impl Align {
-    const fn point(self, area: Area) -> i32 {
+    pub(crate) const fn point(self, area: Area) -> i32 {
         match self {
             Self::Left => area.x,
             Self::Center => area.x + area.width / 2,
@@ -821,7 +829,7 @@ impl Align {
         }
     }
 
-    const fn left(self, x: i32, width: i32) -> i32 {
+    pub(crate) const fn left(self, x: i32, width: i32) -> i32 {
         match self {
             Self::Left => x,
             Self::Center => x - width / 2,
