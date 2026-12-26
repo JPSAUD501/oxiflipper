@@ -15,8 +15,6 @@ use crate::{Found, What};
 
 /// How many pulses are loaded at a time.
 const ROOM: usize = 64;
-/// What the coil may hold ahead, so this much of the end does not go out when it is stopped.
-const TAIL: u64 = 250;
 
 /// The device is a card, until `seconds` pass or it is stopped. 0 seconds is until it is stopped. It says whether a
 /// reader's field is felt, so the screen can show it and a program can count how often one came near.
@@ -44,18 +42,18 @@ pub async fn use_card(
         let mut known = false;
         loop {
             tell.fact(Found::Reader(known)).await;
-            match loading.load_until_reader(&mut pulses, known).await {
-                Ok(Some(now)) => known = now,
-                // A card's pulses have no end, so this comes only if one ever did.
-                Ok(None) => return Ok(()),
-                Err(_) => return Err(Trouble::Late),
-            }
+            // A card's pulses have no end, so it never comes to one.
+            let Some(now) = loading.load_until_reader(&mut pulses, known).await else { return };
+            known = now;
         }
     };
-    match seconds {
-        0 => run.await,
-        seconds => clock.within(seconds * 1000, || run).await.unwrap_or(Ok(())),
-    }
+    clock.within(millis(seconds), || run).await;
+    Ok(())
+}
+
+/// How long to be a card. 0 seconds is until it is stopped.
+fn millis(seconds: u64) -> u64 {
+    if seconds == 0 { u64::MAX } else { seconds.saturating_mul(1000) }
 }
 
 /// Plays a recording again and again, until `seconds` pass or it is stopped. 0 seconds is until it is stopped. It says
@@ -76,20 +74,24 @@ pub async fn send(
     // The file is checked before anything is sent.
     validate(path, files).await?;
     let start = clock.now();
-    let until = (seconds != 0).then(|| start.saturating_add(seconds * 1000));
     let mut loading = Loading::new(coil, permit);
     let mut told = false;
     let mut holes = 0;
-    // A send goes out whole and then stops, so a stop is felt between passes, not in the middle of one.
-    while stop.is_wanted() && until.is_none_or(|end| clock.now() < end) {
-        play(path, &mut loading, files, &mut told, &mut holes, stop, until, clock, tell).await?;
-    }
-    let elapsed = clock.now().saturating_sub(start);
-    let played = match until {
-        Some(_) => elapsed.min(seconds * 1000),
-        None => elapsed,
+    // Without a reader nothing goes out and the coil takes no more, so the wait for it is what ends.
+    let run = async {
+        loop {
+            if let Err(trouble) = play(path, &mut loading, files, &mut told, &mut holes, tell).await {
+                break trouble;
+            }
+        }
     };
-    tell.fact(Found::Played { ms: played.saturating_sub(TAIL) as u32, holes }).await;
+    if let Ok(Some(trouble)) = stop.while_wanted(|| clock.within(millis(seconds), || run)).await {
+        return Err(trouble);
+    }
+    drop(loading);
+    let played = clock.now().saturating_sub(start).min(millis(seconds));
+    let played = played.saturating_sub(Loading::AHEAD.into());
+    tell.fact(Found::Played { ms: u32::try_from(played).unwrap_or(u32::MAX), holes }).await;
     Ok(())
 }
 
@@ -117,17 +119,13 @@ fn trouble_of(error: RawError) -> Trouble {
     }
 }
 
-/// Loads the whole recording once, reading it from the SD card as it goes, and stops between flushes when the time is up.
-#[allow(clippy::too_many_arguments, reason = "a pass touches the coil, the clock, the files, the stop and the answer")]
+/// Loads the whole recording once, reading it from the SD card as it goes. One with nothing to play in it is damaged.
 async fn play(
     path: Path<'_>,
     loading: &mut Loading<'_>,
     files: &mut Files<'_>,
     told: &mut bool,
     holes: &mut u32,
-    stop: &Stop,
-    until: Option<u64>,
-    clock: &dyn Clock,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let mut file = files.open(path).await?;
@@ -135,47 +133,39 @@ async fn play(
     let mut bytes = [0; 256];
     let mut pulses = [Pulse::low(0); ROOM];
     let mut count = 0;
+    let mut is_empty = true;
     let mut at = 0;
-    loop {
-        if !stop.is_wanted() || until.is_some_and(|end| clock.now() >= end) {
-            return Ok(());
-        }
+    'file: loop {
         let read = files.read(&mut file, at, &mut bytes).await?;
         if read == 0 {
             break;
         }
         at += read as u64;
         for byte in bytes.get(..read).unwrap_or_default() {
-            // A recording that makes no sense just stops; there is nothing more to play.
-            let Ok(wave) = raw.feed(*byte) else { return Ok(()) };
+            // A recording that makes no sense from here on is over here.
+            let Ok(wave) = raw.feed(*byte) else { break 'file };
             let Some(wave) = wave else { continue };
+            is_empty = false;
             for pulse in wave.pulses() {
                 pulses[count] = pulse;
                 count += 1;
                 if count == pulses.len() {
-                    flush(loading, &pulses, told, holes, tell).await?;
+                    flush(loading, &pulses, told, holes, tell).await;
                     count = 0;
                 }
             }
         }
     }
-    flush(loading, pulses.get(..count).unwrap_or_default(), told, holes, tell).await
+    flush(loading, pulses.get(..count).unwrap_or_default(), told, holes, tell).await;
+    if is_empty { Err(Trouble::Damaged) } else { Ok(()) }
 }
 
 /// Loads the pulses, and counts each time the card ran dry because the reader's field needed them sooner. It says so
 /// once, for the screen.
-async fn flush(
-    loading: &mut Loading<'_>,
-    pulses: &[Pulse],
-    told: &mut bool,
-    holes: &mut u32,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
-    if loading.load(&mut pulses.iter().copied()).await.is_err() {
-        *holes += 1;
-        if !core::mem::replace(told, true) {
-            tell.fact(Found::Skips).await;
-        }
+async fn flush(loading: &mut Loading<'_>, pulses: &[Pulse], told: &mut bool, holes: &mut u32, tell: &Tell<'_, Found>) {
+    let new = loading.load(&mut pulses.iter().copied()).await;
+    *holes += new;
+    if new > 0 && !core::mem::replace(told, true) {
+        tell.fact(Found::Skips).await;
     }
-    Ok(())
 }

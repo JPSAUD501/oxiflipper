@@ -124,24 +124,9 @@ impl Outgoing {
         !self.pulses.is_empty() && self.gone > self.given
     }
 
-    /// How many pulses are not out yet, at most as many as the coil takes ahead.
-    fn ahead(&self) -> usize {
-        let mut end = self.given;
-        let mut count = 0;
-        for pulse in self.pulses.iter().rev().take(Coil::AHEAD) {
-            if end <= self.gone {
-                break;
-            }
-            end -= u64::from(pulse.length());
-            count += 1;
-        }
-        count
-    }
-
-    /// How long it takes until only so many pulses are left.
-    fn time_until(&self, left: usize) -> u64 {
-        let last: u64 = self.pulses.iter().rev().take(left).map(|pulse| u64::from(pulse.length())).sum();
-        (self.given - last).saturating_sub(self.gone)
+    /// How long the pulses take that are not out yet.
+    fn ahead(&self) -> u64 {
+        self.given.saturating_sub(self.gone)
     }
 
     /// Those that are out, the last one with only the part of it that is.
@@ -159,8 +144,8 @@ impl Outgoing {
 impl Coil {
     /// How many pulses wait for whoever is slow. After that they are lost, as in a driver.
     pub const ROOM: usize = 256;
-    /// How many pulses it takes ahead of the one that goes out.
-    pub const AHEAD: usize = 256;
+    /// How long the pulses are that it takes ahead of the one that goes out, in microseconds, as in a driver.
+    const AHEAD: u64 = ports::Loading::AHEAD as u64 * 1000;
 
     pub(crate) fn new(clock: Clock) -> Self {
         Self(Rc::new(RefCell::new(Antenna {
@@ -343,9 +328,9 @@ impl Antenna {
             self.late_after = None;
             return Poll::Ready(Err(Late));
         }
-        let room = Coil::AHEAD - outgoing.ahead();
-        if room == 0 {
-            let time = outgoing.time_until(Coil::AHEAD / 2);
+        let ahead = outgoing.ahead();
+        if ahead >= Coil::AHEAD {
+            let time = ahead - Coil::AHEAD / 2;
             if self.mode == Mode::Loading {
                 self.sensor.register(cx.waker());
             }
@@ -354,7 +339,13 @@ impl Antenna {
             }
             return Poll::Pending;
         }
-        let count = pulses.len().min(room).min(late_after.unwrap_or(usize::MAX));
+        let mut room = Coil::AHEAD - ahead;
+        let fitting = pulses.iter().take_while(|pulse| {
+            let fits = room > 0;
+            room = room.saturating_sub(pulse.length().into());
+            fits
+        });
+        let count = fitting.count().min(late_after.unwrap_or(usize::MAX));
         outgoing.push(&pulses[..count]);
         self.late_after = late_after.map(|left| left - count);
         Poll::Ready(Ok(count))
@@ -445,7 +436,7 @@ impl ports::Coil for Coil {
         let mut antenna = self.0.borrow_mut();
         assert!(matches!(antenna.mode, Mode::Writing(_)), "nobody started a write");
         antenna.pass();
-        let time = antenna.outgoing().map_or(0, |gaps| gaps.time_until(0));
+        let time = antenna.outgoing().map_or(0, |gaps| gaps.ahead());
         antenna.clock.poll_until(cx, (antenna.now() + time).div_ceil(1000)).map(Ok)
     }
 

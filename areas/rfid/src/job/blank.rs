@@ -144,6 +144,14 @@ pub async fn copy(
     Ok(())
 }
 
+/// Raises the field to write in it, once the chip has forgotten what it was doing and has woken up again.
+async fn raise<'c>(coil: &'c mut dyn Coil, clock: &dyn Clock, permit: &'c Permit) -> Blanking<'c> {
+    clock.sleep(Writing::HALT.into()).await;
+    let blanking = Blanking::new(coil, permit, WRITING.field());
+    clock.sleep(Writing::WAKE.into()).await;
+    blanking
+}
+
 /// Writes the gaps at 125 kHz and reads the card back. A card that answers that same field is read with the field never
 /// dropping; one that answers another, such as the phase-coded cards, is read in the field that it needs once the write
 /// is over.
@@ -157,7 +165,7 @@ async fn write_and_read(
     let mut reader = Reader::new(demod);
     let mut buffer = [Pulse::low(0); ROOM];
     {
-        let mut blanking = Blanking::new(coil, permit, WRITING.field());
+        let mut blanking = raise(coil, clock, permit).await;
         blanking.write(&mut { gaps }).await.map_err(|_| Trouble::Late)?;
         if demod == WRITING {
             let end = clock.now().saturating_add(u64::from(Writing::READ_BACK));
@@ -213,7 +221,7 @@ async fn established_lock(
     let Some(mut answer) = maybe_em4305.then(|| em4305::Answer::new(card)).flatten() else {
         return Ok(false);
     };
-    let mut blanking = Blanking::new(coil, permit, WRITING.field());
+    let mut blanking = raise(coil, clock, permit).await;
     blanking.write(&mut em4305::ask()).await.map_err(|_| Trouble::Late)?;
     let mut buffer = [Pulse::low(0); ROOM];
     let end = clock.now().saturating_add(u64::from(Reader::SETTLE + Reader::PATIENCE));
@@ -360,7 +368,7 @@ async fn prove(
     clock: &dyn Clock,
     permit: &Permit,
 ) -> Result<bool, Trouble> {
-    let mut blanking = Blanking::new(coil, permit, WRITING.field());
+    let mut blanking = raise(coil, clock, permit).await;
     blanking.write(gaps).await.map_err(|_| Trouble::Late)?;
     let mut buffer = [Pulse::low(0); ROOM];
     let end = clock.now().saturating_add(u64::from(Writing::READ_BACK));

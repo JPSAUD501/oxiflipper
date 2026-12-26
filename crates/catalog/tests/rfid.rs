@@ -557,6 +557,24 @@ fn a_program_records_and_sends_a_recording() {
 }
 
 #[test]
+fn a_send_that_no_reader_hears_ends_in_time() {
+    let mut port = Port::new();
+    port.world.hold(a_card(), false);
+    let path = "/ext/lfrfid/Gate.ask.raw";
+    port.ask(&Request::RfidRecord(RfidRecord { path, seconds: 2, way: TagReadWay::Most }), 9000).expect("it records");
+    port.wait(1500);
+
+    port.ask(&Request::RfidSend(RfidSend { path, seconds: 1 }), 1500).expect("it sends");
+    assert!(port.world.going.is_none(), "its time is over");
+    port.wait(1500);
+
+    port.ask(&Request::RfidSend(RfidSend { path, seconds: 0 }), 1500).expect("it sends");
+    assert!(port.world.room.pretend.coil.is_loading(), "it waits for a reader");
+    port.press(&[Key::Back]);
+    assert!(!port.world.room.pretend.coil.is_loading(), "Back ends it at once");
+}
+
+#[test]
 fn a_program_finds_the_card_in_a_recording() {
     let mut port = Port::new();
     port.world.hold(a_card(), false);

@@ -122,7 +122,7 @@ fn the_device_is_a_card_at_the_pace_of_the_reader() {
     let task = tasks.add(async move {
         let permit = Yes;
         let mut loading = Loading::new(&mut coil, &permit);
-        loading.load(&mut card.encoder()).await.expect("it keeps up");
+        loading.load(&mut card.encoder()).await;
     });
 
     tasks.run_for(&device.clock, 500);
@@ -141,6 +141,30 @@ fn the_device_is_a_card_at_the_pace_of_the_reader() {
     assert_eq!(device.coil.loaded(), loaded, "nothing goes out once the reader is gone");
     tasks.drop(task);
     assert!(!device.coil.is_energized(), "the field is let go after it");
+}
+
+#[test]
+fn a_reader_that_comes_and_goes_costs_no_pulse() {
+    let device = Device::new();
+    let card = a_card();
+    let mut tasks = Tasks::new();
+    let mut coil = device.coil.clone();
+    tasks.add(async move {
+        let permit = Yes;
+        let mut loading = Loading::new(&mut coil, &permit);
+        let mut pulses = card.encoder();
+        let mut known = false;
+        while let Some(now) = loading.load_until_reader(&mut pulses, known).await {
+            known = now;
+        }
+    });
+    for is_near in [false, true, false, true, false, true] {
+        device.coil.set_reader(is_near);
+        tasks.run_for(&device.clock, 137);
+    }
+    let loaded = device.coil.loaded();
+    let whole = loaded.len() - 1;
+    assert_eq!(loaded[..whole], a_card().encoder().take(whole).collect::<Vec<_>>());
 }
 
 /// A blank of one of the two pretend chips, written as the card and then read back from the chip itself (not from pulses

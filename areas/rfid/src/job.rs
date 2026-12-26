@@ -65,7 +65,7 @@ pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Fo
         }
         Work::Analyze { recording } => stop.race(|| hearing::analyze(recording, files, tell)).await,
         Work::Use { what, seconds } => {
-            stop.race(|| sending::use_card(what, *seconds, coil, clock, files, permit, tell)).await
+            stop.while_wanted(|| sending::use_card(what, *seconds, coil, clock, files, permit, tell)).await
         }
         Work::Send { path, seconds } => {
             Ok(sending::send(path.as_str(), *seconds, coil, clock, files, permit, stop, tell).await)

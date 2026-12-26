@@ -951,7 +951,7 @@ async fn write_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
 
 async fn write_gaps(coil: &mut RfidCoil<'_>, permit: &Pressed, gaps: impl Iterator<Item = Pulse>) {
     let mut blanking = Blanking::new(coil, permit, Demodulation::Ask.field());
-    Timer::after_millis(Writing::HALT.into()).await;
+    Timer::after_millis(Writing::WAKE.into()).await;
     let mut gaps = Ahead::new(gaps);
     judge_ahead(blanking.write(&mut gaps).await, &gaps);
 }
@@ -964,10 +964,10 @@ async fn be_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
         let permit = pressed().await;
         let mut loading = Loading::new(&mut coil, &permit);
         let mut pulses = Ahead::new(Pulses::new(4000, shortest, span));
-        let sent = loading.load(&mut pulses).await;
+        let holes = loading.load(&mut pulses).await;
         // A card never ends, so the guard does not wait for the end of this one.
         Timer::after_millis(120).await;
-        judge_ahead(sent, &pulses);
+        judge_ahead(if holes == 0 { Ok(()) } else { Err(Late) }, &pulses);
     }
 }
 
@@ -1098,7 +1098,7 @@ async fn write_and_read(
 ) -> Option<Card> {
     {
         let mut blanking = Blanking::new(coil, permit, Demodulation::Ask.field());
-        Timer::after_millis(Writing::HALT.into()).await;
+        Timer::after_millis(Writing::WAKE.into()).await;
         if blanking.write(&mut gaps).await.is_err() {
             say(format_args!("the gaps came too late\n"));
         }
@@ -1117,7 +1117,7 @@ async fn be(coil: &mut RfidCoil<'_>, permit: &Pressed, card: &Card) {
     show(Says::Waiting);
     loop {
         match loading.load_until_reader(&mut pulses, is_there).await {
-            Ok(Some(now)) => {
+            Some(now) => {
                 is_there = now;
                 HAS_READER.store(is_there, Relaxed);
                 show(if is_there { Says::Sending } else { Says::Waiting });
@@ -1126,8 +1126,7 @@ async fn be(coil: &mut RfidCoil<'_>, permit: &Pressed, card: &Card) {
                     false => say(format_args!("a reader went, and {} us had waited for it\n", pulses.waited)),
                 }
             }
-            Ok(None) => return,
-            Err(Late) => say(format_args!("the pulses came too late\n")),
+            None => return,
         }
     }
 }
