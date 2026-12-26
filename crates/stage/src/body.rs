@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::Line;
-use oxiflipper_kit::{BEATS, Battery, BatteryDetails, Deed, Device, Fact, Glow, Modules, NoRandom, Rgb, Rights, Units};
+use oxiflipper_kit::{
+    BEATS, Battery, BatteryDetails, Deed, Device, Fact, Glow, Modules, Naming, NoRandom, Rgb, Rights, Units,
+};
 
 /// The light, the motor, the light of the display, the battery and the chip's random numbers. It writes down what an app
 /// did with them.
@@ -11,6 +13,8 @@ pub struct Body {
     pub units: Units,
     /// What the device is called.
     pub name: &'static str,
+    /// How the person wants new files to be called.
+    pub naming: Naming,
     /// What the chip gives as random bytes, in this order, and from the first one on again after the last. With none in
     /// it the chip gives nothing.
     pub random: Vec<u8>,
@@ -59,7 +63,7 @@ impl Body {
     /// `random` is what the chip gives: see [`Body::random`].
     pub fn new(battery: Battery, random: Vec<u8>) -> Self {
         let (shaken, deeds) = (Vec::new(), Vec::new());
-        let (units, name) = (Units::Metric, "Flipper");
+        let (units, name, naming) = (Units::Metric, "Flipper", Naming::default());
         let details = Some(BatteryDetails {
             millivolts: 3987,
             milliamperes: -28,
@@ -70,7 +74,7 @@ impl Body {
         });
         let (glow, backlight, blink) = (None, None, None);
         let modules = Modules::default();
-        Self { battery, units, name, random, details, modules, given: 0, glow, backlight, blink, shaken, deeds }
+        Self { battery, units, name, naming, random, details, modules, given: 0, glow, backlight, blink, shaken, deeds }
     }
 
     /// The color that the app shows while nothing covers it.

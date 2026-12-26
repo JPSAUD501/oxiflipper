@@ -2885,6 +2885,7 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-rfid",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-subghz",
 ]
 
@@ -3549,8 +3550,10 @@ dependencies = [
 name = "oxiflipper-stage"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-kit",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 

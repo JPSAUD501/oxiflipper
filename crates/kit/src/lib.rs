@@ -14,9 +14,12 @@
 mod about;
 mod app;
 mod device;
+mod disk;
 mod files;
+mod folders;
 mod hardware;
 mod known;
+mod naming;
 mod path;
 mod random;
 mod rights;
@@ -29,7 +32,9 @@ mod words;
 pub use about::{About, Group, License, Origin};
 pub use app::{Answer, App, Ask, Bytes, Change, OldFile, With};
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
-pub use files::{Entry, Fault, Files, Over, Trouble, read_lines, save_lines};
+pub use disk::NewDisk;
+pub use files::{Entry, Fault, Files, Over, Space, Trouble, read_lines, save_lines};
+pub use folders::{Copying, Erasing, Walk, free_file, path_in};
 pub use hardware::{
     AppIdentity, Ban, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, By, CardId, ContactKey,
     ContactKeys, DiskIdentity, Drive, Ending, Endpoint, EndpointKind, Family, Frequency, Hardware, I2c, Infrared,
@@ -38,6 +43,7 @@ pub use hardware::{
     Spi, SpiMode, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
 };
 pub use known::{BatteryDetails, Fact, Modules};
+pub use naming::{NamedBy, Naming};
 /// Names, pairings and characteristics, for [`Bluetooth`].
 pub use oxiflipper_bluetooth as bluetooth;
 /// The keys of a computer, for [`Stroke`], and what is pressed, for [`Usb`] and [`Bluetooth`].

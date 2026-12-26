@@ -10,9 +10,9 @@ use oxiflipper_design::{
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
     About, App, AppIdentity, Ban, Battery, BluetoothProfile, BluetoothRole, BluetoothService, Both, By, Change, Clock,
-    DateTime, Deed, End, Ending, Fact as KitFact, Glow, Group, Hours, Kind, Language, License, NOTES, News, Note,
-    OldFile, Order, Origin, Over, Part, Pitch, Refusal, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through,
-    Typed, Units, With,
+    DateTime, Deed, End, Ending, Fact as KitFact, Glow, Group, Hours, Kind, Language, License, NOTES, NamedBy, Naming,
+    News, Note, OldFile, Order, Origin, Over, Part, Pitch, Refusal, Rgb, Right, Rights, SAMPLES, STROKES, Scene,
+    Stroke, Through, Typed, Units, With,
     bluetooth::{
         self, Address, AddressKind, Beacon, Characteristic, Pace, Power, Properties, ReportReference, Security, Size,
         Uuid,
@@ -287,7 +287,8 @@ fn each_event() -> Vec<Vec<u8>> {
     let battery = Battery { percent: Some(80), is_charging: true };
     let called = |event, clock| {
         let (language, units, turn) = (Language::Portuguese, Units::Imperial, Turn::Portrait);
-        Called { now: 77, language, units, name: "Flipper", turn, clock, battery, reached, event }
+        let naming = Naming { by: NamedBy::Words, is_word_first: false };
+        Called { now: 77, language, units, name: "Flipper", turn, clock, battery, naming, reached, event }
     };
     let events = events.into_iter().map(|event| as_bytes(called(event, CLOCK)));
     events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock)))).collect()
@@ -328,6 +329,10 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Add { name: "a", bytes: b"fim" },
         Request::Replace { name: "a", to: "b" },
         Request::Make { name: "a", size: 70_000 },
+        Request::MakeFolder { name: "a/b" },
+        Request::Shorten { name: "a", size: 70_000 },
+        Request::AddFrom { name: "a", from: "b", at: 70_000, most: 8192 },
+        Request::Space,
         Request::Play(Tune::new(&notes, one)),
         Request::PlayNext(Tune::new(&notes[..1], other)),
         Request::Stream { rate: 44_100 },

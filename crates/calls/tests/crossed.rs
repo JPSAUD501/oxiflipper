@@ -6,10 +6,12 @@
 mod bluetooth;
 #[path = "crossed/device.rs"]
 mod device;
+#[path = "crossed/files.rs"]
+mod files;
 
 use oxiflipper_calls::{
-    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune,
-    Wish, Writer, answer_hardware, put_entry, put_reply, read_samples, read_strokes, show,
+    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, NO_MORE, REQUEST, Reader, Request,
+    Said, Tune, Wish, Writer, answer_hardware, put_entry, put_reply, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
@@ -54,19 +56,22 @@ impl Firmware for Outside<'_> {
         let to = &mut Writer::new(&mut answer);
         match Reader::new(&request).take().expect("a request") {
             Request::List { folder, from } => {
-                let mut entries = Vec::new();
-                let reply = self.files.list(folder, &mut |entry| {
-                    entries.push((entry.name.to_owned(), entry.is_folder, entry.size));
+                let (mut bytes, mut next, mut count) = ([0; REQUEST], NO_MORE, 0);
+                let mut entries = Writer::new(&mut bytes);
+                let reply = self.files.list_from(folder, from, &mut |entry| {
+                    // Two at a time, so that a list takes several answers.
+                    if count == 2 {
+                        next = entry.place;
+                        return false;
+                    }
+                    count += 1;
+                    assert!(put_entry(&mut entries, entry), "two names are short");
                     true
                 });
                 put_reply(to, reply);
-                // Two at a time, so that a list takes several answers.
-                let rest = entries.get(usize::from(from)..).unwrap_or_default();
-                to.put(rest.len() <= 2);
-                for (name, is_folder, size) in rest.iter().take(2) {
-                    let entry = oxiflipper_kit::Entry { name, is_folder: *is_folder, size: *size };
-                    assert!(put_entry(to, entry), "two names are short");
-                }
+                to.put(next);
+                let length = entries.length();
+                to.raw(&bytes[..length]);
             }
             Request::Read { name, from, most } => {
                 // An odd number, because an app has to go on until it has all.
@@ -102,6 +107,12 @@ impl Firmware for Outside<'_> {
             }
             Request::Add { name, bytes } => put_reply(to, self.files.add(name, bytes)),
             Request::Make { name, size } => put_reply(to, self.files.make(name, size)),
+            Request::MakeFolder { name } => put_reply(to, self.files.make_folder(name)),
+            Request::Shorten { name, size } => put_reply(to, self.files.shorten(name, size)),
+            Request::AddFrom { name, from, at, most } => {
+                put_found(to, self.files.add_from(name, from, at, most.into()).map(|count| count as u16));
+            }
+            Request::Space => put_found(to, self.files.space()),
             Request::Replace { name, to: new } => put_reply(to, self.files.replace(name, new)),
             Request::Play(tune) => put_found(to, Ok(self.sound.play(&notes(tune)) as u8)),
             Request::PlayNext(tune) => put_found(to, Ok(self.sound.add(&notes(tune)) as u8)),
@@ -167,6 +178,7 @@ impl<A: App> Crossed<A> {
             turn: with.turn,
             clock: with.clock,
             battery: with.battery,
+            naming: with.naming,
             reached: Some(self.scroll.reached()),
             event,
         };

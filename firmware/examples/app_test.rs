@@ -39,8 +39,8 @@ use oxiflipper_calls::{Answer, Did, Event, LONGEST_CARD};
 use oxiflipper_counter::Counter;
 use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Touch, Turn, View};
 use oxiflipper_kit::{
-    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, NoHardware,
-    NoRandom, Note, Order, Over, Random, Rgb, Sound, Trouble, Units, With, bluetooth::Name,
+    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, Naming,
+    NoHardware, NoRandom, Note, Order, Over, Random, Rgb, Sound, Space, Trouble, Units, With, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
@@ -462,7 +462,8 @@ fn is_as(here: &impl App, screen: &Screen) -> bool {
 
 fn at(time: u32) -> Now {
     let (language, units, turn) = (Language::Portuguese, Units::Metric, Turn::Landscape);
-    Now { time, language, units, name: Name::new(NAME), turn, clock: CLOCK, battery: Battery::default() }
+    let (battery, naming) = (Battery::default(), Naming::default());
+    Now { time, language, units, name: Name::new(NAME), turn, clock: CLOCK, battery, naming }
 }
 
 /// The same for the app that runs here.
@@ -474,8 +475,8 @@ fn with<'a>(
     device: &'a mut Mute,
     hardware: &'a mut NoHardware,
 ) -> With<'a> {
-    let Now { language, units, turn, clock, battery, .. } = at(now);
-    With { now, language, units, name: NAME, turn, clock, battery, random, files, sound, device, hardware }
+    let Now { language, units, turn, clock, battery, naming, .. } = at(now);
+    With { now, language, units, name: NAME, turn, clock, battery, naming, random, files, sound, device, hardware }
 }
 
 fn picture(screen: &Screen) -> Frame {
@@ -678,7 +679,7 @@ impl Memory {
 /// For the app that runs here.
 impl Files for Memory {
     fn list(&mut self, _: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
-        each(Entry { name: FILE, is_folder: false, size: self.text.len() as u32 });
+        each(Entry { name: FILE, is_folder: false, size: self.text.len() as u32, changed: None, place: 0 });
         Ok(())
     }
 
@@ -721,12 +722,24 @@ impl Files for Memory {
     fn delete(&mut self, name: &str) -> Result<(), Trouble> {
         self.text(name).map(drop)
     }
+
+    fn shorten(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
+        Err(Trouble::Protected)
+    }
+
+    fn make_folder(&mut self, _: &str) -> Result<(), Trouble> {
+        Err(Trouble::Protected)
+    }
+
+    fn space(&mut self) -> Result<Space, Trouble> {
+        Err(Trouble::NoCard)
+    }
 }
 
 /// For the one in a cage.
 impl oxiflipper_sandbox::Files for Memory {
-    async fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
-        Files::list(self, folder, each)
+    async fn list(&mut self, folder: &str, from: u32, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        Files::list_from(self, folder, from, each)
     }
 
     async fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {
@@ -769,5 +782,21 @@ impl oxiflipper_sandbox::Files for Memory {
 
     async fn delete(&mut self, name: &str) -> Result<(), Trouble> {
         Files::delete(self, name)
+    }
+
+    async fn add_from(&mut self, name: &str, from: &str, at: u32, most: u16) -> Result<u16, Trouble> {
+        Files::add_from(self, name, from, at, most.into()).map(|count| count as u16)
+    }
+
+    async fn shorten(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        Files::shorten(self, name, size)
+    }
+
+    async fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
+        Files::make_folder(self, name)
+    }
+
+    async fn space(&mut self) -> Result<Space, Trouble> {
+        Files::space(self)
     }
 }

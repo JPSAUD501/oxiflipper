@@ -213,6 +213,7 @@ impl World {
     /// `is_on` is whether the screen is the app's own, and the speaker and the motor with it.
     fn lend<T>(&mut self, is_on: bool, act: impl FnOnce(&mut With<'_>) -> T) -> T {
         let (now, clock) = (self.age(), self.clock());
+        self.slot.now = Some(clock.time);
         act(&mut With {
             now: self.now,
             language: self.language,
@@ -221,6 +222,7 @@ impl World {
             turn: self.turn,
             clock,
             battery: self.body.battery,
+            naming: self.body.naming,
             random: &mut self.random,
             files: &mut Reach { slot: &mut self.slot, rights: self.rights, chosen: self.chosen.as_ref() },
             sound: &mut Mouth { speaker: &mut self.speaker, now, is_on },
