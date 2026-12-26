@@ -125,6 +125,8 @@ impl<'a> Reading<'a> {
                         let is_read = block != LiteBlock::Ck || self.entering.proven_key().is_some();
                         self.card.read += u8::from(is_read);
                     }
+                    // Whoever is logged in may get it, so nothing is known of it.
+                    Some(Err(_)) if self.entering.was_lost() => {}
                     Some(Err(status)) => self.card.write(block, status, &[0; 16]),
                     _ => return false,
                 }

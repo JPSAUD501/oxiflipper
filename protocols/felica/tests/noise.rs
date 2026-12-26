@@ -444,6 +444,24 @@ fn a_card_with_two_systems_is_none_with_one() {
     }
 }
 
+#[test]
+fn what_is_refused_after_a_lost_login_is_not_known() {
+    let mut theirs = lite(LITE_S, [1; 8]);
+    let mut chip = Chip::new(&mut theirs, 7);
+    // Block 5 is only for who is logged in.
+    let closed = first(&[0xFF, 0xFF, 0xFF, 0x00, 0x07, 0x00, 0x20]);
+    assert_eq!(write(&mut chip, LiteBlock::Mc, closed, None), [0, 0]);
+    for (count, status) in [(5, Some([0, 0])), (100, None)] {
+        chip.field_lost();
+        let mut card = Room::new();
+        let reader = Reader::new(Reading::with(&mut card, Some(LOGIN)));
+        let reader = talk(reader, &mut chip, broken(0x08, count));
+        assert_eq!(reader.result(), Some(Ok(())));
+        assert_eq!(card.block(LiteBlock::Pad(5)).map(|block| block.status), status, "{count} losses");
+        assert_eq!(card.is_whole(), status.is_some());
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
