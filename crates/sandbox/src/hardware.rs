@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_calls::{
-    KeyUse, NfcRequest, OnBluetooth, REQUEST, Request, RfidUse, Wave, Ways, WireUse, Wired, Writer, put_answer,
+    KeyUse, NfcRequest, OnAir, OnBluetooth, REQUEST, Request, RfidUse, Wave, Ways, WireUse, Wired, Writer, put_answer,
 };
 use oxiflipper_design::Line;
 use oxiflipper_kit::{
@@ -21,6 +21,7 @@ use crate::{
 pub(crate) enum Asks<'a> {
     Stop(Part),
     KeepSending(KeepSending),
+    OnAir(OnAir<'a>),
     Nfc(NfcRequest<'a>),
     Rfid(RfidUse<'a>),
     ContactKey(KeyUse<'a>),
@@ -35,6 +36,7 @@ impl<'a> Asks<'a> {
         let asks = match request {
             Request::Stop(part) => Ok(Self::Stop(part)),
             Request::KeepSending(part) => Ok(Self::KeepSending(KeepSending(part))),
+            Request::OnAir(ask) => ask.open().map(Self::OnAir),
             Request::Nfc(ask) => ask.open().map(Self::Nfc),
             Request::Rfid(ask) => ask.open().map(Self::Rfid),
             Request::ContactKey(ask) => ask.open().map(Self::ContactKey),
@@ -71,6 +73,10 @@ pub(crate) async fn act(
         }
         Asks::KeepSending(ask) => match guard.check(&ask, press) {
             Ok(()) => drivers.keep_sending(ask.0).await.inspect(|()| guard.keep(ask.0)),
+            refused => refused,
+        },
+        Asks::OnAir(ask) => match guard.check(&ask, press) {
+            Ok(()) => air(files, drivers, ask, &mut to).await.inspect(|()| guard.done(&ask)),
             refused => refused,
         },
         Asks::Nfc(ask) => match guard.check(&ask, press) {
@@ -131,6 +137,19 @@ async fn place<'w>(
 ) -> Result<&'w str, Refusal> {
     *whole = files.place(name, is_written).await.map_err(Refusal::File)?;
     Ok(whole.as_str())
+}
+
+async fn air(
+    files: &mut impl Files,
+    drivers: &mut impl Drivers,
+    mut ask: OnAir<'_>,
+    to: &mut Writer<'_>,
+) -> Result<(), Refusal> {
+    let whole = &mut Line::default();
+    if let OnAir::SendFile { file, .. } | OnAir::PressFile { file, .. } | OnAir::Buttons { file } = &mut ask {
+        *file = place(files, file, false, whole).await?;
+    }
+    drivers.air(ask, to).await
 }
 
 async fn rfid(files: &mut impl Files, drivers: &mut impl Drivers, ask: RfidUse<'_>) -> Result<(), Refusal> {

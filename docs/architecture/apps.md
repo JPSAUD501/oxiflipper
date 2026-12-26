@@ -148,7 +148,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** Cards of 13.56 MHz and 125 kHz, contact keys, Bluetooth, the pins, the buses on them and the 5 V [cross the wall](sandbox.md#what-an-app-may-do) from a package and wait for their drivers. The others do not cross yet, so in a package they are refused as not possible. `stage` has a pretend one of each.
+**None of it works on a device yet.** Infrared, Sub-GHz, cards of 13.56 MHz and 125 kHz, contact keys, Bluetooth, the pins, the buses on them and the 5 V [cross the wall](sandbox.md#what-an-app-may-do) from a package and wait for their drivers. The others do not cross yet, so in a package they are refused as not possible. `stage` has a pretend one of each.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 
@@ -182,7 +182,13 @@ A key that sends is one whose `Action` `sends` on the picture, as for typing, so
 
 A row of short signals is `Pins::bits`, with the two shapes of a bit in nanoseconds, or `Pins::pulses`, and an app puts it together as any other row. Looking at a pin at an even rate has no call, because no app that we know of needs it: `Pins::listen` gives how long each level lasted, and what is on one wire is read from that.
 
-**What is refused has its sentence,** as a trouble with a file has: `Refusal::message` says in both languages what is in use, what is missing, what is not allowed. The region of the device counts for every radio. `SubGhz::may_send` says it before the person tries.
+**What is refused has its sentence,** as a trouble with a file has: `Refusal::message` says in both languages what is in use, what is missing, what is not allowed. The region of the device counts for every radio. `SubGhz::may_send` says before the person tries whether a signal may go out there, how loud and for how much of the time. Its refusal tells a frequency where nobody may send from one that has to rest: `Ban::Airtime` says for how many minutes. `SubGhz::region` has the country and its bands, for a screen that shows them.
+
+**What the person decides, an app only reads.** The region, sending outside of it, the wider range of the radio, and which infrared light sends are in the settings of the device, and there is no call for them. The registers and the pins of the radio chip are not an app's either, but for the registers of a preset of its own, and the firmware takes the path to the antenna that fits the frequency. For a radio with another chip there is no way in: `Radio` names the two that the firmware has drivers for.
+
+**An app makes a signal while it goes out** with `send_made`, for infrared and for Sub-GHz in the same way. It is for one that has no end, or is longer than 1024 pulses. The firmware asks `App::pulses` for a few milliseconds of it at a time, when less than 40 ms are left, so a key that the person presses is heard in the signal within 50 ms. An app that is late leaves a hole that nobody can fill, so its signal ends there, with a refusal.
+
+**The button of a saved remote is the firmware's to press.** `SubGhz::press_file` sends another button of the remote in a file, or moves its counter by another step, and the file goes on from there. The app gets neither the key of the maker nor the counter. `SubGhz::buttons` says which keys stand for a button.
 
 **The settings of the person come with it.** `SubGhz::frequency` and `SubGhz::preset` have those that they can choose, with the ones that they added. `With::units` says in which units they think, and `With::name` how their device is called, for a chat or for the name that a phone shows.
 
@@ -224,6 +230,10 @@ hardware.infrared().listen_raw(150_000)?;
 // Sub-GHz: News::Code, News::Pulses, News::Packet
 hardware.subghz().listen(&Tuning::new(433_920_000, Preset::Am650))?;
 hardware.subghz().send_file("/ext/subghz/Gate.sub", Radio::Chosen, Lasts::Once)?;
+hardware.subghz().press_file("/ext/subghz/Gate.sub", Key::Up, Step::By(1), Radio::Chosen, Lasts::Once)?;
+hardware.subghz().listen_for_packets(&Tuning::new(433_920_000, Preset::GFSK_9K99))?;
+hardware.subghz().send_made(&Tuning::new(433_920_000, Preset::Am650), Lasts::UntilStopped)?; // then App::pulses
+hardware.subghz().mirror(Some(Pin::C3))?; // for a logic analyzer
 // NFC: News::Card, News::Asked, News::Field
 hardware.nfc().read(&[Family::Ultralight])?;
 hardware.nfc().talk(Technology::A)?; // then, for each News::Card:

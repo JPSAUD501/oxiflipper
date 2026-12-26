@@ -20,6 +20,7 @@ use super::Crossed;
 #[derive(Default)]
 pub struct Begun {
     pub pulses: Vec<Pulse>,
+    pub air: super::air::Gathered,
     bytes: Vec<u8>,
 }
 

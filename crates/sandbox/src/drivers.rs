@@ -2,7 +2,7 @@
 
 use core::future::Future;
 
-use oxiflipper_calls::{KeyUse, NfcRequest, OnBluetooth, RfidUse, WireUse, Wired, Writer};
+use oxiflipper_calls::{KeyUse, NfcRequest, OnAir, OnBluetooth, RfidUse, WireUse, Wired, Writer};
 use oxiflipper_kit::{
     Came, Layer, Part, Refusal,
     nfc::{Frame, Step},
@@ -28,6 +28,13 @@ pub trait Drivers {
     /// See [`Hardware::keep_sending`](oxiflipper_kit::Hardware::keep_sending). Whether the next signal takes a key is not to
     /// know here, only that the display says all that time that it sends.
     fn keep_sending(&mut self, _part: Part) -> impl Future<Output = Result<(), Refusal>> {
+        async { Err(Refusal::NotPossible) }
+    }
+
+    /// The infrared light and the radio below 1 GHz. What `goes_on` is kept here until the last piece.
+    ///
+    /// An app that makes its signal meanwhile gives the pulses of it to [`Guest::pulses`](crate::Guest::pulses).
+    fn air(&mut self, _ask: OnAir<'_>, _to: &mut Writer<'_>) -> impl Future<Output = Result<(), Refusal>> {
         async { Err(Refusal::NotPossible) }
     }
 

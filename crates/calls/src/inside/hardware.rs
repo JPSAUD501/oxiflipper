@@ -49,11 +49,11 @@ impl<A: App> Hardware for Outer<'_, '_, A> {
     }
 
     fn infrared(&mut self) -> &mut dyn Infrared {
-        &mut self.none
+        if const { has::<A>(Part::Infrared) } { &mut self.far } else { &mut self.none }
     }
 
     fn subghz(&mut self) -> &mut dyn SubGhz {
-        &mut self.none
+        if const { has::<A>(Part::SubGhz) } { &mut self.far } else { &mut self.none }
     }
 
     fn nfc(&mut self) -> &mut dyn Nfc {

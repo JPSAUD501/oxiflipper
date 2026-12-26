@@ -3,7 +3,7 @@
 //! An app with one screen, for what is not about screens.
 
 use oxiflipper_design::{Action, Key, Name, Touch, Turn, View};
-use oxiflipper_kit::{App, Card, Change, Language, News, Rights, Scene, With};
+use oxiflipper_kit::{App, Card, Change, Language, News, Part, Rights, Scene, With, signal::Pulse};
 use oxiflipper_stage::{Slot, Stage};
 
 use super::common;
@@ -33,6 +33,10 @@ pub trait Does: Sized {
 
     fn card_changed(&mut self, _with: &mut With<'_>) -> Change {
         Change::Stay
+    }
+
+    fn pulses(&mut self, _part: Part, _into: &mut [Pulse], _with: &mut With<'_>) -> usize {
+        0
     }
 }
 
@@ -87,6 +91,10 @@ impl<D: Does> App for Plain<D> {
 
     fn card_changed(&mut self, with: &mut With<'_>) -> Change {
         self.0.card_changed(with)
+    }
+
+    fn pulses(&mut self, part: Part, into: &mut [Pulse], with: &mut With<'_>) -> usize {
+        self.0.pulses(part, into, with)
     }
 }
 

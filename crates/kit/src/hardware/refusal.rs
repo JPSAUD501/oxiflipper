@@ -60,6 +60,10 @@ pub enum Ban {
     /// Nobody may send there, in the region that the device is set to.
     Region,
     Locked,
+    /// The region allows only so much of an hour there, and that is used up. In so many minutes there is some again.
+    Airtime {
+        minutes: u8,
+    },
 }
 
 const fn message(icon: Icon, heading: &'static str, body: &'static str) -> Message<'static> {
@@ -122,6 +126,10 @@ impl Refusal {
             Self::NotAllowed(Ban::Locked) => Both {
                 english: message(Icon::Lock, "Locked", "Unlock the Flipper first"),
                 portuguese: message(Icon::Lock, "Bloqueado", "Desbloqueie o Flipper antes"),
+            },
+            Self::NotAllowed(Ban::Airtime { .. }) => Both {
+                english: message(Icon::Globe, "Not sent", "Limit of your region: wait a few minutes"),
+                portuguese: message(Icon::Globe, "Não foi enviado", "Limite da região: espere alguns minutos"),
             },
             Self::NotPossible => Both {
                 english: message(Icon::Warning, "Not possible", "The Flipper cannot do this"),

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Reached, Touch, Turn};
-use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, NamedBy, Naming, Order, Typed, Units};
+use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, NamedBy, Naming, Order, Part, Typed, Units};
 
 use crate::{
     hardware::Rest,
@@ -69,6 +69,12 @@ pub enum Event<'a> {
     Explain {
         file: &'a str,
     },
+    /// The next pulses of the signal that the app makes with this part, at most so many. The answer is what
+    /// [`read_pulses`](crate::read_pulses) reads.
+    Pulses {
+        part: Part,
+        most: u8,
+    },
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).
@@ -108,6 +114,7 @@ crosses_as!(Event<'a> {
     11 => CardChanged,
     12 => News(news),
     13 => Explain { file },
+    14 => Pulses { part, most },
 });
 
 crosses_as!(Answer<'a> {

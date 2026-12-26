@@ -5,6 +5,7 @@
 use oxiflipper_kit::{App, Ending, News, Part, Refusal, Right, Rights, Try, hid::Lamps, signal::Pulse};
 
 use crate::{
+    air::AirNews,
     cards::CardNews,
     hardware::{Item, ROW, Rest, Row},
     nfc::NfcNews,
@@ -33,6 +34,8 @@ pub enum Told<'a> {
     Silence(Part),
     Tried(Part, Try),
     Served(Part),
+    /// It has an [`AirNews`].
+    Air(Rest<'a>),
     /// It has a [`NfcNews`].
     Nfc(Rest<'a>),
     /// It has a [`CardNews`].
@@ -58,6 +61,7 @@ crosses_as!(Told<'a> {
     13 => Tried(part, how),
     14 => Served(part),
     15 => Cards(news),
+    16 => Air(news),
 });
 
 /// With one of these an app hears pulses that no protocol made.
@@ -83,6 +87,11 @@ pub fn put_news(news: &News<'_>, to: &mut Writer<'_>) -> bool {
         News::Tried(part, how) => Told::Tried(part, how),
         News::Served(part) => Told::Served(part),
         news => {
+            if let Some(news) = AirNews::of(news) {
+                to.put(Told::Air(Rest::FOLLOWS));
+                to.put(news);
+                return true;
+            }
             if let Some(news) = NfcNews::of(news) {
                 to.put(Told::Nfc(Rest::FOLLOWS));
                 to.put(news);
@@ -123,10 +132,11 @@ impl<'a> Told<'a> {
             Self::Silence(part) => hear(News::Silence(part)),
             Self::Tried(part, how) => hear(News::Tried(part, how)),
             Self::Served(part) => hear(News::Served(part)),
+            Self::Air(news) if const { A::RIGHTS.has(Right::Radio) } => return news.open::<AirNews<'_>>()?.tell(hear),
             Self::Nfc(news) if const { A::RIGHTS.has(Right::Card) } => news.open::<NfcNews<'_>>()?.tell(hear),
             Self::Pins(news) if const { A::RIGHTS.has(Right::Pins) } => news.open::<PinNews<'_>>()?.tell(hear),
             Self::Cards(news) if const { A::RIGHTS.has(Right::Card) } => news.open::<CardNews>()?.tell(hear),
-            Self::Pulses(..) | Self::Nfc(_) | Self::Cards(_) | Self::Pins(_) => return Ok(None),
+            Self::Pulses(..) | Self::Air(_) | Self::Nfc(_) | Self::Cards(_) | Self::Pins(_) => return Ok(None),
         }))
     }
 }

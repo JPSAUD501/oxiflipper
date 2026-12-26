@@ -7,7 +7,7 @@ use crate::{
     hid::Lamps,
     infrared::Signal,
     nfc, rfid,
-    subghz::{Code, Strength},
+    subghz::{Code, Quality, Strength},
 };
 
 /// What came of the hardware that the app uses, for [`App::news`](crate::App::news). An app takes what it asked for, and
@@ -31,8 +31,8 @@ pub enum News<'a> {
     Silence(Part),
     /// A code from [`Part::SubGhz`], and how loud it was. While a remote is held the same one comes again and again.
     Code(&'a Code, Strength),
-    /// What was in a packet, and how loud it was. One that came damaged is not here.
-    Packet(&'a [u8], Strength),
+    /// What was in a packet, how loud it was, and how well it could be read. One that came damaged is not here.
+    Packet(&'a [u8], Strength, Quality),
     /// A card of 13.56 MHz is there.
     Card(NfcCard),
     /// The card, or the key, is not there any more.

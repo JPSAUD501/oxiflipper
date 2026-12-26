@@ -14,6 +14,7 @@
 #[cfg(test)]
 extern crate std;
 
+mod air;
 mod bluetooth;
 mod card;
 mod cards;
@@ -35,6 +36,7 @@ mod view;
 mod wire;
 mod wires;
 
+pub use air::{AirNews, LONGEST_MADE, Lengths, OnAir, read_pulses};
 pub use bluetooth::{LONGEST_ROLE, OnBluetooth, RoleBytes, answer_bluetooth};
 pub use card::{Card, LONGEST_CARD, Written};
 pub use cards::{CardNews, KeyUse, RfidUse};

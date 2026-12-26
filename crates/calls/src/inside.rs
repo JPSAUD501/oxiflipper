@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod air;
 mod bluetooth;
 mod cards;
 mod hardware;
@@ -12,8 +13,8 @@ use core::{cell::RefCell, fmt::Write as _};
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
     Answer as Known, App, Ask, BatteryDetails, Bytes, Change, Deed, Device, Entry, Fact, Files, Glow, Language,
-    LogLevel, MOST_FACTS, Modules, NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Space, Stroke, Trouble,
-    Typed, With, bluetooth::Name,
+    LogLevel, MOST_FACTS, Modules, NoRandom, Note, Over, Part, Random, Rgb, Right, SAMPLES, STROKES, Sound, Space,
+    Stroke, Trouble, Typed, With, bluetooth::Name,
 };
 
 use crate::{
@@ -106,10 +107,20 @@ impl<A: App> Inside<A> {
             (_, None) => return Err(TooMuch),
             (Kept::Samples, Some(app)) => return Ok(samples(app, with, firmware)),
             (Kept::Strokes { from, most }, Some(app)) => return Ok(strokes(app, from, most, with, firmware)),
+            (Kept::Pulses { part, most }, Some(app)) => {
+                let is_for_it = const { A::RIGHTS.has(Right::Radio) };
+                return if is_for_it { Ok(air::pulses(app, part, most, with, firmware)) } else { Err(TooMuch) };
+            }
             (Kept::News, Some(app)) => {
                 // An app without rights hears none, and then these take no room in it.
                 let has_none = const { A::RIGHTS.bits() == 0 };
-                let did = if has_none { Change::Stay } else { news(app, length, with, firmware)? };
+                let raw =
+                    if const { A::RIGHTS.has(Right::Radio) } { air::raw(app, length, with, firmware) } else { None };
+                let did = match raw {
+                    Some(did) => did,
+                    None if has_none => Change::Stay,
+                    None => news(app, length, with, firmware)?,
+                };
                 let did = close(app, Some(did.by_itself()), with);
                 (&*app, did)
             }
@@ -165,6 +176,10 @@ enum Kept {
     /// It is still on the desk.
     News,
     Explain,
+    Pulses {
+        part: Part,
+        most: u8,
+    },
 }
 
 impl Event<'_> {
@@ -198,6 +213,7 @@ impl Event<'_> {
             Event::CardChanged => Kept::CardChanged,
             Event::News(_) => Kept::News,
             Event::Explain { file } => keep(file).map(|()| Kept::Explain)?,
+            Event::Pulses { part, most } => Kept::Pulses { part, most },
         })
     }
 }
@@ -205,10 +221,14 @@ impl Event<'_> {
 /// None when the app is over.
 fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
     Some(match event {
-        // It is open, and the samples, the strokes and the news were given before.
-        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } | Kept::News | Kept::Explain => {
-            Change::Stay
-        }
+        // It is open, and what is made or heard was before.
+        Kept::Open { .. }
+        | Kept::Look
+        | Kept::Samples
+        | Kept::Strokes { .. }
+        | Kept::News
+        | Kept::Explain
+        | Kept::Pulses { .. } => Change::Stay,
         Kept::Touch { touch, is_ok } => app.touch(touch, is_ok, with),
         Kept::Back => match app.back(with) {
             Some(change) => change,

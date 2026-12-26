@@ -41,13 +41,13 @@ pub use disk::NewDisk;
 pub use files::{Entry, Fault, Files, Over, Space, Trouble, read_lines, save_lines};
 pub use folders::{Copying, Erasing, Walk, free_file, path_in};
 pub use hardware::{
-    AppIdentity, Ban, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, By, Came, CardId,
-    ContactKey, ContactKeys, DataBits, DiskIdentity, Drive, Ending, Endpoint, EndpointKind, Family, Flaw, Frequency,
-    Hardware, I2C_STEPS, I2c, I2cAddress, I2cStep, Infrared, KeyRole, LONGEST_COMMAND, Lasts, Layer, Leaves, Missing,
-    Nature, News, Nfc, NfcCard, NoHardware, ON_BUS, OnBus, OneWire, PULSES, Parity, Part, Pin, Pins, Power, Pull,
-    Radio, Refusal, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift, Spi, SpiMode, SpiSettings,
-    Stops, SubGhz, Technology, Terminal, Try, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way, Which, WireChip,
-    WireTalk,
+    AppIdentity, Ban, Band, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, Buttons, By, Came,
+    CardId, ContactKey, ContactKeys, DataBits, DiskIdentity, Drive, Ending, Endpoint, EndpointKind, Family, Flaw,
+    Frequency, Hardware, I2C_STEPS, I2c, I2cAddress, I2cStep, Infrared, KeyRole, LONGEST_COMMAND, Lasts, Layer, Leaves,
+    MADE, Making, Missing, Nature, News, Nfc, NfcCard, NoHardware, ON_BUS, OnBus, OneWire, PULSES, Parity, Part, Pin,
+    Pins, Power, Pull, Radio, Refusal, Region, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift,
+    Spi, SpiMode, SpiSettings, Stops, SubGhz, Technology, Terminal, Try, Tuning, Usb, UsbClass, UsbInterface, UsbRole,
+    Way, Which, WireChip, WireTalk,
 };
 pub use known::{BatteryDetails, Fact, Modules};
 pub use log::{LONGEST_LOG, LogLevel};

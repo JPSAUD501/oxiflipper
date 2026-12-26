@@ -120,6 +120,8 @@ pub enum Request<'a> {
     Stop(Part),
     /// See [`Hardware::keep_sending`](oxiflipper_kit::Hardware::keep_sending).
     KeepSending(Part),
+    /// It has an [`OnAir`](crate::OnAir).
+    OnAir(Rest<'a>),
     /// It has an [`NfcRequest`](crate::NfcRequest).
     Nfc(Rest<'a>),
     /// It has an [`RfidUse`](crate::RfidUse).
@@ -187,6 +189,7 @@ crosses_as!(Request<'a> {
     37 => Rfid(ask),
     38 => ContactKey(ask),
     39 => OneWire(ask),
+    40 => OnAir(ask),
 });
 
 crosses_whole!(Space { total, free });

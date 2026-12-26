@@ -2,6 +2,8 @@
 
 //! Every screen of every app is the same when all that the app hears and says crosses as bytes.
 
+#[path = "crossed/air.rs"]
+mod air;
 #[path = "crossed/bluetooth.rs"]
 mod bluetooth;
 #[path = "crossed/cards.rs"]
@@ -18,13 +20,13 @@ mod wires;
 use oxiflipper_calls::{
     Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, NO_MORE, REQUEST, Reader, Request,
     Rest, Said, Tune, Wish, Writer, answer_bluetooth, put_answer, put_entry, put_news, put_reply, read_facts,
-    read_samples, read_strokes, show,
+    read_pulses, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Action, Content, Drawing, Fact, Key, Line, Message, Picture, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Bytes, Card, Change, Device, Family, Files, Group, Hardware, Language, LogLevel,
-    News, Next, Note, OldFile, Origin, Over, Rights, SAMPLES, Scene, Shipped, Sound, Step, Stroke, Trouble, With,
-    file_named,
+    News, Next, Note, OldFile, Origin, Over, Part, Rights, SAMPLES, Scene, Shipped, Sound, Step, Stroke, Trouble, With,
+    file_named, signal::Pulse,
 };
 use oxiflipper_stage::{Slot, Stage};
 
@@ -64,6 +66,7 @@ impl Outside<'_> {
                 Ok(())
             }
             Request::KeepSending(part) => self.hardware.keep_sending(part),
+            Request::OnAir(ask) => air::act(ask.open().ok()?, &mut self.begun.air, self.hardware, &mut more),
             Request::Nfc(ask) => nfc::act(ask.open().ok()?, self.hardware.nfc(), &mut more),
             Request::Rfid(ask) => cards::rfid(ask.open().ok()?, &mut self.begun.pulses, self.hardware.rfid()),
             Request::ContactKey(ask) => cards::contact_key(ask.open().ok()?, self.hardware.contact_keys()),
@@ -176,6 +179,7 @@ impl Firmware for Outside<'_> {
             Request::Modules => put_found(to, Ok(self.device.modules())),
             request @ (Request::Stop(_)
             | Request::KeepSending(_)
+            | Request::OnAir(_)
             | Request::Nfc(_)
             | Request::Rfid(_)
             | Request::ContactKey(_)
@@ -414,6 +418,12 @@ impl<A: App> App for Crossed<A> {
         let mut desk = [0; DESK];
         let length = self.send(Event::Strokes { from, most: into.len() as u8 }, None, with, &mut desk);
         read_strokes(&desk[..length], into).expect("strokes").len()
+    }
+
+    fn pulses(&mut self, part: Part, into: &mut [Pulse], with: &mut With<'_>) -> usize {
+        let mut desk = [0; DESK];
+        let length = self.send(Event::Pulses { part, most: into.len() as u8 }, None, with, &mut desk);
+        read_pulses(&desk[..length], into).expect("pulses").len()
     }
 
     fn clock_set(&mut self, with: &mut With<'_>) -> Change {

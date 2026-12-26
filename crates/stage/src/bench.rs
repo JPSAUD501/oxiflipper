@@ -7,6 +7,7 @@
 mod cards;
 mod computer;
 mod infrared;
+mod made;
 mod nfc;
 mod pins;
 mod subghz;
@@ -16,10 +17,11 @@ use std::{
     ops::RangeInclusive,
 };
 
+use made::Made;
 use oxiflipper_kit::{
-    AppIdentity, Ban, BitShape, Bluetooth, By, CardId, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c, Infrared,
-    Lasts, Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right,
-    Rights, Serial, SerialPort, SerialSettings, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb, WireTalk,
+    AppIdentity, Ban, BitShape, Bluetooth, Buttons, By, CardId, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c,
+    Infrared, Lasts, Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid,
+    Right, Rights, Serial, SerialPort, SerialSettings, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb, WireTalk,
     bluetooth::Beacon,
     hid::Report,
     ibutton::{Chip, Speed},
@@ -27,7 +29,7 @@ use oxiflipper_kit::{
     nfc::{Front, Prepared},
     rfid::{self, Demodulation, t5577::Block},
     signal::{Carrier, Level, Pulse},
-    subghz::{Code, Settings, Strength},
+    subghz::{Code, Key, Settings, Step, Strength},
 };
 
 /// How long something takes that says nothing of its time.
@@ -40,6 +42,12 @@ pub struct Bench {
     pub has_radio: bool,
     /// Where one may send, in Hz.
     pub region: Vec<RangeInclusive<u32>>,
+    /// Which country that is. Without one the device sends nowhere.
+    pub country: Option<[u8; 2]>,
+    /// In how many minutes the region lets the device send again, when it sent all that it may.
+    pub rests: Option<u8>,
+    /// The other buttons of the remote in each file.
+    pub buttons: Buttons,
     /// How loud it is on a frequency.
     pub strength: fn(u32) -> Strength,
     /// The frequencies and presets to choose from, with those that the person added.
@@ -85,6 +93,9 @@ pub struct Bench {
     later: Vec<(u32, News<'static>)>,
     now: u32,
     done: Vec<Done>,
+    made: HashMap<Part, Made>,
+    /// All that the app made while it went out.
+    pulses: Vec<Pulse>,
 }
 
 /// What a pin is for.
@@ -103,6 +114,8 @@ enum PinDoes {
     Bus {
         is_driven: bool,
     },
+    /// The device drives it with what the radio hears and sends.
+    Mirrors,
 }
 
 /// A serial port in use.
@@ -200,6 +213,13 @@ pub enum Act {
     Bit(bool, Speed),
     /// What the chip that it is says to this command from now on.
     AnswersCommand(u8, Vec<u8>),
+    /// It sends a signal that it makes meanwhile. The pulses are in [`Stage::made`](crate::Stage::made).
+    MakesInfrared(Carrier, Lasts),
+    MakesRadio(Tuning, Lasts),
+    /// It sends another button of the remote in this file, or moves its counter in another way.
+    PressesButton(String, Key, Step),
+    /// What the radio hears and sends comes out of this pin too.
+    Mirrors(Option<Pin>),
 }
 
 /// What an app does with one part.
@@ -280,6 +300,9 @@ impl Default for Bench {
         Self {
             taken: HashMap::new(),
             has_radio: false,
+            country: Some(*b"BR"),
+            rests: None,
+            buttons: Buttons::NONE,
             region: vec![433_050_000..=434_790_000, 868_000_000..=868_600_000, 915_000_000..=928_000_000],
             strength: |_| Strength(-1000),
             settings: Settings::new(),
@@ -308,6 +331,8 @@ impl Default for Bench {
             uses: HashMap::new(),
             news: VecDeque::new(),
             done: Vec::new(),
+            made: HashMap::new(),
+            pulses: Vec::new(),
         }
     }
 }
@@ -315,6 +340,10 @@ impl Default for Bench {
 impl Bench {
     pub(crate) fn done(&self) -> &[Done] {
         &self.done
+    }
+
+    pub(crate) fn pulses(&self) -> &[Pulse] {
+        &self.pulses
     }
 
     pub(crate) fn uses(&self, part: Part) -> bool {
@@ -506,10 +535,13 @@ impl Bench {
 
     /// Ends what a key began.
     fn end(&mut self, part: Part, now: u32) {
-        let is_driven = |with: &PinUse| matches!(with.does, PinDoes::Drives(_) | PinDoes::Bus { is_driven: true });
+        let is_driven = |with: &PinUse| {
+            matches!(with.does, PinDoes::Drives(_) | PinDoes::Bus { is_driven: true } | PinDoes::Mirrors)
+        };
         self.pins.retain(|_, with| with.by != part || !is_driven(with));
         self.part_opposites();
         self.connected.remove(&part);
+        self.made.remove(&part);
         match part {
             Part::Serial => {
                 self.ports.retain(|_, open| !open.talks);
@@ -600,6 +632,7 @@ impl Tools<'_> {
             Lasts::WhileHeld | Lasts::UntilStopped => None,
         };
         self.bench.log(self.now, act);
+        self.bench.made.remove(&part);
         self.bench.uses.entry(part).or_default().begun = Some(Begun { nature: Nature::Sends, does, lasts, until });
     }
 }

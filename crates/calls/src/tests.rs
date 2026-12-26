@@ -22,12 +22,14 @@ use oxiflipper_kit::{
 use proptest::prelude::*;
 
 use crate::{
-    Answer, Beats, Called, Card, DESK, Did, Ends, Event, OnBluetooth, Reader, Request, Rest, RoleBytes, Said, Told,
-    Tune, Wish, Writer, Written, put_news, read_samples, read_strokes,
+    Answer, Bad, Beats, Called, Card, DESK, Did, Ends, Event, KeyUse, NfcRequest, OnAir, OnBluetooth, Reader, Request,
+    Rest, RfidUse, RoleBytes, Said, Told, Tune, WireUse, Wired, Wish, Writer, Written, put_news, read_samples,
+    read_strokes,
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
 
+mod air;
 mod cards;
 mod nfc;
 
@@ -273,6 +275,7 @@ fn each_event() -> Vec<Vec<u8>> {
         Event::CardChanged,
         Event::News(Rest::FOLLOWS),
         Event::Explain { file: "/ext/nfc/Casa.nfc" },
+        Event::Pulses { part: Part::SubGhz, most: 32 },
     ];
     for end in [End::Whole, End::Stopped, End::Lost, End::NotAllowed] {
         events.push(Event::Answered(Answer::Typed(Typed { end, count: 70_000, left_out: 2 })));
@@ -306,6 +309,7 @@ fn each_news() -> Vec<Vec<u8>> {
         Refusal::NotAllowed(Ban::Right(Right::Keyboard)),
         Refusal::NotAllowed(Ban::Key),
         Refusal::NotAllowed(Ban::Locked),
+        Refusal::NotAllowed(Ban::Airtime { minutes: 12 }),
         Refusal::NotPossible,
         Refusal::Damaged,
         Refusal::Overloaded,
@@ -323,7 +327,12 @@ fn each_news() -> Vec<Vec<u8>> {
     ];
     let lost = refusals.map(|refusal| News::Lost(Part::I2c, refusal));
     let common = news.iter().chain(&lost).map(news_as_bytes);
-    common.chain(nfc::each_news()).chain(cards::each_news()).chain(crate::wires::tests::each_news()).collect()
+    common
+        .chain(air::each_news())
+        .chain(nfc::each_news())
+        .chain(cards::each_news())
+        .chain(crate::wires::tests::each_news())
+        .collect()
 }
 
 /// They are read as an app hears them that has every right.
@@ -422,6 +431,7 @@ fn each_request() -> Vec<Vec<u8>> {
     let deeds = kinds.map(Deed::Looked).into_iter().chain(with_kind.map(|deed| deed(Kind::Nfc))).chain(deeds);
     let all = requests.map(as_bytes).into_iter().chain(deeds.map(|deed| as_bytes(Request::Tell(deed))));
     all.chain(bluetooth)
+        .chain(air::each_request())
         .chain(nfc::each_request())
         .chain(cards::each_request())
         .chain(crate::wires::tests::each_request())
@@ -493,7 +503,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["7e431fa4", "315712f3", "d0d8429c", "73703392", "ba388f5a", "d4df17fd", "8e319559"],
+        ["8096e950", "a4d91dc5", "fa303e98", "73703392", "ba388f5a", "d4df17fd", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }
@@ -592,6 +602,20 @@ fn a_card_with_a_name_that_lies_is_none() {
     assert!(Card::read(&with("Sample", "Simple")).is_ok());
 }
 
+/// Looks at all that goes after a request, as the firmware does.
+fn open(request: Request<'_>) -> Result<String, Bad> {
+    Ok(match request {
+        Request::OnAir(ask) => format!("{:?}", ask.open::<OnAir<'_>>()?),
+        Request::Nfc(ask) => format!("{:?}", ask.open::<NfcRequest<'_>>()?),
+        Request::Rfid(ask) => format!("{:?}", ask.open::<RfidUse<'_>>()?),
+        Request::ContactKey(ask) => format!("{:?}", ask.open::<KeyUse<'_>>()?),
+        Request::OneWire(ask) => format!("{:?}", ask.open::<WireUse<'_>>()?),
+        Request::Wired(ask) => format!("{:?}", ask.open::<Wired<'_>>()?),
+        Request::Bluetooth(ask) => format!("{:?}", ask.open::<OnBluetooth<'_>>()?),
+        request => format!("{request:?}"),
+    })
+}
+
 /// Whatever is on the desk is read, and drawn if it says that it is a screen. Nothing there may stop the device.
 #[test]
 fn no_bytes_from_an_app_stop_the_firmware() {
@@ -632,7 +656,7 @@ fn no_bytes_from_an_app_stop_the_firmware() {
         }
         let message = change(message.get(&messages));
         let _ = Said::read(&message).map(|said| format!("{said:?}"));
-        let _ = Reader::new(&message).take::<Request<'_>>();
+        let _ = Reader::new(&message).take::<Request<'_>>().map(open);
         let _ = Card::read(&message);
     });
 }

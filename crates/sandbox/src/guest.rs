@@ -3,14 +3,14 @@
 use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
-    Bad, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, NO_MORE,
-    REQUEST, Reader, Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply, read_facts, read_samples,
-    read_strokes, show,
+    Bad, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_MADE, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES,
+    NO_MORE, REQUEST, Reader, Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply, read_facts,
+    read_pulses, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Canvas, Fact, Frame, Key, Line, Moment, Scroll, Signal, Text, Touch, Turn, View};
 use oxiflipper_kit::{
-    Battery, Clock, Device, Entry, LONGEST_LOG, Language, Leaves, LogLevel, NOTES, Naming, News, Note, Rights, SAMPLES,
-    STROKES, Sound, Stroke, Trouble, Units, bluetooth::Name,
+    Battery, Clock, Device, Entry, LONGEST_LOG, Language, Leaves, LogLevel, MADE, NOTES, Naming, News, Note, Part,
+    Rights, SAMPLES, STROKES, Sound, Stroke, Trouble, Units, bluetooth::Name, signal::Pulse,
 };
 
 use crate::{
@@ -286,6 +286,17 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
         let given = copy(&mut self.cage, &mut bytes, length);
         let strokes = given.and_then(|bytes| read_strokes(bytes, into).map_err(|Bad| End::Nonsense));
         strokes.inspect_err(|end| over(&mut self.screen.0.borrow_mut(), &mut self.device, *end))
+    }
+
+    /// Asks the app for the next pulses of the signal that it makes with this part, as many as there is room for, which is at
+    /// most [`MADE`]. [`Making`](oxiflipper_kit::Making) says when, and for how many. None is the end of the signal.
+    pub async fn pulses<'i>(&mut self, now: Now, part: Part, into: &'i mut [Pulse]) -> Result<&'i [Pulse], End> {
+        let most = into.len().min(MADE) as u8;
+        let length = self.answer(Event::Pulses { part, most }, None, now).await?;
+        let mut bytes = [0; LONGEST_MADE];
+        let given = copy(&mut self.cage, &mut bytes, length);
+        let pulses = given.and_then(|bytes| read_pulses(bytes, into).map_err(|Bad| End::Nonsense));
+        pulses.inspect_err(|end| over(&mut self.screen.0.borrow_mut(), &mut self.device, *end))
     }
 
     /// How long its answer is, which is on the desk now.
@@ -594,6 +605,7 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::Micros
         | Request::Stop(_)
         | Request::KeepSending(_)
+        | Request::OnAir(_)
         | Request::Nfc(_)
         | Request::Rfid(_)
         | Request::ContactKey(_)

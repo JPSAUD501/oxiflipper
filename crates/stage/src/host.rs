@@ -8,9 +8,9 @@ use oxiflipper_design::{
     is_same_name, leap, within,
 };
 use oxiflipper_kit::{
-    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, MOST_FACTS,
-    News, Next, OldFile, Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With, file_named,
-    name_of, shipped_name,
+    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, MADE,
+    MOST_FACTS, News, Next, OldFile, Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With,
+    file_named, name_of, shipped_name, signal::Pulse,
 };
 use oxiflipper_ui::{
     App as Screen, Change as Shown, Device, End, Favorites, Language as Spoken, Nature, NoWork, Says, Settings,
@@ -424,6 +424,18 @@ impl<A: App> Host<A> {
             let mut samples = [0; SAMPLES];
             let count = self.call(|app, with| app.samples(&mut samples, with));
             self.world.speaker.feed(stream, &samples[..count], now);
+        }
+    }
+
+    /// Asks for the pulses of a signal that goes out while the app makes it.
+    pub fn make(&mut self) {
+        let now = self.world.age();
+        // An app that begins again each time that it is asked is asked again later.
+        for _ in 0..64 {
+            let Some((part, room)) = self.world.bench.hungry(now) else { return };
+            let mut pulses = [Pulse::low(0); MADE];
+            let count = self.call(|app, with| app.pulses(part, &mut pulses[..room], with));
+            self.world.bench.feed(part, &pulses[..count.min(room)]);
         }
     }
 

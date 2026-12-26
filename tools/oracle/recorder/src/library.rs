@@ -88,7 +88,7 @@ fn pulses(oracle: &mut Oracle) -> Vec<Case> {
         questions.push(format!("filter {} {}", chance.one_of(&[0, 30, 50]), words(&heard)));
         // A timer gives two at a time, and those are not of the same level.
         let pairs: Vec<i32> =
-            heard.chunks_exact(2).flat_map(|pair| [pair[0], -pair[0].signum() * pair[1].abs()]).collect();
+            heard.as_chunks().0.iter().flat_map(|&[first, next]| [first, -first.signum() * next.abs()]).collect();
         questions.push(format!("join {}", words(&pairs)));
     }
     let mut cases = Vec::new();
