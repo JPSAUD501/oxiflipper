@@ -802,7 +802,13 @@ impl Area for Subghz {
             GoesOn::Recording => Signal::Working,
             GoesOn::Listening => self.listens(),
         });
-        Nature { says, end, is_awaited, stays_open: keeps.is_some(), keeps, ..Nature::STILL }
+        // How far it may send is for whoever answers for it.
+        let is_only_for_person = match place.screen {
+            Screen::Region => place.row > 0,
+            Screen::Allow { .. } => true,
+            _ => false,
+        };
+        Nature { says, end, is_awaited, is_only_for_person, stays_open: keeps.is_some(), keeps, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
