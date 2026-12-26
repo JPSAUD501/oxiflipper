@@ -14,6 +14,7 @@ oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 
 [dev-dependencies]
+embassy-futures.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-client.workspace = true
 oxiflipper-files.workspace = true
