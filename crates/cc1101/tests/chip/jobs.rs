@@ -423,6 +423,10 @@ fn a_preset_from_a_file_only_sets_what_is_a_setting() {
     assert_eq!(read(&[0x08, 0x05]), Err(Problem::Packets));
     assert_eq!(Preset::<Direct>::read(&[0x08, 0x32, 0, 0, 0x6F, 0, 0, 0, 0, 0, 0, 0]), Err(Problem::Power(0x6F)));
     for length in 0..2 + end.len() {
-        assert_eq!(Preset::<Direct>::read(&[&[0x08, 0x32][..], &end].concat()[..length]), Err(Problem::Short), "{length}");
+        assert_eq!(
+            Preset::<Direct>::read(&[&[0x08, 0x32][..], &end].concat()[..length]),
+            Err(Problem::Short),
+            "{length}"
+        );
     }
 }

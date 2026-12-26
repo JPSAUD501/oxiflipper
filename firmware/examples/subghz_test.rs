@@ -25,8 +25,8 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_design::Key;
 use oxiflipper_parts::{identity, keys::Contacts};
 use oxiflipper_ports::{
-    Antenna, Barred, Exchange, Heard, LONGEST_PACKET, Limits, Listening, Permit, Radio, Sender, Stop, Tuning,
-    Unheard, Unsent, Untuned,
+    Antenna, Barred, Exchange, Heard, LONGEST_PACKET, Limits, Listening, Permit, Radio, Sender, Stop, Tuning, Unheard,
+    Unsent, Untuned,
 };
 use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_subghz::{Preset, SILENCE};
@@ -194,8 +194,7 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
         : [[AtomicU32; 512]; 2] = [const { [const { AtomicU32::new(0) }; 512] }; 2]
     );
     let rings = &mut Rings::new(defmt::unwrap!(memory));
-    let samples: Option<&'static mut _> =
-        cortex_m::singleton!(: [AtomicU16; 512] = [const { AtomicU16::new(0) }; 512]);
+    let samples: Option<&'static mut _> = cortex_m::singleton!(: [AtomicU16; 512] = [const { AtomicU16::new(0) }; 512]);
     let samples: &[AtomicU16; 512] = defmt::unwrap!(samples);
     let airtime = airtime();
     let region = region(factory, Some(&FILE));
@@ -211,7 +210,10 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
         let mut bench = shared.bench.take().await;
         radio!(radio = bench, rings, law, None);
         let radio: &mut dyn Radio = &mut radio;
-        found.is("the file of the phone gives the country", radio.region().is_some_and(|region| region.country == *b"BR"));
+        found.is(
+            "the file of the phone gives the country",
+            radio.region().is_some_and(|region| region.country == *b"BR"),
+        );
         found.is("there is no module", !radio.has_module());
         let outside = radio.tune(&Tuning { from: Antenna::Outside, ..at(REMOTE, am650()) });
         found.is("and none is made up", outside == Err(Untuned::NoModule));
@@ -355,10 +357,8 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
         found.is("a packet goes out", sent == Ok(()));
         let long = exchange.send(&[0; LONGEST_PACKET + 1], Limits::Region, permit, &stop).await;
         found.is("one that is too long does not", long == Err(Unheard::Length));
-        let half = select(
-            exchange.send(&[0x55; LONGEST_PACKET], Limits::Region, permit, &stop),
-            Timer::after_millis(20),
-        );
+        let half =
+            select(exchange.send(&[0x55; LONGEST_PACKET], Limits::Region, permit, &stop), Timer::after_millis(20));
         found.is("one is dropped halfway", matches!(half.await, Either::Second(())));
         let nothing = select(exchange.hear(&mut [0; LONGEST_PACKET]), Timer::after_millis(20)).await;
         found.is("and it listens again for packets", matches!(nothing, Either::Second(())));

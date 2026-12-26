@@ -3,8 +3,7 @@
 //! One job after another, by somebody who does not know what the chip was doing.
 
 use oxiflipper_cc1101::{
-    Airtime, Direct, Frequency, LONGEST_PACKET, Payload, Place, Preset, Range, Refusal, Rules, Station,
-    Trouble, Tuner,
+    Airtime, Direct, Frequency, LONGEST_PACKET, Payload, Place, Preset, Range, Refusal, Rules, Station, Trouble, Tuner,
 };
 
 use crate::pretend::Bench;

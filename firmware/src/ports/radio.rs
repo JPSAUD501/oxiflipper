@@ -12,7 +12,9 @@ use core::{
     task::{Context, Poll},
 };
 
-use oxiflipper_cc1101::{self as cc1101, Airtime, Direct, Frequency, Place, Preset, Range, Refusal, Rules, Station, Trouble};
+use oxiflipper_cc1101::{
+    self as cc1101, Airtime, Direct, Frequency, Place, Preset, Range, Refusal, Rules, Station, Trouble,
+};
 use oxiflipper_ports::{
     Antenna, Band, Barred, Ear, Emitter, Gone, LONGEST_PACKET, Limits, Meter, Packet, Packets, Radio, Region, Tuning,
     Unheard, Untuned, Used,
@@ -89,11 +91,7 @@ impl<'b> SubGhz<'b> {
         self.go(Used::Inside, &tune)
     }
 
-    fn go(
-        &mut self,
-        to: Used,
-        tune: impl Fn(&mut (dyn Side + 'b)) -> Result<(), Trouble>,
-    ) -> Result<Used, Untuned> {
+    fn go(&mut self, to: Used, tune: impl Fn(&mut (dyn Side + 'b)) -> Result<(), Trouble>) -> Result<Used, Untuned> {
         if to == Used::Outside && self.outside.is_none() {
             return Err(Untuned::NoModule);
         }
