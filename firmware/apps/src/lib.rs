@@ -6,6 +6,8 @@
 #![no_std]
 #![allow(unsafe_code)]
 
+mod memory;
+
 use core::{arch::asm, cell::UnsafeCell, mem::MaybeUninit, panic::PanicInfo};
 
 use oxiflipper_calls::{Call, DESK, Firmware, TooMuch, Writer};
