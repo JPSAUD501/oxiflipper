@@ -1,8 +1,12 @@
-# A gate opens, from the favorites: OK goes down, and the code goes out for as long as it is held.
+# A gate is opened from the favorites.
 wait 600
 press ok
-wait 1500
+wait 200
+screen subghz.gate
+wait 1000
 hold ok 1200
-wait 1500
+wait 1800
 press back
-wait 1200
+wait 100
+screen home.favorites
+wait 1000

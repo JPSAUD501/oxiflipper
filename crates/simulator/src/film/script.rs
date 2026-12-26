@@ -2,11 +2,15 @@
 
 //! The text of a film: one thing on each line, in the order in which it happens. `films/README.md` says what there is.
 
-use std::str::{FromStr, SplitWhitespace};
+use std::{
+    iter,
+    str::{FromStr, SplitWhitespace},
+};
 
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ibutton::Rom;
 use oxiflipper_infrared::{Message, Protocol};
+use oxiflipper_rfid::Card;
 use oxiflipper_ui::BadCard;
 
 /// How long a finger is on a key for a press, and how long it is off after that. In milliseconds. Assumed: a person who
@@ -59,6 +63,8 @@ pub enum Event {
     Remote(Message),
     /// The remote of a gate does, with this in 24 bits.
     Gate(u64),
+    /// What is on the back of the device, where it reads badges of 125 kHz.
+    Badge(Badge),
     /// A contact key is held to the pins, or taken away.
     ContactKey(Option<Rom>),
     /// The device is held to a reader while it is a contact key.
@@ -75,6 +81,13 @@ pub enum Event {
     Comes(String),
     /// The dolphin has this level, and is this angry.
     Dolphin(u8, u8),
+}
+
+pub enum Badge {
+    Card(Card),
+    /// One that has nothing on it yet.
+    Blank,
+    Away,
 }
 
 pub enum Slot {
@@ -124,25 +137,20 @@ fn acts(line: &str) -> Result<Vec<Act>, String> {
     let what = words.next().unwrap_or_default();
     let one = match what {
         "press" => {
-            let mut acts = Vec::new();
-            let mut count = 0;
+            let mut keys: Vec<Key> = Vec::new();
             for word in words {
                 // A number is for the key before it.
-                let (key, times) = match word.strip_prefix('x').map(str::parse::<usize>) {
-                    Some(Ok(times)) if count > 0 => (None, times.saturating_sub(1)),
-                    _ => (Some(key(word)?), 1),
-                };
-                let press = key.map_or_else(
-                    || acts.iter().rev().find_map(|act| if let Act::Up(key) = act { Some(*key) } else { None }),
-                    Some,
-                );
-                let Some(key) = press else { return Err("which key?".into()) };
-                for _ in 0..times {
-                    acts.extend([Act::Down(key), Act::Wait(TAP), Act::Up(key), Act::Wait(APART)]);
+                match (word.strip_prefix('x').and_then(|times| times.parse::<usize>().ok()), keys.last().copied()) {
+                    (Some(times), Some(last)) => keys.extend(iter::repeat_n(last, times.saturating_sub(1))),
+                    _ => keys.push(key(word)?),
                 }
-                count += 1;
             }
-            return if acts.is_empty() { Err("which key?".into()) } else { Ok(acts) };
+            let press = |key| [Act::Down(key), Act::Wait(TAP), Act::Up(key), Act::Wait(APART)];
+            return if keys.is_empty() {
+                Err("which key?".into())
+            } else {
+                Ok(keys.into_iter().flat_map(press).collect())
+            };
         }
         "hold" => {
             let (key, time) = (key(next(&mut words)?)?, number(&mut words)?);
@@ -181,6 +189,15 @@ fn event(what: &str, words: &mut SplitWhitespace<'_>) -> Result<Event, String> {
             let key = next(words)?;
             Event::Gate(u64::from_str_radix(key, 16).map_err(|_| format!("{key} is no hexadecimal number"))?)
         }
+        "badge" => Event::Badge(match next(words)? {
+            "away" => Badge::Away,
+            "blank" => Badge::Blank,
+            name => {
+                let protocol = oxiflipper_rfid::Protocol::named(name).ok_or_else(|| format!("no badge is a {name}"))?;
+                let data = bytes(next(words)?).ok_or("the data of a badge has two digits for each byte")?;
+                Badge::Card(Card::new(protocol, &data).ok_or("a badge of that kind has other data")?)
+            }
+        }),
         "key" => Event::ContactKey(match next(words)? {
             "away" => None,
             number => Some(rom(number).ok_or_else(|| format!("{number} is not the number of a key"))?),
@@ -233,6 +250,10 @@ fn key(name: &str) -> Result<Key, String> {
 }
 
 fn rom(number: &str) -> Option<Rom> {
-    let bytes = u64::from_str_radix(number, 16).ok().filter(|_| number.len() == 16)?;
-    Some(Rom(bytes.to_be_bytes()))
+    bytes(number)?.try_into().ok().map(Rom)
+}
+
+fn bytes(digits: &str) -> Option<Vec<u8>> {
+    let pair = |at| digits.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok());
+    (0..digits.len()).step_by(2).map(pair).collect()
 }

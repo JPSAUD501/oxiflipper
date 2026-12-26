@@ -15,9 +15,12 @@ use crate::sheet::{APART, DOT, EDGE, LIT, PAPER, is_dark};
 const SCALE: usize = 4;
 /// The same on a sheet, where many are side by side.
 const SHEET_SCALE: usize = 2;
-/// How often the picture is taken while the dots of a slow display still change, in milliseconds. A browser shows no more
-/// than this on most displays.
+/// How often the picture is taken while the dots of a slow display still change, in milliseconds. Most displays of a
+/// computer show no more than this.
 const SMEAR_STEP: u32 = 20;
+/// The least time that a picture of the film stays, in milliseconds. A browser takes 10 or less for a mistake and stays
+/// for 100, and then the film is slower than the device was.
+const SHORTEST: u32 = 20;
 /// How long the last picture stays before the film begins again, in milliseconds.
 const END: u32 = 1_500;
 
@@ -188,7 +191,7 @@ impl Dots {
 
 /// Writes the film, at the speed that it had. `smear` is how slow the display is: see [`Dots`].
 pub fn write(reel: &Reel, smear: u32, path: &Path) -> Result<(), Box<dyn Error>> {
-    let pictures = pictures(reel, smear);
+    let pictures = in_time(pictures(reel, smear));
     let Some((_, first)) = pictures.first() else { return Err("the film has no picture".into()) };
     let (width, height) = (first.width, first.dots.len() / first.width);
     let whole = Part { left: 0, top: 0, width, height };
@@ -246,6 +249,20 @@ fn pictures(reel: &Reel, smear: u32) -> Vec<(u32, Picture)> {
         }
     }
     all
+}
+
+/// None shorter than [`SHORTEST`]. What a short one needs is taken from the next, and one that has no time left is only in
+/// the strip, so the film never falls behind.
+fn in_time(all: Vec<(u32, Picture)>) -> Vec<(u32, Picture)> {
+    let mut kept: Vec<(u32, Picture)> = Vec::new();
+    let next: Vec<_> = all.iter().skip(1).map(|(at, _)| Some(*at)).chain([None]).collect();
+    for ((at, picture), next) in all.into_iter().zip(next) {
+        let start = kept.last().map_or(at, |(last, _)| at.max(last + SHORTEST));
+        if next.is_none_or(|next| next > start) {
+            kept.push((start, picture));
+        }
+    }
+    kept
 }
 
 /// Writes all pictures that were not as the one before, with the time in seconds and the keys that were down, as many

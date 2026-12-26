@@ -10,9 +10,7 @@ use oxiflipper_ports::{Files, Saving, Stop};
 use oxiflipper_signal::Carrier;
 use oxiflipper_ui::Ending;
 
-use super::{
-    Failure, Kept, OTHER, Ports, Result, ending, go_out, next, open, path_of, replace, scan,
-};
+use super::{Failure, Kept, OTHER, Ports, Result, ending, go_out, next, open, path_of, replace, scan};
 use crate::{
     Found, Held, Looks, Reason,
     light::Unlit,

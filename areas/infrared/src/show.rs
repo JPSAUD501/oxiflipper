@@ -3,7 +3,8 @@
 //! What more than one part shows, and the pieces that all screens are made of.
 
 use oxiflipper_design::{
-    Action, Commands, Content, Detail, Found as Card, Icon, Keyboard, Line, List, Message, Name, Page, Picture, Row, View,
+    Action, Commands, Content, Detail, Found as Card, Icon, Keyboard, Line, List, Message, Name, Page, Picture, Row,
+    View,
 };
 use oxiflipper_ui::{Both, Choice, Language, Shown, Sight, Target, words::common};
 

@@ -91,9 +91,7 @@ impl Infrared {
             | Screen::Climate { .. }
             | Screen::Sending { .. }
             | Screen::Sent { .. } => Remote::PART,
-            Screen::Kinds { .. }
-            | Screen::SetIt
-            | Screen::Learn { .. } => Learning::PART,
+            Screen::Kinds { .. } | Screen::SetIt | Screen::Learn { .. } => Learning::PART,
             // A program gets its answer from the part that heard it. It is for the person from the first key on.
             Screen::Learned { .. } if self.gave.operation.is_some() => self.on,
             Screen::Learned { .. } | Screen::Names { .. } | Screen::Writing(Write::New(_) | Write::Learned, _) => {

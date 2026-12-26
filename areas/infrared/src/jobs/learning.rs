@@ -10,8 +10,7 @@ use oxiflipper_storage::File;
 use oxiflipper_ui::{Choice, Ending};
 
 use super::{
-    DRAFT, FNV, Failure, OTHER, Ports, Result, digest, ending, go_out, library::Shelf,
-    open_draft, path_of, recorded,
+    DRAFT, FNV, Failure, OTHER, Ports, Result, digest, ending, go_out, library::Shelf, open_draft, path_of, recorded,
 };
 use crate::{
     ASSETS, Found, HearAs, Hearing, Held, Reason,

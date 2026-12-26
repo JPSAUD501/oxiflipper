@@ -2095,7 +2095,6 @@ pub struct FileMove {
     #[prost(enumeration = "OnTaken", tag = "3")]
     pub on_taken: i32,
     /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number.
-    /// Not between the card and a disk image.
     #[prost(bool, tag = "4")]
     pub merge: bool,
 }
@@ -2108,7 +2107,7 @@ pub struct FileMoveResult {
     #[prost(uint32, tag = "2")]
     pub renamed: u32,
 }
-/// Takes the files out of an archive: .tar, .tar.gz, .tgz or .ths.
+/// Takes the files out of a .tar archive.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FileUnpack {
     #[prost(string, tag = "1")]
@@ -2128,8 +2127,8 @@ pub struct FileUnpackResult {
 pub struct FileDelete {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash, or in a
-    /// disk image, is answered with UNSUPPORTED.
+    /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash is
+    /// answered with UNSUPPORTED.
     #[prost(bool, tag = "2")]
     pub for_good: bool,
 }
@@ -2172,21 +2171,6 @@ pub struct TrashEmptyResult {
     /// How many things are still in the trash.
     #[prost(uint32, tag = "2")]
     pub left: u32,
-}
-/// Puts a file, or a folder with all that is in it, into a new .tar archive, which "file.unpack" opens. It is not packed any
-/// smaller. When it stops halfway, nothing of the archive is left.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FilePack {
-    #[prost(string, tag = "1")]
-    pub path: ::prost::alloc::string::String,
-    /// The whole path of the archive, with its name.
-    #[prost(string, tag = "2")]
-    pub to: ::prost::alloc::string::String,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FilePackResult {
-    #[prost(uint32, tag = "1")]
-    pub files: u32,
 }
 /// What to do when something has that name already.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -5510,7 +5494,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -5566,8 +5550,6 @@ pub mod request {
         TrashRestore(super::TrashRestore),
         #[prost(message, tag = "28")]
         TrashEmpty(super::TrashEmpty),
-        #[prost(message, tag = "29")]
-        FilePack(super::FilePack),
         #[prost(message, tag = "40")]
         LookThemes(super::LookThemes),
         #[prost(message, tag = "41")]
@@ -6284,7 +6266,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 220, 221, 222, 223, 224, 225, 226, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -6316,8 +6298,6 @@ pub mod job {
             TrashRestore(super::super::TrashRestoreResult),
             #[prost(message, tag = "28")]
             TrashEmpty(super::super::TrashEmptyResult),
-            #[prost(message, tag = "29")]
-            FilePack(super::super::FilePackResult),
             #[prost(message, tag = "40")]
             LookThemes(super::super::LookThemesResult),
             #[prost(message, tag = "41")]

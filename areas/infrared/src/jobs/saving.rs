@@ -25,13 +25,7 @@ use crate::{
 };
 
 /// Does a work of the part that saves to its end, or until it is told to stop.
-pub async fn run_saving(
-    work: &Work,
-    ports: Ports<'_>,
-    held: &mut Held,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Ending {
+pub async fn run_saving(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
     let mut files = ports.files;
     let result = match work {
         Work::Draft { session } => stop.race(|| draft(&mut files, *session, held, tell)).await,

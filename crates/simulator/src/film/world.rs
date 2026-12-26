@@ -15,17 +15,20 @@ use oxiflipper_area_badusb as badusb;
 use oxiflipper_area_files as files;
 use oxiflipper_area_home as home;
 use oxiflipper_area_ibutton::{self as ibutton, Shelf};
+use oxiflipper_area_infrared as infrared;
 use oxiflipper_area_look::{self as look, Bench};
+use oxiflipper_area_rfid as rfid;
 use oxiflipper_area_settings as settings;
 use oxiflipper_area_subghz as subghz;
 use oxiflipper_area_update as update;
 use oxiflipper_bundle::{Parts, image, updater};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_infrared::{Message, Signal};
-use oxiflipper_ports::{Charge, Clock as _, Desk, Files, Permit as Lets, Slot, machine::Deed, serve};
+use oxiflipper_ports::{self as ports, Charge, Clock as _, Desk, Files, Permit as Lets, Slot, machine::Deed, serve};
 use oxiflipper_pretend::{self as pretend, Tasks};
-use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_rescue::{PAGE, Page};
+use oxiflipper_rfid::Card;
 use oxiflipper_shortcuts::{Brought, List, bring, each, edit};
 use oxiflipper_signal::{Pulse, Repeat};
 use oxiflipper_storage::{Error, Stamp, Storage};
@@ -38,7 +41,7 @@ use oxiflipper_update::Workspace;
 use super::{
     Shell, System,
     parts::{Chip, NoKeys, Pins, Slow, Wire},
-    script::{self, Event},
+    script::{self, Badge, Event},
 };
 
 type Held = oxiflipper_catalog::Held<pretend::Heap>;
@@ -76,7 +79,7 @@ macro_rules! facts {
     };
 }
 
-facts! { badusb Badusb files Files look Look subghz Subghz update Update }
+facts! { badusb Badusb files Files infrared Infrared look Look rfid Rfid subghz Subghz update Update }
 
 /// What is read of a card that was put in.
 struct Mounted {
@@ -98,6 +101,8 @@ pub struct Room {
     ending: Cell<Option<Ending>>,
     mounted: RefCell<Option<Result<Mounted, Error>>>,
     language: Cell<Language>,
+    /// Where infrared light goes out.
+    light: Cell<infrared::Light>,
 }
 
 impl Room {
@@ -116,6 +121,7 @@ impl Room {
             ending: Cell::new(None),
             mounted: RefCell::default(),
             language: Cell::new(language),
+            light: Cell::default(),
         })
     }
 
@@ -179,6 +185,33 @@ impl Room {
                     language: self.language.get(),
                 };
                 ended(subghz::work(&work, tools, held, stop, &running.tell()).await)
+            }
+            (Work::Infrared(work), Some(Held::Infrared(held))) => {
+                let (mut ear, mut emitter) = (self.device.ear.clone(), self.device.emitter.clone());
+                let pretend::Header { mut pins, mut power, .. } = self.device.header.clone();
+                let out = permit.as_ref().filter(|permit| permit.effect() == Effect::Sends).map(|permit| {
+                    let sender = ports::Sender::new(&mut emitter, permit, stop);
+                    infrared::Out { sender, light: &self.light, power: &mut power, permit }
+                });
+                let ports = infrared::Ports { files: Files::new(desk), ear: &mut ear, out, pins: &mut pins, clock };
+                let tell = running.tell();
+                match part {
+                    0 => infrared::run(&work, ports, held, stop, &tell).await,
+                    1 => infrared::run_learning(&work, ports, held, stop, &tell).await,
+                    2 => infrared::run_universal(&work, ports, held, stop, &tell).await,
+                    3 => infrared::run_editing(&work, ports, held, stop, &tell).await,
+                    4 => infrared::run_saving(&work, ports, held, stop, &tell).await,
+                    _ => infrared::run_agent(&work, ports, held, stop, &tell).await,
+                }
+            }
+            (Work::Rfid(work), _) => {
+                let (files, coil, tell) = (Files::new(desk), &mut self.device.coil.clone(), running.tell());
+                let ports = rfid::Ports { files, coil, clock, random, permit: permit.as_ref() };
+                ended(match part {
+                    0 => rfid::work(&work, ports, stop, &tell).await,
+                    1 => rfid::work_copying(&work, ports, stop, &tell).await,
+                    _ => rfid::work_tools(&work, ports, stop, &tell).await,
+                })
             }
             (Work::Ibutton(work), _) => {
                 let mut contact = Wire { pins: &self.pins, ear: self.device.ear.clone() };
@@ -316,7 +349,7 @@ impl<'r> World<'r> {
     /// The device was off, so nothing goes on any more. What it was doing is dropped where it was.
     pub fn restart(&mut self, why: &Restart) -> Result<(), String> {
         self.tasks = Tasks::new();
-        while let Poll::Ready(_) = self.room.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {}
+        while self.room.jobs.poll_news(&mut Context::from_waker(Waker::noop())).is_ready() {}
         self.room.told.borrow_mut().clear();
         self.room.back.borrow_mut().take();
         self.room.mounted.borrow_mut().take();
@@ -420,6 +453,8 @@ impl<'r> World<'r> {
             Work::Home(_)
                 | Work::Files(_)
                 | Work::Subghz(_)
+                | Work::Infrared(_)
+                | Work::Rfid(_)
                 | Work::Ibutton(_)
                 | Work::Badusb(_)
                 | Work::Look(_)
@@ -514,6 +549,11 @@ impl<'r> World<'r> {
                 device.radio.ear.give(gate(*key)?);
                 device.radio.ear.give_silence();
             }
+            Event::Badge(badge) => match badge {
+                Badge::Card(card) => device.coil.hold(chip(card)?),
+                Badge::Blank => device.coil.hold(pretend::T5577::blank()),
+                Badge::Away => drop(device.coil.take_away()),
+            },
             Event::ContactKey(rom) => self.room.pins.hold(*rom)?,
             Event::ContactReader => self.room.pins.ask(),
             Event::Cable(is_in) => {
@@ -560,6 +600,8 @@ impl<'r> World<'r> {
                 for (file, bytes) in package(name) {
                     device.card.put(&format!("update/new/{file}"), &bytes);
                 }
+                // A computer wrote to it, so it is another card from then on.
+                self.mount(shell);
             }
             Event::Comes(name) => {
                 let arrival = arrival(name).ok_or_else(|| format!("{name} does not come by itself"))?;
@@ -610,6 +652,16 @@ fn gate(key: u64) -> Result<Vec<Pulse>, String> {
     let code = Code::new(Protocol::Princeton, 24, key).ok_or("a gate has 24 bits")?.with(pace);
     let sender = Sender::new(&code, &Secret::None).map_err(|refused| format!("{refused:?}"))?;
     Ok(Repeat::new(sender, TIMES, || false).chain([Pulse::low(200_000)]).collect())
+}
+
+/// A badge that sends this, which is a chip as in most copies.
+fn chip(card: &Card) -> Result<pretend::T5577, String> {
+    let image = card.t5577().ok_or("no reader would hear that badge")?;
+    let mut blocks = [0; 8];
+    for (block, data) in blocks.iter_mut().zip(image.blocks()) {
+        *block = *data;
+    }
+    Ok(pretend::T5577::new(blocks))
 }
 
 /// A package of ours, whose version is this.

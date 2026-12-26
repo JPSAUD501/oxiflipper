@@ -12,7 +12,7 @@ cargo film gate films --held left      # and landscape or portrait
 
 `--set NAME=VALUE` changes a setting before the film, by its name in the file of the settings.
 
-It writes two kinds of picture. `gate.landscape.en.png` is the film, at true speed, for a browser or a phone. A program that knows no moving PNG shows its first picture. `gate.landscape.en.strip.1.png` has the single pictures beside each other, each with its time and with the keys that are down. Films are not committed, and the scripts are.
+It writes two kinds of picture. `gate.landscape.en.png` is the film, at true speed, for a browser or a phone. A program that knows no moving PNG shows its first picture. `gate.landscape.en.strip.1.png` has the single pictures beside each other, each with its time and with the keys that are down. The film has no picture shorter than 20 ms, because a browser slows down for those, and the strip has them all. Films are not committed, and the scripts are.
 
 It also says how long the longest wait of a key for a new picture was, which keys had none, and where the same picture was drawn again. While something moves by itself, any new picture counts as an answer. The times are of the loop of the firmware, and leave out what the chip needs to draw and to send a picture, which only a device can tell.
 
@@ -31,12 +31,13 @@ One thing on each line, in order. What comes after `#` is for the reader.
 | `screen subghz.ready` | The film fails if another screen is on, so that a script cannot get lost |
 | `film` | The film begins here, and what came before was the way to it |
 | `portrait: press down` | Only when it is held like this. `landscape:` is also for who holds it in the left hand |
-| `open home.more`, `open /subghz/Gate.sub` | A screen by its name, or a file |
+| `open home.more`, `open /ext/subghz/Gate.sub` | A screen by its name, or a file, as a computer does it. So the frame of a program is around it for two seconds |
 | `set lock.passcode ...` | A setting, by its name in the file of the settings |
 | `start`, `welcome` | It was off and starts, or it starts for the first time |
 | `app tetris` | All of the film is about this app of the store |
 | `remote NEC 4 8` | A remote sends this protocol, address and command |
 | `gate 5A7C31` | The remote of a gate sends this |
+| `badge EM4100 0A5C3F0122`, `badge blank`, `badge away` | A badge of 125 kHz is on the back, by its kind and its data, or an empty one |
 | `key 0123456789ABCDEF`, `key away` | A contact key is held to the pins, with these eight bytes |
 | `reader` | It is held to the reader of a door |
 | `cable in`, `card out`, `battery 9` | What it is told of those. A card can also be `bad` |

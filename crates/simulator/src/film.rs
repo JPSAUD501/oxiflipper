@@ -116,24 +116,34 @@ pub fn make(arguments: impl Iterator<Item = String>) -> Result<(), Box<dyn Error
         None => names()?,
     };
     fs::create_dir_all(&wanted.folder)?;
+    let mut failed = Vec::new();
     for name in names {
         let script = read(&name)?;
         for turn in &wanted.turns {
             for language in &wanted.languages {
                 let title = title(&name, *turn, *language);
-                let (reel, undone) = shoot(&script, *turn, *language, &wanted.settings)
-                    .map_err(|problem| format!("{title}, {problem}"))?;
-                let reel = reel.cut(wanted.from, wanted.to);
-                picture::write(&reel, wanted.smear, &wanted.folder.join(format!("{title}.png")))?;
-                picture::write_strip(&reel, &title, &wanted.folder)?;
-                println!("{title}: {}", reel.facts());
-                if !undone.is_empty() {
-                    println!("  nobody does this yet: {}", undone.join(", "));
+                // One that got lost says so, and the others are made all the same.
+                match shoot(&script, *turn, *language, &wanted.settings) {
+                    Ok((reel, undone)) => wanted.write(reel, &title, &undone)?,
+                    Err(problem) => failed.push(format!("{title}, {problem}")),
                 }
             }
         }
     }
-    Ok(())
+    if failed.is_empty() { Ok(()) } else { Err(failed.join("\n").into()) }
+}
+
+impl Wanted {
+    fn write(&self, reel: Reel, title: &str, undone: &[String]) -> Result<(), Box<dyn Error>> {
+        let reel = reel.cut(self.from, self.to);
+        picture::write(&reel, self.smear, &self.folder.join(format!("{title}.png")))?;
+        picture::write_strip(&reel, title, &self.folder)?;
+        println!("{title}: {}", reel.facts());
+        if !undone.is_empty() {
+            println!("  nobody does this yet: {}", undone.join(", "));
+        }
+        Ok(())
+    }
 }
 
 fn title(name: &str, turn: Turn, language: Language) -> String {

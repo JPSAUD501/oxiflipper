@@ -1,0 +1,28 @@
+# A file gets another name, and is then thrown away.
+press right x3
+press down ok
+wait 500
+press down x4 ok
+wait 300
+film
+wait 400
+press ok
+screen files.item
+wait 400
+press down x3 ok
+screen files.name
+wait 400
+press down x2 right x4 ok
+landscape: press up x2 right x3 down x4
+portrait: press down x4
+wait 200
+press ok
+wait 2500
+screen files.item
+press down x4
+wait 400
+press ok
+screen files.delete
+wait 600
+press down ok
+wait 2500

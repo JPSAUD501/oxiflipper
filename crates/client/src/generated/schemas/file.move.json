@@ -28,7 +28,7 @@
       },
       "merge": {
         "type": "boolean",
-        "description": "When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number. Not between the card and a disk image."
+        "description": "When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number."
       }
     },
     "required": [

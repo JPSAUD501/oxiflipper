@@ -4,8 +4,7 @@
 //! of them.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Line, Message, Name, Picture, Row, Signal, Touch, View, leap,
-    step, within,
+    Action, Content, Detail, Icon, Key, Line, Message, Name, Picture, Row, Signal, Touch, View, leap, step, within,
 };
 use oxiflipper_protocol::oxi::{InfraredListenHearAs, Operation, ProblemCode, Request};
 use oxiflipper_ui::{Around, At, Change, Choice as _, Language, Shown, Step, Words, words::common};

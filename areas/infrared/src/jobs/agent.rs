@@ -19,13 +19,7 @@ use crate::{
 };
 
 /// Does a work that only a program asks for to its end, or until it is told to stop.
-pub async fn run_agent(
-    work: &Work,
-    ports: Ports<'_>,
-    held: &mut Held,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Ending {
+pub async fn run_agent(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
     let mut files = ports.files;
     let result = match work {
         Work::List { path, name, from } => {
@@ -129,9 +123,7 @@ async fn edited<'f>(
     };
     match edit {
         Edit::Insert { .. } | Edit::Recognize { .. } => recognize(files, path, Some(at), held).await,
-        Edit::Replace { signal, .. } => {
-            replace(files, path, at, given(signal, held).ok_or(Reason::Gone)?).await
-        }
+        Edit::Replace { signal, .. } => replace(files, path, at, given(signal, held).ok_or(Reason::Gone)?).await,
         _ => change(files, path, at, edit, held).await,
     }
 }

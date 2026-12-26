@@ -67,6 +67,7 @@ cargo protocol                                  # the same, for the types made f
 ```
 
 - **A change someone can see** is looked at. Run `cargo screens` and open the images in `docs/screens`, in both languages and both ways to hold it. Add a new screen to the `scenes` of its area. When a piece of the design system changes, run `cargo gallery` and look at [its sheets](docs/design/gallery) whole: a change to one piece reaches every screen.
+- **What moves, or answers a key,** is looked at as a [film](crates/simulator/films/README.md). `cargo film gate films` plays a script of keys through the real shell, and says how long each key waited.
 - **"It compiles" says nothing about the hardware.** When a change touches a pin, a clock, a bus or a radio and was not tried on a device, say so in the pull request.
 - **Size counts.** Say in the pull request how much a new dependency or protocol added to the firmware.
 

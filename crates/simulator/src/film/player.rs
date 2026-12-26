@@ -20,6 +20,8 @@ use super::{
 /// How long the display has nothing on it while the device starts again, in milliseconds. Assumed: a chip that starts
 /// needs less, and a display that is told how to work needs some of it.
 const OFF: u32 = 400;
+/// When a script begins, in milliseconds after the device was on: by then the card was read and nothing moves.
+const SETTLED: u32 = 1_000;
 /// The number that says that the first start is over, so that a film begins at home.
 const START_IS_OVER: &str = "home.start: 5\n";
 
@@ -42,7 +44,8 @@ pub trait Hands {
 
 /// Plays all of it, and gives what there was to see. The error says the line.
 pub fn play(script: &Script, turn: Turn, mut hands: impl Hands) -> Result<Reel, String> {
-    let mut from = 0;
+    let begin = hands.now();
+    let mut from = begin;
     for line in script.lines.iter().filter(|line| line.is_for(turn)) {
         let now = hands.now();
         let done = match &line.act {
@@ -73,7 +76,7 @@ pub fn play(script: &Script, turn: Turn, mut hands: impl Hands) -> Result<Reel, 
             act => hands.does(act),
         };
         let done = done.and_then(|()| hands.problem().map_or(Ok(()), Err));
-        done.map_err(|problem| format!("line {}, after {now} ms: {problem}", line.number))?;
+        done.map_err(|problem| format!("line {}, after {} ms: {problem}", line.number, now - begin))?;
     }
     let end = hands.now();
     hands.reel().goes_on_until(end);
@@ -118,7 +121,7 @@ impl<'r> Device<'r> {
             device.set_one(setting)?;
         }
         device.world.greet(&mut device.shell);
-        device.go(0);
+        device.go(SETTLED);
         Ok(device)
     }
 
