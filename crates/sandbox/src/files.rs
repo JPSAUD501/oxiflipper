@@ -285,7 +285,8 @@ impl Files for Home<'_> {
     }
 }
 
-fn trouble(error: Error) -> Trouble {
+/// What an app hears when the card says this.
+pub fn trouble(error: Error) -> Trouble {
     match error {
         Error::Gone | Error::Unknown => Trouble::NoCard,
         Error::Full | Error::FolderFull | Error::TooLarge | Error::NoLog => Trouble::Full,

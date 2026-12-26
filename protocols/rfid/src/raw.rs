@@ -42,7 +42,7 @@ const HEADER: usize = 20;
 
 impl RawHeader {
     pub const fn new(demodulation: Demodulation) -> Self {
-        Self { field: demodulation.field(), chunk: Chunk::MOST as u32 }
+        Self { field: demodulation.field(), chunk: MOST as u32 }
     }
 
     pub fn bytes(&self) -> [u8; HEADER] {
@@ -170,10 +170,11 @@ impl RawReader {
     }
 }
 
-/// Collects waves until there are enough to write to the SD card.
+/// Collects waves until there are enough to write to the SD card, in memory of its own or in [somebody
+/// else's](Self::over).
 #[derive(Clone, Debug)]
-pub struct Chunk {
-    bytes: [u8; Self::START + Self::MOST],
+pub struct Chunk<B = [u8; START + MOST]> {
+    bytes: B,
     /// Without the first four bytes, which say it to whoever reads the file.
     length: usize,
 }
@@ -184,20 +185,30 @@ impl Default for Chunk {
     }
 }
 
+/// The same as upstream, which takes as much memory as the start of the file says to play it.
+const MOST: usize = 2048;
+const START: usize = 4;
+/// The most bytes that a wave takes.
+const WAVE: usize = 10;
+
 impl Chunk {
-    /// The same as upstream, which takes as much memory as the start of the file says to play it.
-    const MOST: usize = 2048;
-    const START: usize = 4;
-    /// The most bytes that a wave takes.
-    const WAVE: usize = 10;
-
     pub const fn new() -> Self {
-        Self { bytes: [0; Self::START + Self::MOST], length: 0 }
+        Self { bytes: [0; START + MOST], length: 0 }
     }
+}
 
+impl<'b> Chunk<&'b mut [u8]> {
+    /// What it gives is never longer than these. Four of them are its start.
+    pub fn over(bytes: &'b mut [u8]) -> Self {
+        let count = bytes.len().min(START + MOST);
+        Self { bytes: &mut bytes[..count], length: 0 }
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> Chunk<B> {
     /// False when there is no place for it: [`take`](Self::take) what there is and give it again.
     pub fn push(&mut self, wave: Wave) -> bool {
-        if self.length + Self::WAVE > Self::MOST {
+        if START + self.length + WAVE > self.bytes.as_ref().len() {
             return false;
         }
         for mut number in [wave.high, wave.period] {
@@ -211,14 +222,18 @@ impl Chunk {
     }
 
     fn put(&mut self, byte: u8) {
-        self.bytes[Self::START + self.length] = byte;
+        self.bytes.as_mut()[START + self.length] = byte;
         self.length += 1;
     }
 
     /// The bytes to add to the file, and nothing is left. They are none when there are no waves.
     pub fn take(&mut self) -> &[u8] {
         let length = core::mem::take(&mut self.length);
-        self.bytes[..Self::START].copy_from_slice(&(length as u32).to_le_bytes());
-        if length == 0 { &[] } else { &self.bytes[..Self::START + length] }
+        if length == 0 {
+            return &[];
+        }
+        let bytes = &mut self.bytes.as_mut()[..START + length];
+        bytes[..START].copy_from_slice(&(length as u32).to_le_bytes());
+        bytes
     }
 }

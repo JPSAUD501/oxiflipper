@@ -20,7 +20,7 @@ mod package;
 pub use cage::{Access, Cage, Left, Placed};
 pub use cover::{REGIONS, Region, cover, grain};
 pub use fault::Fault;
-pub use files::{Files, Home, Piece, Pieces};
+pub use files::{Files, Home, Piece, Pieces, trouble};
 pub use guest::{End, Guest, Now, Screen};
 pub use hardware::{Drivers, NoDrivers, Train};
 pub use package::{Allowed, Checked, Head, Package, Refusal, Sizes, load};

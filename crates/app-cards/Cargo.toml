@@ -1,0 +1,30 @@
+[package]
+name = "oxiflipper-app-cards"
+description = "What an app does with cards of 125 kHz, contact keys and 1-Wire"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embassy-futures.workspace = true
+embassy-sync.workspace = true
+oxiflipper-calls.workspace = true
+oxiflipper-design.workspace = true
+oxiflipper-edges.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-ibutton = { path = "../../protocols/ibutton" }
+oxiflipper-kit.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-rfid = { path = "../../protocols/rfid" }
+oxiflipper-sandbox.workspace = true
+oxiflipper-signal.workspace = true
+oxiflipper-storage.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+oxiflipper-pretend.workspace = true
+
+[lints]
+workspace = true

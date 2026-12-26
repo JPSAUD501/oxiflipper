@@ -5,13 +5,17 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use core::cell::RefCell;
+use core::future::poll_fn;
 use core::ops::{Deref, DerefMut};
+use core::task::{Context, Poll};
 
 use embassy_futures::yield_now;
 use embassy_sync::{
-    blocking_mutex::raw::RawMutex,
+    blocking_mutex::{Mutex as Shared, raw::RawMutex},
     mutex::{Mutex, MutexGuard},
     semaphore::{FairSemaphore, Semaphore, SemaphoreReleaser},
+    waitqueue::WakerRegistration,
 };
 
 /// A part that can be left ready for anybody, whatever its last user was in the middle of.
@@ -28,16 +32,61 @@ pub struct Turns<M: RawMutex, T: Rest> {
     /// Embassy's mutex remembers only one that waits, and two would wake each other without end.
     queue: FairSemaphore<M, PLACES>,
     part: Mutex<M, T>,
+    wishes: Shared<M, RefCell<Wishes>>,
+}
+
+/// Who waits, for the one that has the part.
+struct Wishes {
+    count: usize,
+    owner: WakerRegistration,
+}
+
+/// One that waits, until this is dropped.
+struct Wish<'t, M: RawMutex>(&'t Shared<M, RefCell<Wishes>>);
+
+impl<'t, M: RawMutex> Wish<'t, M> {
+    fn new(wishes: &'t Shared<M, RefCell<Wishes>>) -> Self {
+        wishes.lock(|wishes| {
+            let mut wishes = wishes.borrow_mut();
+            wishes.count += 1;
+            wishes.owner.wake();
+        });
+        Self(wishes)
+    }
+}
+
+impl<M: RawMutex> Drop for Wish<'_, M> {
+    fn drop(&mut self) {
+        self.0.lock(|wishes| wishes.borrow_mut().count -= 1);
+    }
 }
 
 impl<M: RawMutex, T: Rest> Turns<M, T> {
     /// It is at rest from here on.
     pub fn new(mut part: T) -> Self {
         part.rest();
-        Self { queue: FairSemaphore::new(1), part: Mutex::new(part) }
+        let wishes = Wishes { count: 0, owner: WakerRegistration::new() };
+        Self { queue: FairSemaphore::new(1), part: Mutex::new(part), wishes: Shared::new(RefCell::new(wishes)) }
+    }
+
+    /// Ready once somebody waits for the part. Only the one that has it asks, when it can do without: it drops its turn
+    /// then.
+    pub async fn wanted(&self) {
+        let look = |cx: &mut Context<'_>| {
+            self.wishes.lock(|wishes| {
+                let mut wishes = wishes.borrow_mut();
+                if wishes.count > 0 {
+                    return Poll::Ready(());
+                }
+                wishes.owner.register(cx.waker());
+                Poll::Pending
+            })
+        };
+        poll_fn(look).await;
     }
 
     pub async fn take(&self) -> Turn<'_, M, T> {
+        let _wish = Wish::new(&self.wishes);
         loop {
             if let Ok(place) = self.queue.acquire(1).await
                 && let Ok(part) = self.part.try_lock()

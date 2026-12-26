@@ -156,6 +156,11 @@ impl Chip {
         Some(told)
     }
 
+    /// Whether there is something to ask [`told`](Self::told) or [`has_lost`](Self::has_lost) for.
+    pub const fn has_news(&self) -> bool {
+        self.waiting > 0 || self.has_lost
+    }
+
     /// Whether a command came that nobody can be told of any more, since the last time that this was asked.
     pub const fn has_lost(&mut self) -> bool {
         core::mem::replace(&mut self.has_lost, false)

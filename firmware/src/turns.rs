@@ -36,6 +36,11 @@ impl<T: Rest> Turns<T> {
     pub fn try_take(&self) -> Option<Turn<'_, T>> {
         self.0.try_take().map(|part| Turn { part, _awake: sleep::stay_awake() })
     }
+
+    /// See [`oxiflipper_turns::Turns::wanted`].
+    pub async fn wanted(&self) {
+        self.0.wanted().await;
+    }
 }
 
 /// The part, and the clocks that it needs, until this is dropped.
