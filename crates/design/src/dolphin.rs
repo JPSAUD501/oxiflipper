@@ -5,6 +5,7 @@
 //! another one. Its [`curves`] are the whole of it, and take less room than a few pictures of it would.
 
 pub mod curves;
+pub(crate) mod leap;
 pub mod water;
 
 use crate::{Canvas, Ink, shape};
@@ -30,6 +31,8 @@ pub struct Dolphin {
     /// 1 when it faces right, -1 when it faces left, and between them while it turns around.
     pub width: f32,
     pub eye: Eye,
+    /// An old one has a bite out of the fin on its back.
+    pub is_bitten: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -39,15 +42,30 @@ pub struct Eye {
     pub up: f32,
     /// From 0, which is open, to 1.
     pub lid: f32,
-    /// It smiles, which is a shape of its own.
-    pub is_glad: bool,
+    pub mood: Mood,
+}
+
+/// Each has a shape of its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Mood {
+    #[default]
+    Calm,
+    Glad,
+    Cross,
 }
 
 impl Eye {
-    pub const OPEN: Self = Self { ahead: 0.0, up: 0.0, lid: 0.0, is_glad: false };
+    pub const OPEN: Self = Self { ahead: 0.0, up: 0.0, lid: 0.0, mood: Mood::Calm };
     pub const SHUT: Self = Self { lid: 1.0, ..Self::OPEN };
-    pub const GLAD: Self = Self { is_glad: true, ..Self::OPEN };
+    pub const GLAD: Self = Self { mood: Mood::Glad, ..Self::OPEN };
+    pub const CROSS: Self = Self { mood: Mood::Cross, ..Self::OPEN };
+    pub const UP: Self = Self { up: 1.0, ..Self::OPEN };
+    pub const DOWN: Self = Self { up: -2.0, ..Self::OPEN };
 }
+
+/// The corners of the fin on its back that a bite moves, from this one on.
+const BITTEN: usize = 5;
+const BITE: [(i16, i16); 2] = [(508, 229), (547, 210)];
 
 /// Into how many pieces the line of the body is cut, and the one that stays where it is whatever the pose.
 const PIECES: usize = 40;
@@ -169,6 +187,11 @@ impl Corners {
         }
     }
 
+    fn clear_around(&mut self, canvas: &mut Canvas<'_>) {
+        shape::clear_around(canvas, &self.corners[..self.count]);
+        self.count = 0;
+    }
+
     /// Fills it, and begins the next one.
     fn fill(&mut self, canvas: &mut Canvas<'_>, ink: Ink) {
         shape::fill(canvas, &self.corners[..self.count], ink);
@@ -178,7 +201,18 @@ impl Corners {
 
 impl Dolphin {
     pub const fn new(x: f32, y: f32, size: f32) -> Self {
-        Self { at: (x, y), size, heading: 0.0, bend: 14.0, tail: 0.0, nod: 0.0, fin: 40.0, width: 1.0, eye: Eye::OPEN }
+        Self {
+            at: (x, y),
+            size,
+            heading: 0.0,
+            bend: 14.0,
+            tail: 0.0,
+            nod: 0.0,
+            fin: 40.0,
+            width: 1.0,
+            eye: Eye::OPEN,
+            is_bitten: false,
+        }
     }
 
     /// Which way the beak is from this piece of it.
@@ -189,19 +223,40 @@ impl Dolphin {
         self.heading + self.bend * (at - MIDDLE as f32 / PIECES as f32) + self.nod * head - self.tail * tail
     }
 
+    /// Where a part of it is on the canvas, by how far from the beak and how far to the back, in parts of its size.
+    pub fn place(&self, at: f32, up: f32) -> (f32, f32) {
+        Spine::new(self).place(at, up)
+    }
+
+    /// The body, the fin on its back and the one at its tail.
+    fn outline(&self, spine: &Spine, mut give: impl FnMut(&mut Corners)) {
+        let mut corners = Corners::new();
+        let at = |piece: usize| piece as f32 / PIECES as f32;
+        (0..=PIECES).for_each(|piece| corners.add(spine.place(at(piece), far(&BACK_CUT, piece))));
+        (0..=PIECES).rev().for_each(|piece| corners.add(spine.place(at(piece), -far(&BELLY_CUT, piece))));
+        give(&mut corners);
+        for (index, (at, up)) in BACK_FIN.into_iter().enumerate() {
+            let bite = if self.is_bitten { BITE.get(index.wrapping_sub(BITTEN)) } else { None };
+            let (at, up) = bite.copied().unwrap_or((at, up));
+            corners.add(spine.place(part(at), part(up)));
+        }
+        give(&mut corners);
+        TAIL_FIN.iter().for_each(|(at, up)| corners.add(spine.place(part(*at), part(*up))));
+        give(&mut corners);
+    }
+
+    /// The same over something else, with a light line around it.
+    pub fn draw_over(&self, canvas: &mut Canvas<'_>) {
+        self.outline(&Spine::new(self), |corners| corners.clear_around(canvas));
+        self.draw(canvas);
+    }
+
     /// Dark, with a light belly and a light eye. Whoever draws the water after it covers what is under that.
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let spine = Spine::new(self);
         let mut corners = Corners::new();
         let at = |piece: usize| piece as f32 / PIECES as f32;
-
-        (0..=PIECES).for_each(|piece| corners.add(spine.place(at(piece), far(&BACK_CUT, piece))));
-        (0..=PIECES).rev().for_each(|piece| corners.add(spine.place(at(piece), -far(&BELLY_CUT, piece))));
-        corners.fill(canvas, Ink::Dark);
-        for fin in [&BACK_FIN[..], &TAIL_FIN] {
-            fin.iter().for_each(|(at, up)| corners.add(spine.place(part(*at), part(*up))));
-            corners.fill(canvas, Ink::Dark);
-        }
+        self.outline(&spine, |corners| corners.fill(canvas, Ink::Dark));
 
         // The edge around the belly stays, and is about as thin as a dot.
         let edge = 1.05 / self.size;
@@ -240,8 +295,9 @@ impl Dolphin {
                 ahead: mix(self.eye.ahead, to.eye.ahead),
                 up: mix(self.eye.up, to.eye.up),
                 lid: mix(self.eye.lid, to.eye.lid),
-                is_glad: to.eye.is_glad,
+                mood: to.eye.mood,
             },
+            is_bitten: self.is_bitten,
         }
     }
 }
@@ -263,12 +319,13 @@ impl Eye {
         let corner = |middle: f32| shape::round(middle - across as f32 / 2.0);
         let (left, top, last) = (corner(x), corner(y), across - 1);
         let is_edge = |at: i32| across > 2 && (at == 0 || at == last);
-        if self.is_glad || self.lid > 0.8 {
+        let is_glad = self.mood == Mood::Glad;
+        if is_glad || self.lid > 0.8 {
             // A bow, which is open below when it is glad.
             for column in 0..across {
                 let rows = if is_edge(column) { 1..(across - 1).min(3) } else { 0..1 };
                 for from_bow in rows {
-                    let row = if self.is_glad { from_bow } else { across / 2 + 1 - from_bow };
+                    let row = if is_glad { from_bow } else { across / 2 + 1 - from_bow };
                     canvas.dot(left + column, top + row, Ink::Clear);
                 }
             }
@@ -283,7 +340,11 @@ impl Eye {
             for column in 0..across {
                 let is_pupil =
                     across > 2 && (ahead..ahead + across / 2).contains(&column) && (up..up + 2).contains(&row);
-                if !(is_edge(row) && is_edge(column) || is_pupil) {
+                // The brow of a cross one goes down to its beak.
+                let behind = if width > 0.0 { column } else { last - column };
+                let is_brow = self.mood == Mood::Cross && behind > 2 * row;
+                let is_corner = is_edge(row) && is_edge(column) && !(self.mood == Mood::Cross && row == 0);
+                if !(is_corner || is_pupil || is_brow) {
                     canvas.dot(left + column, top + row, Ink::Clear);
                 }
             }

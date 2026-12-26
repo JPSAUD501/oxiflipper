@@ -16,7 +16,7 @@ use core::cell::Cell;
 use oxiflipper_design::{
     Area, Canvas, Ink, Key, LINE, Moment, Motion,
     dolphin::{
-        Dolphin, Eye, sine,
+        Dolphin, Eye, Mood, sine,
         water::{Sea, Splash, Wading, nearest, turns},
     },
 };
@@ -542,7 +542,9 @@ impl Score {
     /// The pose with all that goes round, as the clock of the water has it.
     fn dolphin(&self, is_still: bool) -> Dolphin {
         let Pose { mut dolphin, beat, wave, hop, glad } = self.pose;
-        dolphin.eye.is_glad = glad > 0.5;
+        if glad > 0.5 {
+            dolphin.eye.mood = Mood::Glad;
+        }
         if is_still {
             return dolphin;
         }

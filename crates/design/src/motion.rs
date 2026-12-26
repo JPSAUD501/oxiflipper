@@ -8,8 +8,8 @@ use crate::{
     brand::{MARK, WORDMARK},
     canvas::{Area, Canvas},
     dolphin::{
-        Dolphin, Eye, sine,
-        water::{Sea, Splash, nearest},
+        leap::Leap,
+        water::{Sea, nearest},
     },
     drawing,
     frame::Ink,
@@ -36,91 +36,22 @@ fn ripple(at: i32) -> i32 {
     i32::from(at.rem_euclid(12) >= 6 && at.rem_euclid(12) < 10)
 }
 
-/// One leap out of the water, from the left to the right.
-struct Leap {
-    /// How large the dolphin is, and how deep its middle when nothing of it is to be seen.
-    size: f32,
-    deep: f32,
-    from: f32,
-    to: f32,
-    /// The row of the water.
-    sea: i32,
-    /// How far over the water its middle gets.
-    height: f32,
-    /// In milliseconds.
-    long: u32,
-    /// How hard it goes through the water, out of it and in again.
-    hits: [u8; 2],
-}
-
-impl Leap {
-    /// Where its middle is, `at` from 0 to 1.
-    fn middle(&self, at: f32) -> (f32, f32) {
-        let rise = self.height + self.deep;
-        (self.from + (self.to - self.from) * at, self.sea as f32 + self.deep - rise * 4.0 * at * (1.0 - at))
-    }
-
-    /// It points where it goes, and bends the other way as it goes in.
-    fn dolphin(&self, time: u32) -> Option<Dolphin> {
-        let at = (time < self.long).then(|| time as f32 / self.long as f32)?;
-        let (x, y) = self.middle(at);
-        // As steep as its way is at both ends, but it never stands on its beak.
-        let steep = 4.0 * (self.height + self.deep) / (self.to - self.from).max(1.0);
-        let most = (30.0 + 26.0 * steep).min(68.0);
-        let pose = Dolphin::new(x, y, self.size);
-        Some(Dolphin {
-            heading: most * (1.0 - 2.0 * at),
-            bend: 48.0,
-            tail: 20.0 * sine(at * 1.5 + 0.25),
-            fin: 25.0,
-            eye: Eye::GLAD,
-            ..pose
-        })
-    }
-
-    /// The water where it comes out and where it goes in again, `time` after this leap began. The one before it began so
-    /// long before, if there was one.
-    fn splashes(&self, clock: u32, time: u32, each: Option<u32>) -> [Splash; 2] {
-        // The part of its way at which its middle is as high as the water.
-        let part = self.deep / (self.height + self.deep) / 3.2;
-        [(part, self.hits[0]), (1.0 - part, self.hits[1])].map(|(at, strength)| {
-            let hits = (at * self.long as f32) as u32;
-            let ago = time.checked_sub(hits).or_else(|| Some(time + each?.checked_sub(hits)?)).filter(|ago| *ago <= clock);
-            ago.map_or(Splash::NONE, |ago| {
-                Splash { at: clock - ago, x: nearest(self.middle(at).0) as i16, over: 0, strength }
-            })
-        })
-    }
-
-    /// All of it, with the water, which is dark up to the column `done`.
-    fn draw(&self, canvas: &mut Canvas<'_>, clock: u32, time: u32, each: Option<u32>, done: i32) {
-        let splashes = self.splashes(clock, time, each);
-        let sea = Sea::new(self.sea, clock, &splashes);
-        let dolphin = self.dolphin(time);
-        if let Some(dolphin) = dolphin {
-            dolphin.draw(canvas);
-        }
-        sea.draw_drops(canvas);
-        let wades = dolphin.and_then(|dolphin| dolphin.wades(self.sea as f32 + 1.0 + sea.sinks(dolphin.at.0)));
-        Sea { wading: &[wades], dark_to: done, ..sea }.draw(canvas);
-    }
-}
-
 /// The device starts: the dolphin leaps over the sea, and leaves the name behind it.
 pub(crate) fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
     let portrait = canvas.is_portrait();
     let (width, sea_row) = (canvas.width(), canvas.height() - if portrait { 26 } else { 10 });
     let leap = Leap {
-        size: 34.0,
-        deep: 16.0,
         from: -6.0,
         to: (width + 6) as f32,
-        sea: sea_row,
+        row: sea_row,
         height: if portrait { 52.0 } else { 36.0 },
-        long: 12 * STEP,
+        size: 34.0,
+        at: 0,
+        takes: 12 * STEP,
         hits: [2, 3],
     };
-    let seen = leap.dolphin(age).map_or(width, |dolphin| nearest(dolphin.at.0) - 16);
+    let dolphin = leap.dolphin(age);
+    let seen = dolphin.map_or(width, |dolphin| nearest(dolphin.at.0) - 16);
     // In portrait it takes two lines: "Oxi" and "flipper".
     const FIRST: i32 = 23;
     let parts: &[(i32, i32, i32, i32)] = &if portrait {
@@ -136,7 +67,10 @@ pub(crate) fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
             }
         }
     }
-    leap.draw(canvas, age, age, None, 0);
+    if let Some(dolphin) = &dolphin {
+        dolphin.draw(canvas);
+    }
+    Sea::new(sea_row, age, &leap.splashes()).draw_around(canvas, dolphin.as_ref(), 0..width);
 }
 
 /// Takes the picture away: to a line, to a dot, and to nothing.
@@ -226,16 +160,27 @@ pub(crate) fn travel(canvas: &mut Canvas<'_>, percent: u8, age: u32) {
     // It goes forward by itself as well, so that it leaps from behind its place to over it.
     let reach = (width / 6).min(20);
     let from = done.clamp(reach, width - reach) - reach;
+    let round = age / EACH;
     let leap = Leap {
-        size: 22.0,
-        deep: 11.0,
         from: from as f32,
         to: (from + 2 * reach) as f32,
-        sea: sea_row,
+        row: sea_row,
         height: (sea_row - 9).clamp(4, 18) as f32,
-        long: LEAP,
+        size: 22.0,
+        at: round * EACH,
+        takes: LEAP,
         hits: [1, 1],
     };
-    leap.draw(canvas, age, age % EACH, Some(EACH), done);
+    let mut splashes = leap.splashes();
+    for splash in splashes.iter_mut().filter(|splash| round > 0 && splash.at > age) {
+        // What is left of the leap before this one.
+        splash.at -= EACH;
+    }
+    let dolphin = leap.dolphin(age);
+    if let Some(dolphin) = &dolphin {
+        dolphin.draw(canvas);
+    }
+    let sea = Sea { dark_to: done, ..Sea::new(sea_row, age, &splashes) };
+    sea.draw_around(canvas, dolphin.as_ref(), 0..width);
     canvas.fill(Area::new(0, sea_row + DEPTH - 1, width, 1), Ink::Dark);
 }

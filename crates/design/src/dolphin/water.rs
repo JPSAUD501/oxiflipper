@@ -5,6 +5,8 @@
 //! behind it. What is under the surface is not seen. All of it comes from the time alone, so nothing has to be kept from
 //! one picture to the next.
 
+use core::ops::Range;
+
 use super::{BACK_CUT, BELLY_CUT, Dolphin, PIECES, Spine, far, sine};
 use crate::{Area, Canvas, HEIGHT, Ink, WIDTH};
 
@@ -71,9 +73,17 @@ impl Dolphin {
             (last, count) = (piece, count + 1);
         }
         let first = first?;
+        // One that stands in it is as wide there as its body is thick.
+        let sides = |piece: usize| {
+            let (back, belly) = (place(piece, far(&BACK_CUT, piece)).0, place(piece, -far(&BELLY_CUT, piece)).0);
+            (back.min(belly), back.max(belly))
+        };
+        let ((left, right), (other_left, other_right)) = (sides(first), sides(last));
+        let (left, right) = (left.min(other_left), right.max(other_right));
+        let (front, back) = if self.width < 0.0 { (left, right) } else { (right, left) };
         // What dives or leaps goes through it with a small part of itself, and moves less of it to the side.
         let pace = (count as f32 / (PIECES as f32 * 0.4)).min(1.0);
-        Some(Wading { front: place(first, 0.0).0, back: place(last, 0.0).0, pace })
+        Some(Wading { front, back, pace })
     }
 }
 
@@ -219,6 +229,11 @@ impl<'a> Sea<'a> {
 
     /// The surface, and nothing of what is under it. What lies in the water is drawn before.
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        self.draw_in(canvas, 0..canvas.width());
+    }
+
+    /// The same in some of the columns.
+    pub fn draw_in(&self, canvas: &mut Canvas<'_>, columns: Range<i32>) {
         let width = canvas.width();
         // It climbs onto what is just over it: there is no light between the two.
         let climbs = |x: i32| {
@@ -230,7 +245,7 @@ impl<'a> Sea<'a> {
         for (row, x) in rows.iter_mut().zip(-1..=width) {
             *row = climbs(x);
         }
-        for x in 0..width {
+        for x in columns.start.max(0)..columns.end.min(width) {
             let [before, row, after] = [0, 1, 2].map(|next| rows[x as usize + next]);
             // No dot of it stands alone.
             let row = if before == after { before } else { row };
@@ -249,6 +264,13 @@ impl<'a> Sea<'a> {
                 }
             }
         }
+    }
+
+    /// The drops, and the water around somebody who is drawn already, in some of the columns.
+    pub fn draw_around(&self, canvas: &mut Canvas<'_>, dolphin: Option<&Dolphin>, columns: Range<i32>) {
+        self.draw_drops(canvas);
+        let wades = dolphin.and_then(|dolphin| dolphin.wades((self.row + 1) as f32 + self.sinks(dolphin.at.0)));
+        Sea { wading: &[wades], ..*self }.draw_in(canvas, columns);
     }
 
     /// The drops of every splash. What the water covers is drawn before it.
