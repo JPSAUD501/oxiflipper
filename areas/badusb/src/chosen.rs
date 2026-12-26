@@ -522,6 +522,15 @@ impl Choosing {
         }
     }
 
+    /// The rows of the other way to the computer.
+    pub fn scenes_with(give: &mut dyn FnMut(&'static str, Self, Options)) {
+        for (words, setting) in [("bluetooth", Setting::Way), ("pairings", Setting::Pairings)] {
+            let page = Page::Options { selected: setting.row_of(Way::Bluetooth), now: Now::Nothing };
+            let options = Options { by: Way::Bluetooth, ..Options::default() };
+            give(words, Self { from: From::Elsewhere, page }, options);
+        }
+    }
+
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         let options = |selected, now| Self { from: From::Elsewhere, page: Page::Options { selected, now } };
         give("", options(0, Now::Nothing));

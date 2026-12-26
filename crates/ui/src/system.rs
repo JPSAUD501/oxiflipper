@@ -66,7 +66,7 @@ pub trait Seats<R: Registry, M: Memory>: Sized + 'static {
 
     fn make(part: PartId, memory: &mut M) -> Result<Self, Lack>;
     /// Gives each scene of each area, which is made in the memory that it is then given.
-    fn scenes(give: &mut dyn FnMut(&'static str, &mut Make<'_, M, Self>));
+    fn scenes(give: &mut dyn FnMut(&'static str, &mut Make<'_, M, R::Options, Self>));
     fn screens(&self) -> &dyn Screens<R>;
     fn screens_mut(&mut self) -> &mut dyn Screens<R>;
     fn wake(&mut self, memory: &mut M) -> Result<(), Lack>;
@@ -81,9 +81,9 @@ pub trait Seats<R: Registry, M: Memory>: Sized + 'static {
     fn give_back(&mut self, held: Self::Held);
 }
 
-/// Makes something in this memory, when there is room for it.
+/// Makes something in this memory, when there is room for it, and sets the options that go with it.
 #[doc(hidden)]
-pub type Make<'a, M, T> = dyn FnMut(&mut M) -> Option<T> + 'a;
+pub type Make<'a, M, O, T> = dyn FnMut(&mut M, &mut O) -> Option<T> + 'a;
 
 /// What is at hand when something is done in an area.
 pub struct With<'a, 'b, R: Registry> {
@@ -197,9 +197,14 @@ impl<R: Registry + OnLine<0>, M: Memory + Default> System<R, M> {
         <<R as OnLine<0>>::Area as Area>::scenes(&mut |words, first| {
             give(words, Self { first: Seat::inline(first), ..Self::default() }.ready());
         });
+        <<R as OnLine<0>>::Area as Area>::scenes_with(&mut |words, first, own| {
+            let mut system = Self { first: Seat::inline(first), ..Self::default() };
+            *<R as OnLine<0>>::options_mut(&mut system.options) = own;
+            give(words, system.ready());
+        });
         R::Here::<M>::scenes(&mut |words, make| {
             let mut system = Self::default();
-            if let Some(here) = make(&mut system.memory) {
+            if let Some(here) = make(&mut system.memory, &mut system.options) {
                 system.put((0, Seating::Over), here, false);
                 give(words, system.ready());
             }
@@ -1551,11 +1556,21 @@ macro_rules! areas {
                 Err($crate::Lack::Not($crate::oxi::ProblemCode::NotFound))
             }
 
-            fn scenes(give: &mut dyn FnMut(&'static str, &mut $crate::Make<'_, M, Self>)) {
-                $(<$Name as $crate::Area>::scenes(&mut |words, area| {
-                    let mut area = Some(area);
-                    give(words, &mut |memory| $crate::Seat::of_scene(area.take()?, memory).map(Self::$Name));
-                });)*
+            fn scenes(give: &mut dyn FnMut(&'static str, &mut $crate::Make<'_, M, Options, Self>)) {
+                $(
+                    <$Name as $crate::Area>::scenes(&mut |words, area| {
+                        let mut area = Some(area);
+                        give(words, &mut |memory, _| $crate::Seat::of_scene(area.take()?, memory).map(Self::$Name));
+                    });
+                    <$Name as $crate::Area>::scenes_with(&mut |words, area, own| {
+                        let mut both = Some((area, own));
+                        give(words, &mut |memory, options| {
+                            let (area, own) = both.take()?;
+                            *<Areas as $crate::OnLine<{ AreaLine::$Name as usize }>>::options_mut(options) = own;
+                            $crate::Seat::of_scene(area, memory).map(Self::$Name)
+                        });
+                    });
+                )*
             }
 
             fn screens(&self) -> &dyn $crate::Screens<Areas> {

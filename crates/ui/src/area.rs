@@ -630,6 +630,9 @@ pub trait Area: Default + Stays + Sized {
     /// Gives each of its screens with made-up things in it, for the pictures of the documentation and the checks that go
     /// over all of them. The words say what is special about it, such as "empty", or are empty.
     fn scenes(give: &mut dyn FnMut(&'static str, Self));
+
+    /// The same for a screen that looks different when the person chose something else in the settings of the area.
+    fn scenes_with(_: &mut dyn FnMut(&'static str, Self, Self::Options)) {}
 }
 
 /// An area that is not begun. The device shows nothing of it.

@@ -745,6 +745,12 @@ impl Area for Badusb {
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         show::scenes(give);
     }
+
+    fn scenes_with(give: &mut dyn FnMut(&'static str, Self, Options)) {
+        Choosing::scenes_with(&mut |words, choosing, options| {
+            give(words, Self { screen: Screen::Choosing(choosing), ..Self::default() }, options);
+        });
+    }
 }
 
 impl Badusb {
