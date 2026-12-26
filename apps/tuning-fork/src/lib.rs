@@ -22,8 +22,6 @@ struct Words {
     change: &'static str,
     string: &'static str,
     strings: &'static str,
-    /// Between a number and its half.
-    point: char,
 }
 
 const WORDS: Both<Words> = Both {
@@ -36,7 +34,6 @@ const WORDS: Both<Words> = Both {
         change: "Change",
         string: "String",
         strings: "strings",
-        point: '.',
     },
     portuguese: Words {
         title: "Diapasão",
@@ -47,7 +44,6 @@ const WORDS: Both<Words> = Both {
         change: "Mudar",
         string: "Corda",
         strings: "cordas",
-        point: ',',
     },
 };
 
@@ -121,7 +117,7 @@ impl TuningFork {
                     let pitch = if part == 0 {
                         Line::from_format(format_args!("{hertz} Hz"))
                     } else {
-                        Line::from_format(format_args!("{hertz}{}{part} Hz", words.point))
+                        language.number(format_args!("{hertz}.{part} Hz"))
                     };
                     show(Row::new(*tones[at].name.of(language), action).detail(Detail::Text(pitch.as_str().into())));
                 }

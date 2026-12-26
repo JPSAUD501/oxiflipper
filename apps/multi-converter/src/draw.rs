@@ -2,6 +2,7 @@
 
 use oxiflipper_design::{Align, Canvas, LINE, Line, Weight, wrap};
 use oxiflipper_keypad::{Number, width};
+use oxiflipper_kit::Language;
 
 /// One of the two numbers, and the name of its unit.
 pub struct Side<'a> {
@@ -19,10 +20,11 @@ pub enum Value {
 
 impl Value {
     /// `room` is for a number that goes on.
-    pub fn text(&self, room: i32) -> Line {
+    pub fn text(&self, room: i32, language: Language) -> Line {
         match self {
-            Self::Text(text) => text.clone(),
-            Self::Number(number) => number.fitted(Number::ALL, room, Weight::Bold),
+            Self::Text(text) => language.number(text.as_str()),
+            // A comma is a dot wider than a point.
+            Self::Number(number) => language.number(number.fitted(Number::ALL, room - 1, Weight::Bold).as_str()),
             Self::Words(words) => Line::from_format(format_args!("{words}")),
         }
     }
@@ -36,11 +38,11 @@ impl Value {
 
 /// The number that is typed, and under it what it comes to. The name goes over its number, or before it when the lines
 /// are needed. `note` takes the place of the result for as long as the finger does not move on.
-pub fn draw(canvas: &mut Canvas<'_>, from: &Side<'_>, to: &Side<'_>, note: Option<&str>) {
+pub fn draw(canvas: &mut Canvas<'_>, from: &Side<'_>, to: &Side<'_>, note: Option<&str>, language: Language) {
     let mut room = canvas.area().inset(2, 0);
     room.take_top(1);
     let wide = room.width;
-    let texts = [from, to].map(|side| side.value.text(wide));
+    let texts = [from, to].map(|side| side.value.text(wide, language));
     let counts =
         [0, 1].map(|at| lines(texts[at].as_str(), [from, to][at].value.weight(texts[at].as_str(), wide), wide));
     let has_lines = (2 + counts[0] + counts[1]) * LINE <= room.height;

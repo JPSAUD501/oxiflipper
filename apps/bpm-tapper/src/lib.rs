@@ -26,7 +26,6 @@ struct Words {
     half: &'static str,
     taps: &'static str,
     gap: &'static str,
-    point: char,
 }
 
 const WORDS: Both<Words> = Both {
@@ -43,7 +42,6 @@ const WORDS: Both<Words> = Both {
         half: "Half",
         taps: "Taps",
         gap: "Last gap",
-        point: '.',
     },
     portuguese: Words {
         title: "Batidas por minuto",
@@ -58,7 +56,6 @@ const WORDS: Both<Words> = Both {
         half: "Metade",
         taps: "Toques",
         gap: "Intervalo",
-        point: ',',
     },
 };
 
@@ -84,9 +81,9 @@ enum Entry {
 const ENTRIES: [Entry; 7] =
     [Entry::GoOn, Entry::Again, Entry::Bpm, Entry::Double, Entry::Half, Entry::Taps, Entry::Gap];
 
-fn written(bpm: Option<Bpm>, words: &Words) -> Line {
+fn written(bpm: Option<Bpm>, language: Language) -> Line {
     let Some(Bpm(hundredths)) = bpm else { return Line::from_format(format_args!("--")) };
-    Line::from_format(format_args!("{}{}{:02}", hundredths / 100, words.point, hundredths % 100))
+    language.number(format_args!("{}.{:02}", hundredths / 100, hundredths % 100))
 }
 
 impl BpmTapper {
@@ -95,9 +92,9 @@ impl BpmTapper {
         if self.tempo.bpm().is_some() { &ENTRIES } else { &ENTRIES[..1] }
     }
 
-    fn show_tapping(&self, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
-        let tempo = &self.tempo;
-        let digits = written(tempo.bpm(), words);
+    fn show_tapping(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let (tempo, words) = (&self.tempo, WORDS.of(language));
+        let digits = written(tempo.bpm(), language);
         let face = Face {
             title: words.title,
             digits: digits.as_str(),
@@ -107,7 +104,7 @@ impl BpmTapper {
         };
         match (tempo.gap(), tempo.taps()) {
             (Some(gap), taps) => {
-                let (double, half) = (written(tempo.double(), words), written(tempo.half(), words));
+                let (double, half) = (written(tempo.double(), language), written(tempo.half(), language));
                 let double = Line::from_format(format_args!("x2 {}", double.as_str()));
                 let half = Line::from_format(format_args!("/2 {}", half.as_str()));
                 let beats = Line::from_format(format_args!("{taps} {}", words.beats));
@@ -120,16 +117,16 @@ impl BpmTapper {
         }
     }
 
-    fn show_result(&self, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
-        let tempo = &self.tempo;
+    fn show_result(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let (tempo, words) = (&self.tempo, WORDS.of(language));
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let mut fact = |name, value: Line| show(Row::fact(name, value.as_str()));
             match self.entries()[at] {
                 Entry::GoOn => show(Row::of(Action::press(words.go_on)).icon(Icon::Play)),
                 Entry::Again => show(Row::of(Action::press(words.again)).icon(Icon::Turn)),
-                Entry::Bpm => fact("BPM", written(tempo.bpm(), words)),
-                Entry::Double => fact(words.double, written(tempo.double(), words)),
-                Entry::Half => fact(words.half, written(tempo.half(), words)),
+                Entry::Bpm => fact("BPM", written(tempo.bpm(), language)),
+                Entry::Double => fact(words.double, written(tempo.double(), language)),
+                Entry::Half => fact(words.half, written(tempo.half(), language)),
                 Entry::Taps => fact(words.taps, Line::from_format(format_args!("{}", tempo.taps()))),
                 Entry::Gap => {
                     fact(words.gap, Line::from_format(format_args!("{} ms", tempo.gap().unwrap_or_default())));
@@ -137,7 +134,7 @@ impl BpmTapper {
             }
         };
         let title = match tempo.bpm() {
-            Some(bpm) => Line::from_format(format_args!("{} BPM", written(Some(bpm), words).as_str())),
+            Some(bpm) => Line::from_format(format_args!("{} BPM", written(Some(bpm), language).as_str())),
             None => Line::from_format(format_args!("{}", words.title)),
         };
         let list = List { count: self.entries().len(), selected: self.selected, row: &row, empty: None };
@@ -188,8 +185,7 @@ impl App for BpmTapper {
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
-        let words = WORDS.of(language);
-        if self.is_tapping { self.show_tapping(words, show) } else { self.show_result(words, show) }
+        if self.is_tapping { self.show_tapping(language, show) } else { self.show_result(language, show) }
     }
 
     fn is_playing(&self) -> bool {

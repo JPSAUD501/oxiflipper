@@ -49,13 +49,13 @@ impl Resistors {
         Some(Self { colors, count, band: None })
     }
 
-    fn reading(&self) -> Reading {
+    fn reading(&self, language: Language) -> Reading {
         let number = Number::of_whole(self.colors.number(self.count), self.colors.multiplier.power());
         let (number, prefix) = number.scaled(&["", "k", "M", "G"], 0);
         Reading {
-            number: number.text(4),
+            number: language.number(number.text(4).as_str()),
             unit: Line::from_format(format_args!("{prefix}Ω")),
-            tolerance: Line::from_format(format_args!("±{}%", self.colors.tolerance(self.count))),
+            tolerance: language.number(format_args!("±{}%", self.colors.tolerance(self.count))),
             coefficient: (self.colors.coefficient(self.count))
                 .map(|parts| Line::from_format(format_args!("{parts} ppm/K"))),
         }
@@ -107,7 +107,7 @@ impl App for Resistors {
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let Some(band) = self.band else { return self.show_counts(language, show) };
         let words = WORDS.of(language);
-        let reading = self.reading();
+        let reading = self.reading(language);
         let role = self.count.roles()[band];
         let mut title = Line::from_format(format_args!(
             "{}, {} [{}: {}] {} {} {}",

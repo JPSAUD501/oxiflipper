@@ -117,11 +117,12 @@ const PREFIXES: [&str; 8] = ["p", "n", "u", "m", "", "k", "M", "G"];
 const WORD: i32 = 44;
 
 /// As "4.7 kΩ".
-fn measure(value: f64, most_digits: usize, unit: &str) -> Line {
+fn measure(value: f64, most_digits: usize, unit: &str, language: Language) -> Line {
     let Some(number) = Number::new(value) else { return Line::default() };
     let (number, prefix) = number.scaled(&PREFIXES, -4);
-    let text = number.fitted(most_digits, WORD, Weight::Regular);
-    Line::from_format(format_args!("{} {prefix}{unit}", text.as_str()))
+    // A comma is a dot wider than a point.
+    let text = number.fitted(most_digits, WORD - 1, Weight::Regular);
+    language.number(format_args!("{} {prefix}{unit}", text.as_str()))
 }
 
 /// The same in the letters of the design system, which have no Ω.
@@ -200,20 +201,25 @@ impl Typing {
         // What the other one becomes, as this one is typed.
         let third = after.third().filter(|third| *third != self.of && !self.text.as_str().is_empty());
         let result = third.zip(after.circuit()).map(|(third, circuit)| match circuit {
-            Ok(circuit) => (*third.name().of(language), measure(circuit.of(third), 4, third.unit())),
+            Ok(circuit) => (*third.name().of(language), measure(circuit.of(third), 4, third.unit(), language)),
             Err(DividedByZero) => ("", Line::from_format(format_args!("{}", words.by_zero))),
         });
         let under = if self.is_full { Some(("", Line::from_format(format_args!("{}", words.full)))) } else { result };
         let (name, unit) = (*self.of.name().of(language), self.of.unit());
-        let text = if self.text.as_str().is_empty() { "0" } else { self.text.as_str() };
+        let text = language.number(if self.text.as_str().is_empty() { "0" } else { self.text.as_str() });
+        let text = text.as_str();
+        let look = |key| match (key, language) {
+            (Key::Point, Language::Portuguese) => Look::Says(","),
+            _ => Look::Plain,
+        };
+        let selected = if let Look::Says(face) = look(self.keypad.at) { face } else { PAD.face(self.keypad.at) };
         let title = Line::from_format(format_args!(
-            "{name} [{}] {text} {unit}. {} {}",
-            PAD.face(self.keypad.at),
+            "{name} [{selected}] {text} {unit}. {} {}",
             under.as_ref().map_or("", |(name, _)| name),
             under.as_ref().map_or("", |(_, text)| text.as_str()),
         ));
         let picture = |canvas: &mut Canvas<'_>| {
-            let place = self.keypad.draw(canvas, &PAD, &|_| Look::Plain);
+            let place = self.keypad.draw(canvas, &PAD, &look);
             let canvas = &mut canvas.part(place);
             let mut room = canvas.area().inset(2, 0);
             room.take_top(1);
@@ -224,7 +230,9 @@ impl Typing {
             if numerals_width(text) <= number.width {
                 canvas.write_numerals(text, number.right() - numerals_width(text), number.y);
             } else {
-                canvas.write(text, number.right(), number.y + 4, Align::Right, Weight::Bold);
+                let is_bold = Weight::Bold.width(text) <= number.width;
+                let weight = if is_bold { Weight::Bold } else { Weight::Regular };
+                canvas.write(text, number.right(), number.y + 4, Align::Right, weight);
             }
             let Some((name, value)) = &under else { return };
             // On one line, or the name over the value where there is the room for it.
@@ -265,11 +273,11 @@ impl VoltCalc {
         let circuit = self.given.circuit();
         if let Some(quantity) = Quantity::ALL.get(at) {
             let detail = match (self.given.text(*quantity), circuit) {
-                (Some(text), _) => measure(value(text), DIGITS, plain_unit(*quantity)),
+                (Some(text), _) => measure(value(text), DIGITS, plain_unit(*quantity), language),
                 (None, None) => Line::from_format(format_args!("?")),
                 (None, Some(Err(DividedByZero))) => Line::from_format(format_args!("{}", words.by_zero)),
                 (None, Some(Ok(circuit))) => {
-                    let value = measure(circuit.of(*quantity), 5, plain_unit(*quantity));
+                    let value = measure(circuit.of(*quantity), 5, plain_unit(*quantity), language);
                     Line::from_format(format_args!("= {}", value.as_str()))
                 }
             };
@@ -278,7 +286,7 @@ impl VoltCalc {
         } else if at == Quantity::ALL.len() {
             match circuit {
                 Some(Ok(circuit)) => {
-                    let power = measure(circuit.power(), 5, "W");
+                    let power = measure(circuit.power(), 5, "W", language);
                     show(Row::fact(words.power, Line::from_format(format_args!("= {}", power.as_str())).as_str()));
                 }
                 Some(Err(DividedByZero)) => show(Row::fact(words.power, "?")),

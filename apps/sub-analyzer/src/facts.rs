@@ -37,7 +37,7 @@ pub fn add(sheet: &mut Sheet, language: Language, fact: Fact) {
         Fact::Hopping(part) => sheet.add(say("Rolling part", "Parte móvel"), format_args!("{part:08X}")),
         Fact::Switches(row) => sheet.add(say("Switches", "Chaves DIP"), format_args!("{}", Positions(row))),
         Fact::FactorySwitches(row) => sheet.add(say("Factory set", "De fábrica"), format_args!("{}", Positions(row))),
-        Fact::Pulse(time) => sheet.add(say("Pulse", "Pulso"), format_args!("{}", Time(time.into()))),
+        Fact::Pulse(time) => sheet.number(language, say("Pulse", "Pulso"), format_args!("{}", Time(time.into()))),
         Fact::Guard(count) => {
             sheet.add(say("Silence", "Silêncio"), format_args!("{count} {}", say("pulses", "pulsos")));
         }

@@ -30,8 +30,6 @@ struct Words {
     signal: &'static str,
     /// In the order of [`Signal`].
     signals: [&'static str; 3],
-    /// Between a number and its half.
-    point: char,
 }
 
 const WORDS: Both<Words> = Both {
@@ -46,7 +44,6 @@ const WORDS: Both<Words> = Both {
         note: "Each one",
         signal: "Signal",
         signals: ["Sound", "Vibration", "Silent"],
-        point: '.',
     },
     portuguese: Words {
         title: "Metrônomo",
@@ -59,7 +56,6 @@ const WORDS: Both<Words> = Both {
         note: "Cada um",
         signal: "Sinal",
         signals: ["Som", "Vibração", "Silencioso"],
-        point: ',',
     },
 };
 
@@ -112,7 +108,8 @@ impl Metronome {
         }
     }
 
-    fn draw(&self, words: &Words, canvas: &mut Canvas<'_>) {
+    fn draw(&self, language: Language, canvas: &mut Canvas<'_>) {
+        let words = WORDS.of(language);
         let Settings { tempo, beats, note, signal } = self.settings;
         let is_portrait = canvas.is_portrait();
         let ok = if self.beats.is_some() { words.stop } else { words.start };
@@ -124,7 +121,7 @@ impl Metronome {
         let number = if tempo % 2 == 0 {
             Line::from_format(format_args!("{}", tempo / 2))
         } else {
-            Line::from_format(format_args!("{}{}5", tempo / 2, words.point))
+            language.number(format_args!("{}.5", tempo / 2))
         };
         let top = if is_portrait {
             canvas.write(bar.as_str(), middle, 3, Align::Center, Weight::Bold);
@@ -226,7 +223,7 @@ impl App for Metronome {
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let Some(selected) = self.options else {
-            return show(&View::new(words.title, Content::Drawing(&|canvas| self.draw(words, canvas))));
+            return show(&View::new(words.title, Content::Drawing(&|canvas| self.draw(language, canvas))));
         };
         let Settings { beats, note, signal, .. } = self.settings;
         let beats = Line::from_format(format_args!("{beats}"));

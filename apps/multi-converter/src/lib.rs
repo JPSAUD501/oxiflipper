@@ -377,21 +377,24 @@ impl App for MultiConverter {
         let to = Side { name: self.to.name().of(language), value: to };
         let full = if let Unit::Base(_) = self.from { words.full_base } else { words.full };
         let note = self.is_full.then_some(full);
-        let look = |key| self.look(key, words);
+        let look = |key| match (key, language) {
+            (Key::Point, Language::Portuguese) => Look::Says(","),
+            _ => self.look(key, words),
+        };
         let selected = if let Look::Says(face) = look(self.keypad.at) { face } else { self.pad().face(self.keypad.at) };
         let title = Line::from_format(format_args!(
             "{} [{selected}] {} {} = {} {}{}{}",
             words.title,
-            from.value.text(i32::MAX).as_str(),
+            from.value.text(i32::MAX, language).as_str(),
             from.name,
-            to.value.text(i32::MAX).as_str(),
+            to.value.text(i32::MAX, language).as_str(),
             to.name,
             if note.is_some() { ". " } else { "" },
             note.unwrap_or_default(),
         ));
         let picture = |canvas: &mut Canvas<'_>| {
             let room = self.keypad.draw(canvas, self.pad(), &look);
-            draw(&mut canvas.part(room), &from, &to, note);
+            draw(&mut canvas.part(room), &from, &to, note, language);
         };
         show(&View::new(title.as_str(), Content::Drawing(&picture)));
     }
