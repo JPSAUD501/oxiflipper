@@ -1712,7 +1712,7 @@ impl<'m> Machine<'m> {
                 Step::Remainder => {
                     // It goes a bit at a time over the distance of the two powers.
                     self.memory.add_work(Digits::WORK);
-                    left % right
+                    number::remainder(left, right)
                 }
                 _ => self.power(left, right)?,
             };

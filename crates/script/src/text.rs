@@ -570,30 +570,29 @@ impl Machine<'_> {
         let is_wide = self.letters(left) == Letters::Wide && self.letters(right) == Letters::Wide;
         let order = task.once(|| {
             let (left, right) = (self.text(left).unwrap_or_default(), self.text(right).unwrap_or_default());
-            let all = left.len().min(right.len());
             let mut at = task.at();
             loop {
                 task.go_to(at)?;
-                let end = (at + TEXT_PIECE).min(all);
-                self.memory.add_work((end - at) / COMPARED);
-                let pieces = [left, right].map(|text| text.get(at..end).unwrap_or_default());
-                let order = pieces[0].cmp(pieces[1]);
-                if order != Ordering::Equal && is_wide {
-                    // By their units: the halves of the largest letters come before some of the others.
-                    let same = pieces[0].iter().zip(pieces[1]).take_while(|(one, other)| one == other).count();
-                    let mut start = at + same;
-                    while start > 0 && left.get(start).is_some_and(|byte| is_inside(*byte)) {
-                        start -= 1;
-                    }
-                    self.memory.add_work(same / COMPARED);
-                    let [left, right] = [left, right].map(|text| halves(letter_at(text, start)));
-                    return Ok(Value::int(left.cmp(&right) as i32));
+                let both = left.iter().zip(right).skip(at).take(TEXT_PIECE);
+                let same = both.take_while(|(one, other)| one == other).count();
+                self.memory.add_work(1 + same / COMPARED);
+                at += same;
+                if same < TEXT_PIECE {
+                    break;
                 }
-                if order != Ordering::Equal || end == all {
-                    return Ok(Value::int(order.then(left.len().cmp(&right.len())) as i32));
-                }
-                at = end;
             }
+            if at == left.len().min(right.len()) {
+                return Ok(Value::int(left.len().cmp(&right.len()) as i32));
+            }
+            while is_wide && at > 0 && left.get(at).is_some_and(|byte| is_inside(*byte)) {
+                at -= 1;
+            }
+            // By their units: the halves of the largest letters come before some of the others.
+            let [left, right] = [left, right].map(|text| match is_wide {
+                true => halves(letter_at(text, at)),
+                false => (text.get(at).copied().unwrap_or(0) as u16, None),
+            });
+            Ok(Value::int(left.cmp(&right) as i32))
         })?;
         Ok(order.as_int().unwrap_or(0).cmp(&0))
     }

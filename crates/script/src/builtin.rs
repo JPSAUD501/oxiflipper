@@ -7,7 +7,7 @@ use core::ops::RangeInclusive;
 use crate::fault::{Fault, Raised};
 use crate::machine::{Hint, Machine};
 use crate::memory::{HEADROOM, Root, WORD};
-use crate::number::{self, Digits};
+use crate::number::{self, Count, Digits};
 use crate::value::{Kind, Value};
 use crate::word::Word;
 
@@ -208,11 +208,16 @@ impl Machine<'_> {
                 let least = (word == Word::ToPrecision) as i64;
                 let count = self.number_of(call, least..=100)?;
                 self.memory.add_work(Digits::WORK);
-                let digits = match (word, count) {
-                    (Word::ToFixed, _) => Digits::fixed(number, count.unwrap_or(0)),
-                    (Word::ToExponential, _) => Digits::with_tens(number, count),
-                    (_, Some(count)) => Digits::precise(number, count),
-                    _ => Digits::of(number),
+                let count = match word {
+                    Word::ToFixed if number.abs() >= 1e21 => None,
+                    Word::ToFixed => Some(Count::Places(count.unwrap_or(0))),
+                    Word::ToPrecision => count.map(Count::All),
+                    _ => count.map(|places| Count::WithTens(places + 1)),
+                };
+                let digits = match count {
+                    Some(count) => Digits::counted(number, count),
+                    None if word == Word::ToExponential => Digits::shortest(number, true),
+                    None => Digits::of(number),
                 };
                 self.new_text(digits.text())
             }

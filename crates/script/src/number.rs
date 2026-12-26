@@ -475,83 +475,91 @@ impl Digits {
         if whole.unsigned_abs() < 1 << 53 && whole as f64 == number {
             return Self::whole(whole);
         }
+        Self::shortest(number, false)
+    }
+
+    /// The fewest digits that give a number back, with a power of ten where it needs one, or always.
+    pub fn shortest(number: f64, has_tens: bool) -> Self {
         let (mut digits, is_all) = Self::start(number);
         if !is_all {
-            let (bytes, start, tens) = Self::fewest(number);
+            let (few, tens) = if number == 0.0 { (0, 0) } else { fewest(number) };
+            let (bytes, start) = written(few);
             let all = bytes.get(start..).unwrap_or_default();
             match all.len() as i32 + tens {
-                point @ -5..=21 => digits.put_plain(all, point),
+                point @ -5..=21 if !has_tens => digits.put_plain(all, point),
                 point => digits.put_with_tens(all, point - 1),
             }
         }
         digits
     }
 
-    fn fewest(number: f64) -> ([u8; 20], usize, i32) {
-        let (few, tens) = if number == 0.0 { (0, 0) } else { fewest(number) };
-        let (bytes, start) = written(few);
-        (bytes, start, tens)
-    }
-
-    /// `toFixed`: so many digits after the point, up to 100.
-    pub fn fixed(number: f64, places: usize) -> Self {
-        let (mut digits, is_all) = Self::start(number);
-        if number.abs() >= 1e21 {
-            return Self::of(number);
-        }
-        if !is_all {
-            let (bits, twos) = split(number);
-            let mut bytes = [0; LONGEST];
-            let start = Big::new(bits).times(places as i32, twos, 0).whole().write(10, &mut bytes);
-            let all = bytes.get(start..).unwrap_or_default();
-            digits.put_plain(all, all.len() as i32 - places as i32);
-        }
-        digits
-    }
-
-    /// `toPrecision`: so many digits in all, from 1 to 100.
-    pub fn precise(number: f64, count: usize) -> Self {
-        Self::counted(number, count, |tens| tens < -6 || tens >= count as i32)
-    }
-
-    /// `toExponential`: so many digits after the point, up to 100, or as many as it takes.
-    pub fn with_tens(number: f64, places: Option<usize>) -> Self {
-        if let Some(places) = places {
-            return Self::counted(number, places + 1, |_| true);
-        }
-        let (mut digits, is_all) = Self::start(number);
-        if !is_all {
-            let (bytes, start, tens) = Self::fewest(number);
-            let all = bytes.get(start..).unwrap_or_default();
-            digits.put_with_tens(all, all.len() as i32 + tens - 1);
-        }
-        digits
-    }
-
-    fn counted(number: f64, count: usize, has_tens: impl Fn(i32) -> bool) -> Self {
+    /// So many digits, and the exact ones.
+    pub fn counted(number: f64, count: Count) -> Self {
         let (mut digits, is_all) = Self::start(number);
         if is_all {
             return digits;
         }
         let (bits, twos) = split(number);
-        let mut tens = if bits == 0 { 0 } else { tens_in(bits, twos) };
+        let most = match count {
+            Count::Places(_) => LONGEST,
+            Count::All(count) | Count::WithTens(count) => count,
+        };
+        let mut places = match count {
+            Count::Places(places) => places as i32,
+            _ => most as i32 - 1 - if bits == 0 { 0 } else { tens_in(bits, twos) },
+        };
         let mut bytes = [b'0'; LONGEST];
         let start = loop {
             // 100 digits have 333 bits.
-            let start = Big::new(bits).times(count as i32 - 1 - tens, twos, 22).whole().write(10, &mut bytes);
-            if LONGEST - start <= count {
-                break LONGEST - count;
+            let start = Big::new(bits).times(places, twos, 22).whole().write(10, &mut bytes);
+            if LONGEST - start <= most {
+                break start;
             }
-            tens += 1;
+            places -= 1;
         };
+        let start = if matches!(count, Count::Places(_)) { start } else { LONGEST - most };
         let all = bytes.get(start..).unwrap_or_default();
-        if has_tens(tens) {
-            digits.put_with_tens(all, tens);
-        } else {
-            digits.put_plain(all, tens + 1);
+        let point = all.len() as i32 - places;
+        match count {
+            Count::All(count) if (-5..=count as i32).contains(&point) => digits.put_plain(all, point),
+            Count::Places(_) => digits.put_plain(all, point),
+            _ => digits.put_with_tens(all, point - 1),
         }
         digits
     }
+}
+
+/// What the digits of a number are counted by, up to 100 or 101 of them.
+#[derive(Clone, Copy)]
+pub(crate) enum Count {
+    /// Those after the point, as `toFixed` does it. The number is less than 10^21.
+    Places(usize),
+    /// All of them, from 1 on, as `toPrecision` does it.
+    All(usize),
+    /// The same, and always with a power of ten, as `toExponential` does it.
+    WithTens(usize),
+}
+
+/// What is left of a division, with the sign of the first number. The library takes 3 KB for the same.
+pub(crate) fn remainder(left: f64, right: f64) -> f64 {
+    let ((mut rest, from), (by, to)) = (split(left), split(right));
+    if !left.is_finite() || right.is_nan() || by == 0 {
+        return f64::NAN;
+    }
+    // Then the second one is larger, or infinite.
+    if from < to {
+        return left;
+    }
+    rest %= by;
+    for _ in to..from {
+        rest <<= 1;
+        if rest >= by {
+            rest -= by;
+        }
+    }
+    let up = rest.leading_zeros();
+    let size = if rest == 0 { 0.0 } else { round(rest << up, to - up as i32) };
+    size.copysign(left)
 }
 
 /// The digits of a whole number, up to the end of the bytes, and where they start.
@@ -753,25 +761,24 @@ mod tests {
     #[test]
     fn a_number_has_as_many_digits_as_were_asked_for() {
         for (digits, shown) in [
-            (Digits::fixed(0.0, 0), "0"),
-            (Digits::fixed(-0.0, 2), "0.00"),
-            (Digits::fixed(-1e-9, 2), "-0.00"),
-            (Digits::fixed(1.005, 2), "1.00"),
-            (Digits::fixed(2.5, 0), "3"),
-            (Digits::fixed(0.5, 0), "1"),
-            (Digits::fixed(1e21, 2), "1e+21"),
-            (Digits::precise(123.456, 4), "123.5"),
-            (Digits::precise(0.000001, 2), "0.0000010"),
-            (Digits::precise(1e-7, 2), "1.0e-7"),
-            (Digits::precise(1e21, 3), "1.00e+21"),
-            (Digits::precise(99.99, 3), "100"),
-            (Digits::precise(-0.0, 3), "0.00"),
-            (Digits::with_tens(0.0, Some(2)), "0.00e+0"),
-            (Digits::with_tens(0.0, None), "0e+0"),
-            (Digits::with_tens(12345.0, Some(2)), "1.23e+4"),
-            (Digits::with_tens(12345.0, None), "1.2345e+4"),
+            (Digits::counted(0.0, Count::Places(0)), "0"),
+            (Digits::counted(-0.0, Count::Places(2)), "0.00"),
+            (Digits::counted(-1e-9, Count::Places(2)), "-0.00"),
+            (Digits::counted(1.005, Count::Places(2)), "1.00"),
+            (Digits::counted(2.5, Count::Places(0)), "3"),
+            (Digits::counted(0.5, Count::Places(0)), "1"),
+            (Digits::counted(123.456, Count::All(4)), "123.5"),
+            (Digits::counted(0.000001, Count::All(2)), "0.0000010"),
+            (Digits::counted(1e-7, Count::All(2)), "1.0e-7"),
+            (Digits::counted(1e21, Count::All(3)), "1.00e+21"),
+            (Digits::counted(99.99, Count::All(3)), "100"),
+            (Digits::counted(-0.0, Count::All(3)), "0.00"),
+            (Digits::counted(0.0, Count::WithTens(3)), "0.00e+0"),
+            (Digits::shortest(0.0, true), "0e+0"),
+            (Digits::counted(12345.0, Count::WithTens(3)), "1.23e+4"),
+            (Digits::shortest(12345.0, true), "1.2345e+4"),
             (
-                Digits::precise(1e300, 100),
+                Digits::counted(1e300, Count::All(100)),
                 "1.000000000000000052504760255204420248704468581108159154915854115511802457988908195786371375080447864e+300",
             ),
         ] {
@@ -828,7 +835,7 @@ mod tests {
         fn any_number_has_the_digits_that_the_standard_library_finds(
             number in proptest::num::f64::POSITIVE | proptest::num::f64::SUBNORMAL
         ) {
-            let shown = text(Digits::with_tens(number.abs(), None)).replace("e+", "e");
+            let shown = text(Digits::shortest(number.abs(), true)).replace("e+", "e");
             prop_assert_eq!(shown, format!("{:e}", number.abs()));
         }
 
@@ -837,13 +844,21 @@ mod tests {
             let shown = format!("{number:.places$}");
             // The standard library rounds the exact middle to the even digit.
             prop_assume!(format!("{number:.1100}").trim_end_matches('0').len() != shown.len() + 1);
-            prop_assert_eq!(text(Digits::fixed(number, places)), shown);
+            prop_assert_eq!(text(Digits::counted(number, Count::Places(places))), shown);
+        }
+
+        #[test]
+        fn what_is_left_of_a_division_is_exact(left in proptest::num::f64::ANY, right in proptest::num::f64::ANY) {
+            for (left, right) in [(left, right), (left, left * 1.0e-3), (left, f64::from_bits(right.to_bits() >> 12))] {
+                let (rest, meant) = (remainder(left, right), left % right);
+                prop_assert!(rest.to_bits() == meant.to_bits() || rest.is_nan() && meant.is_nan(), "{left:e} {right:e}");
+            }
         }
 
         #[test]
         fn a_power_of_two_has_the_fewest_digits(power in 1u64..2047) {
             let number = f64::from_bits(power << 52);
-            let shown = text(Digits::with_tens(number, None)).replace("e+", "e");
+            let shown = text(Digits::shortest(number, true)).replace("e+", "e");
             prop_assert_eq!(shown.parse::<f64>(), Ok(number));
             prop_assert!(shown.len() <= format!("{number:e}").len(), "{} {}", shown, number.to_string());
         }
