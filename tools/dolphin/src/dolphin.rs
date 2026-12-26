@@ -21,18 +21,25 @@ pub struct Dolphin {
     pub nod: f32,
     /// The fin at its chest: 0 lies back along the body, 90 points down.
     pub fin: f32,
+    /// How far its beak is open, in degrees.
+    pub mouth: f32,
     pub eye: Eye,
     pub faces_left: bool,
     /// Less than 1 while it turns around, when one sees less of its length.
     pub width: f32,
+    /// At night the line around its back is thicker, so that one sees it at half the size, too.
+    pub is_moonlit: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Eye {
     Open,
-    /// It looks at something over it, or under it.
+    /// It looks at something over it, under it, or behind it.
     Up,
     Down,
+    Back,
+    /// It did not expect that.
+    Wide,
     Shut,
     Glad,
     Cross,
@@ -50,9 +57,11 @@ impl Dolphin {
             tail: 0.0,
             nod: 0.0,
             fin: 40.0,
+            mouth: 0.0,
             eye: Eye::Open,
             faces_left: false,
             width: 1.0,
+            is_moonlit: false,
         }
     }
 }
@@ -229,6 +238,9 @@ const CHEST_FIN: [(f32, f32); 8] = [
     (0.00, -0.034),
 ];
 const CHEST: (f32, f32) = (0.345, -0.075);
+/// The lower half of its beak while that is open, from the place where it turns.
+const JAW: [(f32, f32); 5] = [(0.0, 0.0), (-0.125, 0.012), (-0.150, -0.012), (-0.110, -0.040), (0.03, -0.075)];
+const HINGE: (f32, f32) = (0.15, 0.004);
 
 impl Dolphin {
     /// Drawn with a light line around it, so that it stands apart from the water and the night.
@@ -257,15 +269,23 @@ impl Dolphin {
         let line = Line::new(self);
         let long = |place| self.long(place);
         let (back_fin, tail_fin) = (line.polygon(&BACK_FIN), line.polygon(&TAIL_FIN));
+        let is_open = self.mouth > 1.0;
         let is_body = |place: Point| {
             let (at, up) = line.find(place);
+            // With an open beak, only the upper half of it is there.
+            if is_open && at < HINGE.0 - 0.01 && up < -0.004 {
+                return false;
+            }
             (-0.01..=1.01).contains(&at) && (-along(&BELLY, at)..=along(&BACK, at)).contains(&up)
         };
+        let jaw = self.jaw(&line);
+        let is_jaw = |place: Point| is_open && is_inside(&jaw, place);
         let is_near = |(x, y): Point| (x - self.at.0).abs().max((y - self.at.1).abs()) < self.size;
         let is_dolphin = |place: Point| {
-            is_near(place) && (is_body(place) || is_inside(&back_fin, place) || is_inside(&tail_fin, place))
+            is_near(place)
+                && (is_body(place) || is_inside(&back_fin, place) || is_inside(&tail_fin, place) || is_jaw(place))
         };
-        on.shape_in_front(Ink::Dark, |place| place.1 < sea && is_dolphin(long(place)));
+        on.shape_in_front(Ink::Dark, self.is_moonlit, |place| place.1 < sea && is_dolphin(long(place)));
 
         // The belly is light, and the edge around it stays.
         let edge = 1.05 / self.size;
@@ -313,6 +333,17 @@ impl Dolphin {
         CHEST_FIN.iter().map(turned).collect()
     }
 
+    /// It turns at the corner of the mouth.
+    fn jaw(&self, line: &Line) -> Vec<Point> {
+        let (root, way) = (line.place(HINGE.0, HINGE.1), line.ways[(HINGE.0 * PIECES as f32) as usize]);
+        let (sin, cos) = (way - self.mouth.to_radians()).sin_cos();
+        let turned = |(back, up): &(f32, f32)| {
+            let (back, up) = (back * self.size, up * self.size);
+            (root.0 - back * cos - up * sin, root.1 + back * sin - up * cos)
+        };
+        JAW.iter().map(turned).collect()
+    }
+
     pub fn draw_eye(&self, on: &mut Picture) {
         let (x, y) = self.eye_at();
         let is_near = self.size > 34.0;
@@ -321,6 +352,8 @@ impl Dolphin {
             Eye::Open if is_close => &[".ooo.", "oo##o", "oo##o", "ooooo", ".ooo."],
             Eye::Up if is_close => &[".o##.", "oo##o", "ooooo", "ooooo", ".ooo."],
             Eye::Down if is_close => &[".ooo.", "ooooo", "ooooo", "oo##o", ".o##."],
+            Eye::Back if is_close => &[".ooo.", "##ooo", "##ooo", "ooooo", ".ooo."],
+            Eye::Wide if is_close => &[".ooo.", "ooooo", "oo#oo", "ooooo", ".ooo."],
             Eye::Cross if is_close => &["o....", "ooo..", "oo##o", "oo##o", ".ooo."],
             Eye::Tired if is_close => &["ooooo", "oo##o", ".o##."],
             Eye::Shut if is_close => &["o...o", "o...o", ".ooo."],
@@ -328,12 +361,14 @@ impl Dolphin {
             Eye::Open if is_near => &[".oo.", "oo#o", "oo#o", ".oo."],
             Eye::Up if is_near => &[".o#.", "oo#o", "oooo", ".oo."],
             Eye::Down if is_near => &[".oo.", "oooo", "oo#o", ".o#."],
+            Eye::Back if is_near => &[".oo.", "#ooo", "#ooo", ".oo."],
+            Eye::Wide if is_near => &[".oo.", "oooo", "oo#o", ".oo."],
             Eye::Cross if is_near => &["o...", "ooo.", "o##o", ".oo."],
             Eye::Tired if is_near => &["oooo", "oo#o", ".oo."],
             Eye::Shut if is_near => &["o..o", ".oo."],
             Eye::Glad if is_near => &[".oo.", "o..o"],
             Eye::Shut | Eye::Glad => &["oo"],
-            Eye::Open | Eye::Up | Eye::Down | Eye::Cross | Eye::Tired => &["oo", "oo"],
+            Eye::Open | Eye::Up | Eye::Down | Eye::Back | Eye::Wide | Eye::Cross | Eye::Tired => &["oo", "oo"],
         };
         let (width, height) = (rows[0].len() as f32, rows.len() as f32);
         let (left, top) = ((x - width / 2.0).round() as i32, (y - height / 2.0).round() as i32);
