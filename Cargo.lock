@@ -1826,6 +1826,7 @@ dependencies = [
  "oxiflipper-bpm-tapper",
  "oxiflipper-caesar-cipher",
  "oxiflipper-calculator",
+ "oxiflipper-can-tools",
  "oxiflipper-chess",
  "oxiflipper-cntdown-tim",
  "oxiflipper-color-guess",
@@ -2318,6 +2319,25 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-can"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-can-tools"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-can",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
