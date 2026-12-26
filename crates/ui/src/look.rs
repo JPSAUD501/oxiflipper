@@ -639,7 +639,8 @@ impl Eye for Finder {
             }
         });
         self.way = match selected {
-            _ if !is_there || is_carried => None,
+            // A carried row goes with the selection. All that is left to choose is to put it down.
+            _ if !is_there || is_carried && selected != Some(wanted) => None,
             None if is_pad => Key::ALL.get(wanted).copied().map(Way::Press),
             None => None,
             Some(selected) if selected == wanted => Some(Way::Ok),

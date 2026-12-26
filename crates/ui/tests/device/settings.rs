@@ -125,6 +125,7 @@ fn write(favorites: &mut Favorites, file: &mut Vec<Target>) {
                 let target = file.remove(from);
                 file.insert(to, target);
             }
+            Edit::Reset => file.clear(),
             Edit::Moved { from, to } => {
                 file.iter_mut().for_each(|one| *one = one.moved(from.as_str(), to.as_str()).unwrap_or(one.clone()));
             }

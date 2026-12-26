@@ -295,7 +295,12 @@ impl Page {
                 Item::Steps(9),
                 Item::Steps(10),
             ],
-            Self::Home => &[Item::Set("home.opens_on")],
+            Self::Home => &[
+                Item::Set("home.opens_on"),
+                Item::Area("home.edit.favorites", Both("Favorites", "Favoritos")),
+                Item::Area("home.edit.menu", Both("Menu", "Menu")),
+                Item::Area("home.edit.arrows", Both("Arrows", "Setas")),
+            ],
             Self::Card => &[
                 Item::NoCard,
                 Item::ReadingCard,

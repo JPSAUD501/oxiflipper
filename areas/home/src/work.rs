@@ -28,10 +28,60 @@ pub enum Work {
     Rows { list: List, from: usize },
     /// The same for what is saved, in the order of the names.
     Files { shelf: Shelf, from: Edge },
+    /// What was read or heard and waits to be saved.
+    Waits,
     /// Whether anything is saved, for the first start.
     Things,
     /// What is in the last record of a problem.
     Record,
+}
+
+/// A file where an area keeps what was read or heard until the person saves it. It is there for as long as something waits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Waiting {
+    /// The buttons of a remote that was learned.
+    Buttons,
+    /// The signals that were heard.
+    Heard,
+    Recording,
+}
+
+impl Waiting {
+    pub const ALL: [Self; 3] = [Self::Buttons, Self::Heard, Self::Recording];
+
+    /// Without the folder of the card.
+    pub const fn path(self) -> &'static str {
+        match self {
+            Self::Buttons => "infrared/.draft.ir",
+            Self::Heard => "subghz/.heard",
+            Self::Recording => "subghz/.draft.sub",
+        }
+    }
+
+    /// The screen that has it.
+    pub const fn screen(self) -> &'static str {
+        match self {
+            Self::Buttons => "infrared.learned",
+            Self::Heard | Self::Recording => "subghz",
+        }
+    }
+}
+
+/// Which of them are there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Waits {
+    pub all: [bool; Waiting::ALL.len()],
+    pub is_read: bool,
+}
+
+impl Waits {
+    pub fn looks_again(&mut self) {
+        self.is_read = false;
+    }
+
+    pub fn there(&self) -> impl Iterator<Item = Waiting> {
+        Waiting::ALL.into_iter().zip(self.all).filter_map(|(one, is_there)| is_there.then_some(one))
+    }
 }
 
 /// Things of the person that have a tab.
@@ -46,9 +96,9 @@ pub enum Shelf {
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 pub enum Edge {
     First,
-    From(Line),
-    After(Line),
-    Before(Line),
+    From(Target),
+    After(Target),
+    Before(Target),
     Last,
 }
 
@@ -63,6 +113,7 @@ pub enum Found {
     },
     /// It comes after the rows, because only the end of the list says it.
     Count(usize),
+    Waits(Waits),
     Things(bool),
     Fact(Fact, Text<{ Fact::LONGEST }>),
 }
@@ -76,6 +127,7 @@ impl oxiflipper_ui::Work for Work {
         match self {
             Self::Rows { .. } => "home.rows",
             Self::Files { .. } => "home.files",
+            Self::Waits => "home.waits",
             Self::Things => "home.things",
             Self::Record => "home.record",
         }
@@ -113,6 +165,11 @@ impl Source {
     }
 }
 
+/// "assets" has what comes with the firmwares, and is not of the person.
+fn is_own_folder(name: &str) -> bool {
+    !name.starts_with('.') && !name.eq_ignore_ascii_case("assets")
+}
+
 fn has_end(name: &str, end: &str) -> bool {
     let start = name.len().checked_sub(end.len());
     start.is_some_and(|start| name.as_bytes()[start..].eq_ignore_ascii_case(end.as_bytes()))
@@ -132,6 +189,7 @@ pub async fn run(
     match work {
         Work::Rows { list, from } => rows(files, *list, *from, has, tell).await,
         Work::Files { shelf, from } => saved(files, *shelf, from, has, tell).await,
+        Work::Waits => waits(files, tell).await,
         Work::Things => things(files, tell).await,
         Work::Record => record(files, tell).await,
     }
@@ -139,7 +197,7 @@ pub async fn run(
 }
 
 /// A place of an area that is not in this device is no row.
-fn is_shown(target: &Target, has: &dyn Fn(&str) -> bool) -> bool {
+pub fn is_shown(target: &Target, has: &dyn Fn(&str) -> bool) -> bool {
     match target {
         Target::Place(name) => find(name.as_str()).is_some_and(|place| has(place.screen)),
         _ => true,
@@ -182,28 +240,50 @@ async fn is_there(files: &mut Files<'_>, target: &Target) -> Result<bool, Error>
     }
 }
 
-/// A file on a shelf: its name, and which of the sources it is of.
+async fn waits(files: &mut Files<'_>, tell: &mut dyn FnMut(Found)) -> Result<(), Error> {
+    let mut waits = Waits { is_read: true, ..Waits::default() };
+    for (one, is_there) in Waiting::ALL.into_iter().zip(&mut waits.all) {
+        *is_there = match files.stat(Folder::CARD.path(one.path())?).await {
+            Ok(info) => info.size > 0,
+            Err(Error::NotFound | Error::Gone) => false,
+            Err(error) => return Err(error),
+        };
+    }
+    tell(Found::Waits(waits));
+    Ok(())
+}
+
+/// Something on a shelf: its name, and which of the sources it is of. A folder that the person made opens in the list of
+/// files, and its things are there.
 #[derive(Clone)]
 struct Entry {
     name: Line,
     source: usize,
+    is_folder: bool,
 }
 
 impl Entry {
-    fn of(shelf: Shelf, path: &str) -> Option<Self> {
-        let (folder, name) = path.strip_prefix(CARD)?.rsplit_once('/')?;
+    fn of(shelf: Shelf, target: &Target) -> Option<Self> {
+        let (folder, name) = target.parts().1.strip_prefix(CARD)?.rsplit_once('/')?;
         let source = shelf.sources().iter().position(|source| source.name == folder)?;
-        Some(Self { name: Line::whole(name)?, source })
+        Some(Self { name: Line::whole(name)?, source, is_folder: matches!(target, Target::Folder(_)) })
     }
 
-    /// As a person looks for a name: capital letters are no other ones. What is the same like that is told apart by its
-    /// bytes, so that no two files have the same place.
-    fn compare(&self, name: &str, source: usize) -> Ordering {
+    fn target(&self, shelf: Shelf) -> Target {
+        let folder = shelf.sources()[self.source].name;
+        let path = Line::from_format(format_args!("{CARD}{folder}/{}", self.name.as_str()));
+        if self.is_folder { Target::Folder(path) } else { Target::Thing(path) }
+    }
+
+    /// As a person looks for a name: the folders first, and capital letters are no other ones. What is the same like that
+    /// is told apart by its bytes, so that no two files have the same place.
+    fn compare(&self, name: &str, source: usize, is_folder: bool) -> Ordering {
         fn letters(name: &str) -> impl Iterator<Item = char> {
             name.chars().flat_map(char::to_lowercase)
         }
         let own = self.name.as_str();
-        letters(own).cmp(letters(name)).then_with(|| own.cmp(name)).then(self.source.cmp(&source))
+        let by_name = letters(own).cmp(letters(name)).then_with(|| own.cmp(name));
+        is_folder.cmp(&self.is_folder).then(by_name).then(self.source.cmp(&source))
     }
 }
 
@@ -216,12 +296,12 @@ struct Nearest {
 }
 
 impl Nearest {
-    fn add(&mut self, name: &str, source: usize) {
+    fn add(&mut self, name: &str, source: usize, is_folder: bool) {
         let entries = self.entries[..self.count].iter().flatten();
-        let at = entries.take_while(|entry| entry.compare(name, source) == Ordering::Less).count();
+        let at = entries.take_while(|entry| entry.compare(name, source, is_folder) == Ordering::Less).count();
         let is_full = self.count == WINDOW;
         let Some(name) = Line::whole(name) else { return };
-        let entry = Some(Entry { name, source });
+        let entry = Some(Entry { name, source, is_folder });
         match (is_full, self.is_first) {
             (true, true) if at == WINDOW => {}
             (true, false) if at == 0 => {}
@@ -249,7 +329,7 @@ async fn saved(
 ) -> Result<(), Error> {
     let is_first = !matches!(from, Edge::Before(_) | Edge::Last);
     let mark = match from {
-        Edge::From(path) | Edge::After(path) | Edge::Before(path) => Entry::of(shelf, path.as_str()),
+        Edge::From(target) | Edge::After(target) | Edge::Before(target) => Entry::of(shelf, target),
         Edge::First | Edge::Last => None,
     };
     let mut nearest = Nearest { entries: [const { None }; WINDOW], count: 0, is_first };
@@ -259,18 +339,20 @@ async fn saved(
         each(files, source.folder, |listed| {
             // A name that has no room for its folder is none that could be opened.
             let fits = CARD.len() + source.name.len() + 1 + listed.name.len() <= LONGEST;
-            if listed.info.is_folder || listed.is_cut || !fits || !source.has(listed.name) {
+            let is_folder = listed.info.is_folder;
+            let is_wanted = if is_folder { is_own_folder(listed.name) } else { source.has(listed.name) };
+            if listed.is_cut || !fits || !is_wanted {
                 return ControlFlow::Continue(());
             }
             count += 1;
-            let is_wanted = match (from, mark.as_ref().map(|mark| mark.compare(listed.name, at))) {
+            let is_wanted = match (from, mark.as_ref().map(|mark| mark.compare(listed.name, at, is_folder))) {
                 (Edge::From(_), Some(order)) => order != Ordering::Greater,
                 (Edge::After(_), Some(order)) => order == Ordering::Less,
                 (Edge::Before(_), Some(order)) => order == Ordering::Greater,
                 _ => true,
             };
             if is_wanted {
-                nearest.add(listed.name, at);
+                nearest.add(listed.name, at, is_folder);
             }
             before += usize::from(is_wanted != is_first);
             ControlFlow::Continue(())
@@ -279,9 +361,7 @@ async fn saved(
     }
     let first = if is_first { before } else { before.saturating_sub(nearest.count) };
     for (index, entry) in (first..).zip(nearest.entries.iter().flatten()) {
-        let folder = shelf.sources()[entry.source].name;
-        let path = Line::from_format(format_args!("{CARD}{folder}/{}", entry.name.as_str()));
-        tell(Found::Row { index, target: Target::Thing(path), is_there: true });
+        tell(Found::Row { index, target: entry.target(shelf), is_there: true });
     }
     tell(Found::Count(count));
     Ok(())

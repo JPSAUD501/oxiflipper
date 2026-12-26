@@ -7,13 +7,13 @@ use std::{cell::Cell, future::Future, ops::ControlFlow};
 
 use oxiflipper_area_home as home;
 use oxiflipper_catalog::{Found, System, Work};
-use oxiflipper_design::{HOLD, Key, Turn};
+use oxiflipper_design::{HOLD, Key, Text, Turn};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::ScreenContent;
-use oxiflipper_shortcuts::{List, each, edit};
+use oxiflipper_shortcuts::{List, OLD_MENU, each, edit};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, Order, Told};
+use oxiflipper_ui::{Ending, Favorites, Language, Order, SdCard, Target, Told};
 
 mod device;
 
@@ -55,9 +55,11 @@ impl Card {
 
     /// What whoever has the card does after every key and every tick: the lists first, and then what a screen wants.
     fn serve(&mut self, device: &mut Device) {
-        while let Some(change) = device.shell.favorites.next().cloned() {
-            self.run(edit(&mut self.files(), List::Favorites, &change)).expect("room");
-            device.shell.favorites.is_done();
+        for list in [List::Favorites, List::Menu] {
+            while let Some(change) = kept(device, list).next().cloned() {
+                self.run(edit(&mut self.files(), list, &change)).expect("room");
+                kept(device, list).is_done();
+            }
         }
         let begin = |_: &Work| {
             self.jobs += 1;
@@ -73,22 +75,31 @@ impl Card {
         device.shell.tell(number, Told::Over(done.map_or_else(Ending::Failed, |()| Ending::Done)));
     }
 
-    /// The device with this card in, and its favorites known.
+    /// The device with this card in, and its lists known.
     fn device(&mut self) -> Device {
         let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
-        let mut favorites = Vec::new();
-        let add = |_, target| {
-            favorites.push(target);
-            ControlFlow::Continue(())
-        };
-        self.run(each(&mut self.files(), List::Favorites, add)).expect("a card");
-        device.shell.favorites.fill(favorites.into_iter());
+        for list in [List::Favorites, List::Menu] {
+            let mut all = Vec::new();
+            let add = |_, target| {
+                all.push(target);
+                ControlFlow::Continue(())
+            };
+            self.run(each(&mut self.files(), list, add)).expect("a card");
+            kept(&mut device, list).fill(all.into_iter());
+        }
         device.wait_and(500, &mut |device| self.serve(device));
         device
     }
 
     fn press(&mut self, device: &mut Device, keys: &[Key]) {
         keys.iter().for_each(|key| device.press_for(*key, 50, &mut |device| self.serve(device)));
+    }
+}
+
+fn kept(device: &mut Device, list: List) -> &mut Favorites {
+    match list {
+        List::Favorites => &mut device.shell.favorites,
+        List::Menu => &mut device.shell.home.menu,
     }
 }
 
@@ -110,20 +121,22 @@ fn a_long_shelf_goes_by_whole_and_in_order() {
         _ if number.is_multiple_of(2) => format!("infrared/Remote {number:02}.ir"),
         _ => format!("infrared/remote {number:02}.ir"),
     };
-    let mut card = Card::with((0..40).map(|number| path(number * 7 % 40)));
+    let folders = ["infrared/assets/tv.ir", "infrared/Upstairs/Fan.ir"].map(String::from);
+    let mut card = Card::with((0..40).map(|number| path(number * 7 % 40)).chain(folders));
     let mut device = card.device();
     card.press(&mut device, &[Key::Right]);
     assert_eq!(device.screen(), "home.remotes");
     let is_at = |device: &mut Device, number: usize| {
-        assert_eq!(selected(device, number).to_lowercase(), format!("remote {number:02}"));
+        let name = number.checked_sub(1).map_or("upstairs".into(), |number| format!("remote {number:02}"));
+        assert_eq!(selected(device, number).to_lowercase(), name);
     };
-    for number in 0..40 {
+    for number in 0..=40 {
         is_at(&mut device, number);
         card.press(&mut device, &[Key::Down]);
     }
     // It goes round, and back the same way.
     is_at(&mut device, 0);
-    for number in (0..40).rev() {
+    for number in (0..=40).rev() {
         card.press(&mut device, &[Key::Up]);
         is_at(&mut device, number);
     }
@@ -148,4 +161,66 @@ fn a_favorite_whose_file_is_gone_can_be_put_away_and_brought_back() {
     card.press(&mut device, &[Key::Ok]);
     assert_eq!((device.screen().as_str(), selected(&mut device, 0).as_str()), ("home.favorites", "Gate"));
     assert_eq!(text(&card), theirs);
+}
+
+#[test]
+fn the_menu_is_put_together_and_comes_back_as_it_came() {
+    let mut card = Card::with(["infrared/TV.ir"].map(String::from).into_iter());
+    let mut device = card.device();
+    let menu = |card: &mut Card, device: &mut Device| {
+        device.shell.open("home.more", None).expect("a screen");
+        device.wait_and(500, &mut |device| card.serve(device));
+        device.rows().into_iter().map(|(name, _)| name).collect::<Vec<_>>()
+    };
+    let edits = |card: &mut Card, device: &mut Device| {
+        device.shell.open("home.edit.menu", None).expect("a screen");
+        device.wait_and(500, &mut |device| card.serve(device));
+    };
+    let first = menu(&mut card, &mut device);
+
+    // An action, which goes to the end.
+    edits(&mut card, &mut device);
+    card.press(&mut device, &[Key::Ok, Key::Down, Key::Ok]);
+    assert_eq!(device.screen(), "home.edit.action");
+    let added = device.selected();
+    card.press(&mut device, &[Key::Ok]);
+    assert_eq!((device.screen().as_str(), device.selected()), ("home.edit.menu", added.clone()));
+
+    // Carried to the first place, over the end of the list: one further up is the last one again.
+    card.press(&mut device, &[Key::Ok, Key::Ok]);
+    assert_eq!(device.screen(), "home.edit.move");
+    first.iter().for_each(|_| card.press(&mut device, &[Key::Up]));
+    card.press(&mut device, &[Key::Ok]);
+    assert_eq!(device.selected(), added);
+    // The one after it goes away.
+    card.press(&mut device, &[Key::Down, Key::Ok, Key::Down, Key::Ok]);
+    assert_eq!(device.screen(), "home.removed");
+    let without: Vec<_> = [&added].into_iter().chain(&first[1..]).cloned().collect();
+    assert_eq!(menu(&mut card, &mut device), without);
+
+    edits(&mut card, &mut device);
+    card.press(&mut device, &[Key::Up, Key::Ok]);
+    assert_eq!(device.screen(), "home.edit.reset");
+    card.press(&mut device, &[Key::Down, Key::Ok]);
+    assert_eq!(menu(&mut card, &mut device), first);
+    let old = String::from_utf8(card.chip.card.file(OLD_MENU).expect("it is kept")).expect("text");
+    let old = old.lines().find_map(|line| line.strip_prefix("Menu: "));
+    assert!(old.is_some_and(|first| first.starts_with("action ")), "{old:?}");
+}
+
+#[test]
+fn favorites_that_need_no_card_are_there_without_one() {
+    let mut card = Card::with(["infrared/TV.ir"].map(String::from).into_iter());
+    card.chip.card.put("favorites.txt", b"/ext/infrared/TV.ir\n");
+    let mut device = card.device();
+    device.shell.favorites.add(Target::Place(Text::of("files")), None).expect("room");
+    device.shell.favorites.add(Target::Action(Text::of("clock")), Some(0)).expect("room");
+    device.wait_and(500, &mut |device| card.serve(device));
+    card.chip.card.pull_out();
+    device.shell.sd_card(SdCard::Missing);
+    device.wait_and(3000, &mut |_| {});
+    let rows: Vec<_> = device.rows().into_iter().map(|(name, _)| name).collect();
+    assert_eq!((device.screen().as_str(), rows), ("home.favorites", vec!["Clock".into(), "Files".into()]));
+    device.press_for(Key::Ok, 50, &mut |_| {});
+    assert_eq!(device.screen(), "home.clock");
 }

@@ -15,10 +15,10 @@ mod keep;
 mod momentum;
 mod rows;
 
-use oxiflipper_design::{Icon, Label, Name};
+use oxiflipper_design::{Icon, Label, Name, Text};
 use oxiflipper_ui::{Both, Language, Target};
 
-pub use keep::{Brought, List, Reading, bring, each, edit, keep_arrows, keep_dolphin, reset_menu};
+pub use keep::{Brought, List, OLD_MENU, Reading, bring, each, edit, keep_arrows, keep_dolphin};
 
 /// A screen that somebody may want at hand.
 #[derive(Clone, Copy, Debug)]
@@ -29,6 +29,12 @@ pub struct Place {
     pub icon: Icon,
     /// Where it is, as in a [`Spot`](oxiflipper_ui::Spot).
     pub screen: &'static str,
+}
+
+impl Place {
+    pub fn target(&self) -> Target {
+        Target::Place(Text::of(self.name))
+    }
 }
 
 /// Most places are called as their screens are.
@@ -104,10 +110,25 @@ pub const REMOTES: [Place; 11] = [
     place("computer.apple_music", Both("Apple Music", "Apple Music"), Icon::Computer),
 ];
 
+/// What ends the lists of remotes and of cards: more to do with them, without one that is saved.
+pub const TOOLS: [Place; 2] = [
+    place("infrared.universal", Both("Universal", "Universal"), Icon::Remote),
+    place("rfid.tools", Both("Card tools", "Mais usos"), Icon::Tools),
+];
+
+/// All of them, in the order in which a person looks for them.
+pub fn places() -> impl Iterator<Item = &'static Place> {
+    TABS.iter().chain(&MENU).chain(&TECHNICAL).chain(&TOOLS).chain(&REMOTES).chain(&PAGES)
+}
+
 /// Every place, by its name.
 pub fn find(name: &str) -> Option<&'static Place> {
-    let all = TABS.iter().chain(&MENU).chain(&TECHNICAL).chain(&PAGES).chain(&REMOTES);
-    { all }.find(|place| place.name == name)
+    places().find(|place| place.name == name)
+}
+
+/// The rows that the main menu comes with.
+pub fn first_menu() -> impl Iterator<Item = Target> {
+    MENU.iter().map(Place::target)
 }
 
 /// What the device does at once, from wherever the person put it.
@@ -158,6 +179,10 @@ impl Action {
 
     pub fn find(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|action| action.name() == name)
+    }
+
+    pub fn target(self) -> Target {
+        Target::Action(Text::of(self.name()))
     }
 
     pub const fn words(self) -> Both {
