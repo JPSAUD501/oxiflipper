@@ -24,6 +24,8 @@ use oxiflipper_parts::keys::Contacts;
 use oxiflipper_signal::{Level, Pulse};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -54,6 +56,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/radios/mod.rs"]
 mod radios;
 #[path = "../src/random.rs"]

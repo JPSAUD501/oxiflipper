@@ -12,8 +12,8 @@ MEMORY
   FLASH : ORIGIN = 0x08000000, LENGTH = 784K
   THEME : ORIGIN = 0x080CC000, LENGTH = 20K
   STORE : ORIGIN = 0x080D1000, LENGTH = 24K
-  RAM   : ORIGIN = 0x20000000, LENGTH = 68K
-  ARENA : ORIGIN = 0x20011000, LENGTH = 124K
+  RAM   : ORIGIN = 0x20000000, LENGTH = 56K
+  ARENA : ORIGIN = 0x2000E000, LENGTH = 136K
   /* What both cores see. The second one looks for its first word. The radio stack that comes on the Flipper keeps what
      comes after this, and others keep more: see beside.rs. */
   SHARED : ORIGIN = 0x20030000, LENGTH = 18K

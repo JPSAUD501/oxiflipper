@@ -37,10 +37,10 @@ mod areas;
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
-#[path = "../src/bluetooth.rs"]
-mod bluetooth;
 #[path = "../src/beside.rs"]
 mod beside;
+#[path = "../src/bluetooth.rs"]
+mod bluetooth;
 #[path = "../src/board.rs"]
 mod board;
 #[path = "../src/bus.rs"]

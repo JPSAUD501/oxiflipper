@@ -36,6 +36,8 @@ use oxiflipper_services::{
 use oxiflipper_ui::{Arrival, Guest, Language, Rank, Settings, Shell, Shown, settings::LockAfter};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -79,6 +81,8 @@ mod ports {
     pub mod clock;
     pub mod log;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/random.rs"]

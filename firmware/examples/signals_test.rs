@@ -48,6 +48,8 @@ use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse, Source};
 use oxiflipper_subghz::{Receiver, Selection};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -83,6 +85,8 @@ mod ports {
     pub mod ear;
     pub mod emitter;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/random.rs"]
 mod random;
 #[path = "../src/restart.rs"]
@@ -164,7 +168,7 @@ impl Deref for InTheArena {
         unsafe extern "C" {
             static _arena_start: Report;
         }
-        // SAFETY: the arena has 124 KB at an address that suits any number, nothing else is in it, and whatever it starts
+        // SAFETY: the arena has 136 KB at an address that suits any number, nothing else is in it, and whatever it starts
         // with is a value of these.
         unsafe { &_arena_start }
     }

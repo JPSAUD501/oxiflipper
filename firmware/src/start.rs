@@ -149,7 +149,9 @@ fn outside() -> Outside {
     let cable = defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()));
     // Until there is a command line, a computer sees something only when a job asked for that.
     cable.close(true);
-    Outside { cable, arena: defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take()))) }
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
+    Outside { cable, arena }
 }
 
 struct Owners {

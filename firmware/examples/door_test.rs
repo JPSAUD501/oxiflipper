@@ -19,6 +19,8 @@ use oxiflipper_header::{Bits, Pin, Unread};
 use oxiflipper_ports::{AtDoor, DoorCode};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -49,6 +51,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/ports/reader.rs"]
 mod port;
 #[path = "../src/random.rs"]

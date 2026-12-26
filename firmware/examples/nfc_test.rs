@@ -32,6 +32,8 @@ use oxiflipper_ports::NearFault;
 use oxiflipper_slix::{Opening, Slix};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -66,6 +68,8 @@ mod log;
 mod ports {
     pub mod near;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/radios/mod.rs"]
 mod radios;
 #[path = "../src/random.rs"]
@@ -134,7 +138,7 @@ impl Deref for InTheArena {
         unsafe extern "C" {
             static _arena_start: Report;
         }
-        // SAFETY: the arena has 124 KB at an address that suits any number, nothing else is in it, and whatever it starts
+        // SAFETY: the arena has 136 KB at an address that suits any number, nothing else is in it, and whatever it starts
         // with is a value of these.
         unsafe { &_arena_start }
     }

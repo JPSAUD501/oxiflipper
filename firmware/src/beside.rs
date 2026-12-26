@@ -26,7 +26,7 @@ pub fn or_in<T>(place: &'static mut MaybeUninit<T>, arena: &'static Arena) -> Op
     if second_core::leaves(end as u32) {
         return Some(place);
     }
-    let start = arena.block(Layout::new::<T>())?.keep().cast();
+    let start = arena.block_beside(Layout::new::<T>())?.keep().cast();
     // SAFETY: the block is as large as this and lies as it has to, and nobody else gets it any more.
     Some(unsafe { &mut *start.as_ptr() })
 }

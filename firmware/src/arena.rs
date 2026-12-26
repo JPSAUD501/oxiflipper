@@ -5,12 +5,13 @@
 
 use core::{
     alloc::Layout,
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ops::Range,
     ptr::{self, NonNull},
     sync::atomic::{AtomicBool, Ordering},
 };
 
+use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use oxiflipper_modules::Shelf;
 
 /// How many things can be there at once. A script has the most: Momentum's own examples load up to 14 modules.
@@ -24,8 +25,14 @@ unsafe extern "C" {
 
 pub struct Arena {
     start: NonNull<u8>,
-    shelf: RefCell<Shelf<MOST>>,
+    shelf: CriticalSectionMutex<RefCell<Shelf<MOST>>>,
 }
+
+// SAFETY: the start is only an address, the shelf has its lock, and what is in a block is of whoever has the block.
+unsafe impl Sync for Arena {}
+
+/// For what is deep inside of a driver, and only now and then needs room.
+static SHARED: CriticalSectionMutex<Cell<Option<&'static Arena>>> = CriticalSectionMutex::new(Cell::new(None));
 
 /// A piece of the arena, and nobody else's until it is dropped.
 pub struct Block<'a> {
@@ -41,18 +48,42 @@ impl Arena {
         // It is no part of the program, so the compiler knows of nothing that is there.
         let start = NonNull::new(ptr::with_exposed_provenance_mut(start))?;
         let is_first = !IS_TAKEN.swap(true, Ordering::Relaxed);
-        is_first.then(|| Self { start, shelf: RefCell::new(Shelf::new(start.addr().get()..end)) })
+        is_first.then(|| Self {
+            start,
+            shelf: CriticalSectionMutex::new(RefCell::new(Shelf::new(start.addr().get()..end))),
+        })
     }
 
-    /// None when there is no gap for it.
+    /// From here on [`Arena::shared`] gives it.
+    #[allow(dead_code, reason = "a trial can have no driver that needs room")]
+    pub fn share(&'static self) {
+        SHARED.lock(|shared| shared.set(Some(self)));
+    }
+
+    /// None when nobody shared it.
+    #[allow(dead_code, reason = "a trial can have no driver that needs room")]
+    pub fn shared() -> Option<&'static Self> {
+        SHARED.lock(|shared| shared.get())
+    }
+
+    /// For what is open. None when there is no gap for it.
+    #[allow(dead_code, reason = "no part is opened yet")]
     pub fn block(&self, layout: Layout) -> Option<Block<'_>> {
-        let range = self.shelf.borrow_mut().take(layout.size(), layout.align())?;
+        let range = self.shelf.lock(|shelf| shelf.borrow_mut().take(layout.size(), layout.align()))?;
+        Some(Block { arena: self, range })
+    }
+
+    /// For what works beside that. It is at the far end, where it leaves no hole when it goes.
+    #[allow(dead_code, reason = "a trial can have no driver that needs room")]
+    pub fn block_beside(&self, layout: Layout) -> Option<Block<'_>> {
+        let range = self.shelf.lock(|shelf| shelf.borrow_mut().take_last(layout.size(), layout.align()))?;
         Some(Block { arena: self, range })
     }
 
     /// In bytes, all together.
+    #[allow(dead_code, reason = "no part is opened yet")]
     pub fn free(&self) -> usize {
-        self.shelf.borrow().free()
+        self.shelf.lock(|shelf| shelf.borrow().free())
     }
 }
 
@@ -85,6 +116,6 @@ impl<'a> Block<'a> {
 
 impl Drop for Block<'_> {
     fn drop(&mut self) {
-        self.arena.shelf.borrow_mut().give_back(&self.range);
+        self.arena.shelf.lock(|shelf| shelf.borrow_mut().give_back(&self.range));
     }
 }

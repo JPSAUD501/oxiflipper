@@ -116,7 +116,7 @@ async fn run() {
     let mut found = Findings;
     let arena = defmt::unwrap!(Arena::take());
     let all = arena.free();
-    found.check("bytes in the arena", all as u32, 124 * 1024);
+    found.check("bytes in the arena", all as u32, 136 * 1024);
     let whole = defmt::unwrap!(Layout::from_size_align(all, 8).ok());
     if let Some(block) = arena.block(whole) {
         // In the emulator it starts as zeros, and on the chip as anything.

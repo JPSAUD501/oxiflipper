@@ -6,7 +6,6 @@
 use defmt_rtt as _;
 
 mod areas;
-#[expect(dead_code, reason = "no module and no app is opened yet")]
 mod arena;
 mod bench;
 mod beside;
