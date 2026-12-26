@@ -12,7 +12,7 @@ mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Deed, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
 };
 
 use draw::draw;
@@ -23,6 +23,8 @@ use words::{WORDS, Words};
 const LAST_LOOK: u32 = 1_200;
 /// Whoever passes this level has won. There are more after it, as fast as the ones before.
 const LAST_LEVEL: u16 = 20;
+/// The dolphin counts a win each time that this many more levels are passed, as in Momentum.
+const WIN: u16 = 5;
 
 pub struct Bomberduck {
     game: Game,
@@ -35,6 +37,8 @@ pub struct Bomberduck {
     furthest: u16,
     /// Why it is not on the card.
     trouble: Option<Trouble>,
+    /// The person did something since the app opened or since they went back to the first level.
+    is_begun: bool,
 }
 
 enum State {
@@ -119,11 +123,20 @@ impl Bomberduck {
     fn step(&mut self, act: Option<Act>, with: &mut With<'_>) -> Change {
         self.clock = self.clock.wrapping_add(with.now.wrapping_sub(self.stepped));
         self.stepped = with.now;
+        if act.is_some() && !core::mem::replace(&mut self.is_begun, true) {
+            with.device.did(Deed::Played);
+        }
         let step = self.game.step(act, self.clock, with.random);
         if let Some(end) = step.end {
             self.keep(with);
             self.state = State::Ending(end);
-            return Change::Says(if end == End::Passed { Signal::Done } else { Signal::Failed });
+            if end == End::Died {
+                return Change::Says(Signal::Failed);
+            }
+            if self.game.level.is_multiple_of(WIN) {
+                with.device.did(Deed::Won);
+            }
+            return Change::Says(Signal::Done);
         }
         if step.is_felt { Change::Felt } else { Change::Progress }
     }
@@ -230,6 +243,7 @@ impl App for Bomberduck {
             clock: 0,
             furthest,
             trouble: None,
+            is_begun: false,
         }
     }
 
@@ -273,7 +287,10 @@ impl App for Bomberduck {
         match self.entries(menu.end).nth(menu.selected) {
             Some(Entry::GoOn) => self.go_on(with),
             Some(Entry::TryAgain | Entry::NextLevel) => self.begin(self.game.level, with),
-            Some(Entry::NewGame) => self.begin(0, with),
+            Some(Entry::NewGame) => {
+                self.is_begun = false;
+                self.begin(0, with)
+            }
             Some(Entry::HowToPlay) => {
                 self.state = State::Reading(menu, Scroll::default());
                 Change::Opened

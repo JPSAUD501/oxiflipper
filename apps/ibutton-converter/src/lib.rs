@@ -15,8 +15,10 @@ use oxiflipper_design::{
     View, step,
 };
 use oxiflipper_ibutton::{Dallas, Rom};
-use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, Fault, Group, Language, License, Origin, Scene};
-use oxiflipper_kit::{Right, Rights, Step, Trouble, With, file_named, name_of};
+use oxiflipper_kit::{
+    About, Answer, App, Ask, Both, Card, Change, Deed, Fault, Group, Kind, Language, License, Origin,
+};
+use oxiflipper_kit::{Right, Rights, Scene, Step, Trouble, With, file_named, name_of};
 
 use convert::{Source, Way};
 use file::{ENDS, FOLDER};
@@ -95,7 +97,9 @@ impl Loaded {
         let folder = Line::from_format(format_args!("{FOLDER}"));
         let file = file_named(name, ENDS, Some(&folder))?;
         let (_, rom) = self.source.convert(self.way).ok_or(Trouble::Gone)?;
-        file::save(with.files, file.as_str(), Dallas::of(rom))
+        file::save(with.files, file.as_str(), Dallas::of(rom))?;
+        with.device.did(Deed::SavedTyped(Kind::ContactKey));
+        Ok(())
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {

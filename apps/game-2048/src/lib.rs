@@ -12,7 +12,7 @@ mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, OldFile, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Deed, Fault, Group, Language, License, OldFile, Origin, Scene, Step, Trouble, With,
 };
 
 use draw::{draw, number};
@@ -66,6 +66,9 @@ impl Game2048 {
     fn go(&mut self, way: Way, with: &mut With<'_>) -> Change {
         let Some(newest) = self.game.go(way, with.random) else { return Change::Stay };
         self.newest = Some(newest);
+        if self.game.moves == 1 {
+            with.device.did(Deed::Played);
+        }
         if is_over(&self.game.tiles) {
             self.keep(with);
             self.next = Some(with.now.wrapping_add(READ));

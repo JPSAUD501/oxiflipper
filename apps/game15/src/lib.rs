@@ -25,6 +25,8 @@ const LOOK: u32 = 1000;
 /// Who does not move a tile for this long is thinking, and then the card has time for the game. So it is there also
 /// when the power goes away.
 const REST: u32 = 3000;
+/// How long it is felt that a game begins or goes on, as in Momentum.
+const BEGINS: u16 = 100;
 
 pub struct Game15 {
     game: Game,
@@ -347,7 +349,10 @@ impl App for Game15 {
             }
         };
         match self.entries().nth(at) {
-            Some(Entry::GoOn) => self.go_on(with),
+            Some(Entry::GoOn) => {
+                with.device.vibrate(&[BEGINS]);
+                self.go_on(with)
+            }
             Some(Entry::NewGame) if matches!(self.state, State::Paused { .. }) && self.game.moves > 0 => {
                 self.state = State::Asking { selected: 0 };
                 Change::Opened

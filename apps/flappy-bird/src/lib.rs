@@ -50,6 +50,7 @@ impl Game for Flight {
     ];
     /// Momentum's app has it here too, so a best goes back and forth.
     const BEST: Best = Best::Number("flappy_high.save");
+    const HAS_POINTS: bool = true;
     const PACE: u32 = 40;
     const HOW: Both<&'static str> =
         Both { english: "OK flaps. Avoid the pipes", portuguese: "OK bate as asas. Desvie dos canos" };

@@ -1831,6 +1831,7 @@ dependencies = [
  "oxiflipper-color-guess",
  "oxiflipper-combo-cracker",
  "oxiflipper-counter",
+ "oxiflipper-design",
  "oxiflipper-doom",
  "oxiflipper-dtmf-dolphin",
  "oxiflipper-em4100-generator",
@@ -1881,6 +1882,7 @@ dependencies = [
  "oxiflipper-slotmachine",
  "oxiflipper-snake20",
  "oxiflipper-solitaire",
+ "oxiflipper-stage",
  "oxiflipper-sub-analyzer",
  "oxiflipper-subghz-playlist-creator",
  "oxiflipper-t-rex-runner",
@@ -3301,6 +3303,7 @@ name = "oxiflipper-nightstand"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-timepiece",

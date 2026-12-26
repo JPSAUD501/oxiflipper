@@ -31,6 +31,7 @@ pub struct Words {
     pub end: &'static str,
 
     pub sound: &'static str,
+    pub light: &'static str,
     pub vibration: &'static str,
     pub test_mode: &'static str,
     pub change: &'static str,
@@ -87,6 +88,7 @@ pub const WORDS: Both<Words> = Both {
         keep: "Keep it",
         end: "End it",
         sound: "Sound",
+        light: "Light",
         vibration: "Vibration",
         test_mode: "Tests",
         change: "Change",
@@ -138,6 +140,7 @@ pub const WORDS: Both<Words> = Both {
         keep: "Manter",
         end: "Acabar",
         sound: "Som",
+        light: "Luz",
         vibration: "Vibração",
         test_mode: "Testes",
         change: "Mudar",
