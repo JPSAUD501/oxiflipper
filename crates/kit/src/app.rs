@@ -2,7 +2,10 @@
 
 use oxiflipper_design::{Drawing, LONGEST, Line, Signal, Touch, Turn, View};
 
-use crate::{About, Battery, Clock, Device, Files, Language, Random, Rights, Scene, Sound, Stroke, Through, Typed};
+use crate::{
+    About, Battery, Clock, Device, Files, Hardware, Language, Naming, News, Random, Rights, Scene, Sound, Stroke,
+    Through, Typed, Units,
+};
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
 ///
@@ -80,6 +83,12 @@ pub trait App: Sized {
         0
     }
 
+    /// What came of the [`Hardware`] that the app uses. As [`App::wake`], it comes also while something of the firmware
+    /// covers the screen, and not behind the lock.
+    fn news(&mut self, _news: News<'_>, _with: &mut With<'_>) -> Change {
+        Change::Stay
+    }
+
     /// Somebody set the clock, or the person writes the time in another way now: [`With::clock`] is not what it was.
     /// [`With::now`] goes on as before, so an app that waits for a time of the day works out anew when it wakes.
     fn clock_set(&mut self, _with: &mut With<'_>) -> Change {
@@ -107,14 +116,21 @@ pub struct With<'a> {
     /// In milliseconds, from a clock that goes round. Compare two with `wrapping_sub`.
     pub now: u32,
     pub language: Language,
+    /// How the person wants to read what is measured.
+    pub units: Units,
+    /// What the device is called, for others that see several of them.
+    pub name: &'a str,
     /// How the person holds the device.
     pub turn: Turn,
     pub clock: Clock,
     pub battery: Battery,
+    /// For [`With::new_name`].
+    pub naming: Naming,
     pub random: &'a mut Random,
     pub files: &'a mut dyn Files,
     pub sound: &'a mut dyn Sound,
     pub device: &'a mut dyn Device,
+    pub hardware: &'a mut dyn Hardware,
 }
 
 /// One file that an older version of Momentum's app kept somewhere else on the card. When it is there and the app does

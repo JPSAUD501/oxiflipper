@@ -9,7 +9,7 @@ use std::{collections::BTreeSet, ops::ControlFlow};
 
 use card::{Image, Ram, run, run_for};
 use look::{Look, View, look};
-use oxiflipper_storage::{Error, Fault, Place, Storage, System};
+use oxiflipper_storage::{BLOCK, Blank, Error, Fault, Place, Storage, System};
 
 type Files = Storage<Ram>;
 
@@ -1336,6 +1336,39 @@ fn formats_a_card_of_any_size() {
         assert_eq!(look.view["/dir/日本語.txt"], Some(text(1, 300_000)), "{megabytes} MB");
         assert_eq!(look.label, label, "{megabytes} MB");
     }
+}
+
+/// The image of a disk is made in a file, and a new file has whatever the card had there.
+#[test]
+fn an_empty_disk_needs_no_more_than_its_blocks() {
+    for (count, system) in [
+        (Blank::LEAST, System::Fat12),
+        (2880, System::Fat12),
+        (64 * 2048, System::Fat16),
+        (2048 * 2048, System::Fat16),
+        (4095 * 2048, System::Fat32),
+    ] {
+        let blank = Blank::new(count, "Flipper", 0x1234_5678).unwrap();
+        let mut image = Image::empty(count);
+        let last = (0..blank.count()).map(|number| blank.block(number).0).max().unwrap();
+        image.blocks = (0..count.min(last + 100)).map(|block| (block, [0xe5; BLOCK])).collect();
+        let ram = Ram::new(image);
+        let mut files = Storage::new(ram.clone());
+        for (block, bytes) in (0..blank.count()).map(|number| blank.block(number)) {
+            assert_eq!(run(files.mount()), Err(Error::Unknown), "{count}: it counts before block {block}");
+            ram.0.borrow_mut().image.blocks.insert(block, bytes);
+        }
+        assert_eq!(run(files.mount()), Ok(system), "{count}");
+        assert_eq!(run(files.label()).unwrap().to_string(), "FLIPPER");
+        clean(&ram, "new");
+        let kept = text(1, 20_000);
+        run(files.make_folder("dir")).unwrap();
+        run(save(&mut files, "dir/日本語.txt", &kept)).unwrap();
+        run(files.rest()).unwrap();
+        assert_eq!(clean(&ram, "used").view["/dir/日本語.txt"], Some(kept), "{count}");
+    }
+    assert_eq!(Blank::new(Blank::LEAST - 1, "", 1), Err(Error::Unknown));
+    assert_eq!(Blank::new(64_000 * 2048, "", 1), Err(Error::Unknown));
 }
 
 #[test]

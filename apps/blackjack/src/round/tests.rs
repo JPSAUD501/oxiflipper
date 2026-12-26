@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Touch, Turn as Held};
-use oxiflipper_kit::{App, Battery, Card as Slotted, Language, With};
+use oxiflipper_kit::{App, Battery, Card as Slotted, Language, Naming, NoHardware, Units, With};
 use oxiflipper_stage::{CLOCK, Silence, Slot, Still};
 
 use super::*;
@@ -37,13 +37,17 @@ fn a_game_goes_as_in_momentum() {
         let mut with = With {
             now: 0,
             language: Language::English,
+            units: Units::Metric,
+            name: "Flipper",
             turn: Held::Landscape,
             clock: CLOCK,
             battery: Battery::default(),
+            naming: Naming::default(),
             random: &mut random,
             files: &mut slot,
             sound: &mut Silence,
             device: &mut Still,
+            hardware: &mut NoHardware,
         };
         let mut app = Blackjack::open(None, &mut with);
         app.touch(Touch::Press(Key::Ok), true, &mut with);

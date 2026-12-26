@@ -1,0 +1,21 @@
+[package]
+name = "oxiflipper-wav-player"
+description = "WAV Player: hears the sound files of the card"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-kit.workspace = true
+oxiflipper-player.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

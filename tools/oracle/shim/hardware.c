@@ -85,6 +85,7 @@ bool furi_hal_rtc_is_flag_set(FuriHalRtcFlag flag) {
 NOBODY_SETS(furi_hal_rtc_set_locale_dateformat, FuriHalRtcLocaleDateFormat)
 NOBODY_SETS(furi_hal_rtc_set_locale_timeformat, FuriHalRtcLocaleTimeFormat)
 NOBODY_SETS(furi_hal_rtc_set_locale_units, FuriHalRtcLocaleUnits)
+NOBODY_SETS(furi_hal_rtc_get_datetime, DateTime*)
 
 // The clock always says the same, so an answer is the same tomorrow.
 uint32_t furi_hal_rtc_get_timestamp(void) {

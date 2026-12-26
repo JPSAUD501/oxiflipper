@@ -2,14 +2,14 @@
 
 //! What an app may say and ask, with a made-up app that says anything, and files on a card in memory.
 
-use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending};
+use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending, rc::Rc};
 
 use embassy_futures::select::select;
-use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
+use oxiflipper_calls::{Call, DESK, Did, Event, NO_MORE, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
 use oxiflipper_design::{Signal, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
-    Rights, SAMPLES, Sound, Stroke, Trouble,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NamedBy, Naming, NoRandom, Note, Order, Over,
+    Pitch, Rgb, Right, Rights, SAMPLES, Sound, Space, Stroke, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
@@ -129,7 +129,16 @@ fn script(steps: Vec<Step>) -> Script {
     Script { desk: [0; DESK], steps: steps.into(), is_restless: false }
 }
 
-const NOW: Now = Now { time: 5000, language: Language::English, turn: Turn::Landscape, clock: CLOCK, battery: BATTERY };
+const NOW: Now = Now {
+    time: 5000,
+    language: Language::English,
+    units: Units::Metric,
+    name: Name::EMPTY,
+    turn: Turn::Landscape,
+    clock: CLOCK,
+    battery: BATTERY,
+    naming: Naming { by: NamedBy::Date, is_word_first: true },
+};
 const BATTERY: Battery = Battery { percent: None, is_charging: false };
 const CLOCK: Clock =
     Clock { time: DateTime::from_seconds(0), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
@@ -357,11 +366,103 @@ fn a_large_file_is_changed_in_its_place_and_at_its_end() {
             asks(Request::Add { name: "log/new.txt", bytes: b"" })(desk, length)
         }),
         hears("a new one", Ok(()), asks(Request::Replace { name: "old.txt", to: "log/new.txt" })),
-        hears("replace", Ok(()), says(Did::Stay, None)),
+        hears("replace", Ok(()), asks(Request::Make { name: "log/disk.img", size: 3_000 })),
+        hears("make", Ok(()), asks(Request::Make { name: "log/disk.img", size: 1 })),
+        hears("there is one", Err(Trouble::Taken), says(Did::Stay, None)),
     ];
     assert_eq!(room.play(steps), Ok(()));
     assert_eq!(room.device.card.names("apps_data/mine"), ["log"]);
+    assert_eq!(room.device.card.file("apps_data/mine/log/disk.img").map(|bytes| bytes.len()), Some(3_000));
     assert_eq!(room.device.card.file("apps_data/mine/log/new.txt"), Some(b"befo!! and after".to_vec()));
+}
+
+#[test]
+fn an_app_makes_folders_and_puts_one_file_behind_another() {
+    let room = Room::new();
+    let steps = vec![
+        asks(Request::MakeFolder { name: "" }),
+        hears("its own", Ok(()), asks(Request::MakeFolder { name: "one/two" })),
+        hears("folders", Ok(()), asks(Request::MakeFolder { name: "One" })),
+        hears("again", Ok(()), asks(Request::MakeFolder { name: "old.txt" })),
+        hears("a file", Err(Trouble::Taken), asks(Request::MakeFolder { name: "/ext/subghz" })),
+        hears("elsewhere", Err(Trouble::NotAllowed), asks(Request::MakeFolder { name: "../other/one" })),
+        hears("out of it", Err(Trouble::BadName), asks(Request::Delete { name: "one" })),
+        hears("not empty", Err(Trouble::Protected), asks(Request::Delete { name: "one/two" })),
+        // From the file that the person chose, and only that one.
+        hears(
+            "empty",
+            Ok(()),
+            asks(Request::AddFrom { name: "one/new.txt", from: "/ext/nfc/Casa.nfc", at: 1, most: 700 }),
+        ),
+        Box::new(|desk: &mut [u8], length| {
+            assert_eq!(&desk[..length], [0, 3, 0]);
+            asks(Request::AddFrom { name: "one/new.txt", from: "old.txt", at: 0, most: 2 })(desk, length)
+        }),
+        Box::new(|desk: &mut [u8], length| {
+            assert_eq!(&desk[..length], [0, 2, 0]);
+            let from = "/ext/apps_data/other/secret.txt";
+            asks(Request::AddFrom { name: "one/new.txt", from, at: 0, most: 2 })(desk, length)
+        }),
+        hears(
+            "a secret",
+            Err(Trouble::NotAllowed),
+            asks(Request::AddFrom { name: "/ext/nfc/Casa.nfc", from: "old.txt", at: 0, most: 2 }),
+        ),
+        hears("to it", Err(Trouble::NotAllowed), asks(Request::Shorten { name: "one/new.txt", size: 4 })),
+        hears("shorter", Ok(()), asks(Request::Shorten { name: "one/new.txt", size: 9 })),
+        hears("no longer", Ok(()), asks(Request::Shorten { name: "/ext/nfc/Casa.nfc", size: 0 })),
+        hears("not its own", Err(Trouble::NotAllowed), says(Did::Stay, None)),
+    ];
+    assert_eq!(room.play(steps), Ok(()));
+    assert_eq!(room.device.card.names("apps_data/mine/one"), ["new.txt"]);
+    assert_eq!(room.device.card.file("apps_data/mine/one/new.txt"), Some(b"ardb".to_vec()));
+}
+
+/// Each answer goes on where the one before ended, whatever the card calls that place.
+#[test]
+fn a_long_folder_comes_in_several_answers() {
+    let room = Room::new();
+    let mut expected: Vec<String> = (0..70).map(|number| format!("one of many files {number}.txt")).collect();
+    expected.iter().for_each(|name| room.device.card.put(&format!("apps_data/mine/long/{name}"), name.as_bytes()));
+    let found = Rc::new(RefCell::new(Vec::new()));
+    let list = |from| asks(Request::List { folder: "long", from });
+    let mut steps = vec![list(0)];
+    for _ in 0..10 {
+        let found = found.clone();
+        steps.push(Box::new(move |desk, length| {
+            let mut from = Reader::new(&desk[..length]);
+            assert_eq!(read_reply(&mut from), Ok(Ok(())));
+            let next: u32 = from.take().expect("where it goes on");
+            for entry in entries(&mut from) {
+                let entry = entry.expect("an entry");
+                assert_eq!((entry.size as usize, entry.is_folder), (entry.name.len(), false));
+                found.borrow_mut().push(entry.name.to_owned());
+            }
+            if next == NO_MORE { says(Did::Moved, None)(desk, length) } else { list(next)(desk, length) }
+        }));
+    }
+    steps.push(Box::new(|_, _| panic!("it had no end")));
+    assert_eq!(room.play(steps), Ok(()));
+    let mut found = found.take();
+    found.sort();
+    expected.sort();
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn an_app_asks_for_the_room_on_the_card() {
+    let room = Room::new();
+    let steps: Vec<Step> = vec![
+        asks(Request::Space),
+        Box::new(|desk, length| {
+            let mut from = Reader::new(&desk[..length]);
+            assert_eq!(read_reply(&mut from), Ok(Ok(())));
+            let space: Space = from.take().expect("two numbers");
+            assert!(space.free > 0 && space.free < space.total, "{space:?}");
+            says(Did::Stay, None)(desk, length)
+        }),
+    ];
+    assert_eq!(room.play(steps), Ok(()));
 }
 
 #[test]
@@ -413,43 +514,6 @@ fn an_app_gives_samples_and_its_screen_stays() {
     assert_eq!(room.run(guest.samples(NOW, &mut samples)), Err(End::Nonsense));
     assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Nonsense));
     assert_eq!(heard.take(), notes);
-}
-
-#[test]
-fn a_long_folder_comes_in_several_answers() {
-    let room = Room::new();
-    let names: Vec<String> = (0..60).map(|number| format!("{number} is a name with some letters.txt")).collect();
-    for name in &names {
-        room.device.card.put(&format!("apps_data/mine/many/{name}"), b"1");
-    }
-    let found = std::rc::Rc::new(RefCell::new(Vec::new()));
-    let steps = (0..4).map(|_| {
-        let found = found.clone();
-        let look = move |desk: &mut [u8], length: usize| {
-            let mut from = Reader::new(&desk[..length]);
-            if !found.borrow().is_empty() || length > 200 {
-                assert_eq!(read_reply(&mut from), Ok(Ok(())));
-                let is_all = bool::read(&mut from).expect("it says whether that was all");
-                let names = entries(&mut from).map(|entry| entry.expect("an entry").name.to_owned());
-                found.borrow_mut().extend(names);
-                if is_all {
-                    return says(Did::Stay, None)(desk, 0);
-                }
-            }
-            let from = found.borrow().len() as u16;
-            let length = write(desk, |to| to.put(Request::List { folder: "many", from }));
-            left(Call::Ask, length)
-        };
-        Box::new(look) as Step
-    });
-    // The first one only asks.
-    let screen = Screen::new();
-    let mut guest = Guest::new(script(steps.collect()), room.home(), Mute, Mute, &screen);
-    let end = room.run(guest.tell(Event::Back, NOW, |_| ()));
-    assert_eq!(end, Ok(()));
-    let mut found = found.take();
-    found.sort_by_key(|name| names.iter().position(|other| other == name));
-    assert_eq!(found, names);
 }
 
 /// The file from before stays, whatever the app does instead of the end of a new one.

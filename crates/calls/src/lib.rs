@@ -28,9 +28,9 @@ mod wire;
 
 pub use card::{Card, LONGEST_CARD, Written};
 pub use device::{Beats, LONGEST_STROKES, read_strokes};
-pub use event::{Answer, Called, Event};
+pub use event::{Answer, Called, Event, LONGEST_NAME};
 pub use inside::{Firmware, Inside, TooMuch};
-pub use request::{Reply, Request, entries, put_entry, put_reply, read_reply};
+pub use request::{NO_MORE, Reply, Request, entries, put_entry, put_reply, read_reply};
 pub use said::{Did, Ends, Said, Wish};
 pub use sound::{LONGEST_SAMPLES, Tune, read_samples};
 pub use view::show;

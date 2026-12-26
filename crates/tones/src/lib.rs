@@ -11,5 +11,5 @@ mod name;
 mod sine;
 
 pub use marks::{DOWN, Foot, LEFT, RIGHT, UP, beside};
-pub use name::name_of_key;
+pub use name::{key_named, name_of_key};
 pub use sine::{RATE, Sine, loudness, sine};

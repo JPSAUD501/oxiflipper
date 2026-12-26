@@ -10,8 +10,8 @@ use oxiflipper_design::{
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
     About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
-    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
-    With, hid,
+    NamedBy, Naming, Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke,
+    Through, Typed, Units, With, hid,
 };
 use proptest::prelude::*;
 
@@ -273,8 +273,9 @@ fn each_event() -> Vec<Vec<u8>> {
     ];
     let battery = Battery { percent: Some(80), is_charging: true };
     let called = |event, clock| {
-        let (language, turn) = (Language::Portuguese, Turn::Portrait);
-        Called { now: 77, language, turn, clock, battery, reached, event }
+        let (language, units, turn) = (Language::Portuguese, Units::Imperial, Turn::Portrait);
+        let naming = Naming { by: NamedBy::Words, is_word_first: false };
+        Called { now: 77, language, units, name: "Flipper", turn, clock, battery, naming, reached, event }
     };
     let events = events.into_iter().map(|event| as_bytes(called(event, CLOCK)));
     events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock)))).collect()
@@ -296,6 +297,11 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Write { name: "a", at: 70_000, bytes: b"novo" },
         Request::Add { name: "a", bytes: b"fim" },
         Request::Replace { name: "a", to: "b" },
+        Request::Make { name: "a", size: 70_000 },
+        Request::MakeFolder { name: "a/b" },
+        Request::Shorten { name: "a", size: 70_000 },
+        Request::AddFrom { name: "a", from: "b", at: 70_000, most: 8192 },
+        Request::Space,
         Request::Play(Tune::new(&notes, one)),
         Request::PlayNext(Tune::new(&notes[..1], other)),
         Request::Stream { rate: 44_100 },
@@ -385,7 +391,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["1caeb8fb", "6993a1c0", "df50ab35", "ba388f5a", "69a84cce"],
+        ["19133d69", "d4bd9336", "df50ab35", "ba388f5a", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }
