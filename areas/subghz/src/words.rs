@@ -11,6 +11,8 @@ pub const FIND: Both = Both("Find", "Procurar");
 pub const REPEATER: Both = Both("Repeater", "Repetidor");
 pub const HEARD: Both = Both("Heard", "Ouvidos");
 pub const SAVED_ONES: Both = Both("Saved", "Salvos");
+/// The folder of what was saved without a key.
+pub const AUTOSAVED: Both = Both("Autosaved", "Salvos sozinhos");
 /// The settings of the area, for who comes from somewhere else.
 pub const RADIO: Both = Both("Sub-GHz", "Sub-GHz");
 /// The same, inside of the area.
