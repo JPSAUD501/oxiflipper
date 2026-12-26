@@ -19,6 +19,12 @@ impl Rgb {
     pub const fn new(red: u8, green: u8, blue: u8) -> Self {
         Self { red, green, blue }
     }
+
+    /// `level` is how much is left of it, from 0 to 255.
+    pub fn dimmed(self, level: u8) -> Self {
+        let part = |full: u8| (u16::from(full) * u16::from(level) / 255) as u8;
+        Self::new(part(self.red), part(self.green), part(self.blue))
+    }
 }
 
 impl From<[u8; 3]> for Rgb {
