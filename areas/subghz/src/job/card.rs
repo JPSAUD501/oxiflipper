@@ -187,31 +187,33 @@ pub async fn create<'f>(
     Ok(write(files, place(path.as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
 
-pub async fn save<'f>(
-    what: &What,
-    name: &str,
-    files: &'f mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &dyn Codes,
-    held: &Held,
-) -> Result<Saving<'f>, Trouble> {
+pub async fn save<'f>(what: &What, name: &str, files: &'f mut Files<'_>, held: &Held) -> Result<Saving<'f>, Trouble> {
     let file = file_of(name);
     let to = SIGNALS.path(file.as_str())?;
     if let What::Heard(at) = what {
         let (kept, radio, _) = held.get(*at).ok_or(Trouble::Gone)?;
         return Ok(write(files, to, &kept, &radio).await?);
     }
-    if let What::New { model, numbers } = what {
-        let recipe = model.recipe();
-        let secret = secret_of_new(files, cipher, recipe).await?;
-        let code = recipe.code(codes, numbers, &secret)?;
-        return Ok(write(files, to, &Kept::Code(code), &recipe.radio()).await?);
-    }
     let mut from = files.open(place(path_of(what).unwrap_or_default())?).await?;
     let size = from.size();
     let mut saving = files.save(to).await?;
     saving.copy(&mut from, 0..size).await?;
     Ok(saving)
+}
+
+/// Makes a remote with these numbers, as it is saved.
+pub async fn save_new<'f>(
+    model: Model,
+    numbers: &Numbers,
+    name: &str,
+    files: &'f mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
+) -> Result<Saving<'f>, Trouble> {
+    let recipe = model.recipe();
+    let secret = secret_of_new(files, cipher, recipe).await?;
+    let code = recipe.code(codes, numbers, &secret)?;
+    Ok(write(files, SIGNALS.path(file_of(name).as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
 
 pub async fn open(

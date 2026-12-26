@@ -16,12 +16,14 @@ use oxiflipper_files::{self as files, Place, Update};
 use oxiflipper_ports::codes::{
     BinRaw, Cipher, Code, Codes, Needs, Owner, Refused, Saved, Search, Secret, SecretReader, Secrets, SubReader,
 };
-use oxiflipper_ports::{Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Random, Saving, Stop, Untuned};
+use oxiflipper_ports::{
+    Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Random, Saving, Stop, Stopped, Untuned,
+};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{CardTrouble, Language, card_code};
 
-use crate::{Fault, Found, Held, Recipe, What, Work, Wrong};
+use crate::{Fault, Found, Held, Model, Numbers, Recipe, What, Work, Wrong};
 
 mod air;
 mod card;
@@ -109,20 +111,10 @@ pub async fn work<P: Permit>(
             stop.race(|| card::roll(*model, *typed, files, cipher, codes, random, tell)).await
         }
         Work::LookForNames => stop.race(|| card::look_for_names(files, language, tell)).await,
-        Work::Save { what, name } => match stop.race(|| card::check_name(name.as_str(), files, tell)).await {
-            Ok(Ok(())) if *what == What::Draft => Ok(card::name_draft(name.as_str(), files).await),
-            Ok(Ok(())) => {
-                let done =
-                    card::finish(stop.race(|| card::save(what, name.as_str(), files, cipher, codes, held)).await).await;
-                if let (What::Heard(at), Ok(Ok(()))) = (what, &done) {
-                    held.saved(*at);
-                    // It is saved in any case, and at worst the list offers it once more.
-                    let _ = log::keep(files, held, *at, Some(name.as_str())).await;
-                }
-                done
-            }
-            other => other,
-        },
+        Work::Save { what: What::New { model, numbers }, name } => {
+            save_new(*model, numbers, name.as_str(), files, cipher, codes, stop, tell).await
+        }
+        Work::Save { what, name } => save(what, name.as_str(), files, held, stop, tell).await,
         Work::Make { path, radio, code } => {
             card::finish(stop.race(|| card::make(path.as_str(), radio, code, files)).await).await
         }
@@ -177,6 +169,49 @@ pub async fn work<P: Permit>(
         // Stopped, or done.
         _ => Ok(()),
     }
+}
+
+type Done = Result<Result<(), Trouble>, Stopped>;
+
+/// Gives something that is there already a name.
+async fn save(
+    what: &What,
+    name: &str,
+    files: &mut Files<'_>,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Done {
+    if let Err(trouble) = stop.race(|| card::check_name(name, files, tell)).await? {
+        return Ok(Err(trouble));
+    }
+    if *what == What::Draft {
+        return Ok(card::name_draft(name, files).await);
+    }
+    let done = card::finish(stop.race(|| card::save(what, name, files, held)).await).await;
+    if let (What::Heard(at), Ok(Ok(()))) = (what, &done) {
+        held.saved(*at);
+        // It is saved in any case, and at worst the list offers it once more.
+        let _ = log::keep(files, held, *at, Some(name)).await;
+    }
+    done
+}
+
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
+async fn save_new(
+    model: Model,
+    numbers: &Numbers,
+    name: &str,
+    files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Done {
+    if let Err(trouble) = stop.race(|| card::check_name(name, files, tell)).await? {
+        return Ok(Err(trouble));
+    }
+    card::finish(stop.race(|| card::save_new(model, numbers, name, files, cipher, codes)).await).await
 }
 
 /// Says how a file is that was just written. It is there in any case, and at worst somebody has to read it again.
