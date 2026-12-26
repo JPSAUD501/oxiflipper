@@ -2,6 +2,7 @@
 
 mod bluetooth;
 mod hardware;
+mod nfc;
 mod wires;
 
 use core::{cell::RefCell, fmt::Write as _};
@@ -9,13 +10,13 @@ use core::{cell::RefCell, fmt::Write as _};
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
     Answer as Known, App, Ask, BatteryDetails, Bytes, Change, Deed, Device, Entry, Fact, Files, Glow, Language,
-    Modules, NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Space, Stroke, Trouble, Typed, With,
-    bluetooth::Name,
+    LogLevel, MOST_FACTS, Modules, NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Space, Stroke, Trouble,
+    Typed, With, bluetooth::Name,
 };
 
 use crate::{
-    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, NO_MORE, REQUEST, ROW, Request, Told, Tune, Wish,
-    entries, read_reply,
+    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_FACTS, LONGEST_NAME, NO_MORE, REQUEST, ROW, Request, Told,
+    Tune, Wish, entries, read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -77,7 +78,7 @@ impl<A: App> Inside<A> {
         }
         let firmware = &RefCell::new(firmware);
         let (random, files) = (&mut self.random, &mut Card(firmware));
-        let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware));
+        let (sound, device) = (&mut Speaker(firmware), &mut Body(firmware, None));
         let hardware = &mut hardware::Outer::<A>::new(firmware);
         let name = name.as_str();
         let with = &mut With {
@@ -99,6 +100,7 @@ impl<A: App> Inside<A> {
             (Kept::Open { has_file, .. }, app) => {
                 (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))
             }
+            (Kept::Explain, _) => return Ok(explain::<A>(&word, with, firmware)),
             (_, None) => return Err(TooMuch),
             (Kept::Samples, Some(app)) => return Ok(samples(app, with, firmware)),
             (Kept::Strokes { from, most }, Some(app)) => return Ok(strokes(app, from, most, with, firmware)),
@@ -106,10 +108,12 @@ impl<A: App> Inside<A> {
                 // An app without rights hears none, and then these take no room in it.
                 let has_none = const { A::RIGHTS.bits() == 0 };
                 let did = if has_none { Change::Stay } else { news(app, length, with, firmware)? };
-                (&*app, Some(did))
+                let did = close(app, Some(did.by_itself()), with);
+                (&*app, did)
             }
             (event, Some(app)) => {
                 let did = act(app, event, &word, with);
+                let did = close(app, did, with);
                 if matches!(event, Kept::Secret) {
                     word.wipe();
                 }
@@ -142,6 +146,8 @@ enum Kept {
     },
     Secret,
     Typed(Typed),
+    Date([u16; 3]),
+    Time([u8; 2]),
     Nothing,
     Wake,
     Pause,
@@ -156,6 +162,7 @@ enum Kept {
     CardChanged,
     /// It is still on the desk.
     News,
+    Explain,
 }
 
 impl Event<'_> {
@@ -174,6 +181,8 @@ impl Event<'_> {
             Event::Answered(Answer::OneOf { file, left }) => keep(file).map(|()| Kept::OneOf { left: left.into() })?,
             Event::Answered(Answer::Secret(secret)) => keep(secret).map(|()| Kept::Secret)?,
             Event::Answered(Answer::Typed(typed)) => Kept::Typed(typed),
+            Event::Answered(Answer::Date(date)) => Kept::Date(date),
+            Event::Answered(Answer::Time(time)) => Kept::Time(time),
             Event::Answered(Answer::Nothing) => Kept::Nothing,
             Event::Touch { touch, is_ok } => Kept::Touch { touch, is_ok },
             Event::Back => Kept::Back,
@@ -186,6 +195,7 @@ impl Event<'_> {
             Event::Strokes { from, most } => Kept::Strokes { from, most },
             Event::CardChanged => Kept::CardChanged,
             Event::News(_) => Kept::News,
+            Event::Explain { file } => keep(file).map(|()| Kept::Explain)?,
         })
     }
 }
@@ -194,7 +204,9 @@ impl Event<'_> {
 fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
     Some(match event {
         // It is open, and the samples, the strokes and the news were given before.
-        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } | Kept::News => Change::Stay,
+        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } | Kept::News | Kept::Explain => {
+            Change::Stay
+        }
         Kept::Touch { touch, is_ok } => app.touch(touch, is_ok, with),
         Kept::Back => match app.back(with) {
             Some(change) => change,
@@ -211,10 +223,12 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
         Kept::OneOf { left } => app.answered(Known::OneOf { file: word, left }, with),
         Kept::Secret => app.answered(Known::Secret(word.as_str()), with),
         Kept::Typed(typed) => app.answered(Known::Typed(typed), with),
+        Kept::Date(date) => app.answered(Known::Date(date), with),
+        Kept::Time(time) => app.answered(Known::Time(time), with),
         Kept::Nothing => app.answered(Known::Nothing, with),
-        Kept::Wake => app.wake(with),
-        Kept::ClockSet => app.clock_set(with),
-        Kept::CardChanged => app.card_changed(with),
+        Kept::Wake => app.wake(with).by_itself(),
+        Kept::ClockSet => app.clock_set(with).by_itself(),
+        Kept::CardChanged => app.card_changed(with).by_itself(),
         Kept::Pause => {
             app.pause(with);
             Change::Stay
@@ -224,6 +238,14 @@ fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Op
             return None;
         }
     })
+}
+
+/// One that ends by itself hears of it as of any other end.
+fn close<A: App>(app: &mut A, did: Option<Change>, with: &mut With<'_>) -> Option<Change> {
+    if matches!(did, Some(Change::Leave | Change::Open(_))) {
+        app.leave(with);
+    }
+    did
 }
 
 /// Apart from the rest, because these take a kilobyte of the stack, and most apps have no stream.
@@ -265,6 +287,24 @@ fn news<A: App>(app: &mut A, length: usize, with: &mut With<'_>, firmware: &Shar
     Ok(did.unwrap_or(Change::Stay))
 }
 
+/// The facts wait here, because the app reads its file through the desk between two of them.
+#[inline(never)]
+fn explain<A: App>(file: &Line, with: &mut With<'_>, firmware: &Shared<'_>) -> usize {
+    if const { A::EXPLAINS.is_empty() } {
+        return 0;
+    }
+    let mut facts = [0; LONGEST_FACTS];
+    let (mut to, mut count) = (Writer::new(&mut facts), 0);
+    A::explain(file.as_str(), with, &mut |fact| {
+        if count < MOST_FACTS && to.try_to(|to| to.put(fact)) {
+            count += 1;
+        }
+    });
+    let length = to.length();
+    firmware.borrow_mut().desk()[..length].copy_from_slice(&facts[..length]);
+    length
+}
+
 /// Writes a [`Said`](crate::Said).
 fn say<A: App>(
     app: &A,
@@ -276,7 +316,8 @@ fn say<A: App>(
 ) -> Result<usize, TooMuch> {
     let letters = |count: usize| u16::try_from(count).unwrap_or(u16::MAX);
     let did = match &did {
-        None => Did::Closed,
+        None | Some(Change::Leave) => Did::Closed,
+        Some(Change::Open(next)) => Did::Open { file: next.file.as_str(), comes_back: next.comes_back },
         Some(Change::Stay) => Did::Stay,
         Some(Change::Progress) => Did::Progress,
         Some(Change::Moved) => Did::Moved,
@@ -285,6 +326,7 @@ fn say<A: App>(
         Some(Change::Says(signal)) => Did::Says(*signal),
         Some(Change::Opened) => Did::Opened,
         Some(Change::Returned) => Did::Returned,
+        Some(Change::Refused(why)) => Did::Refused(why),
         Some(Change::Ask(ask)) => Did::Ask(match ask {
             Ask::Text { title, longest, text } => Wish::Text { title, longest: letters(*longest), text: text.as_str() },
             Ask::Exact { title, longest, text } => {
@@ -303,6 +345,11 @@ fn say<A: App>(
                 let (ends, most) = (Ends::new(ends).ok_or(TooMuch)?, u8::try_from(*most).map_err(|_| TooMuch)?);
                 Wish::Several { title, ends, empty, top, most }
             }
+            Ask::Optional { title, longest, text } => {
+                Wish::Optional { title, longest: letters(*longest), text: text.as_str() }
+            }
+            Ask::Date { title, date } => Wish::Date { title, date: *date },
+            Ask::Time { title, time } => Wish::Time { title, time: *time },
             Ask::Type { title, through, count } => Wish::Type { title, through: *through, count: *count },
             Ask::Hex { title, least, most, bytes } => {
                 let size = |count: usize| u16::try_from(count).map_err(|_| TooMuch);
@@ -524,8 +571,8 @@ impl Sound for Speaker<'_, '_> {
     }
 }
 
-/// All else that the device does for the app.
-struct Body<'a, 'f>(&'a Shared<'f>);
+/// All else that the device does for the app, and what gets into the log, once it asked for that.
+struct Body<'a, 'f>(&'a Shared<'f>, Option<Option<LogLevel>>);
 
 /// Of random bytes there are at most this many in an answer.
 const RANDOM: usize = 256;
@@ -589,5 +636,17 @@ impl Device for Body<'_, '_> {
 
     fn modules(&mut self) -> Modules {
         ask_beside(self.0, Request::Modules)
+    }
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        *self.1.get_or_insert_with(|| ask_beside(self.0, Request::LogLevel))
+    }
+
+    fn log(&mut self, level: LogLevel, text: &str) {
+        self.act(Request::Log { level, text });
+    }
+
+    fn micros(&mut self) -> u32 {
+        ask_beside(self.0, Request::Micros)
     }
 }

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use oxiflipper_design::{Line, is_same_name};
-use oxiflipper_kit::{Card, DateTime, Entry, Files, Over, Right, Rights, Space, Trouble};
+use oxiflipper_kit::{Card, DateTime, Entry, Files, Over, Right, Rights, Space, Trouble, shipped_name};
 
 const TOP: &str = "/ext";
 /// What the card changes as one.
@@ -452,10 +452,26 @@ pub(crate) struct Reach<'a> {
     pub rights: Rights,
     /// What the person chose last.
     pub chosen: Option<&'a Line>,
+    /// What comes with the app.
+    pub shipped: &'a mut Slot,
 }
 
 impl Reach<'_> {
+    /// What comes with the app is read out of its package, which is on the card too. None is that the name is of
+    /// something else.
+    fn shipped<T>(
+        &mut self,
+        name: &str,
+        read: impl FnOnce(&mut Slot, &str) -> Result<T, Trouble>,
+    ) -> Option<Result<T, Trouble>> {
+        let name = shipped_name(name)?;
+        Some(self.slot.is_there().and_then(|()| read(self.shipped, name)))
+    }
+
     fn can(&self, right: Right, name: &str) -> Result<(), Trouble> {
+        if shipped_name(name).is_some() {
+            return Err(Trouble::Protected);
+        }
         let is_home = is_same_name(name, &self.slot.home);
         let can = is_home || self.slot.own(name).is_some() || self.rights.has(right);
         if can { Ok(()) } else { Err(Trouble::NotAllowed) }
@@ -469,11 +485,17 @@ impl Reach<'_> {
 
 impl Files for Reach<'_> {
     fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        if let Some(listed) = self.shipped(folder, |shipped, folder| shipped.list(folder, each)) {
+            return listed;
+        }
         self.can(Right::AllFiles, folder)?;
         self.slot.list(folder, each)
     }
 
     fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {
+        if let Some(count) = self.shipped(name, |shipped, name| shipped.read(name, from, into)) {
+            return count;
+        }
         self.can_read(name)?;
         self.slot.read(name, from, into)
     }
@@ -484,6 +506,9 @@ impl Files for Reach<'_> {
     }
 
     fn size(&mut self, name: &str) -> Result<u32, Trouble> {
+        if let Some(size) = self.shipped(name, Slot::size) {
+            return size;
+        }
         self.can_read(name)?;
         self.slot.size(name)
     }

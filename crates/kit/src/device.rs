@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{Icon, Line, Message, Picture};
 
-use crate::{BatteryDetails, Both, Fact, Language, Modules};
+use crate::{BatteryDetails, Both, Fact, Language, LogLevel, Modules};
 
 /// What an app does with the device besides the screen and the speaker.
 ///
@@ -58,6 +58,17 @@ pub trait Device {
     fn modules(&mut self) -> Modules {
         Modules::default()
     }
+
+    /// The last level that gets into the log now. None is that nothing does.
+    fn log_level(&mut self) -> Option<LogLevel>;
+
+    /// Puts a line in the log, of at most [`LONGEST_LOG`](crate::LONGEST_LOG) bytes. What an app calls is
+    /// [`With::log`](crate::With::log), which puts it together, and only when it is wanted.
+    fn log(&mut self, level: LogLevel, text: &str);
+
+    /// In microseconds, from a clock that goes round, and that goes on while the app works. It is to measure how long a
+    /// piece of work takes: [`With::now`](crate::With::now) stays as it is until the app is called again.
+    fn micros(&mut self) -> u32;
 }
 
 /// How many times on and off one [`Device::vibrate`] takes, both counted.

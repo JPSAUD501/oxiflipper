@@ -10,9 +10,9 @@ use oxiflipper_design::{
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
     About, App, AppIdentity, Ban, Battery, BluetoothProfile, BluetoothRole, BluetoothService, Both, By, Change, Clock,
-    DateTime, Deed, End, Ending, Fact as KitFact, Glow, Group, Hours, Kind, Language, License, Missing, NOTES, NamedBy,
-    Naming, News, Note, OldFile, Order, Origin, Over, Part, Pitch, Refusal, Rgb, Right, Rights, SAMPLES, STROKES,
-    Scene, Stroke, Through, Typed, Units, With,
+    DateTime, Deed, End, Ending, Fact as KitFact, Family, Glow, Group, Hours, Kind, Language, License, LogLevel,
+    Missing, NOTES, NamedBy, Naming, News, Note, OldFile, Order, Origin, Over, Part, Pitch, Refusal, Rgb, Right,
+    Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed, Units, With,
     bluetooth::{
         self, Address, AddressKind, Beacon, Characteristic, Pace, Power, Properties, ReportReference, Security, Size,
         Uuid,
@@ -27,6 +27,8 @@ use crate::{
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
+
+mod nfc;
 
 const TURNS: [Turn; 3] = [Turn::Landscape, Turn::LeftHanded, Turn::Portrait];
 const LONG: &str =
@@ -219,6 +221,7 @@ impl App for Sample {
     const ICON: Option<Drawing<'static>> = Some(DOTS);
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/sample.save", to: "best.txt" });
     const SCENES: &'static [Scene] = &[];
+    const EXPLAINS: &'static [Family] = &[Family::Felica, Family::PicoPass];
 
     fn open(_: Option<&str>, _: &mut With<'_>) -> Self {
         Self
@@ -261,11 +264,14 @@ fn each_event() -> Vec<Vec<u8>> {
         Event::Answered(Answer::Number(-5)),
         Event::Answered(Answer::OneOf { file: "c/d.txt", left: 31 }),
         Event::Answered(Answer::Secret("s")),
+        Event::Answered(Answer::Date([1945, 12, 31])),
+        Event::Answered(Answer::Time([23, 59])),
         Event::ClockSet,
         Event::Samples,
         Event::Strokes { from: 70_000, most: 32 },
         Event::CardChanged,
         Event::News(Rest::FOLLOWS),
+        Event::Explain { file: "/ext/nfc/Casa.nfc" },
     ];
     for end in [End::Whole, End::Stopped, End::Lost, End::NotAllowed] {
         events.push(Event::Answered(Answer::Typed(Typed { end, count: 70_000, left_out: 2 })));
@@ -302,6 +308,8 @@ fn each_news() -> Vec<Vec<u8>> {
         Refusal::NotPossible,
         Refusal::Damaged,
         Refusal::Overloaded,
+        Refusal::Card(oxiflipper_kit::nfc::Trouble::Gone),
+        Refusal::Broken,
     ];
     let news = [
         News::Connected(Part::Bluetooth, true),
@@ -314,7 +322,7 @@ fn each_news() -> Vec<Vec<u8>> {
     ];
     let lost = refusals.map(|refusal| News::Lost(Part::I2c, refusal));
     let common = news.iter().chain(&lost).map(news_as_bytes);
-    common.chain(crate::wires::tests::each_news()).collect()
+    common.chain(nfc::each_news()).chain(crate::wires::tests::each_news()).collect()
 }
 
 /// They are read as an app hears them that has every right.
@@ -383,6 +391,10 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::BatteryDetails,
         Request::Modules,
         Request::Stop(Part::Beacon),
+        Request::KeepSending(Part::Nfc),
+        Request::Log { level: LogLevel::Warning, text: "três" },
+        Request::LogLevel,
+        Request::Micros,
     ];
     let bluetooth = [
         OnBluetooth::Be(RoleBytes::new(&role, room).expect("it is small")),
@@ -408,7 +420,7 @@ fn each_request() -> Vec<Vec<u8>> {
     let deeds = [Deed::FoundFrequency, Deed::Bridged, Deed::LoggedIn, Deed::Typed, Deed::Ran, Deed::Played, Deed::Won];
     let deeds = kinds.map(Deed::Looked).into_iter().chain(with_kind.map(|deed| deed(Kind::Nfc))).chain(deeds);
     let all = requests.map(as_bytes).into_iter().chain(deeds.map(|deed| as_bytes(Request::Tell(deed))));
-    all.chain(bluetooth).chain(crate::wires::tests::each_request()).collect()
+    all.chain(bluetooth).chain(nfc::each_request()).chain(crate::wires::tests::each_request()).collect()
 }
 
 fn each_did() -> Vec<Vec<u8>> {
@@ -430,6 +442,9 @@ fn each_did() -> Vec<Vec<u8>> {
         Wish::Several { title: "Juntar", ends: Ends::default(), empty: "Nenhum", top: "/ext", most: 32 },
         Wish::Type { title: "Digitar", through: Through::Cable, count: 70_000 },
         Wish::Type { title: "Digitar", through: Through::Bluetooth, count: 1 },
+        Wish::Optional { title: "Fone", longest: 20, text: "" },
+        Wish::Date { title: "Validade", date: [2026, 12, 25] },
+        Wish::Time { title: "Hora", time: [14, 32] },
     ];
     let signals = [
         Signal::Done,
@@ -444,8 +459,9 @@ fn each_did() -> Vec<Vec<u8>> {
         Signal::ByteBroken,
     ];
     let others = [Did::Stay, Did::Progress, Did::Moved, Did::Felt, Did::Keys, Did::Opened, Did::Returned, Did::Closed];
+    let opens = [true, false].map(|comes_back| Did::Open { file: "/ext/subghz/Casa.sub", comes_back });
     let all = others.into_iter().chain(signals.map(Did::Says)).chain(wishes.map(Did::Ask));
-    all.map(as_bytes).collect()
+    all.chain([Did::Refused("Não é uma chave")]).chain(opens).map(as_bytes).collect()
 }
 
 fn card() -> Vec<u8> {
@@ -468,11 +484,12 @@ fn what_version_1_says_stays_as_it_is() {
         let messages: Vec<&[u8]> = messages.iter().map(Vec::as_slice).collect();
         sha256(&messages)[..4].iter().map(|byte| format!("{byte:02x}")).collect::<String>()
     };
-    let found = [each_event(), each_news(), each_request(), each_did(), screens, vec![card]].map(hash);
+    let found =
+        [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["f3723cf8", "30cc7f9b", "e834d348", "df50ab35", "ba388f5a", "411da6ce"],
-        "what it hears, is told, asks for, did and shows, and its card"
+        ["7e431fa4", "7c0b4a5e", "af2346ca", "73703392", "ba388f5a", "d4df17fd", "8e319559"],
+        "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }
 
@@ -548,6 +565,7 @@ fn a_card_says_what_the_app_says() {
     assert_eq!((card.version, card.maker), ("2.1", "Someone else"));
     assert_eq!((card.after, card.source), (Some("Someone"), Some("https://example.com")));
     assert_eq!((card.license, card.rights), (Some(License::Mit), Sample::RIGHTS));
+    assert_eq!(card.explains.iter().collect::<Vec<_>>(), Sample::EXPLAINS);
     assert_eq!(card.icon.map(|icon| icon.bits().to_vec()), Some(DOTS.bits().to_vec()));
 }
 

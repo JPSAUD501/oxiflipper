@@ -15,16 +15,18 @@ mod computer;
 mod host;
 mod slot;
 mod speaker;
+mod when;
 
+use host::{Host, World};
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
-    App, Card, Clock, DateTime, Deed, Hours, Language, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
+    App, Card, Clock, DateTime, Deed, Hours, Language, LogLevel, News, Next, Order, Part, Rgb, Rights, Scene, Step,
+    Stroke, Through, nfc,
 };
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
 pub use bench::{Act, Bench, Done};
 pub use body::{Body, Shaken, Still};
-use host::{Host, World};
 pub use slot::Slot;
 pub use speaker::{Heard, Silence};
 
@@ -50,6 +52,12 @@ pub struct Stage<A: App> {
     /// The keys that a game knows to be down.
     held: Vec<Held>,
     said: Vec<Pattern>,
+}
+
+/// What an app says of the card in this file without being opened, as the device asks it after a reading.
+pub fn explain<A: App>(mut slot: Slot, file: &str, language: Language) -> Vec<(String, String)> {
+    slot.give_to(A::ABOUT.folder);
+    World::new(slot, Body::default(), CLOCK, 0, language, Turn::Landscape).explain::<A>(file)
 }
 
 struct Held {
@@ -305,6 +313,21 @@ impl<A: App> Stage<A> {
         is_heard
     }
 
+    /// A reader says this to the card that the app is, frame by frame, and gets this from it. The app hears of it as it
+    /// does on the device: only what comes after it was chosen.
+    pub fn reader_says(&mut self, frame: &nfc::Frame) -> Option<nfc::Frame> {
+        let mut answer = None;
+        self.change_bench(|bench| answer = bench.hears_reader(frame));
+        let answer = answer?;
+        if let Some(news) = answer.news {
+            self.news(news);
+        }
+        if answer.is_told {
+            self.news(News::Frame(frame));
+        }
+        answer.answer
+    }
+
     /// Lets a test plug something in, or change what is there.
     pub fn change_bench(&mut self, change: impl FnOnce(&mut Bench)) {
         self.shell.went_on(|host| {
@@ -415,6 +438,17 @@ impl<A: App> Stage<A> {
     /// Whether the app closed.
     pub fn has_left(&self) -> bool {
         self.shell.app().has_left
+    }
+
+    /// What the firmware opens after the app, which has closed. None is that there is nothing, that the app may not read
+    /// it, or that it is not there.
+    pub fn next(&self) -> Option<&Next> {
+        self.shell.app().next.as_ref()
+    }
+
+    /// What the app put in the log.
+    pub fn log(&self) -> &[(LogLevel, String)] {
+        self.shell.app().world.body.log()
     }
 
     pub fn is_lit(&self) -> bool {

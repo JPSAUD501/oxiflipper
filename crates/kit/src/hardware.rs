@@ -22,7 +22,7 @@ pub use buses::{
 pub use contact_key::{ContactKey, ContactKeys, KeyRole};
 pub use infrared::Infrared;
 pub use news::{Ending, News};
-pub use nfc::{CardId, Family, Layer, Nfc, NfcCard, Role, Technology};
+pub use nfc::{Came, CardId, Family, LONGEST_COMMAND, Layer, Nfc, NfcCard, Role, Technology};
 pub use none::NoHardware;
 pub use pins::{BitShape, Drive, PULSES, Pin, Pins, Pull, Shift};
 pub use refusal::{Ban, By, Missing, Refusal};

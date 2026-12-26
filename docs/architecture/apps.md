@@ -16,11 +16,15 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **An app depends on `kit`, `design`, `files`, and libraries that need no hardware either.** Never on `ui`, `firmware`, `storage`, `stage` or another app. What two apps need is a library of its own, or a crate in `protocols`. [`crates/qr`](../../crates/qr/src/lib.rs) and [`crates/cards`](../../crates/cards/src/lib.rs) are such libraries, and so are [`crates/arcade`](../../crates/arcade/src/lib.rs), with the pause, the end, the best, the fingers on the arrows and the tilt of our small games, [`crates/sketch`](../../crates/sketch/src/lib.rs), with the pencil and the pictures of our apps to draw with, [`crates/scenery`](../../crates/scenery/src/lib.rs), with the options of our apps to watch, [`crates/tunes`](../../crates/tunes/src/lib.rs), which reads songs, [`crates/voice`](../../crates/voice/src/lib.rs), which reads a text aloud, [`crates/player`](../../crates/player/src/lib.rs), with what our players of sound and of video share, [`crates/viewer`](../../crates/viewer/src/lib.rs), which goes through a file of any size, [`crates/archive`](../../crates/archive/src/lib.rs), which reads and makes what is packed, [`crates/tones`](../../crates/tones/src/lib.rs), with a pure tone and the names of notes, and [`crates/timepiece`](../../crates/timepiece/src/lib.rs), with the large digits, the time that goes by and the alarm of what counts time. An app is `no_std`, has no heap and no `unsafe`, and `cargo device-lint` goes through it with the others.
 
-**What an app needs from outside is asked for as a value.** The keyboards for text and for hex, the number that is set digit by digit, the list of files and the search for a free name are the firmware's: an app returns `Change::Ask` and hears the answer. So they are the same everywhere and take no room in each app. A person who typed an answer never hears that it is wrong afterwards: how many bytes, and from which number to which, is a part of the question. To type on a computer is such a question too. What goes on while the app has its own screens, such as a radio or a pin, is [another thing](#radios-cards-pins-and-cables). Such an app says so in `App::RIGHTS`, and the person reads that before it opens.
+**What an app needs from outside is asked for as a value.** The keyboards for text and for hex, the number, the day and the time that are set digit by digit, the list of files and the search for a free name are the firmware's: an app returns `Change::Ask` and hears the answer. So they are the same everywhere and take no room in each app. How many bytes, and from which number to which, is a part of the question, so an answer that is wrong cannot be given. What a question cannot say, such as that a key has only some letters, the app looks at as it hears the answer: `Change::Refused` puts the question back with what was typed and the reason, until it is right or the person goes back. So nobody types a long key twice, and the shortest text that will do is such a reason too. To type on a computer is such a question too. What goes on while the app has its own screens, such as a radio or a pin, is [another thing](#radios-cards-pins-and-cables). Such an app says so in `App::RIGHTS`, and the person reads that before it opens.
 
-**A text is asked for as what it is.** `Ask::Text` is a name or a sentence, and loses the spaces that nobody sees. `Ask::Exact` keeps them all, for a text that goes into something else, and makes visible those that nobody would see. `Ask::Secret` is a password: nobody reads it on the display, and the firmware wipes its copy as soon as the app has heard it. What the app keeps of it is the app's to wipe. A number may have a sign, and goes as far as an `i32`.
+**A text is asked for as what it is.** `Ask::Text` is a name or a sentence, and loses the spaces that nobody sees. `Ask::Exact` keeps them all, for a text that goes into something else, and makes visible those that nobody would see. `Ask::Secret` is a password: nobody reads it on the display, and the firmware wipes its copy as soon as the app has heard it. What the app keeps of it is the app's to wipe. `Ask::Optional` can be saved empty, as the phone of a contact. A number may have a sign, and goes as far as an `i32`.
 
 **The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first, and the app only hears that it was stopped. What the device is for something else, a pin that it drives or a serial port, goes on after Back. An app that does not answer is closed by the next Back. It saves in `leave`, or as it happens, and not on the way back, because it may not get that far.
+
+**An app has no modules of its own.** Momentum's apps load plugins for two reasons. Some are data in the shape of code, such as the parsers of a transit card, and here those are plain Rust, or [files that come with the app](#files). Others are there because the whole does not fit in the memory at once, and here that is two apps, of which one [opens the other](#the-end-of-an-app-and-the-next-one). So a package is one program, and one hash covers all that runs. The [modules](modules.md) are the firmware's.
+
+**What an app does not get,** because no app needs it, or because it belongs to the person or to the firmware: to unlock the device or change a setting, the registers of the chip and the debug port, the keys that come with the device, an app beside it that goes on running, and to know or say what else may open. One app is open at a time, and it knows its own name.
 
 ## Two kinds of screens
 
@@ -34,6 +38,16 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **A game says when it goes on, with `App::wakes`,** and is not called before that. Time is a number in `With::now`, from a clock that goes round. When something covers the screen, `App::pause` says so, and a game does not go on by itself.
 
+**There is one app, and it has one screen.** What Momentum's apps do with layers, piles of views and areas that show or hide, an app does with what it gives to `App::show`: a `Content::Loading` or a `Message` in the place of the list while it waits. What lies over what, the bar with the time and the home screen are the firmware's. An app never gets a picture of what else was on the display, which may be a message or a passcode, and a computer sees the display through its own link.
+
+**The person says how the device is held, and an app never turns the display.** `With::turn` says it, and each screen is right in all of the ways. The remote for air conditioners that Momentum's apps stand up is a `Value` or a `Pad` here, and works lying down too. Standing on its head, with the keys over the display, is no way of ours: Momentum has it for the thumb of the left hand in two remotes for a computer, and no external app uses it.
+
+**What cannot be used now stays in its list, and says why before anybody tries.** It is a `Row::fact` with `Icon::Lock` and the reason as its value, such as "too large for this card". Momentum's says it after OK.
+
+**A key that acts for as long as it is down** is an action with `Action::at_once`: the app hears a `Hold` as it begins and a `Release` as it ends. On a `Pad` each arrow can be one, by `Side::held`.
+
+**A `Panel` has pictures where the app wants them,** for screens that were made that way. In a package it crosses as dots, as a game does, so no key of it can say that it sends. What sends is a `Pad`, a `Value` or a list.
+
 ## Time
 
 **An app never waits.** It says when it wants to be called, with `App::wakes`, and is called then or a little later. `With::now` counts milliseconds and never jumps. `With::clock` is the time of day, with the way in which this person writes it, and it jumps when somebody sets it: `App::clock_set` says so. An app that shows the time wakes at the next minute with `Clock::until_next(60)`.
@@ -41,6 +55,16 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 **The device has no time zone.** Its clock has what the person reads on the wall, and so do the files of Momentum's apps. An app that needs UTC, as a TOTP does, asks for the distance and keeps it in its own settings, as Momentum's does.
 
 **Work that takes minutes is done in pieces.** While there is more to do, `wakes` gives a time that is over, and the app is called again after the 10 ms that the keys and the display get. A piece takes about 30 ms, or one call of the card. Each one returns `Change::Progress`, and a `Message` or a `Journey` shows how far it is. Back comes between two pieces, and the app stops there.
+
+## The end of an app, and the next one
+
+**An app ends with the last Back, or by itself with `Change::Leave`,** such as after "Quit" in the menu of a game. In both `App::leave` comes first.
+
+**It opens something else with `Change::Open`,** which names a file. The app ends, and the firmware opens the file with what opens it in Files: a saved remote in Sub-GHz, a script, or another app, whose file ends in `.oxi`. With `Next::and_back` the app opens again when the person leaves that, as a new one, so what it wants to find again it saves in `leave`. An app that lists the saved signals nearby is made of this.
+
+**Only a person opens something.** It takes a key, or an answer to a question. From a timer or from what a radio heard, `Open` counts as `Moved`, and `Leave` always counts. It takes no right either, because nothing is sent by it: the area opens as it does from Files, and asks for its own keys. But the app has to be able to read the file itself. Otherwise it could give a file of the person to another app that they allowed less.
+
+**There is no more of it than that.** Momentum's loader has a line of apps, locks, signals and events for whoever starts and stops others. Of its external apps one opens something, and that is a file and then itself. When the file does not open, the person reads the reason from the firmware, so no app has to say it.
 
 ## When something else is on the screen
 
@@ -124,7 +148,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** Bluetooth, the pins, the buses on them and the 5 V [cross the wall](sandbox.md#what-an-app-may-do) from a package and wait for their drivers. The others do not cross yet, so in a package they are refused as not possible. `stage` has a pretend one of each.
+**None of it works on a device yet.** NFC, Bluetooth, the pins, the buses on them and the 5 V [cross the wall](sandbox.md#what-an-app-may-do) from a package and wait for their drivers. The others do not cross yet, so in a package they are refused as not possible. `stage` has a pretend one of each.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 
@@ -204,6 +228,12 @@ hardware.nfc().talk(Technology::A)?; // then, for each News::Card:
 let count = hardware.nfc().exchange(Layer::Command, &SELECT, &mut answer)?;
 hardware.nfc().be(Role::File("/ext/nfc/Badge.nfc"))?;
 hardware.nfc().be(Role::Ntag { id, memory: &message })?;
+// NFC, frame by frame. A reader of ours or of the app: News::Ended when Back ends it
+hardware.nfc().be_reader()?; // and from then on, without a key:
+while !hardware.nfc().run(&mut reader)? {}
+// A card of its own: News::Chosen, News::Frame, News::Field
+hardware.nfc().be(Role::Frames(Front::A(identity)))?;
+hardware.nfc().prepare(&[0x30, 4], Some(&page))?;
 // 125 kHz: News::Tag. Contact keys: News::ContactKey
 hardware.rfid().write(&card)?;
 hardware.contact_keys().be(KeyRole::Key(ContactKey::Cyfral(0x1234)))?;
@@ -248,7 +278,13 @@ hardware.terminal().open("sensor")?;
 
 To hold the charge back is `Glow::holding_charge`, with the light.
 
-**A test feeds all of it and asks afterwards.** `Stage::news` gives the app what comes from outside, and says whether it listens. `Stage::change_bench` plugs in a radio, puts a level or a voltage on a pin, says what a chip or a card answers, and changes the frequencies that the person can choose. `Stage::done` is what the app did, on which pin and when. A scene has `Step::News`, `Step::Answers`, `Step::Level` and `Step::Millivolts` for its pictures. There is an app for each group in [`crates/stage/tests`](../../crates/stage/tests).
+**An app that is a reader brings a program, and not calls for each step.** Momentum's apps ask its library to choose a card, to wake it, to send some bits, and to wait in between. Here all of that is a [`Reader`](../../protocols/nfc/src/radio.rs): it says what to send, when, and until when to listen, and is told what came. `Nfc::run` lets one talk. The readers of the firmware are in `kit` too, so an app reads an ST25TB, or a FeliCa Lite and a SLIX with the key that the person typed, without a line about frames. The driver keeps the gap that a reader asks for as the least, and a card minds no more than that. An app hears how a step ended, and not when the radio began to send or to hear, because there is nothing to do at that moment. How long the receiver is deaf after a question is for the driver, which knows the chip.
+
+**A card that an app makes up has its answers ready before it is asked.** A reader waits for less than a tenth of a millisecond in type A. That is over before an app hears of the question, also one that is built in. So `Nfc::prepare` says what the answer is to all that starts with some bytes, and an app that hears `News::Frame` gets ready for the next time. What needs the question to work out the answer, such as a login, is only for `Role::Program`, whose card can ask the reader to wait. When an answer starts is not for the app either: the standards say it, and the device keeps to them. The card goes to sleep when the reader says so, and an app that wants to be nobody any more stops it. A card of type B cannot be made at all, because the chip does not hear its readers.
+
+**An app explains a card without being open.** It names the families in `App::EXPLAINS`, which are in its package too. When one of them was read, the device gives `App::explain` the file and shows the facts that it says with the card. An app that does not know the card says nothing. This is what the parsers of Momentum are on its SD card. The difference is that it is an app as all others: the person allowed it, it runs in the sandbox, and it has nothing of the hardware meanwhile. One that has to ask the card for more does that open, as a reader.
+
+**A test feeds all of it and asks afterwards.** `Stage::news` gives the app what comes from outside, and says whether it listens. `Stage::change_bench` plugs in a radio, puts a level or a voltage on a pin, says what a chip or a card answers, and changes the frequencies that the person can choose. Cards of ours in `Bench::near` answer a reader of the app, and `Stage::reader_says` asks the card that it is. `Stage::done` is what the app did, on which pin and when. A scene has `Step::News`, `Step::Answers`, `Step::Level` and `Step::Millivolts` for its pictures. There is an app for each group in [`crates/stage/tests`](../../crates/stage/tests).
 
 **Nothing of this is in the firmware yet.** `stage` holds the rules, and whoever joins the drivers to it gives them the same ones.
 
@@ -261,6 +297,8 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 **They are those of Momentum's app,** in the same folder and with the same names, so a person can go back and forth. What an app reads there it reads here, also from older versions. What is new, such as the best of a game, goes in a file that Momentum's app never looks at. A setting that Momentum's app would not know never goes into a file of its own.
 
 **A file is its whole path.** The list of files goes into the folders of the app's folder, as Momentum's does. So `Answer::File` is `shop/Book.txt`, and there may be another `Book.txt` outside. A path has at most 256 bytes. The card can have longer ones, and the list says how many it does not show for that reason. What acts on a file keeps the path as it came. The name without folder and ending is only for the person, and `file_named` puts a new one in the same folder.
+
+**Files that come with an app are in `App::FILES`,** and are read at `/assets`, as in Momentum: `with.files.read("/assets/plants/rose.txt", ..)`. They are a part of the package, so they are there as long as the app is, take nothing of its memory, and are never old. Nobody changes them: that is `Trouble::Protected`. What the person may change is copied to the folder of the app, by the app, when they ask. A few hundred bytes that an app always needs are better a constant of it.
 
 **Several files are one question.** `Ask::Several` lets the person tick up to 32 of them, in any folder, and the app hears of each by itself, in the order in which they were chosen, and may read it meanwhile. So no app needs room for all of their paths.
 
@@ -280,6 +318,16 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 - **What is inside the image of a disk.** An app makes one and gives it to a computer, which opens it. To look into one on the device is for the area of the files, which has all kinds of files for it.
 - **The cause below a trouble.** An app hears a `Trouble`, which has a sentence and something to do. Which command of the card failed helps only whoever repairs the firmware, so its place is a log of the firmware.
 - **The settings of the person,** also as one file. To save them and to bring them back is for the firmware.
+
+## The log
+
+**`with.log(LogLevel::Info, format_args!(..))` writes a line,** for whoever looks for a fault, and never for the person: what they need to know is on the screen. The firmware puts the time and the name of the app before it, and one line never looks like two. A line has at most 128 bytes, and the rest is cut. Bytes are `{:02x?}`.
+
+**The person decides what is kept and where it goes,** with `sysctl log_level` and what they set for the log in Momentum, so an app has no call for it. A line below their level is not even put into words, so a `Trace` in a loop costs next to nothing. The firmware writes by itself why an app ended, with the place in its source.
+
+**`Device::micros` measures work,** such as how long a picture takes to decode. It counts microseconds and goes round after 71 minutes. For all that happens on a screen there is `With::now`.
+
+`Stage::log` has the lines in a test, and the clock of a test stands still while an app works.
 
 ## How we know that it works
 

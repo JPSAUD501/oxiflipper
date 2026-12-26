@@ -228,7 +228,7 @@ fn what_the_pins_cannot_do_never_gets_to_the_driver() {
 
 /// An app gets no more than fits on its desk, whatever a driver says, and is not over because of it.
 #[test]
-fn an_answer_that_does_not_fit_is_a_damaged_one() {
-    let level = (Wired::Level(Pin::A7), Err(Refusal::Damaged));
+fn an_answer_that_does_not_fit_is_a_broken_one() {
+    let level = (Wired::Level(Pin::A7), Err(Refusal::Broken));
     play(RIGHTS, Driver { says: REQUEST, ..Driver::default() }, vec![Then::Timer(wired(&[level, level]))]);
 }

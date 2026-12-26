@@ -2884,11 +2884,17 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-design",
+ "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-hid",
  "oxiflipper-infrared",
+ "oxiflipper-iso15693",
+ "oxiflipper-nfc",
  "oxiflipper-rfid",
+ "oxiflipper-rfid-words",
  "oxiflipper-signal",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
  "oxiflipper-storage",
  "oxiflipper-subghz",
 ]

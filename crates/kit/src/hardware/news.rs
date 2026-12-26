@@ -6,7 +6,7 @@ use crate::{
     ContactKey, Flaw, NfcCard, OnBus, Part, Pin, Refusal, Request, SerialSettings,
     hid::Lamps,
     infrared::Signal,
-    rfid,
+    nfc, rfid,
     subghz::{Code, Strength},
 };
 
@@ -20,7 +20,7 @@ pub enum News<'a> {
     Ended(Part, Ending),
     /// The part itself is gone, and all that the app did with it: the radio on top was pulled out.
     Lost(Part, Refusal),
-    /// How far something is that has an end, from 0 to 100.
+    /// How far something is that has an end, from 0 to 100: a write, or the reading of a card.
     Progress(Part, u8),
     /// A button of a remote. While it stays down the same one comes again and again.
     Infrared(Signal<'a>),
@@ -37,10 +37,10 @@ pub enum News<'a> {
     Card(NfcCard),
     /// The card, or the key, is not there any more.
     Gone(Part),
-    /// What a reader asks the card that the device is.
+    /// What a reader asks the card that the device is, in at most [`LONGEST_COMMAND`](crate::LONGEST_COMMAND) bytes.
     Asked(&'a [u8]),
     /// The field of a reader is there, on this many Hz, or it is not any more: [`Part::Nfc`] or [`Part::Rfid`]. It comes
-    /// again when the frequency is another.
+    /// again when the frequency is another. An app that answers a reader hears of it too.
     Field(Part, Option<u32>),
     /// A card of 125 kHz.
     Tag(&'a rfid::Card),
@@ -94,6 +94,14 @@ pub enum News<'a> {
     /// A byte came damaged on this channel of [`Part::Serial`], and is not among the others. One that was lost is a
     /// [`News::Broken`].
     Flawed(u8, Flaw),
+    /// A card of 13.56 MHz of which not all could be read. What was read is kept, and [`Nfc::save`](crate::Nfc::save) puts
+    /// it in a file. With no trouble the reading came to its end, and the card keeps the rest to itself.
+    ReadInPart(NfcCard, Option<nfc::Trouble>),
+    /// A reader chose the card that the device is, and talks to it now. When it is gone, [`News::Field`] says so.
+    Chosen,
+    /// What a reader said to the card of [`Role::Frames`](crate::Role::Frames), just as it came, and after the answer that
+    /// was prepared for it. What sends the card to sleep comes too.
+    Frame(&'a nfc::Frame),
 }
 
 /// Why something is over.
