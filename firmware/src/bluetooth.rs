@@ -278,9 +278,14 @@ impl Bluetooth {
         self.reported.poll_wait(cx)
     }
 
-    /// [`Bluetooth::write`], and 0 when there is no room.
+    /// [`Bluetooth::write`] for who does not wait: as many as there is room for, which may be none.
     pub fn try_write(&self, bytes: &[u8]) -> usize {
-        self.to_phone.try_write(bytes).unwrap_or(0)
+        let mut count = 0;
+        // The line ends somewhere in its room and goes on at the start, and it takes no more than up to there at once.
+        while let Ok(more @ 1..) = self.to_phone.try_write(bytes.get(count..).unwrap_or_default()) {
+            count += more;
+        }
+        count
     }
 
     /// What is in the next [`Role::Own`].

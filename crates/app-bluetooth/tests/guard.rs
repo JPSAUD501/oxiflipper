@@ -212,7 +212,8 @@ fn nothing_begins_without_the_right_a_key_and_an_open_lock() {
     sensor.set_key(true);
     assert_eq!(sensor.be(CONTROLS), Err(Refusal::NotAllowed(Ban::Right(Right::Keyboard))));
     // It says that it is something else, and it could type all the same.
-    let services = [BluetoothService { uuid: Uuid::Short(0x1812), parts: &[part(Size::UpTo(8))] }];
+    for uuid in [Uuid::Short(0x1812), Uuid::Long(0x0000_1812_0000_1000_8000_0080_5F9B_34FB)] {
+    let services = [BluetoothService { uuid, parts: &[part(Size::UpTo(8))] }];
     let profile = BluetoothProfile {
         who: AppIdentity::default(),
         service: Uuid::Short(0x180F),
@@ -220,6 +221,7 @@ fn nothing_begins_without_the_right_a_key_and_an_open_lock() {
         services: &services,
     };
     assert_eq!(sensor.be(BluetoothRole::Profile(&profile)), Err(Refusal::NotAllowed(Ban::Right(Right::Keyboard))));
+    }
     sensor.set_locked(true);
     assert_eq!(sensor.be(serial), Err(Refusal::NotAllowed(Ban::Locked)));
     assert_eq!(sensor.forget(), Err(Refusal::NotAllowed(Ban::Locked)));
