@@ -196,6 +196,10 @@ impl<B: Board> Chip<B> {
         Ok(self.read(Register::Fscal1)? & NOT_FOUND != NOT_FOUND)
     }
 
+    pub const fn has_amplifier(&self) -> bool {
+        matches!(self.front, Front::Header { amplifier: Some(_) })
+    }
+
     pub fn write_power(&mut self, power: &[u8; 8]) -> Result<(), Trouble> {
         let mut bytes = [POWER_TABLE | BURST, 0, 0, 0, 0, 0, 0, 0, 0];
         bytes[1..].copy_from_slice(power);

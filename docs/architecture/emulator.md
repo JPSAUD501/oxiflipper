@@ -39,16 +39,17 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | USB | Yes: what a computer reads, data both ways, and a cable that is pulled. [`scripts/usb-test/run.py`](../../scripts/usb-test/run.py) plays the computer for each role, and [`disk.py`](../../scripts/usb-test/disk.py) the one that has a file of the card as a disk. [`scripts/console-test/run.py`](../../scripts/console-test/run.py) plays the person and the program on the command line. Not waking a computer up, which the model does not know, nor how a real one takes its time. |
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
-| Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10. It counts 16 ns for each instruction there, and access to a device takes no more. The speaker is one of them, with patch 12: [`run.py`](../../scripts/comfort-test/run.py) follows each sample there, and the light, the motor and the choices of the person with it. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
 | The Sub-GHz and the NFC chip | Their registers, their states and how long each takes, their memories, interrupts and packets, with patches 14 and 15: [how to drive them](#the-radios). Not imitated is the air: no reach, no noise, and no shape of a wave. |
-| What our drivers make of them | [`subghz-test`](../../scripts/subghz-test/run.py) sees that what the timer sends goes on the air there, only when it was asked for, and that the chip rests after each job. [`nfc-test`](../../scripts/nfc-test/run.py) holds cards of each family to it one at a time, and their files are the same afterwards. |
+| Our driver of the Sub-GHz chip | What it is told, which filter joins the antenna, and what it does that the data sheet forbids. [`run.py`](../../scripts/subghz-test/run.py) has a job listen, hear packets and send there, and sees that only what was asked for goes on the air, and that it stops. It hears whatever is within 500 kHz equally well, so no hop is louder than the next. |
+| Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10 and 20. It counts 16 ns for each instruction there, and access to a device takes no more. The speaker is one of them, with patch 12: [`run.py`](../../scripts/comfort-test/run.py) follows each sample there, and the light, the motor and the choices of the person with it. The wire of the LEDs of any color is measured by [`run.py`](../../scripts/colors-test/run.py), with patch 22, against their data sheets. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
+| Reading NFC cards | What is said, with cards of each family that [`run.py`](../../scripts/nfc-test/run.py) holds to it one at a time: their files are the same afterwards. The air is perfect there, so no two cards collide and no frame is damaged. |
 | Other limits in microseconds, contrast of the display | No. A byte on SPI takes no time either, so a driver has more of it here than on the chip. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.
 
 ## What our patches assume
 
-They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. The number of a patch says when it is applied, and not every number is taken. 2, 6, 7, 12 to 15, 30 and 90 assume how the chip behaves. `setup.sh --unassumed` builds a second emulator without number 2, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
+They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. The number of a patch says when it is applied, and not every number is taken. 2, 6, 7, 11 to 15, 20, 21, 30 and 90 assume how the chip behaves. `setup.sh --unassumed` builds a second emulator without number 2, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
 
 1. **Build only this board,** and ask no key server on the way. It changes how it is built, and not what the chip does.
 2. **LPTIM raises its reload flag when the counter goes back to 0,** and not one tick before, at `ARR`. ST's errata says that the flag comes one clock late, and draws it there (**Read** in ES0394 Rev 18, 2.11.3 and its figure 2). Nobody has looked at a chip. Embassy's driver counts a whole period as soon as it sees the flag, so without this patch its time jumps 2 s ahead for one tick, every 2 s. **If the patch is wrong, a firmware that keeps time that way has a wrong clock on every device.** To know, read the flag on one while the counter is at `0xFFFF`. Our clock only reads the counter, and does not need the answer.
@@ -72,6 +73,12 @@ The numbers between are free.
 
 30. **The radio chips hear pins that a program moves by hand.** They only heard SPI1. The CC1101 takes a bit when the clock rises and the ST25R3916 when it falls (**Read** in their data sheets, SWRS061I and DS12484), and `/machine/radio-wires` has what each heard, with the shortest times on the wires. The answer of a chip is not on the wire, except that the CC1101 is ready, and `silent` takes that away too. **If an edge is the wrong one, the resident part stops no radio on a device, and the trial says that it does.** To know, let a CC1101 send, restart the chip, and listen.
 
+The ones from 20 on are about what the timers, the pins and the chips of the radios do:
+
+20. **A compare of a timer asks DMA too,** as a capture does. The model only raised a flag. ST describes the two in the same way, and upstream has nothing that does it. Ours asks an iButton key with it: one compare lets go of the wire, and the next one looks at it. **If the patch is wrong, no key of 1-Wire answers on a device.** To know, hold a DS1990 to one.
+21. **A CC1101 on the header is heard through a comparator, sends what TIM2 has written to B2, and can be pulled out.** The model only knew upstream's way, with TIM17. That B2 is input 1 of the first comparator is **Read** in ST's header, and our driver and this patch both have it from there. **If the number is another one, nothing is heard from a module on a device,** and it sends all the same. The charger can also be told that too much is drawn from the 5 V.
+22. **A pin can say when it moves.** With `OXIFLIPPER_PIN_TRACE` each change of one pin goes to a file, with its time. It says nothing about the chip.
+
 ## The walk
 
 [`run.py`](../../scripts/platform-test/run.py) presses the six keys on every screen that they reach, in both languages and both ways to hold it, and says for each screen how much of the stack was left, how long the other tasks waited for a turn, when the picture answered and what Back does. It has no list of screens: it reads their words from the picture, with the letters of the design system, so a new area is walked as soon as the menu has it. Its top says when it fails. What it cannot say:
@@ -88,9 +95,13 @@ The numbers between are free.
 - **A transfer on I2C or SPI and a conversion take no time here,** so a job is only dropped between two of them, and never in the middle of one. A serial port takes its time, and is dropped in the middle of a byte.
 - **The reader of 1-Wire keys only moves when somebody looks at the pin,** because upstream's key does nothing else. Ours sleeps, so the example looks for it. That proves the order of the bits and nothing about their time.
 - **An emulated key loses a bit now and then** when the computer is busy, also when each slot of the firmware is right to the third of a microsecond.
-- **Nobody draws too much from the 5 V,** and no wire has noise that nobody asked for.
+- **Nobody draws too much from the 5 V** unless the charger is told so (`overload`), and no wire has noise that nobody asked for.
+
+[`outside-test`](../../scripts/outside-test/run.py) has a CC1101 there. It puts nothing, something else and the module on the pins, pulls it out while it listens and while it sends, breaks the 5 V, and looks after each step whether any pin is still driven. A module that comes back still has its registers, which a real one has not, and none needs power from the pins.
 
 [`run.py`](../../scripts/door-test/run.py) holds a key on the contact while [another example](../../firmware/examples/door_test.rs) hears cards on two wires, with every task kept waiting. The reader of cards is the example's own: it moves the wires with the pulls of the pins, so it says nothing about what a real one does to them.
+
+Who has a pin, and what happens to it when somebody else wants it, is in [a trial of its own](../../scripts/header-owner-test/run.py) with [its example](../../firmware/examples/header_owner.rs). There the example says that too much is drawn, in place of the charger.
 
 ## The radios
 
@@ -98,7 +109,7 @@ A test drives both chips over the monitor of the emulator, and is all that is ar
 
 | | The firmware | The other side |
 | --- | --- | --- |
-| CC1101 | [`subghz_radio_test.rs`](../../firmware/examples/subghz_radio_test.rs) | [`subghz.py`](../../scripts/radios-test/subghz.py) |
+| CC1101 | [`subghz_test.rs`](../../firmware/examples/subghz_test.rs) | [`run.py`](../../scripts/subghz-test/run.py) |
 | ST25R3916 | [`nfc_radio_test.rs`](../../firmware/examples/nfc_radio_test.rs) | [`nfc.py`](../../scripts/radios-test/nfc.py) |
 
 [`trial.py`](../../scripts/emulator/trial.py) starts the program and reads what it found. `trial.give(part, name, value)` sets a property and `trial.look_at(part, name)` reads one, where the part is `subghz` or `nfc`. By hand it is `qom-set /machine/nfc fault mute` on the monitor, without quotes. A value of more than one line comes from a file, as `file:PATH`, and `give` does that by itself.
@@ -159,7 +170,7 @@ Not there are the wake-up mode, the commands that look for another field before 
 
 ### Build it anew after a change to the patches
 
-Run `scripts/emulator/setup.sh` again, and again with `--unassumed`, and with `OXIFLIPPER_EMULATOR` for a folder that is not the usual one. It puts the source back to the pinned revision, applies all patches and builds what changed. A folder that somebody else uses has to be at rest while it does. To know what a folder has, `git -C FOLDER diff --stat` names `st25r3916.c` when patch 15 is there, and `flipper_rf.c` when 14 is.
+Run `scripts/emulator/setup.sh` again, and again with `--unassumed`, and with `OXIFLIPPER_EMULATOR` for a folder that is not the usual one. It puts the source back to the pinned revision, applies all patches and builds what changed. A folder that somebody else uses has to be at rest while it does. The file `our-patches` in it names the ones that it was built with.
 
 ## Somebody else's code
 

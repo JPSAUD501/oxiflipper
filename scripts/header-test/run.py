@@ -26,7 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "emulator"))
 from trial import NoEmulator, Trial
 
-GPIOA, GPIOB = 0x4800_0000, 0x4800_0400
+GPIOA, GPIOB, GPIOC = 0x4800_0000, 0x4800_0400, 0x4800_0800
 """Where the modes of their pins are. What the chip has for the first eight is 0x20 after that."""
 RCC_CR, RCC_CFGR = 0x5800_0000, 0x5800_0008
 EXTI_MASK = 0x5800_0880
@@ -435,6 +435,106 @@ def who_has_a_port(trial: Console) -> None:
     trial.expect("listen usart", "listens")
 
 
+def ports(trial: Console) -> None:
+    """The same drivers through what a job asks, on C1 and C0 while the console has the other two."""
+    print("The ports of a job")
+    wire = trial.lpuart
+    trial.expect("port sizes", r"ear \d+, gps \d+, desk \d+, wires \d+")
+
+    trial.expect("port ear 115200", "listens")
+    trial.judge("C1 is still nobody's", trial.pin("PC1"), ".* PC1 analog floating")
+    wire.forget()
+    wire.say(b"one")
+    trial.judge("it hears", trial.usart.until(b"\n").decode().strip(), "one")
+    trial.judge("and drives nothing", trial.pin("PC1"), ".* PC1 analog floating")
+    wire.say(b"two!")
+    trial.judge("it answers", wire.until(b"!").decode(), "two!")
+    trial.judge("and says so", trial.usart.until(b"\n").decode().strip(), "two!")
+    trial.judge("C1 is for that now", str(trial.mode(GPIOC, 1)), "2")
+    fault(trial, 1)
+    wire.say(b"?")
+    trial.judge("a damaged byte", trial.usart.until(b"\n").decode().strip(), "Parity")
+    trial.expect("port module", "nobody, .*")
+    trial.judge("the port is off", trial.part("LPUART1"), r".* off \(nothing has opened it\)")
+
+    alphabet = bytes(ord("a") + place % 26 for place in range(200))
+    for speed, before in [(115_200, ""), (1_200, ""), (9_600, "dropped"), (4_000_000, "")]:
+        wire.forget()
+        trial.expect(f"port send {speed} {before}".strip(), "sent")
+        while wire.hear(0.5):
+            pass
+        came, wire.came = wire.came, b""
+        trial.judge("all of it is out", str(came == (b"dropped " if before else b"") + alphabet), "True")
+
+    released = r'\["free", "free"\]'
+    trial.expect("port turns", rf'low high low {released} \["low", "high"\] free {released}')
+    wire.forget()
+
+    trial.expect("port lose", "listens")
+    wire.say(b"one")
+    trial.judge("another one asks", trial.usart.until(b"\n").decode().strip(), 'one, taken by "UART"')
+    trial.judge("and one takes over", wire.until(b"is done\n").decode(), "another job\nis done\n")
+    time.sleep(1)
+    wire.say(b"two")
+    trial.judge("it hears again", trial.usart.until(b"\n").decode().strip(), 'two, taken by "UART"')
+    trial.expect("port lose-chip", r"back, Ok\(\(\)\) af")
+
+    print("A module gives way to a job")
+    trial.expect("listen lpuart", "listens")
+    trial.expect("port module", "nobody, .*")
+    module = trial.start("expansion", "--port", "lpuart", "--baud", "230400", "--for", "60")
+    trial.wait(lambda: trial.tell("port module") == "there at 230400")
+    trial.expect("port module", "there at 230400")
+    trial.expect("port ear 115200 asks", 'no: taken by ""')
+    trial.expect("port chip asks 0x30 5", 'no: taken by ""')
+    trial.expect("port module", "there at 230400")
+    trial.expect("port ear 115200 over", "listens")
+    # Until it notices, it goes on, and the job hears that.
+    module.communicate(timeout=90)
+    trial.usart.forget()
+    trial.expect("port module", r"nobody, Some\(LetGo\)")
+    said = trial.emu("expansion", "--port", "lpuart", "--for", "1")
+    trial.judge("it calls again", said, r".*the link held for .*")
+    trial.wait(lambda: trial.tell("port module") == "nobody, Some(Quiet)")
+    trial.expect("port module", r"nobody, Some\(Quiet\)")
+
+    print("A GPS beside a radio")
+    module = trial.start("expansion", "--port", "lpuart", "--for", "30")
+    trial.wait(lambda: trial.tell("port module") == "there at 115200")
+    trial.expect("port gps 19200", "listens")
+    module.communicate(timeout=90)
+    wire.forget()
+    trial.judge("it has the port", trial.part("LPUART1"), r".* 19[12]\d\d baud, 8N1;.*\(by DMA\)")
+    trial.judge("and drives nothing", trial.pin("PC1"), ".* PC1 analog floating")
+    wire.say(b"$GPGGA,1\n")
+    heard = r"{} by radio 14, FromBattery"
+    trial.judge("it hears", trial.usart.until(b"\n").decode().strip(), heard.format(r"\$GPGGA,1"))
+    trial.judge("another job wants its pins", wire.until(b"another job\n").decode(), "another job\n")
+    wire.say(b"$GPGGA,2\n")
+    trial.judge("and lets go of them", wire.until(b"is done\n").decode(), "is done\n")
+    # It looks ten times in a second whether it may come back.
+    time.sleep(1)
+    wire.say(b"$GPGGA,3\n")
+    trial.judge("and has them again", trial.usart.until(b"\n").decode().strip(), heard.format(r"\$GPGGA,3"))
+    trial.expect("port module", r"nobody, Some\(LetGo\)")
+    trial.wait(lambda: trial.part("LPUART1").endswith("off (nothing has opened it)"))
+    trial.judge("nobody has it", trial.pin("PC0"), r".*input, pull-up, interrupt when it falls.*")
+    trial.expect("listen usart", "listens")
+
+    print("I2C")
+    trial.expect("port scan", "found 0x30 0x55")
+    trial.expect("port chip over 0x30 5", "af af, next false")
+    trial.expect("port chip over 0x30 2 0x5a", "5a 00, next false")
+    trial.expect("port dropped over 0x30 5", "af af, next false")
+    trial.expect("port chip over 0x31 0", "no: Nobody")
+    for name in ["PC0", "PC1"]:
+        trial.emu("gpio", name, "low")
+        trial.expect("port chip over 0x30 5", "no: LinesLow")
+        trial.emu("gpio", "free")
+    trial.expect("port chip over 0x30 5", "af af, next false")
+    trial.judge("the pins are free", trial.pin("PC1"), ".* PC1 analog floating")
+
+
 def halfway(trial: Console, rounds: int) -> None:
     """Drops what is going on, a little later each time, and asks whether the next one finds all at rest."""
     print(f"Dropped halfway, {rounds} times each")
@@ -466,7 +566,7 @@ def main() -> int:
     try:
         with Console(given.firmware.absolute(), given.emulator.absolute()) as trial:
             trial.plug_in()
-            for part in [pins, edges, volts, pulses, clocks, buses, serial, one_wire, five_volts, who_has_a_port]:
+            for part in [pins, edges, volts, pulses, clocks, buses, serial, one_wire, five_volts, who_has_a_port, ports]:
                 part(trial)
             halfway(trial, given.rounds)
     except NoEmulator as failure:

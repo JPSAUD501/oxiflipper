@@ -164,6 +164,14 @@ impl Store for Nowhere {
         while fill(&mut [0; 64]) > 0 {}
         Ok(())
     }
+
+    fn free(&self) -> usize {
+        0
+    }
+
+    fn is_failing(&self) -> bool {
+        false
+    }
 }
 
 /// The person pressed a key for it, and Back takes it away with the job.

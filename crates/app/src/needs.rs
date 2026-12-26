@@ -84,23 +84,7 @@ impl Needs {
     /// While the person hears what the chip does.
     pub const SUBGHZ_ON_SPEAKER: Self = Self(Self::SUBGHZ.0 | Self::SPEAKER.0);
     /// With a CC1101 on the header. Its select is A4 or C3, and the other one can turn on an amplifier.
-    pub const SUBGHZ_OUTSIDE: Self = Self::of(&[
-        Radio,
-        Tim17,
-        Spi1,
-        Dma2Channel3,
-        Dma2Channel4,
-        Dma2Channel5,
-        Dma2Channel6,
-        Dma2Channel7,
-        A7,
-        A6,
-        A4,
-        B3,
-        B2,
-        C3,
-        Line2,
-    ]);
+    pub const SUBGHZ_OUTSIDE: Self = Self(Self::SUBGHZ.0 | Self::of(&[A7, A6, A4, B3, B2, C3]).0);
 
     /// The serial port on TX and RX, where a GPS and the expansion modules are.
     pub const SERIAL: Self = Self::of(&[Serial, Usart1, Dma1Channel5, Dma1Channel6, Tx, Rx]);

@@ -47,6 +47,9 @@ fn expected(case: &Case) -> Vec<Found> {
     match case.name() {
         // Only 6.6 ms are between these codes, and upstream wants 9 to hear one end.
         "SIRC20 0x1FFF 0x7F, held" => vec![found[0]; 3],
+        // Two remotes whose key was held, with 25.4 ms between the codes. Upstream wants 26.
+        "audio 421 Play" => vec![found[0]; 2],
+        "audio 578 Vol_up" => vec![found[0]; 3],
         _ => found,
     }
 }

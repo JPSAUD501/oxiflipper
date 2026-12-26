@@ -2382,6 +2382,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
+ "oxiflipper-rfid",
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
  "oxiflipper-services",

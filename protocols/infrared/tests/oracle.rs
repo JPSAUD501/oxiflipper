@@ -178,19 +178,24 @@ fn with_highest_bit(found: &Found) -> Found {
     self::found(message.protocol(), message.address(), command, found.is_repeat)
 }
 
-fn is_sirc(found: &Found) -> bool {
-    matches!(found.message.protocol(), Protocol::Sirc | Protocol::Sirc15 | Protocol::Sirc20)
+/// The longest space that does not end a code for Momentum, of the protocols where ours is shorter.
+fn longest_space(protocol: Protocol) -> Option<i32> {
+    match protocol {
+        Protocol::Sirc | Protocol::Sirc15 | Protocol::Sirc20 => Some(9_000),
+        Protocol::Pioneer => Some(26_000),
+        _ => None,
+    }
 }
 
-/// We hear a code of SIRC again after a space that Momentum takes for no space of SIRC at all. Everything else is the same,
-/// and nothing that Momentum hears is missing.
-fn only_more_sirc(pulses: &[i32], ours: &[Found], theirs: &[Found]) -> bool {
-    let theirs: Vec<Found> = theirs.iter().map(with_highest_bit).collect();
-    let others = |found: &[Found]| found.iter().filter(|found| !is_sirc(found)).cloned().collect::<Vec<_>>();
-    let mut ours_left = ours.iter();
-    pulses.iter().any(|pulse| (-9_000..=-5_001).contains(pulse))
-        && others(ours) == others(&theirs)
-        && theirs.iter().filter(|found| is_sirc(found)).all(|found| ours_left.any(|other| other == found))
+/// We hear a code of SIRC or Pioneer end at a space that is too short for Momentum. Everything else is the same, and
+/// nothing that Momentum hears is missing.
+fn only_more_held(pulses: &[i32], ours: &[Found], theirs: &[Found]) -> bool {
+    let mut left = theirs.iter().map(with_highest_bit).peekable();
+    let is_right = ours.iter().all(|found| {
+        let is_too_short = |space: i32| pulses.iter().any(|pulse| (-space..=-5_001).contains(pulse));
+        left.next_if_eq(found).is_some() || longest_space(found.message.protocol()).is_some_and(is_too_short)
+    });
+    is_right && left.next().is_none()
 }
 
 impl Subject for Heard {
@@ -203,8 +208,8 @@ impl Subject for Heard {
             is: |_, ours, theirs| *ours == theirs.iter().map(with_highest_bit).collect::<Vec<_>>(),
         },
         Difference {
-            why: "a held key of SIRC with many ones is heard each time, and by Momentum only once",
-            is: |pulses, ours, theirs| only_more_sirc(pulses, ours, theirs),
+            why: "a held key of SIRC with many ones, or of Pioneer, is heard each time, and by Momentum only once",
+            is: |pulses, ours, theirs| only_more_held(pulses, ours, theirs),
         },
     ];
 

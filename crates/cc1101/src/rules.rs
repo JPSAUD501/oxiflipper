@@ -37,9 +37,9 @@ pub enum Place<'r> {
 pub struct Band {
     pub from: u32,
     pub to: u32,
-    /// The most that may be sent, in dBm. The chip has no level above the 12 that every band of ours has, and nothing
-    /// here makes it send with less.
-    pub power: u8,
+    /// The most that may be sent, in dBm. Whatever the preset says, the chip gets levels that stay within it, and a module
+    /// with an amplifier gets weaker ones. The chip has no level above the 12 that every band of ours has.
+    pub power: i8,
     /// How much of an hour, in percent. A 0 is a file that does not say it. [`Airtime`](crate::Airtime) counts.
     pub duty: u8,
 }

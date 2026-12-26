@@ -5,12 +5,12 @@
 
 use core::{
     cell::{Cell, RefCell},
-    future::poll_fn,
+    future::{Future, poll_fn},
+    pin::pin,
     sync::atomic::{AtomicU8, Ordering::Relaxed},
-    task::Poll,
+    task::{Context, Poll, Waker},
 };
 
-use embassy_futures::select::select;
 use embassy_stm32::{
     bind_interrupts, dma,
     gpio::{AfType, Level, OutputType, Pull, Speed},
@@ -24,10 +24,14 @@ use embassy_stm32::{
     rcc,
 };
 use embassy_sync::{blocking_mutex::CriticalSectionMutex, waitqueue::AtomicWaker};
-use embassy_time::Timer;
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_header::{Ear, Heard, Line, Pin, Registers, Unfit, Wrong};
 
-use super::{Claim, Header, Loose, Parts, Refusal, Wire, set, wire};
+use super::{
+    Claim, Header, Loose, Parts, Refusal, Wire,
+    owner::{Ask, Loan, Wish},
+    set, wire,
+};
 use crate::{held::Held, sleep};
 
 bind_interrupts!(struct Interrupts {
@@ -48,6 +52,13 @@ enum Ways {
     Both,
     Speaks,
     Hears,
+}
+
+impl Ways {
+    fn pins(self, which: Which) -> [Option<Pin>; 2] {
+        let (tx, rx) = which.pins();
+        [(self != Self::Hears).then_some(tx), (self != Self::Speaks).then_some(rx)]
+    }
 }
 
 /// At 115200 baud it is full after 89 ms, and at 4 Mbaud after 2.5 ms.
@@ -78,6 +89,9 @@ impl State {
 static STATES: [State; 2] = [State::new(), State::new()];
 /// Apart from the rest, so that all of it starts as zero and takes no flash.
 static RINGS: [[AtomicU8; RING]; 2] = [const { [const { AtomicU8::new(0) }; RING] }; 2];
+/// What an [`Own`] sends right now. DMA reads it, so it cannot be in something that moves.
+static OUT: [[AtomicU8; AT_ONCE]; 2] = [const { [const { AtomicU8::new(0) }; AT_ONCE] }; 2];
+const AT_ONCE: usize = 64;
 
 impl Which {
     pub const ALL: [Self; 2] = [Self::Usart, Self::Lpuart];
@@ -106,6 +120,14 @@ impl Which {
         }
     }
 
+    /// The one for what goes out.
+    const fn channel_out(self) -> usize {
+        match self {
+            Self::Usart => 4,
+            Self::Lpuart => 0,
+        }
+    }
+
     const fn requests(self) -> (u8, u8) {
         match self {
             Self::Usart => (14, 15),
@@ -117,6 +139,14 @@ impl Which {
         match self {
             Self::Usart => (Pin::Tx, Pin::Rx),
             Self::Lpuart => (Pin::C1, Pin::C0),
+        }
+    }
+
+    /// The port with its pins.
+    pub const fn parts(self) -> Parts {
+        match self {
+            Self::Usart => Parts::SERIAL,
+            Self::Lpuart => Parts::LOW_POWER_SERIAL,
         }
     }
 
@@ -244,21 +274,21 @@ pub struct Port<'h, H = Hears, S = Speaks<'h>> {
 }
 
 impl<'h> Port<'h> {
-    pub fn new(header: &'h Header<'_>, which: Which, line: Line) -> Result<Self, Closed> {
+    pub fn new(header: &Header<'h>, which: Which, line: Line) -> Result<Self, Closed> {
         let open = Open::new(header, which, line, Ways::Both)?;
-        Ok(Self { open, hears: Hears { which }, speaks: Speaks::new(which) })
+        Ok(Self { open, hears: Hears::new(which), speaks: Speaks::new(which) })
     }
 }
 
 impl<'h> Port<'h, Hears, ()> {
-    pub fn that_hears(header: &'h Header<'_>, which: Which, line: Line) -> Result<Self, Closed> {
+    pub fn that_hears(header: &Header<'h>, which: Which, line: Line) -> Result<Self, Closed> {
         let open = Open::new(header, which, line, Ways::Hears)?;
-        Ok(Self { open, hears: Hears { which }, speaks: () })
+        Ok(Self { open, hears: Hears::new(which), speaks: () })
     }
 }
 
 impl<'h> Port<'h, (), Speaks<'h>> {
-    pub fn that_speaks(header: &'h Header<'_>, which: Which, line: Line) -> Result<Self, Closed> {
+    pub fn that_speaks(header: &Header<'h>, which: Which, line: Line) -> Result<Self, Closed> {
         let open = Open::new(header, which, line, Ways::Speaks)?;
         Ok(Self { open, hears: (), speaks: Speaks::new(which) })
     }
@@ -267,14 +297,7 @@ impl<'h> Port<'h, (), Speaks<'h>> {
 impl<H, S> Port<'_, H, S> {
     /// Another speed or format, once all that was sent is out. What is just coming in is lost.
     pub fn change(&mut self, line: Line) -> Result<(), Unfit> {
-        let Open { which, line: now, .. } = &mut self.open;
-        let registers = which.fit(line)?;
-        let port = which.registers();
-        port.cr1().modify(|w| w.set_ue(false));
-        set_line(port, *which, &registers);
-        port.cr1().modify(|w| w.set_ue(true));
-        *now = registers;
-        Ok(())
+        self.open.change(line)
     }
 
     /// The speed that it really has, in baud.
@@ -294,13 +317,12 @@ struct Open<'h> {
 }
 
 impl<'h> Open<'h> {
-    fn new(header: &'h Header<'_>, which: Which, line: Line, ways: Ways) -> Result<Self, Closed> {
-        let (tx, rx) = which.pins();
+    fn new(header: &Header<'h>, which: Which, line: Line, ways: Ways) -> Result<Self, Closed> {
         let part = if which == Which::Usart { Parts::USART } else { Parts::LPUART };
         let registers = which.fit(line).map_err(Closed::Unfit)?;
-        let does = |way| ways == Ways::Both || ways == way;
-        let pins = [(Ways::Speaks, tx), (Ways::Hears, rx)].map(|(way, pin)| does(way).then_some(pin));
+        let pins = ways.pins(which);
         let claim = header.claim(pins.into_iter().flatten().fold(part, |parts, pin| parts.and(Parts::pin(pin))))?;
+        let does = |way| ways == Ways::Both || ways == way;
 
         match which {
             Which::Usart => rcc::enable_and_reset::<USART1>(),
@@ -349,6 +371,16 @@ impl<'h> Open<'h> {
             unsafe { vector.enable() };
         }
         Ok(Self { which, line: registers, _pins: [out, into], _claim: claim, _awake: sleep::stay_awake() })
+    }
+
+    fn change(&mut self, line: Line) -> Result<(), Unfit> {
+        let registers = self.which.fit(line)?;
+        let port = self.which.registers();
+        port.cr1().modify(|w| w.set_ue(false));
+        set_line(port, self.which, &registers);
+        port.cr1().modify(|w| w.set_ue(true));
+        self.line = registers;
+        Ok(())
     }
 }
 
@@ -423,6 +455,14 @@ pub enum Came {
 
 pub struct Hears {
     which: Which,
+    waits: Waits,
+}
+
+/// What a reader that found nothing waits for.
+enum Waits {
+    Nothing,
+    First,
+    More(Timer),
 }
 
 /// How long to gather bytes after the first one, so that not each of them wakes somebody. The line says when it rests, so
@@ -430,14 +470,42 @@ pub struct Hears {
 const GATHER: u64 = 4;
 
 impl Hears {
+    const fn new(which: Which) -> Self {
+        Self { which, waits: Waits::Nothing }
+    }
+
     /// Waits for the next thing, whatever that is. Nothing is lost when this is dropped.
     pub async fn hear(&mut self, buffer: &mut [u8]) -> Came {
+        poll_fn(|context| self.poll_hear(context, buffer)).await
+    }
+
+    /// The same for who is no future.
+    pub fn poll_hear(&mut self, context: &mut Context<'_>, buffer: &mut [u8]) -> Poll<Came> {
+        self.which.state().reader.register(context.waker());
         loop {
-            if let Some(came) = self.look(buffer) {
-                return came;
+            match &mut self.waits {
+                Waits::Nothing => {
+                    if let Some(came) = self.look(buffer) {
+                        return Poll::Ready(came);
+                    }
+                    self.waits = Waits::First;
+                }
+                Waits::First => {
+                    cortex_m::interrupt::free(|_| self.which.registers().cr1().modify(|w| w.set_rxneie(true)));
+                    // One that came before that makes no interrupt any more.
+                    if !self.which.with_ear(|ear, left| ear.has_more(left)) {
+                        return Poll::Pending;
+                    }
+                    self.waits = Waits::More(Timer::after_millis(GATHER));
+                }
+                Waits::More(timer) => {
+                    let is_due = self.which.with_ear(|ear, left| ear.is_due(left));
+                    if !is_due && pin!(timer).poll(context).is_pending() {
+                        return Poll::Pending;
+                    }
+                    self.waits = Waits::Nothing;
+                }
             }
-            self.any(true).await;
-            select(self.any(false), Timer::after_millis(GATHER)).await;
         }
     }
 
@@ -466,30 +534,275 @@ impl Hears {
             _ => None,
         }
     }
+}
 
-    /// Until an interrupt of the port. A single byte only makes one when `each` is set.
-    async fn any(&mut self, each: bool) {
-        let state = self.which.state();
-        let mut is_first = true;
-        poll_fn(|context| {
-            state.reader.register(context.waker());
-            if !core::mem::take(&mut is_first) {
-                return Poll::Ready(());
-            }
-            if each {
-                cortex_m::interrupt::free(|_| self.which.registers().cr1().modify(|w| w.set_rxneie(true)));
-                // One that came before that makes no interrupt any more.
-                if self.which.with_ear(|ear, left| ear.has_more(left)) {
-                    return Poll::Ready(());
-                }
-            } else if self.which.with_ear(|ear, _| ear.rests()) {
-                // A fast line is quiet again before anybody woke.
-                return Poll::Ready(());
-            }
-            Poll::Pending
-        })
-        .await;
+/// The pins that a serial line can have beside its two.
+#[derive(Clone, Copy, Default)]
+pub struct Beside {
+    /// As [`Speaks::take_turns`].
+    pub turns: Option<(Pin, Level)>,
+    /// RTS and DTR.
+    pub lines: Option<[Pin; 2]>,
+}
+
+impl Beside {
+    pub fn parts(self) -> Parts {
+        let turns = self.turns.map(|(pin, _)| pin);
+        let all = turns.into_iter().chain(self.lines.into_iter().flatten());
+        all.fold(Parts::NOTHING, |parts, pin| parts.and(Parts::pin(pin)))
     }
+}
+
+/// A port for who is no future that could borrow it, and is only asked now and then: it has its loan with it. It hears, and
+/// has nothing to do with the pin that sends until there is something to send.
+pub struct Own {
+    /// Dropped first, so that the port is off before its pin lets go.
+    port: Port<'static, Hears, ()>,
+    out: Option<Loose<'static>>,
+    turns: Option<(Loose<'static>, Level)>,
+    lines: Option<[Loose<'static>; 2]>,
+    /// How many bytes are on their way out.
+    going: usize,
+    loan: Loan,
+}
+
+impl Own {
+    fn new(loan: Loan, which: Which, line: Line, beside: Beside) -> Result<Self, Closed> {
+        let turns = match beside.turns {
+            Some((pin, level)) => {
+                let mut pin = loan.pin(pin)?;
+                pin.drive(other(level));
+                Some((pin, level))
+            }
+            None => None,
+        };
+        let port = Port::that_hears(&loan, which, line)?;
+        Ok(Self { port, out: None, turns, lines: None, going: 0, loan })
+    }
+
+    /// RTS and DTR are at these from here on.
+    fn tell(&mut self, pins: [Pin; 2], levels: [Level; 2]) -> Result<(), Refusal> {
+        let lines = match &mut self.lines {
+            Some(lines) => lines,
+            none => none.insert([self.loan.pin(pins[0])?, self.loan.pin(pins[1])?]),
+        };
+        lines.iter_mut().zip(levels).for_each(|(line, level)| line.drive(level));
+        Ok(())
+    }
+
+    /// Says who talks, and gives the turn back in the interrupt of the last bit.
+    fn take_turn(&mut self) {
+        let after = self.turns.as_mut().map(|(pin, level)| {
+            pin.set(*level);
+            (pin.pin(), other(*level))
+        });
+        self.port.open.which.state().after.lock(|place| place.set(after));
+    }
+
+    /// As [`Hears::poll_hear`].
+    pub fn poll_hear(&mut self, context: &mut Context<'_>, buffer: &mut [u8]) -> Poll<Came> {
+        self.port.hears.poll_hear(context, buffer)
+    }
+
+    /// As [`Hears::look`].
+    pub fn look(&mut self, buffer: &mut [u8]) -> Option<Came> {
+        self.port.hears.look(buffer)
+    }
+
+    /// Sends from here on as well, and misses nothing meanwhile. Says no when somebody else has the pin.
+    fn speak_too(&mut self) -> Result<(), Refusal> {
+        if self.out.is_some() {
+            return Ok(());
+        }
+        let which = self.port.open.which;
+        let mut out = self.loan.pin(which.pins().0)?;
+        // It rests high until the port has it, as the line does.
+        out.drive(Level::High);
+        let port = which.registers();
+        port.cr3().modify(|w| w.set_dmat(true));
+        cortex_m::interrupt::free(|_| port.cr1().modify(|w| w.set_te(true)));
+        out.wire.set_as_af_unchecked(which.function(), AfType::output(OutputType::PushPull, Speed::VeryHigh));
+        self.out = Some(out);
+        Ok(())
+    }
+
+    /// Sends the first ones, and is ready with how many once their last bit is on the wire. It is asked with the same bytes
+    /// until then. Others wait until those that somebody left halfway are out.
+    pub fn poll_say(&mut self, context: &mut Context<'_>, bytes: &[u8]) -> Poll<usize> {
+        let which = self.port.open.which;
+        let out = &OUT[which as usize];
+        let now = &bytes[..bytes.len().min(AT_ONCE)];
+        if now.is_empty() {
+            return Poll::Ready(0);
+        }
+        if self.speak_too().is_err() {
+            // The loan is lost, and who polls this hears that.
+            return Poll::Pending;
+        }
+        which.state().speaker.register(context.waker());
+        loop {
+            if self.going == 0 {
+                for (to, from) in out.iter().zip(now) {
+                    to.store(*from, Relaxed);
+                }
+                self.going = now.len();
+                self.take_turn();
+                start_out(which, now.len());
+            }
+            let port = which.registers();
+            let is_out = pac::DMA1.ch(which.channel_out()).ndtr().read().ndt() == 0 && port.isr().read().tc();
+            if !is_out {
+                cortex_m::interrupt::free(|_| port.cr1().modify(|w| w.set_tcie(true)));
+                return Poll::Pending;
+            }
+            // The interrupt may not have been asked for it.
+            if let Some((pin, level)) = which.state().after.lock(|after| after.take()) {
+                set(pin, level);
+            }
+            let count = core::mem::take(&mut self.going);
+            if count == now.len() && out.iter().zip(now).all(|(was, is)| was.load(Relaxed) == *is) {
+                return Poll::Ready(count);
+            }
+        }
+    }
+}
+
+/// A place at a port, for who is only asked now and then. When somebody takes the port away it lets go the next time that
+/// it is asked, and has it again once it is free.
+pub struct Seat {
+    which: Which,
+    line: Line,
+    by: &'static str,
+    /// It lets go for whoever asks, and not only for who takes over.
+    is_beside: bool,
+    beside: Beside,
+    /// What RTS and DTR were told last, so that they are the same when the port is back.
+    told: Option<[Level; 2]>,
+    stage: Stage,
+}
+
+enum Stage {
+    /// Somebody else has it. Asks again then.
+    Away(Instant),
+    Comes(Wish),
+    Has(Own),
+}
+
+/// How long to leave somebody else alone who has a port.
+pub const AWAY: Duration = Duration::from_millis(200);
+
+impl Seat {
+    /// For a job that asked, by its name.
+    pub const fn new(wish: Wish, which: Which, line: Line, by: &'static str) -> Self {
+        let stage = Stage::Comes(wish);
+        Self { which, line, by, is_beside: false, beside: Beside { turns: None, lines: None }, told: None, stage }
+    }
+
+    /// With more pins, which the wish is for too.
+    #[must_use]
+    pub fn with(mut self, beside: Beside) -> Self {
+        self.beside = beside;
+        self
+    }
+
+    /// For what listens beside a job. It takes the port from what works there in the background, and not from another job.
+    pub const fn beside(which: Which, line: Line, by: &'static str) -> Self {
+        let stage = Stage::Away(Instant::MIN);
+        Self { which, line, by, is_beside: true, beside: Beside { turns: None, lines: None }, told: None, stage }
+    }
+
+    pub const fn which(&self) -> Which {
+        self.which
+    }
+
+    /// All that it asks for.
+    pub fn parts(&self) -> Parts {
+        self.which.parts().and(self.beside.parts())
+    }
+
+    /// Raises RTS and DTR to these levels, now or when it has the port.
+    pub fn tell(&mut self, levels: [Level; 2]) {
+        self.told = Some(levels);
+        if let Stage::Has(own) = &mut self.stage {
+            tell_lines(own, self.beside, self.told);
+        }
+    }
+
+    /// The port, while this has it. Else the waker hears when to look again. Who gives none comes back by itself.
+    pub fn own(&mut self, waker: Option<&Waker>) -> Option<&mut Own> {
+        loop {
+            match &mut self.stage {
+                Stage::Away(until) if Instant::now() < *until => {
+                    if let Some(waker) = waker {
+                        embassy_time_driver::schedule_wake(until.as_ticks(), waker);
+                    }
+                    return None;
+                }
+                Stage::Away(_) => {
+                    let asked = Ask::again(self.by, self.parts());
+                    self.stage = asked.map_or_else(|_| Stage::Away(Instant::now() + AWAY), Stage::Comes);
+                }
+                Stage::Comes(wish) => {
+                    let Poll::Ready(loan) = wish.look(waker) else { return None };
+                    let own = loan.ok().and_then(|loan| {
+                        if self.is_beside {
+                            loan.stay_behind(true);
+                        }
+                        let own = Own::new(loan, self.which, self.line, self.beside);
+                        own.inspect_err(|why| {
+                            defmt::warn!("a serial port does not open: {}", defmt::Debug2Format(why));
+                        })
+                        .ok()
+                    });
+                    let own = own.map(|mut own| {
+                        tell_lines(&mut own, self.beside, self.told);
+                        own
+                    });
+                    self.stage = own.map_or_else(|| Stage::Away(Instant::now() + AWAY), Stage::Has);
+                }
+                Stage::Has(own) if own.loan.look(waker).is_ready() => {
+                    self.stage = Stage::Away(Instant::now() + AWAY);
+                }
+                Stage::Has(_) => break,
+            }
+        }
+        if let Stage::Has(own) = &mut self.stage { Some(own) } else { None }
+    }
+
+    /// Another speed or format. One that the port cannot do changes nothing.
+    pub fn change(&mut self, line: Line) {
+        self.line = line;
+        if let Stage::Has(own) = &mut self.stage
+            && let Err(why) = own.port.change(line)
+        {
+            defmt::warn!("a serial port stays as it is: {}", defmt::Debug2Format(&why));
+        }
+    }
+}
+
+fn tell_lines(own: &mut Own, beside: Beside, told: Option<[Level; 2]>) {
+    let (Some(pins), Some(levels)) = (beside.lines, told) else { return };
+    if let Err(why) = own.tell(pins, levels) {
+        defmt::warn!("RTS and DTR are not driven: {}", why);
+    }
+}
+
+/// Sends so many of [`OUT`].
+fn start_out(which: Which, count: usize) {
+    let (channel, port) = (which.channel_out(), which.registers());
+    let ch = pac::DMA1.ch(channel);
+    ch.cr().write_value(Cr(0));
+    pac::DMAMUX1.ccr(channel).write(|w| w.set_dmareq_id(which.requests().1));
+    ch.par().write_value(port.tdr().as_ptr() as u32);
+    ch.mar().write_value(OUT[which as usize].as_ptr() as u32);
+    ch.ndtr().write(|w| w.set_ndt(count as u32));
+    // As in `Speaks::say`.
+    port.icr().write(|w| w.set_tc(true));
+    ch.cr().write(|w| {
+        w.set_dir(dma_vals::Dir::FromMemory);
+        w.set_minc(true);
+        w.set_en(true);
+    });
 }
 
 pub struct Speaks<'h> {

@@ -532,7 +532,7 @@ fn device(home: Home, desk: OwnDesk, report: &'static mut Report) -> Device {
     // SAFETY: the block has room for a shell and lies as one has to. It is never given back, so nobody else gets it.
     let place = unsafe { place.as_mut() };
     Device {
-        shell: Shell::new_in(place, System::default(), settings),
+        shell: Shell::new_in(place, System::default, settings),
         at_home: AtHome::default(),
         home,
         on: "",

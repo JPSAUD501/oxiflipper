@@ -30,7 +30,7 @@ pub struct Asks<'h> {
 }
 
 impl<'h> Asks<'h> {
-    pub fn new(header: &'h Header<'_>, pin: Pin) -> Result<Self, Refusal> {
+    pub fn new(header: &Header<'h>, pin: Pin) -> Result<Self, Refusal> {
         let mut pin = header.pin(pin)?;
         pin.drive_open(Level::High, Pull::Up);
         Ok(Self { pin })
@@ -106,7 +106,7 @@ pub struct Answerer<'h> {
 }
 
 impl<'h> Answerer<'h> {
-    pub fn new(header: &'h Header<'_>, device: &'static mut dyn Answers) -> Result<Self, Refusal> {
+    pub fn new(header: &Header<'h>, device: &'static mut dyn Answers) -> Result<Self, Refusal> {
         let mut pin = header.pin(Pin::OneWire)?;
         // The other side has the pull.
         pin.drive_open(Level::High, Pull::None);
