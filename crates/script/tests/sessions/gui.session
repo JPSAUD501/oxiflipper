@@ -1,0 +1,43 @@
+# Through every screen of the menu, each left in its own way.
+script modules/gui.js
+answer flipper.getName 0 "Oxi"
+answer doesSdkSupport 0 true
+answer gui/file_picker.pickFile 1500 "/ext/nfc/Office.nfc"
+answer gui/file_picker.pickFile 700 undefined
+event 100 submenu0.chosen 0
+event 1200 submenu0.chosen 1
+event 1300 navigation undefined
+event 1400 submenu0.chosen 2
+event 1700 text_input0.input "Ana"
+event 1900 dialog0.input "left"
+event 2000 dialog0.input "center"
+event 2100 submenu0.chosen 3
+event 2300 byte_input0.input buffer(0a2233fc)
+event 2400 dialog0.input "center"
+event 2500 submenu0.chosen 4
+event 2600 navigation undefined
+event 2700 submenu0.chosen 5
+event 4300 dialog0.input "center"
+event 4400 submenu0.chosen 5
+event 5200 navigation undefined
+event 5300 submenu0.chosen 6
+event 7400 widget0.button {"key": "right", "type": "press"}
+event 7450 widget0.button {"key": "right", "type": "short"}
+event 7500 submenu0.chosen 7
+event 7600 button_menu0.input {"index": 1, "type": "short"}
+event 7700 dialog0.input "center"
+event 7800 submenu0.chosen 8
+event 7900 button_panel0.input {"index": 0, "type": "short"}
+event 8000 dialog0.input "center"
+event 8100 submenu0.chosen 9
+event 8200 menu0.chosen 2
+event 8300 dialog0.input "center"
+event 8400 submenu0.chosen 10
+event 8500 number_input0.input 137
+event 8600 dialog0.input "center"
+event 8700 submenu0.chosen 11
+event 10700 popup0.timeout undefined
+event 10800 submenu0.chosen 12
+event 10900 vi_list0.valueUpdate {"itemIndex": 1, "valueIndex": 0}
+event 11000 navigation undefined
+event 11100 submenu0.chosen 13
