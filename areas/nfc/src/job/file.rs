@@ -89,7 +89,7 @@ pub(super) async fn open(files: &mut Files<'_>, path: &Line, held: &mut Held) ->
     };
     let kind = kind.inspect_err(|_| held.dump = Dump::Nothing)?;
     let card = said::sum(&mut held.dump).ok_or(Trouble::Card(Error::NotFound))?;
-    let revision = revision(&mut held.dump);
+    let revision = revision(files, path).await?;
     Ok(InHand { is_changed, kind: kind.unwrap_or(card.kind), path: Some(path.clone()), revision, ..card })
 }
 
@@ -248,43 +248,48 @@ macro_rules! with_text {
     };
     (@ $card:expr, $writer:ident => $then:expr) => {{
         let card = $card;
-        let mut $writer = Text(save(card));
+        let $writer: &mut dyn Text = &mut save(card);
         $then
     }};
 }
 
-struct Text<I: Iterator>(Writer<I>);
+/// The text of a card, whichever it is. So what writes it is there once and not for each kind.
+trait Text {
+    fn fill(&mut self, piece: &mut [u8]) -> usize;
+}
 
-impl<'a, K: core::fmt::Display + 'a, I: Iterator<Item = oxiflipper_files::Line<'a, K>>> Text<I> {
-    async fn write(&mut self, saving: &mut Saving<'_>) -> Result<(), Error> {
-        let mut piece = [0; 256];
-        loop {
-            match self.0.fill(&mut piece) {
-                0 => return Ok(()),
-                count => saving.write(&piece[..count]).await?,
-            }
+impl<'a, K: core::fmt::Display + 'a, I: Iterator<Item = oxiflipper_files::Line<'a, K>>> Text for Writer<I> {
+    fn fill(&mut self, piece: &mut [u8]) -> usize {
+        Writer::fill(self, piece)
+    }
+}
+
+async fn put(text: &mut dyn Text, saving: &mut Saving<'_>) -> Result<(), Error> {
+    let mut piece = [0; 256];
+    loop {
+        match text.fill(&mut piece) {
+            0 => return Ok(()),
+            count => saving.write(&piece[..count]).await?,
         }
     }
+}
 
-    fn sum(&mut self) -> u64 {
-        let mut piece = [0; 64];
-        let mut sum = 0xCBF2_9CE4_8422_2325;
-        loop {
-            match self.0.fill(&mut piece) {
-                0 => return sum,
-                count => {
-                    sum = piece[..count]
-                        .iter()
-                        .fold(sum, |sum: u64, byte| (sum ^ u64::from(*byte)).wrapping_mul(0x100_0000_01B3))
-                }
-            }
+/// FNV-1a, which needs no table.
+struct Digest(u64);
+
+impl Digest {
+    const NEW: Self = Self(0xCBF2_9CE4_8422_2325);
+
+    fn add(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 = (self.0 ^ u64::from(*byte)).wrapping_mul(0x100_0000_01B3);
         }
     }
 }
 
 pub(super) async fn write(files: &mut Files<'_>, path: &str, dump: &mut Dump) -> Result<(), Trouble> {
     let mut saving = files.save(place(path)?).await?;
-    with_text!(dump, text => text.write(&mut saving).await?);
+    with_text!(dump, text => put(text, &mut saving).await?);
     Ok(saving.finish().await?)
 }
 
@@ -302,17 +307,42 @@ pub(super) async fn keep(files: &mut Files<'_>, path: &Line, held: &mut Held) ->
     Ok(())
 }
 
-/// A number that is another one when anything changed that a file keeps. FNV-1a, which needs no table.
+/// A number that is another one when anything changed that a file keeps.
 pub(super) fn sum(dump: &mut Dump) -> u64 {
-    let mut sum = 0;
-    with_text!(dump, text => sum = text.sum());
-    sum
+    let mut digest = Digest::NEW;
+    let mut piece = [0; 64];
+    with_text!(dump, text => while let count @ 1.. = text.fill(&mut piece) {
+        digest.add(&piece[..count]);
+    });
+    digest.0
 }
 
-/// The same for a program, to which 0 says that it does not matter.
-pub(super) fn revision(dump: &mut Dump) -> u32 {
-    let sum = sum(dump);
-    ((sum >> 32) as u32 ^ sum as u32).max(1)
+/// A number that is another one when anything in the file changed, or in what was changed of it. It is for a program, to
+/// which 0 says that it does not matter. It is made of the file and not of the card, so whoever opens one needs nothing
+/// of what writes them.
+pub(super) async fn revision(files: &mut Files<'_>, path: &Line) -> Result<u32, Trouble> {
+    let mut file = None;
+    if let Some(changes) = changes_of(path.as_str()) {
+        file = match files.open(place(changes.as_str())?).await {
+            Ok(file) => Some(file),
+            Err(Error::NotFound) => None,
+            Err(error) => return Err(error.into()),
+        };
+    }
+    let mut file = match file {
+        Some(file) => file,
+        None => files.open(place(path.as_str())?).await?,
+    };
+    let (mut digest, mut piece, mut at) = (Digest::NEW, [0; 256], 0);
+    loop {
+        match files.read(&mut file, at, &mut piece).await? {
+            0 => return Ok(((digest.0 >> 32) as u32 ^ digest.0 as u32).max(1)),
+            count => {
+                digest.add(&piece[..count]);
+                at += count as u64;
+            }
+        }
+    }
 }
 
 /// Forgets the changes.

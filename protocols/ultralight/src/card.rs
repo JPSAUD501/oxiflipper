@@ -2,8 +2,8 @@
 
 use core::ops::Range;
 
-use oxiflipper_stays::Stays;
 use oxiflipper_nfc::{Seen, a};
+use oxiflipper_stays::Stays;
 
 use crate::{Counters, Model, Secret};
 

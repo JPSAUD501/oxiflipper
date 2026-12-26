@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_nfc::Cycles;
+use oxiflipper_stays::Stays;
 
 /// How long to wait at least. The chip notices the start of an answer late, and Momentum waits this long for all of them.
 pub(crate) const PATIENCE: Cycles = Cycles(200_000);

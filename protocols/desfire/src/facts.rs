@@ -2,8 +2,8 @@
 
 //! What the bytes of a card mean. Nothing here is kept: each of these looks into the [`Memory`].
 
-use oxiflipper_stays::Stays;
 use oxiflipper_nfc::Bytes;
+use oxiflipper_stays::Stays;
 
 use crate::memory::{Command, Entries, Kind, Memory, Reason};
 

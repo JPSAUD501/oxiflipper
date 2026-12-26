@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_nfc::a::{Identity, Uid};
 use oxiflipper_nfc::blocks::Ats;
+use oxiflipper_stays::Stays;
 
 use crate::commands::LAST_START;
 use crate::{Container, Version};

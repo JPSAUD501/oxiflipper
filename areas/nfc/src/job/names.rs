@@ -139,7 +139,10 @@ pub(super) async fn lines(
 
 /// The facts from this one on, as many as fit, for a program.
 pub(super) async fn told(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, from: u32) -> Told {
-    let mut told = Told { name: name(dump).map(|name| Text::of(name.of(Language::English))).unwrap_or_default(), ..Told::default() };
+    let mut told = Told {
+        name: name(dump).map(|name| Text::of(name.of(Language::English))).unwrap_or_default(),
+        ..Told::default()
+    };
     let mut names = Names::new(files, dump, clock);
     for at in from.. {
         let (Said { about, fact: Fact { what, value }, .. }, is_last) = match names.get(at as usize, |_| true).await {

@@ -13,9 +13,9 @@ use oxiflipper_tags::{Broken, Hearing, Naming};
 use oxiflipper_ultralight::{Model, Outcome};
 
 use crate::{
-    Answers, Called, Classic, Commands, Copied, Data, Exchange, Fact, Hand, How, InHand, Kind, Level, Lines, LogWindow, Method,
-    Name, Nfc, Note, Numbers, Opens, Paged, Part, Risk, Row, Secret, Style, Talked, Term, There, Uid, Unlocked, Value, Wants, What,
-    Where, Window, Word, Written,
+    Answers, Called, Classic, Commands, Copied, Data, Exchange, Fact, Hand, How, InHand, Kind, Level, Lines, LogWindow,
+    Method, Name, Nfc, Note, Numbers, Opens, Paged, Part, Risk, Row, Secret, Style, Talked, Term, There, Uid, Unlocked,
+    Value, Wants, What, Where, Window, Word, Written,
     card::{Felica, Has, Lacks, Secrets},
     screen::{Place, Purpose, Rows, SaveLog, Screen, Then, Undoing},
 };
@@ -164,8 +164,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         ],
         None,
     );
-    let signature =
-        Screen::Part { part: Part::Technical, lines: Some(technical.clone()), scroll: Scroll::down(20) };
+    let signature = Screen::Part { part: Part::Technical, lines: Some(technical.clone()), scroll: Scroll::down(20) };
     give("", of(&tag, part_of(Part::Technical, technical)));
     give("signature", of(&tag, signature));
     let known = lines(
@@ -201,12 +200,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let secrets = lines(&[(Term::Password, "3C 5A 91 E7"), (Term::Answer, "80 80")], None);
     give("", of(&tag, part_of(Part::Secrets, secrets)));
     let file = lines(
-        &[
-            (Term::Type, "Data"),
-            (Term::Size, "32 bytes"),
-            (Term::Reads, "Key 1"),
-            (Term::Writes, "Key 2"),
-        ],
+        &[(Term::Type, "Data"), (Term::Size, "32 bytes"), (Term::Reads, "Key 1"), (Term::Writes, "Key 2")],
         Some(Data::File(0, 1)),
     );
     give("", of(&transit, part_of(Part::File(0, 1), file)));

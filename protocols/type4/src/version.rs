@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_nfc::Bytes;
 use oxiflipper_nfc::apdu::Status;
 use oxiflipper_nfc::blocks::Message;
+use oxiflipper_stays::Stays;
 
 use crate::commands::{NATIVE_DONE, NATIVE_MORE, native};
 

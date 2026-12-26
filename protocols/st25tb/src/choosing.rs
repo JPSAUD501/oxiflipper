@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_nfc::{Checksum, Choice, Cycles, Frame, Heard, Listen, Receive, Session, Technology, Trouble};
+use oxiflipper_stays::Stays;
 
 use crate::{Model, command};
 

@@ -1061,7 +1061,8 @@ fn a_tag_says_who_made_it_and_whether_nxp_signed_its_number() {
     let mut stage = Stage::new(&room, "", Some(FOX));
     stage.wait(3000);
     stage.press(Key::Down);
-    let told = [0, 5].map(|first| stage.device.shell.look(first).lend(|screen| format!("{:?}", screen.content))).concat();
+    let told =
+        [0, 5].map(|first| stage.device.shell.look(first).lend(|screen| format!("{:?}", screen.content))).concat();
     assert!(told.contains("vendors.nfc") && !told.contains("Somebody"), "{told}");
     put_list(&room, List::Makers, "vendors.nfc");
     let mut stage = Stage::new(&room, "", Some(FOX));

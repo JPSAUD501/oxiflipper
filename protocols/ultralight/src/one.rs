@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_nfc::{Ask, Dialog, Frame, Told, Trouble, a};
+use oxiflipper_stays::Stays;
 
 use crate::link::{Find, Link, Said};
 use crate::{Login, Model, Page, Secret, command};

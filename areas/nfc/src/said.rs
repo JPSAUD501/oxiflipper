@@ -324,7 +324,10 @@ fn technical(dump: &mut Dump, lines: &mut Lines, signed: Option<bool>, language:
                 lines.push(Term::Batch, format_args!("{:X}", version.batch()));
                 let (week, year) = version.made();
                 lines.push(Term::Made, format_args!("{week:02X}/20{year:02X}"));
-                lines.push(Term::FactoryKey, format_args!("{:02X}, {:02X}", version.maker_key(), version.maker_key_id()));
+                lines.push(
+                    Term::FactoryKey,
+                    format_args!("{:02X}, {:02X}", version.maker_key(), version.maker_key_id()),
+                );
                 if let Some(sizes) = version.chip().sizes() {
                     if tag.container.is_none() {
                         lines.push(Term::Text, format_args!("{} bytes", sizes.message - 2));
@@ -349,8 +352,12 @@ fn technical(dump: &mut Dump, lines: &mut Lines, signed: Option<bool>, language:
                 lines.push(Term::File, format_args!("{:04X}", container.file));
                 let Container { most_read, most_written, .. } = container;
                 match language {
-                    Language::English => lines.push(Term::AtOnce, format_args!("reads {most_read}, writes {most_written}")),
-                    Language::Portuguese => lines.push(Term::AtOnce, format_args!("lê {most_read}, escreve {most_written}")),
+                    Language::English => {
+                        lines.push(Term::AtOnce, format_args!("reads {most_read}, writes {most_written}"))
+                    }
+                    Language::Portuguese => {
+                        lines.push(Term::AtOnce, format_args!("lê {most_read}, escreve {most_written}"))
+                    }
                 }
                 lines.push(Term::Reading, format_args!("{}", access(container.reading)));
                 lines.push(Term::Writing, format_args!("{}", access(container.writing)));
@@ -365,8 +372,10 @@ fn technical(dump: &mut Dump, lines: &mut Lines, signed: Option<bool>, language:
                     lines.push(Term::Memory, format_args!("{}{bytes} bytes", if is_more { "> " } else { "" }));
                 }
                 let [chip, program] = version.editions();
-                lines
-                    .push(Term::ChipAndProgram, format_args!("{:X}.{:X}, {:X}.{:X}", chip.0, chip.1, program.0, program.1));
+                lines.push(
+                    Term::ChipAndProgram,
+                    format_args!("{:X}.{:X}, {:X}.{:X}", chip.0, chip.1, program.0, program.1),
+                );
                 lines.push(Term::ChipNumber, format_args!("{}", Hex(version.uid())));
                 lines.push(Term::Batch, format_args!("{}", Hex(version.batch())));
                 if let Some(made) = version.made() {
@@ -480,7 +489,10 @@ fn technical_b(lines: &mut Lines, standard: &str, card: &b::Identity, language: 
     frame(lines, lengths >> 4, language);
     rates(lines, speeds);
     longest_wait(lines, options >> 4, language);
-    lines.push(Term::NadAndCid, format_args!("{}, {}", yes(options & 2 != 0, language), yes(options & 1 != 0, language)));
+    lines.push(
+        Term::NadAndCid,
+        format_args!("{}, {}", yes(options & 2 != 0, language), yes(options & 1 != 0, language)),
+    );
 }
 
 fn secrets(dump: &mut Dump, lines: &mut Lines) {
@@ -583,7 +595,9 @@ fn file(lines: &mut Lines, file: &File<'_>, language: Language) {
         FileKind::Linear(records) | FileKind::Cyclic(records) => {
             match language {
                 Language::English => lines.push(Term::Records, format_args!("{} of {}", records.count, records.most)),
-                Language::Portuguese => lines.push(Term::Records, format_args!("{} de {}", records.count, records.most)),
+                Language::Portuguese => {
+                    lines.push(Term::Records, format_args!("{} de {}", records.count, records.most))
+                }
             }
             lines.push(Term::Each, format_args!("{} bytes", records.size));
         }
@@ -848,7 +862,11 @@ pub(crate) fn list(dump: &mut Dump, now: Moment, level: Level, style: Style, giv
             }
         }
         (Level::Top, Dump::Felica(card)) if card.kind() == FelicaKind::Lite => {
-            give(Entry { name: Text::of(Term::AllOfIt.of(language)), note: Note::None, opens: Opens::Data(Data::Whole) });
+            give(Entry {
+                name: Text::of(Term::AllOfIt.of(language)),
+                note: Note::None,
+                opens: Opens::Data(Data::Whole),
+            });
             for (at, block) in (0..).zip(LiteBlock::all()) {
                 let Some(told) = card.block(block) else { continue };
                 let name = Text::from_format(format_args!("{block}"));

@@ -22,8 +22,8 @@ mod knowing;
 mod opening;
 mod reading;
 
-use oxiflipper_stays::Stays;
 use oxiflipper_nfc::Cycles;
+use oxiflipper_stays::Stays;
 
 pub use chip::Nxp;
 pub use command::Order;

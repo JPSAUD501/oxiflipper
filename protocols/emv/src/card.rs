@@ -2,8 +2,8 @@
 
 use core::fmt;
 
-use oxiflipper_stays::Stays;
 use oxiflipper_nfc::Bytes;
+use oxiflipper_stays::Stays;
 
 use crate::tags::{self, Lengths};
 

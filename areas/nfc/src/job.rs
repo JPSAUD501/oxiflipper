@@ -246,13 +246,15 @@ async fn go<N: Near>(
             }
             file::write(&mut files, path.as_str(), &mut held.dump).await?;
             held.is_unkept = false;
-            air.say(Found::Saved { path, revision: file::revision(&mut held.dump) }).await;
+            let revision = file::revision(&mut files, &path).await?;
+            air.say(Found::Saved { path, revision }).await;
         }
         Work::Keep { path } => {
             permit?;
             file::keep(&mut files, path, held).await?;
             let path = path.clone();
-            air.say(Found::Saved { path, revision: file::revision(&mut held.dump) }).await;
+            let revision = file::revision(&mut files, &path).await?;
+            air.say(Found::Saved { path, revision }).await;
         }
         Work::Store { path, new, uid, is_numbered } => {
             if let Some(card) = given::store(*new, *uid, held) {
@@ -260,7 +262,8 @@ async fn go<N: Near>(
             }
             let path = given::plan(&mut files, path, *is_numbered).await?;
             file::write(&mut files, path.as_str(), &mut held.dump).await?;
-            air.say(Found::Saved { path, revision: file::revision(&mut held.dump) }).await;
+            let revision = file::revision(&mut files, &path).await?;
+            air.say(Found::Saved { path, revision }).await;
         }
         Work::Edit { path, edit, revision } => {
             let card = given::open(&mut files, path, *revision, held).await?;
@@ -292,7 +295,7 @@ async fn go<N: Near>(
             }
             held.is_unkept &= path.is_none();
             if let Some(card) = said::sum(&mut held.dump) {
-                let revision = if path.is_some() { file::revision(&mut held.dump) } else { 0 };
+                let revision = if let Some(path) = path { file::revision(&mut files, path).await? } else { 0 };
                 let card = InHand { is_changed: path.is_some(), revision, ..card };
                 show(&air, &mut files, held, card).await;
             }
@@ -461,7 +464,7 @@ async fn open_up<N: Near>(
         let _ = file::keep(files, path, held).await;
     }
     if let Some(card) = said::sum(&mut held.dump) {
-        let revision = if path.is_some() { file::revision(&mut held.dump) } else { 0 };
+        let revision = if let Some(path) = path { file::revision(files, path).await.unwrap_or(0) } else { 0 };
         show(air, files, held, InHand { is_changed, revision, path: path.cloned(), ..card }).await;
     }
     air.say(Found::Unlocked(unlocked)).await;

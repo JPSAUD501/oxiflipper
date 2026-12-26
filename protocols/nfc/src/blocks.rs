@@ -5,8 +5,8 @@
 //! A message goes in blocks that are numbered 0 and 1 in turn. So who hears nothing, or hears something broken, asks for
 //! the last block once more, and nobody carries out a command twice. [`Asking`] is the reader and [`Answering`] the card.
 
-use oxiflipper_stays::Stays;
 use oxiflipper_files::{Data, Error, Fault, Line, Part};
+use oxiflipper_stays::Stays;
 
 use crate::file::{Head, Load, Stored, bytes};
 use crate::frame::LONGEST_FRAME;

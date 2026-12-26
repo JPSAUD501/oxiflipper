@@ -2,8 +2,8 @@
 
 //! ISO14443-3 type B: how a reader chooses one card, and the card that lets itself be chosen.
 
-use oxiflipper_stays::Stays;
 use oxiflipper_files::{Data, Error, Fault, Line, Part};
+use oxiflipper_stays::Stays;
 
 use crate::file::{Head, Load, Stored};
 use crate::tag::reply;

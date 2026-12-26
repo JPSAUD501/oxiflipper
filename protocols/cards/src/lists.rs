@@ -15,8 +15,8 @@
 use core::fmt::{self, Write};
 use core::str;
 
-use oxiflipper_stays::Stays;
 use oxiflipper_nfc::Bytes;
+use oxiflipper_stays::Stays;
 
 use crate::calypso::navigo::{self, Transport};
 use crate::felica::japan::{Railway, Station};

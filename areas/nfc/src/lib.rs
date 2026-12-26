@@ -9,13 +9,12 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Alphabet, Icon, Key, Keyboard, Line, Scroll, Signal, Text, Touch, Typing, leap, step};
-use oxiflipper_protocol::oxi::{
-    JobFound, NfcLogResult, Operation, ProblemCode, Reply, Request, TagReadTechnology,
-};
+use oxiflipper_protocol::oxi::{JobFound, NfcLogResult, Operation, ProblemCode, Reply, Request, TagReadTechnology};
 use oxiflipper_tags::{Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Door, End, Ending, Entry, Errand, Kinds, Language, Lead,
-    Nature, NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told, Whole,
+    Nature, NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told,
+    Whole,
 };
 use oxiflipper_ultralight::Outcome;
 

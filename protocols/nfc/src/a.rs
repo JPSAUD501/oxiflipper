@@ -4,8 +4,8 @@
 
 use core::slice;
 
-use oxiflipper_stays::Stays;
 use oxiflipper_files::{Data, Error, Fault, Line, Part};
+use oxiflipper_stays::Stays;
 
 use crate::file::{Head, Load, Stored};
 use crate::tag::reply;
