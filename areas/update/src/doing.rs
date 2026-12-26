@@ -6,15 +6,16 @@ use core::{cell::Cell, ops::ControlFlow};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
+use oxiflipper_modules::Listed;
 use oxiflipper_ports::{Battery, Card, Clock, Files, Folder, Path, Permit, Stop, machine::Machine};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_rescue::{DESCRIPTION, PACKAGES, Package as Description, PackageReader};
 use oxiflipper_storage::{Error, File, Info, Place as InFolder};
-use oxiflipper_ui::{Ending, card_code};
+use oxiflipper_ui::{Ending, Language, card_code};
 use oxiflipper_update::{self as update, Files as _, Reason, Workspace, save_settings};
 
 use crate::{
-    packages::{Package, Place, Radios, called},
+    packages::{Package, Place, Radios, called, news_in},
     work::{Found, Work},
 };
 
@@ -31,8 +32,6 @@ pub use put_back::put_back;
 const ASKED: &str = "update/.asked";
 /// Where the copies of the settings are.
 const BACKUPS: Folder = Folder::new("backup");
-/// What is new, in a file beside the description.
-const NEWS: [&str; 2] = ["news.en.txt", "news.pt.txt"];
 
 /// The parts of the device that this needs.
 #[derive(Clone, Copy)]
@@ -41,6 +40,8 @@ pub struct Ports<'p> {
     pub clock: &'p dyn Clock,
     pub battery: &'p dyn Battery,
     pub machine: &'p dyn Machine,
+    /// The parts of this firmware that are on the card.
+    pub parts: &'p [Listed],
 }
 
 /// Who asked, and what shows that they may.
@@ -166,8 +167,7 @@ async fn described(
         described => described?,
     };
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
-    let mut package =
-        Package { place: place.clone(), name: Text::default(), has_news: false, radios: None, wrong: None };
+    let mut package = Package { place: place.clone(), name: Text::default(), news: None, radios: None, wrong: None };
     match &described {
         Ok(description) => {
             package.name = called(&description.info);
@@ -185,17 +185,18 @@ async fn described(
     if package.name.as_str().trim().is_empty() {
         package.name = Text::of(folder.rsplit('/').next().unwrap_or_default());
     }
-    package.has_news = has_news(card, place).await?;
+    package.news = news_of(card, place).await?;
     Ok((package, described.ok()))
 }
 
-async fn has_news(card: &mut OnCard<'_, '_>, place: &Place) -> Result<bool, Error> {
-    for name in NEWS {
-        if is_file(card, beside(place, name).as_str()).await? {
-            return Ok(true);
+/// The first language that a package says in what is new.
+async fn news_of(card: &mut OnCard<'_, '_>, place: &Place) -> Result<Option<Language>, Error> {
+    for language in Language::ALL {
+        if is_file(card, beside(place, news_in(language)).as_str()).await? {
+            return Ok(Some(language));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 async fn describe(card: &mut OnCard<'_, '_>, place: &Place) -> Result<Result<Description, Reason>, Error> {

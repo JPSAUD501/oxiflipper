@@ -43,6 +43,7 @@ impl Update {
         let name = self.chosen.as_ref().map_or("", |package| package.name.as_str());
         let view = |icon, heading: Both, body: &'static str| View::new(title, message(icon, say(heading), body));
         let close = Some(Action::press(say(CLOSE)));
+        let trash = self.trash_key(sight.has(crate::TRASH), sight.card());
         match &self.screen {
             Screen::Look { for_versions } => {
                 to.view(
@@ -94,6 +95,7 @@ impl Update {
                     Screen::News { .. } => say(words::NEWS),
                     _ => say(common::DETAILS),
                 });
+                let more = trash.map(|_| say(WHICH_ONES)).or(more);
                 let action = if is_without { Some(Action::press(say(REPAIR)).commits()) } else { close };
                 to.view(
                     "done",
@@ -101,7 +103,7 @@ impl Update {
                 );
             }
             Screen::Last { scroll } => match &self.last {
-                Some(last) => show_last(to, last, scroll, language),
+                Some(last) => show_last(to, last, scroll, trash.is_some(), language),
                 None => to.view("last", &View::new(say(LAST), message(Picture::Icon(Icon::Clock), say(NO_UPDATE), ""))),
             },
             Screen::News { is_there: false, .. } => {
@@ -130,10 +132,16 @@ impl Update {
             Screen::Versions { selected } => {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let Some(package) = self.packages.get(at) else { return give(Row::fact(say(common::NOT_ALL), "")) };
-                    let icon = if package.wrong.is_some() { Icon::Warning } else { Icon::Update };
-                    let row = Row::new(Name(package.name.as_str()), Action::press(say(common::OPEN))).icon(icon);
                     let is_here = package.version().is_some() && package.version() == packages::version(self.here);
-                    give(if is_here { row.detail(Detail::Chosen(true)) } else { row });
+                    let icon = match package.wrong {
+                        Some(_) => Icon::Warning,
+                        None if is_here => Icon::Check,
+                        None => Icon::Update,
+                    };
+                    let row = Row::new(Name(package.name.as_str()), Action::press(say(common::OPEN))).icon(icon);
+                    // Two can have the same name, and then only the folder tells them apart.
+                    let folder = Detail::Text(Name(package.folder()).into());
+                    give(if at == *selected && !package.folder().is_empty() { row.detail(folder) } else { row });
                 };
                 let picture = Picture::Icon(Icon::Folder);
                 let empty = Message { picture, heading: say(NONE_YET), body: say(COPY_ONE), progress: None };
@@ -191,16 +199,19 @@ impl Update {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let title = say(UPDATE);
         let stop = Some(say(common::STOP));
-        let name = self.chosen.as_ref().map_or("", |package| package.name.as_str());
+        let package = self.chosen.as_ref();
+        let name = package.map_or("", |package| package.name.as_str());
         let view = |icon, heading: Both, body: &'static str| View::new(title, message(icon, say(heading), body));
         let close = Some(Action::press(say(CLOSE)));
+        let trash = self.trash_key(sight.has(crate::TRASH), sight.card());
         match &self.screen {
             Screen::Unknown { selected } => {
                 let answers = [Action::press(say(common::NO)), Action::press(say(INSTALL)).commits()];
+                let unsigned = words::unsigned(package.map_or("", Package::folder), language);
                 let question = Question {
                     icon: Icon::Shield,
                     thing: Name(name),
-                    words: say(UNSIGNED),
+                    words: unsigned.as_str(),
                     by: "",
                     answers: &answers,
                     selected: *selected,
@@ -230,7 +241,8 @@ impl Update {
                     _ => (DAMAGED, say(COPY_AGAIN)),
                 };
                 let content = message(Picture::Icon(Icon::Warning), say(heading), body);
-                to.view("refused", &View { more: Some(say(common::DETAILS)), ..View::new(title, content) });
+                let action = trash.map(|_| Action::press(say(TRASH)));
+                to.view("refused", &View { action, more: Some(say(common::DETAILS)), ..View::new(title, content) });
             }
             Screen::Check { percent } | Screen::Copy { percent, .. } => {
                 let (name, heading) =
@@ -322,9 +334,15 @@ impl Update {
                 };
                 to.view("repair.changed", &View::new(say(PUT_OURS), Content::Question(question)));
             }
-            Screen::Changed { names, selected, .. } => show_changed(to, names, self.rows(), *selected, language),
-            Screen::Repaired { back, left } => {
-                let body = words::put_back(*back, *left, language);
+            Screen::Changed { names, selected, .. } => {
+                show_changed(to, names, self.rows(), *selected, sight.has("files"), language);
+            }
+            Screen::PartsMissing => {
+                let content = message(Picture::Icon(Icon::Warning), say(PARTS_MISSING), say(OTHER_BUILD));
+                to.view("repair.parts", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
+            }
+            Screen::Repaired { done, left } => {
+                let body = words::put_back(done.back, done.parts, *left, language);
                 let content = message(Picture::Icon(Icon::Check), say(ALL_THERE), body.as_str());
                 to.view("repair.done", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
             }
@@ -391,6 +409,14 @@ impl Update {
     }
 }
 
+/// The files did not open over what the person sees.
+pub fn not_opened(to: &mut Shown<'_>, code: ProblemCode, language: Language) {
+    let body = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { NOT_THERE };
+    let content = message(Picture::Icon(Icon::Warning), NOT_OPENED.of(language), body.of(language));
+    let action = Some(Action::press(common::CLOSE.of(language)));
+    to.view("not-opened", &View { action, ..View::new(UPDATE.of(language), content) });
+}
+
 /// Only those that are known.
 struct Facts<'a> {
     each: [Fact<'a>; 10],
@@ -415,7 +441,7 @@ impl<'a> Facts<'a> {
     }
 }
 
-fn show_last(to: &mut Shown<'_>, last: &Last, scroll: &oxiflipper_design::Scroll, language: Language) {
+fn show_last(to: &mut Shown<'_>, last: &Last, scroll: &oxiflipper_design::Scroll, has_trash: bool, language: Language) {
     let result = match last.result {
         Some(Outcome::Done) => UPDATED,
         Some(Outcome::WithoutFiles) => NO_FILES,
@@ -440,12 +466,16 @@ fn show_last(to: &mut Shown<'_>, last: &Last, scroll: &oxiflipper_design::Scroll
     facts.add(CODE, trouble.as_ref().map_or("", |trouble| trouble.code.as_str()));
     facts.add(FOLDER, last.folder.as_str());
     let details = Content::Details(Details { facts: facts.all(), scroll });
-    to.view("last", &View::new(LAST.of(language), details));
+    let action = has_trash.then(|| Action::press(TRASH.of(language)));
+    to.view("last", &View { action, ..View::new(LAST.of(language), details) });
 }
 
-fn show_changed(to: &mut Shown<'_>, names: &Names, count: usize, selected: usize, language: Language) {
+fn show_changed(to: &mut Shown<'_>, names: &Names, count: usize, selected: usize, has_files: bool, language: Language) {
     let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
         give(match names.get(at).and_then(Option::as_ref) {
+            Some(name) if has_files => {
+                Row::new(Name(name.as_str()), Action::press(common::OPEN.of(language))).icon(Icon::File)
+            }
             Some(name) => Row::fact(Name(name.as_str()), "").icon(Icon::File),
             None => Row::fact(common::NOT_ALL.of(language), ""),
         });

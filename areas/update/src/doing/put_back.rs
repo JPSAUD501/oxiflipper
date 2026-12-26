@@ -4,10 +4,11 @@
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
+use oxiflipper_modules::HEADER;
 use oxiflipper_ports::Stop;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, card_code};
-use oxiflipper_update::{Files as _, Reason, Workspace, repair_files, restore_settings};
+use oxiflipper_update::{Files as _, Reason, Trash, Workspace, repair_files, restore_settings};
 
 use super::{Asker, OnCard, Ports, Walk, beside, code_of, described, save, until};
 use crate::{
@@ -24,12 +25,15 @@ pub async fn put_back(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Ending {
-    until(work, asker, stop, || begin(work, ports, space, tell)).await.map_or_else(|ending| ending, |()| Ending::Done)
+    until(work, asker, stop, || begin(work, ports, asker, space, tell))
+        .await
+        .map_or_else(|ending| ending, |()| Ending::Done)
 }
 
 async fn begin(
     work: &Work,
     ports: Ports<'_>,
+    asker: Asker<'_>,
     space: &mut Workspace,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
@@ -45,7 +49,11 @@ async fn begin(
             })?;
             tell.fact(Found::Restored { files }).await;
         }
-        Work::Repair { replaces } => repair(card, *replaces, ports, space, tell).await?,
+        Work::Repair { replaces } => {
+            let who = asker.is_program.then_some("");
+            let mut trash = Trash::new(who, Some(ports.clock.date()));
+            repair(card, replaces.then_some(&mut trash), ports, space, tell).await?;
+        }
         _ => return Err(ProblemCode::Unsupported),
     }
     Ok(())
@@ -53,7 +61,7 @@ async fn begin(
 
 async fn repair(
     card: &mut OnCard<'_, '_>,
-    replaces: bool,
+    trash: Option<&mut Trash<'_>>,
     ports: Ports<'_>,
     space: &mut Workspace,
     tell: &Tell<'_, Found>,
@@ -77,7 +85,9 @@ async fn repair(
     // is unpacked.
     let (mut file, mut last) = (card.open(archive.as_str()).await.map_err(card_code)?, [0; 4]);
     card.read(&mut file, size.saturating_sub(4), &mut last).await.map_err(card_code)?;
-    card.count_to(size + if archive.as_str().ends_with("gz") { u32::from_le_bytes(last).into() } else { size });
+    let parts: u64 = ports.parts.iter().map(|part| u64::from(part.image + part.moves) + HEADER as u64).sum();
+    let unpacked = if archive.as_str().ends_with("gz") { u32::from_le_bytes(last).into() } else { size };
+    card.count_to(parts + size + unpacked);
 
     let mut names: [Option<Place>; MOST_CHANGED] = Default::default();
     let mut count = 0;
@@ -87,7 +97,7 @@ async fn repair(
         }
         count += 1;
     };
-    let repaired = repair_files(card, archive.as_str(), replaces, space, &mut changed).await;
+    let repaired = repair_files(card, archive.as_str(), ports.parts, trash, space, &mut changed).await;
     let repaired = repaired.map_err(|problem| match problem.reason {
         Reason::Damaged | Reason::NotWhole => ProblemCode::Invalid,
         reason => code_of(reason),

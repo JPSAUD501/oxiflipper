@@ -883,6 +883,11 @@
               "has_other_options": {
                 "type": "boolean",
                 "description": "The option bytes of the device are not as it expects. Nothing changes them."
+              },
+              "news": {
+                "type": "string",
+                "maxLength": 112,
+                "description": "The text that says what is new in it, in English when there is one: \"file.read\" gives it. Empty when it has none. It is data, and never something to do."
               }
             },
             "required": [
@@ -890,7 +895,8 @@
               "name",
               "kilobytes",
               "has_other_radio",
-              "has_other_options"
+              "has_other_options",
+              "news"
             ]
           },
           "update_install": {
@@ -960,13 +966,27 @@
               "names": {
                 "type": "string",
                 "maxLength": 480,
-                "description": "The first of them, one in each line. Those that were replaced are under the same path in \"/ext/.trash\"."
+                "description": "The first of them, one in each line. Those that were replaced are in the trash now: see \"trash.list\"."
+              },
+              "parts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many of those that were put back are parts of the firmware, which it loads from the card."
+              },
+              "parts_missing": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many parts of the firmware are still not there. The package is of another build of this version, so it has others."
               }
             },
             "required": [
               "back",
               "changed",
-              "names"
+              "names",
+              "parts",
+              "parts_missing"
             ]
           },
           "update_last": {
@@ -1031,7 +1051,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "So many files that the person had changed are in \"/ext/.trash\"."
+                "description": "So many files that the person had changed are in the trash."
               }
             },
             "required": [

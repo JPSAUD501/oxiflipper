@@ -24,7 +24,6 @@ pub const NOTHING_NEW: Both = Both("No new version here", "Nenhuma versão nova"
 pub const COME_ON_IT: Both = Both("Updates come on it", "As atualizações vêm nele");
 
 pub const TRUST: Both = Both("Trust this one?", "Confiar nele?");
-pub const UNSIGNED: Both = Both("Nobody we know signed it", "Ninguém conhecido o assinou");
 
 pub const BATTERY: Both = Both("Battery too low", "Pouca bateria");
 pub const PLUG_IT: Both = Both("Plug it in to install", "Ligue na tomada para instalar");
@@ -101,6 +100,16 @@ pub const PUT_OURS: Both = Both("Put ours back?", "Repor os nossos?");
 pub const SEE_WHICH: Both = Both("See which", "Ver quais");
 pub const PUT_BACK: Both = Both("Put back", "Repor");
 pub const CHANGED: Both = Both("Changed", "Mudados");
+
+pub const PARTS_MISSING: Both = Both("Parts are missing", "Faltam partes");
+pub const OTHER_BUILD: Both = Both(
+    "It is not the package that you installed. Copy that one",
+    "Este não é o pacote que você instalou. Copie aquele",
+);
+pub const TRASH: Both = Both("Trash", "Lixeira");
+pub const WHICH_ONES: Both = Both("Which ones", "Quais");
+pub const NOT_OPENED: Both = Both("It does not open", "Não abre");
+pub const NOT_THERE: Both = Both("It is not there any more", "Não está mais lá");
 
 pub const NO_UPDATE: Both = Both("No update yet", "Nenhuma ainda");
 
@@ -212,6 +221,21 @@ pub fn reason(problem: &Problem, target: u32, language: Language) -> Line {
     }
 }
 
+/// Letters of a folder that still fit in the question.
+const LONGEST: usize = 20;
+
+/// Nobody signs a package yet, so where it comes from is all that there is to know about it.
+pub fn unsigned(folder: &str, language: Language) -> Line {
+    let name = folder.rsplit('/').next().unwrap_or_default();
+    let cut = name.char_indices().nth(LONGEST).map(|(at, _)| Line::from_format(format_args!("{}...", &name[..at])));
+    match (language, cut.as_ref().map_or(name, Line::as_str)) {
+        (Language::English, "") => Line::of("Not signed. From the SD card"),
+        (Language::Portuguese, "") => Line::of("Sem assinatura. Do cartão SD"),
+        (Language::English, folder) => Line::from_format(format_args!("Not signed. In \"{folder}\"")),
+        (Language::Portuguese, folder) => Line::from_format(format_args!("Sem assinatura. Em \"{folder}\"")),
+    }
+}
+
 /// "40 MB more are needed". Nobody counted them when it is 0.
 pub fn missing(kilobytes: u32, language: Language) -> Line {
     if kilobytes == 0 {
@@ -252,9 +276,15 @@ pub fn in_trash(count: u32, language: Language) -> Line {
     }
 }
 
-/// "12 files were put back", and how many were left as they are.
-pub fn put_back(back: u32, left: u32, language: Language) -> Line {
+/// "12 files were put back", and how many of them are parts of the firmware, or how many were left as they are.
+pub fn put_back(back: u32, parts: u32, left: u32, language: Language) -> Line {
     match (language, back, left) {
+        (Language::English, _, 0) if parts > 0 => {
+            Line::from_format(format_args!("{back} put back, {parts} of them parts of the firmware"))
+        }
+        (Language::Portuguese, _, 0) if parts > 0 => {
+            Line::from_format(format_args!("{back} repostos, {parts} deles partes do firmware"))
+        }
         (Language::English, 0, 0) => Line::of("Nothing was missing"),
         (Language::Portuguese, 0, 0) => Line::of("Não faltava nada"),
         (Language::English, 1, 0) => Line::of("1 file was put back"),

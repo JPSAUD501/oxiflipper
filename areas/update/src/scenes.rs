@@ -15,7 +15,7 @@ fn package(name: &str, folder: &str) -> Package {
     Package {
         place: Text::from_format(format_args!("update/{folder}/update.fuf")),
         name: Text::of(name),
-        has_news: true,
+        news: Some(Language::English),
         radios: None,
         wrong: None,
     }
@@ -66,6 +66,8 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
 
     let radios = Some(Radios { there: [1, 19, 0, 0, 0, 3], brings: [1, 20, 0, 0, 0, 3] });
     give("", with(newer(), Screen::Unknown { selected: 0 }));
+    let long = package("Momentum 12", "flipper-z-f7-update-mntm-012");
+    give("another", with(long, Screen::Unknown { selected: 0 }));
     give("", with(Package { radios, ..newer() }, Screen::Bluetooth));
     give("", with(newer(), Screen::Battery));
     give("", with(newer(), Screen::Check { percent: 40 }));
@@ -159,16 +161,19 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     names[0] = Some(Text::of("infrared/assets/tv.ir"));
     names[1] = Some(Text::of("subghz/assets/setting_user"));
     names[2] = Some(Text::of("dolphin/manifest.txt"));
-    let done = Repaired { back: 12, changed: 3 };
+    let done = Repaired { back: 12, changed: 3, ..Repaired::default() };
     let going = |replaces| Screen::Repairing { replaces, percent: Some(45), names: Names::default() };
     give("", on(Screen::Repair));
     give("", on(going(false)));
     give("replaces", on(going(true)));
     give("", on(Screen::AskChanged { names: names.clone(), done, selected: 0 }));
     give("", on(Screen::Changed { names, done, selected: 0 }));
-    give("", on(Screen::Repaired { back: 12, left: 0 }));
-    give("nothing", on(Screen::Repaired { back: 0, left: 0 }));
-    give("kept", on(Screen::Repaired { back: 12, left: 3 }));
+    give("", on(Screen::Repaired { done, left: 0 }));
+    give("nothing", on(Screen::Repaired { done: Repaired::default(), left: 0 }));
+    give("kept", on(Screen::Repaired { done, left: 3 }));
+    give("parts", on(Screen::Repaired { done: Repaired { parts: 3, ..done }, left: 0 }));
+    give("", on(Screen::PartsMissing));
+    give("", Update { not_opened: Some(ProblemCode::TooManyOpen), ..on(Screen::Repair) });
     give("", on(Screen::RepairStopped));
     give("no-package", on(Screen::NotRepaired(ProblemCode::NotFound)));
     give("damaged", on(Screen::NotRepaired(ProblemCode::Invalid)));
@@ -176,6 +181,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
 
     let sheet = || Screen::Last { scroll: Scroll::default() };
     give("", after(last(Outcome::Done, None), sheet()));
+    give("trash", after(Last { thrown: 3, ..last(Outcome::Done, None) }, sheet()));
     give("failed", after(last(Outcome::Failed, Some(not_equal)), sheet()));
     give("empty", on(sheet()));
     give("", on(Screen::Help { scroll: Scroll::default() }));

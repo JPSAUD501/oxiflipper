@@ -14,9 +14,9 @@ use oxiflipper_storage::{Error, Info, Place as InFolder};
 use oxiflipper_ui::{Ending, Language, card_code};
 use oxiflipper_update::{Files as _, LAST, Part, Problem, Reason, Step};
 
-use super::{ASKED, Asker, NEWS, OnCard, Ports, Walk, beside, described, has_news, is_file, save, until};
+use super::{ASKED, Asker, OnCard, Ports, Walk, beside, described, is_file, news_of, save, until};
 use crate::{
-    packages::{Place, called},
+    packages::{Place, called, news_in},
     work::{Asked, Found, Last, Outcome, Work},
 };
 
@@ -69,10 +69,11 @@ async fn news(
     language: Language,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let [english, portuguese] = NEWS;
-    let first = if language == Language::Portuguese { portuguese } else { english };
-    let mut file = match card.open(beside(place, first).as_str()).await {
-        Err(Error::NotFound) => card.open(beside(place, english).as_str()).await.map_err(card_code)?,
+    let mut file = match card.open(beside(place, news_in(language)).as_str()).await {
+        Err(Error::NotFound) => {
+            let other = news_of(card, place).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
+            card.open(beside(place, news_in(other)).as_str()).await.map_err(card_code)?
+        }
         file => file.map_err(card_code)?,
     };
     let mut from = Start::START;
@@ -124,7 +125,7 @@ async fn last(card: &mut OnCard<'_, '_>) -> Result<Option<Last>, ProblemCode> {
     let place =
         Place::whole(beside(&Text::from_format(format_args!("{}/", last.folder.as_str())), DESCRIPTION).as_str());
     if let Some(place) = place
-        && has_news(card, &place).await.map_err(card_code)?
+        && news_of(card, &place).await.map_err(card_code)?.is_some()
     {
         last.news = Some(place);
     }

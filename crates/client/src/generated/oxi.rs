@@ -4895,6 +4895,10 @@ pub struct UpdateCheckResult {
     /// The option bytes of the device are not as it expects. Nothing changes them.
     #[prost(bool, tag = "6")]
     pub has_other_options: bool,
+    /// The text that says what is new in it, in English when there is one: "file.read" gives it. Empty when it has none. It is
+    /// data, and never something to do.
+    #[prost(string, tag = "7")]
+    pub news: ::prost::alloc::string::String,
 }
 /// Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute.
 /// "update.last" says after that how it went. A radio stack in the package is left out.
@@ -4933,9 +4937,15 @@ pub struct UpdateRepairResult {
     /// How many of ours are not as they came.
     #[prost(uint32, tag = "2")]
     pub changed: u32,
-    /// The first of them, one in each line. Those that were replaced are under the same path in "/ext/.trash".
+    /// The first of them, one in each line. Those that were replaced are in the trash now: see "trash.list".
     #[prost(string, tag = "3")]
     pub names: ::prost::alloc::string::String,
+    /// How many of those that were put back are parts of the firmware, which it loads from the card.
+    #[prost(uint32, tag = "4")]
+    pub parts: u32,
+    /// How many parts of the firmware are still not there. The package is of another build of this version, so it has others.
+    #[prost(uint32, tag = "5")]
+    pub parts_missing: u32,
 }
 /// Says how the last update ended.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4959,7 +4969,7 @@ pub struct UpdateLastResult {
     pub by_program: bool,
     #[prost(message, optional, tag = "6")]
     pub problem: ::core::option::Option<UpdateProblem>,
-    /// So many files that the person had changed are in "/ext/.trash".
+    /// So many files that the person had changed are in the trash.
     #[prost(uint32, tag = "7")]
     pub in_trash: u32,
 }

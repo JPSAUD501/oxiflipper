@@ -16,10 +16,22 @@ impl<const ROOM: usize> Text<ROOM> {
     pub fn of(parts: &[&str]) -> Option<Self> {
         let mut text = Self::EMPTY;
         for part in parts {
-            text.bytes.get_mut(text.length..text.length + part.len())?.copy_from_slice(part.as_bytes());
-            text.length += part.len();
+            text.push(part)?;
         }
         Some(text)
+    }
+
+    fn push(&mut self, part: &str) -> Option<()> {
+        self.bytes.get_mut(self.length..self.length + part.len())?.copy_from_slice(part.as_bytes());
+        self.length += part.len();
+        Some(())
+    }
+}
+
+/// What does not fit is an error, and nothing of it is there.
+impl<const ROOM: usize> fmt::Write for Text<ROOM> {
+    fn write_str(&mut self, part: &str) -> fmt::Result {
+        self.push(part).ok_or(fmt::Error)
     }
 }
 

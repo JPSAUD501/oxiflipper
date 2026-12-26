@@ -15,8 +15,8 @@ use oxiflipper_protocol::oxi::{
     UpdateInstallResult, UpdateLastResult, UpdateListResult, UpdateProblem, UpdateRepairResult,
 };
 use oxiflipper_ui::{
-    Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Language, Nature, NoOptions, Says, SdCard,
-    Shown, Sight, Spot, Step, To, Told,
+    Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Errand, Language, Nature, NoOptions,
+    Returned, Route, Says, SdCard, Shown, Sight, Spot, Step, Thing, To, Told,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
 
@@ -61,6 +61,8 @@ pub struct Update {
     asked: Option<Operation>,
     /// The text of that answer.
     said: Text<480>,
+    /// The files did not open over this screen, and the person has to know why nothing happened.
+    not_opened: Option<ProblemCode>,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the texts in")]
@@ -155,10 +157,13 @@ enum Screen {
         done: Repaired,
         selected: usize,
     },
+    /// So many that the person changed were left as they are.
     Repaired {
-        back: u32,
+        done: Repaired,
         left: u32,
     },
+    /// The package is of another build, so the parts of the firmware that it has are no use.
+    PartsMissing,
     RepairStopped,
     /// There is no package of this version, or something else was wrong.
     NotRepaired(ProblemCode),
@@ -226,6 +231,9 @@ fn for_program<'a>(problem: &Problem, code: &'a str) -> UpdateProblem<'a> {
 
 /// So much of the way to a new version is done when the device restarts, in percent. The updater goes on from there.
 const COPIED: u8 = 60;
+
+/// Where a file waits that an update or a repair took the place of.
+const TRASH: &str = "files.trash";
 
 /// The longest text of what is new, in bytes.
 const NEWS: usize = 1024;
@@ -334,6 +342,7 @@ impl Update {
             | Screen::AskChanged { .. }
             | Screen::Changed { .. }
             | Screen::Repaired { .. }
+            | Screen::PartsMissing
             | Screen::RepairStopped
             | Screen::NotRepaired(_) => Group::PutBack,
         }
@@ -355,12 +364,13 @@ impl Update {
             here: VERSION,
             asked: None,
             said: Text::default(),
+            not_opened: None,
         }
     }
 
     /// For a package that is not read yet.
     fn about(place: Place, screen: Screen) -> Self {
-        let chosen = Package { place, name: Text::default(), has_news: false, radios: None, wrong: None };
+        let chosen = Package { place, name: Text::default(), news: None, radios: None, wrong: None };
         Self { chosen: Some(chosen), ..Self::new(screen, false) }
     }
 
@@ -381,7 +391,7 @@ impl Update {
         }
         let here = || packages::version(self.here).and_then(|version| self.packages.of(version));
         let package = self.chosen.as_ref().or_else(|| here().filter(|_| before == BeforeNews::More))?;
-        package.has_news.then_some(&package.place)
+        package.news.map(|_| &package.place)
     }
 
     /// Whether this is the first screen, with all the others under it.
@@ -477,12 +487,14 @@ impl Update {
                 self.back_to(Screen::AskChanged { names, done, selected: 1 })
             }
             Screen::AskChanged { done, .. } => {
-                let screen = Screen::Repaired { back: done.back, left: done.changed };
+                let screen = Screen::repaired(*done, done.changed);
                 self.to(screen)
             }
-            Screen::Repair | Screen::Repaired { .. } | Screen::RepairStopped | Screen::NotRepaired(_) => {
-                self.back_to_more(Item::Repair)
-            }
+            Screen::Repair
+            | Screen::Repaired { .. }
+            | Screen::PartsMissing
+            | Screen::RepairStopped
+            | Screen::NotRepaired(_) => self.back_to_more(Item::Repair),
             _ => Step::Leave,
         }
     }
@@ -547,11 +559,34 @@ impl Update {
             | Screen::Restored
             | Screen::NotRestored(_)
             | Screen::Repaired { .. }
+            | Screen::PartsMissing
             | Screen::RepairStopped
             | Screen::NotRepaired(_)
             | Screen::NotRestarted => self.back(),
             _ => Change::Stay.into(),
         }
+    }
+
+    /// The key that leads to the trash, on a screen that is about something in it or that would have room without it.
+    fn trash_key(&self, has_page: bool, card: Option<SdCard>) -> Option<Key> {
+        let last = || self.last.as_ref().filter(|last| last.thrown > 0);
+        match &self.screen {
+            _ if !has_page => None,
+            Screen::Done => last().filter(|last| last.problem.is_none()).map(|_| Key::Down),
+            Screen::Last { .. } => last().map(|_| Key::Ok),
+            Screen::Refused(Trouble { problem: Problem { reason: Reason::NoRoom(_), .. }, .. }) => {
+                matches!(card, Some(SdCard::Ready { has_trash: true, .. })).then_some(Key::Ok)
+            }
+            _ => None,
+        }
+    }
+
+    /// The file that is selected in the list of those that were changed.
+    fn changed_file(&self) -> Option<Thing> {
+        let Screen::Changed { names, selected, .. } = &self.screen else { return None };
+        let path = names.get(*selected)?.as_ref()?.as_str();
+        let name = path.rsplit('/').next().unwrap_or(path);
+        Some(Thing { path: Line::from_format(format_args!("/ext/{path}")), name: Line::of(name), parts: &[] })
     }
 
     /// The firmware of the last update is there, and its files are not.
@@ -666,7 +701,15 @@ impl Update {
             }
             (Work::Check { .. } | Work::Install { .. }, Some(End::Refused(problem))) => Screen::Refused(problem.into()),
             (Work::Install { .. }, Some(End::BatteryIsLow)) => Screen::Battery,
-            (Work::Check { .. } | Work::WaitForCable, _) => Screen::Ready,
+            (Work::Check { .. } | Work::WaitForCable, _) => {
+                let news = self.chosen.as_ref().and_then(|package| package.news.map(|language| (package, language)));
+                self.said = news.map_or_else(Text::default, |(package, language)| {
+                    let (folder, name) = (package.folder(), packages::news_in(language));
+                    let between = if folder.is_empty() { "" } else { "/" };
+                    Text::from_format(format_args!("/ext/{folder}{between}{name}"))
+                });
+                Screen::Ready
+            }
             (Work::News { .. }, _) => {
                 if let Screen::News { is_there, .. } = &mut self.screen {
                     *is_there = true;
@@ -707,7 +750,7 @@ impl Update {
                 }
                 self.end = end;
                 if done.changed == 0 || *replaces {
-                    Screen::Repaired { back: done.back, left: 0 }
+                    Screen::repaired(done, 0)
                 } else {
                     Screen::AskChanged { names, done, selected: 0 }
                 }
@@ -825,6 +868,10 @@ impl Screen {
         Self::Backups { backups: Backups::default(), is_there: false, selected: 0 }
     }
 
+    const fn repaired(done: Repaired, left: u32) -> Self {
+        if done.parts_missing > 0 { Self::PartsMissing } else { Self::Repaired { done, left } }
+    }
+
     fn repairing(replaces: bool) -> Self {
         Self::Repairing { replaces, percent: None, names: Names::default() }
     }
@@ -891,6 +938,9 @@ impl Area for Update {
     }
 
     fn nature(&self) -> Nature {
+        if self.not_opened.is_some() {
+            return Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL };
+        }
         let (says, is_awaited) = match &self.screen {
             Screen::Look { .. }
             | Screen::Describe
@@ -911,6 +961,7 @@ impl Area for Update {
             | Screen::Failed(_)
             | Screen::Battery
             | Screen::Unsaved
+            | Screen::PartsMissing
             | Screen::NotRestored(_)
             | Screen::NotRepaired(_)
             | Screen::NotRestarted => (Says::Signal(Signal::Failed), false),
@@ -920,11 +971,28 @@ impl Area for Update {
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        self.draw(to, sight);
+        match self.not_opened {
+            Some(code) => show::not_opened(to, code, sight.language()),
+            None => self.draw(to, sight),
+        }
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let language = around.settings().language;
+        if self.not_opened.is_some() {
+            if is_ok || touch == Touch::Press(Key::Back) {
+                self.not_opened = None;
+                return Change::Returned.into();
+            }
+            return Change::Stay.into();
+        }
+        let trash = self.trash_key(around.has(TRASH), around.card());
+        if trash == Some(Key::Ok) && is_ok || trash.is_some_and(|key| key != Key::Ok && touch == Touch::Press(key)) {
+            return Step::Go(Route::to(TRASH));
+        }
+        if is_ok && let Some(file) = self.changed_file().filter(|_| around.has("files")) {
+            return Step::Go(Route::Errand(Errand::Details(file)));
+        }
         match touch {
             Touch::Press(Key::Back) => self.back(),
             _ if is_ok => self.ok(language),
@@ -973,6 +1041,16 @@ impl Area for Update {
             Screen::Computer => Work::Bootloader,
             _ => return None,
         })
+    }
+
+    fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        match (with, &self.screen) {
+            (Returned::NotOpened(code), _) => self.not_opened = Some(code),
+            // There may be room now.
+            (Returned::Left, Screen::Refused(_)) => return self.back_to_package(),
+            _ => {}
+        }
+        Change::Returned.into()
     }
 
     /// The first screen looks again. The others have the one that stands in for them.
@@ -1083,6 +1161,7 @@ impl Area for Update {
                     kilobytes: self.fits.map_or(missing, |(kilobytes, _)| kilobytes),
                     has_other_radio: keeps_radio,
                     has_other_options: self.fits.is_some_and(|(_, has_other_options)| has_other_options),
+                    news: if self.fits.is_some() { self.said.as_str() } else { "" },
                 })
             }
             (Some(Operation::UpdateInstall), _) => JobFound::UpdateInstall(UpdateInstallResult {
@@ -1090,9 +1169,15 @@ impl Area for Update {
                 is_battery_low: matches!(self.screen, Screen::Battery),
                 keeps_radio,
             }),
-            (Some(Operation::UpdateRepair), Some(End::Repaired(Repaired { back, changed }))) => {
+            (Some(Operation::UpdateRepair), Some(End::Repaired(Repaired { back, changed, parts, parts_missing }))) => {
                 let names = self.said.as_str();
-                JobFound::UpdateRepair(UpdateRepairResult { back: *back, changed: *changed, names })
+                JobFound::UpdateRepair(UpdateRepairResult {
+                    back: *back,
+                    changed: *changed,
+                    names,
+                    parts: *parts,
+                    parts_missing: *parts_missing,
+                })
             }
             (Some(Operation::UpdateLast), _) => {
                 let Some(last) = &self.last else { return JobFound::UpdateLast(UpdateLastResult::default()) };

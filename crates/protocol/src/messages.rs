@@ -7277,6 +7277,8 @@ pub mod oxi {
         pub has_other_radio: bool,
         /// The option bytes of the device are not as it expects. Nothing changes them.
         pub has_other_options: bool,
+        /// The text that says what is new in it, in English when there is one: "file.read" gives it. Empty when it has none. It is data, and never something to do.
+        pub news: &'a str,
     }
 
     impl Write for UpdateCheckResult<'_> {
@@ -7289,6 +7291,7 @@ pub mod oxi {
             to.number(4, u64::from(self.kilobytes));
             to.number(5, u64::from(self.has_other_radio));
             to.number(6, u64::from(self.has_other_options));
+            to.text(7, self.news, 112);
         }
     }
 
@@ -7354,8 +7357,12 @@ pub mod oxi {
         pub back: u32,
         /// How many of ours are not as they came.
         pub changed: u32,
-        /// The first of them, one in each line. Those that were replaced are under the same path in "/ext/.trash".
+        /// The first of them, one in each line. Those that were replaced are in the trash now: see "trash.list".
         pub names: &'a str,
+        /// How many of those that were put back are parts of the firmware, which it loads from the card.
+        pub parts: u32,
+        /// How many parts of the firmware are still not there. The package is of another build of this version, so it has others.
+        pub parts_missing: u32,
     }
 
     impl Write for UpdateRepairResult<'_> {
@@ -7363,6 +7370,8 @@ pub mod oxi {
             to.number(1, u64::from(self.back));
             to.number(2, u64::from(self.changed));
             to.text(3, self.names, 480);
+            to.number(4, u64::from(self.parts));
+            to.number(5, u64::from(self.parts_missing));
         }
     }
 
@@ -7379,7 +7388,7 @@ pub mod oxi {
         /// A program asked for it.
         pub by_program: bool,
         pub problem: Option<UpdateProblem<'a>>,
-        /// So many files that the person had changed are in "/ext/.trash".
+        /// So many files that the person had changed are in the trash.
         pub in_trash: u32,
     }
 
