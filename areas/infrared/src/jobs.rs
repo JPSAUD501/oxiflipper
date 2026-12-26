@@ -11,8 +11,8 @@ use oxiflipper_infrared::{
     Code, Edit as Change, Editor, File as Kind, Group, Index, KINDS, Message, SILENCE, Signal, SignalReader, Spot,
     model, name,
 };
-use oxiflipper_ports::{Clock, Ear, Files, Folder, Heard as Came, Listening, Path, Pins, Saving, Sender, Stop, Unsent};
-use oxiflipper_signal::{Carrier, Pulse, Repeat};
+use oxiflipper_ports::{Clock, Ear, Files, Folder, Heard as Came, Listening, Path, Pins, Saving, Stop};
+use oxiflipper_signal::{Carrier, Pulse};
 use oxiflipper_storage::{Error, File, Place as Entries, Stamp};
 use oxiflipper_ui::{Choice, Ending, card_code};
 
@@ -41,7 +41,9 @@ const APART: u64 = 50;
 /// What a work may use of the device.
 pub struct Ports<'p> {
     pub files: Files<'p>,
-    pub ear: &'p mut dyn Ear,
+    /// None for a work that does not listen.
+    pub ear: Option<&'p mut dyn Ear>,
+    /// None for one that nobody may send for.
     pub out: Option<Out<'p>>,
     pub pins: &'p mut dyn Pins,
     pub clock: &'p dyn Clock,
@@ -94,7 +96,10 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
                 Some(learned) => keep(&mut files, learned, path.as_str(), held, stop).await,
                 None => false,
             };
-            stop.race(|| learn(ear, *hear_as, *most, is_new.then_some(clock), held, tell)).await
+            match ear {
+                Some(ear) => stop.race(|| learn(ear, *hear_as, *most, is_new.then_some(clock), held, tell)).await,
+                None => Ok(Err(Failure::Stopped)),
+            }
         }
         Work::List { path, name, from } => {
             stop.race(|| facts(&mut files, path.as_str(), name.as_str(), *from, held, tell)).await
@@ -1017,18 +1022,17 @@ async fn go_out(
 ) -> Result<()> {
     let clock = unlit.clock;
     let mut lit = unlit.choose(tell).await?;
-    let sender = &mut lit.sender;
     match how {
-        How::Held => play(sender, signal, is_toggled, || stop.is_wanted()).await,
+        How::Held => lit.play(signal, is_toggled, || stop.is_wanted(), tell).await,
         How::For(length) => {
             let end = clock.now() + u64::from(length);
-            play(sender, signal, is_toggled, || stop.is_wanted() && clock.now() < end).await?;
+            lit.play(signal, is_toggled, || stop.is_wanted() && clock.now() < end, tell).await?;
             tell.progress(1, 1);
             if stop.is_wanted() { Ok(()) } else { Err(Failure::Stopped) }
         }
         How::Times(times) => {
             for sent in 1..=times {
-                play(sender, signal, is_toggled ^ (sent % 2 == 0), || false).await?;
+                lit.play(signal, is_toggled ^ (sent % 2 == 0), || false, tell).await?;
                 tell.progress(sent, times);
                 if sent == times {
                     break;
@@ -1041,20 +1045,6 @@ async fn go_out(
             Ok(())
         }
     }
-}
-
-async fn play(
-    sender: &mut Sender<'_>,
-    signal: &Signal<'_>,
-    is_toggled: bool,
-    is_wanted: impl FnMut() -> bool,
-) -> Result<()> {
-    let mut codes = Repeat::new(signal.play(is_toggled), signal.least_sends(), is_wanted);
-    sender.play(signal.carrier(), &mut codes).await.map_err(|unsent| match unsent {
-        Unsent::Stopped => Failure::Stopped,
-        Unsent::Late => Reason::Late.into(),
-        Unsent::Source(never) => match never {},
-    })
 }
 
 /// Its place, from 0, and what it is. "#12" is the twelfth one, when none is called that. Without a name it is the only
@@ -1120,7 +1110,7 @@ async fn go_through(
         let is_toggled = held.toggle();
         // One that is broken is not a reason to leave the others out.
         if let Some(signal) = entry.kept.ok().and_then(|kept| kept.signal(held)) {
-            play(&mut lit.sender, &signal, is_toggled, || false).await?;
+            lit.play(&signal, is_toggled, || false, tell).await?;
         }
         if !stop.is_wanted() {
             return Err(Failure::Stopped);

@@ -160,6 +160,8 @@ pub trait Pins {
     /// Only reads it from now on. Its changes are counted from zero.
     fn listen(&mut self, pin: Pin, pull: Pull);
 
+    /// What is on it, also while it is driven. One that is not at the level that it was told to be at is held by somebody
+    /// stronger, or somebody else has it now.
     fn is_high(&self, pin: Pin) -> bool;
 
     /// Since [`Pins::listen`]. Of a pin with no interrupt, the driver counts those that it sees by looking.
@@ -211,6 +213,11 @@ impl<'p> HeldPins<'p> {
 
     pub async fn volts(&mut self, pin: Pin) -> Option<u16> {
         poll_fn(|cx| self.pins.poll_volts(cx, pin)).await
+    }
+
+    /// As [`Pins::user`], for a job that lost its pins.
+    pub fn user(&self) -> Option<Holder> {
+        self.pins.user()
     }
 }
 

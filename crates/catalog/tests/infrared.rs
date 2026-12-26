@@ -130,10 +130,21 @@ struct Room {
     lit: RefCell<Vec<(infrared::Light, bool)>>,
 }
 
-/// Notes what the emitter lights.
+/// Notes what the emitter lights. The light of a module is out once somebody else has its pin.
 struct Noted<'r> {
     emitter: oxiflipper_pretend::Emitter,
     room: &'r Room,
+}
+
+impl Noted<'_> {
+    fn has_light(&mut self) -> bool {
+        let has_light =
+            self.room.light.get() == infrared::Light::Inside || self.room.pretend.header.pins.drives(Pin::A7).is_some();
+        if !has_light {
+            ports::Emitter::rest(&mut self.emitter);
+        }
+        has_light
+    }
 }
 
 impl ports::Emitter for Noted<'_> {
@@ -143,11 +154,11 @@ impl ports::Emitter for Noted<'_> {
     }
 
     fn poll_play(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
-        self.emitter.poll_play(cx, pulses)
+        if self.has_light() { self.emitter.poll_play(cx, pulses) } else { Poll::Ready(Err(Late)) }
     }
 
     fn poll_left(&mut self, cx: &mut Context<'_>, microseconds: u32) -> Poll<Result<(), Late>> {
-        self.emitter.poll_left(cx, microseconds)
+        if self.has_light() { self.emitter.poll_left(cx, microseconds) } else { Poll::Ready(Err(Late)) }
     }
 
     fn rest(&mut self) {
@@ -171,7 +182,8 @@ async fn work(room: &Room) {
             infrared::Out { sender, light: &room.light, power: &mut power, permit }
         });
         let clock = &room.pretend.clock;
-        let ports = infrared::Ports { files: Files::new(&room.desks[0]), ear: &mut ear, out, pins: &mut pins, clock };
+        let ports =
+            infrared::Ports { files: Files::new(&room.desks[0]), ear: Some(&mut ear), out, pins: &mut pins, clock };
         let held = rooms.of(place).infrared();
         room.ending.set(running.run(clock, || infrared::run(&work, ports, held, stop, &tell)).await);
     }
@@ -714,6 +726,33 @@ fn what_has_the_pin_of_the_module_is_not_disturbed() {
     assert!(port.world.plays().is_empty());
 }
 
+#[test]
+fn what_ends_the_light_of_a_module_while_a_key_is_held_is_told() {
+    let logger = || Taken { by: ports::Holder::of("Logger"), is_cable: false };
+    let harms: [(&dyn Fn(&oxiflipper_pretend::Header), _); 2] = [
+        (&|header| header.pins.use_by(logger()), "Pin 2 is in use"),
+        (&|header| header.power.fail(Some(ports::Fault::BatteryLow)), "The battery is too low"),
+    ];
+    for (harm, says) in harms {
+        let mut system = System::default();
+        (system.options.infrared.send_from, system.options.infrared.power_module) = (infrared::SendFrom::Pin2, true);
+        let mut port = Port::with(system);
+        open(&mut port);
+        let Port { device, world } = &mut port;
+        let mut is_done = false;
+        device.press_for(Key::Up, 1000, &mut |device| {
+            world.run(device);
+            if !is_done && world.room.pretend.emitter.plays().iter().any(|play| play.pulses.len() > 10) {
+                harm(&world.room.pretend.header);
+                is_done = true;
+            }
+        });
+        assert!(is_done && port.read().contains(says), "{}", port.read());
+        let pretend = &port.world.room.pretend;
+        assert!(!pretend.emitter.is_sending() && pretend.header.is_free() && !pretend.header.power.is_on());
+    }
+}
+
 /// Of what went out last. A silence comes before it.
 fn lengths(port: &Port) -> Vec<u32> {
     port.world.plays().last().expect("something went out").pulses.iter().map(|pulse| pulse.length()).collect()
@@ -1119,7 +1158,7 @@ fn what_was_learned_and_not_saved_waits() {
     const DRAFT: &str = "infrared/.draft.ir";
     let mut port = Port::learning();
     // One that nobody asked for, and that no protocol knows. More of them than there is memory for.
-    let long = |start: u32| (0..700).map(|at| start + at * 7 % 900).collect::<Vec<u32>>();
+    let long = |start: u32| (0..699).map(|at| start + at * 7 % 900).collect::<Vec<u32>>();
     for start in [300, 1500] {
         port.press(&[Key::Up; 4]);
         port.hear_lengths(&long(start));
@@ -1153,7 +1192,7 @@ fn what_was_learned_and_not_saved_waits() {
         port.wait(2000);
         let saved = port.world.file("infrared/TV Bedroom.ir").expect("it is on the card");
         let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
-        assert_eq!(names, ["Power", "Vol_up", "Vol_dn", "RAW 700 #1", "RAW 700 #2"]);
+        assert_eq!(names, ["Power", "Vol_up", "Vol_dn", "RAW 699 #1", "RAW 699 #2"]);
         for start in [300, 1500] {
             let lengths: Vec<_> = long(start).iter().map(u32::to_string).collect();
             assert!(saved.contains(&format!("\ndata: {}\n", lengths.join(" "))));
@@ -1865,19 +1904,19 @@ fn the_same_work_twice_is_two_jobs() {
     assert_eq!((port.device.screen().as_str(), port.device.shell.wants(second)), ("infrared.learn", true));
 }
 
-/// The longest one that there may be, and there is no card for it.
+/// The longest one that a receiver can hear, which begins and ends with light, and there is no card for it.
 #[test]
 fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
     let mut port = Port::new();
     port.world.pull_out_the_card();
     port.press(LEARN_ANY);
-    let lengths: Vec<u32> = (0..Raw::MOST as u32).map(|at| 300 + at * 7 % 900).collect();
+    let lengths: Vec<u32> = (1..Raw::MOST as u32).map(|at| 300 + at * 7 % 900).collect();
     let title = |port: &mut Port| {
         let look = port.device.shell.look(0);
         look.lend(|screen| screen.title.map(|title| title.text.to_owned())).unwrap_or_default()
     };
     // Somebody holds the button.
-    port.hear_lengths(&[&lengths[..], &[500]].concat());
+    port.hear_lengths(&[&lengths[..], &[500, 500]].concat());
     assert_eq!((title(&mut port).as_str(), port.rows_chosen()), ("Just a quick tap", 0));
     port.hear_lengths(&lengths);
     // Nobody asked for this one, so it needs a name, and the one that it has will do.
@@ -1885,7 +1924,7 @@ fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
     port.wait(1000);
     port.press(&[Key::Ok]);
     assert_eq!((title(&mut port).as_str(), port.rows_chosen()), ("Point and press", 1));
-    assert!(port.read().contains("RAW 1024"));
+    assert!(port.read().contains("RAW 1023"));
     // The same button once more, as a receiver hears it, is not another one.
     port.hear_lengths(&lengths.iter().map(|length| length + length / 10).collect::<Vec<_>>());
     assert_eq!(port.rows_chosen(), 1);
@@ -1897,8 +1936,8 @@ fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
     port.wait(1000);
     let plays = port.world.plays();
     let sent: Vec<_> = plays[0].pulses.iter().map(|pulse| pulse.length()).collect();
-    // A silence comes before it, and its last length is dark, so nobody sees it.
-    assert!(sent[1..Raw::MOST] == lengths[..Raw::MOST - 1], "{} went out", sent.len());
+    // A silence comes before it.
+    assert!(sent[1..Raw::MOST] == lengths, "{} went out", sent.len());
 
     // It is of this area only: the next one begins with nothing.
     port.press(&[Key::Back, Key::Back]);

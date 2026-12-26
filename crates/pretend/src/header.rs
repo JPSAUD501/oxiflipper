@@ -100,6 +100,7 @@ pub struct Pins(Rc<Wired>);
 struct Wired {
     place: Place,
     taken: Cell<PinSet>,
+    is_taken_away: Cell<bool>,
     drives: Cell<[Option<Drives>; PINS]>,
     pulls: Cell<[Pull; PINS]>,
     outside: Cell<[Option<bool>; PINS]>,
@@ -113,8 +114,9 @@ struct Wired {
 const PINS: usize = Pin::ALL.len() + Pin::RESERVED.len();
 
 impl Pins {
-    /// Something else has them.
+    /// Something else has them. If a job had them, they are taken away from it.
     pub fn use_by(&self, taken: Taken) {
+        self.0.is_taken_away.set(self.0.place.is_taken.get());
         *self.0.place.other.borrow_mut() = Some(taken);
     }
 
@@ -139,7 +141,12 @@ impl Pins {
         self.0.volts.set(volts);
     }
 
+    /// What the job makes of the pin, while it has it.
     pub fn drives(&self, pin: Pin) -> Option<Drives> {
+        self.told(pin).filter(|_| !self.0.is_taken_away.get())
+    }
+
+    fn told(&self, pin: Pin) -> Option<Drives> {
         self.0.drives.get()[pin as usize]
     }
 }
@@ -190,6 +197,12 @@ impl ports::Pins for Pins {
     }
 
     fn is_high(&self, pin: Pin) -> bool {
+        // Not at the level that it was told.
+        if self.0.is_taken_away.get()
+            && let Some(told @ (Drives::High | Drives::Low)) = self.told(pin)
+        {
+            return told == Drives::Low;
+        }
         let driven = match self.drives(pin) {
             Some(Drives::High) => true,
             Some(Drives::Low | Drives::Wave { .. }) => false,
@@ -216,6 +229,7 @@ impl ports::Pins for Pins {
     fn rest(&mut self) {
         self.0.place.is_taken.set(false);
         self.0.taken.set(0);
+        self.0.is_taken_away.set(false);
         self.0.drives.set([None; PINS]);
         self.0.pulls.set([Pull::None; PINS]);
     }

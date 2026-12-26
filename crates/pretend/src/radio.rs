@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use oxiflipper_ports::{self as ports, Barred, Limits, Region, Tuning, Untuned, Used};
 
-use crate::{Clock, Ear, Emitter};
+use crate::{Clock, Ear, Emitter, air::Lane};
 
 /// A radio under 1 GHz. It hears what its ear is given, wherever it is tuned to, and notes what it sends.
 #[derive(Clone)]
@@ -31,9 +31,10 @@ impl Radio {
     pub const NOISE: i16 = -1000;
 
     pub(crate) fn new(clock: Clock) -> Self {
+        let lane = Lane::default();
         Self {
-            ear: Ear::new(),
-            emitter: Emitter::new(clock),
+            ear: Ear::new(lane.clone()),
+            emitter: Emitter::new(clock, lane, |_| true),
             loudness: Loudness(Rc::new(Cell::new(Self::NOISE))),
             now: Rc::default(),
         }
