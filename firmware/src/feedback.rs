@@ -61,7 +61,6 @@ pub fn set_touch(touch: Touch) {
 }
 
 /// A key went down, or came up. It is not felt while a pattern goes on, which says more.
-#[expect(dead_code, reason = "the interface says it once the settings have it")]
 pub fn key(is_down: bool) {
     let touch = TOUCH.lock(|touch| *touch);
     if touch.milliseconds != 0 && if is_down { touch.when_pressed } else { touch.when_let_go } {

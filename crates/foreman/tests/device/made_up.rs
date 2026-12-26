@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A made-up area, with one row for each kind of job. The tests here run it on a computer, and `platform_test` of the
+//! A made-up area, with one row for each kind of job. The tests here run it on a computer, and `jobs_test` of the
 //! firmware on the real drivers.
 
 use oxiflipper_design::{Action, Content, Icon, Key, List, Name, Row, Signal, Text, Touch, View, step};
@@ -10,8 +10,8 @@ use oxiflipper_ui::{
 };
 
 oxiflipper_ui::areas! {
-    first trial: Trial = super::trial::jobs::Trial;
-    other: Other = super::trial::jobs::Other;
+    first trial: Trial = super::made_up::jobs::Trial;
+    other: Other = super::made_up::jobs::Other;
 }
 
 impl From<jobs::Found> for Found {

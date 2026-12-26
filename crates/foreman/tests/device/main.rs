@@ -2,7 +2,7 @@
 
 //! A shell and the tasks that work for it, from the key to what is free again.
 
-mod trial;
+mod made_up;
 
 use std::{
     cell::{Cell, RefCell},
@@ -16,7 +16,7 @@ use oxiflipper_foreman::{Foreman, Spot};
 use oxiflipper_pretend::{Clock, Device, Tasks};
 use oxiflipper_protocol::oxi::{ProblemCode, ScreenContent};
 use oxiflipper_ui::{By, Ending, Order, Place, Settings, Shell, Told};
-use trial::{System, Work, jobs};
+use made_up::{System, Work, jobs};
 
 type Jobs = Foreman<System, 4, 1>;
 

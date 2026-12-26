@@ -70,6 +70,7 @@ pub fn lend(guest: Guest) {
 }
 
 /// Says this over the screen. One that lasts goes on until there is another, or none.
+#[expect(dead_code, reason = "only a job says something over its screen")]
 pub fn say(pattern: Option<Pattern>) {
     let now = Instant::now();
     change(|state| state.said = pattern.map(|pattern| (pattern, now)));
@@ -117,6 +118,7 @@ pub fn set_colors(colors: Option<Look>) {
 }
 
 /// They show these for now, and what the settings say again with none. Without the LEDs it does nothing.
+#[expect(dead_code, reason = "no area that is open shows colors to choose from")]
 pub fn try_colors(lights: Option<[Rgb; LIGHTS]>) {
     change(|state| state.trial = lights);
 }

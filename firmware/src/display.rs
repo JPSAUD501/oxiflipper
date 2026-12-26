@@ -105,13 +105,11 @@ impl Display {
     }
 
     /// Whether it does not have the contrast that is wanted, and no new picture brings it.
-    #[expect(dead_code, reason = "the interface asks once a program can change a setting")]
     pub fn is_behind(&self) -> bool {
         self.voltages != wanted(self.panel)
     }
 
     /// The contrast without a picture.
-    #[expect(dead_code, reason = "the interface asks once a program can change a setting")]
     pub fn adjust(&mut self, mut turn: Turn<'_>) -> Result<(), Error> {
         self.catch_up(&mut turn).map(drop)
     }

@@ -3,14 +3,15 @@
 //! What the device does as a whole, between the drivers and the screens. Each file is the one owner of something, and says
 //! who may have it, and when.
 
-#[expect(dead_code, reason = "nothing opens an area yet")]
+#[expect(dead_code, reason = "no area that is open turns it on or off")]
 pub mod beacon;
-#[expect(dead_code, reason = "nothing opens an area yet")]
 pub mod card;
-#[expect(dead_code, reason = "the shell does not apply the settings yet")]
+pub mod chosen;
 pub mod comfort;
 pub mod condition;
+pub mod jobs;
 #[expect(dead_code, reason = "the area with their screens is not here yet")]
 pub mod notices;
-#[expect(dead_code, reason = "nobody gives them their work yet")]
+pub mod presence;
+#[expect(dead_code, reason = "no area that is open takes the radio")]
 pub mod roles;
