@@ -82,6 +82,12 @@ impl Part {
         there.utf8_chunks().next().map_or("", |chunk| chunk.valid())
     }
 
+    /// The line that starts at this place of the file, or as much of it as is there.
+    pub fn line(&self, at: usize) -> &str {
+        let rest = at.checked_sub(self.before()).and_then(|at| self.text().get(at..));
+        rest.and_then(|rest| rest.lines().next()).unwrap_or_default()
+    }
+
     /// Where the text starts in the file.
     pub fn before(&self) -> usize {
         self.from + self.start

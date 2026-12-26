@@ -2,11 +2,11 @@
 
 //! What the person chose for all scripts, and who the device says it is with that.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_badusb::{Identity, Settings};
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Address, Name, Pairing, UsbIdentity};
 use oxiflipper_ports::Me;
+use oxiflipper_ui::Stays;
 use oxiflipper_ui::{
     Both, Choice, Language, options,
     options::{Kind, Value},
@@ -158,6 +158,10 @@ options! {
         /// Whether the computer stays paired after the script.
         pub bluetooth_remember: bool = true => REMEMBER,
         pub bluetooth_pair: Pair = Pair::Compare => TO_PAIR,
+        /// The path of the script that ran last. One whose path is longer than this is not kept.
+        pub last: Text<96> = Text::default() => LAST_SCRIPT,
+        /// The person said what is to happen with the scripts of the old folder.
+        pub old_asked: bool = false => OLD_FOLDER_ASKED,
     }
 }
 
@@ -234,6 +238,7 @@ impl Options {
                 .copied()
                 .find(|pair| pair.pairing() == settings.pairing)
                 .unwrap_or(Pair::Compare),
+            ..Self::default()
         }
     }
 }

@@ -105,6 +105,8 @@ message Request {
     BadusbCheck badusb_check = 180;
     BadusbType badusb_type = 181;
     BadusbLayouts badusb_layouts = 182;
+    BadusbAssign badusb_assign = 183;
+    BadusbShuffle badusb_shuffle = 184;
     ComputerConnect computer_connect = 220;
     ComputerPress computer_press = 221;
     ComputerType computer_type = 222;
@@ -453,6 +455,8 @@ message Job {
       BadusbCheckResult badusb_check = 180;
       BadusbTypeResult badusb_type = 181;
       BadusbLayoutsResult badusb_layouts = 182;
+      BadusbAssignResult badusb_assign = 183;
+      BadusbShuffleResult badusb_shuffle = 184;
       ComputerConnectResult computer_connect = 220;
       ComputerPressResult computer_press = 221;
       ComputerTypeResult computer_type = 222;

@@ -1180,6 +1180,12 @@
                 "type": "string",
                 "maxLength": 31,
                 "description": "The name that the script gives the device, as the computer sees it."
+              },
+              "stops_at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The first line that stops it, or 0."
               }
             },
             "required": [
@@ -1190,7 +1196,8 @@
               "count",
               "missing",
               "never_typed",
-              "shown_as"
+              "shown_as",
+              "stops_at"
             ]
           },
           "badusb_type": {
@@ -1230,6 +1237,32 @@
             "required": [
               "on_card",
               "damaged"
+            ]
+          },
+          "badusb_assign": {
+            "type": "object",
+            "properties": {
+              "layout": {
+                "type": "string",
+                "maxLength": 48,
+                "description": "The one that is kept now, or nothing."
+              }
+            },
+            "required": [
+              "layout"
+            ]
+          },
+          "badusb_shuffle": {
+            "type": "object",
+            "properties": {
+              "now": {
+                "type": "string",
+                "maxLength": 12,
+                "description": "The new ones, in base 16: 8 digits by cable, and 12 by Bluetooth."
+              }
+            },
+            "required": [
+              "now"
             ]
           },
           "computer_connect": {
