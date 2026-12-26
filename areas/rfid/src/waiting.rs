@@ -18,6 +18,8 @@ pub struct Draft {
 #[derive(Default)]
 pub(crate) struct Waiting {
     now: Option<Draft>,
+    /// Whether one of the person that waits already stays, as this one is of a program, which has it.
+    gives_way: bool,
     file: File,
 }
 
@@ -35,7 +37,7 @@ enum File {
 impl Waiting {
     /// One that a file has already.
     pub const fn kept(draft: Draft) -> Self {
-        Self { now: Some(draft), file: File::Says(Some(draft)) }
+        Self { now: Some(draft), gives_way: false, file: File::Says(Some(draft)) }
     }
 
     pub fn draft(&self) -> Option<Draft> {
@@ -43,8 +45,9 @@ impl Waiting {
     }
 
     /// In the place of the one before.
-    pub fn put(&mut self, draft: Draft) {
+    pub fn put(&mut self, draft: Draft, is_of_program: bool) {
         self.now = Some(draft);
+        self.gives_way = is_of_program;
         if let File::Fails = self.file {
             self.file = File::Unknown;
         }
@@ -71,6 +74,7 @@ impl Waiting {
     pub fn work(&self, is_first: bool) -> Option<Work> {
         match self.file {
             File::Unknown if self.now.is_none() => is_first.then_some(Work::Waits),
+            File::Unknown if self.gives_way => Some(Work::Waits),
             File::Says(said) if said == self.now => None,
             File::Fails => None,
             File::Unknown | File::Says(_) => Some(Work::Draft { draft: self.now }),

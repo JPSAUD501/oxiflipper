@@ -223,7 +223,7 @@ impl Rfid {
     /// What was read or typed, with nothing but the first screens under it.
     fn found(&mut self, card: InHand) -> Step {
         self.remember_id(&card.card);
-        self.waiting.put(Draft { card: card.card, password: card.password });
+        self.waiting.put(Draft { card: card.card, password: card.password }, self.asked.is_some());
         self.hand = Hand::Card(card);
         self.way.cut(|place| !matches!(place, Place::Home(_) | Place::Doors(Doors::Tools, _) | Place::Recording(_)));
         self.enter(Place::Found(0));
@@ -463,8 +463,9 @@ impl Rfid {
         };
         if let (Some(_), Hand::Card(hand)) = (password, &mut self.hand) {
             hand.password = password;
-            if hand.path.is_none() {
-                self.waiting.put(Draft { card: hand.card, password });
+            // What a program told us itself, it still has.
+            if hand.path.is_none() && self.asked.is_none() {
+                self.waiting.put(Draft { card: hand.card, password }, false);
             }
         }
         let Screen::Copying { there, .. } = self.screen else { return Change::Stay.into() };

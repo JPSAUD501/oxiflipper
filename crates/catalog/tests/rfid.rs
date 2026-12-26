@@ -462,6 +462,26 @@ fn a_program_reads_the_card_on_the_coil() {
     assert_eq!(result.kind, "EM4100");
 }
 
+/// The program has its card. The person has theirs only there.
+#[test]
+fn a_card_that_a_program_reads_takes_no_other_ones_place() {
+    const DRAFT: &str = "lfrfid/.draft.rfid";
+    let request = Request::TagRead(TagRead { technology: TagReadTechnology::Rfid, way: TagReadWay::AnyWay });
+    let theirs = SOURCE.replace("12 34 56 78 9A", "01 02 03 04 05");
+    for (before, after) in [(None, SOURCE), (Some(&theirs), theirs.as_str())] {
+        let mut port = Port::new();
+        if let Some(before) = before {
+            port.world.put(DRAFT, before);
+        }
+        port.world.hold(a_card(), false);
+        let JobFound::TagRead(result) = port.ask(&request, 6000).expect("it reads") else { panic!("not a read") };
+        assert_eq!(result.id, "123456789A");
+        port.wait(500);
+        let bytes = |file: &str| file.lines().find(|line| line.starts_with("Data")).map(str::to_owned);
+        assert_eq!(port.file(DRAFT).as_deref().and_then(bytes), bytes(after));
+    }
+}
+
 #[test]
 fn a_program_saves_a_card_to_a_file() {
     let mut port = Port::new();
