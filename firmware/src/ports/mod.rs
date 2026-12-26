@@ -10,4 +10,6 @@ pub mod ear;
 pub mod emitter;
 pub mod log;
 pub mod person;
+pub mod pins;
+pub mod power;
 pub mod radio;

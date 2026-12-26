@@ -11,7 +11,7 @@
 
 #![expect(dead_code, reason = "no job uses the radio yet")]
 
-use core::{convert::Infallible, future::poll_fn};
+use core::{convert::Infallible, future::poll_fn, task::Poll};
 
 use embassy_stm32::{
     Peri,
@@ -158,14 +158,13 @@ pub async fn open<'b>(
         Seventh::Amplifier(pin) => (pin_4, Some(Output::new(pin.pin(), Level::Low, SPEED)), None),
         Seventh::Select(pin) => (Output::new(pin.pin(), Level::High, SPEED), None, Some(pin_4)),
     };
-    let bus = Line { bus, _quiet: quiet, _power: Power::new(supply) };
-    let wiring = Wiring { bus, select, ready: Ready, delay: Pause };
+    let power = Power::new(supply);
+    // Whether they are there or not, somebody may answer.
+    let _ = with_timeout(PATIENCE, power.settled()).await;
+    let wiring = Wiring { bus: Line { bus, _quiet: quiet, _power: power }, select, ready: Ready, delay: Pause };
     let mut radio = Radio::new(wiring, Front::Header { amplifier });
 
     let mut data = Data::on_header(data);
-    let are_told = poll_fn(|context| five_volts::poll_state(context, |state| state != State::Off));
-    // Whether they are there or not, somebody may answer.
-    let _ = with_timeout(PATIENCE, are_told).await;
     let end = Instant::now() + STARTS_WITHIN;
     loop {
         match radio.check(&mut data) {
@@ -195,7 +194,7 @@ pub struct Line<'b> {
 
 /// What keeps the module on.
 struct Power<'b> {
-    _five_volts: Feed,
+    five_volts: Feed,
     /// The charger makes noise, and upstream has it quiet as well while a radio works.
     _no_charging: Held,
     _three_volts: &'b mut Supply,
@@ -203,7 +202,18 @@ struct Power<'b> {
 
 impl<'b> Power<'b> {
     fn new(supply: &'b mut Supply) -> Self {
-        Self { _five_volts: Feed::new(), _no_charging: power::pause_charging(), _three_volts: supply }
+        Self { five_volts: Feed::new(), _no_charging: power::pause_charging(), _three_volts: supply }
+    }
+
+    /// Until the 5 V are there, or have failed.
+    async fn settled(&self) {
+        poll_fn(|context| {
+            if self.five_volts.is_there(Some(context.waker())) || five_volts::state() != State::Off {
+                return Poll::Ready(());
+            }
+            Poll::Pending
+        })
+        .await;
     }
 }
 

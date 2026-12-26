@@ -6,10 +6,7 @@
 //! The 3.3 V on pin 9 have none of this. They are the same as the SD card's, and nothing on the board tells when too much
 //! is drawn from them: the card is the first to notice.
 
-use core::{
-    cell::RefCell,
-    task::{Context, Poll},
-};
+use core::{cell::RefCell, task::Waker};
 
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
@@ -64,9 +61,15 @@ impl Feed {
         Self(Some(share))
     }
 
-    /// Ready once they are there. After a fault this never comes.
-    pub(super) fn poll_there(&self, context: &mut Context<'_>) -> Poll<()> {
-        poll_state(context, |state| matches!(state, State::FromBattery | State::FromCable)).map(|_| ())
+    /// Whether they are there. If not, the waker hears of the next change, whatever that is.
+    pub fn is_there(&self, waker: Option<&Waker>) -> bool {
+        with(|watched| {
+            let is_there = matches!(watched.five.state(), State::FromBattery | State::FromCable);
+            if let Some(waker) = waker.filter(|_| !is_there) {
+                watched.waiting.register(waker);
+            }
+            is_there
+        })
     }
 }
 
@@ -81,18 +84,6 @@ impl Drop for Feed {
 
 pub fn state() -> State {
     with(|watched| watched.five.state())
-}
-
-/// Waits until they are like this.
-pub fn poll_state(context: &mut Context<'_>, is_so: impl FnOnce(State) -> bool) -> Poll<State> {
-    with(|watched| {
-        let state = watched.five.state();
-        if is_so(state) {
-            return Poll::Ready(state);
-        }
-        watched.waiting.register(context.waker());
-        Poll::Pending
-    })
 }
 
 /// How they are for somebody who wants to know what a person asked for: off as soon as nobody wants them, also while a cable

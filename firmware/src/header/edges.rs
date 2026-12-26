@@ -59,14 +59,15 @@ impl<I: Interrupt> Handler<I> for Told {
     }
 }
 
-pub(super) fn is_high(pin: Pin) -> bool {
+/// Whether the pin is high now, whoever has it. An analog one reads low.
+pub fn is_high(pin: Pin) -> bool {
     let place = usize::from(place(pin));
     let port = [pac::GPIOA, pac::GPIOB, pac::GPIOC][place / 16];
     port.idr().read().0 & 1 << (place % 16) != 0
 }
 
 /// The code runs with each edge until this is dropped.
-pub(super) struct Line<'h> {
+pub struct Line<'h> {
     pin: Pin,
     number: u8,
     _claim: Claim<'h>,
@@ -110,7 +111,8 @@ impl<'h> Line<'h> {
         Ok(line)
     }
 
-    fn open(&self) {
+    /// Lets it tell again, for a line that its code closed because there were too many.
+    pub fn open(&self) {
         open(self.number);
     }
 }
