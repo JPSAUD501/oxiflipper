@@ -122,6 +122,11 @@ pub(crate) fn has_mode(protocol: Protocol, mode: u32) -> bool {
     (mode as usize) < Moves::of(protocol).len()
 }
 
+/// Whether a file that says this may be sent. A kind that has only the usual way never reads what its file says of it.
+pub(crate) fn can_count(protocol: Protocol, mode: u32) -> bool {
+    Moves::of(protocol).len() == 1 || has_mode(protocol, mode)
+}
+
 /// Whether the counter of this kind can be this number.
 pub(crate) const fn fits_counter(protocol: Protocol, counter: u32) -> bool {
     // It has no more digits than a number here.

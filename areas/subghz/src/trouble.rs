@@ -68,6 +68,7 @@ impl Problem {
             Some(Why::NoModule) => Self::new(words::NOT_SENT, words::NO_MODULE),
             Some(Why::NoRadio) => Self::new(words::NOT_SENT, words::DID_NOT_START),
             _ if code == ProblemCode::Unsupported => Self::new(words::NOT_SENT, words::NO_KEYS),
+            None if code == ProblemCode::Invalid => Self::new(words::NOT_SENT, words::NUMBERS_WRONG),
             _ => Self::file(words::NOT_SENT, code),
         }
     }

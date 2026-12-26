@@ -778,6 +778,19 @@ fn what_changes_in_a_saved_remote_is_what_was_asked_for_and_nothing_else() {
     }
     assert_eq!(stage.file("subghz/Gate.sub"), before);
 
+    // A way that nobody knows, which a file can have from elsewhere, is not taken for another one.
+    let text = String::from_utf8(before).expect("it is text").replace("CounterMode: 2", "CounterMode: 7");
+    assert_eq!(stage.does(create("/ext/subghz/Other.sub", atomo, given, false)).0, Ok(()));
+    drop(stage);
+    room.device.card.put("subghz/Other.sub", text.as_bytes());
+    let mut stage = Stage::new(&room);
+    let once = || send("/ext/subghz/Other.sub", How::Times(1));
+    assert_eq!(stage.does(once()), (Err(ProblemCode::Invalid), vec![]));
+    assert_eq!(room.device.radio.emitter.plays().len(), 0);
+    let (result, _) = change(&mut stage, "Other", Counter::Moves(3).into());
+    assert_eq!(result, Ok(()));
+    assert_eq!(stage.does(once()), (Ok(()), vec![Found::Sent(1)]));
+
     // A BFT counts on under the seed of the old one, and a wrong maker is put right.
     let given = Given { counter: Some(0x30), ..Given::default() };
     let bft = model_of("BFT", Protocol::KeeLoq);

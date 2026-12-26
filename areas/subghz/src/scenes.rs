@@ -512,7 +512,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("", in_region(blank(Screen::Bands)));
     let mut used_up = in_region(blank(Screen::Bands));
     if let Sheet::Region { waits, .. } = &mut used_up.sheet {
-        waits[1] = 12;
+        waits[0] = 12;
     }
     give("wait", used_up);
     give("", blank(Screen::Allow { is_wider: false }));
@@ -551,6 +551,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
 
     give("", problem(Problem::sending(Some(&Why::NoModule), ProblemCode::Unsupported)));
     give("no-keys", problem(Problem::sending(None, ProblemCode::Unsupported)));
+    give("not-sent", problem(Problem::sending(None, ProblemCode::Invalid)));
     give("gone", problem(Problem::sending(None, ProblemCode::NotFound)));
     give("radio", problem(Problem::radio(Some(&Why::NoRadio), ProblemCode::Failed)));
     let not_saved = Problem::file(words::NOT_SAVED, ProblemCode::NoCard).again(Screen::Saving(About::File));

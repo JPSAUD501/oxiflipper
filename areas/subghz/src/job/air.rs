@@ -19,6 +19,7 @@ use oxiflipper_subghz::{
 
 use super::sky::Watcher;
 use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, secret, teach, update};
+use crate::edit::can_count;
 use crate::{
     Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Sending, Setting, What,
     WhenFull, Where, Which, heard::Rows,
@@ -842,6 +843,9 @@ async fn prepare(
         (Signal::Raw(from), Some(file)) => Out::Recording(file, from),
         (Signal::Raw(_), None) => return Err(Trouble::Gone),
         (Signal::Code(code), _) => {
+            if !can_count(code.protocol(), mode) {
+                return Err(Trouble::Invalid);
+            }
             let (saved, secret) = secret(files, cipher, code).await;
             let code = match how.seed {
                 Some(seed) => teach::with_seed(&saved, seed, &secret)?,
