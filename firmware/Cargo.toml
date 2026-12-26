@@ -28,7 +28,9 @@ embassy-time = { workspace = true, features = ["defmt", "tick-hz-32_768"] }
 embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
+embedded-hal-async = "1.0.0"
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
+oxiflipper-calls.workspace = true
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
 oxiflipper-cc1101 = { path = "../crates/cc1101" }
@@ -37,6 +39,7 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-kept.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
 oxiflipper-parts.workspace = true
@@ -52,6 +55,7 @@ oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 oxiflipper-usb.workspace = true
+oxiflipper-whole.workspace = true
 
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
@@ -61,7 +65,6 @@ oxiflipper-area-badusb = { path = "../areas/badusb" }
 oxiflipper-area-pins = { path = "../areas/pins" }
 oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }
-oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-felica = { path = "../protocols/felica" }

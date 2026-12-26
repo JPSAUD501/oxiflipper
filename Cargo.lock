@@ -2628,6 +2628,7 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "embedded-hal 1.0.0",
+ "embedded-hal-async",
  "heapless",
  "oxiflipper-app",
  "oxiflipper-area-badusb",
@@ -2652,6 +2653,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
+ "oxiflipper-kept",
  "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-nfc",
@@ -2675,6 +2677,7 @@ dependencies = [
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-usb",
+ "oxiflipper-whole",
  "panic-probe",
 ]
 
@@ -4158,6 +4161,15 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "oxiflipper-subghz",
+]
+
+[[package]]
+name = "oxiflipper-whole"
+version = "0.1.0"
+dependencies = [
+ "embassy-sync",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
 ]
 
 [[package]]

@@ -49,7 +49,6 @@ use oxiflipper_services::record::{self, Cause, Last};
 use oxiflipper_tetris::Tetris;
 
 #[path = "../src/arena.rs"]
-#[expect(dead_code, reason = "an app needs only blocks")]
 mod arena;
 #[path = "../src/cage.rs"]
 mod cage;

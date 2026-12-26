@@ -820,6 +820,7 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         }
     }
 
+    #[inline(never)]
     fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         self.is_asked = false;
         if self.loading.is_some() {

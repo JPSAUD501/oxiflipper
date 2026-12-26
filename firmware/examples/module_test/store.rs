@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The rooms of the open areas and their code, all in the arena. One part is kept at a time.
+//! The code of the open areas, which comes from the files. Their rooms are where those of the device are. One part is kept at
+//! a time.
 
 use core::{
     cell::{Cell, RefCell},
@@ -13,10 +14,11 @@ use oxiflipper_ui::{Area, Door, Loads, Memory, PartId, Registry, Stays, oxi::Pro
 
 use crate::{
     Stored,
-    arena::{Arena, Place},
+    arena::Arena,
     device::areas::Areas,
     loader::{Loaded, Module},
     made,
+    rooms::{Room, Rooms},
 };
 
 pub struct Store {
@@ -71,8 +73,7 @@ impl Store {
 }
 
 /// What the shell gets of it.
-#[derive(Clone, Copy)]
-pub struct Rooms(pub &'static Store);
+pub struct Lent(pub &'static Store);
 
 pub enum Code<A: Area> {
     Flash(&'static dyn Door<A>),
@@ -90,13 +91,13 @@ impl<A: Area> Deref for Code<A> {
     }
 }
 
-impl Memory for Rooms {
-    type Place<T: Stays> = Place<'static, T>;
-    type Away<T: Stays> = Place<'static, T>;
+impl Memory for Lent {
+    type Place<T: Stays> = Room<T>;
+    type Away<T: Stays> = Room<T>;
     type Code<A: Area> = Code<A>;
 
     fn place<T: Stays + Default>(&mut self) -> Option<Self::Place<T>> {
-        self.0.arena.place(|place| place.write(T::default()))
+        Rooms(&self.0.arena).place()
     }
 
     fn code<A: Area>(&mut self, part: PartId) -> Loads<Code<A>> {

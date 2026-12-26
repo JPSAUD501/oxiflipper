@@ -39,9 +39,6 @@ use oxiflipper_ui::{
 };
 use panic_probe as _;
 
-#[path = "../src/arena.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
-mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -91,8 +88,6 @@ mod power;
 mod random;
 #[path = "../src/restart.rs"]
 mod restart;
-#[path = "../src/rooms.rs"]
-mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -116,12 +111,10 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
-use arena::Arena;
 use platform::{
     condition,
     notices::{Guests, Notices},
 };
-use rooms::Rooms;
 use shared::Shared;
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
@@ -187,7 +180,7 @@ impl Guest for Made {
 }
 
 struct Device {
-    shell: &'static mut Shell<System<Rooms>>,
+    shell: &'static mut Shell<System>,
     notices: Notices,
     /// The notice that is on.
     on: &'static str,
@@ -303,10 +296,14 @@ fn device() -> Device {
     *report = Report { mark: MARK, length: 0, said: [0; 2048] };
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
-    let arena: &'static Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let shell = defmt::unwrap!(arena.place(|place| Shell::new_in(place, || System::new(Rooms(arena)), settings)));
+    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
     let guests = Guests { low: &LOW, empty: &EMPTY, alarm: &ALARM };
-    Device { shell: shell.keep(), notices: Notices::new(guests), on: "", pen: Pen(report) }
+    Device {
+        shell: Shell::new_in(place, System::default, settings),
+        notices: Notices::new(guests),
+        on: "",
+        pen: Pen(report),
+    }
 }
 
 fn set_clock(hour: u8, minute: u8, second: u8) {

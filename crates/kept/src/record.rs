@@ -5,10 +5,10 @@
 
 use core::array;
 
-use oxiflipper_rescue::{Crc, NotWritten, Piece, Torn};
+use oxiflipper_rescue::{Crc, Piece};
 
 use crate::{
-    LONGEST_NAME, Pages, Writer,
+    Bytes, LONGEST_NAME, Pages, Unkept, Writer,
     pages::{PIECE, piece, set},
 };
 
@@ -97,7 +97,7 @@ pub enum Source<'a> {
         name: &'a [u8],
         version: u8,
         /// `None` takes the value away.
-        value: Option<&'a [u8]>,
+        value: Option<&'a dyn Bytes>,
     },
     /// As it is in another place.
     Copy(&'a Record),
@@ -120,27 +120,27 @@ impl Source<'_> {
 
     pub fn size(&self) -> usize {
         match self {
-            Self::New { name, value, .. } => size(name.len(), value.map_or(0, <[u8]>::len)),
+            Self::New { name, value, .. } => size(name.len(), value.map_or(0, Bytes::length)),
             Self::Copy(record) => record.size,
         }
     }
 
     /// The first piece comes last, so nothing counts before all of it is there.
-    pub async fn write(&self, pages: &mut impl Writer, at: usize) -> Result<(), NotWritten> {
+    pub async fn write(&self, pages: &mut impl Writer, at: usize) -> Result<(), Unkept> {
         for from in (PIECE..self.size()).step_by(PIECE) {
-            let piece = self.body(pages, from).map_err(|Torn| NotWritten)?;
+            let piece = self.body(pages.pages(), from)?;
             set(pages, at + from, &piece).await?;
         }
-        let head = self.head(pages).map_err(|Torn| NotWritten)?;
-        set(pages, at, &head).await
+        let head = self.head(pages.pages())?;
+        Ok(set(pages, at, &head).await?)
     }
 
-    fn head(&self, pages: &impl Pages) -> Result<Piece, Torn> {
+    fn head(&self, pages: &impl Pages) -> Result<Piece, Unkept> {
         let (name, version, value) = match *self {
             Self::New { name, version, value } => (name, version, value),
-            Self::Copy(record) => return piece(pages, record.at),
+            Self::Copy(record) => return Ok(piece(pages, record.at)?),
         };
-        let [low, high] = value.map_or(GONE, |value| value.len() as u16).to_le_bytes();
+        let [low, high] = value.map_or(GONE, |value| value.length() as u16).to_le_bytes();
         let rest = [low, high, version, name.len() as u8];
         let mut sum = Crc::new();
         sum.add(&rest);
@@ -154,15 +154,19 @@ impl Source<'_> {
     }
 
     /// The piece that starts so many bytes after the first one does.
-    fn body(&self, pages: &impl Pages, from: usize) -> Result<Piece, Torn> {
+    fn body(&self, pages: &impl Pages, from: usize) -> Result<Piece, Unkept> {
         let (name, value) = match *self {
-            Self::New { name, value, .. } => (name, value.unwrap_or_default()),
-            Self::Copy(record) => return piece(pages, record.at + from),
+            Self::New { name, value, .. } => (name, value),
+            Self::Copy(record) => return Ok(piece(pages, record.at + from)?),
         };
-        Ok(array::from_fn(|at| {
-            let at = from - PIECE + at;
-            let byte = name.get(at).or_else(|| value.get(at.checked_sub(name.len())?));
-            byte.copied().unwrap_or(0)
-        }))
+        let start = from - PIECE;
+        let mut piece: Piece = array::from_fn(|at| name.get(start + at).copied().unwrap_or(0));
+        if let Some(value) = value {
+            let into = &mut piece[name.len().saturating_sub(start).min(PIECE)..];
+            let from = start.saturating_sub(name.len());
+            let count = value.length().saturating_sub(from).min(into.len());
+            value.read(from, &mut into[..count])?;
+        }
+        Ok(piece)
     }
 }

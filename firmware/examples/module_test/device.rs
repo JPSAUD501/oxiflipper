@@ -24,7 +24,7 @@ use areas::{Found, Held, System, Work};
 use crate::{
     loader::Loaded,
     outside::{Always, Computer, Header, NoCard, Nothing, Time},
-    rooms::{Rooms, Store},
+    store::{Lent, Store},
 };
 
 pub mod areas {
@@ -49,13 +49,13 @@ pub mod areas {
 }
 
 /// What a work is given with: the memory of its area, and the code that does it, which is in flash when there is none.
-type Given = (Order<Work>, Held<Rooms>, Option<Loaded<'static>>);
+type Given = (Order<Work>, Held<Lent>, Option<Loaded<'static>>);
 
 /// Between the shell and the works.
 pub struct Bench {
     jobs: Runner<Given, Found, 2>,
     /// What the last work had of its area, on the way back, and how it ended.
-    over: Cell<Option<(Place, Held<Rooms>, Ending)>>,
+    over: Cell<Option<(Place, Held<Lent>, Ending)>>,
     computer: Computer,
     header: Header,
 }
@@ -111,7 +111,7 @@ async fn does<A: Part<0>>(code: Option<Loaded<'static>>, job: Job<'_, A>) -> End
 const ACTED: u32 = 2500;
 
 pub struct Device<'s> {
-    shell: &'s mut Shell<System<Rooms>>,
+    shell: &'s mut Shell<System<Lent>>,
     store: &'static Store,
     bench: &'s Bench,
     jobs: u32,
@@ -127,12 +127,12 @@ pub struct Done {
 }
 
 /// Where the shell is made, because it is too large to be moved there.
-pub type Room = MaybeUninit<Shell<System<Rooms>>>;
+pub type Room = MaybeUninit<Shell<System<Lent>>>;
 
 impl<'s> Device<'s> {
     pub fn new(room: &'s mut Room, store: &'static Store, bench: &'s Bench) -> Self {
         let settings = Settings::new(Language::English, Turn::Landscape);
-        Self { shell: Shell::new_in(room, || System::new(Rooms(store)), settings), store, bench, jobs: 0 }
+        Self { shell: Shell::new_in(room, || System::new(Lent(store)), settings), store, bench, jobs: 0 }
     }
 
     pub async fn does_all(&mut self, done: &mut Done) {

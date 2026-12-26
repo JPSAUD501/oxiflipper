@@ -30,7 +30,6 @@ use oxiflipper_modules::{ALIGN, Bytes, Refusal};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
-#[allow(dead_code, reason = "nothing here stays for good")]
 mod arena;
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
@@ -43,18 +42,20 @@ mod loader;
 mod outside;
 #[path = "trial/report.rs"]
 mod report;
-#[path = "module_test/rooms.rs"]
+#[path = "../src/rooms.rs"]
 mod rooms;
 #[path = "../src/semaphore.rs"]
 #[expect(dead_code, reason = "nobody asks who has it here")]
 mod semaphore;
+#[path = "module_test/store.rs"]
+mod store;
 #[path = "../src/time.rs"]
 mod time;
 
 use arena::Arena;
 use device::{Bench, Device, Done};
 use report::Findings;
-use rooms::Store;
+use store::Store;
 
 mod made {
     include!(concat!(env!("OUT_DIR"), "/modules.rs"));

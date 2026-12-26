@@ -76,7 +76,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 - **Read,** in Momentum's `furi_hal_speaker.c`: a tone is TIM16 on its pin, and how wide the pulses are is how loud it is, up to half of the time. The volume is cubed first, so that its steps are even to the ear, and ours are the same numbers. Its timer counts at 128 kHz, which makes high notes wrong: 4186 Hz, the highest C of a piano, comes out as 4267 Hz. The timer can count at 64 MHz, and nothing here needs it slower than the lowest note asks for.
 - **Read,** in the players that Momentum ships: a stream is pulses faster than anybody hears, each as wide as its sample. WAV Player does it with 8 bits, at the rate of the file, and Flizzer Tracker with 10 bits at 44,100 samples in a second.
-- **Assumed:** TIM16 alone can do both, with its repetition counter for the rates where the pulses themselves would be heard, such as 8,000 in a second, and DMA1 2, which [nobody has](hardware.md). At 44,100 that leaves 1451 steps, a little more than 10 bits. Nobody has heard it on a device.
+- **Assumed:** TIM16 alone can do both, with its repetition counter for the rates where the pulses themselves would be heard, such as 8,000 in a second, and DMA1 2, which [the speaker has](hardware.md#who-has-what) for this. At 44,100 that leaves 1451 steps, a little more than 10 bits. Nobody has heard it on a device.
 - **Four pieces wait at most,** 2048 samples. At 44,100 that is 46 ms, which is how late an app may be. Later than that is silence for as long as it takes, and then the stream goes on.
 
 ## Light, vibration and the battery

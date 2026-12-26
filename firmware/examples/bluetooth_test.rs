@@ -15,7 +15,10 @@
 #![no_std]
 #![no_main]
 
-use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
+use core::{
+    ops::Range,
+    sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
+};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -40,6 +43,7 @@ mod bluetooth;
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
+#[expect(dead_code, reason = "the store has a trial of its own")]
 #[path = "../src/flash.rs"]
 mod flash;
 #[path = "../src/held.rs"]
@@ -406,16 +410,21 @@ async fn try_the_flash(parts: &Parts) {
         return;
     };
     let check = |is_right: bool| _ = faults.fetch_add((!is_right).into(), Relaxed);
+    let is_blank = |mut pieces: Range<usize>| {
+        let mut there = [0; 8];
+        pieces.all(|piece| page.read(piece * 8, &mut there).is_ok() && there == [0xFF; 8])
+    };
     check(writer.erase([page]).await.is_ok());
-    check(page.bytes().iter().all(|byte| *byte == 0xFF));
+    check(is_blank(0..512));
     let pieces: [flash::Piece; 32] = core::array::from_fn(|at| (0x0123_4567_89AB_CDEF ^ at as u64).to_le_bytes());
     check(writer.write(page, 8, &pieces).await.is_ok());
-    check(page.bytes()[64..].starts_with(pieces.as_flattened()));
-    check(page.bytes()[..64].iter().all(|byte| *byte == 0xFF));
+    let mut there = [0; 256];
+    check(page.read(64, &mut there).is_ok() && there == *pieces.as_flattened());
+    check(is_blank(0..8));
     // What is there already cannot become something else.
     check(writer.write(page, 8, &[[0x5A; 8]]).await == Err(flash::Fault::NotWritten));
     check(writer.erase([page]).await.is_ok());
-    check(page.bytes().iter().all(|byte| *byte == 0xFF));
+    check(is_blank(0..512));
 }
 
 /// The start, a block, and what the key of each slot of the factory makes of it, from upstream's `furi_hal_crypto.c`,

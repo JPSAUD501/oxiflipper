@@ -25,9 +25,6 @@ use oxiflipper_ports::{Card, Files, Folder, Path};
 use oxiflipper_storage::{Error, Place};
 use panic_probe as _;
 
-#[path = "../src/arena.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
-mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -90,8 +87,6 @@ mod random;
 #[path = "../src/restart.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod restart;
-#[path = "../src/rooms.rs"]
-mod rooms;
 #[path = "../src/second_core.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod second_core;
