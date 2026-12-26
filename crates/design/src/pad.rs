@@ -114,9 +114,10 @@ impl Pad<'_> {
         for name in [self.vertical, self.horizontal].into_iter().flat_map(Axis::names).flatten() {
             canvas.need_words(name);
         }
-        let (words, aside) = (self.vertical.words(true), self.horizontal.words(false));
-        let arrow = |canvas: &mut Canvas<'_>, key, x, y, words: &Line| {
-            let words = words.as_str();
+        let (vertical, horizontal) = (self.vertical.words(true), self.horizontal.words(false));
+        let words = (vertical.0.as_str(), vertical.1.as_str());
+        let aside = (horizontal.0.as_str(), horizontal.1.as_str());
+        let arrow = |canvas: &mut Canvas<'_>, key, x, y, words| {
             let side = match (key, self.vertical, self.horizontal) {
                 (Key::Up | Key::Down, Axis::Adjust(_), _) | (Key::Left | Key::Right, _, Axis::Adjust(_)) => {
                     Some(Side::repeated(words))
@@ -129,8 +130,8 @@ impl Pad<'_> {
                 canvas.draw_arrow(key, x, y, side.sends(words));
             }
         };
-        arrow(canvas, Key::Up, x - 2, 1, &words.0);
-        arrow(canvas, Key::Down, x - 2, height - 4, &words.1);
+        arrow(canvas, Key::Up, x - 2, 1, words.0);
+        arrow(canvas, Key::Down, x - 2, height - 4, words.1);
 
         // How much there is for words beside the center, in landscape. With a name over its arrow, both are in the
         // middle.
@@ -142,27 +143,28 @@ impl Pad<'_> {
         // with them.
         let beside_arrow = width - 9 - EDGE;
         let (left_y, right_y) = match self.horizontal {
-            Axis::Pair(..) if canvas.is_portrait() && !fits_under(aside.0.as_str(), aside.1.as_str(), width) => {
-                (y - 10 - tall(aside.0.as_str(), beside_arrow) / 2, y + 10 + tall(aside.1.as_str(), beside_arrow) / 2)
+            Axis::Pair(..) if canvas.is_portrait() && !fits_under(aside.0, aside.1, width) => {
+                (y - 10 - tall(aside.0, beside_arrow) / 2, y + 10 + tall(aside.1, beside_arrow) / 2)
             }
             _ => (side_y, side_y),
         };
-        arrow(canvas, Key::Left, 2, left_y - 2, &aside.0);
-        arrow(canvas, Key::Right, width - 5, right_y - 2, &aside.1);
+        arrow(canvas, Key::Left, 2, left_y - 2, aside.0);
+        arrow(canvas, Key::Right, width - 5, right_y - 2, aside.1);
 
         let across = canvas.area().inset(EDGE, 0);
-        let (up, down) = match (self.vertical, words) {
-            // A sign that has to be on a line of its own is beside its arrow.
-            (Axis::Adjust(name), (up, _)) if Weight::Regular.width(up.as_str()) > across.width => {
-                (Line::from_format(format_args!("+\n{name}")), Line::from_format(format_args!("{name}\n−")))
+        // A sign that has to be on a line of its own is beside its arrow.
+        let apart = match self.vertical {
+            Axis::Adjust(name) if Weight::Regular.width(words.0) > across.width => {
+                Some([Line::from_format(format_args!("+\n{name}")), Line::from_format(format_args!("{name}\n−"))])
             }
-            (_, words) => words,
+            _ => None,
         };
-        let over = Area { y: 5, height: tall(up.as_str(), across.width), ..across };
-        self.label(canvas, Key::Up, up.as_str(), over, Align::Center);
-        let tall_down = tall(down.as_str(), across.width);
+        let (up, down) = apart.as_ref().map_or(words, |[up, down]| (up.as_str(), down.as_str()));
+        let over = Area { y: 5, height: tall(up, across.width), ..across };
+        self.label(canvas, Key::Up, up, over, Align::Center);
+        let tall_down = tall(down, across.width);
         let under = Area { y: height - 5 - tall_down, height: tall_down, ..across };
-        self.label(canvas, Key::Down, down.as_str(), under, Align::Center);
+        self.label(canvas, Key::Down, down, under, Align::Center);
 
         match (self.horizontal, canvas.is_portrait()) {
             // There is no room beside the center, so the signs go beside the arrows and the name under all of it.
@@ -180,13 +182,13 @@ impl Pad<'_> {
                 canvas.write_lines(name, place, Align::Center, Weight::Regular);
             }
             // Both words go under their arrows.
-            (Axis::Pair(..), true) if fits_under(aside.0.as_str(), aside.1.as_str(), width) => {
+            (Axis::Pair(..), true) if fits_under(aside.0, aside.1, width) => {
                 let place = Area { y: y + 10, height: LINE, ..across.inset(1, 0) };
-                self.label(canvas, Key::Left, aside.0.as_str(), place, Align::Left);
-                self.label(canvas, Key::Right, aside.1.as_str(), place, Align::Right);
+                self.label(canvas, Key::Left, aside.0, place, Align::Left);
+                self.label(canvas, Key::Right, aside.1, place, Align::Right);
             }
             (Axis::Pair(..), true) => {
-                let (left, right) = (aside.0.as_str(), aside.1.as_str());
+                let (left, right) = aside;
                 let place = |x, y, words| Area::new(x, y, beside_arrow, tall(words, beside_arrow));
                 let over = place(9, y - 10 - tall(left, beside_arrow), left);
                 self.label(canvas, Key::Left, left, over, Align::Left);
@@ -214,7 +216,7 @@ impl Pad<'_> {
                             let over = Area { y: side_y - LINE / 2 - height, height, ..aside };
                             canvas.write_lines(name, over, align, Weight::Regular);
                         }
-                        _ => self.label(canvas, key, words.as_str(), place, align),
+                        _ => self.label(canvas, key, words, place, align),
                     }
                 }
             }
@@ -272,12 +274,12 @@ impl Pad<'_> {
 
     /// In the middle of the height of its place, on as many lines as it takes.
     fn label(&self, canvas: &mut Canvas<'_>, key: Key, words: &str, area: Area, align: Align) {
-        let lines = || wrap(words, area.width, Weight::Regular);
-        let widest = lines().map(|line| Weight::Regular.width(line)).max().unwrap_or(0);
         let tall = tall(words, area.width);
         let place = Area { y: area.y + (area.height - tall) / 2, height: tall, ..area };
         canvas.write_lines(words, place, align, Weight::Regular);
         if self.pressed == Some(key) {
+            let lines = wrap(words, area.width, Weight::Regular);
+            let widest = lines.map(|line| Weight::Regular.width(line)).max().unwrap_or(0);
             let left = match align {
                 Align::Left => area.x,
                 Align::Center => area.x + (area.width - widest) / 2,

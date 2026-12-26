@@ -28,6 +28,7 @@ mod ringer;
 mod rows;
 mod say;
 mod show;
+mod unkept;
 mod work;
 
 pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, asks, not_saved, wiped};
@@ -38,6 +39,7 @@ use hand::{Hand, Next, Of};
 pub use news::{Changed, News};
 use passcode::{After, Asking, Given};
 pub use ringer::Ringer;
+pub use unkept::UNKEPT;
 use rows::{ABOUT, BATTERY, DELETE_ALL, FORMAT, Item, NAME, Note, Page, RESET, SPEED, Seen, TURN_OFF};
 use say::short;
 pub use work::{Found, Topic, Work, run};
@@ -912,6 +914,7 @@ impl Area for Settings {
             &guests::ASKS,
             &guests::UNREADABLE,
             &guests::NOT_SAVED,
+            &UNKEPT,
         ],
     };
     type Options = NoOptions;

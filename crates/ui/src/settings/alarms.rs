@@ -125,6 +125,19 @@ impl Alarms {
         alarm
     }
 
+    const fn setting(key: &'static str) -> Setting<'static> {
+        Setting {
+            key,
+            words: Both("Alarm", "Alarme"),
+            kind: Kept::KIND,
+            is_only_for_person: false,
+            page: Self::PAGE,
+            counts: Counts::AtOnce,
+            now: "",
+            first: "",
+        }
+    }
+
     /// Whoever brings the settings back gives them one by one, in any order.
     fn close_up(&mut self) {
         let mut kept = [None; Self::MOST];
@@ -161,20 +174,18 @@ impl Value for Kept {
 }
 
 impl Options for Alarms {
-    fn each(&self, to: &mut dyn FnMut(&Setting<'_>)) {
-        for (key, alarm) in Self::KEYS.into_iter().zip(self.0) {
-            let setting = Setting {
-                key,
-                words: Both("Alarm", "Alarme"),
-                kind: Kept::KIND,
-                is_only_for_person: false,
-                page: Self::PAGE,
-                counts: Counts::AtOnce,
-                now: "",
-                first: "",
-            };
-            give(&setting, &Kept(alarm), &Kept(None), to);
+    const ALL: &'static [Setting<'static>] = &{
+        let mut all = [Self::setting(""); Self::MOST];
+        let mut at = 0;
+        while at < Self::MOST {
+            all[at] = Self::setting(Self::KEYS[at]);
+            at += 1;
         }
+        all
+    };
+
+    fn each(&self, to: &mut dyn FnMut(&Setting<'_>)) {
+        Self::ALL.iter().zip(self.0).for_each(|(setting, alarm)| give(setting, &Kept(alarm), &Kept(None), to));
     }
 
     fn set(&mut self, key: &str, to: Option<&str>, _: By) -> Result<(), Unset> {

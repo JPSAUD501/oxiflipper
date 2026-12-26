@@ -28,6 +28,7 @@ oxiflipper-calls = { path = "crates/calls" }
 oxiflipper-card = { path = "crates/card" }
 oxiflipper-cards = { path = "crates/cards" }
 oxiflipper-catalog = { path = "crates/catalog" }
+oxiflipper-choices = { path = "crates/choices" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-console = { path = "crates/console" }
 oxiflipper-design = { path = "crates/design" }
@@ -40,9 +41,11 @@ oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-header = { path = "crates/header" }
 oxiflipper-keypad = { path = "crates/keypad" }
+oxiflipper-kept = { path = "crates/kept" }
 oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
+oxiflipper-old-settings = { path = "crates/old-settings" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-player = { path = "crates/player" }
@@ -58,6 +61,7 @@ oxiflipper-services = { path = "crates/services" }
 oxiflipper-shortcuts = { path = "crates/shortcuts" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-sketch = { path = "crates/sketch" }
+oxiflipper-speaker = { path = "crates/speaker" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-synth = { path = "crates/synth" }
@@ -122,6 +126,10 @@ opt-level = "z"
 
 # It has milliseconds for each decision.
 [profile.release.package.oxiflipper-second-core]
+opt-level = "z"
+
+# It is asked once at the start, and then a few times in an hour.
+[profile.release.package.oxiflipper-kept]
 opt-level = "z"
 
 # Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.

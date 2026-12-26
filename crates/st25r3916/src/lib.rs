@@ -87,15 +87,20 @@ pub struct Radio<S: SpiDevice, L: Line> {
     frame: Frame,
     /// For what goes to the FIFO and comes from it.
     room: [u8; LONGEST_STREAM],
+    is_set_up: bool,
 }
 
 impl<S: SpiDevice, L: Line> Radio<S, L> {
-    /// Checks that the chip is there, and gets it ready for what the supply gives now. It takes a few milliseconds, so
-    /// each app that needs the chip can do it again, as the battery gets low.
-    pub async fn start(spi: S, line: L) -> Result<Self, Fault> {
-        let mut radio = Self { bus: Bus::new(spi), line, frame: Frame::new(), room: [0; LONGEST_STREAM] };
-        Job(&mut radio).set_up().await?;
-        Ok(radio)
+    /// Says nothing to the chip yet.
+    pub const fn new(spi: S, line: L) -> Self {
+        Self { bus: Bus::new(spi), line, frame: Frame::new(), room: [0; LONGEST_STREAM], is_set_up: false }
+    }
+
+    /// Checks that the chip is there, and gets it ready for what the supply gives now. The first job does it when nobody
+    /// did before. It takes a few milliseconds, so each app that needs the chip can have a radio of its own, as the
+    /// battery gets low.
+    pub async fn start(&mut self) -> Result<(), Fault> {
+        Job(self).prepare().await
     }
 
     /// Waits for one of the interrupts that pull the line. Nothing is when the other moment came first.
@@ -140,20 +145,35 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         let until = self.line.now().plus(MEASURED_WITHIN);
         self.next(Some(until)).await?.map(drop).ok_or(Fault::Stuck)
     }
+}
 
-    fn rest(&mut self) -> Result<(), Fault> {
-        // Each one is tried, whatever came of the one before.
-        let stopped = self.bus.command(Command::Stop);
-        self.bus.write(Register::Operation, &[0])?;
-        self.bus.listen_for(Interrupts::NONE)?;
-        stopped
+/// Stops the chip when nobody knows what it was doing, such as after the processor started again in the middle of a job.
+/// Between two jobs it rests by itself. It needs only the SPI, and takes a few microseconds.
+pub fn rest(spi: impl SpiDevice) -> Result<(), Fault> {
+    let mut bus = Bus::new(spi);
+    bus.rest()?;
+    let [identity] = bus.read(Register::Identity)?;
+    if identity >> 3 != IDENTITY {
+        return Err(Fault::WrongChip);
     }
+    let [operation] = bus.read(Register::Operation)?;
+    if operation == 0 { Ok(()) } else { Err(Fault::Stuck) }
 }
 
 /// The chip at work. It rests again when this goes, whatever the reason.
 struct Job<'a, S: SpiDevice, L: Line>(&'a mut Radio<S, L>);
 
 impl<S: SpiDevice, L: Line> Job<'_, S, L> {
+    /// What every job begins with. One that was dropped in here leaves it to the next.
+    async fn prepare(&mut self) -> Result<(), Fault> {
+        if !self.0.is_set_up {
+            self.set_up().await?;
+            self.0.bus.rest()?;
+            self.0.is_set_up = true;
+        }
+        Ok(())
+    }
+
     async fn set_up(&mut self) -> Result<(), Fault> {
         let radio = &mut *self.0;
         radio.bus.command(Command::SetDefault)?;
@@ -184,6 +204,6 @@ impl<S: SpiDevice, L: Line> Job<'_, S, L> {
 impl<S: SpiDevice, L: Line> Drop for Job<'_, S, L> {
     fn drop(&mut self) {
         // Nobody is left who could do something about a bus that fails now. The next job finds out.
-        let _ = self.0.rest();
+        let _ = self.0.bus.rest();
     }
 }

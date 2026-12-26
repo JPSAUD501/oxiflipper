@@ -164,7 +164,7 @@ impl<'a> Row<'a> {
         if self.icon.is_some() || self.picture.is_some() {
             name.take_left(if portrait { 11 } else { 12 });
         }
-        let needed = Weight::Regular.width(self.name.text);
+        let needed = Weight::Regular.width_or_more(self.name.text);
         let action = self.told().filter(|_| selected && self.has_mark(portrait));
         let mark = action.map_or(0, |action| action.mark_width() + 5);
         let detail = self.detail_beside(portrait, selected).width(portrait);
@@ -260,7 +260,7 @@ impl<'a> Row<'a> {
         }
         // A long name and a long value share the lines, and both go by. What OK does keeps its place beside them.
         let all = (canvas.height() - 1) / LINE;
-        let least = self.name.lines(name.width, Weight::Regular).min((all - i32::from(is_label_last)) / 2).max(1);
+        let least = self.name.lines_up_to((all - i32::from(is_label_last)) / 2, name.width, Weight::Regular).max(1);
         let most_value = all - least - i32::from(self.needs_line(&places, least));
         let value = if is_under { self.detail.lines(width).min(most_value) } else { 0 };
         let most = all - value;
@@ -297,7 +297,7 @@ impl<'a> Row<'a> {
             _ => canvas.offer(action),
         };
         if let Some(press) = self.action.filter(|_| self.held.is_some() && !portrait && has_label) {
-            let x = name.x + Weight::Regular.width(self.name.text) + 6;
+            let x = name.x + Weight::Regular.width_or_more(self.name.text) + 6;
             if x + press.width() + 3 <= name.right() {
                 press.draw(canvas, name.right() - press.width() - 2, 0, true);
             }
@@ -323,7 +323,7 @@ impl<'a> Row<'a> {
         } else if !portrait && !is_under {
             // The arrows of a choice are its marks, and they are not there yet.
             let place = Area::new(name.right() - WAIT, 2, WAIT, 7);
-            if name.x + Weight::Regular.width(self.name.text) + 6 <= place.x {
+            if name.x + Weight::Regular.width_or_more(self.name.text) + 6 <= place.x {
                 draw_wait(canvas, place);
             }
         }
@@ -484,7 +484,7 @@ impl List<'_> {
         };
         let mut area = canvas.area();
         // The lines of the selected row may be what leaves another one out of sight.
-        let has_bar = self.overflows(height - more_lines(area.width));
+        let has_bar = self.overflows(height) || self.overflows(height - more_lines(area.width));
         if has_bar {
             area.take_right(3);
         }
