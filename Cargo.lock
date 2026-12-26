@@ -3833,6 +3833,7 @@ dependencies = [
  "oxiflipper-ccid",
  "oxiflipper-design",
  "oxiflipper-hid",
+ "oxiflipper-kit",
  "oxiflipper-ports",
  "oxiflipper-storage",
  "oxiflipper-u2f",

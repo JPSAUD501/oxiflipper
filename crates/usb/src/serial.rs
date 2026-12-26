@@ -193,7 +193,7 @@ impl<const PORTS: usize> Role for SerialState<PORTS> {
         Some(())
     }
 
-    fn asked<'a>(&self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
+    fn asked<'a>(&'a self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
         let port = self.port(request)?;
         if request.request != GET_LINE_CODING {
             return None;
@@ -245,6 +245,10 @@ impl<'d, D: Driver<'d>> Writer<'d, D> {
 }
 
 impl<'d> Signals<'d> {
+    pub(crate) const fn line(&self) -> &'d Line {
+        self.line
+    }
+
     pub fn wanted(&self) -> Wanted {
         self.port.wanted.get()
     }
