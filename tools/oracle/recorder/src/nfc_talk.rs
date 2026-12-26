@@ -2,8 +2,6 @@
 
 //! Momentum's readers and cards in conversation. What a reader is told, and what it makes of that.
 
-use std::fmt::Write;
-
 use oxiflipper_golden::{Case, quote};
 use oxiflipper_oracle::{Answer, Heard, Oracle, answer_reader};
 use serde::Deserialize;
@@ -43,8 +41,6 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
     book.write("nfc/radio", cases);
     let cases = known_cards(oracle);
     book.write("nfc/readers", cases);
-    let cases = classic(oracle);
-    book.write("nfc/classic", cases);
     let cases = made_up_cards(oracle);
     book.write("nfc/made_up_cards", cases);
     let cases = bad_answers(oracle);
@@ -189,41 +185,6 @@ fn known_cards(oracle: &mut Oracle) -> Vec<Case> {
     cases
 }
 
-/// A MIFARE Classic Mini. Sector 2 has a key A of its own, and sector 1 a block that holds a value.
-fn mini(first: u8, key: &str) -> String {
-    let mut blocks = String::from("Block 0: DE AD BE EF 22 09 04 00 01 02 03 04 05 06 07 08\n");
-    for block in 1..20 {
-        let _ = match block {
-            1 => writeln!(blocks, "Block 1: {first:02X} {}", ["01"; 15].join(" ")),
-            5 => writeln!(blocks, "Block 5: 64 00 00 00 9B FF FF FF 64 00 00 00 05 FA 05 FA"),
-            11 => writeln!(blocks, "Block 11: {key} FF 07 80 69 B0 B1 B2 B3 B4 B5"),
-            _ if block % 4 == 3 => {
-                writeln!(blocks, "Block {block}: A0 A1 A2 A3 A4 A5 FF 07 80 69 B0 B1 B2 B3 B4 B5")
-            }
-            _ => writeln!(blocks, "Block {block}: {}", vec![format!("{block:02X}"); 16].join(" ")),
-        };
-    }
-    let start = "ATQA: 00 04\nSAK: 09\nMifare Classic type: MINI\nData format version: 2\n";
-    file("Mifare Classic", "DE AD BE EF", &format!("{start}{blocks}"))
-}
-
-fn classic(oracle: &mut Oracle) -> Vec<Case> {
-    const KEYS: &str = "FFFFFFFFFFFFA0A1A2A3A4A5B0B1B2B3B4B5";
-    let card = mini(1, "A0 A1 A2 A3 A4 A5");
-    let known = format!("\"Mifare Classic\" known {}", quote(card.as_bytes()));
-    let write = format!("\"Mifare Classic\" write {}", quote(mini(0x77, "A0 A1 A2 A3 A4 A5").as_bytes()));
-    let dictionary = format!("\"Mifare Classic\" dictionary {KEYS}");
-    let odd = mini(1, "11 22 33 44 55 66");
-    [
-        ("its keys are known", known.as_str(), &card),
-        ("a dictionary that lacks a key", &dictionary, &odd),
-        ("write one block", &write, &card),
-    ]
-    .into_iter()
-    .filter_map(|(name, reader, card)| read_card(oracle, name, reader, card))
-    .collect()
-}
-
 /// Reads a card that is not Momentum's.
 fn read_ours(oracle: &mut Oracle, name: &str, reader: &str, card: impl FnMut(Heard<'_>) -> Answer) -> Option<Case> {
     let question = answer_reader(oracle, reader, card).ok()?;
@@ -253,7 +214,6 @@ fn made_up_cards(oracle: &mut Oracle) -> Vec<Case> {
 }
 
 fn bad_answers(oracle: &mut Oracle) -> Vec<Case> {
-    const HERE: &str = "0400 DEADBEEF22 08B6DD";
     let halted = frame_a(vec![0x20]);
     let cases = [
         ("nobody answers", "ISO14443-3A", "silence silence silence silence".to_owned()),
@@ -262,7 +222,6 @@ fn bad_answers(oracle: &mut Oracle) -> Vec<Case> {
         ("the card leaves before its SAK", "ISO14443-3A", "0400 DEADBEEF22 silence".into()),
         ("the ATS does not come", "ISO14443-4A", format!("0400 DEADBEEF22 {halted} silence")),
         ("the ATS has a wrong CRC", "ISO14443-4A", format!("0400 DEADBEEF22 {halted} 02780000")),
-        ("a MIFARE Classic says no", "Mifare Classic", format!("{HERE} 04/4")),
         ("nobody answers REQB", "ISO14443-3B", "silence".into()),
         ("nobody answers the inventory", "ISO15693-3", "silence".into()),
         ("only the start of a frame answers the inventory", "ISO15693-3", "incomplete".into()),

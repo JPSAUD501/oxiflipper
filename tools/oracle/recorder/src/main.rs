@@ -24,6 +24,7 @@ mod nfc_cards;
 mod nfc_chip;
 mod nfc_describe;
 mod nfc_talk;
+mod packs;
 mod subghz;
 mod subghz_engine;
 mod subghz_raw;
@@ -56,6 +57,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("cc1101", &[cc1101::record]),
     ("ibutton", &[ibutton::record]),
     ("u2f", &[u2f::record]),
+    ("packs", &[packs::record]),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.

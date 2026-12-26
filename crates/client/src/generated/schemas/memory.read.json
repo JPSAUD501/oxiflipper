@@ -1,0 +1,78 @@
+{
+  "name": "memory.read",
+  "description": "How much memory there is, in bytes.",
+  "effect": "READS",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "inspect",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "free": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "total": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "least": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The least that was ever free since the start."
+      },
+      "largest": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The largest piece in one."
+      },
+      "apps": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "What an app that is loaded from the card may take."
+      },
+      "pieces": {
+        "type": "array",
+        "maxItems": 32,
+        "items": {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "address",
+            "bytes"
+          ]
+        },
+        "description": "The free pieces."
+      }
+    },
+    "required": [
+      "free",
+      "total",
+      "least",
+      "largest",
+      "apps",
+      "pieces"
+    ]
+  }
+}

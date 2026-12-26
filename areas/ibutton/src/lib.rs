@@ -18,8 +18,8 @@ use oxiflipper_files::Error;
 use oxiflipper_ibutton::{Dallas, Key, Model, Protocol, Rom};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, Choice as _, Ending, Entry, Errand, Language, Nature, Returned, Route,
-    Says, Shown, Sight, Spot, Step, Target, Thing, To, Told, options,
+    Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Ending, Entry, Errand, Language, Nature,
+    Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told, options,
 };
 
 mod asked;
@@ -472,7 +472,7 @@ impl Ibutton {
                     Some(_) => favorites.remove(&target).is_ok(),
                     None => favorites.add(target, None).is_ok(),
                 };
-                return if is_done { Change::Moved } else { Change::Stay }.into();
+                return if is_done { Change::Moved } else { Change::Heard(Signal::Failed) }.into();
             }
         };
         let Some(screen) = screen else { return Change::Stay.into() };
@@ -737,7 +737,19 @@ impl Ibutton {
         Change::Returned.into()
     }
 
+    /// The card is in the way. What reads begins again once it is not, and what writes waits for a key.
+    fn card_trouble(&self, code: ProblemCode) -> Option<Step> {
+        let trouble = CardTrouble::of(code)?;
+        Some(Step::Card(match &self.subject {
+            Some(subject) => trouble.titled(Title::Theirs(subject.title())),
+            None => trouble,
+        }))
+    }
+
     fn fail(&mut self, code: ProblemCode) -> Step {
+        if let Some(step) = self.card_trouble(code) {
+            return step;
+        }
         let why = self.fault.take().map_or(Why::Code(code), Why::File);
         // What was read is still here, whatever the card has.
         let is_still_there = matches!(self.subject, Some(Subject::New(_)));
@@ -790,6 +802,9 @@ impl Ibutton {
             (ending, keep, _) => {
                 let why = if let Ending::Failed(code) = ending { code } else { ProblemCode::Stopped };
                 self.screen = Screen::NotSaved { why, keep: Some(keep) };
+                if let Some(step) = self.card_trouble(why) {
+                    return step;
+                }
             }
         }
         Change::Opened.into()
@@ -1094,7 +1109,10 @@ impl Area for Ibutton {
             },
             // Whoever asked wants to know what came of it, so it is still there for a moment.
             (Work::Use { .. }, Ending::Done) if self.asked.is_some() => self.base(),
-            (Work::Names { .. }, Ending::Failed(why)) => Screen::NotSaved { why, keep: None },
+            (Work::Names { .. }, Ending::Failed(why)) => match self.card_trouble(why) {
+                Some(step) => return step,
+                None => Screen::NotSaved { why, keep: None },
+            },
             (Work::Open { .. } | Work::Use { .. } | Work::Peek { .. }, Ending::Failed(code)) => {
                 return self.fail(code);
             }
@@ -1142,6 +1160,15 @@ impl Area for Ibutton {
         );
         // A new key is nowhere else.
         self.path().filter(|_| is_whole).map(|path| Spot::new("ibutton").about(path.clone()))
+    }
+
+    /// A key that was read is nowhere else, and nor is what somebody types. What a program said itself, it still has.
+    fn is_unsaved(&self) -> bool {
+        match self.subject {
+            Some(Subject::New(New::Bare(_))) if matches!(self.asked, None | Some(Operation::TagRead)) => true,
+            Some(Subject::New(New::Read(_))) => true,
+            _ => matches!(self.screen, Screen::Naming { .. } | Screen::Bytes { .. }),
+        }
     }
 
     fn ask(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {

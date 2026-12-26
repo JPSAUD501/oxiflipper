@@ -34,7 +34,6 @@ pub(crate) const MORE: Both = Both("More", "Mais");
 pub(crate) const COPY: Both = Both("Copy", "Copiar");
 pub(crate) const COPY_MEMORY: Both = Both("Copy memory", "Copiar dados");
 pub(crate) const MEMORY: Both = Both("Memory", "Dados");
-pub(crate) const DETAILS: Both = Both("Details", "Detalhes");
 pub(crate) const AGAIN: Both = Both("Read again", "Ler de novo");
 pub(crate) const NUMBER: Both = Both("Number", "Número");
 pub(crate) const RENAME: Both = Both("Rename", "Renomear");
@@ -52,8 +51,6 @@ pub(crate) const SAVING: Both = Both("Saving", "Salvando");
 pub(crate) const SAVED: Both = Both("Saved", "Salvo");
 pub(crate) const IN_CARDS: Both = Both("It is in Cards", "Está em Cartões");
 pub(crate) const NOT_SAVED: Both = Both("Not saved", "Não salvou");
-pub(crate) const TRY_AGAIN: Both = Both("Try again", "Repetir");
-pub(crate) const FULL: Both = Both("The SD card is full", "O cartão SD está cheio");
 pub(crate) const CHANGED: Both = Both("It changed. Open it again", "Mudou. Abra de novo");
 pub(crate) const IN_USE: Both = Both("Name in use", "Nome em uso");
 pub(crate) const SPACE: Both = Both("Space", "Espaço");
@@ -62,7 +59,6 @@ pub(crate) const NEXT: Both = Both("Next", "Próximo");
 
 pub(crate) const PRESS_OK: Both = Both("Press OK", "Aperte OK");
 pub(crate) const THEN_HOLD: Both = Both("Then hold it to the reader", "E encoste no leitor");
-pub(crate) const OPENING: Both = Both("Opening", "Abrindo");
 pub(crate) const ON: Both = Both("On", "Ativo");
 pub(crate) const HOLD_TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
 pub(crate) const ASKED: Both = Both("A reader asked for it", "Um leitor pediu");
@@ -115,7 +111,6 @@ pub(crate) const UNKNOWN_TYPE: Both = Both("Unknown type", "Tipo desconhecido");
 const NEWER: Both = Both("Made by a newer version", "De uma versão mais nova");
 const NO_CARD_FILE: Both = Both("Not a card file", "Não é de cartão");
 pub(crate) const GONE: Both = Both("It is not there any more", "Não está mais lá");
-pub(crate) const NO_CARD: Both = Both("SD card not read", "Cartão SD não lido");
 pub(crate) const NOTHING: Both = Both("", "");
 
 /// As it is written on a key, or what people call one that has no name of its own.

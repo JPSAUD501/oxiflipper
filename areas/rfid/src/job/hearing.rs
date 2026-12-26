@@ -11,7 +11,11 @@ use oxiflipper_signal::{Level, Pulse};
 use oxiflipper_storage::Error;
 use oxiflipper_tags::Hearing;
 
-use super::{Trouble, files_group::exists, place};
+use super::{
+    Trouble,
+    files_group::{SAVED_IN, exists},
+    place,
+};
 use crate::{Found, Half, Listen, Looked, Recording, Ways};
 
 /// How long each half of a recording is by default, in seconds, and the most it can be.
@@ -376,14 +380,14 @@ async fn in_half(recording: &Recording, half: Half, files: &mut Files<'_>) -> Re
 /// The first "Record N" that no recording has, as a whole path without an ending.
 async fn free_stem(files: &mut Files<'_>) -> Result<Line, Trouble> {
     for number in 1..=u16::MAX {
-        let stem = Line::from_format(format_args!("Record {number}"));
+        let stem = Line::from_format(format_args!("{SAVED_IN}Record {number}"));
         let mut taken = false;
         for half in Half::ALL {
             let file = Line::from_format(format_args!("{}{}", stem.as_str(), half.end()));
             taken |= exists(files, file.as_str()).await?;
         }
         if !taken {
-            return Ok(Line::from_format(format_args!("/ext/lfrfid/{}", stem.as_str())));
+            return Ok(stem);
         }
     }
     Err(Trouble::Card(Error::Exists))

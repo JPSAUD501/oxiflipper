@@ -8,7 +8,7 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, RfidAnalyzeResult, RfidKindsResult, RfidRecordResult, RfidSendResult,
     RfidUnlockResult, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagFactsResult, TagReadResult, TagReadTechnology,
-    TagReadWay, TagSaveOnTaken, TagUseResult,
+    TagReadWay, TagUseResult,
 };
 use oxiflipper_rfid::{Card as Badge, Demodulation, Protocol};
 use oxiflipper_tags::Hearing;
@@ -42,27 +42,27 @@ impl Rfid {
             }
             Request::TagFacts(facts) => Ok(Self::opening(card_path(facts.path)?, Then::Open)),
             Request::TagUse(use_it) => {
-                let (hand, what) = subject(use_it.path, use_it.kind, use_it.number)?;
+                let (hand, what) = subject(use_it.path, use_it.kind, use_it.uid)?;
                 let work = Work::Use { what, seconds: use_it.seconds.into() };
                 Ok(Self { hand, ..Self::running(work) })
             }
             Request::TagSave(save) => {
-                let card = card_of(save.kind, save.number)?;
+                let card = card_of(save.kind, save.uid)?;
                 if !save.as_typed && wrong(&card).is_some() {
                     return Err(ProblemCode::Invalid);
                 }
                 let name = stem_of(save.path)?;
-                let numbered = save.on_taken == TagSaveOnTaken::Number;
-                let work = Work::Save { name, card, password: None, by: Saved::Program { numbered } };
+                let by = Saved::Program { numbered: save.is_numbered };
+                let work = Work::Save { name, card, password: None, by };
                 Ok(Self { hand: Hand::Card(InHand::new(card)), ..Self::running(work) })
             }
             Request::TagEdit(edit) => {
                 let path = card_path(edit.path)?;
                 // The number is the card's bytes. The memory of a 125 kHz card is its number, so there is no other part.
-                if !edit.contents.is_empty() || edit.number.is_empty() {
+                if !edit.contents.is_empty() || edit.uid.is_empty() {
                     return Err(ProblemCode::Invalid);
                 }
-                let number = Raw::new(edit.number).ok_or(ProblemCode::Invalid)?;
+                let number = Raw::new(edit.uid).ok_or(ProblemCode::Invalid)?;
                 let work = Work::Edit { path: path.clone(), revision: edit.revision, number, as_typed: edit.as_typed };
                 Ok(Self { hand: Hand::File(path), ..Self::running(work) })
             }
@@ -74,7 +74,7 @@ impl Rfid {
                 let (old, new) = (password_bytes(copy.password)?, password_bytes(copy.lock)?);
                 let (hand, card, from) = match copy.path {
                     "" => {
-                        let card = card_of(copy.kind, copy.number)?;
+                        let card = card_of(copy.kind, copy.uid)?;
                         (Hand::Card(InHand::new(card)), card, None)
                     }
                     path => {
@@ -116,13 +116,14 @@ impl Rfid {
                 Ok(Self::running(work))
             }
             Request::RfidSend(send) => {
-                let (path, _) = recording_file(send.path)?;
+                let (path, recording) = recording_file(send.path)?;
                 let work = Work::Send { path, seconds: send.seconds.into() };
-                Ok(Self::running(work))
+                Ok(Self { hand: Hand::Recording(recording), ..Self::running(work) })
             }
             Request::RfidAnalyze(analyze) => {
                 let (_, recording) = recording_file(analyze.path)?;
-                Ok(Self::running(Work::Analyze { recording }))
+                let work = Work::Analyze { recording: recording.clone() };
+                Ok(Self { hand: Hand::Recording(recording), ..Self::running(work) })
             }
             Request::RfidKinds(kinds) => {
                 let mut area = Self::new(Hand::Nothing, Screen::Kinds(kinds_page(kinds.from)));
@@ -203,7 +204,7 @@ impl Rfid {
             technology: TagReadTechnology::Rfid,
             kind: card.protocol().name(),
             maker: card.protocol().manufacturer().unwrap_or(""),
-            number: card.data(),
+            uid: card.data(),
             is_wrong: wrong(card).is_some(),
             check,
             right_check,
@@ -301,15 +302,17 @@ fn card_path(path: &str) -> Result<Line, ProblemCode> {
     if !Rfid::CARD.opens(path) {
         return Err(ProblemCode::Unsupported);
     }
-    Line::whole(path).ok_or(ProblemCode::Invalid)
+    Line::whole(path).ok_or(ProblemCode::TooLong)
 }
 
-/// The stem of a `.rfid` file, from the one a program names, for a save.
+/// Where a program saves a card, without the ending.
 fn stem_of(path: &str) -> Result<Line, ProblemCode> {
-    if !path.ends_with(".rfid") {
-        return Err(ProblemCode::Unsupported);
+    let stem = path.strip_suffix(".rfid").ok_or(ProblemCode::Unsupported)?;
+    if !stem.starts_with("/ext/") {
+        return Err(ProblemCode::Invalid);
     }
-    Line::whole(crate::card::stem(path)).ok_or(ProblemCode::Invalid)
+    Line::whole(path).ok_or(ProblemCode::TooLong)?;
+    Ok(Line::of(stem))
 }
 
 /// The stem of a recording that a program names, with its folder, or none for a new "Record N". A file of another area
@@ -325,10 +328,11 @@ fn recording_stem(path: &str) -> Result<Option<Line>, ProblemCode> {
 /// The file a program names and the recording of its half, which is the one that is there. A path that is not a
 /// recording of this area is UNSUPPORTED.
 fn recording_file(path: &str) -> Result<(Line, Recording), ProblemCode> {
-    let Some(mut recording) = Recording::of(path) else {
+    if !crate::Half::ALL.iter().any(|half| path.ends_with(half.end())) {
         return Err(ProblemCode::Unsupported);
-    };
-    let file = Line::whole(path).ok_or(ProblemCode::Invalid)?;
+    }
+    let file = Line::whole(path).ok_or(ProblemCode::TooLong)?;
+    let mut recording = Recording::of(path).ok_or(ProblemCode::TooLong)?;
     for (index, half) in crate::Half::ALL.into_iter().enumerate() {
         recording.has[index] = path.ends_with(half.end());
     }

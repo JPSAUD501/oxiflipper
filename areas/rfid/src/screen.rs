@@ -6,6 +6,7 @@ use oxiflipper_design::{Dial, Keyboard, Line, Scroll};
 use oxiflipper_protocol::oxi::{ProblemCode, RfidKindsResultKind, RfidKindsResultNumber};
 use oxiflipper_rfid::Card;
 use oxiflipper_tags::{Broken, Copying, Doors, Hearing, Naming, Reader, Ready};
+use oxiflipper_ui::Window;
 
 use crate::{
     card::{InHand, stem},
@@ -173,43 +174,29 @@ pub(crate) enum Then {
 pub(crate) struct Recordings {
     /// 0 is the row that makes a new one.
     pub selected: usize,
-    /// Nobody knows before the folder was read.
-    pub count: Option<usize>,
-    /// Whether some of the rows are still to come.
-    pub is_asking: bool,
-    rows: [Option<(usize, Recording)>; Self::ROWS],
+    pub window: Window<Recording, 12>,
+    /// The person did not wait for the rest.
+    pub is_stopped: bool,
 }
 
 impl Recordings {
-    /// More than any way to hold the device shows at once.
-    pub const ROWS: usize = 9;
+    pub const ROOM: u16 = Window::<Recording, 12>::ROOM;
 
-    pub fn on_row(selected: usize) -> Self {
-        Self { selected, count: None, is_asking: true, rows: [const { None }; Self::ROWS] }
+    pub const fn on_row(selected: usize) -> Self {
+        Self { selected, window: Window::new(), is_stopped: false }
     }
 
-    /// The first one that is needed now.
-    pub fn first(&self) -> usize {
-        let last = self.count.unwrap_or(usize::MAX).saturating_sub(Self::ROWS);
-        self.selected.saturating_sub(1 + Self::ROWS / 2).min(last)
-    }
-
-    pub fn put(&mut self, at: usize, recording: Recording) {
-        self.rows[at % Self::ROWS] = Some((at, recording));
-    }
-
-    pub fn get(&self, at: usize) -> Option<&Recording> {
-        self.rows[at % Self::ROWS].as_ref().filter(|(other, _)| *other == at).map(|(_, recording)| recording)
+    /// The first one that has to come, while one that can be in sight is not here.
+    pub fn wants(&self) -> Option<u16> {
+        self.window.wants(self.selected.saturating_sub(1)).filter(|_| !self.is_stopped)
     }
 
     pub fn select(&mut self, selected: usize) {
-        self.selected = selected;
-        let end = (self.first() + Self::ROWS).min(self.count.unwrap_or(0));
-        self.is_asking |= (self.first()..end).any(|at| self.get(at).is_none());
+        (self.selected, self.is_stopped) = (selected, false);
     }
 
     pub fn rows(&self) -> usize {
-        1 + self.count.unwrap_or(0)
+        1 + usize::from(self.window.count().unwrap_or(0))
     }
 }
 

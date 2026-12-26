@@ -18,11 +18,11 @@
         "maximum": 4294967295,
         "description": "Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any."
       },
-      "number": {
+      "uid": {
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 24,
-        "description": "Either a new number, or bytes of the memory and where they go."
+        "description": "Either the bytes of a new number, or some of the memory and where they go."
       },
       "as_typed": {
         "type": "boolean"
@@ -70,7 +70,7 @@
         "type": "string",
         "maxLength": 32
       },
-      "number": {
+      "uid": {
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 24,
@@ -109,7 +109,7 @@
       "technology",
       "kind",
       "maker",
-      "number",
+      "uid",
       "is_wrong",
       "check",
       "right_check",

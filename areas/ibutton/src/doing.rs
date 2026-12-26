@@ -4,16 +4,15 @@
 //! in the firmware and in a test.
 
 use core::cell::Cell;
-use core::marker::PhantomData;
 use core::ops::ControlFlow;
 
 use oxiflipper_design::{Line, free_name};
 use oxiflipper_files::{Error, Fault, Header, Place};
 use oxiflipper_ibutton::{Image, KINDS, Key, KeyReader, LARGEST, Memory, Protocol};
-use oxiflipper_ports::{Clock, Contact, Files, Folder, Path, Permit, Stop, Stopped};
+use oxiflipper_ports::{Clock, Contact, Files, Folder, Path, Stop, Stopped};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error as CardError;
-use oxiflipper_ui::{Ending, Language, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, Permit, Told, Work as _, card_code};
 
 use crate::{
     Edit, Found, NAMES, New, WINDOW, What, Work, pins,
@@ -75,28 +74,9 @@ impl From<ProblemCode> for Fail {
 
 impl From<CardError> for Fail {
     fn from(error: CardError) -> Self {
-        Self::Code(match error {
-            CardError::Gone | CardError::Damaged | CardError::Unknown | CardError::Corrupt => ProblemCode::NoCard,
-            CardError::Full | CardError::FolderFull => ProblemCode::Full,
-            CardError::NotFound => ProblemCode::NotFound,
-            CardError::Exists => ProblemCode::Exists,
-            CardError::Changed => ProblemCode::Changed,
-            CardError::BadName => ProblemCode::Invalid,
-            _ => ProblemCode::Failed,
-        })
+        Self::Code(card_code(error))
     }
 }
-
-/// The permit of the shell, for what is behind a port. It lasts for as long as that one is there.
-pub(crate) struct Allowed<'p>(PhantomData<&'p oxiflipper_ui::Permit>);
-
-impl<'p> Allowed<'p> {
-    fn by(permit: &'p oxiflipper_ui::Permit, work: &Work) -> Option<Self> {
-        (permit.effect() == work.effect()).then_some(Self(PhantomData))
-    }
-}
-
-impl Permit for Allowed<'_> {}
 
 /// Made when it is missing. Whatever is somewhere else has a folder already.
 const KEYS: Folder = Folder::new("ibutton");
@@ -125,20 +105,20 @@ impl<C: Contact> Bench<'_, C> {
         &mut self,
         work: &Work,
         opening: u32,
-        permit: Option<&oxiflipper_ui::Permit>,
+        permit: Option<&Permit>,
         stop: &Stop,
         tell: Tell<'_>,
     ) -> Ending {
-        let allowed = permit.and_then(|permit| Allowed::by(permit, work));
-        if work.effect() > Effect::Listens && allowed.is_none() {
+        let permit = permit.filter(|permit| permit.effect() == work.effect());
+        if work.effect() > Effect::Listens && permit.is_none() {
             return Ending::Failed(ProblemCode::Refused);
         }
-        let done = match (work, &allowed) {
-            (Work::Copy { what, over }, Some(allowed)) => self.copy(what, *over, opening, allowed, stop, tell).await,
-            (Work::CopyMemory { what, over }, Some(allowed)) => {
-                self.copy_memory(what, *over, opening, allowed, stop, tell).await
+        let done = match (work, permit) {
+            (Work::Copy { what, over }, Some(permit)) => self.copy(what, *over, opening, permit, stop, tell).await,
+            (Work::CopyMemory { what, over }, Some(permit)) => {
+                self.copy_memory(what, *over, opening, permit, stop, tell).await
             }
-            _ => match stop.race(|| self.begin(work, opening, allowed.as_ref(), tell)).await {
+            _ => match stop.race(|| self.begin(work, opening, permit, tell)).await {
                 Ok(done) => done,
                 Err(Stopped) => Err(Fail::Stopped),
             },
@@ -150,7 +130,7 @@ impl<C: Contact> Bench<'_, C> {
         }
     }
 
-    async fn begin(&mut self, work: &Work, opening: u32, allowed: Option<&Allowed<'_>>, tell: Tell<'_>) -> Done {
+    async fn begin(&mut self, work: &Work, opening: u32, permit: Option<&Permit>, tell: Tell<'_>) -> Done {
         match work {
             Work::Read(which) => {
                 let key = pins::read(self.contact, self.clock, self.shelf, *which, tell).await;
@@ -214,9 +194,9 @@ impl<C: Contact> Bench<'_, C> {
                 self.shelf.of = Some((opening, key));
             }
             Work::Use { what, seconds } => {
-                let allowed = allowed.ok_or(ProblemCode::Refused)?;
+                let permit = permit.ok_or(ProblemCode::Refused)?;
                 let key = self.load(what, opening, tell).await?;
-                pins::be(self.contact, self.clock, self.shelf, key, *seconds, allowed, tell).await?;
+                pins::be(self.contact, self.clock, self.shelf, key, *seconds, permit, tell).await?;
             }
             // These two do not stop at once, so they are not here.
             Work::Copy { .. } | Work::CopyMemory { .. } => return Err(ProblemCode::Unsupported.into()),
@@ -286,11 +266,11 @@ impl<C: Contact> Bench<'_, C> {
                 None => header.missing().map(|fault| Error { line, fault }),
             },
         };
-        let error = error.ok_or(ProblemCode::Invalid)?;
+        let error = error.ok_or(ProblemCode::Damaged)?;
         tell(Told::Found(Found::Broken(error)));
         Err(match error.fault {
             Fault::Unknown | Fault::OtherVersion(_) => ProblemCode::Unsupported,
-            _ => ProblemCode::Invalid,
+            _ => ProblemCode::Damaged,
         }
         .into())
     }

@@ -15,14 +15,14 @@ use oxiflipper_ibutton::{
     Copied, Copying, Dallas, Decoder, Exchange, Found as Heard, Host, Image, Job, Key, Reading, Rom, Search, Served,
     Slave, Slot, Speed, Writing, Written,
 };
-use oxiflipper_ports::{self as ports, Answering, Clock, Contact, Listening, Pull, Stop};
+use oxiflipper_ports::{self as ports, Answering, Clock, Contact, Listening, Stop, contact::Pull};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::{Decoder as _, Encoder, Level, Pulse, Repeat};
-use oxiflipper_ui::Told;
+use oxiflipper_ui::{Permit, Told};
 
 use crate::{
     Bench, End, Found, Seen, Shelf, What, Which,
-    doing::{Allowed, Done, Fail, Tell},
+    doing::{Done, Fail, Tell},
     subject::number_only,
     words::memory_of,
 };
@@ -383,7 +383,7 @@ pub(crate) async fn be<C: Contact>(
     shelf: &mut Shelf,
     key: Key,
     seconds: u32,
-    allowed: &Allowed<'_>,
+    permit: &Permit,
     tell: Tell<'_>,
 ) -> Done {
     let end = (seconds > 0).then(|| clock.now() + u64::from(seconds) * 1_000);
@@ -405,23 +405,23 @@ pub(crate) async fn be<C: Contact>(
                     }
                 }
             };
-            beside(contact.be(allowed, &mut answers), watching).await;
+            beside(contact.be(permit, &mut answers), watching).await;
             Ok(())
         }
         // Nobody asks these for anything, so nothing says that a reader is there.
-        Key::Cyfral(key) => say(contact, allowed, key.encoder(), is_wanted).await,
-        Key::Metakom(key) => say(contact, allowed, key.encoder(), is_wanted).await,
+        Key::Cyfral(key) => say(contact, permit, key.encoder(), is_wanted).await,
+        Key::Metakom(key) => say(contact, permit, key.encoder(), is_wanted).await,
     }
 }
 
 async fn say<C: Contact>(
     contact: &mut C,
-    allowed: &Allowed<'_>,
+    permit: &Permit,
     encoder: impl Encoder,
     is_wanted: impl FnMut() -> bool,
 ) -> Done {
     let mut pulses = Repeat::new(encoder, 1, is_wanted);
-    contact.talk(allowed, &mut pulses).await.map_err(|ports::Late| ProblemCode::Failed.into())
+    contact.talk(permit, &mut pulses).await.map_err(|ports::Late| ProblemCode::Failed.into())
 }
 
 /// A key that counts how often somebody got its number.
@@ -507,7 +507,7 @@ impl<C: Contact> Bench<'_, C> {
         what: &What,
         wanted: Option<Rom>,
         opening: u32,
-        _allowed: &Allowed<'_>,
+        _permit: &Permit,
         stop: &Stop,
         tell: Tell<'_>,
     ) -> Done {
@@ -549,7 +549,7 @@ impl<C: Contact> Bench<'_, C> {
         what: &What,
         wanted: Option<Rom>,
         opening: u32,
-        _allowed: &Allowed<'_>,
+        _permit: &Permit,
         stop: &Stop,
         tell: Tell<'_>,
     ) -> Done {

@@ -32,14 +32,12 @@ const INDALA: Both = Both("Indala, Keri", "Indala, Keri");
 pub(crate) const WAYS: [(Both, Listen); 3] =
     [(ANYTHING, Listen::Turns), (MOST_125, Listen::Only(Demodulation::Ask)), (INDALA, Listen::Only(Demodulation::Psk))];
 
-const OPENING: Both = Both("Opening", "Abrindo");
 const LOADING: Both = Both("Loading", "Carregando");
 const TYPE: Both = Both("Type", "Tipo");
 const CHOOSE: Both = Both("Choose", "Escolher");
 const DONE: Both = Both("Done", "Pronto");
 const NEXT: Both = Both("Next", "Próximo");
 const TYPE_IT: Both = Both("Type it", "Digitar");
-const TRY_AGAIN: Both = Both("Try again", "Repetir");
 const PASSWORD: Both = Both("Password", "Senha");
 const TO_BACK: Both = Both("Hold it to the back", "Encoste atrás");
 const HOLD_STILL: Both = Both("Hold it still", "Não tire");
@@ -69,7 +67,6 @@ const SECOND_OF_2: Both = Both("2 of 2", "2 de 2");
 const RECORDED: Both = Both("Recorded", "Gravado");
 const NOT_RECORDED: Both = Both("Not recorded", "Não gravou");
 const TOO_SLOW: Both = Both("The SD card is too slow", "O cartão SD é lento");
-const PUT_SD_IN: Both = Both("Put one in to record", "Coloque um para gravar");
 const WHICH_CARD: Both = Both("Which card?", "Qual cartão?");
 const LOOKING: Both = Both("Looking", "Procurando");
 const NOTHING_FOUND: Both = Both("Nothing found", "Nada encontrado");
@@ -81,6 +78,11 @@ const WORKING: Both = Both("Working", "Agindo");
 
 fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Message<'a> {
     Message { picture, heading, body, progress: None }
+}
+
+/// The name of what this is about, or that of the area.
+fn title<'a>(name: &'a Line, sight: &Sight<'_, Options>) -> Label<'a> {
+    if name.as_str().is_empty() { sight.say(Rfid::CARD.title).into() } else { Name(name.as_str()).into() }
 }
 
 type Rows<'a> = dyn Fn(usize, &mut dyn FnMut(Row<'_>)) + 'a;
@@ -105,7 +107,7 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         Screen::Naming { naming, .. } => naming.show(&area.wanted(language), to),
         Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
         Screen::Opening { .. } => {
-            to.view(area.opens_as(), &View::new(Name(name.as_str()), Content::Loading(sight.say(OPENING))));
+            to.view(area.opens_as(), &View::new(Name(name.as_str()), Content::Loading(sight.say(common::OPENING))));
         }
         Screen::Use { reader, .. } => show_use(*reader, name.as_str(), to, language),
         Screen::Details { scroll, .. } => {
@@ -181,13 +183,10 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
             to.view("recorded", &View::new(Name(name.as_str()), content));
         }
         Screen::Recorded { problem: Some(code) } => {
-            let (heading, body) = match code {
-                ProblemCode::NoCard => (why(*code), PUT_SD_IN),
-                ProblemCode::TooLong => (NOT_RECORDED, TOO_SLOW),
-                code => (NOT_RECORDED, why(*code)),
-            };
-            let content = Content::Message(message(Picture::Icon(Icon::Warning), sight.say(heading), sight.say(body)));
-            let action = Some(Action::press(sight.say(TRY_AGAIN)).commits());
+            let body = if *code == ProblemCode::TooLong { TOO_SLOW } else { why(*code) };
+            let icon = Picture::Icon(Icon::Warning);
+            let content = Content::Message(message(icon, sight.say(NOT_RECORDED), sight.say(body)));
+            let action = Some(Action::press(sight.say(common::TRY_AGAIN)).commits());
             to.view("not.recorded", &View { action, ..View::new(sight.say(RECORD), content) });
         }
         Screen::Sending { skips, .. } => {
@@ -210,7 +209,9 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         }
         Screen::Running { work, done } => {
             let sending = matches!(work, crate::Work::Use { .. } | crate::Work::Send { .. });
-            let content = if *done {
+            let content = if *done && area.has_failed() {
+                Content::Message(message(Picture::Icon(Icon::Warning), sight.say(common::FAILED), ""))
+            } else if *done {
                 Content::Message(message(Picture::Icon(Icon::Check), sight.say(DONE), ""))
             } else if sending {
                 Content::Message(message(Picture::Emitting(Icon::Card), sight.say(SENDING), sight.say(TO_READER)))
@@ -224,9 +225,9 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
             let content = Content::Message(message(Picture::Icon(Icon::Card), sight.say(WORKING), ""));
             to.view("kinds", &View::new(sight.say(TYPE), content));
         }
-        Screen::Broken { broken, details: None } => broken.show(name.as_str(), to, language),
+        Screen::Broken { broken, details: None } => broken.show(title(&name, sight), to, language),
         Screen::Broken { broken, details: Some(scroll) } => {
-            broken.show_details(name.as_str(), scroll, to, language);
+            broken.show_details(title(&name, sight), scroll, to, language);
         }
     }
 }
@@ -365,8 +366,8 @@ fn show_unlocked(unlocked: Unlocked, to: &mut Shown<'_>, sight: &Sight<'_, Optio
             };
             (Icon::Check, NO_PASSWORD, body, COPY_TO_IT)
         }
-        Unlocked::NoneThere => (Icon::Eye, NO_CARD_THERE, sight.say(TO_BACK), TRY_AGAIN),
-        Unlocked::Another => (Icon::Card, ANOTHER_CARD, sight.say(AS_IT_WAS), TRY_AGAIN),
+        Unlocked::NoneThere => (Icon::Eye, NO_CARD_THERE, sight.say(TO_BACK), common::TRY_AGAIN),
+        Unlocked::Another => (Icon::Card, ANOTHER_CARD, sight.say(AS_IT_WAS), common::TRY_AGAIN),
         Unlocked::NoneOpened => (Icon::Lock, NONE_OPENED, sight.say(IF_YOU_KNOW), TYPE_IT),
     };
     let content = Content::Message(message(Picture::Icon(icon), sight.say(heading), body));
@@ -376,13 +377,13 @@ fn show_unlocked(unlocked: Unlocked, to: &mut Shown<'_>, sight: &Sight<'_, Optio
 
 fn show_recordings(recordings: &Recordings, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
     let title = sight.say(RECORDINGS);
-    if recordings.count.is_none() {
+    if recordings.window.count().is_none() && !recordings.is_stopped {
         return to.view("recordings", &View::new(title, Content::Loading(sight.say(LOADING))));
     }
     let open = Action::press(sight.say(common::OPEN));
     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match at.checked_sub(1) {
         None => show(Row::new(sight.say(RECORD), open).icon(Icon::Plus)),
-        Some(at) => match recordings.get(at) {
+        Some(at) => match recordings.window.get(at) {
             Some(recording) => {
                 show(Row::new(Name(crate::card::stem(recording.path.as_str())), open).icon(Icon::File));
             }

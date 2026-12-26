@@ -32,9 +32,6 @@ pub use using::{Reader, show_found, show_ready, show_use};
 
 use oxiflipper_ui::Both;
 
-const USE: Both = Both("Use", "Usar");
 const SAVE: Both = Both("Save", "Salvar");
-const DETAILS: Both = Both("Details", "Detalhes");
-const TRY_AGAIN: Both = Both("Try again", "Repetir");
 const HOLD_STILL: Both = Both("Hold it still", "Não tire");
 const PASSWORD: Both = Both("Password", "Senha");

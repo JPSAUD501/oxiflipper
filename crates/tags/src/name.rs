@@ -5,16 +5,15 @@ use oxiflipper_design::{
     Turn, Typing, View, step,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, Change, Language, Shown};
+use oxiflipper_ui::{Both, Change, Language, Shown, words::common};
 
-use crate::{SAVE, Sort, TRY_AGAIN, why};
+use crate::{SAVE, Sort, why};
 
 const SAVE_AS: Both = Both("Save as", "Salvar como");
 const TYPE_IT: Both = Both("Type it", "Digitar");
 const SAVED: Both = Both("Saved", "Salvo");
 const IN_CARDS: Both = Both("It is in Cards", "Está em Cartões");
 const NOT_SAVED: Both = Both("Not saved", "Não salvou");
-const OPEN: Both = Both("Open", "Abrir");
 
 /// The words of a keyboard. `taken` is why a text cannot be used as it is.
 pub const fn commands(language: Language, save: Both, taken: Both) -> Commands<'static> {
@@ -133,7 +132,7 @@ impl Naming {
         let save = Action::press(SAVE.of(language)).commits();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(number) = self.free.get(at) else {
-                let open = Action::press(OPEN.of(language));
+                let open = Action::press(common::OPEN.of(language));
                 return show(Row::new(TYPE_IT.of(language), open).icon(Icon::Pencil));
             };
             let icon = match at {
@@ -182,7 +181,9 @@ impl Naming {
 pub fn show_saved(name: &str, problem: Option<ProblemCode>, to: &mut Shown<'_>, language: Language) {
     let (icon, heading, body, action) = match problem {
         None => (Icon::Check, SAVED, IN_CARDS, None),
-        Some(code) => (Icon::Warning, NOT_SAVED, why(code), Some(Action::press(TRY_AGAIN.of(language)).commits())),
+        Some(code) => {
+            (Icon::Warning, NOT_SAVED, why(code), Some(Action::press(common::TRY_AGAIN.of(language)).commits()))
+        }
     };
     let message = Message {
         picture: Picture::Icon(icon),

@@ -3,7 +3,7 @@
 use oxiflipper_design::{Action, Content, Found, Icon, Message, Name, Picture, View};
 use oxiflipper_ui::{Both, Language, Shown, words::common};
 
-use crate::{DETAILS, HOLD_STILL, SAVE, Tag, USE};
+use crate::{HOLD_STILL, SAVE, Tag};
 
 const CARD_READ: Both = Both("Card read", "Cartão lido");
 const KEY_READ: Both = Both("Key read", "Chave lida");
@@ -18,8 +18,11 @@ const READER_ASKED: Both = Both("A reader asked for it", "Um leitor pediu");
 /// What came out of a reading. The rows are Save, Use and More, in this order.
 pub fn show_found<T: Tag>(tag: &T, selected: usize, to: &mut Shown<'_>, language: Language) {
     let title = tag.title();
-    let actions =
-        [Action::press(SAVE.of(language)), Action::press(USE.of(language)).sends(), Action::press(MORE.of(language))];
+    let actions = [
+        Action::press(SAVE.of(language)),
+        Action::press(common::USE.of(language)).sends(),
+        Action::press(MORE.of(language)),
+    ];
     let found = Found { icon: tag.icon(), thing: Name(title.as_str()), actions: &actions, selected };
     to.view("found", &View::new(T::SORT.say(CARD_READ, KEY_READ).of(language), Content::Found(found)));
 }
@@ -32,8 +35,8 @@ pub fn show_ready(icon: Icon, name: &str, to: &mut Shown<'_>, language: Language
         body: THEN_HOLD.of(language),
         progress: None,
     };
-    let action = Some(Action::press(USE.of(language)).sends());
-    let more = Some(DETAILS.of(language));
+    let action = Some(Action::press(common::USE.of(language)).sends());
+    let more = Some(common::DETAILS.of(language));
     to.view("ready", &View { more, action, ..View::new(Name(name), Content::Invite(message)) });
 }
 
@@ -61,6 +64,6 @@ pub fn show_use(reader: Reader, name: &str, to: &mut Shown<'_>, language: Langua
         body: body.of(language),
         progress: None,
     };
-    let (back, more) = (Some(common::STOP.of(language)), Some(DETAILS.of(language)));
+    let (back, more) = (Some(common::STOP.of(language)), Some(common::DETAILS.of(language)));
     to.view("use", &View { back, more, ..View::new(Name(name), Content::Message(message)) });
 }

@@ -73,11 +73,11 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc access BLOCK BITS` | what each key of a MIFARE Classic may do with a block |
 | `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
-| `nfc read PROTOCOL [OPTIONS] card FILE` | how the app reads a card that Momentum itself plays: each frame, and the card it ends with. `weak-card` plays a MIFARE Classic of the first years, whose nonces can be foretold. The options are `write FILE`, `known FILE`, `dictionary KEYS`, `nested KEYS` and `password HEX\|amiibo\|xiaomi\|tonie` |
+| `nfc read PROTOCOL [OPTIONS] card FILE` | how the app reads a card that Momentum itself plays: each frame, and the card it ends with. The options are `write FILE`, `dictionary KEYS` and `password HEX\|amiibo\|xiaomi\|tonie` |
 | `nfc read PROTOCOL [OPTIONS] answers ANSWERS...` | the same, with a card whose answers come with the request, in order |
 | `nfc scan card FILE`, `nfc scan answers ANSWERS...` | which protocols the app finds |
 | `nfc emulate FILE FRAMES...` | what a Flipper that plays the card answers to each frame, and the card after them |
-| `nfc describe FILE [ASSET FILE]...` | what the plugins read out of a card for a person: NDEF, a balance, a number. An asset is a file they look into, such as `skylanders.nfc` |
+| `nfc describe FILE` | what the plugins read out of a card for a person: NDEF, a balance, a number |
 | `ibutton file TEXT` | the key in an `.ibtn` file, what a person reads, and the file that saves it again |
 | `ibutton read KIND ROM [MEMORY]` | the key that the app reads. A kind is `ds1990`, `ds1992`, `ds1996`, `ds1971`, or a blank one: `rw1990.1`, `rw1990.2`, `tm01`, `tm2004` |
 | `ibutton write id\|copy FILE KIND ROM [MEMORY]` | what is on that key after the app wrote the file to it |
@@ -106,6 +106,11 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `bluetooth settings FILE`, `bluetooth switch ON` | the same for `.bt.settings` |
 | `findmy state PERCENT FILE` | the tag in a state file, what is sent with a battery that full, and the file that saves it again |
 | `findmy import nrf\|haystack NETWORK PATH FILE` | the tag in a file of another app. A network is 0 to 2: Apple, Samsung, Tile |
+| `packs picture WIDTH HEIGHT FILE`, `packs squeeze BYTES` | the rows of a picture, and what the firmware packs these bytes to |
+| `packs icons file PATH BYTES...` | the icon `still` and the one that moves, `moving`, as a pack with these files replaces them |
+| `packs slides FILE` | the pictures of a slideshow |
+| `packs letters NAME FILE TEXT` | the display with that text in the letters of the file, and its measures. The name is that of the file in a pack, such as `Primary` |
+| `packs home file PATH BYTES... SETTINGS... start EVENTS...` | what the home screen shows, with the time of each change. A setting is a word and its value: `pack`, `speed`, `stay`, `all`, `butthurt`, `level`, `letter`, `tired`, `chance` or `card fine\|missing\|broken`. An event is `wait MS`, `key`, `right`, `check`, `next`, `leave`, `return`, or a setting again |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 A frame of NFC is hex with its CRC. `/7` after it says how many bits it has, and `:0110` is a parity bit for each byte, where
@@ -254,17 +259,16 @@ and one digit per pulse that says which value it is.
 - **`nfc/radio`**: the times that each protocol gives the chip: how long the field is on before the first question, how
   long the reader waits for an answer, how long between two questions, and how long a card waits before it answers. `fc` is a
   cycle of 13.56 MHz.
-- **`nfc/readers`**, **`nfc/classic`**, **`nfc/made_up_cards`**, **`nfc/bad_answers`**, **`nfc/scans`**: a conversation, with
-  Momentum as the reader. `wait` is how long it listens from here on. `app` is what the reader tells the app, or asks it.
-  `field: off` is a reset of the card. The cards of the first two are played by Momentum, and `card_file` is what they are.
+- **`nfc/readers`**, **`nfc/made_up_cards`**, **`nfc/bad_answers`**, **`nfc/scans`**: a conversation, with Momentum as the
+  reader. `wait` is how long it listens from here on. `app` is what the reader tells the app, or asks it. `field: off` is a
+  reset of the card. The cards of the first one are played by Momentum, and `card_file` is what they are.
   Those of `made_up_cards` answer as little as the reader asks. `ends` is `read`, `read in part`, `written`, `failed`, or
   `waits` when it goes on asking.
 - **`nfc/emulations`**: the same, with Momentum as the card.
 - **`nfc/described`**: a `blank` card of `nfc/blanks` with each line that we `change`, and what a plugin, by its name, tells
   a person about it. We made all these cards up. Every byte that makes no difference to the text was put back, so what is
-  left is what the plugin looks at. The keys are the ones that a plugin knows its card by, and are in Momentum's source.
-  `\x1B#` starts a bold line, and `\x1B*` one whose letters are all as wide.
-- **`nfc/ndef`**: a `message` on a Type 4 Tag, or a `memory` from the first page of data on, on three kinds of card.
+  left is what the plugin looks at. `\x1B#` starts a bold line, and `\x1B*` one whose letters are all as wide.
+- **`nfc/ndef`**: a `message` on a Type 4 Tag, or a `memory` from the first page of data on, on two kinds of card.
 - **`ibutton/files`**: `uid`, `details`, `brief` and `error` are the texts of the screens. `after_an_edit` is the number
   once the app has corrected its check.
 - **`ibutton/keys`**, **`ibutton/blanks`**, **`ibutton/emulations`**: conversations on the 1-Wire bus with our models of a key
@@ -314,6 +318,14 @@ and one digit per pulse that says which value it is.
   radio, and the `file` after it. The tags are made up.
 - **`findmy/import`**: the network that the person had `chosen`, the `name` and the `text` of a file, and the tag in it or
   the `error` that the person reads.
+- **`packs/pictures`**, **`packs/slides`**: a `file` and its `rows`, first dot first. **All packs here are made up by us**, and the packed
+  ones were packed by the C.
+- **`packs/letters`**: a small `font`, the `path` that it has in a pack, a `text` on the display from dot 20 with its line on
+  row 40, and the measures.
+- **`packs/icons`**: the files of a pack, and for each icon that it replaces the width, the height, the pictures in a second and how many
+  there are.
+- **`packs/home`**: the files of a card, where `pictures` is a folder and how many it has, then the `script`. Each `shown` is what the home
+  screen shows from that millisecond on: the animation, the picture, and the bubble if there is one.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -338,6 +350,10 @@ more of them, for a test to try once. They do not belong in git.
 Bluetooth has no second core here. [`stack.c`](shim/stack.c) stands for it: it writes down what is asked, as a line, and says
 yes to all. ST's headers are used as they are, at the commit that Momentum pins, and are not in this repository.
 
+The home screen has [a clock, a card and a battery of its own](src/packs.c). The animations that Momentum keeps inside of the firmware are
+pictures of ours there, with the same names. Its choice of an animation can divide by zero. The chip answers 0 and goes on, a computer
+stops, so the oracle answers for it. For that, `animation_manager.c` is compiled without two checks of gcc: see the [`Makefile`](Makefile).
+
 C also lets a program read past an array or before a variable is set, and the oracle does not see that. Such an answer
 changes with the build. So this has to leave no difference in git:
 
@@ -353,8 +369,7 @@ answer, and only a device can say. Each model is only as good as this:
 
 - **The NFC chip** ([`radio.c`](shim/radio.c)) hands frames over without time. We do not use the one of Momentum's unit
   tests, because it only knows UIDs of 7 bytes and drops parities and errors. A frame that is cut and a card that is taken
-  away are what the request says they are, and what two cards sound like that answer at once is not in here. Chance is 1, 2,
-  3, so a nested attack needs `weak-card`.
+  away are what the request says they are, and what two cards sound like that answer at once is not in here.
 - **A blank T5577 or EM4305** ([`lfrfid_blank.c`](src/lfrfid_blank.c)) reads the bits from the gaps in the field, by the
   datasheets. Assumed: it obeys block 0 as soon as it is written, takes a frame with a password when it asks for none, and
   does not mind how long the field stays on for the programming. An EM4305 that wants a login ignores what is written.
@@ -592,12 +607,9 @@ And a script that waits for the button of the Flipper cannot be paused in Moment
 - **A locked NTAG213 counts as read** with 4 of its 45 pages.
 - **A Type 4 Tag or an EMV card that was read and saved does not open as the same card.** See `opened_again`.
 - **A SLIX with a wrong password is asked for ever,** and so is an empty field while the app looks for a card.
-- **A MIFARE Classic that is emulated answers REQA after HALT,** which a card does not.
 - **Reading more blocks of an emulated FeliCa than it has reads past the end of them** (`felica_listener_i.c`, line 302).
 - **A card of a bus is told by one key.** An Ultralight whose page 4 starts with `45 D9` is an "All-In-One". Momentum's own
   capture of an empty Ultralight 21 is one.
-- **The check of a social card of Moscow leaves out the first two digits of its number,** because `hex_num` stops after 8. So
-  a card with the right digit is refused, unless those two do not count. See the last two of them in `nfc/described`.
 - **A text of NDEF with an accent is shown as hex,** and one whose language has more than two letters starts with the rest of
   the language: `-BROla`. A contact is only shown as one if its kind is `text/vcard`, not `text/x-vCard`, and a card with
   one record that is not understood says nothing at all of the others.
@@ -717,6 +729,45 @@ say instead.
   `without an address`. A number that nobody can choose is taken as it is.
 - **Text that is not Base64 has a size of chance.** `base64_decode` does not set it, and the import looks at it. So no case
   of `findmy/import` has such text.
+
+### Asset packs and the home screen
+
+Our own code does otherwise in all of these. [Its test](../../crates/packs/tests/momentum.rs) has a list of the cases, with what we show
+instead. What a pack is, and what we decided, is in [its page](../../docs/architecture/packs.md).
+
+- **A picture that is too large stops the device.** The decoder has room for 1,028 bytes, and nothing looks at the size before.
+- **A picture that ends early shows what was in memory.** A packed one keeps the end of the picture before it. For a plain one the screen
+  reads past the file.
+- **One line out of order hides the rest.** `manifest.txt` ends there without a word: `a wrong one in the list`. A `meta.txt` like that does
+  not play at all: `keys in another order`. So does one with a single wrong bubble.
+- **A text of more than 100 bytes stops the device,** when it is the last bubble of its animation: `a text that is too long`. The
+  bubble stays without its text, and the check in `elements_bubble_str` fails when it has to be drawn.
+- **More than 20 sets of bubbles keep the animation from playing**: `a bubble too many`.
+- **Animations without a weight are not left to chance.** With only zeros it divides by zero, and always takes the first of its list, or
+  the second while that one plays: `no weights`.
+- **Coming back from an app starts the animation again, with its active part**: `coming back`.
+- **`Active cycles: 0` plays one step of the active part.**
+- **The active part goes wrong with more than 255 steps** in all its cycles together, because they are counted in a byte. The
+  speed that a person asks for is cut to a byte too: 300% of 100 pictures in a second is 44.
+- **A font with a wrong table of long codes is searched for ever.** A length of 0 in it never ends the loop.
+- **How far letters go below their line is always 0.** `asset_packs.c` takes the larger one of 0 and a number that is never above it.
+- **A text whose last letter the font does not have is measured wrong,** by what the letter before it left behind.
+
+`compare` asks both about whole packs, as they are and damaged. The packs of others stay out of git, so it is not in `cargo test`:
+
+```sh
+cargo run --release --package oxiflipper-packs --example compare CARD MORE SEED ROUNDS
+```
+
+Momentum's own packer, `scripts/asset_packer.py`, makes both folders out of its sources, with `pillow` and `heatshrink2`:
+
+- **`CARD`** has the animations of `assets/dolphin/external`, each made by `pack_anim` and with their `manifest.txt` beside them, and
+  the two packs of `assets/packs`, made by `pack`.
+- **`MORE`** has the five fonts of the firmware, made by `pack_font`. It takes a `.c` file with one font, so each is cut out of
+  `lib/u8g2/u8g2_fonts.c`, and has the name that it has in a pack: `helvB08_tr` is `Primary`, `haxrcorp4089_tr` is `Secondary`,
+  `profont11_mr` is `Keyboard`, `profont22_tn` is `BigNumbers` and `5x7_tr` is `BatteryPercent`.
+
+With them it reads 1,562 good pictures, 720 scripts of 60 animations, 1,350 lists, 216 texts and 677 widths, whatever the seed.
 
 ### Flipper Format
 

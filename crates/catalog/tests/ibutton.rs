@@ -14,11 +14,11 @@ use oxiflipper_area_ibutton::{self as ibutton, Bench, Shelf};
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key as Button, Turn};
 use oxiflipper_ibutton::{Cyfral, Dallas, Decoder, Exchange, Host, Job, Key, Rom, Slave, Speed};
-use oxiflipper_ports::{Answering, Contact, Desk, Ear, Files, Late, Permit, Pull, Slot, Stop, serve};
+use oxiflipper_ports::{Answering, Contact, Desk, Ear, Files, Late, Permit, Slot, Stop, contact::Pull, serve};
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{
     IbuttonSearch, JobFound, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd,
-    TagEdit, TagFacts, TagRead, TagReadTechnology, TagSave, TagSaveOnTaken, TagUse,
+    TagEdit, TagFacts, TagRead, TagReadTechnology, TagSave, TagUse,
 };
 use oxiflipper_signal::{Decoder as _, Encoder as _, Level, Pulse};
 use oxiflipper_storage::Storage;
@@ -197,7 +197,7 @@ impl Room {
     }
 
     async fn work(&self, order: Order<Work>, stop: Rc<Stop>) {
-        let Order { number, work, permit, place } = order;
+        let Order { number, work, permit, place, .. } = order;
         let Work::Ibutton(work) = work else { panic!("nothing else has any work") };
         let mut shelf = self.shelf.take().expect("one work at a time");
         let mut contact = Wire { pins: &self.pins, ear: self.device.ear.clone() };
@@ -242,7 +242,7 @@ impl World<'_> {
                 self.jobs += 1;
                 Some(self.jobs)
             };
-            let Some(order) = device.shell.order(begin) else { return };
+            let Some(order) = device.order(begin) else { return };
             self.begin(order);
         }
     }
@@ -478,23 +478,19 @@ fn a_memory_goes_on_when_the_key_is_back() {
 fn a_program_does_the_same_by_the_names_of_the_operations() {
     let room = Room::new();
     let mut port = Port::new(&room);
-    let save = |number, as_typed, on_taken| {
-        Request::TagSave(TagSave { path: PATH, kind: "DS1990", number, as_typed, on_taken })
+    let save = |uid, as_typed, is_numbered| {
+        Request::TagSave(TagSave { path: PATH, kind: "DS1990", uid, as_typed, is_numbered })
     };
     // Without the check, which follows from the rest.
     let short = &GATE.0[..7];
-    let Ok(JobFound::TagSave(saved)) = port.ask(&save(short, false, TagSaveOnTaken::default()), 300) else {
-        panic!("it is saved")
-    };
-    assert_eq!((saved.number, saved.is_wrong, saved.path), (&GATE.0[..], false, PATH));
+    let Ok(JobFound::TagSave(saved)) = port.ask(&save(short, false, false), 300) else { panic!("it is saved") };
+    assert_eq!((saved.uid, saved.is_wrong, saved.path), (&GATE.0[..], false, PATH));
     assert_eq!(port.file(ON_CARD), FILE);
-    let Ok(JobFound::TagSave(saved)) = port.ask(&save(short, false, TagSaveOnTaken::Number), 300) else {
-        panic!("it is saved")
-    };
+    let Ok(JobFound::TagSave(saved)) = port.ask(&save(short, false, true), 300) else { panic!("it is saved") };
     assert_eq!(saved.path, "/ext/ibutton/Gate 2.ibtn");
     let mut wrong = GATE.0;
     wrong[7] ^= 1;
-    assert_eq!(port.ask(&save(&wrong, false, TagSaveOnTaken::Number), 0).err(), Some(ProblemCode::Invalid));
+    assert_eq!(port.ask(&save(&wrong, false, true), 0).err(), Some(ProblemCode::Invalid));
 
     let room_for = Request::TagUse(TagUse { path: PATH, seconds: 1, ..TagUse::default() });
     room.pins.borrow_mut().asks = 2;

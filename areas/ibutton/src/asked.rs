@@ -7,7 +7,7 @@ use oxiflipper_ibutton::{Key, Protocol, Rom};
 use oxiflipper_protocol::oxi::{
     IbuttonKindsResult, IbuttonKindsResultKind, IbuttonSearchResult, JobFound, Operation, ProblemCode, Request,
     TagContentsResult, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagFactsResult, TagReadResult, TagReadTechnology,
-    TagSaveOnTaken, TagUseResult,
+    TagUseResult,
 };
 use oxiflipper_ui::Area as _;
 
@@ -119,11 +119,9 @@ fn said(kind: &str, number: &[u8], as_typed: bool) -> Result<Key, ProblemCode> {
 }
 
 fn path(path: &str) -> Result<Line, ProblemCode> {
-    // A file of another area is UNSUPPORTED, so the shell asks the next area; a path of this area that is wrong is INVALID.
-    if !Ibutton::CARD.opens(path) {
-        return Err(ProblemCode::Unsupported);
-    }
-    Line::whole(path).ok_or(ProblemCode::Invalid)
+    let path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
+    // What it is a file of says another area.
+    if Ibutton::CARD.opens(path.as_str()) { Ok(path) } else { Err(ProblemCode::Unsupported) }
 }
 
 /// A saved key by its path, or one that is nowhere by what it is.
@@ -146,13 +144,13 @@ impl Ibutton {
                 of(Subject::saved(path(request.path)?), Screen::Opening { then: Then::Details })
             }
             Request::TagSave(request) => {
-                let new = New::Bare(said(request.kind, request.number, request.as_typed)?);
-                let by = By::Program { is_numbered: request.on_taken == TagSaveOnTaken::Number };
+                let new = New::Bare(said(request.kind, request.uid, request.as_typed)?);
+                let by = By::Program { is_numbered: request.is_numbered };
                 let keep = Keep::New { path: path(request.path)?, by };
                 of(Subject::New(new), Self::keeping(keep))
             }
             Request::TagEdit(request) => {
-                let edit = match (request.number, request.contents) {
+                let edit = match (request.uid, request.contents) {
                     ([], []) => return Err(ProblemCode::Invalid),
                     ([], contents) => {
                         Edit::Memory { at: request.from, piece: Piece::new(contents).ok_or(ProblemCode::Invalid)? }
@@ -173,14 +171,14 @@ impl Ibutton {
             }
             Request::TagUse(request) => {
                 let screen = Screen::Using { seconds: request.seconds, is_all: true };
-                of(subject(request.path, request.kind, request.number)?, screen)
+                of(subject(request.path, request.kind, request.uid)?, screen)
             }
             Request::TagCopy(request) => {
                 let over = match request.over {
                     [] => None,
                     over => Some(rom_of(over).ok_or(ProblemCode::Invalid)?),
                 };
-                let subject = subject(request.path, request.kind, request.number)?;
+                let subject = subject(request.path, request.kind, request.uid)?;
                 let screen = match (request.part, subject.key()) {
                     (TagCopyPart::Number, Some(Key::Cyfral(_) | Key::Metakom(_))) => {
                         return Err(ProblemCode::Unsupported);
@@ -273,7 +271,7 @@ impl Ibutton {
             technology: TagReadTechnology::Ibutton,
             kind: key.protocol().name(),
             maker: key.protocol().manufacturer(),
-            number: key.bytes(),
+            uid: key.bytes(),
             is_wrong: !key.is_right(),
             check,
             right_check,

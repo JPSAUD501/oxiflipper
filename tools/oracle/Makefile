@@ -16,7 +16,7 @@ INCLUDES := -Ishim/furi -Ishim \
 	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/nfc lib/subghz targets/furi_hal_include \
 	targets/f7/furi_hal applications/services applications applications/main/nfc lib/bit_lib lib/datetime \
 	lib/flipper_application lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue applications/system/findmy \
-	lib/stm32wb_copro/wpan lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl)
+	lib/stm32wb_copro/wpan lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl lib/u8g2)
 
 # What a variable holds before someone sets it, and how the code is laid out. No answer may depend on them.
 UNSET := pattern
@@ -43,7 +43,19 @@ endif
 # They start a thread and wait for it.
 NEEDS_THREADS := %_poller_sync.c
 
+# The home screen, with a clock and a display of its own (see shim/home.h).
+HOME_SCREEN := $(addprefix applications/services/desktop/animations/, \
+	animation_manager.c animation_storage.c views/bubble_animation_view.c) lib/momentum/asset_packs.c
+
+# All of the letters of u8g2 but the 8 MB of its own fonts, and without the wires to the display.
+LETTERS := $(patsubst $(MOMENTUM)/%, %, $(filter-out %/u8g2_fonts.c %/u8g2_glue.c, $(wildcard $(MOMENTUM)/lib/u8g2/*.c)))
+
 MOMENTUM_SOURCES := \
+	$(HOME_SCREEN) $(LETTERS) \
+	applications/services/desktop/helpers/slideshow.c applications/services/gui/icon.c applications/services/gui/view.c \
+	lib/heatshrink/heatshrink_decoder.c lib/heatshrink/heatshrink_encoder.c \
+	lib/toolbox/compress.c lib/uzlib/src/adler32.c lib/uzlib/src/crc32.c lib/uzlib/src/tinfgzip.c \
+	lib/uzlib/src/tinflate.c \
 	furi/core/string.c \
 	applications/main/bad_usb/helpers/bad_usb_hid.c applications/main/bad_usb/helpers/ble_hid_ext_profile.c \
 	applications/main/bad_usb/helpers/ducky_script.c applications/main/bad_usb/helpers/ducky_script_commands.c \
@@ -70,9 +82,8 @@ MOMENTUM_SOURCES := \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/nfc/nfc_poller.c lib/nfc/nfc_listener.c lib/nfc/nfc_scanner.c lib/nfc/protocols/nfc_poller_defs.c \
 	lib/nfc/protocols/nfc_listener_defs.c lib/toolbox/keys_dict.c \
-	applications/main/nfc/helpers/mf_classic_key_cache.c applications/main/nfc/helpers/mf_ultralight_auth.c \
-	applications/main/nfc/helpers/slix_unlock.c applications/main/nfc/helpers/nfc_emv_parser.c \
-	applications/main/nfc/api/gallagher/gallagher_util.c applications/main/nfc/api/mosgortrans/mosgortrans_util.c \
+	applications/main/nfc/helpers/mf_ultralight_auth.c applications/main/nfc/helpers/slix_unlock.c \
+	applications/main/nfc/helpers/nfc_emv_parser.c \
 	applications/services/locale/locale.c lib/datetime/datetime.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
 	applications/main/subghz/helpers/minmea.c applications/main/subghz/helpers/subghz_gps.c \
@@ -90,11 +101,10 @@ MOMENTUM_SOURCES := \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
 
-# These two make a plugin of their own for each kind of card.
 PLUGINS := applications/main/nfc/plugins/supported_cards
-MANY_IN_ONE := $(PLUGINS)/ndef.c $(PLUGINS)/saflok.c
-MOMENTUM_SOURCES += $(filter-out $(MANY_IN_ONE), $(patsubst $(MOMENTUM)/%, %, $(wildcard $(MOMENTUM)/$(PLUGINS)/*.c)))
-VARIANTS := ndef_mfc ndef_slix ndef_t4t ndef_ul saflok_mfc saflok_ul
+MOMENTUM_SOURCES += $(patsubst %, $(PLUGINS)/%.c, aic all_in_one clipper emv itso mykey myki opal sonicare trt ventra)
+# Two more files make a plugin of their own for each kind of card.
+VARIANTS := ndef_slix ndef_t4t ndef_ul saflok_ul
 
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
 	$(filter-out src/nfc_base.c src/nfc_chip.c src/cc1101.c, $(wildcard src/*.c shim/*.c)))
@@ -172,11 +182,9 @@ $(OBJECTS)/variants/$(1)_$(2).o: $(MOMENTUM)/$(PLUGINS)/$(1).c Makefile
 	@gcc $$(THEIRS) $$(SYSROOT) -D$(3) -D$(1)_plugin_ep=$(1)_$(2)_plugin_ep -MMD -c $$< -o $$@
 	@$$(ONLY_ITS_ENTRY) $$@
 endef
-$(eval $(call VARIANT,ndef,mfc,NDEF_PROTO=NDEF_PROTO_MFC))
 $(eval $(call VARIANT,ndef,slix,NDEF_PROTO=NDEF_PROTO_SLIX))
 $(eval $(call VARIANT,ndef,t4t,NDEF_PROTO=NDEF_PROTO_T4T))
 $(eval $(call VARIANT,ndef,ul,NDEF_PROTO=NDEF_PROTO_UL))
-$(eval $(call VARIANT,saflok,mfc,SL_PROTO=SL_PROTO_MFC))
 $(eval $(call VARIANT,saflok,ul,SL_PROTO=SL_PROTO_UL))
 
 # From where the pulses begin, these two drivers are about a timer, whose registers are not here.
@@ -190,6 +198,13 @@ $(OBJECTS)/cc1101/%.o: $(OBJECTS)/cc1101/%.c
 	@gcc -Ishim/cc1101 $(THEIRS) -ffile-prefix-map=$(OBJECTS)/cc1101/= $(SYSROOT) -I$(MOMENTUM)/$(*D) \
 		-I$(MOMENTUM)/lib/drivers -MMD -c $< -o $@
 
+$(HOME_SCREEN:%.c=$(OBJECTS)/theirs/%.o): THEIRS += -include shim/home.h
+
+# It divides by zero when no animation may play. C does not say what comes out, but the program of the release does, and
+# src/packs.c does the same.
+$(OBJECTS)/theirs/applications/services/desktop/animations/animation_manager.o: \
+	THEIRS += -fno-sanitize=integer-divide-by-zero -fno-isolate-erroneous-paths-dereference
+
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='
 
@@ -199,8 +214,8 @@ $(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include fu
 # A Flipper is built without the checks of the strings, and one plugin asks for more letters than a number has.
 $(OBJECTS)/theirs/furi/core/string.o: THEIRS += -DNDEBUG
 
-# These use a variable that never changes where C wants a constant, which gcc only takes when it optimizes.
-$(OBJECTS)/theirs/$(PLUGINS)/banapass.o $(OBJECTS)/variants/ndef_%.o: THEIRS += -O1
+# It uses a variable that never changes where C wants a constant, which gcc only takes when it optimizes.
+$(OBJECTS)/variants/ndef_%.o: THEIRS += -O1
 
 # Bad KB has a profile of its own with the same name.
 $(OBJECTS)/theirs/applications/system/hid_app/helpers/ble_hid_ext_profile.o: \

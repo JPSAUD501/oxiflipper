@@ -10,25 +10,20 @@ use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_rfid as rfid;
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_ports::{self as ports, Desk, Files, Slot, serve};
+use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Pretend, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, JobFound, ProblemCode, Request, RfidAnalyze, RfidKinds, RfidRecord, RfidSend, RfidUnlock, TagCopy,
-    TagCopyPart, TagCopyResultEnd, TagEdit, TagRead, TagReadTechnology, TagReadWay, TagSave, TagSaveOnTaken, TagUse,
+    TagCopyPart, TagCopyResultEnd, TagEdit, TagRead, TagReadTechnology, TagReadWay, TagSave, TagUse,
 };
 use oxiflipper_rfid::{Card, Encoder, Protocol};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, Order, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, Order, SdCard, Told, Work as _};
 
 mod device;
 
 use device::Device;
-
-/// Stands for the permit of the shell: it is made only where there was one, and nobody outside here can make one.
-struct Allowed;
-
-impl ports::Permit for Allowed {}
 
 /// What lives in a `static` of the firmware.
 struct Room {
@@ -46,7 +41,6 @@ async fn work(room: &Room) {
         let (running, Order { work, permit, .. }) = room.jobs.next().await;
         let Work::Rfid(work) = work else { panic!("it is of the 125 kHz area") };
         let (stop, tell) = (running.stop(), running.tell::<rfid::Found>());
-        let permit = permit.map(|_| Allowed);
         let mut coil = room.pretend.coil.clone();
         let clock = &room.pretend.clock;
         let ports = rfid::Ports {
@@ -139,7 +133,7 @@ impl World {
                     self.jobs += 1;
                     Some(self.jobs)
                 };
-                let Some(order) = device.shell.order(begin) else { return };
+                let Some(order) = device.order(begin) else { return };
                 self.begin(order);
                 continue;
             }
@@ -241,18 +235,10 @@ impl Port {
 
     /// Gets to the row with these words and presses OK on it.
     fn choose(&mut self, words: &str) {
-        let look = self.device.shell.look(0);
-        let steps = look.lend(|screen| {
-            use oxiflipper_protocol::oxi::ScreenContent;
-            let ScreenContent::Rows(rows) = screen.content else { panic!("{} has no rows", screen.name) };
-            let at = rows.rows.iter().position(|row| row.is_selected).expect("a row is selected");
-            let want = rows
-                .rows
-                .iter()
-                .position(|row| row.text.is_some_and(|text| text.text == words))
-                .unwrap_or_else(|| panic!("{words} is not in {:?}", screen.name));
-            want.abs_diff(at)
-        });
+        let rows = self.device.rows();
+        let at = rows.iter().position(|(_, is_selected)| *is_selected).expect("a row is selected");
+        let to = rows.iter().position(|(row, _)| row == words).unwrap_or_else(|| panic!("{words} is not in {rows:?}"));
+        let steps = to.checked_sub(at).expect("it is below");
         (0..steps).for_each(|_| self.press(&[Key::Down]));
         self.press(&[Key::Ok]);
     }
@@ -285,6 +271,30 @@ fn a_card_is_read_from_the_coil_and_saved_to_a_file() {
     let file = port.file("lfrfid/Office.rfid").expect("the card is on the SD card");
     assert!(file.contains("Key type: EM4100"), "{file}");
     assert!(file.contains("Data: 12 34 56 78 9A"), "{file}");
+}
+
+#[test]
+fn a_card_that_was_read_waits_for_the_sd_card_and_is_saved_then() {
+    let mut port = Port::new();
+    port.world.hold(a_card(), false);
+    port.open("rfid.read", None);
+    port.wait(4000);
+    port.press(&[Key::Ok]);
+    port.wait(500);
+    port.world.room.pretend.card.pull_out();
+    port.device.shell.sd_card(SdCard::Missing);
+    port.press(&[Key::Ok]);
+    port.wait(800);
+    assert!(port.screen().starts_with("sdcard."), "{}", port.screen());
+
+    port.world.room.pretend.card.put_in();
+    port.world.mount();
+    port.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+    port.wait(500);
+    assert_eq!(port.screen(), "rfid.name");
+    port.press(&[Key::Ok]);
+    port.wait(800);
+    assert!(port.has("lfrfid/Office.rfid"), "{}", port.screen());
 }
 
 #[test]
@@ -395,9 +405,9 @@ fn a_program_saves_a_card_to_a_file() {
     let request = Request::TagSave(TagSave {
         path: "/ext/lfrfid/Agent.rfid",
         kind: "EM4100",
-        number: &NUMBER,
+        uid: &NUMBER,
         as_typed: false,
-        on_taken: TagSaveOnTaken::Refuse,
+        is_numbered: false,
     });
     let JobFound::TagSave(result) = port.ask(&request, 3000).expect("it saves") else { panic!("not a save") };
     assert_eq!(result.path, "/ext/lfrfid/Agent.rfid");
@@ -407,17 +417,17 @@ fn a_program_saves_a_card_to_a_file() {
 #[test]
 fn a_program_takes_a_free_number_when_the_name_is_taken() {
     let mut port = Port::new();
-    port.world.put("lfrfid/Agent.rfid", SOURCE);
+    port.world.put("lfrfid/Home/Agent.rfid", SOURCE);
     let request = Request::TagSave(TagSave {
-        path: "/ext/lfrfid/Agent.rfid",
+        path: "/ext/lfrfid/Home/Agent.rfid",
         kind: "EM4100",
-        number: &NUMBER,
+        uid: &NUMBER,
         as_typed: false,
-        on_taken: TagSaveOnTaken::Number,
+        is_numbered: true,
     });
     let JobFound::TagSave(result) = port.ask(&request, 3000).expect("it saves") else { panic!("not a save") };
-    assert_eq!(result.path, "/ext/lfrfid/Agent 2.rfid", "it is the next free name");
-    assert!(port.has("lfrfid/Agent 2.rfid"));
+    assert_eq!(result.path, "/ext/lfrfid/Home/Agent 2.rfid", "it is the next free name");
+    assert!(port.has("lfrfid/Home/Agent 2.rfid"));
 }
 
 #[test]
@@ -428,13 +438,13 @@ fn a_program_edits_the_number_of_a_saved_card() {
     let request = Request::TagEdit(TagEdit {
         path: "/ext/lfrfid/Source.rfid",
         revision: 0,
-        number: &number,
+        uid: &number,
         as_typed: true,
         from: 0,
         contents: &[],
     });
     let JobFound::TagEdit(result) = port.ask(&request, 3000).expect("it edits") else { panic!("not an edit") };
-    assert_eq!(result.number, &number);
+    assert_eq!(result.uid, &number);
     let file = port.file("lfrfid/Source.rfid").expect("still there");
     assert!(file.contains("Data: AA BB CC DD EE"), "{file}");
 }
@@ -446,7 +456,7 @@ fn a_program_copies_a_card_to_a_blank() {
     let request = Request::TagCopy(TagCopy {
         path: "",
         kind: "EM4100",
-        number: &NUMBER,
+        uid: &NUMBER,
         part: TagCopyPart::Number,
         over: &[],
         password: &[],
@@ -461,7 +471,7 @@ fn a_program_copies_a_card_to_a_blank() {
 fn a_program_counts_a_reader_while_it_is_a_card() {
     let mut port = Port::new();
     port.world.room.pretend.coil.set_reader(true);
-    let request = Request::TagUse(TagUse { path: "", kind: "EM4100", number: &NUMBER, seconds: 1 });
+    let request = Request::TagUse(TagUse { path: "", kind: "EM4100", uid: &NUMBER, seconds: 1 });
     let JobFound::TagUse(result) = port.ask(&request, 3000).expect("it is a card") else { panic!("not a use") };
     assert_eq!(result.asked, 1, "the reader was felt once");
 }
@@ -508,11 +518,13 @@ fn a_program_records_and_sends_a_recording() {
 fn a_program_finds_the_card_in_a_recording() {
     let mut port = Port::new();
     port.world.hold(a_card(), false);
-    let record = Request::RfidRecord(RfidRecord { path: "", seconds: 2, way: TagReadWay::Most });
+    let path = "/ext/lfrfid/Gate.ask.raw";
+    let record = Request::RfidRecord(RfidRecord { path, seconds: 2, way: TagReadWay::Most });
     port.ask(&record, 9000).expect("it records");
+    assert!(port.has("lfrfid/Gate.ask.raw"), "it has the name that the program gave");
     port.wait(1500);
 
-    let analyze = Request::RfidAnalyze(RfidAnalyze { path: "/ext/lfrfid/Record 1.ask.raw" });
+    let analyze = Request::RfidAnalyze(RfidAnalyze { path });
     let JobFound::RfidAnalyze(result) = port.ask(&analyze, 3000).expect("it analyzes") else { panic!("not analyze") };
     assert!(result.waves > 0, "it measured the waves");
     assert_eq!(result.kind, "EM4100", "it found the card");

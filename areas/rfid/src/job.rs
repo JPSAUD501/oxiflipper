@@ -12,10 +12,12 @@ use core::ops::ControlFlow;
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::{self as files, Fault, Field, Header, Place};
-use oxiflipper_ports::{Clock, Coil, Files, Folder, Path, Permit, Random, Saving, Stop, Stopped};
-use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_ports::{Clock, Coil, Files, Folder, Path, Random, Saving, Stop, Stopped};
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_rfid::{Card, CardReader, KINDS, t5577::Password};
 use oxiflipper_storage::Error;
+use oxiflipper_tags::Broken;
+use oxiflipper_ui::{Permit, Work as _, card_code};
 
 use crate::{Found, Work};
 
@@ -24,25 +26,24 @@ mod files_group;
 mod hearing;
 mod sending;
 
-/// What the device lends to a work. `P` is the permit of one that sends or writes a tag; it is `None` for the rest.
-pub struct Ports<'t, P> {
+/// What the device lends to a work.
+pub struct Ports<'t> {
     pub files: Files<'t>,
     pub coil: &'t mut dyn Coil,
     pub clock: &'t dyn Clock,
     pub random: &'t dyn Random,
-    /// None for a work that neither sends nor writes.
-    pub permit: Option<&'t P>,
+    /// None for a work that at most listens.
+    pub permit: Option<&'t Permit>,
 }
 
 /// Does it to its end, or until it is told to stop. What there is to say about a failure was told before this gives its
 /// code, and a stop ends as if it was done.
-pub async fn work<P: Permit>(
-    work: &Work,
-    ports: Ports<'_, P>,
-    stop: &Stop,
-    tell: &Tell<'_, Found>,
-) -> Result<(), ProblemCode> {
+pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
     let Ports { mut files, coil, clock, random, permit } = ports;
+    let permit = permit.filter(|permit| permit.effect() == work.effect());
+    if work.effect() > Effect::Listens && permit.is_none() {
+        return Err(ProblemCode::Refused);
+    }
     let files = &mut files;
     let done = match work {
         Work::Open { path } => stop.race(|| files_group::open(path.as_str(), files, tell)).await,
@@ -51,9 +52,7 @@ pub async fn work<P: Permit>(
         Work::Save { name, card, password, by } => {
             saved(stop.race(|| files_group::save(name.as_str(), card, *password, *by, files, tell)).await, tell).await
         }
-        Work::Keep { path, card, password } => {
-            finish(stop.race(|| files_group::keep(path.as_str(), card, *password, files)).await).await
-        }
+        Work::Keep { path, card } => finish(stop.race(|| files_group::keep(path.as_str(), card, files)).await).await,
         Work::Edit { path, revision, number, as_typed } => {
             stop.race(|| files_group::edit(path.as_str(), *revision, number, *as_typed, files, tell)).await
         }
@@ -127,6 +126,8 @@ pub(crate) enum Trouble {
     Stale,
     /// What a program gave is not a card that its kind can have.
     Bad,
+    /// A recording that ends too soon or makes no sense.
+    Damaged,
     /// The card was slower than the field.
     Late,
     /// The SD card could not keep up with a recording.
@@ -148,29 +149,19 @@ impl From<files::Error> for Trouble {
 impl Trouble {
     async fn tell(self, tell: &Tell<'_, Found>) -> ProblemCode {
         match self {
-            Self::Card(error) => code(error),
+            Self::Card(error) => card_code(error),
             Self::File(error) => {
                 // The screen shows where the file is wrong, and then that it did not open.
                 tell.fact(Found::Broken(error)).await;
-                ProblemCode::Invalid
+                Broken::Inside(error).code()
             }
             Self::Unasked => ProblemCode::Refused,
             Self::Stale => ProblemCode::Changed,
             Self::Bad => ProblemCode::Invalid,
+            Self::Damaged => ProblemCode::Damaged,
             Self::Late => ProblemCode::Failed,
             Self::Slow => ProblemCode::TooLong,
         }
-    }
-}
-
-pub(crate) const fn code(error: Error) -> ProblemCode {
-    match error {
-        Error::Gone => ProblemCode::NoCard,
-        Error::NotFound | Error::NotAFolder => ProblemCode::NotFound,
-        Error::Full | Error::FolderFull | Error::TooLarge => ProblemCode::Full,
-        Error::Exists => ProblemCode::Exists,
-        Error::BadName => ProblemCode::Invalid,
-        _ => ProblemCode::Failed,
     }
 }
 

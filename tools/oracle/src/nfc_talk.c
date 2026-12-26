@@ -2,7 +2,6 @@
 // Momentum's readers and its cards in conversation: with answers from the request, or with each other.
 #include "nfc.h"
 
-#include <applications/main/nfc/helpers/mf_classic_key_cache.h>
 #include <applications/main/nfc/helpers/mf_ultralight_auth.h>
 #include <applications/main/nfc/helpers/slix_unlock.h>
 #include <furi.h>
@@ -16,7 +15,6 @@
 #include <nfc/protocols/iso14443_4a/iso14443_4a_poller.h>
 #include <nfc/protocols/iso14443_4b/iso14443_4b_poller.h>
 #include <nfc/protocols/iso15693_3/iso15693_3_poller.h>
-#include <nfc/protocols/mf_classic/mf_classic_poller.h>
 #include <nfc/protocols/mf_desfire/mf_desfire_poller.h>
 #include <nfc/protocols/mf_plus/mf_plus_poller.h>
 #include <nfc/protocols/mf_ultralight/mf_ultralight_poller.h>
@@ -125,6 +123,12 @@ static NfcCommand ignore(NfcGenericEvent event, void* context) {
     return NfcCommandContinue;
 }
 
+// MIFARE Classic waits (docs/product/parity/README.md, `nfc-classic`), so nothing here speaks it.
+static NfcProtocol spoken(NfcProtocol protocol) {
+    if(protocol == NfcProtocolMfClassic) refuse("a MIFARE Classic is not in here yet");
+    return protocol;
+}
+
 // A card that Momentum plays.
 typedef struct {
     Nfc* radio;
@@ -135,7 +139,7 @@ typedef struct {
 static Card next_card(Words* words) {
     Card card = {.device = next_device(words)};
     if(!card.device) refuse("there is no card in that file");
-    NfcProtocol protocol = nfc_device_get_protocol(card.device);
+    NfcProtocol protocol = spoken(nfc_device_get_protocol(card.device));
     card.radio = nfc_alloc();
     card.listener =
         nfc_listener_alloc(card.radio, protocol, nfc_device_get_data(card.device, protocol));
@@ -212,8 +216,7 @@ static void field_off(void* context) {
 static void next_field(Words* words, const char* what, Field* field) {
     if(strcmp(what, "answers") == 0) {
         field->answers = words;
-    } else if(strcmp(what, "card") == 0 || strcmp(what, "weak-card") == 0) {
-        weak_chance = *what == 'w';
+    } else if(strcmp(what, "card") == 0) {
         field->card = next_card(words);
     } else {
         refuse("a reader does not know %s", what);
@@ -231,13 +234,10 @@ typedef struct {
     NfcProtocol protocol;
     NfcPoller* poller;
     NfcDevice* write;
-    NfcDevice* known;
     bool dictionary;
-    bool nested;
     uint8_t keys[KEYS_CAPACITY];
     size_t keys_size;
     size_t keys_used;
-    MfClassicKeyCache* key_cache;
     MfUltralightAuth* ultralight;
     SlixUnlock* slix;
     FelicaCardKey felica_key;
@@ -253,68 +253,7 @@ static bool next_key(Reader* reader, uint8_t* key, size_t size) {
     return true;
 }
 
-// As nfc_scene_read_poller_callback_mf_classic, nfc_scene_write_poller_callback_mf_classic and
-// nfc_dict_attack_worker_callback of the app answer.
-static NfcCommand on_classic(Reader* reader, const MfClassicPollerEvent* event) {
-    MfClassicPollerEventData* data = event->data;
-    const MfClassicData* now = nfc_poller_get_data(reader->poller);
-    const MfClassicData* write =
-        reader->write ? nfc_device_get_data(reader->write, NfcProtocolMfClassic) : NULL;
-    const MfClassicData* known =
-        reader->known ? nfc_device_get_data(reader->known, NfcProtocolMfClassic) : NULL;
-
-    switch(event->type) {
-    case MfClassicPollerEventTypeRequestMode:
-        if(write) {
-            if(!iso14443_3a_is_equal(now->iso14443_3a_data, write->iso14443_3a_data)) {
-                reader->end = "another card";
-                return NfcCommandStop;
-            }
-            data->poller_mode.mode = MfClassicPollerModeWrite;
-        } else if(reader->dictionary) {
-            data->poller_mode.mode = reader->nested ? MfClassicPollerModeDictAttackEnhanced :
-                                                      MfClassicPollerModeDictAttackStandard;
-            data->poller_mode.data = known ? known : now;
-        } else {
-            data->poller_mode.mode = MfClassicPollerModeRead;
-            if(known) mf_classic_key_cache_load_from_data(reader->key_cache, known);
-        }
-        break;
-    case MfClassicPollerEventTypeRequestReadSector: {
-        MfClassicPollerEventDataReadSectorRequest* wanted = &data->read_sector_request_data;
-        wanted->key_provided = mf_classic_key_cache_get_next_key(
-            reader->key_cache, &wanted->sector_num, &wanted->key, &wanted->key_type);
-        break;
-    }
-    case MfClassicPollerEventTypeRequestSectorTrailer: {
-        uint8_t block = mf_classic_get_sector_trailer_num_by_sector(data->sec_tr_data.sector_num);
-        data->sec_tr_data.sector_trailer_provided = mf_classic_is_block_read(write, block);
-        data->sec_tr_data.sector_trailer = write->block[block];
-        break;
-    }
-    case MfClassicPollerEventTypeRequestWriteBlock: {
-        uint8_t block = data->write_block_data.block_num;
-        data->write_block_data.write_block_provided = mf_classic_is_block_read(write, block);
-        data->write_block_data.write_block = write->block[block];
-        break;
-    }
-    case MfClassicPollerEventTypeRequestKey: {
-        MfClassicKey key = {0};
-        data->key_request_data.key_provided = next_key(reader, key.data, sizeof(key.data));
-        data->key_request_data.key = key;
-        break;
-    }
-    case MfClassicPollerEventTypeNextSector:
-    case MfClassicPollerEventTypeKeyAttackStop:
-        reader->keys_used = 0;
-        break;
-    default:
-        break;
-    }
-    return NfcCommandContinue;
-}
-
-static NfcCommand on_ultralight(Reader* reader, const MfUltralightPollerEvent* event) {
+static void on_ultralight(Reader* reader, const MfUltralightPollerEvent* event) {
     MfUltralightPollerEventData* data = event->data;
     const MfUltralightData* now = nfc_poller_get_data(reader->poller);
     MfUltralightAuth* auth = reader->ultralight;
@@ -358,7 +297,6 @@ static NfcCommand on_ultralight(Reader* reader, const MfUltralightPollerEvent* e
     default:
         break;
     }
-    return NfcCommandContinue;
 }
 
 static void on_type_4_tag(Reader* reader, const Type4TagPollerEvent* event) {
@@ -416,16 +354,6 @@ static const EventName events[NfcProtocolNum][16] = {
          [MfUltralightPollerEventTypeCardLocked] = {"locked", Stop},
          [MfUltralightPollerEventTypeWriteSuccess] = {"written", Stop},
          [MfUltralightPollerEventTypeWriteFail] = {"not written", Stop}},
-    [NfcProtocolMfClassic] =
-        {[MfClassicPollerEventTypeNextSector] = {"next sector", Say},
-         [MfClassicPollerEventTypeFoundKeyA] = {"key A", Say},
-         [MfClassicPollerEventTypeFoundKeyB] = {"key B", Say},
-         [MfClassicPollerEventTypeKeyAttackStart] = {"key elsewhere", Say},
-         [MfClassicPollerEventTypeKeyAttackStop] = {"key nowhere else", Say},
-         [MfClassicPollerEventTypeCardDetected] = {"card", Say},
-         [MfClassicPollerEventTypeCardLost] = {"card lost", Stop},
-         [MfClassicPollerEventTypeSuccess] = READ,
-         [MfClassicPollerEventTypeFail] = {"not written", Stop}},
     [NfcProtocolMfPlus] = {READ, FAILED},
     [NfcProtocolMfDesfire] = {READ, FAILED},
     [NfcProtocolSlix] = {FAILED, {"password wanted", Say}, READ},
@@ -448,14 +376,10 @@ typedef struct {
 static NfcCommand on_event(NfcGenericEvent generic, void* context) {
     Reader* reader = context;
     const AnyEvent* event = generic.event_data;
-    NfcCommand command = NfcCommandContinue;
 
     switch(reader->protocol) {
-    case NfcProtocolMfClassic:
-        command = on_classic(reader, generic.event_data);
-        break;
     case NfcProtocolMfUltralight:
-        command = on_ultralight(reader, generic.event_data);
+        on_ultralight(reader, generic.event_data);
         break;
     case NfcProtocolType4Tag:
         on_type_4_tag(reader, generic.event_data);
@@ -474,7 +398,6 @@ static NfcCommand on_event(NfcGenericEvent generic, void* context) {
     default:
         break;
     }
-    if(command == NfcCommandStop) return command;
 
     const EventName* name = &events[reader->protocol][event->type];
     if(name->meaning == Quiet) return NfcCommandContinue;
@@ -506,7 +429,7 @@ static void put_settings(const Nfc* radio) {
 static NfcProtocol next_protocol(Words* words) {
     const char* name = next_name(words);
     for(NfcProtocol protocol = 0; protocol < NfcProtocolNum; protocol++) {
-        if(strcmp(nfc_device_get_protocol_name(protocol), name) == 0) return protocol;
+        if(strcmp(nfc_device_get_protocol_name(protocol), name) == 0) return spoken(protocol);
     }
     refuse("there is no protocol %s", name);
 }
@@ -561,25 +484,20 @@ static void next_password(Words* words, Reader* reader) {
     }
 }
 
-// `read PROTOCOL [write FILE] [known FILE] [dictionary KEYS] [nested KEYS] [password ...]`, and then what is there:
-// `card FILE`, `weak-card FILE` or `answers ...`.
+// `read PROTOCOL [write FILE] [dictionary KEYS] [password ...]`, and then what is there: `card FILE` or `answers ...`.
 static void read(Words* words) {
     static Reader reader;
     static Field field;
     reader.protocol = next_protocol(words);
-    reader.key_cache = mf_classic_key_cache_alloc();
     reader.ultralight = mf_ultralight_auth_alloc();
     reader.slix = slix_unlock_alloc();
 
     const char* what = next_name(words);
-    while(strcmp(what, "card") != 0 && strcmp(what, "weak-card") != 0 && strcmp(what, "answers") != 0) {
+    while(strcmp(what, "card") != 0 && strcmp(what, "answers") != 0) {
         if(strcmp(what, "write") == 0) {
             reader.write = next_device_of(words, reader.protocol);
-        } else if(strcmp(what, "known") == 0) {
-            reader.known = next_device_of(words, reader.protocol);
-        } else if(strcmp(what, "dictionary") == 0 || strcmp(what, "nested") == 0) {
+        } else if(strcmp(what, "dictionary") == 0) {
             reader.dictionary = true;
-            reader.nested = *what == 'n';
             reader.keys_size = next_hex(words, reader.keys, sizeof(reader.keys));
         } else if(strcmp(what, "password") == 0) {
             next_password(words, &reader);

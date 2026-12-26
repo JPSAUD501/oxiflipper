@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 
 use oxiflipper_golden::{Case, pack_pulses, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
 use crate::{Book, words};
-use oxiflipper_oracle::Oracle;
 
 #[derive(Deserialize)]
 struct Written {

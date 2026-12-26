@@ -43,7 +43,7 @@ const TOOL_DOORS: &[Door] = &[
 const NEW_DOORS: &[Door] = &[
     door(Both("125 kHz", "125 kHz"), Some(Icon::Card), "rfid.add.type", ""),
     door(Both("NFC", "NFC"), Some(Icon::Badge), "nfc.add", ""),
-    door(Both("Contact key", "Chave"), Some(Icon::Key), "ibutton.add.type", ""),
+    door(Both("Contact key", "Chave"), Some(Icon::Key), "ibutton.add", ""),
 ];
 
 const UNLOCK_DOORS: &[Door] = &[

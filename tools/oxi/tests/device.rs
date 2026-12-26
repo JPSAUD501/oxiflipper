@@ -262,8 +262,8 @@ fn what_is_not_marked_as_planned_works() {
         }
         let required = operation.input["required"].as_array().into_iter().flatten().filter_map(Value::as_str);
         let given = |name: &str| match &operation.input["properties"][name] {
-            of if of["type"] == "integer" => json!(1),
-            of if of["contentEncoding"] == "base64" => json!("AQID"),
+            field if field["type"] == "integer" => json!(1),
+            field if field["contentEncoding"] == "base64" => json!("AQID"),
             _ => json!("/ext/infrared/Television.ir"),
         };
         let arguments: Value = required.map(|name| (name.to_owned(), given(name))).collect();

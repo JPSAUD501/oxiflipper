@@ -9,13 +9,14 @@
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Change, Data, Place, Update};
-use oxiflipper_ports::{Blanking, Clock, Coil, Files, Heard, Permit, Random, Reading, Stop};
+use oxiflipper_ports::{Blanking, Clock, Coil, Files, Heard, Random, Reading, Stop};
 use oxiflipper_rfid::{
     Card, Demodulation, Progress, Reader, Writing,
     t5577::{self, Password},
 };
 use oxiflipper_signal::Pulse;
 use oxiflipper_tags::Copied;
+use oxiflipper_ui::Permit;
 
 use super::{PASSWORD_FIELD, Trouble, place};
 use crate::{Found, Unlocked};
@@ -42,7 +43,7 @@ pub async fn suggest(random: &dyn Random, tell: &Tell<'_, Found>) -> Result<(), 
 /// Writes one blank, both ways, and reads it back, for at most a few rounds. It says which chip took the card, or why
 /// none did. The password, when there is one, is kept in the card's file after the write worked.
 #[allow(clippy::too_many_arguments, reason = "a write touches the coil, the clock, the files and the person's answer")]
-pub async fn copy<P: Permit>(
+pub async fn copy(
     card: &Card,
     there: Option<Card>,
     old: Password,
@@ -52,7 +53,7 @@ pub async fn copy<P: Permit>(
     coil: &mut dyn Coil,
     clock: &dyn Clock,
     files: &mut Files<'_>,
-    permit: Option<&P>,
+    permit: Option<&Permit>,
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
@@ -130,12 +131,12 @@ pub async fn copy<P: Permit>(
 }
 
 /// Writes the gaps and reads the card back, with the field never dropping in between.
-async fn write_and_read<P: Permit>(
+async fn write_and_read(
     gaps: &mut impl Iterator<Item = Pulse>,
     demod: Demodulation,
     coil: &mut dyn Coil,
     clock: &dyn Clock,
-    permit: &P,
+    permit: &Permit,
 ) -> Result<Option<Card>, Trouble> {
     let mut blanking = Blanking::new(coil, permit, demod.field());
     blanking.write(gaps).await.map_err(|_| Trouble::Late)?;
@@ -199,14 +200,14 @@ const FROM_FILE: usize = 256;
 /// Tries one password after another on a locked T5577, and says which one opened it. The given ones come first, then,
 /// when `and_known`, the ones that copiers are known to use and the lines of the person's `passwords.txt`.
 #[allow(clippy::too_many_arguments, reason = "an unlock reads the coil, the clock, the files and the person's answer")]
-pub async fn unlock<P: Permit>(
+pub async fn unlock(
     there: Option<Card>,
     first: crate::First,
     and_known: bool,
     coil: &mut dyn Coil,
     clock: &dyn Clock,
     files: &mut Files<'_>,
-    permit: Option<&P>,
+    permit: Option<&Permit>,
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
@@ -251,13 +252,13 @@ pub async fn unlock<P: Permit>(
 }
 
 /// Reads the passwords of `/ext/lfrfid/passwords.txt` into `all`, as many as there is room for. Gives how many were
-/// read and how many lines were no password and were passed over. No file is no passwords, not a failure.
+/// read and how many lines were no password and were passed over. No file, or no SD card, is no passwords, not a failure.
 async fn read_passwords(all: &mut [u32; FROM_FILE], files: &mut Files<'_>) -> Result<(usize, u32), Trouble> {
     use core::ops::ControlFlow;
 
     let mut file = match files.open(place("/ext/lfrfid/passwords.txt")?).await {
         Ok(file) => file,
-        Err(oxiflipper_storage::Error::NotFound) => return Ok((0, 0)),
+        Err(oxiflipper_storage::Error::NotFound | oxiflipper_storage::Error::Gone) => return Ok((0, 0)),
         Err(error) => return Err(error.into()),
     };
     let mut count = 0;

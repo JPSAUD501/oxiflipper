@@ -180,9 +180,10 @@ pub enum Work {
     /// Looks for names that nothing has.
     Names { wanted: Wanted },
     /// Makes a file, and never in the place of another one.
+    /// The name is a path without its ending when a program gives it.
     Save { name: Line, card: Card, password: Password, by: Saved },
     /// Changes the card of a file.
-    Keep { path: Line, card: Card, password: Password },
+    Keep { path: Line, card: Card },
     /// A program changes the number of a saved card: it opens the file to learn the kind, builds the new card, and keeps
     /// the other lines. CHANGED when the file is not what was read.
     Edit { path: Line, revision: u32, number: Raw, as_typed: bool },

@@ -110,7 +110,6 @@ fn found(give: Give<'_>) {
     give("other-kind", broken_file(Why::File(error(1, Fault::OtherKind))));
     give("newer", broken_file(Why::File(error(2, Fault::OtherVersion(3)))));
     give("unknown", broken_file(Why::File(error(3, Fault::Unknown))));
-    give("no-card", broken_file(Why::Code(ProblemCode::NoCard)));
     give("gone", broken_file(Why::Code(ProblemCode::NotFound)));
     let fault = |error| saved(GATE, ds1990(), Screen::Fault { error, scroll: Scroll::default() });
     give("", fault(error(4, Fault::NotHex)));
@@ -140,8 +139,7 @@ fn kept(give: Give<'_>) {
     give("", saved(GATE, ds1990(), Screen::Saved { is_new: true }));
     give("again", saved(GATE, ds1990(), Screen::Saved { is_new: false }));
     let not = |why| new(ds1990(), Screen::NotSaved { why, keep: Some(keep()) });
-    give("", not(ProblemCode::NoCard));
-    give("full", not(ProblemCode::Full));
+    give("", not(ProblemCode::Failed));
     let edit = Keep::Edit { edit: Edit::Number { bytes: Piece::NOTHING, as_typed: true }, line: None };
     give("changed", saved(GATE, ds1996(), Screen::NotSaved { why: ProblemCode::Changed, keep: Some(edit) }));
 }

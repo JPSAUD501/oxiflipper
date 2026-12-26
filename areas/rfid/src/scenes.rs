@@ -5,12 +5,12 @@
 
 use oxiflipper_design::{Alphabet, Dial, Keyboard, Line, Scroll, Text};
 use oxiflipper_files::{Error, Fault};
-use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_protocol::oxi::{ProblemCode, TagCopyResultEnd};
 use oxiflipper_rfid::{Card, Protocol};
 use oxiflipper_tags::{Broken, Copied, Copying, Doors, Hearing, Naming, Reader, Ready, There};
 
 use crate::{
-    Half, Hand, InHand, Kind, Place, Recording, Rfid, Unlocked, What, Work,
+    Done, Half, Hand, InHand, Kind, Place, Recording, Rfid, Unlocked, What, Work, Written,
     card::{kinds_page, with_number, wrong},
     screen::{Purpose, Recordings, Screen, Then},
 };
@@ -54,11 +54,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     give("", read(naming(5)));
     let name = Line::of("Escritório");
     give("", read(Screen::Saved { name: name.clone(), problem: None }));
-    for (words, code) in
-        [("no-card", ProblemCode::NoCard), ("full", ProblemCode::Full), ("failed", ProblemCode::Failed)]
-    {
-        give(words, read(Screen::Saved { name: name.clone(), problem: Some(code) }));
-    }
+    give("failed", read(Screen::Saved { name, problem: Some(ProblemCode::Failed) }));
 
     give("", saved(Screen::At(Place::Ready)));
     let long = InHand { path: Some(Line::of(LONG)), ..office.clone() };
@@ -115,6 +111,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     let dial = |text| Screen::Dial { dial: Dial::new(text), at: 0 };
     give("", Rfid { draft: Some(office.card), ..saved(dial("012")) });
     give("too-much", Rfid { draft: Some(office.card), ..saved(dial("912")) });
+    let animal = Screen::Dial { dial: Dial::new("123456789012"), at: 1 };
+    give("animal", Rfid { draft: Some(pet.card), ..nothing(animal) });
     let awid = card(Protocol::Awid, &[])?;
     give("", Rfid { draft: Some(awid), ..nothing(crate::bytes_of(&awid)) });
 
@@ -136,12 +134,12 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     }
 
     let mut recordings = Recordings::on_row(1);
-    (recordings.count, recordings.is_asking) = (Some(2), false);
-    recordings.put(0, recording("Gravação 1", [true, true]));
-    recordings.put(1, recording("Portão novo", [true, false]));
+    recordings.window.put(0, recording("Gravação 1", [true, true]));
+    recordings.window.put(1, recording("Portão novo", [true, false]));
+    recordings.window.ends(2);
     give("", nothing(Screen::Recordings(recordings)));
     let mut none = Recordings::on_row(0);
-    (none.count, none.is_asking) = (Some(0), false);
+    none.window.ends(0);
     give("empty", nothing(Screen::Recordings(none)));
     let one = |has, screen| Rfid::new(Hand::Recording(recording("Gravação 1", has)), screen);
     let both = [true, true];
@@ -149,9 +147,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     give("", nothing(Screen::Record { percent: 30 }));
     give("second", nothing(Screen::Record { percent: 70 }));
     give("", one(both, Screen::Recorded { problem: None }));
-    for (words, code) in
-        [("no-card", ProblemCode::NoCard), ("slow", ProblemCode::TooLong), ("failed", ProblemCode::Failed)]
-    {
+    for (words, code) in [("slow", ProblemCode::TooLong), ("failed", ProblemCode::Failed)] {
         give(words, nothing(Screen::Recorded { problem: Some(code) }));
     }
     give("", one(both, Screen::At(Place::Recording(0))));
@@ -171,6 +167,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     give("sending", read(Screen::Running { work: Work::Use { what: What::Card(fob), seconds: 0 }, done: false }));
     give("working", nothing(Screen::Running { work: Work::Suggest, done: false }));
     give("done", nothing(Screen::Running { work: Work::Suggest, done: true }));
+    let done = Done::Written(Written { end: TagCopyResultEnd::NoChange, ..Written::default() });
+    give("failed", Rfid { done, ..nothing(Screen::Running { work: Work::Suggest, done: true }) });
     give("", nothing(Screen::Kinds(kinds_page(0))));
 
     let file = |screen| Rfid::new(Hand::File(Line::of(OFFICE)), screen);
@@ -182,6 +180,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
         ("type", error(3, Fault::Unknown)),
         ("version", error(2, Fault::OtherVersion(9))),
         ("other", error(1, Fault::OtherKind)),
+        ("damaged", Broken::Outside(ProblemCode::Damaged)),
         ("gone", Broken::Outside(ProblemCode::NotFound)),
         ("not-yet", Broken::Elsewhere(ProblemCode::Unsupported)),
     ] {

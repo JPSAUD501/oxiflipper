@@ -197,52 +197,43 @@ ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nSSID
 memory: 0310D1010C55046578616D706C652E6F7267FE
 ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org\n"
 slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: URL\nhttps://example.org\n"
-classic: "\x1B#NDEF Format Data\nCard: Mifare Classic 1K\n\x1B*> M1-R1: URL\nhttps://example.org\n"
 
 [a card with two messages]
 memory: 0310D1010C55046578616D706C652E6F7267030CD101085402656E48656C6C6FFE
 ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org\n\n\x1B*> M2-R1: Text\nHello\n"
 slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: URL\nhttps://example.org\n\n\x1B*> M2-R1: Text\nHello\n"
-classic: "\x1B#NDEF Format Data\nCard: Mifare Classic 1K\n\x1B*> M1-R1: URL\nhttps://example.org\n\n\x1B*> M2-R1: Text\nHello\n"
 
 [a card that starts with other things]
 memory: 00000103A00C34FD02ABCD0310D1010C55046578616D706C652E6F7267FE
 ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org\n"
 slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: URL\nhttps://example.org\n"
-classic: "\x1B#NDEF Format Data\nCard: Mifare Classic 1K\n\x1B*> M1-R1: URL\nhttps://example.org\n"
 
 [a card with an empty message]
 memory: 0300FE
 ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1: Empty\n"
 slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1: Empty\n"
-classic: "\x1B#NDEF Format Data\nCard: Mifare Classic 1K\n\x1B*> M1: Empty\n"
 
 [a card with a length of three bytes]
 memory: 03FF0010D1010C55046578616D706C652E6F7267FE
 ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org\n"
 slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: URL\nhttps://example.org\n"
-classic: "\x1B#NDEF Format Data\nCard: Mifare Classic 1K\n\x1B*> M1-R1: URL\nhttps://example.org\n"
 
 [a card without an end]
 memory: 0310D1010C55046578616D706C652E6F7267
 ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org\n"
 slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: URL\nhttps://example.org\n"
-classic: "\x1B#NDEF Format Data\nCard: Mifare Classic 1K\n\x1B*> M1-R1: URL\nhttps://example.org\n"
 
 [a card with something that nobody knows]
 memory: 4201000310D1010C55046578616D706C652E6F7267FE
 ntag: no
 slix: no
-classic: no
 
 [a card with a message over several blocks]
 memory: 0343D1013F5402656E616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161FE
 ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: Text\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
 slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: Text\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
-classic: "\x1B#NDEF Format Data\nCard: Mifare Classic 1K\n\x1B*> M1-R1: Text\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
 
 [a card with a message that is longer than it]
 memory: 03FED101FA5402656E
 ntag: no
 slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: Text\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00    |. . .\n"
-classic: "\x1B#NDEF Format Data\nCard: Mifare Classic 1K\n\x1B*> M1-R1: Text\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00    |. . .\n"

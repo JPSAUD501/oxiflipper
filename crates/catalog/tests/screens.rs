@@ -8,7 +8,7 @@ use oxiflipper_catalog::System;
 use oxiflipper_design::{Fit, HOLD, Key, Takes, Text, Turn};
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_gallery::Child;
-use oxiflipper_protocol::oxi::{ScreenAction, ScreenContent, ScreenSays};
+use oxiflipper_protocol::oxi::{ProblemCode, ScreenAction, ScreenContent, ScreenSays};
 use oxiflipper_ui::{
     Both, By, Ending, Groups, Language, Settings, Told, Work as _, groups, options,
     options::{Kind, Number, Rgb, Setting, Unset},
@@ -28,13 +28,9 @@ fn each_scene(mut give: impl FnMut(&str, Device)) {
 
 /// Gives each scene in each way to hold the device and in each language, with what to call it.
 fn each_new_scene(mut give: impl FnMut(&str, Device)) {
+    each_of_an_area(&mut give);
     for turn in Turn::ALL {
         for language in Language::ALL {
-            System::scenes(&mut |words, system| {
-                let mut device = Device::new(system, turn, language);
-                let name = format!("{} {words}, {turn:?}, {language:?}", device.screen());
-                give(&name, device);
-            });
             for guest in System::guests() {
                 let mut device = Device::new(System::default(), turn, language);
                 assert!(device.shell.come(guest.scene()).is_ok(), "there is room for one");
@@ -42,6 +38,19 @@ fn each_new_scene(mut give: impl FnMut(&str, Device)) {
                 let name = format!("{}, {turn:?}, {language:?}", device.screen());
                 give(&name, device);
             }
+        }
+    }
+}
+
+/// Without what comes over them.
+fn each_of_an_area(mut give: impl FnMut(&str, Device)) {
+    for turn in Turn::ALL {
+        for language in Language::ALL {
+            System::scenes(&mut |words, system| {
+                let mut device = Device::new(system, turn, language);
+                let name = format!("{} {words}, {turn:?}, {language:?}", device.screen());
+                give(&name, device);
+            });
         }
     }
 }
@@ -69,9 +78,11 @@ fn each_screen_has_a_name_that_no_other_one_has() {
         let mut device = Device::new(system, Turn::Landscape, Language::English);
         let name = (device.screen(), words);
         assert!(names.insert(name.clone()), "there are two of {name:?}");
-        let is_known = System::cards().any(|card| {
-            name.0.strip_prefix(card.name).is_some_and(|screen| screen.is_empty() || screen.starts_with('.'))
-        });
+        // What is wrong with the card is said over whatever is open.
+        let is_known = System::cards()
+            .map(|card| card.name)
+            .chain(["sdcard"])
+            .any(|area| name.0.strip_prefix(area).is_some_and(|screen| screen.is_empty() || screen.starts_with('.')));
         assert!(is_known, "{name:?} is of no area");
     });
 }
@@ -93,23 +104,25 @@ fn what_an_area_offers_opens_by_its_name() {
 fn a_program_reads_what_the_person_sees() {
     each_scene(|name, mut device| {
         let frame = device.shell.draw();
-        // A long list comes in parts, and the selected row may be in any of them.
+        // A long list is read in parts.
         let mut first = 0;
         let told = loop {
             let (told, next) = device.shell.look(first).lend(|screen| {
-                // The key OK of a pad is a row too.
                 let (of_rows, next) = match screen.content {
-                    ScreenContent::Rows(rows) => (
-                        rows.rows.iter().find(|row| row.is_selected || row.value == "OK").and_then(|row| row.ok),
-                        rows.first as usize + rows.rows.len(),
-                    ),
-                    _ => (None, first),
+                    ScreenContent::Rows(rows) => {
+                        // The key OK of a pad is a row too.
+                        let row = rows.rows.iter().find(|row| row.is_selected || row.value == "OK");
+                        let next = first + rows.rows.len();
+                        (
+                            row.and_then(|row| row.ok),
+                            Some(next).filter(|next| row.is_none() && *next < rows.count as usize),
+                        )
+                    }
+                    _ => (None, None),
                 };
                 (of_rows.or(screen.ok).map(|ScreenAction { is_held, sends, .. }| (is_held, sends)), next)
             });
-            if told.is_some() || next == first {
-                break told;
-            }
+            let Some(next) = next else { break told };
             first = next;
         };
         // The keyboard says what its own keys do.
@@ -137,7 +150,10 @@ fn a_program_can_choose_whatever_it_reads() {
                     let mut device = Device::new(system, Turn::Landscape, Language::English);
                     let look = device.shell.look(0);
                     let done = device.shell.choose(look.revision(), node);
-                    assert_eq!(done, Ok(()), "{} {words}, {node}", look.name());
+                    // What is for the person alone is refused, in whatever way a program asks for it.
+                    let is_for_person = done == Err(ProblemCode::Refused)
+                        && device.shell.press_key(0, Key::Ok, false) == Err(ProblemCode::Refused);
+                    assert!(done.is_ok() || is_for_person, "{} {words}, {node}: {done:?}", look.name());
                 }
                 scene += 1;
             });
@@ -147,12 +163,18 @@ fn a_program_can_choose_whatever_it_reads() {
 
 #[test]
 fn back_leads_out_of_every_screen() {
-    const MOST: usize = 6;
+    const MOST: usize = 8;
     each_scene(|name, mut device| {
+        // Its work ends it, and no key.
+        if device.shell.look(0).lend(|screen| screen.says) == ScreenSays::Critical {
+            return;
+        }
         for _ in 0..MOST {
             press(&mut device, Key::Back);
         }
-        assert_eq!(device.screen(), "home.dolphin", "{name}");
+        // There is nothing behind the first thing that a new device asks.
+        let is_first = name.starts_with("home.start.") && device.screen() == "home.start.language";
+        assert!(is_first || device.screen() == "home.dolphin", "{name} ends at {}", device.screen());
     });
 }
 
@@ -181,8 +203,10 @@ fn turning_it_back_keeps_the_hand_that_holds_it() {
     ] {
         let mut device = Device::new(System::default(), hand, Language::English);
         device.shell.settings.is_left_handed = hand == Turn::LeftHanded;
-        [Key::Ok, Key::Up, Key::Ok, Key::Down].into_iter().for_each(|key| press(&mut device, key));
-        assert_eq!(device.screen(), "settings");
+        assert_eq!(device.shell.open("settings.display", None), Ok(()));
+        // A key does nothing right after a program changed the picture.
+        device.wait_and(1_000, &mut |_| {});
+        press(&mut device, Key::Down);
         (0..steps).for_each(|_| device.press_for(key, length, &mut |_| {}));
         assert!(device.shell.settings.turn == Turn::Portrait, "{key:?} {steps}");
         let turns = [turn(&mut device), turn(&mut device), turn(&mut device)];
@@ -193,9 +217,9 @@ fn turning_it_back_keeps_the_hand_that_holds_it() {
 #[test]
 fn the_back_that_stops_a_program_does_not_leave_the_screen_too() {
     let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
-    assert_eq!(device.shell.open("settings.about", None), Ok(()));
+    assert_eq!(device.shell.open("settings.display", None), Ok(()));
     press(&mut device, Key::Back);
-    assert_eq!(device.screen(), "settings.about");
+    assert_eq!(device.screen(), "settings.display");
     press(&mut device, Key::Back);
     assert_eq!(device.screen(), "settings");
 }
@@ -204,12 +228,14 @@ fn the_back_that_stops_a_program_does_not_leave_the_screen_too() {
 #[test]
 fn a_work_that_is_over_leaves_no_screen_that_says_it_goes_on() {
     let mut works = HashSet::new();
-    each_new_scene(|name, mut device| {
+    each_of_an_area(|name, mut device| {
         let Some(order) = device.shell.order(|_| Some(1)) else { return };
-        works.insert(order.work.name());
+        let work = order.work.name();
+        works.insert(work);
         device.shell.tell(order.number, Told::Over(Ending::Stopped));
         assert_eq!(device.shell.look(0).lend(|screen| screen.says), ScreenSays::Nothing, "{name}");
-        assert!(device.shell.order(|_| Some(2)).is_none(), "{name}");
+        // Where it leads back to may have work of its own.
+        assert!(device.shell.order(|_| Some(2)).is_none_or(|next| next.work.name() != work), "{name}");
     });
     assert!(works.contains("infrared.learn") && works.contains("files.list"), "{works:?}");
 }

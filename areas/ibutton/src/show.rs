@@ -23,7 +23,7 @@ impl Does {
             Self::CopyMemory => w::COPY_MEMORY,
             Self::Number => w::NUMBER,
             Self::Memory => w::MEMORY,
-            Self::Details => w::DETAILS,
+            Self::Details => common::DETAILS,
             Self::Again => w::AGAIN,
             Self::Rename => w::RENAME,
             Self::Favorite => w::FAVORITE,
@@ -43,13 +43,11 @@ const fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> M
 /// Why something was not saved, or did not open.
 const fn why(code: ProblemCode) -> Both {
     match code {
-        ProblemCode::NoCard => w::NO_CARD,
-        ProblemCode::Full => w::FULL,
         ProblemCode::NotFound => w::GONE,
         ProblemCode::Changed => w::CHANGED,
         ProblemCode::Exists => w::IN_USE,
         ProblemCode::Unsupported => w::UNKNOWN_TYPE,
-        ProblemCode::Busy => common::TOO_MANY,
+        ProblemCode::TooManyOpen => common::TOO_MANY,
         _ => w::NOTHING,
     }
 }
@@ -160,7 +158,7 @@ impl Ibutton {
                 let list = List { count: NAMES + 1, selected: *selected, row: &row, empty: None };
                 let content = match numbers {
                     Some(_) => Content::List(list),
-                    None => Content::Loading(sight.say(w::OPENING)),
+                    None => Content::Loading(sight.say(common::OPENING)),
                 };
                 to.view("name", &View::new(sight.say(w::SAVE_AS), content));
             }
@@ -178,27 +176,27 @@ impl Ibutton {
             }
             Screen::NotSaved { why: code, keep } => {
                 let content = Content::Message(warning(sight.say(w::NOT_SAVED), sight.say(why(*code))));
-                let again = Action::press(sight.say(w::TRY_AGAIN));
+                let again = Action::press(sight.say(common::TRY_AGAIN));
                 // To write again to what somebody else changed would only fail again.
                 let is_hopeless = matches!((code, keep), (ProblemCode::Changed, Some(Keep::Edit { .. })));
                 let action = (!is_hopeless).then_some(if keep.is_some() { again.commits() } else { again });
                 to.view("not-saved", &View { action, ..View::new(title, content) });
             }
             Screen::Opening { .. } => {
-                to.view("opening", &View::new(title, Content::Loading(sight.say(w::OPENING))));
+                to.view("opening", &View::new(title, Content::Loading(sight.say(common::OPENING))));
             }
             Screen::Ready => {
                 let picture = Picture::Icon(Icon::Key);
                 let content = Content::Invite(message(picture, sight.say(w::PRESS_OK), sight.say(w::THEN_HOLD)));
                 let action = Some(Action::press(sight.say(common::USE)).sends());
-                let more = Some(sight.say(w::DETAILS));
+                let more = Some(sight.say(common::DETAILS));
                 to.view("ready", &View { action, more, ..View::new(title, content) });
             }
             Screen::Using { .. } => {
                 let (heading, body) =
                     if self.served > 0 { (w::ASKED, w::HOLD_STILL) } else { (w::ON, w::HOLD_TO_READER) };
                 let message = message(Picture::Emitting(Icon::Key), sight.say(heading), sight.say(body));
-                let more = Some(sight.say(w::DETAILS));
+                let more = Some(sight.say(common::DETAILS));
                 to.view("use", &View { back: stop, more, ..View::new(title, Content::Message(message)) });
             }
             Screen::Details { scroll, .. } => self.show_details(to, sight, scroll),
@@ -245,13 +243,13 @@ impl Ibutton {
                 };
                 let heading = sight.say(heading);
                 let content = Content::Message(if is_done { check(heading, body) } else { warning(heading, body) });
-                let action = Some(Action::press(sight.say(if is_done { w::ANOTHER } else { w::TRY_AGAIN })));
+                let action = Some(Action::press(sight.say(if is_done { w::ANOTHER } else { common::TRY_AGAIN })));
                 let name = if *part == Part::Number { "copy.over" } else { "memory.over" };
                 to.view(name, &View { action, ..View::new(title, content) });
             }
             Screen::Data { line, window, .. } => {
                 let Some(window) = window else {
-                    return to.view("data", &View::new(title, Content::Loading(sight.say(w::OPENING))));
+                    return to.view("data", &View::new(title, Content::Loading(sight.say(common::OPENING))));
                 };
                 let count = self.memory();
                 let place = w::place_of(*line, count, language);
@@ -270,11 +268,11 @@ impl Ibutton {
             Screen::Broken { why: reason, .. } => {
                 let words = match reason {
                     Why::File(error) => w::why_broken(*error),
-                    Why::Code(ProblemCode::Invalid) => w::DAMAGED,
+                    Why::Code(ProblemCode::Damaged) => w::DAMAGED,
                     Why::Code(code) => why(*code),
                 };
                 let content = Content::Message(warning(sight.say(w::DOES_NOT_OPEN), sight.say(words)));
-                let action = matches!(reason, Why::File(_)).then(|| Action::press(sight.say(w::DETAILS)));
+                let action = matches!(reason, Why::File(_)).then(|| Action::press(sight.say(common::DETAILS)));
                 to.view("broken", &View { action, ..View::new(title, content) });
             }
             Screen::Fault { error, scroll } => {

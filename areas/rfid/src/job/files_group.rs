@@ -112,9 +112,9 @@ pub async fn save<'f>(
         }
     }
     let file = file_of(name.as_str());
-    let mut saving = files.save(CARDS.path(file.as_str())?).await?;
+    let mut saving = files.save(place(file.as_str())?).await?;
     write_card(&mut saving, card, password).await?;
-    Ok(Some((saving, Line::from_format(format_args!("/ext/lfrfid/{}", file.as_str())))))
+    Ok(Some((saving, file)))
 }
 
 /// A program changes the number of a saved card. It opens the file to learn the kind and its revision, builds the new
@@ -136,7 +136,7 @@ pub async fn edit(
     if !as_typed && wrong(&card).is_some() {
         return Err(Trouble::Bad);
     }
-    if let Some(saving) = keep(path, &card, password, files).await? {
+    if let Some(saving) = keep(path, &card, files).await? {
         saving.finish().await.map_err(Trouble::Card)?;
     }
     // The file is whole, so the program is told the card it now holds.
@@ -158,12 +158,7 @@ async fn free_number(name: &str, files: &mut Files<'_>) -> Result<u8, Trouble> {
 
 /// Changes the card of a file, and keeps its other lines, such as the password, as they were. It is there once the
 /// answer is finished.
-pub async fn keep<'f>(
-    path: &str,
-    card: &Card,
-    _password: Password,
-    files: &'f mut Files<'_>,
-) -> Result<Option<Saving<'f>>, Trouble> {
+pub async fn keep<'f>(path: &str, card: &Card, files: &'f mut Files<'_>) -> Result<Option<Saving<'f>>, Trouble> {
     let path = place(path)?;
     let mut file = files.open(path).await?;
     let mut update: Update<'_, 2> = Update::new([
@@ -186,7 +181,7 @@ pub async fn keep<'f>(
 pub async fn recordings(first: u16, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
     /// How many names wait to be looked at between two lists.
     const AT_ONCE: usize = 8;
-    let window = first..first.saturating_add(Recordings::ROWS as u16);
+    let window = first..first.saturating_add(Recordings::ROOM);
     let folder = CARDS.itself();
     let mut from = Some(From::default());
     let mut at = 0;
@@ -227,10 +222,10 @@ pub async fn recordings(first: u16, files: &mut Files<'_>, tell: &Tell<'_, Found
 /// half of a recording whose first half is there too. Its path is the whole one, so that it can be sent later.
 async fn canonical(name: &str, files: &mut Files<'_>) -> Result<Option<Recording>, Trouble> {
     let Some(bare) = Recording::of(name) else { return Ok(None) };
-    let path = Line::from_format(format_args!("/ext/lfrfid/{}", bare.path.as_str()));
+    let path = Line::from_format(format_args!("{SAVED_IN}{}", bare.path.as_str()));
     let mut has = [false; 2];
     for (half, flag) in Half::ALL.into_iter().zip(&mut has) {
-        let file = Line::from_format(format_args!("{}{}", bare.path.as_str(), half.end()));
+        let file = Line::from_format(format_args!("{}{}", path.as_str(), half.end()));
         *flag = exists(files, file.as_str()).await?;
     }
     // The first half stands for the pair; a recording that has only the second half stands for itself.
@@ -238,18 +233,22 @@ async fn canonical(name: &str, files: &mut Files<'_>) -> Result<Option<Recording
     Ok((is_first || !has[0]).then_some(Recording { path, has }))
 }
 
-/// Whether a file of this name is in the folder.
-pub(super) async fn exists(files: &mut Files<'_>, file: &str) -> Result<bool, Trouble> {
-    match files.stat(CARDS.path(file)?).await {
+/// Whether this file is there.
+pub(super) async fn exists(files: &mut Files<'_>, path: &str) -> Result<bool, Trouble> {
+    match files.stat(place(path)?).await {
         Ok(_) => Ok(true),
         Err(Error::NotFound) => Ok(false),
         Err(error) => Err(error.into()),
     }
 }
 
-/// The name of a `.rfid` file, from the one the person knows.
+/// The start of the path of whatever a person saves here.
+pub(super) const SAVED_IN: &str = "/ext/lfrfid/";
+
+/// Where the file of a card is. The person only gives it a name, and a program says the folder too.
 fn file_of(name: &str) -> Line {
-    Line::from_format(format_args!("{name}.rfid"))
+    let folder = if name.starts_with("/ext/") { "" } else { SAVED_IN };
+    Line::from_format(format_args!("{folder}{name}.rfid"))
 }
 
 /// Writes the card and, when it has one, the password that only our files keep.

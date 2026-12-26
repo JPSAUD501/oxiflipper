@@ -1,0 +1,16 @@
+{
+  "name": "device.off",
+  "description": "Turns the device off, and the connection ends. Nothing turns it on again but the person.",
+  "effect": "CHANGES",
+  "isPlanned": true,
+  "tool": "settings_change",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

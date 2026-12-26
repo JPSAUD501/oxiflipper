@@ -5,10 +5,10 @@
 
 use oxiflipper_app::Tell;
 use oxiflipper_files::Fault;
-use oxiflipper_ports::{Clock, Coil, Files, Loading, Path, Permit, Stop};
+use oxiflipper_ports::{Clock, Coil, Files, Loading, Path, Stop};
 use oxiflipper_rfid::{RawError, RawReader};
 use oxiflipper_signal::Pulse;
-use oxiflipper_storage::Error;
+use oxiflipper_ui::Permit;
 
 use super::{Trouble, place, read_card};
 use crate::{Found, What};
@@ -20,13 +20,13 @@ const TAIL: u64 = 250;
 
 /// The device is a card, until `seconds` pass or it is stopped. 0 seconds is until it is stopped. It says whether a
 /// reader's field is felt, so the screen can show it and a program can count how often one came near.
-pub async fn use_card<P: Permit>(
+pub async fn use_card(
     what: &What,
     seconds: u64,
     coil: &mut dyn Coil,
     clock: &dyn Clock,
     files: &mut Files<'_>,
-    permit: Option<&P>,
+    permit: Option<&Permit>,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let permit = permit.ok_or(Trouble::Unasked)?;
@@ -61,13 +61,13 @@ pub async fn use_card<P: Permit>(
 /// Plays a recording again and again, until `seconds` pass or it is stopped. 0 seconds is until it is stopped. It says
 /// once if the SD card is too slow, and counts how often that was, and how long it played.
 #[allow(clippy::too_many_arguments, reason = "a send touches the coil, the clock, the files, the stop and the answer")]
-pub async fn send<P: Permit>(
+pub async fn send(
     path: &str,
     seconds: u64,
     coil: &mut dyn Coil,
     clock: &dyn Clock,
     files: &mut Files<'_>,
-    permit: Option<&P>,
+    permit: Option<&Permit>,
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
@@ -102,18 +102,18 @@ async fn validate(path: Path<'_>, files: &mut Files<'_>) -> Result<(), Trouble> 
     for byte in bytes.get(..read).unwrap_or_default() {
         raw.feed(*byte).map_err(trouble_of)?;
     }
-    raw.header().map(drop).ok_or(Trouble::Card(Error::Corrupt))
+    raw.header().map(drop).ok_or(Trouble::Damaged)
 }
 
-/// A `.raw` of another kind or version says so plainly, so the person is not told the SD card is at fault for a file
-/// that is simply not a 125 kHz recording. What is truly truncated or malformed stays a card error.
+/// A `.raw` of another kind or version says so, and one that is cut or makes no sense is damaged: the SD card is not at
+/// fault for any of them.
 fn trouble_of(error: RawError) -> Trouble {
     match error {
         RawError::OtherKind => Trouble::File(oxiflipper_files::Error { line: 0, fault: Fault::OtherKind }),
         RawError::OtherVersion(version) => {
             Trouble::File(oxiflipper_files::Error { line: 0, fault: Fault::OtherVersion(version) })
         }
-        RawError::TooLong | RawError::Cut | RawError::OutOfRange => Trouble::Card(Error::Corrupt),
+        RawError::TooLong | RawError::Cut | RawError::OutOfRange => Trouble::Damaged,
     }
 }
 

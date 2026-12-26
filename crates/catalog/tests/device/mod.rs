@@ -2,19 +2,30 @@
 
 //! The shell with a clock and with fingers.
 
-use oxiflipper_catalog::System;
-use oxiflipper_design::{Key, Turn};
-use oxiflipper_ui::{Language, Settings, Shell};
+use oxiflipper_area_home as home;
+use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_design::{Key, Text, Turn};
+use oxiflipper_protocol::oxi::{ScreenContent, ScreenRow};
+use oxiflipper_ui::{Condition, Date, Ending, Language, Order, Settings, Shell, Told};
 
 pub struct Device {
     pub shell: Shell<System>,
+    /// In milliseconds.
     pub now: u32,
 }
 
 impl Device {
     pub fn new(system: System, turn: Turn, language: Language) -> Self {
         let settings = Settings::new(language, turn);
-        Self { shell: Shell::of_scene(system, settings), now: 0 }
+        let mut shell = Shell::of_scene(system, settings);
+        shell.condition = Some(Condition {
+            time: Text::of("14:32"),
+            date: Some(Date { weekday: 5, day: 25, month: 12 }),
+            battery: Some(78),
+            name: Text::of("Tucano"),
+            ..Condition::default()
+        });
+        Self { shell, now: 0 }
     }
 
     /// Presses a key as the person sees it, and gives them the time to see what it did. `meanwhile` is done all the time.
@@ -37,8 +48,43 @@ impl Device {
         }
     }
 
+    /// What is to be done next. The first screen looks for its rows each time that it is on, and has none here.
+    #[allow(dead_code, reason = "each file of tests is a program of its own, and not all of them do work")]
+    pub fn order(&mut self, mut begin: impl FnMut(&Work) -> Option<u32>) -> Option<Order<Work>> {
+        loop {
+            let order = self.shell.order(&mut begin)?;
+            let Work::Home(work) = &order.work else { return Some(order) };
+            let is_first_start = matches!(work, home::Work::Things);
+            let found = if is_first_start { home::Found::Things(false) } else { home::Found::Count(0) };
+            self.shell.tell(order.number, Told::Found(Found::Home(found)));
+            self.shell.tell(order.number, Told::Over(Ending::Done));
+        }
+    }
+
     /// The name of the screen that is on.
     pub fn screen(&mut self) -> String {
         self.shell.look(0).name().to_owned()
+    }
+
+    /// Every row of the screen that is on, and whether it is the selected one. A program reads a long list in parts.
+    #[allow(dead_code, reason = "each file of tests is a program of its own, and not all of them read rows")]
+    pub fn rows(&mut self) -> Vec<(String, bool)> {
+        let text = |row: &ScreenRow<'_>| (row.text.map_or("", |text| text.text).to_owned(), row.is_selected);
+        let mut all = Vec::new();
+        loop {
+            let count = self.shell.look(all.len()).lend(|screen| {
+                let ScreenContent::Rows(rows) = screen.content else { panic!("{} has no rows", screen.name) };
+                all.extend(rows.rows.iter().map(text));
+                rows.count as usize
+            });
+            if all.len() >= count {
+                return all;
+            }
+        }
+    }
+
+    #[allow(dead_code, reason = "see `rows`")]
+    pub fn selected(&mut self) -> String {
+        self.rows().into_iter().find(|(_, is_selected)| *is_selected).expect("one is selected").0
     }
 }
