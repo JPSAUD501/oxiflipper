@@ -98,7 +98,7 @@ pub fn draw_bytes(
         }
         let place = address(start, document.size());
         let place = place.as_str();
-        canvas.write(&place[place.len() - digits..], 0, y, Align::Left, Weight::Regular);
+        canvas.write(place.get(place.len() - digits..).unwrap_or(place), 0, y, Align::Left, Weight::Regular);
         for (at, byte) in document.bytes(start, start.saturating_add(BYTES)).iter().enumerate() {
             let pointed = pointer.filter(|(pointer, _)| *pointer == start + at as u32);
             let byte = pointed.and_then(|(_, changed)| changed).unwrap_or(*byte);

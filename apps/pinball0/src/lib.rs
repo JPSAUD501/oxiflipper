@@ -141,7 +141,7 @@ impl Table {
             Self::Card(file) => {
                 let name = name_of(file.as_str(), ENDS);
                 match name.as_bytes() {
-                    [b'0'..=b'9', b'0'..=b'9', b'_', _, ..] => &name[3..],
+                    [b'0'..=b'9', b'0'..=b'9', b'_', _, ..] => name.get(3..).unwrap_or(name),
                     _ => name,
                 }
             }

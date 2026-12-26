@@ -24,15 +24,14 @@ const MOST: u32 = 112 * 1_024;
 
 /// Those that take more, and how much they may take until they do not any more. No app is ever added here, and no number
 /// grows.
-const LARGER: [(&str, u32); 9] = [
+const LARGER: [(&str, u32); 8] = [
     ("calculator", 131_072),
     ("chess", 122_880),
     ("flip_crypt", 131_072),
     ("flipbip", 157_696),
-    ("flizzer_tracker", 311_296),
+    ("flizzer_tracker", 155_648),
     ("iconedit", 262_144),
-    ("multi_converter", 116_736),
-    ("pinball0", 129_024),
+    ("pinball0", 120_832),
     ("totp", 188_416),
 ];
 

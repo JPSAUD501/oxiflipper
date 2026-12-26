@@ -19,7 +19,7 @@ cargo apps --example app_test         # also a firmware with the packages in it,
 scripts/app-test/run.py target/thumbv7em-none-eabihf/release/examples/app_test EMULATOR
 ```
 
-An app becomes a package with one file in [`firmware/apps/src/bin`](../../firmware/apps/src/bin), which names its type and how much stack it gets. [`oxiflipper-calls`](../../crates/calls/src/lib.rs) is what crosses, [`oxiflipper-sandbox`](../../crates/sandbox/src/lib.rs) is all that the firmware decides and is tested on a computer, and [`cage.rs`](../../firmware/src/cage.rs) is the chip.
+Every app of the list in [`crates/apps`](../../crates/apps/src/lib.rs) becomes a package. All of them are built once, as one library, and each is linked from there by its name. [`oxiflipper-calls`](../../crates/calls/src/lib.rs) is what crosses, [`oxiflipper-sandbox`](../../crates/sandbox/src/lib.rs) is all that the firmware decides and is tested on a computer, and [`cage.rs`](../../firmware/src/cage.rs) is the chip.
 
 ## How it is kept in
 
@@ -125,6 +125,18 @@ What it cannot say, from the ARMv7-M Architecture Reference Manual (DDI 0403E.e)
 - **The registers for floats go to the stack at once,** and not when somebody needs them, which is how the core starts. Otherwise a fault that belongs to the app could come while the firmware works. It costs each interrupt that comes while an app calculates with floats some more cycles, which nobody measured.
 - **How long anything takes.** The emulator counts instructions: about 780 for a call and its answer.
 
+## How much memory an app gets
+
+**All that an app needs is in memory while it is open:** its code, its constants, what it keeps, the room that it asked for, its stack and its desk. Together that is at most 112 KB, so that a module of the firmware fits beside it. `cargo apps` prints what each takes and fails when one takes more. The few that do are in a list in [`apps.rs`](../../tools/modules/src/bin/apps.rs) with how much they may take, and that list only gets shorter.
+
+**Nobody says how much stack an app gets.** [`packages.rs`](../../tools/modules/src/packages.rs) counts it in the instructions: the deepest way from the start, twice the deepest function that is only called through a pointer, what a panic takes, and 1,024 bytes over that. In a run of the scenes of all apps on an emulated core none came closer than 752 bytes to the count without those 1,024.
+
+**What makes an app large is seldom its own.** Three things cost the most, and none is to be seen in the source:
+
+- **A state that is made as a value.** The compiler copies what `App::open` returns over the stack two or three times. An app that keeps more than a few hundred bytes has [`App::CLOSED`](../../crates/kit/src/app.rs) and `App::begin` instead, and begins in the place where it stays.
+- **A part of a text by its place,** such as `&text[3..]`. The panic for a wrong place quotes the text, and that brings 6 KB of code and tables. `text.get(3..)` brings nothing.
+- **A float that is read or written as text,** which brings 20 KB of the standard library.
+
 ## What it costs
 
 Read from what the linker made, and for Momentum from the `firmware.elf` and the `.fap` files of `mntm-012`. An app has the stack in its memory there too, which is 2,048 bytes in all four.
@@ -138,10 +150,10 @@ Read from what the linker made, and for Momentum from the `firmware.elf` and the
 
 | | File | Memory | Momentum's file | Momentum's memory, without what it takes from the heap |
 | --- | --- | --- | --- | --- |
-| Counter | 13,155 | 22,528 | 3,792 | 2,887 |
-| Tetris | 40,281 | 52,224 | 7,000 | 4,663 |
-| QR Code | 45,891 | 71,680 | 15,512 | 10,665 |
-| Barcode | 62,598 | 81,920 | 36,576 | 16,667 |
+| Counter | 16,848 | 27,648 | 3,792 | 2,887 |
+| Tetris | 46,930 | 61,440 | 7,000 | 4,663 |
+| QR Code | 52,542 | 77,824 | 15,512 | 10,665 |
+| Barcode | 63,981 | 81,920 | 36,576 | 16,667 |
 
 **An app of ours is much larger, and that is the price of the wall.** Momentum's apps can call more than 2,600 functions of the firmware directly, with nothing between them. Ours bring their own copy of what they use of `kit` and `design`, both languages, a desk, and a stack that is large enough for the deepest call. The arena has 136 KB, so one app fits at a time, with room for a module beside most of them.
 

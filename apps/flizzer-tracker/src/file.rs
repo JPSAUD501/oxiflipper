@@ -6,7 +6,6 @@
 use oxiflipper_design::Line;
 use oxiflipper_files::{Error, Fault as Wrong};
 use oxiflipper_kit::{Fault, Files, Over, Trouble};
-use oxiflipper_synth::VOICES;
 
 use crate::song::{
     Instrument, MOST_INSTRUMENTS, MOST_POSITIONS, MOST_ROWS, PROGRAM, Size, Song, Step, flag, program, sound,
@@ -125,19 +124,23 @@ impl<'a> Source<'a> {
         if !(1..=MOST_ROWS).contains(&rows) || !(1..=MOST_POSITIONS).contains(&positions) {
             return Err(wrong(Wrong::OutOfRange));
         }
-        let mut order = [[0; VOICES]; MOST_POSITIONS as usize];
-        for place in &mut order[..usize::from(positions)] {
-            *place = self.take()?;
+        if let Some(song) = &mut into {
+            song.begin(rows, positions);
+            (song.name, song.loop_start, song.loop_end, song.speed, song.rate) =
+                (name, loop_start, loop_end, speed, rate);
+        }
+        for position in 0..positions {
+            let patterns = self.take()?;
+            if let Some(song) = &mut into {
+                song.set_at(position, patterns);
+            }
         }
         let size = Size { rows, patterns: self.byte()? };
         if !size.fits() {
             return Err(wrong(Wrong::TooMany));
         }
         if let Some(song) = &mut into {
-            song.begin(size, positions);
-            (song.name, song.loop_start, song.loop_end, song.speed, song.rate) =
-                (name, loop_start, loop_end, speed, rate);
-            (0..positions).zip(order).for_each(|(position, patterns)| song.set_at(position, patterns));
+            song.set_patterns(size.patterns);
         }
         for (pattern, row) in (0..size.patterns).flat_map(|pattern| (0..rows).map(move |row| (pattern, row))) {
             let step = Step(self.take()?);
@@ -311,7 +314,7 @@ pub fn save_is_on_pin(files: &mut dyn Files, is_on_pin: bool) -> Result<(), Trou
 /// The song in these bytes, and the bytes that it is saved as.
 #[cfg(test)]
 pub fn read_and_save(bytes: &[u8]) -> (Song, Vec<u8>) {
-    let mut song = Song::default();
+    let mut song = Song::NEW;
     let mut read = |from: u32, into: &mut [u8]| {
         let rest = &bytes[bytes.len().min(from as usize)..];
         let count = rest.len().min(into.len());
