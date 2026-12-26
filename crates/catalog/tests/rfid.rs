@@ -475,6 +475,17 @@ fn a_program_unlock_finds_no_card() {
 }
 
 #[test]
+fn a_program_unlock_reads_the_persons_password_file() {
+    let mut port = Port::new();
+    port.world.hold(a_card(), false);
+    // A comment and a blank line are nothing; one line is no password and is passed over; three are passwords.
+    port.world.put("lfrfid/passwords.txt", "# the gate\n51243648\nnot a password\n0x01020304\n\nFFFFFFFF\n");
+    let request = Request::RfidUnlock(RfidUnlock { passwords: &[], and_known: true, over: &[] });
+    let JobFound::RfidUnlock(result) = port.ask(&request, 6000).expect("it answers") else { panic!("not an unlock") };
+    assert_eq!(result.skipped, 1, "the one line that is no password was passed over");
+}
+
+#[test]
 fn a_program_records_and_sends_a_recording() {
     let mut port = Port::new();
     port.world.hold(a_card(), false);
