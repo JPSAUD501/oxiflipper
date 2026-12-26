@@ -222,7 +222,10 @@ impl Machine<'_> {
             }
             Word::IsPrototypeOf => {
                 let (this, value) = (self.memory.stack(call.this), self.argument_of(call, 0));
-                Ok(Value::bool(!self.is_plain(value) && !self.is_plain(this) && self.climb(value, this)? == this))
+                match self.is_plain(value) {
+                    false if this.is_nothing() => Err(self.no_object(this)),
+                    is_plain => Ok(Value::bool(!is_plain && !self.is_plain(this) && self.climb(value, this)? == this)),
+                }
             }
 
             // What only the library calls.
@@ -289,7 +292,10 @@ impl Machine<'_> {
                     _ => self.text_from(this),
                 }
             }
-            Word::ValueOf => Ok(self.unboxed(self.memory.stack(call.this))),
+            Word::ValueOf => match self.unboxed(self.memory.stack(call.this)) {
+                this if this.is_nothing() => Err(self.no_object(this)),
+                this => Ok(this),
+            },
             Word::ToFixed | Word::ToPrecision | Word::ToExponential => {
                 let this = self.this_of(call, Kind::Number)?;
                 let number = self.number(this).unwrap_or(0.0);

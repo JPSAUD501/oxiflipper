@@ -27,7 +27,7 @@ use core::cmp::Ordering;
 
 use crate::builtin::hint;
 use crate::code::{
-    Count, FILE_NAME, Function, IS_CONSTANT, IS_HIDDEN, METHOD, NAME, NAMES_HEAD, SETTER, Step, TEXT_HEAD,
+    Count, FILE_NAME, Function, GETTER, IS_CONSTANT, IS_HIDDEN, METHOD, NAME, NAMES_HEAD, SETTER, Step, TEXT_HEAD,
     name_value,
 };
 use crate::door::Classes;
@@ -725,16 +725,6 @@ impl<'m> Machine<'m> {
                 self.memory.depth = place + 2 + left;
                 self.next = Some(Call { count: left, flags });
             }
-            Tag::Native(Word::ToLocaleString) => {
-                let this = self.below(count + 1);
-                let method = self.get(this, Value::known(Word::ToString))?;
-                self.memory.depth -= count;
-                self.set_below(0, method);
-                self.next = Some(Call { count: 0, flags });
-                if let Some(getter) = self.getter(method) {
-                    self.ask(0, this, getter, self.next);
-                }
-            }
             Tag::Native(word @ (Word::ObjectToString | Word::ErrorToString)) if !self.is_prepared(word, count) => {
                 self.prepare(word, call)?;
             }
@@ -1009,6 +999,31 @@ impl<'m> Machine<'m> {
         self.memory.push(object);
         self.next = Some(Call { count: 0, flags: SEEKS });
         true
+    }
+
+    /// The same for the key or the number that a step is about.
+    fn converts_for(&mut self, step: Step) -> Result<bool, Raised> {
+        let (operand, hint) = match step {
+            Step::Count | Step::Plus | Step::Negate | Step::BitNot => (0, Hint::Number),
+            Step::Index | Step::IndexKeep | Step::MethodIndex | Step::Delete | Step::GetSuper | Step::MethodSuper => {
+                (0, Hint::Text)
+            }
+            _ => (1, Hint::Text),
+        };
+        let other = self.below(1 - operand);
+        // What cannot have a field is told before its key is asked for a text.
+        if step == Step::In && self.is_plain(other) {
+            return Err(self.no_object(other));
+        }
+        if self.is_plain(self.below(operand)) {
+            // A typed list takes numbers.
+            let is_view = step == Step::SetIndex && self.kind(self.below(2)) == Kind::View;
+            return Ok(is_view && self.converts(0, Hint::Number, None));
+        }
+        if matches!(step, Step::Index | Step::IndexKeep | Step::MethodIndex | Step::Delete) && other.is_nothing() {
+            return Err(self.unknown(Value::UNDEFINED, Fault::NoMember));
+        }
+        Ok(self.converts(operand, hint, None))
     }
 
     /// The same for the first one of so many operands, for a step that begins again.
@@ -1660,49 +1675,69 @@ impl<'m> Machine<'m> {
                 self.memory.push(list);
             }
 
-            Step::Get => {
-                let object = self.below(0);
-                let value = self.get(object, name)?;
-                self.memory.pop();
-                self.put(value, object);
-            }
-            Step::GetKeep => {
-                let object = self.below(0);
-                let value = self.get(object, name)?;
-                self.put(value, object);
-            }
-            Step::Method => {
-                let object = self.below(0);
-                let value = self.get(object, name)?;
-                self.expect_call(value, name);
-                self.put(value, object);
-            }
-            Step::Set => {
-                let (target, value) = (self.below(1), self.below(0));
-                let setter = self.set(target, name, value)?;
-                self.replace(2, value);
-                self.call_setter(setter, target, value);
-            }
-            Step::In if self.is_plain(self.below(0)) => return Err(self.no_object(self.below(0))),
-            // What has no members is told before its key is asked for a text.
-            Step::Index | Step::IndexKeep | Step::MethodIndex | Step::Delete
-                if self.below(1).is_nothing() && !self.is_plain(self.below(0)) =>
+            // The key is a text or a number, whatever becomes of the rest, and so are the operands of these.
+            Step::Index
+            | Step::IndexKeep
+            | Step::MethodIndex
+            | Step::Delete
+            | Step::GetSuper
+            | Step::MethodSuper
+            | Step::SetIndex
+            | Step::FieldIndex
+            | Step::In
+            | Step::SetSuper
+            | Step::GetterIndex
+            | Step::SetterIndex
+            | Step::ClassMethodIndex
+            | Step::Count
+            | Step::Plus
+            | Step::Negate
+            | Step::BitNot
+                if self.converts_for(step)? =>
             {
-                return Err(self.unknown(Value::UNDEFINED, Fault::NoMember));
-            }
-            // The key is a text or a number, whatever becomes of the rest.
-            Step::Index | Step::IndexKeep | Step::MethodIndex | Step::Delete if self.converts(0, Hint::Text, None) => {
                 self.pc = at - 1;
             }
-            Step::GetSuper | Step::MethodSuper if self.converts(0, Hint::Text, None) => self.pc = at - 1,
-            Step::SetIndex | Step::FieldIndex | Step::In | Step::SetSuper if self.converts(1, Hint::Text, None) => {
-                self.pc = at - 1;
+            Step::Get
+            | Step::GetKeep
+            | Step::Method
+            | Step::Index
+            | Step::IndexKeep
+            | Step::MethodIndex
+            | Step::GetSuper
+            | Step::MethodSuper => {
+                let is_named = matches!(step, Step::Get | Step::GetKeep | Step::Method);
+                let key = if is_named { name } else { self.key(self.below(0))? };
+                let (this, value) = if matches!(step, Step::GetSuper | Step::MethodSuper) {
+                    let this = self.seen_this()?;
+                    (this, self.get_from(self.above(), this, key)?)
+                } else {
+                    let object = self.below(!is_named as usize);
+                    (object, self.get(object, key)?)
+                };
+                match step {
+                    Step::Index => self.memory.depth -= 2,
+                    Step::Get | Step::GetSuper | Step::MethodIndex => self.memory.depth -= 1,
+                    Step::IndexKeep => self.set_below(0, key),
+                    Step::MethodSuper => self.set_below(0, this),
+                    _ => {}
+                }
+                if matches!(step, Step::Method | Step::MethodIndex | Step::MethodSuper) {
+                    self.expect_call(value, key);
+                }
+                self.put(value, this);
             }
-            Step::GetterIndex | Step::SetterIndex | Step::ClassMethodIndex if self.converts(1, Hint::Text, None) => {
-                self.pc = at - 1;
-            }
-            Step::SetIndex if self.kind(self.below(2)) == Kind::View && self.converts(0, Hint::Number, None) => {
-                self.pc = at - 1;
+            Step::Set | Step::SetIndex | Step::SetSuper => {
+                let value = self.below(0);
+                let key = if step == Step::Set { name } else { self.key(self.below(1))? };
+                let (target, setter) = if step == Step::SetSuper {
+                    let this = self.seen_this()?;
+                    (this, self.set_from(self.above(), this, key, value)?)
+                } else {
+                    let target = self.below(if step == Step::Set { 1 } else { 2 });
+                    (target, self.set(target, key, value)?)
+                };
+                self.replace(if step == Step::SetIndex { 3 } else { 2 }, value);
+                self.call_setter(setter, target, value);
             }
             Step::Delete => {
                 let key = self.key(self.below(0))?;
@@ -1714,31 +1749,35 @@ impl<'m> Machine<'m> {
                 let value = Value::bool(self.has(self.below(0), key)?);
                 self.replace(2, value);
             }
-            Step::FieldIndex => {
-                let key = self.key(self.below(1))?;
-                self.define_plain(self.below(2), key, self.below(0), Lets::ALL)?;
-                self.memory.depth -= 2;
-            }
-            Step::Index | Step::IndexKeep | Step::MethodIndex => {
-                let key = self.key(self.below(0))?;
-                let object = self.below(1);
-                let value = self.get(object, key)?;
-                match step {
-                    Step::Index => self.memory.depth -= 2,
-                    Step::IndexKeep => self.set_below(0, key),
-                    _ => {
-                        self.memory.pop();
-                        self.expect_call(value, key);
-                    }
+            Step::Field
+            | Step::FieldIndex
+            | Step::Getter
+            | Step::Setter
+            | Step::GetterIndex
+            | Step::SetterIndex
+            | Step::ClassMethod
+            | Step::ClassMethodIndex => {
+                let is_named = matches!(step, Step::Field | Step::Getter | Step::Setter | Step::ClassMethod);
+                let key = self.key(if is_named { name } else { self.below(1) })?;
+                let (target, value) = (self.below(1 + !is_named as usize), self.below(0));
+                let is_of_class = matches!(step, Step::ClassMethod | Step::ClassMethodIndex);
+                let what = match step {
+                    Step::ClassMethod => self.memory.code_byte(at + 2),
+                    Step::ClassMethodIndex => byte,
+                    Step::Field | Step::FieldIndex => METHOD,
+                    Step::Getter | Step::GetterIndex => GETTER,
+                    _ => SETTER,
+                };
+                let shown = if is_of_class { 0 } else { Lets::SHOW };
+                if what == METHOD {
+                    self.define_plain(target, key, value, Lets::HIDDEN | shown)?;
+                } else {
+                    self.define_accessor(target, key, value, what == SETTER, Lets::CHANGE | shown)?;
                 }
-                self.put(value, object);
-            }
-            Step::SetIndex => {
-                let key = self.key(self.below(1))?;
-                let (target, value) = (self.below(2), self.below(0));
-                let setter = self.set(target, key, value)?;
-                self.replace(3, value);
-                self.call_setter(setter, target, value);
+                if is_of_class {
+                    self.set_home(target, value);
+                }
+                self.memory.depth -= 1 + !is_named as usize;
             }
 
             Step::PrivateKey => {
@@ -1782,28 +1821,6 @@ impl<'m> Machine<'m> {
                 self.replace(2, Value::bool(is_there));
             }
 
-            Step::GetSuper | Step::MethodSuper => {
-                let this = self.seen_this()?;
-                let key = self.key(self.below(0))?;
-                let value = self.get_from(self.above(), this, key)?;
-                self.memory.pop();
-                if step == Step::MethodSuper {
-                    self.memory.push(this);
-                    self.expect_call(value, key);
-                }
-                self.put(value, this);
-            }
-            Step::SetSuper => {
-                let this = self.seen_this()?;
-                let key = self.key(self.below(1))?;
-                let value = self.below(0);
-                let setter = self.set_from(self.above(), this, key, value)?;
-                self.replace(2, value);
-                self.call_setter(setter, this, value);
-            }
-            Step::Count | Step::Plus | Step::Negate | Step::BitNot if self.converts(0, Hint::Number, None) => {
-                self.pc = at - 1;
-            }
             Step::Count => {
                 let count = Count::from_byte(byte);
                 let old = self.number_value(self.below(0))?;
@@ -2000,11 +2017,6 @@ impl<'m> Machine<'m> {
                 let object = self.new_object(Value::prototype(Word::Object))?;
                 self.memory.push(object);
             }
-            Step::Field => {
-                let name = self.key(name)?;
-                self.define_plain(self.below(1), name, self.below(0), Lets::ALL)?;
-                self.memory.pop();
-            }
             Step::Proto => {
                 let (object, parent) = (self.below(1), self.below(0));
                 if parent == Value::NULL || !self.is_plain(parent) {
@@ -2013,36 +2025,11 @@ impl<'m> Machine<'m> {
                 self.memory.pop();
             }
             Step::Home => self.set_home(self.below(1), self.below(0)),
-            Step::Getter | Step::Setter => {
-                let name = self.key(name)?;
-                let is_setter = step == Step::Setter;
-                self.define_accessor(self.below(1), name, self.below(0), is_setter, Lets::SHOW | Lets::CHANGE)?;
-                self.memory.pop();
-            }
-            Step::GetterIndex | Step::SetterIndex => {
-                let key = self.key(self.below(1))?;
-                let is_setter = step == Step::SetterIndex;
-                self.define_accessor(self.below(2), key, self.below(0), is_setter, Lets::SHOW | Lets::CHANGE)?;
-                self.memory.depth -= 2;
-            }
-
             Step::Class => {
                 let function = self.below(0);
                 let prototype = self.make_class(function.as_block().unwrap_or_default(), self.below(1))?;
                 self.set_below(1, function);
                 self.set_below(0, prototype);
-            }
-            Step::ClassMethod | Step::ClassMethodIndex => {
-                let is_index = step == Step::ClassMethodIndex;
-                let what = if is_index { byte } else { self.memory.code_byte(at + 2) };
-                let key = self.key(if is_index { self.below(1) } else { name })?;
-                let (class, function) = (self.below(1 + is_index as usize), self.below(0));
-                match what {
-                    METHOD => self.define_plain(class, key, function, Lets::HIDDEN)?,
-                    _ => self.define_accessor(class, key, function, what == SETTER, Lets::CHANGE)?,
-                }
-                self.set_home(class, function);
-                self.memory.depth -= 1 + is_index as usize;
             }
             Step::ClassFields => {
                 self.set_field_maker(self.below(1), self.below(0));

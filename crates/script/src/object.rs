@@ -430,7 +430,7 @@ impl Machine<'_> {
         let at = match value.as_block().map(|block| self.memory.shape(block)) {
             Some(Shape::Array | Shape::Boxed) => EXTRA,
             Some(Shape::Function) => FUNCTION_FIELDS,
-            None if matches!(value.tag(), Tag::Native(_) | Tag::Prototype(_)) => 0,
+            None if matches!(value.tag(), Tag::Native(_) | Tag::Prototype(_) | Tag::Function(_)) => 0,
             _ => return Err(self.memory.raise(Fault::NotWritable)),
         };
         let fields = self.new_object(self.parent_of(value))?;
@@ -616,7 +616,7 @@ impl Machine<'_> {
             ],
             (Tag::Native(kind), _) if kind.is_maker() => &[Word::Name, Word::Prototype],
             (Tag::Native(_) | Tag::Host(..), _) => &[Word::Name],
-            (_, Kind::Function) if self.is_maker(holder) => &[Word::Length, Word::Name, Word::Prototype],
+            (_, Kind::Function) if self.has_prototype(holder) => &[Word::Length, Word::Name, Word::Prototype],
             (_, Kind::Function) => &[Word::Length, Word::Name],
             (_, Kind::Array | Kind::Text) => &[Word::Length],
             _ if self.kind(self.unboxed(holder)) == Kind::Text => &[Word::Length],
@@ -695,6 +695,8 @@ impl Machine<'_> {
                 Value::int(length as i32)
             }
             word if kind == Word::Symbol && word.is_symbol() => Value::symbol(word),
+            // It does what the `toString` of the value does.
+            Word::ToLocaleString => self.get(this, Value::known(Word::ToString))?,
             Word::ToString if kind == Word::Object => Value::native(Word::ObjectToString),
             Word::ToString if kind == Word::Error => Value::native(Word::ErrorToString),
             word => Value::native(word),
@@ -899,6 +901,12 @@ impl Machine<'_> {
         }
     }
 
+    /// Whether what it makes has a parent of its own: an object, or what a generator gives.
+    fn has_prototype(&self, function: Value) -> bool {
+        self.is_maker(function) && self.bound(function).is_none()
+            || self.code_part(function, BODY_KIND) & Function::GENERATOR != 0
+    }
+
     /// A function that `bind` made.
     pub fn bound(&self, value: Value) -> Option<u16> {
         self.block_of(value, Shape::Function).filter(|function| self.memory.detail(*function) >= Kin::BOUND)
@@ -914,7 +922,10 @@ impl Machine<'_> {
     /// The parent of the objects that a function makes. It gets one when somebody first asks.
     fn make_prototype(&mut self, function: Value) -> Result<Value, Raised> {
         let fields = self.make_fields(function)?;
-        let prototype = self.new_prototype(Value::prototype(Word::Object), function)?;
+        let prototype = match self.is_maker(function) {
+            true => self.new_prototype(Value::prototype(Word::Object), function)?,
+            false => self.new_object(Value::prototype(Word::Object))?,
+        };
         self.put_field(fields, Value::known(Word::Prototype), prototype, Lets::WRITE)?;
         Ok(prototype)
     }

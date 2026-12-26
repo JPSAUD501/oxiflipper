@@ -298,6 +298,9 @@ impl Harness {
             return all + &test.source;
         }
         add(self.ours.join("assert.js"));
+        for file in test.includes.iter().filter(|file| *file == "propertyHelper.js") {
+            add(self.ours.join(file));
+        }
         let theirs: String = test
             .includes
             .iter()

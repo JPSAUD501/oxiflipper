@@ -186,8 +186,9 @@ function fromEntries(pairs) {
 }
 
 function groupBy(items, act) {
-  const all = Object.create(null);
+  const all = { __proto__: null };
   some(items);
+  if (typeof act !== "function") wrong("it is not a function");
   for (let i = 0; i < items.length; i++) {
     const key = act(items[i], i);
     if (key in all) all[key].push(items[i]);
