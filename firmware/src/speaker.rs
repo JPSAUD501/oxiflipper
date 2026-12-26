@@ -12,7 +12,10 @@ use embassy_stm32::{
     gpio::{AfType, Flex, OutputType, Speed},
     pac::{
         DMA1, DMAMUX1,
-        bdma::{regs::Cr, vals::{Dir, Size}},
+        bdma::{
+            regs::Cr,
+            vals::{Dir, Size},
+        },
         timer::vals::{Ocm1ch, Urs},
     },
     peripherals::{DMA1_CH2, PB8, TIM16},
@@ -78,9 +81,13 @@ impl<'s> Tones<'s> {
     pub fn play(&mut self, pitch: Pitch, push: impl FnOnce(u16) -> u16) {
         let Some(Wave { prescaler, last }) = Wave::of(pitch) else { return self.0.stop() };
         let timer = self.0.timer.regs_1ch_cmp();
+        timer.ccr(0).write(|w| w.set_ccr(push(last / 2)));
+        if timer.cr1().read().cen() && (timer.psc().read(), timer.arr().read().arr()) == (prescaler, last) {
+            // The same tone gets louder or weaker, and its waves go on.
+            return;
+        }
         timer.psc().write_value(prescaler);
         timer.arr().write(|w| w.set_arr(last));
-        timer.ccr(0).write(|w| w.set_ccr(push(last / 2)));
         timer.egr().write(|w| w.set_ug(true));
         self.0.start();
     }
@@ -196,7 +203,7 @@ impl<'s> Stream<'s> {
     fn follow(&mut self) {
         let to_go = DMA1.ch(CHANNEL).ndtr().read().ndt();
         let silence = self.width(self.silence);
-        for place in self.ring.follow(to_go.into()) {
+        for place in self.ring.follow(to_go) {
             self.memory[place].store(silence, Relaxed);
         }
     }

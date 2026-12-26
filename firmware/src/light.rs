@@ -41,14 +41,7 @@ struct State {
 }
 
 static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
-    layers: Layers {
-        screen: None,
-        is_display_lit: false,
-        guest: NO_GUEST,
-        battery: None,
-        alarm: None,
-        is_dark: false,
-    },
+    layers: Layers { screen: None, is_display_lit: false, guest: NO_GUEST, battery: None, alarm: None, is_dark: false },
     said: None,
     comfort: Comfort::MOST,
     colors: None,

@@ -123,7 +123,13 @@ impl Layers {
         };
         let says = |color| Rgb::from(light::mix(color));
         let display = match self.alarm {
-            Some(is_lit) => if is_lit { FULL } else { 0 },
+            Some(is_lit) => {
+                if is_lit {
+                    FULL
+                } else {
+                    0
+                }
+            }
             None if self.is_display_lit => display.unwrap_or(FULL),
             None => 0,
         };

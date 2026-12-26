@@ -27,13 +27,7 @@ pub struct Comfort {
 impl Default for Comfort {
     /// As a new device is.
     fn default() -> Self {
-        Self {
-            likes: glow::Comfort::default(),
-            is_silent: false,
-            contrast: 0,
-            keys: Touch::default(),
-            colors: None,
-        }
+        Self { likes: glow::Comfort::default(), is_silent: false, contrast: 0, keys: Touch::default(), colors: None }
     }
 }
 

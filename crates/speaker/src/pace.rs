@@ -31,7 +31,7 @@ impl Pace {
     /// 0, which is silence, to half a [`wave`](Self::wave).
     pub const fn width(sample: i16, half: u16) -> u16 {
         let height = (sample as i32 - i16::MIN as i32) as u32;
-        (half as u32 * height >> 15) as u16
+        ((half as u32 * height) >> 15) as u16
     }
 
     /// How long so many samples take, in microseconds and not less.
