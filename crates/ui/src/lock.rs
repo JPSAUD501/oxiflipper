@@ -322,16 +322,18 @@ pub(crate) enum Did {
     HasRead,
 }
 
-/// A row of what can be done without the passcode.
+/// A row of the panel on the lock. All but the first one are done without the passcode.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Quick {
-    TurnOff,
+    Unlock,
     Sound,
+    TurnOff,
 }
 
+/// To open it is first, because that is what a held Back did before there was a passcode.
 fn quick(settings: &Settings, turns_off: bool) -> impl Iterator<Item = Quick> + Clone {
-    let has = [turns_off && settings.lock.turns_off, settings.sound.is_some()];
-    [Quick::TurnOff, Quick::Sound].into_iter().zip(has).filter_map(|(row, has)| has.then_some(row))
+    let has = [true, settings.sound.is_some(), turns_off && settings.lock.turns_off];
+    [Quick::Unlock, Quick::Sound, Quick::TurnOff].into_iter().zip(has).filter_map(|(row, has)| has.then_some(row))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -377,7 +379,7 @@ impl Locked {
             (Screen::Closed, Touch::Press(key), _) if key != Key::Back => self.refused_key = Some(now),
             (Screen::Closed, Touch::Press(Key::Back), Some(_)) => self.screen = Screen::Asks(Steps::default()),
             (Screen::Closed, Touch::Hold(Key::Back), Some(_)) => {
-                let has_rows = quick(settings, turns_off).next().is_some();
+                let has_rows = quick(settings, turns_off).count() > 1;
                 self.screen = if has_rows { Screen::Panel(0) } else { Screen::Asks(Steps::default()) };
             }
             (Screen::Asks(mut given), Touch::Press(Key::Back), _) => {
@@ -399,6 +401,7 @@ impl Locked {
             (Screen::Panel(selected), ..) => {
                 let is_sideways = matches!(touch, Touch::Press(Key::Left | Key::Right));
                 match quick(settings, turns_off).nth(selected) {
+                    Some(Quick::Unlock) if is_ok => self.screen = Screen::Asks(Steps::default()),
                     Some(Quick::TurnOff) if is_ok => return Did::TurnsOff,
                     Some(Quick::Sound) if is_ok || is_sideways => return Did::ChangesSound,
                     _ => self.screen = Screen::Panel(step(selected, quick(settings, turns_off).count(), touch)),
@@ -473,6 +476,7 @@ impl Locked {
             }
             (Screen::Panel(selected), _) => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match quick(settings, state.turns_off).nth(at) {
+                    Some(Quick::Unlock) => show(Row::of(Action::press(say(words::UNLOCK))).icon(Icon::Key)),
                     Some(Quick::TurnOff) => show(Row::of(Action::hold(say(words::TURN_OFF))).icon(Icon::Power)),
                     Some(Quick::Sound) => show(sound(settings)),
                     None => {}

@@ -114,6 +114,7 @@ pub(crate) const SETTINGS: Both = Both("Settings", "Ajustes");
 pub(crate) const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
 pub(crate) const TURN_OFF: Both = Both("Turn off", "Desligar");
 pub(crate) const WAITING: Both = Both("Something is waiting", "Algo espera você");
+pub(crate) const UNLOCK: Both = Both("Unlock", "Desbloquear");
 pub(crate) const PASSCODE: Both = Both("Passcode", "Código");
 pub(crate) const ARROWS_AND_OK: Both = Both("Arrows and OK", "Setas e OK");
 pub(crate) const ONE_WRONG: Both = Both("1 wrong. Try again", "1 erro. Tente de novo");
