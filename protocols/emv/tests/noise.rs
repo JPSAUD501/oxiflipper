@@ -8,7 +8,7 @@ use common::{NUMBER, Read, Script, case, chip, read, save_again};
 use oxiflipper_emv::Reading;
 use oxiflipper_nfc::air::Harm;
 use oxiflipper_nfc::blocks::{Application, Message, Work};
-use oxiflipper_nfc::{Frame, a};
+use oxiflipper_nfc::{Card, Frame, Reply, a};
 use proptest::prelude::*;
 
 const NAMES: [&str; 4] = [
@@ -199,11 +199,46 @@ fn an_application_that_does_not_open_again_is_a_loss() {
     }
 }
 
+/// Both make up a new number each time that they get a field, so nothing but the number tells them apart.
+#[test]
+fn two_phones_never_become_one() {
+    for moves in 0..60 {
+        let number = |last| a::Identity { uid: a::Uid::Four([8, 0, 0, last]), ..NUMBER };
+        let mut first = chip(number(1), Script::of(&case(NAMES[0])));
+        let mut second = chip(number(2), Script::of(&case(NAMES[3])));
+        let mut phones = Phones { all: [&mut first, &mut second], left: moves };
+        let read = read(Reading::new(), &mut [&mut phones], 5000, |_| Harm::None);
+        assert_eq!((read.result, read.card.is_whole()), (Some(Ok(())), true));
+        let is_second = read.file.as_ref().is_some_and(|file| file.contains("UID: 08 00 00 02\n"));
+        assert_same(NAMES[if is_second { 3 } else { 0 }], &read);
+    }
+}
+
 fn assert_same(name: &str, reading: &Read) {
     let mut card = chip(NUMBER, Script::of(&case(name)));
     let whole = read(Reading::new(), &mut [&mut card], 5000, |_| Harm::None);
     assert!(reading.card.number() == whole.card.number(), "it has another number");
     assert!(reading.card.payments() == whole.card.payments(), "it has other payments");
+}
+
+/// The first one is taken away after that many frames, and the other one is there as soon as the field was off.
+struct Phones<'a> {
+    all: [&'a mut dyn Card; 2],
+    left: usize,
+}
+
+impl Card for Phones<'_> {
+    fn heard(&mut self, frame: &Frame) -> Reply<'_> {
+        if self.left == 0 {
+            return self.all[1].heard(frame);
+        }
+        self.left -= 1;
+        self.all[0].heard(frame)
+    }
+
+    fn field_lost(&mut self) {
+        self.all.iter_mut().for_each(|phone| phone.field_lost());
+    }
 }
 
 proptest! {

@@ -28,6 +28,8 @@ const HIDDEN_RECORDS: u8 = 5;
 #[derive(Clone)]
 pub struct Reading {
     card: Card,
+    /// The number that it was chosen with.
+    uid: Bytes<10>,
     stage: Stage,
     /// The application has to be opened again before the reading goes on.
     opens: Opens,
@@ -84,6 +86,7 @@ impl Reading {
     pub fn new() -> Self {
         Self {
             card: Card { is_cut: true, ..Card::default() },
+            uid: Bytes::new(),
             stage: Stage::Directory,
             opens: Opens::No,
             wish: None,
@@ -231,6 +234,11 @@ impl Reading {
         self.has_lost |= !fill(&mut self.files, files);
     }
 
+    /// Forgets the card, but not how often one was woken up, so that this comes to an end.
+    fn start_over(&mut self) {
+        *self = Self { wish: self.wish.take(), wakes: self.wakes, ..Self::new() };
+    }
+
     fn learn(&mut self, data: &[u8]) {
         for (tag, value) in Values(data) {
             match (tag, value) {
@@ -288,7 +296,12 @@ fn ask_for_options(wanted: &[u8], command: &mut Message) {
 }
 
 impl Talk for Reading {
-    fn chosen(&mut self, _: Introduced<'_>) {
+    fn chosen(&mut self, card: Introduced<'_>) {
+        if self.uid[..] != *card.uid() {
+            // It may be another phone that made up its number too.
+            self.start_over();
+            self.uid.extend(card.uid());
+        }
         self.opens = match self.stage {
             Stage::Directory | Stage::Open => Opens::No,
             _ => Opens::Application,

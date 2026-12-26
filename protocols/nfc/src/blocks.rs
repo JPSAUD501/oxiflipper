@@ -183,6 +183,17 @@ pub enum Introduced<'a> {
     B(&'a b::Identity),
 }
 
+impl Introduced<'_> {
+    /// The number of the card. One that makes it up has another one after each [`Next::Wake`] that turns the field off, and
+    /// nobody can tell it from the next card.
+    pub fn uid(&self) -> &[u8] {
+        match self {
+            Self::A(card, _) => card.uid.bytes(),
+            Self::B(card) => &card.uid,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Next {
     Send,
