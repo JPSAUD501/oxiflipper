@@ -15,6 +15,7 @@ use crate::{
     motion::{self, STEP},
     pad::Pad,
     page::Page,
+    pins,
     status::Status,
     typewriter::{Typewriter, TypewriterWords},
     value::{Details, Dialing, Graph, Value},
@@ -46,6 +47,13 @@ pub struct View<'a> {
     /// something else to do: "Buttons" of the pointer of a computer. In a list each row has its own: see
     /// [`Row::held`](crate::Row::held).
     pub held: Option<Action<'a>>,
+    /// What the thing of a [`Content::Pad`] does right now: "High". It is in the middle of the pad, and what OK does goes
+    /// to the foot, so that nobody takes one for the other. A remote has none, because it does not know. A mod cannot
+    /// give it.
+    pub now: Option<&'a str>,
+    /// The pins at the top of the device that this is about, by their numbers, so that a person finds the hole for a
+    /// wire. They are over the content, or beside the title of a pad that lies down. A mod cannot give them.
+    pub pins: &'a [u8],
 }
 
 #[derive(Clone, Copy)]
@@ -105,6 +113,8 @@ impl<'a> View<'a> {
             right: None,
             left: None,
             held: None,
+            now: None,
+            pins: &[],
         }
     }
 
@@ -141,6 +151,10 @@ impl<'a> View<'a> {
             }
         }
         self.title(content, canvas, &mut area);
+        if !self.pins.is_empty() && (portrait || !matches!(content, Content::Pad(_))) {
+            let place = area.take_top(pins::holes_height(area.width));
+            pins::draw_holes(&mut canvas.part(place), &|pin| self.pins.contains(&pin));
+        }
         if self.more.is_some() && !matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_)) {
             canvas.worsen(Fit::Broken);
         }
@@ -166,8 +180,8 @@ impl<'a> View<'a> {
             Content::Question(question) => question.draw(part),
             Content::Found(found) => found.draw(part),
             Content::Pad(pad) => {
-                pad.draw(part);
-                if let (Some(held), false) = (&self.held, portrait) {
+                pad.draw(part, self.now);
+                if let (Some(held), None, false) = (&self.held, self.now, portrait) {
                     Pad::draw_held(part, held);
                 }
             }
@@ -214,8 +228,11 @@ impl<'a> View<'a> {
                 Some(selected) => (list.row)(selected, &mut |row| show(row.action, row.held)),
                 None => show(None, None),
             },
-            // A pad has it in its corner when the display lies down.
-            None => show(self.action, self.held.filter(|_| portrait)),
+            None => match content {
+                Content::Pad(pad) if self.now.is_some() => show(Some(pad.center), self.held),
+                // It has it in its corner when the display lies down.
+                _ => show(self.action, self.held.filter(|_| portrait)),
+            },
         }
     }
 
@@ -272,6 +289,12 @@ impl<'a> View<'a> {
             let title = self.title.width(Weight::Bold);
             let place = Area { height: LINE, ..room.take_right(status.width(room.width - title)) };
             status.draw(&mut canvas.part(place));
+        }
+        let is_beside = !portrait && !self.pins.is_empty() && matches!(content, Content::Pad(_));
+        if is_beside && self.title.width(Weight::Bold) + 6 + pins::small_width() <= room.width {
+            let place = Area { height: LINE, ..room.take_right(pins::small_width()) };
+            pins::draw_small(&mut canvas.part(place), self.pins);
+            room.take_right(6);
         }
         // The name of what everything here acts on comes before how many there are.
         let has_room = |count: &Line| {
