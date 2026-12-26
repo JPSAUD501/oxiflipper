@@ -40,13 +40,20 @@ The same animal as in the mark: a dark back, a light belly, a round eye and a sh
 It lives in two places:
 
 - **In the firmware,** which draws each picture from the curves just before it is shown, for a card without animations and for what is wrong. A move is a few numbers in [`moves.rs`](../../crates/animations/src/ours/moves.rs), not pictures, so it is smooth at any speed and takes next to no room.
-- **In [`themes/Oxi`](../../themes/Oxi),** as the PNG and the text files that makers of themes use, which `cargo dolphin` draws. Each animation is a small story without words, in [`stories.rs`](../../tools/dolphin/src/stories.rs). The first ones are there from the first level, more come as the dolphin grows, and two are for when nobody was there for long.
+- **In [`themes/Oxi`](../../themes/Oxi),** as the PNG and the text files that makers of themes use, which `cargo dolphin` draws. Each animation is a small story without words, with a beginning, a turn and an end, and a short scene for a key. They are in [`stories`](../../tools/dolphin/src/stories.rs) by where they happen: at the surface, under it, at night, and in a bad mood. Some are there from the first level, more come as the dolphin grows, and three are for when nobody was there for long.
 
-On a display held upright it is not the same picture made smaller. The dolphin stands in the water, with its head in the sky, so the height is used from the clock down to the ground, and it leaps straight up. It does the same moves there: [`upright.rs`](../../crates/animations/src/ours/upright.rs) only says what each of them is for one that stands. The stories are told again for the height, in [`upright/stories.rs`](../../tools/dolphin/src/upright/stories.rs).
+**On a display held upright it is not the same picture made smaller.** The dolphin stands in the water with its head in the sky, so the height is used from the clock down to the ground, and it leaps straight up. In the firmware it does the same moves there, and [`upright.rs`](../../crates/animations/src/ours/upright.rs) only says what each of them is for one that stands. The stories are told again in [`upright`](../../tools/dolphin/src/upright/mod.rs), with the same body and the same things: what falls has a sky to fall out of, and what lives at the bottom has a bottom.
 
-- **To judge a new one,** `cargo dolphin sheets FOLDER` puts all its pictures side by side, those for the display held upright in a file of their own. `cargo dolphin moves FOLDER` makes films of what the one in the firmware does, which a browser plays.
-- **Something always rests.** In a theme it stands still between two movements for seconds, and a picture that is the same as the last one costs nothing.
+How a story is made:
+
+- **It begins and ends at home:** the dolphin at rest over the water, in the one place that [`stage.rs`](../../tools/dolphin/src/stage.rs) names, and [its own](../../tools/dolphin/src/upright/stage.rs) for upright. That is also where the firmware's own one rests. One animation goes over into the next there, without a jump. `cargo dolphin` refuses one that does not.
+- **It gets under water and into the night in front of the person.** It dives and the view follows, or, upright, one sees both at once. The night comes over the sky, and the day after it. Nothing is cut.
+- **What is quick has a picture for each step, up to 12 in a second. What is slow has half of them,** and water alone moves less often. A pose that has to be read is held. A picture that is the same as another one is one file.
+- **The status line has its place:** the top right corner across, and the first ten rows upright, where only the sky, a line or something on its way up comes by.
+- **A story has 254 steps at most,** because upstream counts them in one byte. Upstream also loads the pictures of one animation into memory at once, and the largest one across is 49 KB. It never opens the upright ones.
 - **At night only its outline is light,** so that it stays a dark dolphin.
+
+To judge one, `cargo dolphin sheets FOLDER` puts its pictures side by side, and `cargo dolphin films FOLDER` plays it at its true speed, each across and upright. `cargo dolphin moves FOLDER` makes films of what the one in the firmware does.
 
 ## Colors
 

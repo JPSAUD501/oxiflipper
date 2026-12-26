@@ -5,10 +5,26 @@
 
 use std::{fmt::Write as _, fs, io, path::Path};
 
-use crate::picture::Picture;
+use crate::{
+    dolphin::Dolphin,
+    picture::Picture,
+    stage::{HOME, SEA},
+};
 
 pub const WIDTH: i32 = 128;
 pub const HEIGHT: i32 = 64;
+
+/// The display as it is held, and what is at the same place in it whenever a story begins or ends.
+pub struct Held {
+    pub width: i32,
+    pub height: i32,
+    pub home: Dolphin,
+    pub sea: i32,
+    /// Below this row it is only the water that moves.
+    pub acts: i32,
+}
+
+pub const ACROSS: Held = Held { width: WIDTH, height: HEIGHT, home: HOME, sea: SEA, acts: SEA };
 
 pub struct Animation {
     pub name: &'static str,
@@ -18,6 +34,11 @@ pub struct Animation {
     pub level: [u8; 2],
     /// How often it comes, next to the others.
     pub weight: u8,
+    pub film: Film,
+}
+
+/// The pictures of an animation for one way to hold the display, and how they play.
+pub struct Film {
     pub per_second: u8,
     /// It goes round by itself. A picture that is there twice is one file.
     pub passive: Vec<Picture>,
@@ -25,52 +46,107 @@ pub struct Animation {
     pub active: Vec<Picture>,
 }
 
-/// How many seconds one stays, and how many go by before a key plays the active part again.
-const STAYS: u16 = 420;
+/// How many seconds one stays, or a little more: always a whole number of its rounds. So the next one comes when the
+/// dolphin is where that one begins.
+const STAYS: usize = 160;
+/// How many seconds go by before a key plays the active part again.
 const RESTS: u16 = 4;
+/// Upstream counts the steps of both parts in one byte, and has one number less than that.
+const MOST_STEPS: usize = 254;
 
-/// So many pictures, each drawn from its number.
-pub fn film(steps: i32, draw: impl Fn(i32, &mut Picture)) -> Vec<Picture> {
+/// So many seconds, each picture drawn from its time.
+pub fn film(held: &Held, seconds: u8, per_second: u8, draw: fn(&mut Picture, f32)) -> Vec<Picture> {
     let picture = |step| {
-        let mut picture = Picture::new(WIDTH, HEIGHT);
-        draw(step, &mut picture);
+        let mut picture = Picture::new(held.width, held.height);
+        draw(&mut picture, step as f32 / f32::from(per_second));
         picture
     };
-    (0..steps).map(picture).collect()
-}
-
-/// The pictures that differ, and which of them each step shows.
-fn pictures<'a>(passive: &'a [Picture], active: &'a [Picture]) -> (Vec<&'a Picture>, Vec<usize>) {
-    let mut pictures: Vec<&Picture> = Vec::new();
-    let number = |picture| {
-        pictures.iter().position(|one| *one == picture).unwrap_or_else(|| {
-            pictures.push(picture);
-            pictures.len() - 1
-        })
-    };
-    let order = passive.iter().chain(active).map(number).collect();
-    (pictures, order)
-}
-
-/// A folder with the pictures of an animation and the text that says how they play. All of them have the same size.
-pub fn save_film(folder: &Path, per_second: u8, passive: &[Picture], active: &[Picture]) -> io::Result<()> {
-    fs::create_dir_all(folder)?;
-    let (pictures, order) = pictures(passive, active);
-    for (number, picture) in pictures.iter().enumerate() {
-        picture.save(&folder.join(format!("frame_{number}.png")))?;
+    let mut pictures: Vec<Picture> = (0..u16::from(seconds) * u16::from(per_second)).map(picture).collect();
+    let (mut waited, last) = (0, pictures.len() - 1);
+    // The last one is home, and is always shown.
+    for step in 1..last {
+        // Each picture costs battery, and room on the card. What is quick gets one for each step, what is slow does not.
+        let waits = match changes(&pictures[step], &pictures[step - 1], held.acts) {
+            0 => 4,
+            1..=SMALL => 1,
+            _ => 0,
+        };
+        waited = if waited < waits { waited + 1 } else { 0 };
+        if waited > 0 {
+            pictures[step] = pictures[step - 1].clone();
+        }
     }
-    let order: Vec<String> = order.iter().map(usize::to_string).collect();
-    let text = format!(
-        "Filetype: Flipper Animation\nVersion: 1\n\nWidth: {}\nHeight: {}\nPassive frames: {}\nActive frames: {}\n\
-         Frames order: {}\nActive cycles: 1\nFrame rate: {per_second}\nDuration: {STAYS}\nActive cooldown: {RESTS}\n\n\
-         Bubble slots: 0\n",
-        pictures[0].width,
-        pictures[0].height,
-        passive.len(),
-        active.len(),
-        order.join(" "),
-    );
-    fs::write(folder.join("meta.txt"), text)
+    pictures
+}
+
+/// So many dots are a small change: the dolphin drifts by about one dot, or something small moves by a few.
+const SMALL: usize = 100;
+
+/// How many dots differ over this row.
+fn changes(one: &Picture, other: &Picture, row: i32) -> usize {
+    let there = one.places().take_while(|(_, y)| *y < row);
+    there.filter(|(x, y)| one.is_dark(*x, *y) != other.is_dark(*x, *y)).count()
+}
+
+impl Film {
+    /// What each firmware that reads these can play, and what makes one go over into the next.
+    pub fn check(&self, held: &Held) -> Result<(), String> {
+        let steps = self.passive.len() + self.active.len();
+        if steps > MOST_STEPS {
+            return Err(format!("it has {steps} steps, and {MOST_STEPS} is the most"));
+        }
+        let mut home = Picture::new(held.width, held.height);
+        held.home.draw(&mut home);
+        let ends = [self.passive.first(), self.passive.last(), self.active.first(), self.active.last()];
+        let names = ["first", "last", "first after a key", "last after a key"];
+        let is_away = |picture: &Option<&Picture>| picture.is_none_or(|picture| !is_home(picture, &home, held.sea));
+        match ends.iter().zip(names).find(|(picture, _)| is_away(picture)) {
+            Some((_, name)) => Err(format!("its {name} picture is not at home")),
+            None => Ok(()),
+        }
+    }
+
+    /// The pictures that differ, and which of them each step shows.
+    pub fn pictures(&self) -> (Vec<&Picture>, Vec<usize>) {
+        let mut pictures: Vec<&Picture> = Vec::new();
+        let number = |picture| {
+            pictures.iter().position(|one| *one == picture).unwrap_or_else(|| {
+                pictures.push(picture);
+                pictures.len() - 1
+            })
+        };
+        let order = self.passive.iter().chain(&self.active).map(number).collect();
+        (pictures, order)
+    }
+
+    fn text(&self, (width, height): (i32, i32), order: &[usize]) -> String {
+        let order: Vec<String> = order.iter().map(usize::to_string).collect();
+        format!(
+            "Filetype: Flipper Animation\nVersion: 1\n\nWidth: {width}\nHeight: {height}\nPassive frames: {}\n\
+             Active frames: {}\nFrames order: {}\nActive cycles: 1\nFrame rate: {}\nDuration: {}\n\
+             Active cooldown: {RESTS}\n\nBubble slots: 0\n",
+            self.passive.len(),
+            self.active.len(),
+            order.join(" "),
+            self.per_second,
+            STAYS.next_multiple_of(self.passive.len() / usize::from(self.per_second))
+        )
+    }
+
+    /// A folder with the pictures and the text that says how they play.
+    pub fn save(&self, folder: &Path) -> io::Result<()> {
+        fs::create_dir_all(folder)?;
+        let (pictures, order) = self.pictures();
+        for (number, picture) in pictures.iter().enumerate() {
+            picture.save(&folder.join(format!("frame_{number}.png")))?;
+        }
+        fs::write(folder.join("meta.txt"), self.text((pictures[0].width, pictures[0].height), &order))
+    }
+}
+
+/// The dolphin at rest, over the water. The waves may be anywhere on their way.
+fn is_home(picture: &Picture, home: &Picture, sea: i32) -> bool {
+    picture.places().filter(|(_, y)| *y < sea - 1).all(|(x, y)| picture.is_dark(x, y) == home.is_dark(x, y))
 }
 
 /// Writes all of them in the place of what is there.
@@ -87,7 +163,7 @@ pub fn save(animations: &[Animation], folder: &Path) -> io::Result<()> {
             "\nName: {name}\nMin butthurt: {}\nMax butthurt: {}\nMin level: {}\nMax level: {}\nWeight: {weight}\n",
             anger[0], anger[1], level[0], level[1]
         );
-        save_film(&folder.join(name), animation.per_second, &animation.passive, &animation.active)?;
+        animation.film.save(&folder.join(name))?;
     }
     fs::write(folder.join("manifest.txt"), list)
 }

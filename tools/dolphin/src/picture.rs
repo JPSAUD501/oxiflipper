@@ -65,12 +65,14 @@ impl Picture {
         }
     }
 
-    /// The same, with a light line around it that keeps it apart from what is behind.
-    pub fn shape_in_front(&mut self, ink: Ink, within: impl Fn(Point) -> bool) {
+    /// The same, with a light line around it that keeps it apart from what is behind. The line is thicker over it when light
+    /// comes from there.
+    pub fn shape_in_front(&mut self, ink: Ink, is_lit: bool, within: impl Fn(Point) -> bool) {
+        const AROUND: [(i32, i32); 7] = [(1, 0), (-1, 0), (0, 1), (0, -1), (0, -2), (1, -1), (-1, -1)];
         let covered = self.covered(&within);
         for at in &covered {
             let (x, y) = (*at as i32 % self.width, *at as i32 / self.width);
-            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            for (dx, dy) in &AROUND[..if is_lit { 7 } else { 4 }] {
                 self.dot(x + dx, y + dy, Light);
             }
         }
@@ -113,8 +115,17 @@ impl Picture {
         self.shape(ink, |place| is_inside(points, place));
     }
 
-    pub fn ring(&mut self, middle: Point, radius: f32) {
-        self.shape(Dark, |place| (distance(place, middle) - radius).abs() <= 0.55);
+    pub fn ring(&mut self, middle: Point, radius: f32, ink: Ink) {
+        self.shape(ink, |place| (distance(place, middle) - radius).abs() <= 0.55);
+    }
+
+    /// Puts another picture over this one, so many dots further down, and hides what was there.
+    pub fn put(&mut self, other: &Self, down: i32) {
+        for (x, y) in self.places() {
+            if (0..other.height).contains(&(y - down)) {
+                self.dot(x, y, if other.is_dark(x, y - down) { Dark } else { Light });
+            }
+        }
     }
 
     pub fn mirrored(&self) -> Self {
@@ -132,13 +143,17 @@ impl Picture {
         let mut encoder = png::Encoder::new(BufWriter::new(File::create(path)?), self.width as u32, self.height as u32);
         encoder.set_color(png::ColorType::Grayscale);
         encoder.set_depth(png::BitDepth::One);
+        encoder.write_header()?.write_image_data(&self.bits())?;
+        Ok(())
+    }
+
+    /// Row by row, eight dots in a byte, and 1 for a light one.
+    pub fn bits(&self) -> Vec<u8> {
         let row = |dots: &[bool]| -> Vec<u8> {
             let byte = |dots: &[bool]| (0..8).fold(0, |byte, at| byte << 1 | u8::from(dots.get(at) != Some(&true)));
             dots.chunks(8).map(byte).collect()
         };
-        let rows: Vec<u8> = self.dots.chunks(self.width as usize).flat_map(row).collect();
-        encoder.write_header()?.write_image_data(&rows)?;
-        Ok(())
+        self.dots.chunks(self.width as usize).flat_map(row).collect()
     }
 }
 
