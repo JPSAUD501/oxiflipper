@@ -14,7 +14,7 @@ use oxiflipper_design::{
     numerals_width, step,
 };
 use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Rgb, Scene, Step, With};
-use oxiflipper_tones::{Foot, LEFT, RIGHT};
+use oxiflipper_tones::Foot;
 
 use beat::Beats;
 use settings::{Settings, Signal};
@@ -139,9 +139,10 @@ impl Metronome {
         let width = numerals_width(number.as_str());
         let left = middle - width / 2;
         canvas.write_numerals(number.as_str(), left, top);
-        let arrows = top + (NUMERAL_HEIGHT - LEFT.height()) / 2;
-        canvas.draw(&LEFT, left - 5 - LEFT.width(), arrows);
-        canvas.draw(&RIGHT, left + width + 5, arrows);
+        let [less, more] = [Key::Left, Key::Right].map(Key::mark);
+        let marks = top + (NUMERAL_HEIGHT - less.height()) / 2;
+        canvas.draw(less, left - 5 - less.width(), marks);
+        canvas.draw(more, left + width + 5, marks);
         canvas.write(words.tempo, middle, top + NUMERAL_HEIGHT + 3, Align::Center, Weight::Regular);
 
         let mut places = area;

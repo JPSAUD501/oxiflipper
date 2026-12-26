@@ -591,9 +591,9 @@ async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Fin
     found.is("it closes by itself", left == Ok(true) && guest.tell(OK, at(60), |_| ()).await == Err(End::Stopped));
 }
 
-/// The longest that a picture of an app may keep everything else waiting, in milliseconds. The two are the hardest ones for
-/// what draws them, which was looked for among the texts that a message has room for.
-const LONGEST_WAIT: u32 = 130;
+/// The longest that a task which sleeps for 10 ms may wait for its turn beside a picture of an app, in milliseconds. The two
+/// are among the hardest ones for what draws them, which was looked for among the texts that a message has room for.
+const LONGEST_WAIT: u32 = 30;
 
 async fn hold(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Findings) {
     for (file, what) in [

@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod action;
+mod animation;
 pub mod brand;
 mod canvas;
 mod color;
@@ -28,15 +29,21 @@ mod page;
 mod panel;
 mod path;
 mod pins;
+mod shapes;
 mod signal;
 mod status;
 mod steps;
 pub mod system;
+mod toward;
 mod typewriter;
 mod value;
 mod view;
+mod words;
 
 pub use action::{Action, Meaning, Needs, ROW, Takes};
+pub use animation::Animation;
+#[doc(hidden)]
+pub use animation::height_of;
 pub use canvas::{Area, Canvas, Moment};
 pub use color::{Hsv, Rgb};
 pub use drawing::Drawing;
@@ -59,6 +66,8 @@ pub use panel::{Button, Fixture, Panel};
 pub use path::{inside, is_same_path};
 pub use signal::{Color, Light, Pattern, Rhythm, Signal};
 pub use status::{Battery, Gauge, Ground, Mark, Status};
+pub use toward::Toward;
 pub use typewriter::{Cap, Does, Modifier, Modifiers, Typewriter, TypewriterWords};
 pub use value::{Details, Dial, Dialing, Fact, Graph, Marks, Reached, Scroll, Value};
 pub use view::{Content, Tabs, View};
+pub use words::{Font, Span, span_lines};

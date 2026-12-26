@@ -9,6 +9,6 @@
 mod marks;
 mod sine;
 
-pub use marks::{DOWN, Foot, LEFT, RIGHT, UP, beside};
+pub use marks::{Foot, beside};
 pub use oxiflipper_kit::{key_named, name_of_key};
 pub use sine::{RATE, Sine, loudness, sine};

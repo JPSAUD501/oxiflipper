@@ -21,6 +21,18 @@ impl Rgb {
     }
 }
 
+impl From<[u8; 3]> for Rgb {
+    fn from([red, green, blue]: [u8; 3]) -> Self {
+        Self { red, green, blue }
+    }
+}
+
+impl From<Rgb> for [u8; 3] {
+    fn from(Rgb { red, green, blue }: Rgb) -> Self {
+        [red, green, blue]
+    }
+}
+
 /// The same as its place in the rainbow, for a light that goes through all of them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Hsv {

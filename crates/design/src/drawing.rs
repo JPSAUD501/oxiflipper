@@ -43,6 +43,29 @@ impl<'a> Drawing<'a> {
     pub fn dots(&self) -> impl Iterator<Item = (i32, i32)> {
         (0..self.height()).flat_map(|y| (0..self.width()).map(move |x| (x, y))).filter(|(x, y)| self.is_dark(*x, *y))
     }
+
+    /// The dots of this row from here on, with the first one in the lowest bit: 25 of them at least. The one before the
+    /// first is a place too, and it is clear like all that is outside.
+    pub(crate) fn part(&self, x: i32, y: i32) -> u32 {
+        let (stride, from) = (self.width.div_ceil(8), (x + 8) as usize);
+        let Some(row) = usize::try_from(y).ok().and_then(|y| self.bits.chunks_exact(stride).nth(y)) else { return 0 };
+        let byte = |at: usize| (from / 8 + at).checked_sub(1).and_then(|at| row.get(at)).copied().unwrap_or(0);
+        let dots = u32::from_le_bytes([0, 1, 2, 3].map(byte)) >> (from % 8);
+        // What a file has after the end of a row is no part of it.
+        dots & (1_u32.checked_shl((self.width() - x) as u32).unwrap_or(0).wrapping_sub(1))
+    }
+
+    /// The dots of each row, eight by eight: where they start, and the first one in the lowest bit.
+    pub(crate) fn rows(&self) -> impl Iterator<Item = impl Iterator<Item = (i32, u16)>> {
+        let width = self.width;
+        self.bits.chunks_exact(width.div_ceil(8)).map(move |row| {
+            row.iter().zip((0..width).step_by(8)).map(move |(byte, from)| {
+                // What a file has after the end of a row is no part of it.
+                let rest = (width - from).min(8);
+                (from as i32, u16::from(*byte) & ((1 << rest) - 1))
+            })
+        })
+    }
 }
 
 /// One bit per dot, each row starting on a byte.

@@ -1,37 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Puts all that needs the second core on trial: Bluetooth, the keys that nobody can read, random numbers, and the flash.
+//! Puts all that needs the second core on trial: Bluetooth and its owner, the keys that nobody can read, random numbers,
+//! and the flash.
 //! scripts/bluetooth-test/run.py runs it in the emulator, plays the phone and the computer, and says if it held.
 //!
 //! Nothing is in the air until somebody presses a key:
 //!
 //! - Up: a device for the phone apps, that sends back whatever it gets.
-//! - Down: a keyboard.
+//! - Down: a keyboard, which takes the radio from the phones until Up.
 //! - Right: a beacon, on and off, beside whatever else there is.
-//! - Left: rest.
+//! - Left: nothing of all that.
 //! - OK: the codes are the same. A keyboard types a letter. Otherwise, the flash and the keys are tried.
-//! - Back: the codes are not the same, or the link ends.
+//! - Back: the codes are not the same, or the link ends. When nobody is there, it forgets all that paired.
 
 #![no_std]
 #![no_main]
 
-use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
+use core::{
+    array,
+    future::poll_fn,
+    ops::Range,
+    sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
+    task::{Context, Poll},
+};
 
 use cortex_m::asm;
 use defmt_rtt as _;
-use embassy_executor::InterruptExecutor;
-use embassy_futures::select::{Either3, select, select3};
+use embassy_executor::{InterruptExecutor, Spawner};
+use embassy_futures::select::{Either, select};
 use embassy_stm32::{
     gpio::{Input, Pull},
     interrupt,
     interrupt::{InterruptExt, Priority},
 };
 use embassy_time::{Duration, Ticker};
-use oxiflipper_bluetooth::{
-    Address, AddressKind, Beacon, Name, Pace, Pairings, Power, RootKeys, battery, information, serial,
-};
+use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Name, Pace, Pairings, Power, battery, information};
 use oxiflipper_hid::{BluetoothIdentity, Key, Keyboard, Report as Pressed};
-use oxiflipper_second_core::{About, Kind, Role, Why};
+use oxiflipper_ports::{Deed, Desk, LinkTrouble, Links, Peer, Permit, Which};
+use oxiflipper_second_core::{About, BeaconOf, Book, Kind, Me, Shelf, Use, Why};
+use oxiflipper_storage::Stamp;
 use panic_probe as _;
 
 #[expect(dead_code, reason = "it does not try all that there is")]
@@ -40,13 +47,28 @@ mod bluetooth;
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
+#[expect(dead_code, reason = "it does not try all that there is")]
 #[path = "../src/flash.rs"]
 mod flash;
 #[path = "../src/held.rs"]
 #[expect(dead_code, reason = "nobody asks who holds it here")]
 mod held;
+#[expect(dead_code, reason = "it does not try all that there is")]
+#[path = "../src/ports/links.rs"]
+mod links;
+#[path = "../src/log.rs"]
+#[expect(dead_code, reason = "nobody reads the log here")]
+mod log;
+#[path = "../src/ports"]
+mod ports {
+    #[expect(dead_code, reason = "it has a trial of its own")]
+    pub mod store;
+}
 #[path = "../src/random.rs"]
 mod random;
+#[expect(dead_code, reason = "it does not try all that there is")]
+#[path = "../src/platform/roles.rs"]
+mod roles;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -68,10 +90,19 @@ mod time;
 #[expect(dead_code, reason = "only one part rests here")]
 #[path = "../src/turns.rs"]
 mod turns;
+mod platform {
+    pub(crate) use crate::roles;
+}
 
-use bluetooth::{Bluetooth, Order, ROOM, State};
+use bluetooth::{Bluetooth, Order, State};
 use flash::{Flash, Page};
+use links::{Everybody, Programs};
+use ports::store::{
+    self, Store,
+    table::{Item, PHONES, REMOTE},
+};
 use random::Random;
+use roles::Roles;
 use second_core::SecondCore;
 use secrets::{Block, Direction, Secrets, Slot};
 
@@ -99,9 +130,19 @@ struct Report {
     /// [`SEALED`] under the key of the first slot.
     sealed: [AtomicU32; 8],
     random: [AtomicU32; 4],
-    /// The pairings as `.bt.keys` has them. run.py can leave one here before the first key.
-    file_length: AtomicU32,
-    file: [AtomicU8; Pairings::LONGEST],
+    /// The pairings that the store of the device has, as `.bt.keys` has them.
+    phones: Record<{ Pairings::LONGEST }>,
+    /// And as `.bt_hid.keys` of the remote.
+    remote: Record<{ Pairings::LONGEST }>,
+    /// run.py can leave a `.bt.keys` here before the first key.
+    given: Record<{ Pairings::LONGEST }>,
+}
+
+/// One value of the store.
+#[repr(C)]
+struct Record<const MOST: usize> {
+    length: AtomicU32,
+    bytes: [AtomicU8; MOST],
 }
 
 static REPORT: Report = Report {
@@ -120,9 +161,64 @@ static REPORT: Report = Report {
     has_own_key: AtomicU32::new(0),
     sealed: [const { AtomicU32::new(0) }; 8],
     random: [const { AtomicU32::new(0) }; 4],
-    file_length: AtomicU32::new(0),
-    file: [const { AtomicU8::new(0) }; Pairings::LONGEST],
+    phones: Record::new(),
+    remote: Record::new(),
+    given: Record::new(),
 };
+
+impl<const MOST: usize> Record<MOST> {
+    const fn new() -> Self {
+        Self { length: AtomicU32::new(0), bytes: [const { AtomicU8::new(0) }; MOST] }
+    }
+}
+
+impl<const MOST: usize> Record<MOST> {
+    /// Puts there what the store has, which changes nothing when it is the same.
+    fn show(&self, store: &Store, item: &Item) {
+        let mut bytes = [0; MOST];
+        let length = store.read(item, &mut bytes).unwrap_or(0);
+        self.bytes.iter().zip(bytes).for_each(|(to, from)| to.store(from, Relaxed));
+        self.length.store(length as u32, Relaxed);
+    }
+
+    /// What run.py left there, once.
+    fn take(&self) -> Option<([u8; MOST], usize)> {
+        let length = self.length.swap(0, Relaxed) as usize;
+        (length > 0).then(|| (array::from_fn(|at| self.bytes[at].load(Relaxed)), length.min(MOST)))
+    }
+}
+
+/// No program talks to this one.
+struct Nobody;
+
+impl Programs for Nobody {
+    fn program(&self, _: usize) -> Option<Peer> {
+        None
+    }
+
+    fn at_the_cable(&self) -> Option<Peer> {
+        None
+    }
+
+    fn ask_again(&self) {}
+
+    fn poll_deed(&self, _: &mut Context<'_>, _: Option<&str>, _: usize, _: &mut dyn FnMut(Deed)) -> Poll<usize> {
+        Poll::Ready(0)
+    }
+
+    fn poll_forget(&self, _: &mut Context<'_>, which: Which) -> Poll<Result<(), LinkTrouble>> {
+        Poll::Ready(if which == Which::All { Ok(()) } else { Err(LinkTrouble::NotFound) })
+    }
+
+    fn poll_free(&self, _: &mut Context<'_>, _: &str) -> Poll<Result<(), LinkTrouble>> {
+        Poll::Ready(Err(LinkTrouble::NotFound))
+    }
+}
+
+/// The person pressed Back for it.
+struct Asked;
+
+impl Permit for Asked {}
 
 struct Parts {
     second_core: SecondCore,
@@ -174,7 +270,9 @@ fn main() -> ! {
     spawner.spawn(defmt::unwrap!(bluetooth::run(p.IPCC, &parts.second_core, &parts.random, &parts.bluetooth)));
     spawner.spawn(defmt::unwrap!(watch(&parts.bluetooth)));
     spawner.spawn(defmt::unwrap!(answer(&parts.bluetooth)));
-    spawner.spawn(defmt::unwrap!(person(keys, parts)));
+    let roles: &Roles =
+        defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(&parts.bluetooth, &parts.random, about(), me())));
+    spawner.spawn(defmt::unwrap!(begin(keys, parts, roles)));
     loop {
         asm::wfi();
     }
@@ -191,18 +289,52 @@ mod state {
     pub const BROKEN: u32 = 7;
 }
 
+/// What only one executor can have.
+#[embassy_executor::task]
+async fn begin(keys: Keys, parts: &'static Parts, roles: &'static Roles) {
+    // SAFETY: this is a task of that executor, and all of them are there until the power goes.
+    let spawner = unsafe { Spawner::for_current_executor().await };
+    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&parts.flash, &parts.second_core)));
+    spawner.spawn(defmt::unwrap!(store::run(store)));
+    spawner.spawn(defmt::unwrap!(own(&parts.bluetooth, roles, store)));
+    spawner.spawn(defmt::unwrap!(books(store)));
+    spawner.spawn(defmt::unwrap!(person(keys, parts, roles)));
+}
+
+#[embassy_executor::task]
+async fn own(bluetooth: &'static Bluetooth, roles: &'static Roles, store: &'static Store) {
+    // Nobody says that there is a card, so nothing is asked here.
+    let desk = Desk::new();
+    let giver = defmt::unwrap!(bluetooth.giver());
+    roles.run(giver, Shelf::new(store, &desk), || Stamp::EARLIEST).await
+}
+
+/// Between run.py and the store.
+#[embassy_executor::task]
+async fn books(store: &'static Store) {
+    let mut look = Ticker::every(Duration::from_millis(100));
+    loop {
+        if let Some((bytes, length)) = REPORT.given.take() {
+            defmt::unwrap!(store.keep(&PHONES, &bytes[..length]).ok());
+        }
+        REPORT.phones.show(store, &PHONES);
+        REPORT.remote.show(store, &REMOTE);
+        look.next().await;
+    }
+}
+
 /// Carries out what the person asks for with the keys.
 #[embassy_executor::task]
-async fn person(keys: Keys, parts: &'static Parts) {
+async fn person(keys: Keys, parts: &'static Parts, roles: &'static Roles) {
     let bluetooth = &parts.bluetooth;
-    let mut state = defmt::unwrap!(bluetooth.state());
     let mut numbers = [0; 16];
     defmt::unwrap!(parts.random.fill(&mut numbers).await);
     for (to, word) in REPORT.random.iter().zip(numbers.as_chunks().0) {
         to.store(u32::from_le_bytes(*word), Relaxed);
     }
 
-    let mut is_keyboard = false;
+    roles.set_battery(42, battery::state(true, false));
+    let mut keyboard = None;
     let mut has_beacon = false;
     let mut before = [false; 6];
     let mut look = Ticker::every(Duration::from_millis(20));
@@ -216,31 +348,41 @@ async fn person(keys: Keys, parts: &'static Parts) {
             keys.ok.is_high(),
             keys.back.is_low(),
         ];
-        let [up, down, left, right, ok, back] = core::array::from_fn(|key| now[key] && !before[key]);
+        let [up, down, left, right, ok, back] = array::from_fn(|key| now[key] && !before[key]);
         before = now;
 
-        if (up || down) && bluetooth.rest(&mut state).await {
-            is_keyboard = down;
-            let root_keys = load_the_file(parts).await;
-            // It is still known in the role that begins after it.
-            bluetooth.order(Order::Battery(42, battery::state(true, false))).await;
-            bluetooth.order(Order::Be(role(is_keyboard), root_keys)).await;
+        if up {
+            roles.set_closed(false);
+            roles.set_phones(true);
+            keyboard = None;
+        }
+        if down {
+            roles.set_closed(false);
+            let profile = BluetoothIdentity::of_remote(me().address, me().name.as_str(), Name::EMPTY).profile();
+            keyboard = roles.take("Remote", Use::Keyboard { book: Book::Remote, profile }, true).ok();
         }
         if left {
-            bluetooth.rest(&mut state).await;
+            roles.set_closed(true);
         }
         if right {
             has_beacon = !has_beacon;
-            bluetooth.order(Order::Beacon(beacon().filter(|_| has_beacon))).await;
+            roles.set_beacon(BeaconOf::App, beacon().filter(|_| has_beacon));
         }
         if back {
-            let is_comparing = REPORT.state.load(Relaxed) == state::COMPARES_CODES;
-            bluetooth.order(if is_comparing { Order::Answer(false) } else { Order::Disconnect }).await;
+            let state = bluetooth.now();
+            if let State::ComparesCodes(..) = state {
+                bluetooth.order(Order::Answer(false)).await;
+            } else if state.device().is_some() {
+                bluetooth.order(Order::Disconnect).await;
+            } else {
+                let everybody = Everybody::new(roles, &Nobody);
+                _ = poll_fn(|cx| everybody.poll_forget(cx, Which::All, &Asked)).await;
+            }
         }
         if ok {
             match REPORT.state.load(Relaxed) {
                 state::COMPARES_CODES => bluetooth.order(Order::Answer(true)).await,
-                state::PAIRED if is_keyboard => {
+                state::PAIRED if keyboard.is_some() => {
                     let mut pressed = Keyboard::default();
                     pressed.keys.press(Key::A);
                     for keyboard in [pressed, Keyboard::default()] {
@@ -257,17 +399,14 @@ async fn person(keys: Keys, parts: &'static Parts) {
     }
 }
 
-fn role(is_keyboard: bool) -> Role {
-    let flipper = Address::of_chip(bluetooth::chip());
-    let about = About {
+fn me() -> Me {
+    Me { address: Address::of_chip(bluetooth::chip()), name: Name::new("Oxi"), case: None }
+}
+
+fn about() -> About {
+    About {
         software: information::software_revision("0123abcd", "bluetooth-test", "1", "25-12-2026"),
         protocol: Name::new("0.25"),
-    };
-    if is_keyboard {
-        let profile = BluetoothIdentity::of_remote(flipper, "Oxi", Name::EMPTY).profile();
-        Role::Keyboard { profile, about }
-    } else {
-        Role::Phone { profile: serial::profile(flipper, "Oxi", None), about, room: ROOM as u16 }
     }
 }
 
@@ -279,49 +418,14 @@ fn beacon() -> Option<Beacon> {
     Beacon::new(address, AddressKind::RandomStatic, pace, Power::up_to_dbm(-10), &data)
 }
 
-/// The pairings that were kept, or none and new keys.
-async fn load_the_file(parts: &Parts) -> RootKeys {
-    let mut file = [0; Pairings::LONGEST];
-    file.iter_mut().zip(&REPORT.file).for_each(|(to, from)| *to = from.load(Relaxed));
-    let length = REPORT.file_length.load(Relaxed) as usize;
-    match Pairings::read(&file[..length.min(file.len())]) {
-        Ok(pairings) => {
-            parts.bluetooth.load(pairings.devices).await;
-            pairings.keys
-        }
-        Err(_) => {
-            parts.bluetooth.load(&[]).await;
-            let keys = defmt::unwrap!(parts.random.root_keys().await);
-            keep(&keys, &[]);
-            keys
-        }
-    }
-}
-
-fn keep(keys: &RootKeys, devices: &[u8]) {
-    let start = Pairings { keys: *keys, devices }.start();
-    let bytes = start.iter().chain(devices);
-    REPORT.file.iter().zip(bytes).for_each(|(to, from)| to.store(*from, Relaxed));
-    REPORT.file_length.store((start.len() + devices.len()) as u32, Relaxed);
-}
-
-/// Shows what the person would see, and keeps the pairings when they change.
+/// Shows what the person would see.
 #[embassy_executor::task]
 async fn watch(bluetooth: &'static Bluetooth) {
     let mut state = defmt::unwrap!(bluetooth.state());
-    let mut devices = [0; Pairings::MOST_DEVICE_BYTES];
     loop {
-        match select3(state.changed(), bluetooth.changed(&mut devices), bluetooth.lamps.wait()).await {
-            Either3::First(now) => show(bluetooth, now),
-            Either3::Second(()) => {
-                let mut file = [0; Pairings::LONGEST];
-                file.iter_mut().zip(&REPORT.file).for_each(|(to, from)| *to = from.load(Relaxed));
-                let file = &file[..REPORT.file_length.load(Relaxed) as usize];
-                if let Ok(Pairings { keys, .. }) = Pairings::read(file) {
-                    keep(&keys, &devices);
-                }
-            }
-            Either3::Third(lamps) => {
+        match select(state.changed(), bluetooth.lamps.wait()).await {
+            Either::First(now) => show(bluetooth, now),
+            Either::Second(lamps) => {
                 let bits =
                     u32::from(lamps.num_lock) | u32::from(lamps.caps_lock) << 1 | u32::from(lamps.scroll_lock) << 2;
                 REPORT.lamps.store(bits, Relaxed);
@@ -406,16 +510,21 @@ async fn try_the_flash(parts: &Parts) {
         return;
     };
     let check = |is_right: bool| _ = faults.fetch_add((!is_right).into(), Relaxed);
+    let is_blank = |mut pieces: Range<usize>| {
+        let mut there = [0; 8];
+        pieces.all(|piece| page.read(piece * 8, &mut there).is_ok() && there == [0xFF; 8])
+    };
     check(writer.erase([page]).await.is_ok());
-    check(page.bytes().iter().all(|byte| *byte == 0xFF));
-    let pieces: [flash::Piece; 32] = core::array::from_fn(|at| (0x0123_4567_89AB_CDEF ^ at as u64).to_le_bytes());
+    check(is_blank(0..512));
+    let pieces: [flash::Piece; 32] = array::from_fn(|at| (0x0123_4567_89AB_CDEF ^ at as u64).to_le_bytes());
     check(writer.write(page, 8, &pieces).await.is_ok());
-    check(page.bytes()[64..].starts_with(pieces.as_flattened()));
-    check(page.bytes()[..64].iter().all(|byte| *byte == 0xFF));
+    let mut there = [0; 256];
+    check(page.read(64, &mut there).is_ok() && there == *pieces.as_flattened());
+    check(is_blank(0..8));
     // What is there already cannot become something else.
     check(writer.write(page, 8, &[[0x5A; 8]]).await == Err(flash::Fault::NotWritten));
     check(writer.erase([page]).await.is_ok());
-    check(page.bytes().iter().all(|byte| *byte == 0xFF));
+    check(is_blank(0..512));
 }
 
 /// The start, a block, and what the key of each slot of the factory makes of it, from upstream's `furi_hal_crypto.c`,
