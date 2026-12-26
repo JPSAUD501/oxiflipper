@@ -68,6 +68,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/platform/mod.rs"]
 mod platform;
 #[path = "../src/ports/mod.rs"]
@@ -88,6 +90,8 @@ mod secrets;
 mod semaphore;
 #[path = "../src/shared.rs"]
 mod shared;
+#[path = "../src/signals/mod.rs"]
+mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
 #[path = "../src/speaker.rs"]

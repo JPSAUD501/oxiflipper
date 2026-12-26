@@ -145,8 +145,9 @@ struct Place {
 }
 
 impl Place {
-    const EMPTY: Self =
-        Self { session: Cell::new(None), is_over: Cell::new(false), has_room: Signal::new(), has_more: Signal::new() };
+    const fn new() -> Self {
+        Self { session: Cell::new(None), is_over: Cell::new(false), has_room: Signal::new(), has_more: Signal::new() }
+    }
 
     fn stir(&self) {
         if self.session.get().is_some() {
@@ -201,7 +202,7 @@ impl Sessions {
             messages: Cell::new(Some(messages.write(Messages::new()))),
             known: RefCell::new(known),
             token: Cell::new(None),
-            lines: [Place::EMPTY; AT_ONCE],
+            lines: [const { Place::new() }; AT_ONCE],
             news: Signal::new(),
             work: Signal::new(),
             keeps: Signal::new(),

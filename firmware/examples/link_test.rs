@@ -357,11 +357,12 @@ fn programs(
 fn roles(shared: &'static Shared) -> &'static Roles {
     let about = About { software: Name::new("link-test"), protocol: Name::new("0.25") };
     let me = Me { address: Address::of_chip(bluetooth::chip()), name: Name::new("Oxi"), case: None };
-    defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(&shared.bluetooth, &shared.random, about, me)))
+    defmt::unwrap!(cortex_m::singleton!(: Roles = Roles::new(shared.bluetooth, &shared.random, about, me)))
 }
 
 /// With room for files it has 37 KB, so here it is in the arena, where no app needs that.
 #[inline(never)]
+#[expect(clippy::mut_from_ref, reason = "what the arena gives is given once")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let block = defmt::unwrap!(arena.block(Layout::new::<Shell<System>>()));
     let place = block.start().cast::<MaybeUninit<Shell<System>>>();
