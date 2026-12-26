@@ -1454,7 +1454,7 @@ impl<A: App> Shell<A> {
                 self.settings.connection.bluetooth = !self.settings.connection.bluetooth;
             }
             (_, Some(Quick::Close)) if is_ok => {
-                self.app.close_mod();
+                self.with(A::close_mod);
                 self.uncover();
             }
             (_, Some(Quick::Off)) if is_ok => self.turn_off(),

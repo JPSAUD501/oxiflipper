@@ -9,16 +9,23 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod ask;
+mod beside;
 mod cage;
 mod cover;
 mod fault;
 mod files;
 mod guest;
+mod host;
 mod package;
+mod visit;
 
+pub use beside::{Beside, Door, Game, catch_up};
 pub use cage::{Access, Cage, Left, Placed};
 pub use cover::{REGIONS, Region, cover, grain};
 pub use fault::Fault;
 pub use files::{Files, Home, Piece, Pieces};
 pub use guest::{End, Guest, Now, Screen};
+pub use host::{World, run};
 pub use package::{Allowed, Checked, Head, Package, Refusal, Sizes, load};
+pub use visit::Visit;

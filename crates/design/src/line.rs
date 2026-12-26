@@ -58,11 +58,13 @@ pub fn is_same_name(one: &str, other: &str) -> bool {
 
 impl<const BYTES: usize> Default for Text<BYTES> {
     fn default() -> Self {
-        Self { bytes: [0; BYTES], length: 0 }
+        Self::EMPTY
     }
 }
 
 impl<const BYTES: usize> Text<BYTES> {
+    pub const EMPTY: Self = Self { bytes: [0; BYTES], length: 0 };
+
     /// For numbers and names together: `Line::from_format(format_args!("{at}/{of}"))`.
     pub fn from_format(text: fmt::Arguments<'_>) -> Self {
         let mut line = Self::default();

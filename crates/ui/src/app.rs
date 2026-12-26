@@ -82,7 +82,7 @@ pub trait App {
     }
 
     /// The person closes it there. It has the time to save, and is over soon whatever it does.
-    fn close_mod(&mut self) {}
+    fn close_mod(&mut self, _: &mut Device<'_>) {}
 
     /// What the screen that is on wants done, for as long as it does. See [`Shell::order`](crate::Shell::order).
     fn work(&self) -> Option<Self::Work>;

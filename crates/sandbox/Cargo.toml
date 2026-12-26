@@ -8,16 +8,18 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+embassy-futures.workspace = true
 oxiflipper-calls.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-hash.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
 oxiflipper-storage.workspace = true
+oxiflipper-ui.workspace = true
 
 [dev-dependencies]
-embassy-futures.workspace = true
 oxiflipper-pretend.workspace = true
 proptest.workspace = true
 

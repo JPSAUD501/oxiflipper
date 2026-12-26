@@ -155,7 +155,7 @@ impl App for Screen {
         *self == Self::Mod
     }
 
-    fn close_mod(&mut self) {
+    fn close_mod(&mut self, _: &mut Device<'_>) {
         *self = Self::Home;
     }
 }

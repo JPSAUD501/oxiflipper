@@ -3103,7 +3103,9 @@ dependencies = [
  "oxiflipper-modules",
  "oxiflipper-ports",
  "oxiflipper-pretend",
+ "oxiflipper-protocol",
  "oxiflipper-storage",
+ "oxiflipper-ui",
  "proptest",
 ]
 
