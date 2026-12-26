@@ -11,7 +11,6 @@ use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals};
 
 mod arena;
 mod bench;
-#[expect(dead_code, reason = "no screen and no setting for it yet")]
 mod bluetooth;
 mod board;
 mod bus;
@@ -45,7 +44,6 @@ mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
 mod restart;
-#[expect(dead_code, reason = "nobody writes the flash or keeps the pairings yet")]
 mod second_core;
 #[expect(dead_code, reason = "nobody opens a file with these keys yet")]
 mod secrets;

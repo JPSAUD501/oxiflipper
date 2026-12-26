@@ -20,6 +20,10 @@ pub trait Secrets {
     async fn encrypt(&mut self, slot: u8, iv: &[u8; BLOCK], blocks: &mut [u8]) -> bool;
     async fn decrypt(&mut self, slot: u8, iv: &[u8; BLOCK], blocks: &mut [u8]) -> bool;
 
+    /// Whether a key can be written here at all. Nobody is asked about one that cannot.
+    fn can_store(&self) -> bool {
+        true
+    }
     /// Asks the person, on the display, if this key goes into the next free slot. It can never be taken out again, so
     /// nothing is written before they say yes there.
     fn ask_to_store(&mut self, key: &NewKey);
@@ -283,7 +287,13 @@ impl<S: Secrets> Commands for SecretCommands<S> {
             Some("encrypt") => Way::Encrypt,
             Some("decrypt") => Way::Decrypt,
             Some("has_key") => return read_slot(arguments).map(Run::Has),
-            Some("store_key") => return Ok(Run::Store { key: read_key(arguments)?, is_asked: false }),
+            Some("store_key") => {
+                let key = read_key(arguments)?;
+                if !self.secrets.can_store() {
+                    return Err(Wrong::Say("This firmware writes no keys yet"));
+                }
+                return Ok(Run::Store { key, is_asked: false });
+            }
             _ => return Err(USAGE),
         };
         let slot = read_slot(arguments)?;

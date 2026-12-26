@@ -19,11 +19,15 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, pipe::Pipe, sig
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_card::State;
 use oxiflipper_console::{Effect, Greeting, Shell, Trust, Work};
-use oxiflipper_device::{DeviceCommands, End, FileCommands, Messages};
+use oxiflipper_device::{
+    AboutCommands, DeviceCommands, End, FileCommands, Messages, bluetooth::BluetoothCommands, secrets::SecretCommands,
+    updates::UpdateCommands,
+};
 use oxiflipper_link::{
     Area, Areas, Asked as What, Decision, End as JobEnd, Link, MOST_PAIRINGS, Manners, Order, Pairing, Program, Room,
     SessionId, Ticket, Who,
 };
+use oxiflipper_ports::Permit;
 use oxiflipper_protocol::{
     gui::{ScreenFrame, ScreenOrientation},
     oxi::{ActorWay, JobFound, Problem, ProblemCode, Reply, Request, StatusResult},
@@ -40,7 +44,12 @@ use crate::{
     arena::Arena,
     calendar, display,
     placed::Placed,
-    ports::device::{Asked, Files, NAME, Own, VERSION},
+    ports::{
+        device::{Asked, Files, NAME, Own, VERSION},
+        tester::Tester,
+        updating::Updating,
+        vault::Vault,
+    },
     power,
     random::Random,
     usb::{self, Serial},
@@ -68,6 +77,8 @@ pub enum Question {
     Command(Effect),
     /// Whether this program may do what a person does.
     Program(oxiflipper_link::Question),
+    /// Whether the package of [`Updating::look`] is installed, whoever was trusted before. [`Console::install`] is the yes.
+    Install,
 }
 
 /// Someone acts on the device, or did so a moment ago.
@@ -79,7 +90,23 @@ pub struct Acting {
     pub is_for_back: bool,
 }
 
-type Commands = (FileCommands<&'static Files>, DeviceCommands<Asked>);
+/// All that a person can type. Two that are joined are one again.
+type Commands = (
+    (FileCommands<&'static Files>, DeviceCommands<Asked>),
+    (
+        AboutCommands<Asked, &'static Files>,
+        (BluetoothCommands<Tester>, (SecretCommands<Vault>, UpdateCommands<&'static Updating>)),
+    ),
+);
+
+/// What the commands ask, each with the owner of what it needs.
+pub struct Doors {
+    pub own: &'static Own,
+    pub files: &'static Files,
+    pub tester: Tester,
+    pub vault: Vault,
+    pub updating: &'static Updating,
+}
 
 /// All the buffers of a [`Console`], which are too large for a stack. A new one has nothing in it.
 pub struct Memory {
@@ -108,6 +135,7 @@ impl Memory {
 pub struct Console {
     own: &'static Own,
     files: &'static Files,
+    updating: &'static Updating,
     random: &'static Random,
     /// Until [`Console::run`] has it.
     talk: Cell<Option<Talk>>,
@@ -147,6 +175,7 @@ struct Talk {
     messages: &'static mut Messages<1>,
     own: Asked,
     files: &'static Files,
+    updating: &'static Updating,
     session: Option<SessionId>,
     name: Program,
     question: Option<Question>,
@@ -201,19 +230,27 @@ impl Console {
     /// `boot` is another number each time that the device starts, and `pairings` are the programs that were accepted before.
     pub fn new(
         memory: &'static mut Memory,
-        own: &'static Own,
-        files: &'static Files,
+        doors: Doors,
         random: &'static Random,
         pairings: [Option<Pairing>; MOST_PAIRINGS],
         boot: u32,
     ) -> Self {
+        let Doors { own, files, tester, vault, updating } = doors;
+        let commands = (
+            (FileCommands::new(files), DeviceCommands::new(Asked(own))),
+            (
+                AboutCommands::new(Asked(own), files),
+                (BluetoothCommands::new(tester), (SecretCommands::new(vault), UpdateCommands::new(updating))),
+            ),
+        );
         let talk = Talk {
             shell: memory.shell.write(Shell::new()),
-            commands: memory.commands.write((FileCommands::new(files), DeviceCommands::new(Asked(own)))),
+            commands: memory.commands.write(commands),
             link: Link::new(&mut memory.link, AREAS, pairings, boot),
             messages: memory.messages.write(Messages::new()),
             own: Asked(own),
             files,
+            updating,
             session: None,
             name: Program::EMPTY,
             question: None,
@@ -223,6 +260,7 @@ impl Console {
         Self {
             own,
             files,
+            updating,
             random,
             talk: Cell::new(Some(talk)),
             came: &memory.came,
@@ -251,9 +289,18 @@ impl Console {
         self.question.get()
     }
 
-    /// What the person said to [`Console::question`].
+    /// They read what speaks against the package of [`Question::Install`], and want it.
+    pub fn install(&self, yes: &dyn Permit) {
+        self.updating.agree(yes);
+    }
+
+    /// What the person said to [`Console::question`]. For a package only the no counts here.
     pub fn answer(&self, is_yes: bool) {
-        if self.question.get().is_some() {
+        if self.question.get() == Some(Question::Install) {
+            if !is_yes {
+                self.updating.refuse();
+            }
+        } else if self.question.get().is_some() {
             self.answer.set(Some(is_yes));
             self.news.signal(());
         }
@@ -452,7 +499,7 @@ impl Console {
                 let decision = if is_yes { self.accept().await } else { Decision::No };
                 talk.link.decide(question.number, decision);
             }
-            None => {}
+            Some(Question::Install) | None => {}
         }
     }
 
@@ -533,6 +580,12 @@ impl Talk {
     async fn work(&mut self) -> Round {
         if self.session.is_some() {
             return self.talk().await;
+        }
+        // The command looks for how it ended again and again, so this is seen soon.
+        match self.question {
+            None if self.updating.asks() => self.question = Some(Question::Install),
+            Some(Question::Install) if !self.updating.asks() => self.question = None,
+            _ => {}
         }
         let mut round = Round { goes_on: true, wakes_at: None };
         match self.shell.work(self.commands, millis()).await {
