@@ -92,9 +92,9 @@ pub struct Radio<S: SpiDevice, L: Line> {
 
 /// What the line rose for.
 #[derive(Clone, Copy)]
-struct Event {
+struct Event<R> {
     happened: Interrupts,
-    at: Moment,
+    at: R,
     waiting: Waiting,
 }
 
@@ -112,7 +112,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     }
 
     /// Waits for one of the interrupts that pull the line. Nothing is when the other moment came first.
-    async fn next(&mut self, until: Moment) -> Result<Option<Event>, Fault> {
+    async fn next(&mut self, until: Moment) -> Result<Option<Event<L::Rise>>, Fault> {
         for _ in 0..RIDDLES {
             let Some(at) = self.line.rise(until).await else { return Ok(None) };
             let (happened, waiting) = self.bus.interrupts()?;
@@ -125,7 +125,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
 
     /// The same for whoever waits for a reader, which may never come. Nothing is when the chip is there and had nothing to
     /// tell for a while.
-    async fn attend(&mut self) -> Result<Option<Event>, Fault> {
+    async fn attend(&mut self) -> Result<Option<Event<L::Rise>>, Fault> {
         let event = self.next(self.line.now().plus(LOOK)).await?;
         if event.is_none() {
             self.bus.identify()?;

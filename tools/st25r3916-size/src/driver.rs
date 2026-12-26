@@ -25,6 +25,8 @@ impl SpiDevice for Empty {
 }
 
 impl Line for Empty {
+    type Rise = Moment;
+
     #[inline(never)]
     fn now(&self) -> Moment {
         black_box(Moment(0))
@@ -32,6 +34,11 @@ impl Line for Empty {
 
     async fn rise(&mut self, until: Moment) -> Option<Moment> {
         come_back(Some(until)).await
+    }
+
+    #[inline(never)]
+    fn moment(&self, rise: Moment) -> Moment {
+        black_box(rise)
     }
 
     async fn wait(&mut self, until: Moment) {
@@ -51,9 +58,12 @@ impl Wires for Empty {
     }
 
     async fn play(&mut self, at: Moment, load: Load<'_>) {
-        load.edges().for_each(|edge| {
-            black_box(at.plus(edge));
-        });
+        black_box((at, load.half_length(), load.pulse()));
+        let mut halves = 0;
+        while let Some(is_loud) = load.half(halves) {
+            black_box(is_loud);
+            halves += 1;
+        }
         come_back(None).await;
     }
 }

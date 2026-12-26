@@ -92,12 +92,18 @@ impl SpiDevice for Door {
 }
 
 impl Line for Door {
+    type Rise = Moment;
+
     fn now(&self) -> Moment {
         self.world.borrow().moment()
     }
 
     async fn rise(&mut self, until: Moment) -> Option<Moment> {
         poll_fn(|_| self.poll(until, |world| world.chips[self.who].high_since())).await
+    }
+
+    fn moment(&self, rise: Moment) -> Moment {
+        rise
     }
 
     async fn wait(&mut self, until: Moment) {

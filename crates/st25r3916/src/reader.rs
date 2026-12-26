@@ -118,7 +118,7 @@ impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
         let (mut happened, mut at) = loop {
             let Some(Event { happened, at, .. }) = radio.next(until).await? else { return Err(Fault::Stuck) };
             if happened.has(Interrupts::SENT) {
-                break (happened, at);
+                break (happened, radio.line.moment(at));
             }
             if happened.has(Interrupts::WATER_LEVEL) {
                 loaded += question.load(radio, loaded, fifo::LENGTH - fifo::LOW)?;
@@ -150,7 +150,7 @@ impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
                 return Ok(Outcome::Broken);
             }
             match radio.next(until).await? {
-                Some(next) => (happened, at) = (next.happened, next.at),
+                Some(next) => (happened, at) = (next.happened, radio.line.moment(next.at)),
                 // ST's library knows of frames so damaged that the chip never says that they are over. Momentum waits
                 // for them until somebody leaves the app.
                 None if has_started => return Ok(Outcome::Broken),

@@ -224,7 +224,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         guise: &Guise,
         card: &mut (impl Card + ?Sized),
         wires: &mut impl Wires,
-        end: Moment,
+        end: L::Rise,
     ) -> Result<Left, Fault> {
         let is_wake = self.frame.bits() == 7 && matches!(self.frame.bytes(), [0x26 | 0x52]);
         // After a question that ends in the middle of a byte, the parity belongs where the chip cannot put it, and other
@@ -239,16 +239,17 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
             Reply::Send { .. } | Reply::Silence => return Ok(Left::Listening),
             Reply::Sleep => return Ok(Left::Asleep),
         };
-        let start = end.plus(after);
+        let start = |line: &L| line.moment(end).plus(after);
         if let (Guise::A(_), true) = (guise, frame.has_own_parity()) {
+            let start = start(&self.line);
             let mut open = Open::new(&mut self.bus, &mut self.line, wires)?;
             open.play(start, NEXT_ANSWER, Load::new(frame, Coding::A)).await;
         } else {
             let not_before = match guise {
                 // The chip waits for the first moment, or for the next of them, by itself.
                 Guise::A(_) if after <= FIRST_ANSWER => None,
-                Guise::A(_) => Some(start.minus(Cycles(NEXT_ANSWER / 2))),
-                Guise::F { .. } | Guise::V => Some(start),
+                Guise::A(_) => Some(start(&self.line).minus(Cycles(NEXT_ANSWER / 2))),
+                Guise::F { .. } | Guise::V => Some(start(&self.line)),
             };
             if !self.send(frame, not_before).await? {
                 return Ok(Left::NoField);
