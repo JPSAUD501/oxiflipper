@@ -359,6 +359,33 @@ impl Iterator for Write {
     }
 }
 
+/// A line of a password list that is none of the three a line may be.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct BadLine;
+
+/// Reads one line of the person's `/ext/lfrfid/passwords.txt`, which is tried after the [`PASSWORDS`] on a card whose
+/// password nobody knows. Upstream keeps these only in its C source; here they are a file that a person or an agent can
+/// add to.
+///
+/// A line is eight hex digits, with an optional `0x` and spaces between the bytes, such as `51243648`, `0x51243648` or
+/// `51 24 36 48`. An empty line, or one that begins with `#`, is nothing. Anything else is a [`BadLine`], which the
+/// caller counts and skips. The byte-order mark that some editors put at the start of a file is let through.
+pub fn password_in(line: &str) -> Result<Option<u32>, BadLine> {
+    let line = line.strip_prefix('\u{feff}').unwrap_or(line).trim();
+    if line.is_empty() || line.starts_with('#') {
+        return Ok(None);
+    }
+    let body = line.strip_prefix("0x").or_else(|| line.strip_prefix("0X")).unwrap_or(line);
+    let mut value = 0u32;
+    let mut digits = 0;
+    for letter in body.chars().filter(|letter| *letter != ' ') {
+        let digit = letter.to_digit(16).ok_or(BadLine)?;
+        value = value.checked_shl(4).ok_or(BadLine)? | digit;
+        digits += 1;
+    }
+    (digits == 8).then_some(value).map(Some).ok_or(BadLine)
+}
+
 /// Passwords that card copiers and readers are known to use, to try on a card whose password nobody knows. They are those
 /// of Momentum (`applications/main/lfrfid/lfrfid.c`).
 #[rustfmt::skip]
