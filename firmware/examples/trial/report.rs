@@ -65,6 +65,12 @@ impl Findings {
         self.check(what, holds.into(), 1);
     }
 
+    /// A number to know, which is neither right nor wrong.
+    #[allow(dead_code, reason = "not every program measures something")]
+    pub fn note(&mut self, what: &str, got: u32) {
+        self.check(what, got, u32::MAX);
+    }
+
     pub fn keep(&mut self, picture: &Frame) {
         let at = REPORT.picture_count.load(Relaxed);
         let places = self.more().pictures[at as usize].as_chunks_mut().0;

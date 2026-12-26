@@ -159,7 +159,9 @@ impl Loading {
             // It goes on by itself as soon as there is one, when somebody says how the card is.
             Trouble::NoCard => card.is_none().then_some(Lead::Again),
             Trouble::Missing | Trouble::Damaged if can_repair => Some(Lead::Repair),
-            Trouble::NotRead | Trouble::Missing | Trouble::Damaged | Trouble::Full | Trouble::Other => Some(Lead::Again),
+            Trouble::NotRead | Trouble::Missing | Trouble::Damaged | Trouble::Full | Trouble::Other => {
+                Some(Lead::Again)
+            }
         }
     }
 

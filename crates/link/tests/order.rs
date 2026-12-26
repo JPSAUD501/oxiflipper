@@ -8,9 +8,7 @@ use oxiflipper_client::{
     pb::{CommandStatus as Status, Empty, Main, main::Content},
     pb_app, pb_desktop, pb_gui, pb_storage as storage, pb_system as system, result,
 };
-use oxiflipper_link::{
-    Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket,
-};
+use oxiflipper_link::{Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket};
 use oxiflipper_protocol::{
     app::AppState,
     gui::{InputKey, InputType, ScreenFrame},

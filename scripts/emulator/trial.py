@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 
@@ -20,6 +21,8 @@ RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
 # What firmware/examples/trial/report.rs has in the memory.
 MARK = b"oxi trial report"
 STATE, CHECK, CHECKS = struct.Struct("<III"), struct.Struct("<56sII"), 64
+ONLY_SAID = 0xFFFF_FFFF
+"""What is wanted of a number that is neither right nor wrong."""
 PATIENCE = 60
 """For how many seconds here a program may find nothing new."""
 
@@ -30,7 +33,8 @@ class NoEmulator(Exception):
 
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
-    `given` are options of its `run`. `flash` is what the chip had before, from `off`, and `parts` are options of QEMU.
+    `given` are options of its `run`. `flash` is what the chip had before, from `off`, `card` is the image of its SD card,
+    where what it writes stays, and `parts` are options of QEMU.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
@@ -42,6 +46,7 @@ class Trial:
         *given: str,
         counts: bool = True,
         flash: bytes | None = None,
+        card: Path | None = None,
         parts: tuple[str, ...] = (),
     ):
         if why := complaint(emulator):
@@ -52,13 +57,17 @@ class Trial:
         self.emulator = emulator
         self.device = emulator / "devices" / self.name
         shutil.rmtree(self.device, ignore_errors=True)
+        self.device.mkdir(parents=True)
         if flash is not None:
-            self.device.mkdir(parents=True)
             (self.device / "flash.img").write_bytes(flash)
+        if card:
+            (self.device / "sd.img").symlink_to(card.absolute())
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
-        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
+        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", *given)
+        if not card:
+            call.append("--no-sd")
         if counts:
             parts = "-icount", "shift=4,sleep=off", *parts
         if parts:
@@ -144,27 +153,39 @@ def picture(strips: bytes) -> bytes:
     return b"P1 128 64\n" + b"\n".join(bytes(b"01"[dot] for dot in row) for row in dots) + b"\n"
 
 
-def judge(description: str) -> int:
-    """Runs the program that the arguments name, and says each thing that it finds."""
+def judge(
+    description: str,
+    card: Callable[[Path, Path], Path] | None = None,
+    meanwhile: Callable[[Trial], None] = lambda _: time.sleep(0.2),
+) -> int:
+    """Runs the program that the arguments name, and says each thing that it finds. `card` makes the image of its SD card
+    from the folder that the arguments name for that, in another one. `meanwhile` is between two looks at the program."""
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("firmware", type=Path)
     parser.add_argument("emulator", type=Path)
+    if card:
+        parser.add_argument("files", type=Path)
     parser.add_argument("--pictures", type=Path)
     given = parser.parse_args()
 
     shown, moved, is_right = 0, time.monotonic(), True
+    scratch = tempfile.TemporaryDirectory(prefix="trial-card-")
     try:
-        with Trial(given.firmware.absolute(), given.emulator.absolute()) as trial:
+        image = card(given.files, Path(scratch.name)) if card else None
+        with Trial(given.firmware.absolute(), given.emulator.absolute(), card=image) as trial:
             while time.monotonic() < moved + PATIENCE:
-                time.sleep(0.2)
+                meanwhile(trial)
                 memory = trial.after(MARK)
                 if memory is None:
                     continue
                 is_over, count, pictures = STATE.unpack_from(memory)
                 for at in range(shown, count):
                     what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
-                    is_right &= got == wanted
                     words = f"{what.rstrip(bytes(1)).decode()}: {got}"
+                    if wanted == ONLY_SAID:
+                        print(f"      {words}", flush=True)
+                        continue
+                    is_right &= got == wanted
                     print(f"  ok  {words}" if got == wanted else f"  BAD {words}, and not {wanted}", flush=True)
                 if count > shown:
                     shown, moved = count, time.monotonic()
@@ -176,6 +197,8 @@ def judge(description: str) -> int:
     except NoEmulator as failure:
         print(failure, file=sys.stderr)
         return 4
+    finally:
+        scratch.cleanup()
 
     if given.pictures:
         given.pictures.mkdir(parents=True, exist_ok=True)

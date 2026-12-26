@@ -68,6 +68,8 @@ oxiflipper-whole.workspace = true
 heapless = "0.9.4"
 oxiflipper-app.workspace = true
 oxiflipper-area-badusb = { path = "../areas/badusb" }
+oxiflipper-area-home = { path = "../areas/home" }
+oxiflipper-area-ibutton = { path = "../areas/ibutton" }
 oxiflipper-area-pins = { path = "../areas/pins" }
 oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }
@@ -77,6 +79,7 @@ oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-files.workspace = true
 oxiflipper-hash.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-ibutton = { path = "../protocols/ibutton" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
 oxiflipper-kit.workspace = true

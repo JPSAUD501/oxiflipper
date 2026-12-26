@@ -8,7 +8,7 @@ use oxiflipper_hash::Sha256;
 use crate::file::origin;
 use crate::{Build, HEADER, Listed, Mover, NotAMove, Version};
 
-/// How much is hashed before everything else gets a turn, in bytes. MEASURED
+/// How much is hashed before everything else gets a turn, in bytes. It is less than a third of a millisecond.
 const PIECE: usize = 512;
 
 /// How much is read at once, in bytes, while what came before is hashed.
