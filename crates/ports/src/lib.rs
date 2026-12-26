@@ -27,7 +27,7 @@ mod waker;
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, serve};
 pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};
-pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
+pub use emitter::{Emitter, Late, Permit, Piece, Sender, Unsent};
 pub use person::{Battery, Charge, Person, Random};
 pub use settings::{Settings, Store, Stored, Unkept};
 pub use stop::{Stop, Stopped};
