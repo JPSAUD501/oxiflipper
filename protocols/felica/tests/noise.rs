@@ -536,6 +536,34 @@ proptest! {
         }
     }
 
+    /// What is called whole is all that the card has. The harms are fewer than the times that a question is asked: nobody
+    /// can tell a card that is silent from one of which every answer is lost.
+    #[test]
+    fn a_loss_is_no_answer(
+        is_lite: bool,
+        has_key: bool,
+        harms in prop::collection::vec((0..120_usize, harm()), 0..6),
+        leaves in prop::option::of(0..120_usize),
+    ) {
+        let mut theirs = if is_lite { lite(LITE_S, [1; 8]) } else { standard() };
+        let known = theirs.clone();
+        let mut chip = Chip::new(&mut theirs, 7);
+        let mut card = Room::new();
+        let mut at = 0;
+        let reader = Reader::new(Reading::with(&mut card, has_key.then_some(LOGIN)));
+        let reader = talk(reader, &mut chip, |_| {
+            at += 1;
+            if leaves.is_some_and(|leaves| at > leaves) {
+                return Harm::Lose;
+            }
+            harms.iter().find(|(place, _)| *place == at).map_or(Harm::None, |(_, harm)| *harm)
+        });
+        let is_found = reader.identity().is_some();
+        if is_found {
+            check(&card, &known);
+        }
+    }
+
     /// Whatever is in the field, a card neither stops nor says anything longer than a frame, also one whose memory has
     /// nothing in it that makes sense.
     #[test]
