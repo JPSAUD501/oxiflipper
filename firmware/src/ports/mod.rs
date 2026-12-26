@@ -5,5 +5,6 @@
 pub mod battery;
 pub mod cipher;
 pub mod clock;
+pub mod files;
 pub mod log;
 pub mod random;

@@ -13,5 +13,8 @@ embassy-sync.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-turns.workspace = true
 
+[dev-dependencies]
+oxiflipper-ports.workspace = true
+
 [lints]
 workspace = true

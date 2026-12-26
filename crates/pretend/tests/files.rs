@@ -6,8 +6,9 @@ use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::ops::ControlFlow;
 
+use embassy_futures::join::join;
 use oxiflipper_files::{Data, Field, Line, Place as TextPlace};
-use oxiflipper_ports::{Desk, Files, Folder, Settings, Slot, Stored, Unkept, serve};
+use oxiflipper_ports::{Desk, Files, Folder, Settings, Slot, Stored, Unkept, refuse_late, serve};
 use oxiflipper_pretend::{Card, Device, Tasks};
 use oxiflipper_storage::{Error, Place, Stamp, Storage};
 
@@ -229,6 +230,57 @@ fn what_was_given_up_before_the_card_came_is_not_done() {
         assert!(tasks.is_over(asked) && storage.try_borrow().is_ok(), "{step}");
         assert_eq!((size.take(), room.card().names("nfc")), (Some(Ok(4)), vec!["old".to_owned()]), "{step}");
     }
+}
+
+/// A card can take longer to be prepared than anybody waits for one that is in use, and that is not the same.
+#[test]
+fn whoever_waits_too_long_is_told_that_the_card_is_in_use_unless_it_is_prepared() {
+    let room = Room::new();
+    let clock = &room.device.clock;
+    let is_preparing = Cell::new(true);
+    let storage = RefCell::new(Storage::new(room.device.card.clone()));
+    let lend = async || {
+        while is_preparing.get() {
+            <dyn oxiflipper_ports::Clock>::sleep(clock, 10).await;
+        }
+        storage.borrow_mut()
+    };
+    let desks = [&room.desks[0], &room.desks[1]];
+    let [slow, quick] = ["slow", "quick"].map(|name| NFC.path(name).expect("a name"));
+    let heard = RefCell::new(Vec::new());
+    let is_mounted = Cell::new(false);
+    let mut tasks = Tasks::new();
+    tasks.add(async { join(serve(lend, &desks, clock), refuse_late(&desks, clock, || is_preparing.get())).await });
+    tasks.add(async { is_mounted.set(Slot::new(&room.desks[1]).mount().await.is_ok()) });
+    tasks.run_for(clock, 10_000);
+    assert!(!is_mounted.get());
+    is_preparing.set(false);
+    tasks.run_for(clock, 100);
+    assert!(is_mounted.get());
+
+    tasks.add(async {
+        let mut files = room.files();
+        let mut saving = files.save(slow).await.expect("room");
+        for _ in 0..5 {
+            saving.write(&[1; 100]).await.expect("room");
+            <dyn oxiflipper_ports::Clock>::sleep(clock, 1000).await;
+        }
+        saving.finish().await.expect("room");
+    });
+    tasks.settle();
+    tasks.add(async {
+        // The second time it is over before anybody lost their patience.
+        for _ in 0..2 {
+            let saved = match Files::new(&room.desks[1]).save(quick).await {
+                Ok(saving) => saving.finish().await,
+                Err(error) => Err(error),
+            };
+            heard.borrow_mut().push((clock.time(), saved));
+        }
+    });
+    tasks.run_for(clock, 20_000);
+    assert_eq!(*heard.borrow(), [(13_100, Err(Error::InUse)), (15_100, Ok(()))]);
+    assert_eq!(room.card().file("nfc/slow"), Some(vec![1; 500]));
 }
 
 #[test]
