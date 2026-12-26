@@ -448,7 +448,7 @@ const DRAFT: &str = "/ext/ibutton/.draft.ibtn";
 
 #[test]
 fn a_key_that_nobody_saved_is_still_there_later() {
-    use Button::{Back, Down, Ok};
+    use Button::{Back, Ok};
     let (room, large) = (Room::new(), large());
     let is_there = || room.device.card.file("ibutton/.draft.ibtn").is_some();
     let mut port = Port::new(&room);
