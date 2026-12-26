@@ -2,5 +2,7 @@
 
 //! What a job may ask for, on the hardware. The traits, and what a caller of each may count on, are in `crates/ports`.
 
+pub mod backlight;
 pub mod ear;
 pub mod emitter;
+pub mod person;
