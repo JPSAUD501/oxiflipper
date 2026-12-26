@@ -1,0 +1,56 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+is: uart_index 0
+saved: EA0000000000000000
+
+[all is changed]
+file: EA0001000000000001
+is: uart_index 1
+saved: EA0001000000000001
+
+[more bytes than it needs]
+file: EA0001000000000001AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+is: uart_index 1
+saved: EA0001000000000001
+
+[one byte less]
+file: EA00010000000000
+is: uart_index 0
+saved: EA0000000000000000
+
+[half a header]
+file: EA000100
+is: uart_index 0
+saved: EA0000000000000000
+
+[empty]
+file: 
+is: uart_index 0
+saved: EA0000000000000000
+
+[another sum]
+file: EA0000000000000001
+is: uart_index 0
+saved: EA0000000000000000
+
+[another kind]
+file: EB0001000000000001
+is: uart_index 0
+saved: EA0000000000000000
+
+[a newer version]
+file: EA0101000000000001
+is: uart_index 0
+saved: EA0000000000000000
+
+[none]
+file: EA0002000000000002
+is: uart_index 2
+saved: EA0002000000000002
+
+[values that it never writes]
+file: EA0009000000000009
+is: uart_index 9
+saved: EA0009000000000009

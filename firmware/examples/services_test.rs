@@ -28,6 +28,8 @@ use oxiflipper_services::{
     kept::Boot,
 };
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -36,6 +38,8 @@ mod bluetooth;
 mod board;
 #[path = "../src/bus.rs"]
 mod bus;
+#[path = "../src/cage.rs"]
+mod cage;
 #[path = "../src/calendar.rs"]
 mod calendar;
 #[path = "../src/clock.rs"]
@@ -208,7 +212,7 @@ fn main() -> ! {
     let mut core = board.services.core;
     let first = (Instant::now().as_secs(), seconds(calendar::now()));
     loop {
-        sleep::rest(&mut core);
+        sleep::rest(&mut core, || false);
         // The date is not a copy from before the sleep, and says as much time as the tasks have.
         report.seconds = (Instant::now().as_secs() - first.0) as u32;
         report.by_date = seconds(calendar::now()).unwrap_or(0).wrapping_sub(first.1.unwrap_or(0));
