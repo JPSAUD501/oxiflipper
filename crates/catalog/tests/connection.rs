@@ -2,18 +2,13 @@
 
 //! Who is let in, with keys and with a program. The links are pretend ones, and all else is what runs on the device.
 
-use std::{
-    cell::{Cell, RefCell},
-    pin::pin,
-    task::{Context, Poll, Waker},
-};
+use std::{cell::RefCell, collections::VecDeque};
 
 use oxiflipper_area_connection::{self as connection, Coming};
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Text, Turn};
-use oxiflipper_ports::{
-    Clock, Deed, DeedState, LinkTrouble, LinkWay, Links, Peer, PeerKind, Permit, Stack, StackVersion, Which,
-};
+use oxiflipper_ports::{Deed, DeedState, LinkWay, Links as _, Peer, PeerKind, Permit};
+use oxiflipper_pretend::{Clock, Links, Tasks};
 use oxiflipper_protocol::oxi::{ConnectionForget, JobFound, ProblemCode, Request};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Ending, Language, Order, Reply, Told};
@@ -24,35 +19,40 @@ use device::Device;
 
 const NOW: Stamp = Stamp { year: 2027, month: 1, day: 1, hour: 14, minute: 32, second: 0 };
 
-/// What the firmware has, without the radio and the cable.
-struct Pretend {
-    peers: RefCell<Vec<Peer>>,
-    deeds: usize,
-    freed: RefCell<Vec<String>>,
-    has_stack: bool,
-    /// The second core does not do it.
-    fails: Cell<bool>,
-    /// It takes longer than anybody waits.
-    is_slow: Cell<bool>,
+const fn peer(id: u32, name: Text<32>, kind: PeerKind, way: LinkWay) -> Peer {
+    Peer { id, name, kind, way, is_here: true, seen: NOW }
 }
 
-impl Links for Pretend {
-    fn stack(&self) -> Stack {
-        let version = |kind| StackVersion { major: 1, minor: 20, patch: 0, kind };
-        Stack { found: self.has_stack.then_some(version("light")), needed: version("light"), is_fit: self.has_stack }
-    }
+struct Room {
+    links: Links,
+    clock: Clock,
+    news: RefCell<VecDeque<(u32, Told<connection::Found>)>>,
+}
 
-    fn peer(&self, at: usize) -> Option<Peer> {
-        self.peers.borrow().get(at).cloned()
-    }
+struct Port<'r> {
+    device: Device,
+    world: World<'r>,
+}
 
-    fn ask_again(&self) {}
+struct World<'r> {
+    room: &'r Room,
+    /// The work that goes on, which is dropped when nobody wants it.
+    going: Option<(u32, Tasks<'r>)>,
+    jobs: u32,
+}
 
-    fn poll_deed(&self, _: &mut Context<'_>, of: Option<&str>, at: usize, show: &mut dyn FnMut(Deed)) -> Poll<usize> {
-        let count = if of.is_some() { 1 } else { self.deeds };
-        if at < count {
-            show(Deed {
-                who: Text::of(of.unwrap_or("claude")),
+impl Room {
+    fn new() -> Self {
+        let oxiflipper_pretend::Device { links, clock, .. } = oxiflipper_pretend::Device::new();
+        clock.set_date(NOW);
+        links.change(|peers| {
+            peers.push(peer(7, Text::of("Pixel"), PeerKind::Phone, LinkWay::Bluetooth));
+            peers.push(peer(8, Text::of("claude"), PeerKind::Program, LinkWay::Cable));
+            peers.push(peer(9, Text::default(), PeerKind::Computer, LinkWay::Cable));
+        });
+        for at in (0..300).rev() {
+            links.did(Deed {
+                who: Text::of("claude"),
                 operation: Text::of("signal.send"),
                 target: Text::from_format(format_args!("/ext/infrared/{at}.ir")),
                 times: 1,
@@ -60,104 +60,69 @@ impl Links for Pretend {
                 state: DeedState::Done,
             });
         }
-        Poll::Ready(count)
+        Self { links, clock, news: RefCell::default() }
     }
 
-    fn poll_forget(&self, _: &mut Context<'_>, which: Which, _: &dyn Permit) -> Poll<Result<(), LinkTrouble>> {
-        if self.is_slow.get() {
-            return Poll::Pending;
-        }
-        if self.fails.get() {
-            return Poll::Ready(Err(LinkTrouble::Failed));
-        }
-        self.peers.borrow_mut().retain(|peer| which != Which::All && which != Which::One(peer.id));
-        Poll::Ready(Ok(()))
+    fn names(&self) -> Vec<String> {
+        (0..).map_while(|at| self.links.peer(at)).map(|peer| peer.name.as_str().to_owned()).collect()
     }
 
-    fn poll_free(&self, _: &mut Context<'_>, who: &str, _: &dyn Permit) -> Poll<Result<(), LinkTrouble>> {
-        self.freed.borrow_mut().push(who.to_owned());
-        Poll::Ready(Ok(()))
+    async fn work(&self, Order { number, work, permit, .. }: Order<Work>) {
+        let Work::Connection(work) = work else { panic!("nothing else has any work") };
+        let tell = |told| self.news.borrow_mut().push_back((number, told));
+        let permit = permit.as_ref().map(|permit| permit as &dyn Permit);
+        let ending =
+            connection::work(&work, permit, &self.links, &self.clock, async |found| tell(Told::Found(found))).await;
+        tell(Told::Over(ending));
     }
 }
 
-struct Noon;
-
-impl Clock for Noon {
-    fn now(&self) -> u64 {
-        0
-    }
-
-    fn date(&self) -> Stamp {
-        NOW
-    }
-
-    fn poll_until(&self, _: &mut Context<'_>, _: u64) -> Poll<()> {
-        Poll::Pending
-    }
-}
-
-struct Port {
-    device: Device,
-    world: World,
-}
-
-struct World {
-    links: Pretend,
-    going: Option<Order<Work>>,
-    jobs: u32,
-}
-
-impl World {
+impl<'r> World<'r> {
     /// Does all that there is to do now, one work after the other.
     fn run(&mut self, device: &mut Device) {
         loop {
-            if let Some(order) = self.going.take_if(|order| !device.shell.wants(order.number)) {
-                device.shell.tell(order.number, Told::Over(Ending::Stopped));
+            if let Some((_, tasks)) = &mut self.going {
+                tasks.settle();
+            }
+            while let Some((number, told)) = { self.room.news.borrow_mut().pop_front() } {
+                if matches!(told, Told::Over(_)) {
+                    self.going = None;
+                }
+                device.shell.tell(number, told.of(|found| Some(Found::Connection(found))).expect("all of them"));
+            }
+            if let Some((number, _)) = &self.going {
+                if device.shell.wants(*number) {
+                    return;
+                }
+                let number = *number;
+                self.going = None;
+                device.shell.tell(number, Told::Over(Ending::Stopped));
             }
             let begin = |_: &Work| {
                 self.jobs += 1;
                 Some(self.jobs)
             };
-            let Some(order) = self.going.take().or_else(|| device.order(begin)) else { return };
-            let Work::Connection(work) = &order.work else { panic!("nothing else has any work") };
-            let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
-            let mut found = Vec::new();
-            let ending = {
-                let done = connection::work(work, permit, &self.links, &Noon, async |what| found.push(what));
-                pin!(done).poll(&mut Context::from_waker(Waker::noop()))
-            };
-            // What did not get to its end begins again, and nothing was done.
-            let Poll::Ready(ending) = ending else { return self.going = Some(order) };
-            found
-                .into_iter()
-                .for_each(|what| _ = device.shell.tell(order.number, Told::Found(Found::Connection(what))));
-            device.shell.tell(order.number, Told::Over(ending));
+            let Some(order) = device.order(begin) else { return };
+            self.begin(order);
         }
+    }
+
+    fn begin(&mut self, order: Order<Work>) {
+        let mut tasks = Tasks::new();
+        let number = order.number;
+        tasks.add(self.room.work(order));
+        self.going = Some((number, tasks));
     }
 }
 
-impl Port {
-    fn new() -> Self {
-        Self::on(System::default())
+impl<'r> Port<'r> {
+    fn new(room: &'r Room) -> Self {
+        Self::on(room, System::default())
     }
 
-    fn on(system: System) -> Self {
-        let peer = |id, name, kind, way| Peer { id, name: Text::of(name), kind, way, is_here: true, seen: NOW };
-        let peers = vec![
-            peer(7, "Pixel", PeerKind::Phone, LinkWay::Bluetooth),
-            peer(8, "claude", PeerKind::Program, LinkWay::Cable),
-            peer(9, "", PeerKind::Computer, LinkWay::Cable),
-        ];
-        let links = Pretend {
-            peers: RefCell::new(peers),
-            deeds: 300,
-            freed: RefCell::default(),
-            has_stack: true,
-            fails: Cell::new(false),
-            is_slow: Cell::new(false),
-        };
-        let world = World { links, going: None, jobs: 0 };
-        Self { device: Device::new(system, Turn::Landscape, Language::English), world }
+    fn on(room: &'r Room, system: System) -> Self {
+        let device = Device::new(system, Turn::Landscape, Language::English);
+        Self { device, world: World { room, going: None, jobs: 0 } }
     }
 
     /// By its name, as a program does, and then the program is gone.
@@ -176,13 +141,14 @@ impl Port {
         }
     }
 
-    fn names(&self) -> Vec<String> {
-        self.world.links.peers.borrow().iter().map(|peer| peer.name.as_str().to_owned()).collect()
+    /// The screen and its selected row.
+    fn on_row(&mut self) -> (String, String) {
+        (self.device.screen(), self.device.selected())
     }
 
     /// The person comes to the question for a program, which waits there.
     fn ask(&mut self, request: &ConnectionForget<'_>) -> u32 {
-        let arrival = connection::question(request, "claude", &self.world.links).expect("it can be asked");
+        let arrival = connection::question(request, "claude", &self.world.room.links).expect("it can be asked");
         let number = self.device.shell.come(arrival).expect("there is room");
         self.wait(1000);
         assert_eq!(self.device.screen(), "connection.forget.asked");
@@ -190,9 +156,14 @@ impl Port {
     }
 }
 
+fn at(screen: &str, row: &str) -> (String, String) {
+    (screen.to_owned(), row.to_owned())
+}
+
 #[test]
 fn one_is_forgotten_and_the_others_stay() {
-    let mut port = Port::new();
+    let room = Room::new();
+    let mut port = Port::new(&room);
     port.open("connection");
     let names: Vec<_> = port.device.rows().into_iter().map(|(name, _)| name).collect();
     assert!(names.starts_with(&["Bluetooth", "Pixel", "claude", "Computer"].map(str::to_owned)), "{names:?}");
@@ -200,35 +171,37 @@ fn one_is_forgotten_and_the_others_stay() {
     port.press(&[Key::Down, Key::Ok, Key::Up, Key::Ok]);
     assert_eq!(port.device.screen(), "connection.forget");
     port.press(&[Key::Ok]);
-    assert_eq!((port.device.screen().as_str(), port.names().len()), ("connection.thing", 3), "the first one keeps it");
+    assert_eq!((port.device.screen().as_str(), room.names().len()), ("connection.thing", 3), "the first one keeps it");
     port.press(&[Key::Ok, Key::Down, Key::Ok]);
-    assert_eq!(port.names(), ["claude", ""]);
+    assert_eq!(room.names(), ["claude", ""]);
     assert_eq!((port.device.screen().as_str(), port.device.selected().as_str()), ("connection", "claude"));
 }
 
 #[test]
 fn what_cannot_be_forgotten_is_still_there() {
-    let mut port = Port::new();
-    port.world.links.fails.set(true);
+    let room = Room::new();
+    let mut port = Port::new(&room);
+    room.links.fail(true);
     port.open("connection");
     port.press(&[Key::Up, Key::Ok, Key::Down, Key::Ok]);
     assert_eq!((port.device.screen().as_str(), port.device.selected().as_str()), ("connection", "Forget all"));
 
     // Back stops it, and then the list is what the links say.
-    port.world.links.fails.set(false);
-    port.world.links.is_slow.set(true);
+    room.links.fail(false);
+    room.links.hang(true);
     port.press(&[Key::Ok, Key::Down, Key::Ok]);
     assert_eq!(port.device.screen(), "connection.forgetting");
     port.press(&[Key::Back]);
-    assert_eq!((port.device.screen().as_str(), port.names().len()), ("connection", 3));
-    port.world.links.is_slow.set(false);
+    assert_eq!((port.device.screen().as_str(), room.names().len()), ("connection", 3));
+    room.links.hang(false);
     port.press(&[Key::Up, Key::Ok, Key::Down, Key::Ok]);
-    assert_eq!((port.device.selected().as_str(), port.names().len()), ("None yet", 0));
+    assert_eq!((port.device.selected().as_str(), room.names().len()), ("None yet", 0));
 }
 
 #[test]
 fn a_program_forgets_only_with_the_yes_of_the_person() {
-    let mut port = Port::new();
+    let room = Room::new();
+    let mut port = Port::new(&room);
     let request = ConnectionForget { thing: 7, name: "Pixel", all: false };
     let asked = port.ask(&request);
     port.press(&[Key::Back]);
@@ -240,9 +213,11 @@ fn a_program_forgets_only_with_the_yes_of_the_person() {
     let Some((_, Reply::Yes(yes))) = port.device.shell.reply(|number| number == asked) else { panic!("it was a yes") };
     let number = port.world.jobs + 1;
     let order = port.device.shell.ask(number, &Request::ConnectionForget(request), Some(yes)).expect("it may");
-    (port.world.jobs, port.world.going) = (number, Some(order));
+    port.world.going = None;
+    port.world.jobs = number;
+    port.world.begin(order);
     port.wait(100);
-    assert_eq!(port.names(), ["claude", ""]);
+    assert_eq!(room.names(), ["claude", ""]);
     assert_eq!(
         (port.device.screen().as_str(), port.device.shell.found()),
         ("connection.forgotten", JobFound::ConnectionForget)
@@ -252,29 +227,31 @@ fn a_program_forgets_only_with_the_yes_of_the_person() {
 
     // Its number may be of another one by now.
     let other = ConnectionForget { thing: 8, name: "Pixel", all: false };
-    let answer = connection::question(&other, "claude", &port.world.links).map(|_| ());
+    let answer = connection::question(&other, "claude", &room.links).map(|_| ());
     assert_eq!(answer, Err(ProblemCode::NotFound));
 }
 
 #[test]
 fn what_uses_it_is_stopped_only_by_the_second_answer() {
+    let room = Room::new();
     let mut scene = None;
     System::scenes(&mut |words, system| {
-        let mut port = Port::on(system);
+        let mut port = Port::on(&room, system);
         if port.device.screen() == "connection.in-use" && words.is_empty() {
             scene = Some(port);
         }
     });
     let mut port = scene.expect("it is there");
     port.wait(1000);
-    assert!(port.world.links.freed.borrow().is_empty());
+    assert!(room.links.freed().is_empty());
     port.press(&[Key::Down, Key::Ok]);
-    assert_eq!(*port.world.links.freed.borrow(), ["claude-pc"]);
+    assert_eq!(room.links.freed(), ["claude-pc"]);
 }
 
 #[test]
 fn the_record_is_whole_however_the_person_goes_through_it() {
-    let mut port = Port::new();
+    let room = Room::new();
+    let mut port = Port::new(&room);
     port.open("connection.record");
     assert_eq!(port.device.selected(), "Sent 0");
     let mut at = 0;
@@ -295,7 +272,8 @@ fn the_record_is_whole_however_the_person_goes_through_it() {
 #[test]
 fn after_a_program_is_stopped_the_way_to_forget_it_is_one_key() {
     for (name, screen, selected) in [("claude", "connection.thing", "By"), ("unknown", "connection", "Bluetooth")] {
-        let mut port = Port::new();
+        let room = Room::new();
+        let mut port = Port::new(&room);
         port.device.shell.come(Coming::Stopped { name }.arrival().expect("it fits")).expect("there is room");
         port.wait(1000);
         port.press(&[Key::Down]);
@@ -308,8 +286,9 @@ fn after_a_program_is_stopped_the_way_to_forget_it_is_one_key() {
 
 #[test]
 fn a_bluetooth_that_does_not_work_is_not_turned_on() {
-    let mut port = Port::new();
-    port.world.links.has_stack = false;
+    let room = Room::new();
+    let mut port = Port::new(&room);
+    room.links.lose_stack();
     port.open("connection");
     port.press(&[Key::Ok]);
     assert_eq!(port.device.screen(), "connection.radio");
@@ -320,14 +299,48 @@ fn a_bluetooth_that_does_not_work_is_not_turned_on() {
 
 #[test]
 fn a_program_reads_all_who_are_let_in() {
-    let port = Port::new();
+    let room = Room::new();
     let mut found = Vec::new();
     for first in 0..=3 {
-        let next = connection::list(&port.world.links, first, |answer| {
+        let next = connection::list(&room.links, first, |answer| {
             assert_eq!((answer.count, answer.found), (3, "1.20.0 light"));
             answer.things.first().map(|thing| (thing.thing, thing.is_by_bluetooth))
         });
         found.extend(next);
     }
     assert_eq!(found, [(7, true), (8, false), (9, false)]);
+}
+
+#[test]
+fn a_list_that_is_open_follows_who_comes_and_goes() {
+    let room = Room::new();
+    let mut port = Port::new(&room);
+    port.open("connection");
+    port.press(&[Key::Down, Key::Down]);
+    assert_eq!(port.on_row(), at("connection", "claude"));
+    room.links.change(|peers| peers.insert(1, peer(10, Text::of("codex"), PeerKind::Program, LinkWay::Bluetooth)));
+    port.wait(100);
+    let names: Vec<_> = port.device.rows().into_iter().map(|(name, _)| name).collect();
+    assert!(names.starts_with(&["Bluetooth", "Pixel", "codex", "claude", "Computer"].map(str::to_owned)), "{names:?}");
+    assert_eq!(port.on_row(), at("connection", "claude"));
+
+    // Even in front of the question it is still the same one, and its name is what it calls itself now.
+    port.press(&[Key::Ok, Key::Up, Key::Ok]);
+    assert_eq!(port.device.screen(), "connection.forget");
+    room.links.change(|peers| {
+        peers.remove(0);
+        peers[1].name = Text::of("claude 2");
+    });
+    port.wait(100);
+    port.press(&[Key::Down, Key::Ok]);
+    assert_eq!(room.names(), ["codex", ""]);
+    port.wait(100);
+    assert_eq!(port.on_row(), at("connection", "Computer"));
+
+    // The one that is open leaves by itself.
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.screen(), "connection.thing");
+    room.links.change(Vec::clear);
+    port.wait(100);
+    assert_eq!(port.on_row(), at("connection", "None yet"));
 }

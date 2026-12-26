@@ -1711,8 +1711,10 @@ dependencies = [
 name = "oxiflipper-area-connection"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-storage",
  "oxiflipper-ui",
@@ -2292,12 +2294,15 @@ dependencies = [
  "gethostname",
  "getrandom",
  "md-5",
+ "oxiflipper-area-connection",
  "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",
  "oxiflipper-findmy",
  "oxiflipper-link",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
  "p224",
  "png",

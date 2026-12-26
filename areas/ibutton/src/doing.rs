@@ -16,7 +16,7 @@ use oxiflipper_ui::{Ending, Language, Permit, Told, Work as _, card_code};
 
 use crate::{
     Edit, Found, NAMES, New, WINDOW, What, Work, pins,
-    subject::{make, path_of},
+    subject::{DRAFT, make, path_of},
     words::{memory_of, proposed},
     work::Piece,
 };
@@ -27,11 +27,13 @@ pub struct Shelf {
     pub(crate) memory: Memory,
     /// Which time that an area opened it is for, and the key. There is none when it was only passing through.
     pub(crate) of: Option<(u32, Key)>,
+    /// What the draft has, when that is known.
+    drafted: Option<Key>,
 }
 
 impl Shelf {
     pub const fn new() -> Self {
-        Self { memory: [0; LARGEST], of: None }
+        Self { memory: [0; LARGEST], of: None, drafted: None }
     }
 }
 
@@ -157,8 +159,8 @@ impl<C: Contact> Bench<'_, C> {
                 }
                 tell(Told::Found(Found::Names(numbers)));
             }
-            Work::Save { new, path, is_numbered } => {
-                let key = self.load(&What::New(*new), opening, tell).await?;
+            Work::Save { what, path, is_numbered } => {
+                let key = self.load(what, opening, tell).await?;
                 let free;
                 let path = if self.is_there(path).await? {
                     free = self.free_path(path).await?;
@@ -171,6 +173,11 @@ impl<C: Contact> Bench<'_, C> {
                     path
                 };
                 self.save(path, key, tell).await?;
+                // Now it has a name. A draft that stays does no harm.
+                if self.shelf.drafted == Some(key) && path.as_str() != DRAFT {
+                    self.shelf.drafted = None;
+                    let _ = self.files.delete(place(&Line::of(DRAFT))?).await;
+                }
             }
             Work::Edit { path, revision, edit } => {
                 let (key, now) = self.open(path, tell).await?;
@@ -188,10 +195,17 @@ impl<C: Contact> Bench<'_, C> {
                 };
                 self.save(path, key, tell).await?;
             }
+            Work::Keep(new) => {
+                let key = self.load(&What::New(*new), opening, tell).await?;
+                self.draft(key, tell).await;
+            }
             Work::Put { new, at, piece } => {
                 let key = self.load(&What::New(*new), opening, tell).await?;
                 self.put(&key, *at, piece)?;
                 self.shelf.of = Some((opening, key));
+                if self.shelf.drafted == Some(key) {
+                    self.draft(key, tell).await;
+                }
             }
             Work::Use { what, seconds } => {
                 let permit = permit.ok_or(ProblemCode::Refused)?;
@@ -257,6 +271,9 @@ impl<C: Contact> Bench<'_, C> {
             ControlFlow::Break(Ok(key)) => {
                 let memory = self.shelf.memory.get(..memory_of(key.protocol())).unwrap_or_default();
                 let revision = revision(&key, memory);
+                if path.as_str() == DRAFT {
+                    self.shelf.drafted = Some(key);
+                }
                 tell(Told::Found(Found::Opened { key, revision }));
                 return Ok((key, revision));
             }
@@ -284,15 +301,27 @@ impl<C: Contact> Bench<'_, C> {
         Ok(())
     }
 
+    /// Keeps what was read until it has a name. Without a card it is only on the shelf, as before.
+    async fn draft(&mut self, key: Key, tell: Tell<'_>) {
+        self.shelf.drafted = None;
+        let is_kept = self.write(&Line::of(DRAFT), key).await.is_ok();
+        self.shelf.drafted = is_kept.then_some(key);
+        tell(Told::Found(Found::Kept(is_kept)));
+    }
+
     /// Writes all of the file, with what is on the shelf.
     async fn save(&mut self, path: &Line, key: Key, tell: Tell<'_>) -> Done {
+        let revision = self.write(path, key).await?;
+        tell(Told::Found(Found::Saved { key, revision }));
+        Ok(())
+    }
+
+    async fn write(&mut self, path: &Line, key: Key) -> Done<u32> {
         let image = Image::new(key, &self.shelf.memory).ok_or(ProblemCode::Failed)?;
         let mut saving = self.files.save(place(path)?).await?;
         saving.write_text(image.lines()).await?;
         saving.finish().await?;
-        let revision = revision(&key, image.memory());
-        tell(Told::Found(Found::Saved { key, revision }));
-        Ok(())
+        Ok(revision(&key, image.memory()))
     }
 
     async fn is_there(&mut self, path: &Line) -> Done<bool> {

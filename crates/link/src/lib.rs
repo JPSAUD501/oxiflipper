@@ -618,6 +618,12 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         self.state.pairings.list()
     }
 
+    /// Whether this one is paired and connected now.
+    pub fn is_here(&self, program: &Program) -> bool {
+        let is_it = |paired| self.state.pairings.get(paired).is_some_and(|pairing| pairing.program == *program);
+        self.state.sessions.iter().any(|session| session.is_open && session.paired.is_some_and(is_it))
+    }
+
     /// The person took a pairing back. What that program does stops now, and it sees nothing more.
     pub fn forget(&mut self, program: &Program) {
         self.state.forget(program);
@@ -1326,6 +1332,14 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 session.reply(command_id, Reply::EventsLeave)?;
                 session.follows = None;
             }
+            Request::ConnectionLeave => {
+                let paired = self.sessions[index].paired.and_then(|paired| self.pairings.get(paired));
+                let Some(pairing) = paired else { return self.refuse(index, command_id, ProblemCode::NotPaired) };
+                self.write_down(index, &meaning);
+                // Before the pairing goes, as all that waits for an answer goes with it.
+                self.sessions[index].reply(command_id, Reply::ConnectionLeave)?;
+                self.forget(&pairing.program);
+            }
             Request::HistoryRead(asked) => {
                 let mut entries = [HistoryReadResultEntry::default(); PAGE];
                 let mut older = self.history.before(asked.before);
@@ -1350,7 +1364,6 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::AppInstall(_)
             | Request::AppDelete(_)
             | Request::ConnectionList(_)
-            | Request::ConnectionLeave
             | Request::ConnectionForget(_)
             | Request::LoginRead
             | Request::LoginOpen

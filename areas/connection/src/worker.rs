@@ -20,12 +20,17 @@ pub async fn work(
     let done = match (work, permit) {
         (Work::Look, _) => {
             links.ask_again();
-            tell(Found::Stack(links.stack())).await;
-            for at in 0.. {
-                let Some(peer) = links.peer(at) else { break };
-                tell(Found::Thing(Thing::new(peer, clock.date()))).await;
+            let mut seen = 0;
+            loop {
+                seen = poll_fn(|cx| links.poll_changed(cx, seen)).await;
+                tell(Found::Stack(links.stack())).await;
+                let mut count = 0;
+                while let Some(peer) = links.peer(count) {
+                    tell(Found::Thing { at: count, thing: Thing::new(peer, clock.date()) }).await;
+                    count += 1;
+                }
+                tell(Found::Things(count)).await;
             }
-            Ok(())
         }
         (Work::Stack, _) => {
             tell(Found::Stack(links.stack())).await;
