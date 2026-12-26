@@ -32,14 +32,24 @@ SECONDS = 3
 """How long a reading of a broken chip may take, in those of the chip."""
 OF_THE_CHIP = {"absent": "another chip", "no-crystal": "the oscillator", "mute": "the chip is stuck", "endless": ""}
 """What the driver says of each fault. In the last one it hears nothing, as when no card is there."""
-HAS_MORE = ("SLIX2",)
-"""It is asked for its locks and its signature after its memory, and a tag that does not have them can be silent."""
-TWO = {
+OTHERS = {
     "NTAG215": "04112233447788",
+    "Ultralight C": "04A1B2C3D4E7F6",
+    "DESFire": "04A1B2C3D4E7F6",
+    "Type 4 Tag": "04D1E2F3A47788",
     "ISO 14443-4 of type B": "1A2B3C5E",
     "FeliCa Lite-S": "012E4CD21A8B3C60",
-    "SLIX2": "E004010812345699",
+    "FeliCa Standard": "0114B3C6D2F0A958",
+    "ST25TB": "D0021C0123456799",
+    "SLIX2": "E004010812345670",
 }
+"""The number of another card of each kind, which is the one that is chosen when both are there."""
+IN_TURN = {
+    "b": {"050008": "050009", "0600": "0604"},
+    "f": {"0600FFFF0000": "0600FFFF0003"},
+    "v": {"260100": "060100"},
+}
+"""What asks all cards at once, and what asks them to take turns, of ISO14443-3, the ST25TB, FeliCa and ISO15693."""
 
 
 class Hard(Cards):
@@ -81,9 +91,6 @@ class Hard(Cards):
 
         silence = [f"{question} > -" for question in dict.fromkeys(line.split(" > ")[0] for line in said)]
         left = [self.read(said[:at] + silence * SILENT_FOR) for at in places]
-        if name in HAS_MORE:
-            # Its memory is in the file, and nothing in there says that the rest did not come.
-            left = [file for file in left if memory(file) != memory(whole)]
         self.tell(f"it leaves before one of {len(places)} answers, and there is no file of half a card", not any(left))
 
         read = [self.read(damaged_once(said, at)) for at in places]
@@ -92,11 +99,9 @@ class Hard(Cards):
         always = [f"{line} bad" if at in answers else line for at, line in enumerate(said)]
         self.tell("all answers are damaged, and there is no file", not self.read(always))
 
-        if name in TWO:
-            other, file = self.record(name, TWO[name])
-            got = self.read(together(said, other))
-            wanted = (file,) if name == "NTAG215" else ("", whole, file)
-            self.tell("two of them at once are not mixed", got in wanted, "none is read" if not got else "one is read")
+        other, file = self.record(name, OTHERS[name])
+        both = together(said, other)
+        self.tell("two of them are there at once, and one is read whole", self.read(both) == file != whole)
 
     def try_broken(self, said: list[str], whole: str) -> None:
         cards = "\n".join(said)
@@ -140,10 +145,6 @@ class Hard(Cards):
         self.give("nfc", "misuse", "none")
 
 
-def memory(file: str) -> list[str]:
-    return [line for line in file.splitlines() if line.startswith("Data Content")]
-
-
 def damaged_once(said: list[str], at: int) -> list[str]:
     """This answer is damaged the first time. A reader asks the same again, has a block of ISO14443-4 repeated, or chooses
     the card again and starts from the beginning."""
@@ -157,32 +158,37 @@ def damaged_once(said: list[str], at: int) -> list[str]:
 
 
 def together(one: list[str], other: list[str]) -> list[str]:
-    """Both cards at once. Of type A, the reader goes on with the one that has a one where their numbers differ, which is
-    `other`."""
-    if one[0].startswith("a") and not one[0].endswith("> -"):
-        first, second = (number_a(said) for said in (one, other))
-        atqa = bytes.fromhex(one[0].split()[-1])
+    """Both cards at once, of which the reader chooses `other`. Of type A it goes on with the one that has a one where their
+    numbers differ. The others all answer at once, and then take turns. Once it is chosen, only that one answers."""
+    if number := number_a(other):
+        atqa, sak = (bytes.fromhex(answered(other, question)[-1].split()[-1]) for question in ("a 7 52", "a 72 9570"))
         return [
-            *choosing(first[0], atqa=atqa, sak=0x04),
-            *choosing(first[1], second[1], atqa=atqa, sak=0x00, level=0x95),
+            *choosing(number[0], atqa=atqa, sak=0x04),
+            *choosing(number_a(one)[1], number[1], atqa=atqa, sak=sak[0], level=0x95),
             *(line for line in other if not line.startswith(("a 7 ", "a 16 9320 ", "a 16 9520 ", "a 72 9370", "a 72 9570"))),
         ]
-    answers = {question: answer for question, _, answer in (line.partition(" > ") for line in other)}
-    both = []
-    for line in one:
-        question, _, answer = line.partition(" > ")
-        its = answers.get(question, "-")
-        both.append(line if its in ("-", answer) else f"{question} > {answer} + {its}")
-    heard = {line.partition(" > ")[0] for line in one}
-    return both + [line for line in other if line.partition(" > ")[0] not in heard]
+    for technology, questions in IN_TURN.items():
+        for everyone, turns in questions.items():
+            asked, in_turns = (f"{technology} {frame(technology, bytes.fromhex(each))}" for each in (everyone, turns))
+            if first := answered(other, asked):
+                its, others = (answered(said, asked)[0].partition(" > ")[2] for said in (one, other))
+                return [
+                    f"{asked} > {its} + {others}",
+                    f"{in_turns} > {others}",
+                    *(line for line in other if line not in first),
+                ]
+    raise ValueError(other)
 
 
-def number_a(said: list[str]) -> tuple[bytes, bytes]:
-    """The two halves of a number of seven bytes, as the reader hears them."""
-    return tuple(
-        next(bytes.fromhex(line.split()[-1])[:4] for line in said if line.startswith(f"a 16 {level}20 > 40"))
-        for level in ("93", "95")
-    )
+def answered(said: list[str], question: str) -> list[str]:
+    """What was said to a question that begins like this, when it had an answer."""
+    return [line for line in said if line.startswith(question) and not line.endswith("> -")]
+
+
+def number_a(said: list[str]) -> tuple[bytes, ...]:
+    """The two halves of a number of seven bytes, as the reader hears them. A card of another technology has none."""
+    halves = (answered(said, f"a 16 {level}20 > 40") for level in ("93", "95"))
+    return tuple(bytes.fromhex(half[0].split()[-1])[:4] for half in halves if half)
 
 
 def main() -> int:
