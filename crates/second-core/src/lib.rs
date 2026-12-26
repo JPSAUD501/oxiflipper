@@ -17,6 +17,10 @@
 //! [`system`] has the commands of ST's core that are not Bluetooth. The ones that write, delete or choose its firmware, or
 //! that write or lock a key, are not there on purpose, so nobody can send them.
 //!
+//! Around it is what one owner in the firmware needs to give the radio to one after the other: a [`Table`] of who wants
+//! what, a [`Shelf`] with the pairings of each of the devices that others take the Flipper for, and a [`Roster`] of who
+//! paired. The order is always the same: end what there is, [open](Shelf::open) the book of the next, and begin that.
+//!
 //! These are on purpose not as upstream has them:
 //!
 //! - A code comes from real random numbers and can be any of the million. No code reaches a log.
@@ -33,7 +37,10 @@ mod code;
 mod event;
 mod host;
 mod packet;
+mod roles;
+mod roster;
 mod setup;
+mod shelf;
 mod stack;
 mod test;
 
@@ -43,6 +50,9 @@ pub use code::Code;
 pub use event::{Device, Devices};
 pub use host::{Host, News, Why};
 pub use packet::Packet;
+pub use roles::{BeaconOf, Claim, Me, Table, Taken, Use, Wish};
+pub use roster::{Known, Roster};
 pub use setup::{About, Refusal, Role};
+pub use shelf::{Book, START, Sheet, Shelf, Trouble};
 pub use stack::{Found, Kind, Memory, Stack, Unfit, Version};
 pub use test::{Channel, Pattern, Speed, Test, Unsupported};
