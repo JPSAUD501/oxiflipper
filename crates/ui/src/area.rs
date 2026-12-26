@@ -163,7 +163,8 @@ pub struct Pick {
     pub files: Kinds,
     /// Whether it can be a folder.
     pub takes_folder: bool,
-    /// Where to begin.
+    /// Where to begin: a folder, which Back leaves, or one of these files. That one is selected in its folder, and Back
+    /// goes up to the folder of its area, such as `/ext/infrared`.
     pub folder: Line,
 }
 
@@ -573,6 +574,13 @@ pub trait Area: Default + Stays + Sized {
         Change::Returned.into()
     }
 
+    /// The code of the scene that is on does not come, so the area goes to the one before, as Back does there. The part that
+    /// led to it is asked, and has this for the scenes of the others. Only an area of several parts is asked at all.
+    fn turn_back(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        debug_assert!(Self::PARTS == 1, "only the area knows what is before a scene");
+        Step::Leave
+    }
+
     /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
     /// There is room for only a few areas. When one more opens, the lowest one makes room, and opens again on the way back.
     /// One that has nothing to say here, or [is unsaved](Area::is_unsaved), is on the card as it was until then.
@@ -581,7 +589,8 @@ pub trait Area: Default + Stays + Sized {
     }
 
     /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
-    /// was learned, a card that was read, a text that was typed. No program closes the area then.
+    /// was learned, a card that was read, a text that was typed. No program closes the area then, and neither does Back
+    /// where the card with its code is out. A part is asked for it also about a scene of another one that it led to.
     fn is_unsaved(&self) -> bool;
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person

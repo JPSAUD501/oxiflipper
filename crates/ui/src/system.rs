@@ -29,6 +29,8 @@ use crate::{
 pub const OPEN: usize = 3;
 /// How many more can be under them, of which only a [`Spot`] is left, or which are on the card.
 const FOLDED: usize = 2;
+/// How many scenes of one part Back goes by to come out of it. None of them leads that deep.
+const FURTHEST_BACK: usize = 16;
 const _: () = assert!(OPEN < Place::MOST, "the shell does not know whose each of them is");
 
 /// One of each thing, made from all areas.
@@ -66,6 +68,7 @@ pub trait Seats<R: Registry, M: Memory>: Sized + 'static {
     fn screens(&self) -> &dyn Screens<R>;
     fn screens_mut(&mut self) -> &mut dyn Screens<R>;
     fn wake(&mut self, memory: &mut M) -> Result<(), Lack>;
+    fn wake_before(&mut self, memory: &mut M) -> Option<Result<(), Lack>>;
     fn rest(&mut self) -> bool;
     fn had_card_news(&mut self) -> bool;
     fn put_away(self, memory: &mut M) -> Result<Self::Away, Self>;
@@ -372,6 +375,41 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             self.on_top(device, |top, with| top.sd_card(card, with));
         }
         Ok(())
+    }
+
+    /// To the last scene before the one whose code did not come that has other code. The part that led there knows the way,
+    /// so it is loaded again. Where there is no such scene the area closes, but never with something that nobody saved:
+    /// that waits here for its code, and what `came` waits with it.
+    fn turn_back(&mut self, came: Option<Came>, why: ProblemCode, device: &mut Device<'_>) -> Change {
+        let (place, missing) = (self.place(), self.top_part());
+        let led = loop {
+            let led = self.rooms.get_mut(place.at).and_then(|room| room.as_mut()?.1.wake_before(&mut self.memory));
+            match led {
+                Some(Err(Lack::Code)) if self.rest() || self.make_room(false) => {}
+                led => break led,
+            }
+        };
+        let (what, failed) = match led {
+            Some(Ok(())) => {
+                for _ in 0..FURTHEST_BACK {
+                    let step = self.on_top(device, |top, with| top.turn_back(with));
+                    if matches!(step, Step::Leave) && self.top().is_unsaved() {
+                        break;
+                    }
+                    let change = self.follow_here(step, device);
+                    if self.place() != place || self.top_part() != missing {
+                        return change;
+                    }
+                }
+                (What::GoesOn { came, is_back: false }, Some(why))
+            }
+            Some(Err(Lack::Waits)) => (What::TurnsBack, None),
+            Some(Err(lack)) => (What::TurnsBack, Some(lack.code())),
+            None if self.top().is_unsaved() => (What::GoesOn { came, is_back: false }, Some(why)),
+            None => return self.leave(None, device),
+        };
+        self.loading = Some(Loading { failed, ..Loading::new(self.top_part(), what) });
+        Change::Opened
     }
 
     /// Lets go of the code of the lowest area that has any, whose room stays.
@@ -729,6 +767,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
                 let step = self.on_top(device, |top, with| top.touch(Touch::Press(Key::Back), false, with));
                 self.follow(step, device)
             }
+            What::TurnsBack => self.turn_back(None, ProblemCode::Busy, device),
         }
     }
 
@@ -739,8 +778,15 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             // Nobody waits for it any more, and whoever asked is on already.
             (What::Opens { came: Some(_), .. }, _) if is_back => return self.unfold(Returned::Left, device),
             (What::Opens { .. } | What::Asked, _) if is_back => return self.returned(Returned::Left, device),
-            (What::GoesOn { .. }, Some(_)) if is_back => return self.leave(None, device),
-            (What::GoesOn { .. }, Some(_)) if is_ok => return self.go_on_loading(loading.what, device),
+            (What::GoesOn { came, .. }, Some(why)) if is_back => {
+                let came = came.take();
+                return self.turn_back(came, why, device);
+            }
+            // Not even what was before comes.
+            (What::TurnsBack, Some(_)) if is_back && !self.top().is_unsaved() => return self.leave(None, device),
+            (What::GoesOn { .. } | What::TurnsBack, Some(_)) if is_ok => {
+                return self.go_on_loading(loading.what, device);
+            }
             (What::GoesOn { is_back: was_back, .. }, None) => *was_back |= is_back,
             _ => {}
         }
@@ -1030,7 +1076,8 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             (What::Asked, Err(_)) => Change::Stay,
             (What::Opens { came: None, .. }, Err(code)) => self.returned(Returned::NotOpened(code), device),
             (What::Opens { .. }, Err(_)) => self.unfold(Returned::Left, device),
-            (what @ What::GoesOn { .. }, Err(code)) => {
+            (What::GoesOn { came, is_back: true }, Err(code)) => self.turn_back(came, code, device),
+            (what @ (What::GoesOn { .. } | What::TurnsBack), Err(code)) => {
                 self.loading = Some(Loading { part: loading.part, failed: Some(code), what });
                 Change::Opened
             }
@@ -1343,6 +1390,12 @@ macro_rules! areas {
             fn wake(&mut self, memory: &mut M) -> Result<(), $crate::Lack> {
                 match self {
                     $(Self::$Name(seat) => seat.wake(memory),)*
+                }
+            }
+
+            fn wake_before(&mut self, memory: &mut M) -> Option<Result<(), $crate::Lack>> {
+                match self {
+                    $(Self::$Name(seat) => seat.wake_before(memory),)*
                 }
             }
 

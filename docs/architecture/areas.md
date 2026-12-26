@@ -2,7 +2,7 @@
 
 An area is one thing that a person uses the device for: remotes, badges, settings. Each has a crate in [`areas`](../../areas) and one line in [the registry](../../crates/catalog/src/lib.rs), and knows no other area. So many can be written at the same time: they meet only in that line and in `Cargo.lock`.
 
-An area is one definition, the trait [`Area`](../../crates/ui/src/area.rs), for the keys, a paired agent, a shortcut and a script. None of them has a list of its own, so none can be forgotten. [`areas/infrared`](../../areas/infrared/src/lib.rs) has files, work and an operation. [`areas/settings`](../../areas/settings/src/lib.rs) has many pages from one list of rows, work that watches while a page is on, and questions for what a program may not do alone.
+An area is one definition, the trait [`Area`](../../crates/ui/src/area.rs), for the keys, a paired agent, a shortcut and a script. None of them has a list of its own, so none can be forgotten. [`areas/infrared`](../../areas/infrared/src/lib.rs) has files, work and operations. [`areas/settings`](../../areas/settings/src/lib.rs) has many pages from one list of rows, work that watches while a page is on, and questions for what a program may not do alone.
 
 ## The steps
 
@@ -91,7 +91,7 @@ An operation that has nothing to show gives its work with `Area::does`, and what
 When the quick panel, the lock or something of an agent comes over a screen, what goes on there is over. When the screen is on again and still wants the work, `Shell::order` gives it again, as another job, and it goes through the folder or the file from its start. `Order::by` says whose it is, and that is still who first asked for it. When the person stopped the agent that did, it does not begin again: the shell calls `stop` on that screen. What sends, writes or erases is the exception: only a key or an agent begins that.
 
 - **What the work gives again goes away first.** The shell tells the area with `begins` whenever a work begins, the first time too. `areas/files` empties its list there, or each file would be in it twice. What comes only once stays, such as the keys of a remote that were learned.
-- **What is half done belongs to the work,** and is gone with it. So whoever does it makes that new for each job, as `Hearing` and `Opening` in `areas/infrared`, and never puts it in `Held`.
+- **What is half done belongs to the work,** and is gone with it. So whoever does it makes that new for each job, as `Hearing` in `areas/infrared`, and never puts it in `Held`.
 
 ## A keeper
 
@@ -147,6 +147,10 @@ An area that is large is cut in groups of scenes, and each is a part: reading ke
 - **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes.
 - **What every part would bring along again is behind a port.** There is one file system, with whoever has the card. The files inside a disk image go through the same one, by the port [`Images`](../../crates/ports/src/card/image.rs), because a second one in a part takes more than half of its room.
 - **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. The errands that the area does and the kind of tag that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
+
+- **What saves or erases is in the part where the person asked for it.** Then no loading is between the key and the card. The name of a new remote and the work that saves it are in one part of [`areas/infrared`](../../areas/infrared/src/part.rs).
+- **What a program gets is given by the part that found it.** So the screen that says how it went belongs to whoever did the work, and nothing is loaded to say it.
+- **Cut by what a person sets out to do.** Infrared has six parts: to use a remote, to learn one, to find one that is lost, to change one, to save, and what only a program asks for. Each of them has about 55 KB that the others have too: the picture of a screen, the reader of a file and the protocols. So two parts that become one save a file on the card and no memory.
 
 What is never in a part is what answers while no area is open: the guests of the card, the switches of `lasting`, and `does`. `areas/parts` is where parts are repaired.
 

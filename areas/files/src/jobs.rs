@@ -30,7 +30,7 @@ impl Files {
     }
 
     /// Where a job leads that did not work, or that was stopped.
-    fn after_no(&self, task: Task, code: ProblemCode) -> After {
+    pub(crate) fn after_no(&self, task: Task, code: ProblemCode) -> After {
         if !matches!(self.why, Why::Browse) {
             return After::Out(Outcome::NotDone(code));
         }
