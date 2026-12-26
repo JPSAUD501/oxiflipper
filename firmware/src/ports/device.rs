@@ -315,15 +315,13 @@ impl Device for Asked {
     }
 
     async fn power_debug(&mut self) -> PowerDebug {
-        const WHAT: [u8; 10] =
-            [OPERATION, FLAGS, FITS, DESIGN, LEFT, CHARGE, HEALTH, VOLTAGE, CURRENT, TEMPERATURE];
+        const WHAT: [u8; 10] = [OPERATION, FLAGS, FITS, DESIGN, LEFT, CHARGE, HEALTH, VOLTAGE, CURRENT, TEMPERATURE];
         let bus = &self.0.shared.bus;
         let charger = power::charger(bus).await.ok();
         let gauge = gauge::words(bus, WHAT).await.ok();
         PowerDebug {
-            charger: charger.map_or([0; 4], |now| {
-                [now.cable.unwrap_or_default(), now.system, now.battery, power::charges_up_to()]
-            }),
+            charger: charger
+                .map_or([0; 4], |now| [now.cable.unwrap_or_default(), now.system, now.battery, power::charges_up_to()]),
             charge_current: charger.map_or(0, |now| now.current),
             charger_heat: charger.map_or(0, |now| now.sensor),
             gauge: gauge.map(
