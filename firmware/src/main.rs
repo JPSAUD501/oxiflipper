@@ -36,6 +36,7 @@ mod light;
 mod log;
 mod ports;
 mod power;
+mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
 mod restart;
@@ -110,6 +111,7 @@ fn start() -> SCB {
 #[inline(never)]
 fn take_apart() -> (Parts, SCB) {
     let Board { shared, identity, display, keys, card, mailbox, services, mut memory_protection, .. } = Board::take();
+    radios::rest(&mut *defmt::unwrap!(shared.bench.try_take()));
     let mut core = services.core;
     crash::protect(&mut memory_protection);
     crash::look_back();

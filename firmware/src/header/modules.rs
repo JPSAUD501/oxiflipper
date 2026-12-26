@@ -143,9 +143,11 @@ static HAS_MODULE: CriticalSectionMutex<Cell<bool>> = CriticalSectionMutex::new(
 #[embassy_executor::task(pool_size = 2)]
 pub async fn run(port: Which, shared: &'static Shared) {
     match port {
-        Which::Usart => serve(port, shared, &shared.serial, |part| Header::new(None, Some(part), None, None)).await,
+        Which::Usart => {
+            serve(port, shared, &shared.serial, |part| Header::new(None, None, Some(part), None, None)).await
+        }
         Which::Lpuart => {
-            serve(port, shared, &shared.low_power_serial, |part| Header::new(None, None, Some(part), None)).await
+            serve(port, shared, &shared.low_power_serial, |part| Header::new(None, None, None, Some(part), None)).await
         }
     }
 }
