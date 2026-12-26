@@ -15,6 +15,7 @@ pub struct Oracle {
 }
 
 /// Where Momentum stopped the device.
+#[derive(PartialEq, Eq)]
 pub struct Crash(pub String);
 
 impl Oracle {
@@ -44,7 +45,7 @@ impl Oracle {
             assert!(answer.get(bad).is_none(), "{answer} to {question}");
         }
         match answer.get("crash") {
-            Some(_) => Err(Crash(answer["at"].as_str().unwrap_or_default().to_owned())),
+            Some(what) => Err(Crash(answer["at"].as_str().unwrap_or(&what.to_string()).to_owned())),
             None => Ok(answer),
         }
     }

@@ -1,0 +1,20 @@
+[package]
+name = "oxiflipper-voltcalc"
+description = "Ohm's law: the voltage, the current or the resistance from the other two"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-keypad.workspace = true
+oxiflipper-kit.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

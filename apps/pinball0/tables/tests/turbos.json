@@ -1,0 +1,12 @@
+{
+    "balls": [{"position": [100, 100]}, {"position": [540, 300]}],
+    "turbos": [
+        {"position": [100, 1100], "angle": 45, "boost": 8},
+        {"position": [540, 1100], "angle": 135, "boost": 8},
+        {"position": [320, 300], "angle": 270}
+    ],
+    "rails": [
+        {"start": [10, 0], "end": [10, 1280]},
+        {"start": [630, 1280], "end": [630, 0]}
+    ]
+}

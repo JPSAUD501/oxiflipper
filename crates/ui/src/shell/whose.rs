@@ -14,18 +14,14 @@ impl Askers {
     /// The first screen is there when the device starts, and nobody has to open it.
     pub const NONE: Self = Self([(0, Some(By::Person)); _]);
 
-    const fn at(place: Place) -> usize {
-        if place.opening == 0 { 0 } else { place.at + 1 }
-    }
-
     /// What nothing is known of came by itself, and is for the person.
     pub(super) fn of(&self, place: Place) -> Option<By> {
-        let known = self.0.get(Self::at(place)).filter(|(opening, _)| *opening == place.opening);
+        let known = self.0.get(place.index()).filter(|(opening, _)| *opening == place.opening);
         known.map_or(Some(By::Person), |(_, by)| *by)
     }
 
     fn set(&mut self, place: Place, by: By) {
-        if let Some(asker) = self.0.get_mut(Self::at(place)) {
+        if let Some(asker) = self.0.get_mut(place.index()) {
             *asker = (place.opening, Some(by));
         }
     }
@@ -95,7 +91,7 @@ impl<A: App> Shell<A> {
     }
 
     /// Back goes down. It stops the program that acts, with all that it has here, and none does anything for
-    /// [`REFUSED_FOR`](super::REFUSED_FOR) after that. It says whether one acted: then this Back is spent, and does not
+    /// [`REFUSED_FOR`](crate::REFUSED_FOR) after that. It says whether one acted: then this Back is spent, and does not
     /// leave the screen too. On the lock it is not: it is the only way to open that.
     ///
     /// All of that is over when this returns. So no later Back finds anything of the program that would spend it again.
@@ -115,6 +111,7 @@ impl<A: App> Shell<A> {
         // Back wants that. What came from under what is over now goes on.
         let is_same = self.app.place() == before.place && self.app.work() == before.work;
         if was_acting && is_same && before.work.is_some() && !self.is_covered() {
+            self.answered = None;
             self.stop_here();
         }
         // On a question it is a no as well.
@@ -136,11 +133,12 @@ impl<A: App> Shell<A> {
     }
 
     /// Stops what goes on by itself for nobody, on the screen that is on and on those that come from under it. Then the
-    /// screen is the person's. It gives the change that all of that is.
-    pub(super) fn end_what_nobody_asks_for(&mut self, mut change: Change) -> Change {
+    /// screen is the person's. It says whether there was anything to stop.
+    pub(super) fn end_what_nobody_asks_for(&mut self) -> bool {
+        let mut has_ended = false;
         for _ in 0..DEEPEST {
             if self.asker().is_some() {
-                return change;
+                return has_ended;
             }
             if !self.goes_on_by_itself() {
                 // It may be under a question, or under what says how that ended.
@@ -148,12 +146,12 @@ impl<A: App> Shell<A> {
                 if nature.says != Says::Asking && !matches!(nature.end, Some(End::Screen(_))) {
                     self.askers.set(self.app.place(), By::Person);
                 }
-                return change;
+                return has_ended;
             }
             self.with(A::stop);
-            change = Change::Returned;
+            has_ended = true;
         }
         self.with(A::home);
-        Change::Returned
+        true
     }
 }

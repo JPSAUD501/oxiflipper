@@ -2,7 +2,7 @@
 
 //! What goes to the trash comes back as it was, whatever happens to the card in between.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use oxiflipper_ports::{Desk, Files, Slot, Stop, serve};
 use oxiflipper_pretend::{Device, Tasks};
@@ -32,8 +32,8 @@ impl Room {
         {
             let mut tasks = Tasks::new();
             tasks.add(async {
-                let mut storage = Storage::new(self.device.card.clone());
-                serve(&mut storage, &[&self.desk], &self.device.clock).await
+                let storage = RefCell::new(Storage::new(self.device.card.clone()));
+                serve(async || storage.borrow_mut(), &[&self.desk], &self.device.clock).await
             });
             tasks.add(async {
                 Slot::new(&self.desk).mount().await.expect("a card");

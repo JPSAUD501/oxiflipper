@@ -10,6 +10,7 @@ use crate::{
     jobs::{self, Job},
     pairings::{MOST_PAIRINGS, Pairing},
     session::Session,
+    stops::{self, Stop},
 };
 
 /// The memory of a [`Link`], which is too large for a stack. [`Link::new`] makes each part of it in its place.
@@ -20,6 +21,7 @@ pub struct Room<const SESSIONS: usize> {
     pub(crate) inboxes: [MaybeUninit<Inbox>; SESSIONS],
     pub(crate) sessions: [MaybeUninit<Session>; SESSIONS],
     pub(crate) pairings: MaybeUninit<[Option<Pairing>; MOST_PAIRINGS]>,
+    pub(crate) stops: [MaybeUninit<Option<Stop>>; stops::PLACES],
     pub(crate) jobs: [MaybeUninit<Option<Job>>; jobs::MOST],
     pub(crate) history: [MaybeUninit<Option<Entry>>; history::MOST],
 }
@@ -33,6 +35,7 @@ impl<const SESSIONS: usize> Room<SESSIONS> {
             inboxes: [const { MaybeUninit::uninit() }; SESSIONS],
             sessions: [const { MaybeUninit::uninit() }; SESSIONS],
             pairings: MaybeUninit::uninit(),
+            stops: [const { MaybeUninit::uninit() }; stops::PLACES],
             jobs: [const { MaybeUninit::uninit() }; jobs::MOST],
             history: [const { MaybeUninit::uninit() }; history::MOST],
         }

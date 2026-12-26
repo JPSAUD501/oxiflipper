@@ -16,6 +16,10 @@ pub trait Tag {
 
     /// What the reader sent: [`Told::Checked`] or [`Told::Raw`]. The answer goes into an empty frame.
     fn told(&mut self, told: Told<'_>, answer: &mut Frame) -> Reaction;
+
+    /// The reader's field is gone, for a card that remembers something for as long as it has one. An NTAG counts one
+    /// reading for each field.
+    fn field_lost(&mut self) {}
 }
 
 /// How a card that was chosen takes a frame.

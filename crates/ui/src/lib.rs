@@ -45,9 +45,10 @@ pub use lock::{Code, Tries};
 pub use look::Look;
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
+pub use oxiflipper_protocol::REFUSED_FOR;
 pub use sdcard::{BadCard, CardProblem, CardTrouble, SdCard, card_code};
 pub use settings::Settings;
-pub use shell::{Has, Lets, REFUSED_FOR, Shell, Unchanged};
+pub use shell::{Has, Lets, Shell, Unchanged};
 pub use shown::{Known, Shown};
 #[doc(hidden)]
 pub use system::is_name;

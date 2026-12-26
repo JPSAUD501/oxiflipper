@@ -1,0 +1,207 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[a link]
+type: type 4
+memory: 0 D1011255046578616D706C652E6F72672F6125323062
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URL\nhttps://example.org/a b\n"
+
+[a link without a prefix]
+type: type 4
+memory: 0 D10114550068747470733A2F2F6578616D706C652E6F7267
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+
+[a link with a prefix that nobody knows]
+type: type 4
+memory: 0 D1010C55636578616D706C652E6F7267
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URI\nexample.org\n"
+
+[a link with another start]
+type: type 4
+memory: 0 D10112550067656F3A2D32332E35352C2D34362E3633
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URI\ngeo:-23.55,-46.63\n"
+
+[a phone number]
+type: type 4
+memory: 0 D1010F55052B35353131393939393930303030
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Phone\n+5511999990000\n"
+
+[a mail address]
+type: type 4
+memory: 0 D101105506616E61406578616D706C652E6F7267
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Mail\nana@example.org\n"
+
+[a text]
+type: type 4
+memory: 0 D101085402656E48656C6C6F
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Text\nHello\n"
+
+[a text in Brazilian Portuguese]
+type: type 4
+memory: 0 D1010B540570742D42526D756E646F
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Text\n-BRmundo\n"
+
+[a text in UTF-16]
+type: type 4
+memory: 0 D101075482656E00480069
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Text\n\x1B*00 48 00 69 |. H . i\n"
+
+[a contact]
+type: type 4
+memory: 0 D20A68746578742F7663617264424547494E3A56434152440D0A56455253494F4E3A332E300D0A464E3A416E6120536F757A610D0A54454C3B545950453D43454C4C3A2B353531313939393939303030300D0A454D41494C3A616E61406578616D706C652E6F72670D0A454E443A56434152440D0A
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Contact\nFN:Ana Souza\r\nTEL;TYPE=CELL:+5511999990000\r\nEMAIL:ana@example.org\r\n"
+
+[a network]
+type: type 4
+memory: 0 D217336170706C69636174696F6E2F766E642E7766612E777363100E002F102600010110450004486F6D65100300020020100F0002000810270008313233343536373810200006FFFFFFFFFFFF
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nSSID: Home\nAUTH: WPA2 Personal\nPWD: 12345678\n"
+
+[a network of another kind of phone]
+type: type 4
+memory: 0 D2172F6170706C69636174696F6E2F766E642E7766612E777363102600010110450004486F6D65100300020020100F0002000810270008313233343536373810200006FFFFFFFFFFFF
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nNo data parsed\n"
+
+[a Bluetooth device]
+type: type 4
+memory: 0 D220086170706C69636174696F6E2F766E642E626C7565746F6F74682E65702E6F6F620800665544332211
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: BT MAC\n\x1B*66 55 44 33 |f U D 3\n\x1B*22 11       |\" .\n"
+
+[a Bluetooth device with a name]
+type: type 4
+memory: 0 D220196170706C69636174696F6E2F766E642E626C7565746F6F74682E65702E6F6F621B006655443322110B094865616470686F6E6573040D040424
+text: none
+
+[a poster]
+type: type 4
+memory: 0 D1021C537091010C55026578616D706C652E6F72675101085402656E5469746C65
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: SmartPoster\nContained records below\n\n\x1B*> SP-R1: URL\nhttps://www.example.org\n\n\x1B*> SP-R2: Text\nTitle\n"
+
+[several records]
+type: type 4
+memory: 0 91010F55052B353531313939393939303030301101105506616E61406578616D706C652E6F72675101085402656E48656C6C6F
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Phone\n+5511999990000\n\n\x1B*> M1-R2: Mail\nana@example.org\n\n\x1B*> M1-R3: Text\nHello\n"
+
+[a second message inside]
+type: type 4
+memory: 0 9101065501612E6F7267D101085402656E48656C6C6F
+text: none
+
+[a record in chunks]
+type: type 4
+memory: 0 B1010555016578616D560007706C652E6F7267
+text: none
+
+[a long record]
+type: type 4
+memory: 0 C1010000012C5402656E787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Text\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"
+
+[a record with a name]
+type: type 4
+memory: 0 D901040255696403612E62
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URL\nhttp://a.b\n"
+
+[a kind that nobody knows]
+type: type 4
+memory: 0 D102035879616263
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Unknown\nWell-known Type: Xy\nPayload: abc\n"
+
+[a file]
+type: type 4
+memory: 0 D20A03746578742F706C61696E616263
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Unknown\nMedia Type: text/plain\nPayload: abc\n"
+
+[an Android app]
+type: type 4
+memory: 0 D40F0F616E64726F69642E636F6D3A706B67636F6D2E6578616D706C652E617070
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Unsupported\nType name format: \x1B*04          |.\nType: android.com:pkg\nPayload: com.example.app\n"
+
+[a link of its own]
+type: type 4
+memory: 0 D3130068747470733A2F2F6578616D706C652E6F7267
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Empty\n"
+
+[an empty record]
+type: type 4
+memory: 0 D00000
+text: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Empty\n"
+
+[a record that is cut]
+type: type 4
+memory: 0 D1011255046578616D706C65
+text: none
+
+[on an NTAG213]
+type: type 2
+memory: 12 E1101200
+memory: 16 0316D1011255046578616D706C652E6F72672F6125323062FE000000
+text: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org/a b\n"
+
+[on an NTAG215 after its locks]
+type: type 2
+memory: 12 E1103E00
+memory: 16 0103A010440316D1011255046578616D706C652E6F72672F6125323062FE0000
+text: "\x1B#NDEF Format Data\nCard: NTAG215\n\x1B*> M1-R1: URL\nhttps://example.org/a b\n"
+
+[on an NTAG216 after nothing and something]
+type: type 2
+memory: 12 E1106D00
+memory: 16 00000201FF0316D1011255046578616D706C652E6F72672F6125323062FE0000
+text: "\x1B#NDEF Format Data\nCard: NTAG216\n\x1B*> M1-R1: URL\nhttps://example.org/a b\n"
+
+[two on an NTAG213]
+type: type 2
+memory: 12 E1101200
+memory: 16 0316D1011255046578616D706C652E6F72672F61253230620316D1011255046578616D706C652E6F72672F6125323062FE000000
+text: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org/a b\n\n\x1B*> M2-R1: URL\nhttps://example.org/a b\n"
+
+[on an NTAG I2C 1k]
+type: type 2
+memory: 12 E1106D00
+memory: 16 0316D1011255046578616D706C652E6F72672F6125323062FE000000
+text: "\x1B#NDEF Format Data\nCard: NTAG I2C 1K\n\x1B*> M1-R1: URL\nhttps://example.org/a b\n"
+
+[on an NTAG213 that is not for messages]
+type: type 2
+memory: 12 00000000
+memory: 16 0316D1011255046578616D706C652E6F72672F6125323062FE000000
+text: none
+
+[on an Ultralight]
+type: type 2
+memory: 12 E1101000
+memory: 16 0316D1011255046578616D706C652E6F72672F6125323062FE000000
+text: none
+
+[on a MIFARE Classic 1K]
+type: classic
+memory: 16 000003E100000000000000000000000000000000000000000000000000000000
+memory: 64 0316D1011255046578616D706C652E6F72672F6125323062FE00000000000000
+text: "\x1B#NDEF Format Data\nCard: Mifare Classic 1K\n\x1B*> M1-R1: URL\nhttps://example.org/a b\n"
+
+[on a MIFARE Classic 1K in its last sector]
+type: classic
+memory: 16 00000000000000000000000000000000000000000000000000000000000003E1
+memory: 960 0316D1011255046578616D706C652E6F72672F6125323062FE00000000000000
+text: "\x1B#NDEF Format Data\nCard: Mifare Classic 1K\n\x1B*> M1-R1: URL\nhttps://example.org/a b\n"
+
+[on a MIFARE Classic 4K in sector 17]
+type: classic
+memory: 16 0000000000000000000000000000000000000000000000000000000000000000
+memory: 64 55555555555555555555555555555555
+memory: 1024 000003E10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+memory: 1088 0316D1011255046578616D706C652E6F72672F6125323062FE00000000000000
+text: none
+
+[on a MIFARE Classic 4K in sector 32]
+type: classic
+memory: 16 0000000000000000000000000000000000000000000000000000000000000000
+memory: 64 55555555555555555555555555555555
+memory: 1024 000000000000000000000000000000000000000000000000000000000000000003E10000000000000000000000000000
+memory: 2048 0316D1011255046578616D706C652E6F72672F6125323062FE00000000000000
+text: "\x1B#NDEF Format Data\nCard: Mifare Classic 4K\n\x1B*> M1-R1: URL\nhttps://example.org/a b\n"
+
+[on a SLIX]
+type: type 5
+memory: 0 E14004010316D1011255046578616D706C652E6F72672F6125323062FE000000
+text: "\x1B#NDEF Format Data\nCard: SLIX-S\n\x1B*> M1-R1: URL\nhttps://example.org/a b\n"

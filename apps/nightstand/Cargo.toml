@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-nightstand"
+description = "A clock for the bedside, with a stopwatch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
+oxiflipper-timepiece.workspace = true
+
+[dev-dependencies]
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

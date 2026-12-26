@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Our reader and our writer with our own tag, through air that loses and damages what they say. That they agree proves
+//! nothing about other tags: `momentum.rs` is for that.
+
+use oxiflipper_nfc::air::{Harm, meet};
+use oxiflipper_nfc::blocks::{Answering, Application, Asking, Message, Talk, Work};
+use oxiflipper_nfc::{Frame, Technology, Trouble, a};
+use oxiflipper_type4::{Container, Emulated, Reading, Stop, Tag, Writing};
+use proptest::prelude::*;
+
+/// Lets this talk to a card with that application, and says how it ended.
+fn talk<T: Talk>(
+    talk: T,
+    tag: &(a::Identity, oxiflipper_nfc::blocks::Ats),
+    application: impl Application,
+    harm: impl FnMut(&Frame) -> Harm,
+) -> (Result<(), Trouble>, T) {
+    let mut reader = a::Reader::new(Asking::new(talk));
+    let mut chip = a::Chip::new(tag.0, Answering::new(tag.1.clone(), application));
+    assert!(meet(&mut reader, &mut [(Technology::A, &mut chip)], harm, 50_000), "it never ends");
+    (reader.result().expect("it is over"), reader.into_dialog().into_talk())
+}
+
+fn harms() -> impl Strategy<Value = Vec<Harm>> {
+    let harm = prop_oneof![Just(Harm::Lose), Just(Harm::Break), (0..2100_usize).prop_map(Harm::Flip)];
+    prop::collection::vec(prop_oneof![6 => Just(Harm::None), 1 => harm], 0..200)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(300))]
+
+    /// However often the card leaves, what is on it in the end is the message, and in between never a wrong one.
+    #[test]
+    fn a_message_goes_there_and_back(
+        old in prop::collection::vec(any::<u8>(), 0..400),
+        new in prop::collection::vec(any::<u8>(), 0..700),
+        (most_read, most_written) in (0..400_u16, 0..400_u16),
+        harms in harms(),
+    ) {
+        let mut memory = [0; 1000];
+        let mut tag = Tag::new(&mut memory);
+        tag.renew([1, 2, 3, 4, 5, 6]);
+        tag.container = Some(Container { most_read, most_written, ..Container::DEFAULT });
+        tag.write_message(|room| { room[..old.len()].copy_from_slice(&old); old.len() });
+        let card = (tag.identity, tag.ats.clone());
+
+        let mut harms = harms.into_iter();
+        let mut writing = Writing::new(&new, false);
+        for _ in 0..100 {
+            let harm = |_: &Frame| harms.next().unwrap_or(Harm::None);
+            let (result, then) = talk(writing, &card, Emulated::new(&mut tag), harm);
+            writing = then;
+            if result == Ok(()) {
+                break;
+            }
+            prop_assert!(tag.message() == old || tag.message() == new || tag.length() == 0);
+        }
+        prop_assert_eq!(writing.stop(), None);
+        prop_assert_eq!(tag.message()[..usize::from(tag.length())].to_vec(), new.clone());
+        tag.write_message(|_| new.len());
+
+        // What was read stays, and the next reading goes on with it.
+        let mut memory = [0; 1000];
+        let mut copy = Tag::new(&mut memory);
+        for _ in 0..100 {
+            let harm = |_: &Frame| harms.next().unwrap_or(Harm::None);
+            let (result, reading) = talk(Reading::new(&mut copy), &card, Emulated::new(&mut tag), harm);
+            prop_assert_eq!(reading.stop(), None);
+            prop_assert!(new.starts_with(copy.message()));
+            if result == Ok(()) {
+                break;
+            }
+        }
+        prop_assert!(copy.is_whole());
+        prop_assert_eq!(copy.message(), &new[..]);
+    }
+
+    /// Whatever a card answers, the reader and the writer come to an end.
+    #[test]
+    fn any_card_is_survived(answers in prop::collection::vec(answer(), 1..40), message in prop::collection::vec(any::<u8>(), 0..300)) {
+        let mut memory = [0; 100];
+        let mut tag = Tag::new(&mut memory);
+        tag.renew([0; 6]);
+        let card = (tag.identity, tag.ats.clone());
+        tag.clear();
+        let _ = talk(Reading::new(&mut tag), &card, Saying(answers.iter().cycle()), |_| Harm::None);
+        prop_assert!(tag.message().len() <= 100);
+        let _ = talk(Writing::new(&message, true), &card, Saying(answers.iter().cycle()), |_| Harm::None);
+    }
+
+    #[test]
+    fn a_tag_takes_any_command(commands in prop::collection::vec(command(), 1..40), partly: bool) {
+        let mut memory = [0; 100];
+        let mut tag = Tag::new(&mut memory);
+        tag.renew([0; 6]);
+        tag.write_message(|_| if partly { 0 } else { 60 });
+        let mut card = Emulated::new(&mut tag);
+        for command in commands {
+            let mut answer = Message::new();
+            prop_assert_eq!(card.command(&command, &mut answer), Work::Done);
+            prop_assert!(!answer.is_cut() && answer.len() >= 2);
+        }
+    }
+}
+
+fn answer() -> impl Strategy<Value = Vec<u8>> {
+    let container = (any::<[u8; 4]>(), any::<u16>()).prop_map(|(most, size)| {
+        let [high, low] = size.to_be_bytes();
+        [&[0, 15, 0x20][..], &most, &[4, 6, 0xE1, 4, high, low, 0, 0]].concat()
+    });
+    let data = prop_oneof![
+        3 => Just(Vec::new()),
+        1 => prop::collection::vec(any::<u8>(), 0..260),
+        2 => container,
+    ];
+    let status = prop::sample::select(vec![[0x90, 0], [0x90, 0], [0x90, 0], [0x91, 0], [0x91, 0xAF], [0x6A, 0x82]]);
+    (data, status).prop_map(|(data, status)| [&data[..], &status].concat())
+}
+
+fn command() -> impl Strategy<Value = Vec<u8>> {
+    prop_oneof![
+        Just(vec![0, 0xA4, 4, 0, 7, 0xD2, 0x76, 0, 0, 0x85, 1, 1]),
+        Just(vec![0, 0xA4, 0, 0x0C, 2, 0xE1, 3]),
+        Just(vec![0, 0xA4, 0, 0x0C, 2, 0xE1, 4]),
+        (0..110_u8, any::<u8>()).prop_map(|(start, most)| vec![0, 0xB0, 0, start, most]),
+        (0..110_u8, any::<u16>()).prop_map(|(start, most)| [&[0, 0xB0, 0, start, 0][..], &most.to_be_bytes()].concat()),
+        (0..110_u8, prop::collection::vec(any::<u8>(), 1..100)).prop_map(|(start, data)| [
+            &[0, 0xD6, 0, start, data.len() as u8][..],
+            &data
+        ]
+        .concat()),
+        prop::collection::vec(any::<u8>(), 0..20),
+    ]
+}
+
+/// Answers with one of these after the other, whatever it is asked.
+struct Saying<'a, I: Iterator<Item = &'a Vec<u8>>>(I);
+
+impl<'a, I: Iterator<Item = &'a Vec<u8>>> Application for Saying<'a, I> {
+    fn chosen(&mut self) {}
+
+    fn command(&mut self, _: &[u8], answer: &mut Message) -> Work {
+        answer.extend(self.0.next().expect("it goes round"));
+        Work::Done
+    }
+
+    fn resume(&mut self, _: &mut Message) -> Work {
+        Work::Silence
+    }
+}
+
+#[test]
+fn locks_hold_and_are_told() {
+    let mut memory = [0; 100];
+    let mut tag = Tag::new(&mut memory);
+    tag.renew([1; 6]);
+    tag.write_message(|_| 10);
+    let card = (tag.identity, tag.ats.clone());
+    let open = Container::DEFAULT;
+
+    tag.container = Some(Container { writing: 0xFF, ..open });
+    let (result, writing) = talk(Writing::new(&[1, 2, 3], false), &card, Emulated::new(&mut tag), |_| Harm::None);
+    assert_eq!((result, writing.stop()), (Ok(()), Some(Stop::Locked)));
+
+    tag.container = Some(Container { reading: 0x80, ..open });
+    let mut memory = [0; 100];
+    let mut copy = Tag::new(&mut memory);
+    let (result, reading) = talk(Reading::new(&mut copy), &card, Emulated::new(&mut tag), |_| Harm::None);
+    assert_eq!((result, reading.stop()), (Ok(()), Some(Stop::Locked)));
+
+    tag.container = Some(open);
+    let (result, writing) = talk(Writing::new(&[1; 101], false), &card, Emulated::new(&mut tag), |_| Harm::None);
+    assert_eq!((result, writing.stop()), (Ok(()), Some(Stop::TooLong)));
+}
