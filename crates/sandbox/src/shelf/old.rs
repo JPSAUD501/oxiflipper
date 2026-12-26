@@ -11,14 +11,17 @@ use super::{DATA, grants::HomeName, path};
 /// Where the older versions of the apps that we wrote again kept their things, from the root of the card. A package names
 /// where its own were, and what it names becomes its own. So without this list one could name `nfc`, or a folder of the
 /// person, and take it.
-const PLACES: [&str; 9] = [
+const PLACES: [&str; 12] = [
     "qrcodes",
     "music_player",
+    "authenticator",
+    "tama_p1",
     ".blackjack.settings",
     "apps/Games/game15.save",
     "apps/Games/game_2048.save",
     "apps/Games/game_asteroids.save",
     "apps/Games/game_reversi.save",
+    "apps/Games/game_simon_says.save",
     "apps/Games/jetpack.save",
     "apps/Games/slotmachine.save",
 ];

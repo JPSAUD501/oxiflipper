@@ -2,6 +2,7 @@
 
 use core::{fmt::Write as _, future::Future, ops::ControlFlow};
 
+use oxiflipper_calls::REQUEST;
 use oxiflipper_design::{Line, is_same_name};
 use oxiflipper_kit::{Entry, Over, Right, Rights, Trouble};
 use oxiflipper_ports::{Files as Card, Folder, Path};
@@ -29,6 +30,9 @@ pub trait Files {
 
     /// Up to 512 bytes, which are there whole or not at all. It makes the file when there is none.
     fn add(&mut self, name: &str, bytes: &[u8]) -> impl Future<Output = Result<(), Trouble>>;
+
+    /// Makes a file of this size, whatever is in it. A name that is taken is refused.
+    fn make(&mut self, name: &str, size: u32) -> impl Future<Output = Result<(), Trouble>>;
 
     fn replace(&mut self, name: &str, to: &str) -> impl Future<Output = Result<(), Trouble>>;
 
@@ -135,6 +139,14 @@ impl<'c> Home<'c> {
         if is_itself { Err(Trouble::BadName) } else { Ok(path) }
     }
 
+    async fn is_free(&mut self, place: Path<'_>) -> Result<(), Trouble> {
+        match self.card.stat(place).await {
+            Ok(_) => Err(Trouble::Taken),
+            Err(Error::NotFound) => Ok(()),
+            Err(error) => Err(trouble(error)),
+        }
+    }
+
     /// Makes the folders that this file is in, as far as they are not there.
     async fn make_way_to(&mut self, file: Path<'_>) -> Result<(), Trouble> {
         let file = file.rest();
@@ -208,11 +220,7 @@ impl Files for Home<'_> {
         let mut whole = Line::default();
         let place = self.place_to_change(name, &mut whole)?;
         if over == Over::Nothing {
-            match self.card.stat(place).await {
-                Ok(_) => return Err(Trouble::Taken),
-                Err(Error::NotFound) => {}
-                Err(error) => return Err(trouble(error)),
-            }
+            self.is_free(place).await?;
         }
         self.make_way_to(place).await?;
         let mut saving = self.card.save(place).await.map_err(trouble)?;
@@ -254,6 +262,22 @@ impl Files for Home<'_> {
             Err(error) => return Err(trouble(error)),
         };
         self.card.write(&mut file, end, bytes).await.map_err(trouble)
+    }
+
+    async fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        let mut whole = Line::default();
+        let place = self.place_to_change(name, &mut whole)?;
+        self.is_free(place).await?;
+        self.make_way_to(place).await?;
+        let mut saving = self.card.save(place).await.map_err(trouble)?;
+        // The card gives no room without writing in it yet, so a large file takes a while.
+        let (zeros, mut left) = ([0; REQUEST], size);
+        while left > 0 {
+            let count = zeros.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+            saving.write(&zeros[..count]).await.map_err(trouble)?;
+            left -= count as u32;
+        }
+        saving.finish().await.map_err(trouble)
     }
 
     async fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
