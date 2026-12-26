@@ -46,6 +46,20 @@ impl Hash {
         self.1
     }
 
+    pub fn to_words(self) -> [u32; 2] {
+        [self.0, self.1]
+    }
+
+    pub fn from_words([first, second]: [u32; 2]) -> Self {
+        Self(first, second)
+    }
+
+    /// What the object of a block of an `enum` or a `namespace` is known by: another block of the same one. All of them are
+    /// a ring.
+    fn owner(next: u16) -> Self {
+        Self(next as u32, 2)
+    }
+
     pub const fn with(self, byte: u8) -> Self {
         Self(self.0.wrapping_mul(31).wrapping_add(byte as u32), (self.1 ^ byte as u32).wrapping_mul(0x0100_0193))
     }
@@ -85,11 +99,15 @@ pub(crate) enum Kind {
     Private,
     /// An `enum` or a `namespace`.
     Space,
+    /// What one of those exports, or a member of an `enum`. It is a field of its object.
+    Member,
+    /// `import a = b`
+    Alias,
     /// What the reader keeps for itself.
     Hidden,
 }
 
-const KINDS: [Kind; 15] = [
+const KINDS: [Kind; 17] = [
     Kind::Use,
     Kind::Let,
     Kind::Const,
@@ -104,6 +122,8 @@ const KINDS: [Kind; 15] = [
     Kind::Catch,
     Kind::Private,
     Kind::Space,
+    Kind::Member,
+    Kind::Alias,
     Kind::Hidden,
 ];
 
@@ -135,6 +155,10 @@ pub(crate) enum Region {
     Switch,
     /// The value of a field of a class, or a `static` block. It runs in a function that all of them share.
     Fields,
+    /// A block of an `enum` or a `namespace`, which is a function that runs at once.
+    Space,
+    /// A `namespace` that has only types. It has no names, and the second read goes over it.
+    Types,
 
     // From here on, what is no scope but a note.
     /// Nothing worth to know.
@@ -151,7 +175,7 @@ pub(crate) enum Region {
     CatchFinally,
 }
 
-const REGIONS: [Region; 15] = [
+const REGIONS: [Region; 17] = [
     Region::File,
     Region::Function,
     Region::Expression,
@@ -161,6 +185,8 @@ const REGIONS: [Region; 15] = [
     Region::Group,
     Region::Switch,
     Region::Fields,
+    Region::Space,
+    Region::Types,
     Region::Nothing,
     Region::Pattern,
     Region::Value,
@@ -171,7 +197,7 @@ const REGIONS: [Region; 15] = [
 
 impl Region {
     pub fn is_function(self) -> bool {
-        matches!(self, Self::Function | Self::Expression | Self::Arrow | Self::Fields)
+        matches!(self, Self::Function | Self::Expression | Self::Arrow | Self::Fields | Self::Space)
     }
 
     /// Whether the second read goes by without it when it has no names.
@@ -197,7 +223,7 @@ pub(crate) struct Scope {
     pub names: u16,
     pub count: u16,
     pub parent: u16,
-    /// Where the code is that makes its functions.
+    /// Where the code is that makes its functions. Of one that has only types, the record behind all that is in it.
     pub code: u16,
 }
 
@@ -223,9 +249,11 @@ impl Name {
     /// The getter of a private name, and its setter: the only two that can have one.
     pub const GETTER: u8 = Self::CANDIDATE;
     pub const SETTER: u8 = Self::TWICE;
+    /// The block of a `namespace` gives it to the others, and to everybody.
+    pub const EXPORTED: u8 = Self::TWICE;
     /// In the second read: it has its value.
     pub const DONE: u8 = 32;
-    /// A function or a class takes its name from it. For an import: it is used.
+    /// A function or a class takes its name from it. Of another file or another name: it is used.
     pub const NAMED: u8 = 64;
     const IS_NAME: u8 = 128;
 
@@ -242,6 +270,18 @@ impl Name {
     pub fn can_be_early(self) -> bool {
         matches!(self.kind, Kind::Let | Kind::Const | Kind::Class | Kind::Parameter | Kind::Bound)
     }
+}
+
+/// Where a use of a name leads.
+#[derive(Clone, Copy)]
+pub(crate) struct Found {
+    /// The record of the name.
+    pub index: usize,
+    /// How many scopes that are blocks of memory lie between, and whether a function does.
+    pub up: u8,
+    pub is_inside: bool,
+    /// Another block of the same `enum` or `namespace` has it.
+    pub is_shared: bool,
 }
 
 type Record = [[u8; 4]; 3];
@@ -313,13 +353,15 @@ pub(crate) struct Tables<'r> {
     /// In the second read: the scope that opens next, if the file did not change.
     next: usize,
     closing: Option<Closing>,
+    /// What is imported and not used is a type.
+    pub is_typed: bool,
     /// The records that were looked at, for whoever measures the time.
     pub work: usize,
 }
 
 impl<'r> Tables<'r> {
     pub fn new(words: &'r mut [[u8; 4]]) -> Self {
-        Self { words, records: 0, open: 0, depth: 0, scope: NONE, next: 0, closing: None, work: 0 }
+        Self { words, records: 0, open: 0, depth: 0, scope: NONE, next: 0, closing: None, is_typed: false, work: 0 }
     }
 
     // The stack of the parser.
@@ -567,7 +609,9 @@ impl<'r> Tables<'r> {
             return Ok(());
         }
         old.slot |= new.slot;
+        let is_exported = region == Region::Space && new.is(Name::EXPORTED);
         old.flags |= new.flags & (Name::CAPTURED | Name::CANDIDATE | Name::NAMED)
+            | if is_exported { Name::EXPORTED } else { 0 }
             | if old.is(Name::PENDING) { Name::EARLY } else { 0 }
             | if old.is(Name::CANDIDATE) && new.is(Name::CANDIDATE) { Name::TWICE } else { 0 };
         old.kind = match (old.kind, new.kind) {
@@ -579,7 +623,7 @@ impl<'r> Tables<'r> {
                 match kind {
                     Kind::Private => old.flags |= new.flags & Name::SETTER,
                     // It was used, or this would be no second time.
-                    Kind::Import => old.flags |= Name::NAMED,
+                    Kind::Import | Kind::Alias => old.flags |= Name::NAMED,
                     _ => {}
                 }
                 kind
@@ -588,7 +632,7 @@ impl<'r> Tables<'r> {
                 if !kind.is_parameter() {
                     old.flags |= new.flags & Name::EARLY;
                 }
-                if kind == Kind::Import {
+                if matches!(kind, Kind::Import | Kind::Alias) {
                     old.flags |= Name::NAMED;
                 }
                 kind
@@ -606,6 +650,59 @@ impl<'r> Tables<'r> {
         };
         self.set_name(index, old);
         Ok(())
+    }
+
+    /// A block of an `enum` or a `namespace` opens. Its object is the first name in it, and knows another block of the same
+    /// one, if there is any so far.
+    pub fn open_space(&mut self, start: u32, hash: Hash, is_exported: bool) -> Result<(), Fault> {
+        let around = self.get(self.scope).names as usize;
+        let mut other = self.find_open(hash, around, self.open).map_or(0, |index| self.name(index).slot);
+        if other == 0 && is_exported {
+            // It can also be in another block of what is around it.
+            let block = self.name(self.records + around).hash.0 as u16;
+            if block != 0 {
+                other = self.find_exported(block, hash).map_or(0, |index| self.name(index).slot);
+            }
+        }
+        self.open_scope(Region::Space, start)?;
+        self.add(Name { hash: Hash::owner(other), kind: Kind::Hidden, flags: Name::CAPTURED, slot: 0 })?;
+        Ok(())
+    }
+
+    /// Starts to close it.
+    pub fn close_space(&mut self, has_code: bool) {
+        let mut scope = self.get(self.scope);
+        if !has_code {
+            // Nobody uses the object.
+            let index = self.records + scope.names as usize;
+            self.set_name(index, Name { kind: Kind::Alias, flags: 0, ..self.name(index) });
+            scope.region = Region::Types;
+            self.set(self.scope, scope);
+        }
+        self.close_scope();
+    }
+
+    /// Declares the name that a closed block belongs to, and puts the block in the ring.
+    pub fn declare_space(&mut self, hash: Hash, scope: u16, flags: u8) -> Result<(), Fault> {
+        let open = self.declare(hash, Kind::Space, flags)?;
+        let index = self.records + open as usize;
+        self.set_name(index, Name { slot: scope, ..self.name(index) });
+        let other = self.next_block(scope);
+        let next = if other == 0 { scope } else { self.next_block(other) };
+        self.set_next_block(scope, next);
+        if other != 0 {
+            self.set_next_block(other, scope);
+        }
+        Ok(())
+    }
+
+    fn next_block(&self, scope: u16) -> u16 {
+        self.name(self.get(scope).names as usize).hash.0 as u16
+    }
+
+    fn set_next_block(&mut self, scope: u16, next: u16) {
+        let index = self.get(scope).names as usize;
+        self.set_name(index, Name { hash: Hash::owner(next), ..self.name(index) });
     }
 
     /// The bracket that is open was the parameters of an arrow.
@@ -667,14 +764,20 @@ impl<'r> Tables<'r> {
             if name.hash == Hash::ARGUMENTS && matches!(scope.region, Region::Function | Region::Expression) {
                 name.kind = Kind::Arguments;
             }
+            let is_exported = scope.region == Region::Space && name.kind != Kind::Use && name.is(Name::EXPORTED);
             name.flags &= !(Name::CANDIDATE | Name::TWICE);
-            let goes_up = name.kind == Kind::Use || name.kind == Kind::Var && !scope.region.has_vars();
+            if is_exported {
+                name.flags |= Name::EXPORTED;
+            }
+            let is_type = self.is_typed && matches!(name.kind, Kind::Import | Kind::Alias) && !name.is(Name::NAMED);
+            let goes_up = is_type || name.kind == Kind::Use || name.kind == Kind::Var && !scope.region.has_vars();
             if !goes_up {
                 self.finish_record(Some(at), name.to_record());
                 return Ok(());
             }
             if name.kind == Kind::Use {
                 name.flags &= Name::CAPTURED;
+                name.slot = 0;
             }
             if scope.region.is_function() {
                 name.flags |= Name::CAPTURED;
@@ -682,15 +785,18 @@ impl<'r> Tables<'r> {
             if scope.region == Region::Function {
                 name.flags |= Name::EARLY;
             }
-            let found = if scope.region == Region::File {
-                None
-            } else {
-                self.find_open(name.hash, parent.names as usize, first)
-            };
+            let is_dropped = is_type || scope.region == Region::File;
+            let found = if is_dropped { None } else { self.find_open(name.hash, parent.names as usize, first) };
             if let Some(found) = found {
                 self.merge(parent.region, found, name)?;
             }
-            if found.is_some() || scope.region == Region::File {
+            if is_dropped {
+                // The names at the top keep the order of the file.
+                let end = self.records + self.open;
+                self.words.copy_within((index + 1) * RECORD..end * RECORD, index * RECORD);
+                self.work += (end - index) / 4;
+                self.open -= 1;
+            } else if found.is_some() {
                 self.open -= 1;
                 let last = self.record(self.records + self.open);
                 self.set_record(index, last);
@@ -705,6 +811,9 @@ impl<'r> Tables<'r> {
         }
         self.closing = None;
         scope.count = self.records as u16 - scope.names;
+        if scope.region == Region::Types {
+            scope.code = self.records as u16;
+        }
         self.set(self.scope, scope);
         if self.records == self.scope as usize + 1 && scope.region.can_go() {
             // Nothing is in it that the second read has to know.
@@ -741,6 +850,15 @@ impl<'r> Tables<'r> {
         is_there
     }
 
+    /// Whether only types follow a token. The scopes in there are gone over then.
+    pub fn take_types(&mut self, start: u32) -> bool {
+        let is_there = self.next_scope(start) == Some(Region::Types);
+        if is_there {
+            self.next = self.get(self.next as u16).code as usize;
+        }
+        is_there
+    }
+
     /// Opens the scope that [`Self::next_scope`] found.
     pub fn enter(&mut self) -> Scope {
         self.scope = self.next as u16;
@@ -754,18 +872,43 @@ impl<'r> Tables<'r> {
         scope
     }
 
-    /// Where the name is that a use means, how many scopes that are blocks of memory lie between, and whether a function
-    /// does.
-    pub fn find(&mut self, hash: Hash) -> Option<(usize, u16, bool)> {
-        let (mut index, mut up, mut is_inside) = (self.scope, 0, false);
+    /// Where the name is among those of a scope.
+    fn find_in(&mut self, scope: Scope, hash: Hash) -> Option<usize> {
+        let names = scope.names as usize..scope.names as usize + scope.count as usize;
+        self.work += names.len() + 1;
+        names.into_iter().find(|&name| self.name(name).hash == hash)
+    }
+
+    /// The same for what the blocks of an `enum` or a `namespace` export, of which this is one.
+    fn find_exported(&mut self, block: u16, hash: Hash) -> Option<usize> {
+        let mut next = block;
+        loop {
+            if let Some(index) = self.find_in(self.get(next), hash)
+                && (self.name(index).kind == Kind::Member || self.name(index).is(Name::EXPORTED))
+            {
+                return Some(index);
+            }
+            next = self.next_block(next);
+            if next == block {
+                return None;
+            }
+        }
+    }
+
+    /// Where the name is that a use means.
+    pub fn find(&mut self, hash: Hash) -> Option<Found> {
+        let (mut index, mut up, mut is_inside) = (self.scope, 0u8, false);
         while index != NONE {
             let scope = self.get(index);
-            let names = scope.names as usize..scope.names as usize + scope.count as usize;
-            self.work += names.len() + 1;
-            if let Some(name) = names.into_iter().find(|&name| self.name(name).hash == hash) {
-                return Some((name, up, is_inside));
+            if let Some(index) = self.find_in(scope, hash) {
+                return Some(Found { index, up, is_inside, is_shared: false });
             }
-            up += scope.is_entered as u16;
+            if scope.region == Region::Space
+                && let Some(index) = self.find_exported(index, hash)
+            {
+                return Some(Found { index, up, is_inside, is_shared: true });
+            }
+            up = up.wrapping_add(scope.is_entered as u8);
             is_inside |= scope.region.is_function();
             index = scope.parent;
         }

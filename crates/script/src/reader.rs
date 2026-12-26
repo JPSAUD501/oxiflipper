@@ -265,7 +265,12 @@ impl<'r> Reader<'r> {
             if self.wrong.fault.is_some() {
                 self.read_near(byte);
             } else if let Err(Raised) = self.advance(memory, byte) {
-                self.wrong.fault = Some(memory.fault());
+                let fault = memory.fault();
+                // What makes no sense as a type can still be something else.
+                if fault != Fault::Syntax || !self.parser.end_attempt(false) {
+                    self.wrong.fault = Some(fault);
+                }
+                self.take_back();
             }
             left =
                 left.saturating_sub(BYTE.saturating_add(memory.work()).saturating_add(self.parser.tables.work as u32));
@@ -316,9 +321,7 @@ impl<'r> Reader<'r> {
                 self.token = None;
                 self.parser.writer.waiting = 0;
             }
-            if let Some(spot) = self.parser.back.take() {
-                self.go_back(spot);
-            }
+            self.take_back();
             return Ok(());
         }
         if self.lexer.is_again() {
@@ -350,8 +353,9 @@ impl<'r> Reader<'r> {
         }
     }
 
-    /// Reads on from the start of an earlier token.
-    fn go_back(&mut self, spot: Start) {
+    /// Reads on from the start of an earlier token, if the parser wants that.
+    fn take_back(&mut self) {
+        let Some(spot) = self.parser.back.take() else { return };
         (self.at, self.line, self.end, self.token) = (spot.at, spot.line, End::Ahead, None);
         self.parser.writer.waiting = 0;
         self.lexer = Lexer::new(false);

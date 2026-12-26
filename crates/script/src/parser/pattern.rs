@@ -314,7 +314,12 @@ impl Parser<'_> {
     fn after_pattern(&mut self, memory: &mut Memory, token: Token) -> Turn {
         let has_value = token == Token::Mark(Mark::Assign(None));
         let whose = self.whose();
+        let can_have_type = !matches!(whose, Whose::Nested | Whose::Assign | Whose::Each);
+        if can_have_type && self.starts_type(memory, token)? {
+            return Ok(Next::Done);
+        }
         match whose {
+            Whose::Parameter if self.is_typed && token == Token::Mark(Mark::Question) => return Ok(Next::Done),
             Whose::Nested if has_value => return self.start_pattern_default(memory, 2),
             Whose::Nested => self.end_nested(memory)?,
             Whose::Let | Whose::Assign | Whose::Parameter if has_value => {

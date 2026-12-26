@@ -379,7 +379,7 @@ impl Parser<'_> {
                 self.clear(memory)?;
             }
             open => {
-                if open == Open::File {
+                if matches!(open, Open::File | Open::Space) {
                     self.exports = Exports::No;
                 }
                 self.state = State::Statement;
@@ -405,6 +405,16 @@ impl Parser<'_> {
                 return wrong(memory);
             }
         }
+        if self.starts_erased(memory, token)? {
+            return Ok(Next::Done);
+        }
+        let is_plain = matches!(
+            token,
+            Token::Mark(Mark::CloseBrace | Mark::Semicolon) | Token::Keyword(Keyword::Import | Keyword::Export)
+        );
+        if top.open == Open::Space && !(is_plain && self.exports == Exports::No) {
+            self.add_flags(0, super::space::HAS_CODE);
+        }
         match token {
             Token::Mark(Mark::OpenBrace) => {
                 self.clear(memory)?;
@@ -418,6 +428,7 @@ impl Parser<'_> {
                     self.state = State::EndStatement;
                 }
                 Open::StaticBlock => self.end_static_block(memory)?,
+                Open::Space => self.state = State::EndSpace,
                 Open::Function => self.state = State::EndFunction { is_concise: false },
                 _ => return wrong(memory),
             },
@@ -439,7 +450,14 @@ impl Parser<'_> {
                 self.state = State::FunctionWord { is_statement: true, kind: 0 };
             }
             Token::Keyword(Keyword::Import) => self.state = State::Import,
-            Token::Keyword(Keyword::Export) if top.open == Open::File => self.state = State::Export,
+            Token::Keyword(Keyword::Export)
+                if matches!(top.open, Open::File | Open::Space) && self.exports == Exports::No =>
+            {
+                self.state = State::Export;
+            }
+            Token::Keyword(Keyword::Enum) if self.is_typed && can_declare => {
+                self.state = State::SpaceName { is_enum: true, is_inside: false };
+            }
             Token::Keyword(Keyword::If) => {
                 self.open(memory, Open::IfHead, 0, 0)?;
                 self.state = State::OpenHead;
@@ -584,6 +602,9 @@ impl Parser<'_> {
                 self.state = State::CatchClose;
             }
             State::CatchClose => {
+                if self.starts_type(memory, token)? {
+                    return Ok(Next::Done);
+                }
                 expect(memory, token, Mark::CloseGroup)?;
                 self.state = State::OpenBlock;
             }
@@ -616,6 +637,11 @@ impl Parser<'_> {
                 if self.starts_pattern(memory, token, Whose::Let, kind)? {
                     return Ok(Next::Done);
                 }
+                let is_enum = self.is_typed && kind == Kind::Const && token == Token::Keyword(Keyword::Enum);
+                if is_enum && self.can_declare() {
+                    self.state = State::SpaceName { is_enum, is_inside: false };
+                    return Ok(Next::Done);
+                }
                 self.expect_name(memory, token)?;
                 self.declare(memory, kind)?;
                 self.state = if self.top().open == Open::ForHead { State::ForLet(kind) } else { State::Let(kind) };
@@ -639,6 +665,10 @@ impl Parser<'_> {
     }
 
     fn read_let(&mut self, memory: &mut Memory, token: Token, kind: Kind) -> Turn {
+        // `let a!: number`
+        if self.starts_type(memory, token)? || self.is_typed && token == Token::Mark(Mark::Not) {
+            return Ok(Next::Done);
+        }
         if token == Token::Mark(Mark::Assign(None)) {
             self.save_named(memory, self.declared_place)?;
             self.open(memory, Open::Let, kind as u8, self.declared)?;
@@ -648,7 +678,8 @@ impl Parser<'_> {
         }
         match kind {
             Kind::Const => return wrong(memory),
-            Kind::Let => {
+            // Of a `namespace`: the object gets no field yet.
+            Kind::Let if !matches!(self.declared_place.home, Home::Member(_)) => {
                 self.emit(memory, Step::Undefined)?;
                 self.store(memory, self.declared_place)?;
                 self.emit(memory, Step::Drop)?;
@@ -879,6 +910,9 @@ impl Parser<'_> {
                 self.state = State::LetName(kind);
             }
             State::ForLet(kind) => {
+                if self.starts_type(memory, token)? {
+                    return Ok(Next::Done);
+                }
                 if self.top().small == 0
                     && let Some(each) = self.each_word(token)
                 {

@@ -24,7 +24,7 @@ pub(super) const IN_PARAMETERS: u8 = 8;
 /// Its parameters would have a scope of their own.
 pub(super) const HAS_DEFAULT: u8 = 16;
 /// It is empty, or ends with a comma or with `...`.
-const NO_GROUP: u8 = 32;
+pub(super) const NO_GROUP: u8 = 32;
 /// `async` stands before the bracket.
 const IS_ASYNC: u8 = 64;
 /// There was a comma.
@@ -67,7 +67,7 @@ fn level(step: Step) -> u8 {
 }
 
 const POWER: u8 = 11;
-const COMPARED: u8 = 7;
+pub(super) const COMPARED: u8 = 7;
 const AND: u8 = 2;
 const OR: u8 = 1;
 /// Also what is no operation of two values, up to what the expression stands in.
@@ -260,7 +260,7 @@ impl Parser<'_> {
 
     /// Ends the last of the operations that wait for the value of an expression, if it holds that at least so strong, and
     /// says whether there was one. The token comes again then. Without one, the value is on the stack.
-    fn end_operation(&mut self, memory: &mut Memory, least: u8) -> Result<bool, Raised> {
+    pub(super) fn end_operation(&mut self, memory: &mut Memory, least: u8) -> Result<bool, Raised> {
         let (context, place) = (self.top(), self.place);
         match context.open {
             Open::Unary => {
@@ -354,6 +354,16 @@ impl Parser<'_> {
         self.place = if place == Place::Arrow { place } else { Place::Value };
         self.state = State::Operator;
         Ok(true)
+    }
+
+    /// Whether the last of the operations holds the value at least so strong, without one that jumps over it.
+    pub(super) fn ends_before(&self, least: u8) -> bool {
+        let top = self.top();
+        match top.open {
+            Open::Unary | Open::Count | Open::New | Open::Chain => true,
+            Open::Binary => level(Step::from_byte(top.small)) >= least,
+            _ => false,
+        }
     }
 
     fn emit_yield(&mut self, memory: &mut Memory, is_all: bool) -> Result<(), Raised> {
@@ -488,6 +498,10 @@ impl Parser<'_> {
                 }
                 Step::Await
             }
+            Token::Mark(Mark::Binary(Step::Less)) if self.is_typed => {
+                self.next_hint = self.hint;
+                return self.start_args(memory, State::Operand);
+            }
             Token::Mark(Mark::Binary(Step::Less)) => return Err(memory.raise(Fault::Unsupported(Missing::Jsx))),
             _ => return wrong(memory),
         };
@@ -611,7 +625,10 @@ impl Parser<'_> {
         let is_async = core::mem::take(&mut self.is_async);
         self.state = State::Operand;
         let top = self.top();
+        let is_more = self.is_typed
+            && matches!(token, Token::Mark(Mark::Not | Mark::Binary(Step::Less)) | Token::Keyword(Keyword::Implements));
         if top.open == Open::Extends
+            && !is_more
             && (self.place == Place::Arrow
                 || !matches!(
                     token,
@@ -621,7 +638,15 @@ impl Parser<'_> {
         {
             return wrong(memory);
         }
+        let ends_element =
+            matches!(token, Token::Mark(Mark::Comma | Mark::CloseGroup | Mark::CloseIndex | Mark::CloseBrace));
         if self.place == Place::Arrow {
+            if !self.writer.is_on
+                && ends_element
+                && let Some(depth) = self.element_depth()
+            {
+                self.note_element(memory, depth, false)?;
+            }
             return self.end_operand(memory, token);
         }
         if let Place::Name(_) = self.place
@@ -646,8 +671,11 @@ impl Parser<'_> {
                 _ => {}
             }
         }
-        let ends_element =
-            matches!(token, Token::Mark(Mark::Comma | Mark::CloseGroup | Mark::CloseIndex | Mark::CloseBrace));
+        if self.is_typed
+            && let Some(turn) = self.read_typed(memory, token, is_async)?
+        {
+            return Ok(turn);
+        }
         if top.open == Open::Target
             && (ends_element || token == Token::Mark(Mark::Assign(None)) || self.each_word(token).is_some())
         {
@@ -744,13 +772,7 @@ impl Parser<'_> {
                 let end = self.jump(memory, step, NOWHERE)?;
                 self.open(memory, Open::Both, small, end)?;
             }
-            Token::Mark(Mark::Question) => {
-                if self.end_operation(memory, OR)? {
-                    return Ok(Next::Again);
-                }
-                let other = self.jump(memory, Step::JumpUnless, NOWHERE)?;
-                self.open(memory, Open::Choice, 0, other)?;
-            }
+            Token::Mark(Mark::Question) => return self.start_choice(memory),
             Token::Mark(Mark::Assign(step)) => {
                 if !self.is_at_start() {
                     return wrong(memory);
@@ -780,9 +802,30 @@ impl Parser<'_> {
         Ok(Next::Done)
     }
 
+    /// `?` after a value.
+    pub(super) fn start_choice(&mut self, memory: &mut Memory) -> Turn {
+        if self.end_operation(memory, OR)? {
+            return Ok(Next::Again);
+        }
+        let other = self.jump(memory, Step::JumpUnless, NOWHERE)?;
+        self.open(memory, Open::Choice, 0, other)?;
+        self.state = State::Operand;
+        Ok(Next::Done)
+    }
+
     fn open_assign(&mut self, memory: &Memory, goal: Goal, step: u8) -> Turn {
         self.open_goal(memory, Open::Assign, goal, step)?;
         Ok(Next::Done)
+    }
+
+    /// `export = a` is `module.exports = a`.
+    pub(super) fn start_whole(&mut self, memory: &mut Memory) -> Turn {
+        let module = self.name_of(memory, "module")?;
+        let name = self.name_of(memory, "exports")?;
+        self.emit_half(memory, Step::Global, module)?;
+        self.open(memory, Open::Statement, 0, 0)?;
+        self.state = State::Operand;
+        self.open_assign(memory, Goal { how: TO_FIELD, name, named: Named::GLOBAL }, 0)
     }
 
     /// In the first read: what follows a list or an object says what it is.
@@ -929,13 +972,16 @@ impl Parser<'_> {
         self.place = Place::Value;
         self.is_wrapped = false;
         self.state = State::Operator;
+        if at & WHAT == PARENT {
+            self.start_properties(memory, true)?;
+        }
         Ok(())
     }
 
     // What holds expressions.
 
     /// The expression ends here, and what it stands in goes on.
-    fn end_operand(&mut self, memory: &mut Memory, token: Token) -> Turn {
+    pub(super) fn end_operand(&mut self, memory: &mut Memory, token: Token) -> Turn {
         if self.end_operation(memory, ANY)? {
             return Ok(Next::Again);
         }
@@ -987,6 +1033,11 @@ impl Parser<'_> {
                 self.discard(memory)?;
                 self.end_declaration(context.at);
                 return self.end_let(memory, token, Kind::from_byte(context.small));
+            }
+            (Open::EnumValue, Token::Mark(Mark::Comma | Mark::CloseBrace)) => {
+                self.close();
+                self.end_enum_value(memory, context.at, false)?;
+                return Ok(Next::Again);
             }
             (Open::OwnerValue, _) => {
                 self.close();
@@ -1087,7 +1138,7 @@ impl Parser<'_> {
                 if token != Token::Mark(Mark::Comma) || around == Open::Object {
                     return Ok(Next::Again);
                 } else if around == Open::Group {
-                    self.add_flags(0, HAS_SEVERAL);
+                    self.add_flags(0, if self.writer.is_on { HAS_SEVERAL } else { HAS_SEVERAL | NO_GROUP });
                 }
                 if !self.writer.is_on && around != Open::Call {
                     // Nothing comes after the rest.
@@ -1319,6 +1370,9 @@ impl Parser<'_> {
 
     /// After `?.`
     fn after_optional(&mut self, memory: &mut Memory, token: Token) -> Turn {
+        if self.starts_args(memory, token)? {
+            return Ok(Next::Done);
+        }
         let is_call = token == Token::Mark(Mark::OpenGroup);
         if is_call {
             self.settle_callee(memory)?;
@@ -1350,6 +1404,9 @@ impl Parser<'_> {
 
     /// After a bracket. An arrow makes it the parameters of a function.
     fn end_group(&mut self, memory: &mut Memory, token: Token) -> Turn {
+        if token == Token::Mark(Mark::Colon) && self.starts_return(memory)? {
+            return Ok(Next::Done);
+        }
         let context = self.close();
         let small = context.small;
         if token == Token::Mark(Mark::Arrow) {

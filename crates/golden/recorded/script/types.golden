@@ -243,6 +243,18 @@ node: "7 2\nundefined\n"
 js: "var N;\n(function (N) {\n    var _a;\n    _a = { a: 1, b: [2] }, N.a = _a.a, N.c = _a.b[0];\n    N.d = 1;\n    N.d += 4;\n    N.e = N.d;\n})(N || (N = {}));\nprint(N.a, N.c, N.d, N.e);\n"
 node: "1 2 5 5\n"
 
+[one namespace inside another, in several blocks]
+js: "var A;\n(function (A) {\n    var B;\n    (function (B) {\n        B.c = 1;\n        B.g = () => B.h();\n    })(B = A.B || (A.B = {}));\n})(A || (A = {}));\n(function (A) {\n    let B;\n    (function (B) {\n        function h() { return B.c + 1; }\n        B.h = h;\n    })(B = A.B || (A.B = {}));\n})(A || (A = {}));\nvar Short = A.B;\nprint(A.B.g(), Short.c, Short.h());\n"
+node: "2 1 2\n"
+
+[enums in functions and in loops]
+js: "const next = () => { let Local; (function (Local) {\n    Local[Local[\"One\"] = 1] = \"One\";\n    Local[Local[\"Two\"] = 2] = \"Two\";\n})(Local || (Local = {})); return Local.Two; }, after = 5;\nfor (let i = 0; i < 2; i++) {\n    let Turn;\n    (function (Turn) {\n        Turn[Turn[\"Now\"] = i] = \"Now\";\n    })(Turn || (Turn = {}));\n    let Said;\n    (function (Said) {\n        Said.now = () => Turn.Now;\n    })(Said || (Said = {}));\n    print(Turn.Now, Said.now(), Turn[i]);\n}\nprint(next(), after);\n"
+node: "0 0 Now\n1 1 Now\n2 5\n"
+
+[parameters called like the words that make them fields]
+js: "class A {\n    override;\n    also;\n    readonly2;\n    constructor(readonly, override, also = readonly, readonly2) {\n        this.override = override;\n        this.also = also;\n        this.readonly2 = readonly2;\n        print(readonly, override, also, readonly2);\n    }\n}\nprint(Object.keys(new A(1, 2)).join());\n"
+node: "1 2 1 undefined\noverride,also,readonly2\n"
+
 [fields from the parameters of a constructor]
 js: "class A {\n    a;\n    b;\n    c;\n    sum = this.a + 1;\n    constructor(a, b = 2, c, d = 5) {\n        this.a = a;\n        this.b = b;\n        this.c = c;\n        print(this.a, this.b, this.c, d, this.sum);\n    }\n}\nprint(Object.keys(new A(1)).join());\n"
 node: "1 2 undefined 5 NaN\na,b,c,sum\n"

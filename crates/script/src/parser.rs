@@ -16,18 +16,21 @@ mod expression;
 mod function;
 mod module;
 mod pattern;
+mod space;
 mod statement;
+mod types;
 
 use crate::code::{Count, IS_CONSTANT, IS_HIDDEN, NAME, NOWHERE, Step, UNDEFINED_NAME, Writer};
 use crate::fault::{Fault, Raised};
 use crate::lexer::{Keyword, Mark, Soft, Token, Want};
 use crate::memory::Memory;
-use crate::names::{Hash, Kind, Name, Region, Tables};
+use crate::names::{Found, Hash, Kind, Name, Region, Tables};
 use crate::value::Value;
 
 use class::Member;
 use module::Exports;
 use statement::Exit;
+use types::{Attempt, Typing};
 
 macro_rules! opens {
     ($($(#[$note:meta])* $name:ident)*) => {
@@ -51,6 +54,9 @@ opens! {
     /// The cases of a `switch`. `at`: the last test, which goes to the next case. `small`: [`statement::HAS_SCOPE`] and the
     /// others. Below: the `default`, and the [`Flow`].
     Switch
+    /// A block of an `enum` or a `namespace`. `small`: what it is. `at`: the end to fill in, and in the first read its scope.
+    /// Below: the function around it, [`Parser::exports`] before it, and where its name is.
+    Space
     /// A `static` block. `small`: it has a scope of its own.
     StaticBlock
 
@@ -85,10 +91,32 @@ opens! {
     /// Where an element of a pattern goes, as in [`Open::Assign`].
     Bind
 
+    // Of a type, which is a machine of its own in `types.rs`.
+    /// What a type stands on. `small`: what can follow it.
+    Ground
+    /// `small`: what it can be.
+    TypeGroup
+    TypeList
+    /// `small`: whether a function type follows.
+    TypeArgs
+    /// The key of a member.
+    TypeKey
+    TypeBlock
+    TypeTemplate
+    /// Between `extends` and `?`.
+    TypeCheck
+    /// Between `?` and `:`.
+    TypeChoice
+    /// A bracket that is only gone over.
+    Ahead
+    AheadTemplate
+
     // From here on, what holds an expression.
     Statement
     /// `at`: the record of the name. `small`: its kind. Below: where it is.
     Let
+    /// The value of a member of an `enum`. `at`: its name.
+    EnumValue
     /// The value of a pattern. Below: its [`Open::Owner`].
     OwnerValue
     /// `at`: the jump over it.
@@ -204,6 +232,8 @@ enum Home {
     Itself,
     /// In another file.
     Import,
+    /// It is a field of the first name so many scopes up.
+    Member(u8),
 }
 
 /// A name that is read or written.
@@ -232,6 +262,7 @@ impl Named {
             Home::First => (5, 0),
             Home::Itself => (6, 0),
             Home::Import => (7, 0),
+            Home::Member(up) => (8, up),
         };
         let flags = self.is_early as u32 | (self.is_constant as u32) << 1;
         [self.slot as u32 | (up as u32) << 16 | home << 24 | flags << 28, self.text as u32]
@@ -246,6 +277,7 @@ impl Named {
             5 => Home::First,
             6 => Home::Itself,
             7 => Home::Import,
+            8 => Home::Member((word >> 16) as u8),
             _ => Home::Global,
         };
         let (is_early, is_constant) = (word >> 28 & 1 != 0, word >> 29 & 1 != 0);
@@ -359,6 +391,8 @@ enum State {
         kind: u8,
     },
     Param,
+    /// After a word that makes a parameter a field, or is its name.
+    ParamWord,
     AfterParam,
     EndParam,
     RestParam,
@@ -389,6 +423,11 @@ enum State {
     /// After a word that says what a member is, or is its name.
     MemberWord,
     AfterKey,
+    /// The fields get the values of the parameters. The next one, and whether that follows `super()`.
+    Property {
+        at: u16,
+        is_call: bool,
+    },
 
     Import,
     /// After `import a`.
@@ -417,6 +456,22 @@ enum State {
     AttributeColon,
     AttributeValue,
     AttributeComma,
+
+    Type(Typing),
+    /// The name of an `enum` or a `namespace`, or the one after a dot.
+    SpaceName {
+        is_enum: bool,
+        is_inside: bool,
+    },
+    StartSpace,
+    /// After the name.
+    SpaceNext,
+    EnumKey,
+    /// After the name of a member.
+    EnumNext,
+    EnumComma,
+    EndSpace,
+    AfterSpace,
 
     End,
 }
@@ -536,6 +591,8 @@ pub(crate) struct Parser<'r> {
     /// The places of the last link of the module, and of the first one of the statement.
     links: u16,
     first_link: u16,
+    /// Where the place of that one is written.
+    link_before: u16,
     /// The name that was read last, and the record of the one that was declared last.
     hash: Hash,
     declared: u16,
@@ -552,11 +609,22 @@ pub(crate) struct Parser<'r> {
     word: Hash,
     size: usize,
     text: u16,
+    /// Whether the file can have types.
+    is_typed: bool,
+    /// Where it goes on after a type, what was known of that, how many `<` are open, and where the last `>` was.
+    after: State,
+    typed: u8,
+    args: u8,
+    args_end: u32,
+    attempt: Option<Attempt>,
+    /// Where the last attempt was, and whether it worked out.
+    answer: (u32, bool),
 }
 
 const NO_HINT: (u16, u16) = (NOWHERE, NOWHERE);
 /// The text of the token was not asked for yet.
 const NOT_ASKED: u16 = 0;
+const NO_ANSWER: (u32, bool) = (u32::MAX, false);
 
 fn told<T>(memory: &Memory, result: Result<T, Fault>) -> Result<T, Raised> {
     result.map_err(|fault| memory.raise(fault))
@@ -572,6 +640,7 @@ fn expect(memory: &Memory, token: Token, mark: Mark) -> Result<(), Raised> {
 
 impl<'r> Parser<'r> {
     pub fn new(memory: &mut Memory, tables: Tables<'r>, file: &[u8], is_apart: bool) -> Result<Self, Raised> {
+        let is_typed = [".ts", ".mts", ".cts"].iter().any(|end| file.ends_with(end.as_bytes()));
         let mut parser = Self {
             tables,
             writer: Writer::new(memory, file)?,
@@ -591,6 +660,7 @@ impl<'r> Parser<'r> {
             tops: 0,
             links: NOWHERE,
             first_link: NOWHERE,
+            link_before: NOWHERE,
             hash: Hash::EMPTY,
             declared: 0,
             declared_place: Named::GLOBAL,
@@ -602,7 +672,15 @@ impl<'r> Parser<'r> {
             word: Hash::EMPTY,
             size: 0,
             text: NOT_ASKED,
+            is_typed,
+            after: State::End,
+            typed: 0,
+            args: 0,
+            args_end: 0,
+            attempt: None,
+            answer: NO_ANSWER,
         };
+        parser.tables.is_typed = is_typed;
         told(memory, parser.tables.open_scope(Region::File, 0))?;
         parser.open(memory, Open::File, 0, 0)?;
         Ok(parser)
@@ -620,6 +698,7 @@ impl<'r> Parser<'r> {
         self.state = State::Statement;
         // Nobody else sees the names of a module.
         self.is_apart &= !self.is_module;
+        self.answer = NO_ANSWER;
         let kind = self.frame.kind;
         (self.flow, self.class, self.frame) = (0, 0, Frame { kind, name: NOWHERE, ..Frame::default() });
         (self.before, self.spot.line) = (1, 1);
@@ -638,7 +717,14 @@ impl<'r> Parser<'r> {
     pub fn is_busy(&self) -> bool {
         let is_between = matches!(
             self.state,
-            State::EndStatement | State::EndFunction { .. } | State::OnlyParam | State::Leaving(_)
+            State::EndStatement
+                | State::EndFunction { .. }
+                | State::OnlyParam
+                | State::Leaving(_)
+                | State::Property { .. }
+                | State::StartSpace
+                | State::EndSpace
+                | State::AfterSpace
         );
         is_between || self.tables.is_closing() || self.entering.is_some()
     }
@@ -655,6 +741,10 @@ impl<'r> Parser<'r> {
             State::OnlyParam => self.read_only_param(memory),
             State::EndFunction { is_concise } => self.end_function(memory, is_concise),
             State::Leaving(exit) => self.leave_some(memory, exit),
+            State::Property { at, is_call } => self.set_property(memory, at, is_call),
+            State::StartSpace => self.end_space_head(memory),
+            State::EndSpace => self.end_space(memory),
+            State::AfterSpace => self.after_space(memory),
             _ => self.end_statement(memory),
         }
     }
@@ -669,6 +759,7 @@ impl<'r> Parser<'r> {
     pub fn want(&self) -> Want {
         match self.state {
             State::Operator | State::AfterGroup => Want::Operator,
+            State::Type(typing) => Self::want_of(typing),
             State::Template => Want::Template { is_raw: self.top().open == Open::Tagged },
             _ => Want::Value,
         }
@@ -821,7 +912,7 @@ impl<'r> Parser<'r> {
                 Phase::Tops if self.is_apart => self.emit_half(memory, Step::Declare, NOWHERE)?,
                 Phase::Tops => {
                     let kind = self.tables.name(index).kind;
-                    let is_constant = matches!(kind, Kind::Const | Kind::Import);
+                    let is_constant = matches!(kind, Kind::Const | Kind::Import | Kind::Alias);
                     let is_hidden = self.is_module || kind == Kind::Hidden;
                     let flags = if is_constant { IS_CONSTANT } else { 0 } | if is_hidden { IS_HIDDEN } else { 0 };
                     self.writer.put(memory, &[u8::MAX, u8::MAX, flags])?;
@@ -887,6 +978,9 @@ impl<'r> Parser<'r> {
 
     fn give_place(&mut self, index: usize, is_file: bool, top: u16, captured: &mut u16) {
         let mut name = self.tables.name(index);
+        if name.kind == Kind::Member {
+            return;
+        }
         let is_local = !matches!(name.kind, Kind::Parameter | Kind::Itself);
         if is_file {
             name.slot = top;
@@ -917,6 +1011,7 @@ impl<'r> Parser<'r> {
             Kind::Var if if is_file { !self.is_apart } else { name.is(Name::CAPTURED) } => {
                 self.emit(memory, Step::Undefined)?;
             }
+            Kind::Space if !is_file || !self.is_apart => self.emit(memory, Step::Undefined)?,
             Kind::Itself if name.is(Name::CAPTURED) => self.emit(memory, Step::Itself)?,
             Kind::Arguments => self.emit_byte(memory, Step::Rest, 0)?,
             kind if name.can_be_early()
@@ -942,7 +1037,9 @@ impl<'r> Parser<'r> {
     /// Where a name gets its first value.
     fn first(&self, index: usize, up: u8) -> Named {
         let name = self.tables.name(index);
-        let home = if self.is_top(index) {
+        let home = if name.kind == Kind::Member {
+            Home::Member(up)
+        } else if self.is_top(index) {
             if self.is_apart { Home::Global } else { Home::First }
         } else if name.is(Name::CAPTURED) {
             Home::Outer(up)
@@ -961,11 +1058,16 @@ impl<'r> Parser<'r> {
 
     /// The name of the token is declared here.
     fn declare(&mut self, memory: &mut Memory, kind: Kind) -> Result<(), Raised> {
-        self.declare_as(memory, self.word, kind, Name::PENDING)?;
+        let is_field = self.are_fields();
+        let kind = match kind {
+            Kind::Let | Kind::Const | Kind::Var | Kind::Alias if is_field => Kind::Member,
+            _ => kind,
+        };
+        self.declare_as(memory, self.word, kind, Name::PENDING | if is_field { Name::EXPORTED } else { 0 })?;
         if self.writer.is_on {
             let index = self.declared as usize;
             let is_top = self.is_top(index);
-            if is_top || self.tables.name(index).is(Name::NAMED) {
+            if is_top || is_field || self.tables.name(index).is(Name::NAMED) {
                 self.declared_place.text = self.token_text(memory)?;
             }
             if is_top {
@@ -982,9 +1084,9 @@ impl<'r> Parser<'r> {
             self.declared = told(memory, self.tables.declare(hash, kind, flags))?;
             return Ok(());
         }
-        let Some((index, up, _)) = self.tables.find(hash) else { return Err(memory.raise(Fault::Changed)) };
+        let Some(Found { index, up, .. }) = self.tables.find(hash) else { return Err(memory.raise(Fault::Changed)) };
         self.declared = index as u16;
-        self.declared_place = self.first(index, up as u8);
+        self.declared_place = self.first(index, up);
         Ok(())
     }
 
@@ -1009,14 +1111,17 @@ impl<'r> Parser<'r> {
         if !self.writer.is_on {
             return Ok(Named::GLOBAL);
         }
-        let Some((index, up, is_inside)) = self.tables.find(self.word) else {
+        let Some(Found { index, up, is_inside, is_shared }) = self.tables.find(self.word) else {
             let text = self.token_text(memory)?;
             return Ok(Named { text, is_constant: text == UNDEFINED_NAME, ..Named::GLOBAL });
         };
         let name = self.tables.name(index);
-        let mut named = self.first(index, up as u8);
+        let mut named = self.first(index, up);
+        if is_shared {
+            named.home = Home::Member(up);
+        }
         match named.home {
-            Home::Global => {
+            Home::Global | Home::Member(_) => {
                 named.text = self.token_text(memory)?;
                 return Ok(named);
             }
@@ -1026,7 +1131,7 @@ impl<'r> Parser<'r> {
         if name.kind == Kind::Itself && !name.is(Name::CAPTURED) {
             named.home = Home::Itself;
         }
-        named.is_constant = matches!(name.kind, Kind::Const | Kind::Itself | Kind::Import);
+        named.is_constant = matches!(name.kind, Kind::Const | Kind::Itself | Kind::Import | Kind::Alias);
         if named.is_early || named.is_constant || name.is(Name::NAMED) {
             named.text = self.token_text(memory)?;
         }
@@ -1053,6 +1158,10 @@ impl<'r> Parser<'r> {
             Home::File | Home::First => self.emit_half(memory, Step::File, named.slot)?,
             Home::Itself => self.emit(memory, Step::Itself)?,
             Home::Import => self.emit_half(memory, Step::Import, named.slot)?,
+            Home::Member(up) => {
+                self.emit_outer(memory, Step::Outer, up, 0)?;
+                self.emit_half(memory, Step::Get, named.text)?;
+            }
         }
         if named.is_early { self.emit_half(memory, Step::Check, named.text) } else { Ok(()) }
     }
@@ -1068,6 +1177,11 @@ impl<'r> Parser<'r> {
             Home::Outer(up) => self.emit_outer(memory, Step::SetOuter, up, named.slot),
             Home::File => self.emit_half(memory, Step::SetFile, named.slot),
             Home::First | Home::Itself | Home::Import => self.emit_half(memory, Step::InitFile, named.slot),
+            Home::Member(up) => {
+                self.emit_outer(memory, Step::Outer, up, 0)?;
+                self.emit(memory, Step::Swap)?;
+                self.emit_half(memory, Step::Set, named.text)
+            }
         }
     }
 
@@ -1077,6 +1191,14 @@ impl<'r> Parser<'r> {
     }
 
     // Tokens.
+
+    /// A name that the reader needs and the file does not say. The text of the token is gone then.
+    fn name_of(&mut self, memory: &mut Memory, text: &str) -> Result<u16, Raised> {
+        for (index, byte) in text.bytes().enumerate() {
+            self.writer.set_draft(memory, index, byte)?;
+        }
+        self.writer.name(memory, text.len())
+    }
 
     /// The name that a token is where any word can be one, such as after a dot.
     fn any_name(&mut self, memory: &mut Memory, token: Token) -> Result<u16, Raised> {
@@ -1164,6 +1286,7 @@ impl<'r> Parser<'r> {
             | State::FunctionName { .. }
             | State::OpenParams { .. }
             | State::Param
+            | State::ParamWord
             | State::AfterParam
             | State::EndParam
             | State::RestParam
@@ -1205,9 +1328,19 @@ impl<'r> Parser<'r> {
             | State::AttributeColon
             | State::AttributeValue
             | State::AttributeComma => self.read_module(memory, token),
-            State::OnlyParam | State::EndStatement | State::EndFunction { .. } | State::Leaving(_) | State::End => {
-                wrong(memory)
+            State::Type(typing) => self.read_type(memory, token, typing),
+            State::SpaceName { .. } | State::SpaceNext | State::EnumKey | State::EnumNext | State::EnumComma => {
+                self.read_space(memory, token)
             }
+            State::OnlyParam
+            | State::EndStatement
+            | State::EndFunction { .. }
+            | State::Leaving(_)
+            | State::Property { .. }
+            | State::StartSpace
+            | State::EndSpace
+            | State::AfterSpace
+            | State::End => wrong(memory),
         }
     }
 }

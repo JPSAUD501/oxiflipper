@@ -8,7 +8,7 @@
 
 use super::expression::{self, NO_NAMES, NO_PLACES, NO_VALUE};
 use super::*;
-use crate::code::{Function, GETTER, METHOD, SETTER, TEXT_HEAD, known_name};
+use crate::code::{BYTE_NAMES, Function, GETTER, METHOD, SETTER, TEXT_HEAD, known_name};
 use crate::fault::Missing;
 
 /// A member of a class, of an object or of a pattern, as far as it is read.
@@ -20,6 +20,8 @@ pub(super) struct Member {
     pub next: u8,
     /// It can also stand for a value.
     pub is_short: bool,
+    /// The word before it only says something to TypeScript.
+    pub is_plain: bool,
 }
 
 impl Member {
@@ -54,13 +56,19 @@ const EMPTY: Chain = [NOWHERE; 2];
 // Which chain.
 /// The private methods of each new object, which are there before its fields.
 const FIRST: usize = 0;
-const OWN: usize = 1;
-const SHARED: usize = 2;
+/// The fields that the parameters of the constructor are. They get their values in the constructor.
+const PARAMETERS: usize = 1;
+const OWN: usize = 2;
+const SHARED: usize = 3;
+
+/// In a part of those: where the name of the field is, and the next part.
+const PROPERTY_NAME: u16 = 3;
+const PROPERTY_NEXT: u16 = 7;
 
 /// The class that is read, in words of the stack below its context.
 #[derive(Clone, Copy)]
 struct Class {
-    chains: [Chain; 3],
+    chains: [Chain; 4],
     /// The step that makes the constructor, as long as there is none.
     closure: u16,
     /// Its name inside of itself.
@@ -73,29 +81,31 @@ struct Class {
     flags: u8,
 }
 
-const CLASS: usize = 6;
+const CLASS: usize = 7;
 
 impl Class {
     fn to_words(self) -> [u32; CLASS] {
         let pair = |[low, high]: [u16; 2]| low as u32 | (high as u32) << 16;
-        let [first, own, shared] = self.chains.map(pair);
+        let [first, parameters, own, shared] = self.chains.map(pair);
         let [a, b] = self.most;
         let last = u32::from_le_bytes([a, b, self.flags, 0]);
-        [first, own, shared, pair([self.closure, self.record]), pair([self.name, self.outer]), last]
+        let (places, name) = (pair([self.closure, self.record]), pair([self.name, self.outer]));
+        [first, parameters, own, shared, places, name, last]
     }
 
-    fn from_words([first, own, shared, places, name, last]: [u32; CLASS]) -> Self {
+    fn from_words([first, parameters, own, shared, places, name, last]: [u32; CLASS]) -> Self {
         let pair = |word: u32| [word as u16, (word >> 16) as u16];
         let ([closure, record], [name, outer]) = (pair(places), pair(name));
         let [a, b, flags, _] = last.to_le_bytes();
-        Self { chains: [first, own, shared].map(pair), closure, record, name, outer, most: [a, b], flags }
+        let chains = [first, parameters, own, shared].map(pair);
+        Self { chains, closure, record, name, outer, most: [a, b], flags }
     }
 }
 
 impl Parser<'_> {
     fn class(&self) -> Class {
         let at = self.class as usize;
-        Class::from_words([5, 4, 3, 2, 1, 0].map(|index| self.tables.at(at.saturating_sub(index))))
+        Class::from_words([6, 5, 4, 3, 2, 1, 0].map(|index| self.tables.at(at.saturating_sub(index))))
     }
 
     fn set_class(&mut self, class: Class) {
@@ -154,7 +164,13 @@ impl Parser<'_> {
                 }
                 return Ok(if self.has_name { Next::Done } else { Next::Again });
             }
-            State::ClassHead { is_statement } => return self.start_class(memory, token, is_statement),
+            State::ClassHead { is_statement } => {
+                if self.is_typed && token == Token::Keyword(Keyword::Implements) {
+                    return self.start_types(memory, self.state);
+                } else if !self.starts_args(memory, token)? {
+                    return self.start_class(memory, token, is_statement);
+                }
+            }
             State::OpenClass => {
                 expect(memory, token, Mark::OpenBrace)?;
                 let mut class = self.class();
@@ -176,6 +192,8 @@ impl Parser<'_> {
                     (Token::Mark(Mark::CloseBrace), false) => return self.end_object(),
                     (Token::Mark(Mark::Semicolon), true) => {}
                     (Token::Mark(Mark::Spread), false) => return self.start_spread(memory),
+                    (Token::Mark(Mark::Binary(Step::Multiply)), _) => return self.read_key(memory, token),
+                    (_, true) if self.can_try() => return self.start_erased_member(memory),
                     (Token::Mark(Mark::At), _) => return Err(memory.raise(Fault::Unsupported(Missing::Decorator))),
                     _ => return self.read_key(memory, token),
                 }
@@ -205,7 +223,7 @@ impl Parser<'_> {
             | if is_derived { IS_DERIVED } else { 0 }
             | if has_scope { HAS_SCOPE } else { 0 };
         let (name, outer) = (self.hint.0, self.class);
-        let class = Class { chains: [EMPTY; 3], closure: NOWHERE, record, name, outer, most: [0; 2], flags };
+        let class = Class { chains: [EMPTY; 4], closure: NOWHERE, record, name, outer, most: [0; 2], flags };
         class.to_words().into_iter().try_for_each(|word| self.save(memory, word))?;
         self.class = u16::try_from(self.tables.depth).map_err(|_| memory.raise(Fault::TooLarge))?;
         if is_derived {
@@ -276,7 +294,14 @@ impl Parser<'_> {
                 self.member.is_short = flags == 0 && matches!(token, Token::Name(_));
                 self.hash = self.word;
                 let is_first = flags & !Member::STATIC == 0;
+                let is_modifier = matches!(
+                    token,
+                    Token::Name(Soft::Readonly | Soft::Override | Soft::Abstract | Soft::Declare)
+                        | Token::Keyword(Keyword::Access)
+                );
+                self.member.is_plain = is_modifier && self.is_typed && is_first && is_class;
                 self.member.next = match token {
+                    _ if self.member.is_plain => flags,
                     Token::Name(Soft::Get) if is_first => flags | Member::GET,
                     Token::Name(Soft::Set) if is_first => flags | Member::SET,
                     Token::Name(Soft::Async) if is_first => flags | Member::ASYNC,
@@ -311,10 +336,11 @@ impl Parser<'_> {
             Token::Name(_) | Token::Keyword(_) | Token::Private | Token::Text(_) | Token::Number(_) => true,
             Token::Mark(Mark::OpenIndex) => true,
             Token::Mark(Mark::Binary(Step::Multiply)) => next & (Member::GET | Member::SET | Member::ACCESSOR) == 0,
-            Token::Mark(Mark::OpenBrace) => next == Member::STATIC,
+            Token::Mark(Mark::OpenBrace) => next == Member::STATIC && !self.member.is_plain,
             _ => false,
         };
-        if !has_key || next & NO_LINE != 0 && self.spot.is_new_line {
+        let is_near = next & NO_LINE != 0 || self.member.is_plain;
+        if !has_key || is_near && self.spot.is_new_line {
             self.state = State::AfterKey;
             return Ok(Next::Again);
         } else if next & Member::ACCESSOR != 0 {
@@ -334,11 +360,15 @@ impl Parser<'_> {
     fn after_key(&mut self, memory: &mut Memory, token: Token) -> Turn {
         const HAS_WORD: u8 = Member::GET | Member::SET | Member::ASYNC | Member::GENERATOR;
         let member @ Member { name, .. } = self.member;
-        if token == Token::Mark(Mark::OpenGroup) {
+        let is_class = self.top().open == Open::Class;
+        let is_mark = is_class && self.is_typed && matches!(token, Token::Mark(Mark::Question | Mark::Not));
+        if is_mark || self.starts_args(memory, token)? || is_class && self.starts_type(memory, token)? {
+            return Ok(Next::Done);
+        } else if token == Token::Mark(Mark::OpenGroup) {
             return self.start_method(memory);
         } else if member.is(HAS_WORD) {
             return wrong(memory);
-        } else if self.top().open == Open::Class {
+        } else if is_class {
             if !member.is(Member::PRIVATE | Member::COMPUTED)
                 && (self.is_named(memory, name, "constructor") || self.is_static_prototype(memory))
             {
@@ -439,8 +469,10 @@ impl Parser<'_> {
         if !self.writer.is_on {
             return Ok(());
         }
-        let Some((index, up, _)) = self.tables.find(self.hash) else { return Err(memory.raise(Fault::Changed)) };
-        let named = self.first(index, up as u8);
+        let Some(Found { index, up, .. }) = self.tables.find(self.hash) else {
+            return Err(memory.raise(Fault::Changed));
+        };
+        let named = self.first(index, up);
         self.load(memory, named)
     }
 
@@ -608,6 +640,54 @@ impl Parser<'_> {
         self.end_part(memory, SHARED)
     }
 
+    /// A parameter of the constructor is a field too, which is there before the ones that the class says.
+    pub(super) fn add_property(&mut self, memory: &mut Memory, name: u16) -> Result<(), Raised> {
+        let over = self.link_part(memory, PARAMETERS)?;
+        self.emit(memory, Step::This)?;
+        self.emit(memory, Step::Undefined)?;
+        self.emit_half(memory, Step::Field, name)?;
+        self.emit(memory, Step::Drop)?;
+        self.end_link(memory, PARAMETERS, over)
+    }
+
+    /// `this` is there, and the fields get the values of the parameters.
+    pub(super) fn start_properties(&mut self, memory: &Memory, is_call: bool) -> Result<(), Raised> {
+        let [at, _] = self.class().chains[PARAMETERS];
+        if !self.writer.is_on || at == NOWHERE {
+            return Ok(());
+        } else if is_call && self.frame.kind & Function::DERIVED == 0 {
+            // In an arrow nobody knows where the parameters are.
+            return wrong(memory);
+        }
+        self.state = State::Property { at, is_call };
+        Ok(())
+    }
+
+    /// Does that for one of them.
+    pub(super) fn set_property(&mut self, memory: &mut Memory, at: u16, is_call: bool) -> Result<(), Raised> {
+        let name = memory.code_half((at + PROPERTY_NAME) as usize);
+        let next = memory.code_half((at + PROPERTY_NEXT) as usize);
+        let hash = |text: &[u8]| text.iter().fold(Hash::EMPTY, |hash, byte| hash.with(*byte));
+        let hash = if let Some(word) = known_name(name) {
+            hash(word.text().as_bytes())
+        } else if name >= BYTE_NAMES {
+            hash(&[name as u8])
+        } else {
+            hash(memory.code(name as usize + TEXT_HEAD, memory.code_half(name as usize + 3) as usize))
+        };
+        let Some(Found { index, up, .. }) = self.tables.find(hash) else { return Err(memory.raise(Fault::Changed)) };
+        self.emit(memory, Step::This)?;
+        self.load(memory, self.first(index, up))?;
+        self.emit_half(memory, Step::Set, name)?;
+        self.emit(memory, Step::Drop)?;
+        self.state = match (next, is_call) {
+            (NOWHERE, true) => State::Operator,
+            (NOWHERE, false) => State::Statement,
+            _ => State::Property { at: next, is_call },
+        };
+        Ok(())
+    }
+
     // The end.
 
     fn end_class(&mut self, memory: &mut Memory) -> Result<(), Raised> {
@@ -618,10 +698,10 @@ impl Parser<'_> {
         if class.closure != NOWHERE {
             self.make_constructor(memory, class)?;
         }
-        let [first, own, shared] = class.chains;
+        let [first, parameters, own, shared] = class.chains;
         self.emit(memory, Step::Drop)?;
-        if first != EMPTY || own != EMPTY {
-            self.write_parts(memory, [first, own], class.most[0])?;
+        if [first, parameters, own] != [EMPTY; 3] {
+            self.write_parts(memory, [first, parameters, own], class.most[0])?;
             self.emit(memory, Step::ClassFields)?;
         }
         if class.record != NOWHERE {
@@ -631,7 +711,7 @@ impl Parser<'_> {
         }
         if shared != EMPTY {
             self.emit(memory, Step::Copy)?;
-            self.write_parts(memory, [shared, EMPTY], class.most[1])?;
+            self.write_parts(memory, [shared, EMPTY, EMPTY], class.most[1])?;
             self.emit(memory, Step::Home)?;
             self.emit_byte(memory, Step::Call, 0)?;
             self.emit(memory, Step::Drop)?;
@@ -644,6 +724,7 @@ impl Parser<'_> {
             let named = self.saved_named();
             self.store(memory, named)?;
             self.discard(memory)?;
+            self.export_field(memory, named)?;
             self.end_declaration(record);
             self.state = State::EndStatement;
         } else {
@@ -672,7 +753,7 @@ impl Parser<'_> {
     }
 
     /// A function that runs these chains.
-    fn write_parts(&mut self, memory: &mut Memory, chains: [Chain; 2], most: u8) -> Result<(), Raised> {
+    fn write_parts(&mut self, memory: &mut Memory, chains: [Chain; 3], most: u8) -> Result<(), Raised> {
         let end = self.jump(memory, Step::Function, NOWHERE)?;
         let [a, b] = NOWHERE.to_le_bytes();
         self.writer.step(memory, self.before, Step::Body, &[0, most, Function::METHOD, 0, a, b])?;
