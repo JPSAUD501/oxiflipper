@@ -42,6 +42,14 @@ pub struct Options {
     pub corrected: [u8; 128],
 }
 
+impl Options {
+    /// Whether those of a chip are as they are expected, in the bits that the package cares about.
+    pub fn fit(&self, there: &[u8; 128]) -> bool {
+        let mut bytes = self.reference.iter().zip(&self.compared).zip(there);
+        bytes.all(|((reference, mask), there)| reference & mask == there & mask)
+    }
+}
+
 /// Why a description cannot be used.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Unread {

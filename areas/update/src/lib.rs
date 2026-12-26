@@ -19,6 +19,7 @@ use oxiflipper_ui::{
     Returned, Route, Says, SdCard, Shown, Sight, Spot, Step, Thing, To, Told,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
+use oxiflipper_updating::{COPIED, Reader};
 
 mod doing;
 mod packages;
@@ -46,8 +47,8 @@ pub struct Update {
     chosen: Option<Package>,
     /// The person chose it in the list of versions, and goes back there.
     is_picked: bool,
-    /// What reading all of it told: the KB that its files take, and whether it expects other option bytes.
-    fits: Option<(u32, bool)>,
+    /// All of it was read, and it can be installed: the KB that its files take.
+    fits: Option<u32>,
     /// There was an update before, so there is something to tell about it.
     has_last: bool,
     last: Option<Last>,
@@ -81,7 +82,9 @@ enum Screen {
         selected: usize,
     },
     Battery,
+    /// Before the update: what it brings and this one leaves as it is.
     Bluetooth,
+    Options,
     Refused(Trouble),
     Check {
         percent: u8,
@@ -89,10 +92,12 @@ enum Screen {
     Copy {
         percent: u8,
         may_be_unsigned: bool,
+        reader: Reader,
     },
     Stopped(Option<Trouble>),
     Install {
         may_be_unsigned: bool,
+        reader: Reader,
     },
     Failed(Trouble),
     Problem {
@@ -229,9 +234,6 @@ fn for_program<'a>(problem: &Problem, code: &'a str) -> UpdateProblem<'a> {
     }
 }
 
-/// So much of the way to a new version is done when the device restarts, in percent. The updater goes on from there.
-const COPIED: u8 = 60;
-
 /// Where a file waits that an update or a repair took the place of.
 const TRASH: &str = "files.trash";
 
@@ -327,6 +329,7 @@ impl Update {
             Screen::Unknown { .. }
             | Screen::Battery
             | Screen::Bluetooth
+            | Screen::Options
             | Screen::Refused(_)
             | Screen::Check { .. }
             | Screen::Copy { .. }
@@ -370,7 +373,8 @@ impl Update {
 
     /// For a package that is not read yet.
     fn about(place: Place, screen: Screen) -> Self {
-        let chosen = Package { place, name: Text::default(), news: None, radios: None, wrong: None };
+        let chosen =
+            Package { place, name: Text::default(), news: None, radios: None, has_other_options: false, wrong: None };
         Self { chosen: Some(chosen), ..Self::new(screen, false) }
     }
 
@@ -452,6 +456,7 @@ impl Update {
             Screen::Unknown { .. }
             | Screen::Battery
             | Screen::Bluetooth
+            | Screen::Options
             | Screen::Refused(_)
             | Screen::Stopped(_)
             | Screen::Failed(_) => self.back_to_package(),
@@ -504,18 +509,19 @@ impl Update {
         self.chosen = self.packages.newest().filter(|package| package.version() > here).cloned();
     }
 
-    fn install(&mut self) -> Step {
-        self.to(Screen::Copy { percent: 0, may_be_unsigned: true })
-    }
-
-    fn ok(&mut self, language: Language) -> Step {
+    fn ok(&mut self, reader: Reader) -> Step {
+        let language = reader.language;
+        let has_other_options = self.chosen.as_ref().is_some_and(|package| package.has_other_options);
         match &self.screen {
             Screen::Ready => self.to(Screen::Unknown { selected: 0 }),
             Screen::Unknown { selected: 0 } | Screen::Failed(_) => self.back_to_package(),
             Screen::Unknown { .. } if self.chosen.as_ref().is_some_and(|package| package.radios.is_some()) => {
                 self.to(Screen::Bluetooth)
             }
-            Screen::Unknown { .. } | Screen::Battery | Screen::Bluetooth | Screen::Stopped(_) => self.install(),
+            Screen::Unknown { .. } | Screen::Bluetooth if has_other_options => self.to(Screen::Options),
+            Screen::Unknown { .. } | Screen::Battery | Screen::Bluetooth | Screen::Options | Screen::Stopped(_) => {
+                self.to(Screen::Copy { percent: 0, may_be_unsigned: true, reader })
+            }
             Screen::More { selected } => {
                 let Some(item) = self.items().nth(*selected) else { return Change::Stay.into() };
                 let screen = match item {
@@ -794,10 +800,10 @@ impl Update {
             (Work::Look, Found::Unnamed) => self.packages.is_cut = true,
             (Work::Look, Found::HasLast) => self.has_last = true,
             (_, Found::Package(package)) => self.chosen = Some(package),
-            (_, Found::Fits { kilobytes, has_other_options }) => self.fits = Some((kilobytes, has_other_options)),
+            (_, Found::Fits { kilobytes }) => self.fits = Some(kilobytes),
             // It is the same work, and nothing stops it from here on.
-            (Work::Install { may_be_unsigned, .. }, Found::Installing) => {
-                return self.to(Screen::Install { may_be_unsigned: *may_be_unsigned });
+            (Work::Install { may_be_unsigned, reader, .. }, Found::Installing) => {
+                return self.to(Screen::Install { may_be_unsigned: *may_be_unsigned, reader: *reader });
             }
             (_, Found::Text(piece)) => {
                 if let Screen::News { text, .. } = &mut self.screen {
@@ -875,6 +881,12 @@ impl Screen {
     fn repairing(replaces: bool) -> Self {
         Self::Repairing { replaces, percent: None, names: Names::default() }
     }
+}
+
+/// How the person reads now. An update that began keeps it, because the updater cannot ask again.
+fn reader(around: &Around<'_, '_, NoOptions>) -> Reader {
+    let settings = around.settings();
+    Reader { language: settings.language, turn: settings.turn }
 }
 
 fn percent(done: u32, total: u32) -> Option<u8> {
@@ -978,7 +990,7 @@ impl Area for Update {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
-        let language = around.settings().language;
+        let reader = reader(around);
         if self.not_opened.is_some() {
             if is_ok || touch == Touch::Press(Key::Back) {
                 self.not_opened = None;
@@ -995,8 +1007,8 @@ impl Area for Update {
         }
         match touch {
             Touch::Press(Key::Back) => self.back(),
-            _ if is_ok => self.ok(language),
-            Touch::Press(Key::Down) => match self.below(language) {
+            _ if is_ok => self.ok(reader),
+            Touch::Press(Key::Down) => match self.below(reader.language) {
                 Some(screen) => self.to(screen),
                 None => self.move_by(touch),
             },
@@ -1027,8 +1039,8 @@ impl Area for Update {
             Screen::Battery => Work::WaitForCable,
             Screen::Describe => Work::Describe { place: chosen()? },
             Screen::Check { .. } => Work::Check { place: chosen()? },
-            Screen::Copy { may_be_unsigned, .. } | Screen::Install { may_be_unsigned } => {
-                Work::Install { place: chosen()?, may_be_unsigned: *may_be_unsigned }
+            Screen::Copy { may_be_unsigned, reader, .. } | Screen::Install { may_be_unsigned, reader } => {
+                Work::Install { place: chosen()?, may_be_unsigned: *may_be_unsigned, reader: *reader }
             }
             Screen::News { is_there: false, language, before, .. } => {
                 Work::News { place: self.with_news(*before)?.clone(), language: *language }
@@ -1111,7 +1123,7 @@ impl Area for Update {
         false
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
         let place = |path| place(path).ok_or(ProblemCode::Invalid);
         let update = match request {
             Request::UpdateList(asked) => Self {
@@ -1121,7 +1133,7 @@ impl Area for Update {
             Request::UpdateCheck(asked) => Self::about(place(asked.path)?, Screen::Check { percent: 0 }),
             Request::UpdateInstall(asked) => {
                 let may_be_unsigned = asked.may_be_unsigned;
-                Self::about(place(asked.path)?, Screen::Copy { percent: 0, may_be_unsigned })
+                Self::about(place(asked.path)?, Screen::Copy { percent: 0, may_be_unsigned, reader: reader(around) })
             }
             Request::UpdateRepair(asked) => Self::new(Screen::repairing(asked.replaces_changed), false),
             Request::UpdateLast => Self::new(Screen::Ending { is_new: false }, false),
@@ -1137,6 +1149,7 @@ impl Area for Update {
     }
 
     fn found(&self) -> JobFound<'_> {
+        let has_other_options = self.chosen.as_ref().is_some_and(|package| package.has_other_options);
         let keeps_radio = self.chosen.as_ref().is_some_and(|package| package.radios.is_some());
         let trouble = match &self.screen {
             Screen::Refused(trouble) | Screen::Stopped(Some(trouble)) | Screen::Failed(trouble) => Some(trouble),
@@ -1158,9 +1171,9 @@ impl Area for Update {
                     fits: self.fits.is_some(),
                     problem,
                     name: self.chosen.as_ref().map_or("", |package| package.name.as_str()),
-                    kilobytes: self.fits.map_or(missing, |(kilobytes, _)| kilobytes),
+                    kilobytes: self.fits.unwrap_or(missing),
                     has_other_radio: keeps_radio,
-                    has_other_options: self.fits.is_some_and(|(_, has_other_options)| has_other_options),
+                    has_other_options,
                     news: if self.fits.is_some() { self.said.as_str() } else { "" },
                 })
             }

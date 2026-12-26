@@ -96,13 +96,19 @@ impl Install {
 
     /// The step that this is in, and how much of it is done.
     pub fn progress(&self) -> (Step, u8) {
-        let (step, from, to) = match self.turns().get(self.turn) {
-            Some(Turn::Compare(from, to)) => (Step::Compare, *from, *to),
-            Some(Turn::Put(from, to)) => (Step::Write, *from, *to),
-            _ => (Step::Write, 0, 0),
+        let step = if let Some(Turn::Compare(..)) = self.turns().get(self.turn) { Step::Compare } else { Step::Write };
+        // A step can have several turns.
+        let pages = |turns: &[Turn]| -> u32 {
+            let count = |turn: &Turn| match (step, turn) {
+                (Step::Write, Turn::Put(from, to)) | (Step::Compare, Turn::Compare(from, to)) => {
+                    u32::from((*to).min(self.end).saturating_sub(*from))
+                }
+                _ => 0,
+            };
+            turns.iter().map(count).sum()
         };
-        let all = u32::from(to.min(self.end).saturating_sub(from)).max(1);
-        (step, (u32::from(self.at) * 100 / all) as u8)
+        let done = pages(self.turns().get(..self.turn).unwrap_or_default()) + u32::from(self.at);
+        (step, (done * 100 / pages(self.turns()).max(1)) as u8)
     }
 }
 

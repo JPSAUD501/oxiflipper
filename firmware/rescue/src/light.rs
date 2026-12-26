@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The light, which is all that these two programs say, and the charger, which turns the device off.
+//! The light, which says what goes on also when the display does not work, the one behind the display, and the charger,
+//! which turns the device off.
 
 use oxiflipper_design::Color;
 use oxiflipper_parts::{charger, light};
@@ -36,6 +37,11 @@ impl Light {
         for change in light::color(color) {
             _ = write(light::ADDRESS, change);
         }
+    }
+
+    /// The one behind the display, from 0 to 255.
+    pub fn show_display(&mut self, level: u8) {
+        _ = write(light::ADDRESS, light::display(level));
     }
 }
 

@@ -39,6 +39,7 @@ device-lint = [
     "--package=oxiflipper-turns",
     "--package=oxiflipper-u2f",
     "--package=oxiflipper-update",
+    "--package=oxiflipper-updating",
     "--", "--deny", "warnings",
 ]
 screens = "run --quiet --package oxiflipper-simulator -- screens"

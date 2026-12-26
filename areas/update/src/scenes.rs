@@ -6,6 +6,7 @@ use oxiflipper_design::{Scroll, Text};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step};
+use oxiflipper_updating::Reader;
 
 use crate::{Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Screen, Update};
 
@@ -17,6 +18,7 @@ fn package(name: &str, folder: &str) -> Package {
         name: Text::of(name),
         news: Some(Language::English),
         radios: None,
+        has_other_options: false,
         wrong: None,
     }
 }
@@ -69,13 +71,14 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     let long = package("Momentum 12", "flipper-z-f7-update-mntm-012");
     give("another", with(long, Screen::Unknown { selected: 0 }));
     give("", with(Package { radios, ..newer() }, Screen::Bluetooth));
+    give("", with(Package { has_other_options: true, ..newer() }, Screen::Options));
     give("", with(newer(), Screen::Battery));
     give("", with(newer(), Screen::Check { percent: 40 }));
-    give("", with(newer(), Screen::Copy { percent: 30, may_be_unsigned: true }));
+    give("", with(newer(), Screen::Copy { percent: 30, may_be_unsigned: true, reader: Reader::default() }));
     give("", with(newer(), Screen::Stopped(None)));
     let not_read = Step::Check.problem(Reason::CardRead).with(Part::Resources);
     give("failed", with(newer(), Screen::Stopped(Some(not_read.into()))));
-    give("", with(newer(), Screen::Install { may_be_unsigned: true }));
+    give("", with(newer(), Screen::Install { may_be_unsigned: true, reader: Reader::default() }));
 
     let description = |reason| Step::Package.problem(reason).with(Part::Description);
     for (words, problem) in [
@@ -92,12 +95,10 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
 
     let not_equal = Step::Compare.problem(Reason::NotEqual).with(Part::Firmware).at(52);
     let no_files = Step::Files.problem(Reason::CardWrite).with(Part::Resources).at(12);
-    let some_settings = Step::Restore.problem(Reason::Damaged).with(Part::Backup).at(60);
     let opening = Screen::Ending { is_new: true };
     give("opening", after(last(Outcome::Done, None), opening));
     give("", after(last(Outcome::Done, None), Screen::Done));
     give("trash", after(Last { thrown: 3, ..last(Outcome::Done, None) }, Screen::Done));
-    give("settings", after(last(Outcome::Done, Some(some_settings)), Screen::Done));
     give("no-files", after(last(Outcome::WithoutFiles, Some(no_files)), Screen::Done));
     give("", after(last(Outcome::Failed, Some(not_equal)), Screen::Failed(not_equal.into())));
     give("after", after(last(Outcome::Failed, Some(not_equal)), details(not_equal, Before::Failed)));

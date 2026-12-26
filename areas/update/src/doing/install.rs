@@ -13,8 +13,9 @@ use oxiflipper_rescue::POINTER;
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{Ending, card_code};
 use oxiflipper_update::{Checked, Device, Files as _, Part, Problem, Reason, Step, Workspace, check, check_files};
+use oxiflipper_updating::{ASKED, Reader};
 
-use super::{ASKED, Asker, OnCard, Ports, beside, described, kilobytes, path, until};
+use super::{Asker, OnCard, Ports, beside, described, kilobytes, path, until};
 use crate::{
     VERSION,
     packages::Place,
@@ -76,7 +77,7 @@ async fn begin(
             }
         }
         Work::Check { place } => _ = look_at(card, place, ports, space, tell).await?,
-        Work::Install { place, may_be_unsigned } => {
+        Work::Install { place, may_be_unsigned, reader } => {
             // Nobody signs a package yet, so all of them need a yes.
             if !may_be_unsigned {
                 return Err(ProblemCode::Refused);
@@ -85,7 +86,7 @@ async fn begin(
             if !charge.is_charging && charge.percent.is_some_and(|percent| percent < ENOUGH) {
                 tell.fact(Found::BatteryIsLow).await;
             } else if look_at(card, place, ports, space, tell).await? {
-                if let Err(reason) = leave_word(card, place, ports, asker).await {
+                if let Err(reason) = leave_word(card, place, *reader, ports, asker).await {
                     tell.fact(Found::Refused(Step::Package.problem(reason))).await;
                     return Ok(Next::Nothing);
                 }
@@ -138,8 +139,7 @@ async fn look_at(
             match checked.room.checked_sub(free).filter(|missing| checked.is_ours && *missing > 0) {
                 Some(missing) => Step::Files.problem(Reason::NoRoom(kilobytes(missing))).with(Part::Resources),
                 None => {
-                    let has_other_options = checked.has_other_options;
-                    tell.fact(Found::Fits { kilobytes: kilobytes(checked.room), has_other_options }).await;
+                    tell.fact(Found::Fits { kilobytes: kilobytes(checked.room) }).await;
                     return Ok(true);
                 }
             }
@@ -149,25 +149,28 @@ async fn look_at(
     Ok(false)
 }
 
-/// Writes down which package it is, for the updater, and who asked for it, for the screens after it.
+/// Writes down which package it is and how the person reads, for the updater, and who asked for it, for the screens
+/// after it.
 async fn leave_word(
     card: &mut OnCard<'_, '_>,
     place: &Place,
+    reader: Reader,
     ports: Ports<'_>,
     asker: Asker<'_>,
 ) -> Result<(), Reason> {
     let failed = |_: Error| Reason::CardWrite;
     let now = ports.clock.date();
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
-    let asked = Text::<256>::from_format(format_args!(
+    let asked = Text::<320>::from_format(format_args!(
         "Filetype: Oxiflipper asked for an update\nVersion: 1\nFolder: {folder}\nFrom: {VERSION}\n\
-         Date: {:04}-{:02}-{:02} {:02}:{:02}\nBy: {}\n",
+         Date: {:04}-{:02}-{:02} {:02}:{:02}\nBy: {}\n{}",
         now.year,
         now.month,
         now.day,
         now.hour,
         now.minute,
-        if asker.is_program { "program" } else { "person" }
+        if asker.is_program { "program" } else { "person" },
+        reader.lines().as_str()
     ));
     // An update that nobody can say more about is still an update.
     if let Ok(mut saving) = card.files.save(path(ASKED).map_err(failed)?).await

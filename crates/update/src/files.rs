@@ -8,7 +8,9 @@ use oxiflipper_rescue::Path;
 use oxiflipper_storage::{Error, File, Info, Place};
 
 use crate::{
-    Event, Files, LIST, Line, Lines, Md5, Problem, Reason, Sink, Step, Trash, Workspace, read_archive,
+    Event, Files, LIST, Line, Lines, Md5, Problem, Reason, Sink, Step, Trash, Workspace,
+    check::takes,
+    read_archive,
     settings::{append, remove},
 };
 
@@ -21,24 +23,37 @@ pub const STAGING: &str = "update/.new";
 /// First all of the new ones are unpacked beside the old ones and compared with their list. Then those of the version
 /// before go, and the new ones take their place. It can be cut anywhere and begins again: what is in its place already
 /// is known by its sum, so it is not taken for a file of the person.
+///
+/// `room` is what [`check_files`](crate::check_files) counted for them, and `tell` gets how much of all of this is done,
+/// in percent.
 pub async fn put_files<F: Files>(
     files: &mut F,
     archive: &str,
+    room: u64,
     work: &mut Workspace,
     tell: &mut dyn FnMut(Step, u8),
 ) -> Result<u32, Problem> {
     let unpacking = |reason| Step::Files.problem(reason).with(crate::Part::Resources);
     let cleaning = |reason| Step::Clean.problem(reason);
 
+    /// How much is done when they are unpacked, and when they are compared.
+    const UNPACKED: u8 = 60;
+    const COMPARED: u8 = 80;
+    let part = |from: u8, to: u8, done: u64| from + (u64::from(to - from) * done.min(room) / room.max(1)) as u8;
+
     tell(Step::Files, 0);
     delete_all(files, STAGING).await.map_err(unpacking)?;
     make_folders(files, STAGING).await.map_err(unpacking)?;
     make_folder(files, STAGING).await.map_err(unpacking)?;
-    read_archive(files, archive, work, &mut Unpack { file: None }).await.map_err(unpacking)?;
+    let mut unpacked = |done| tell(Step::Files, part(0, UNPACKED, done));
+    let mut unpack = Unpack { file: None, done: 0, tell: &mut unpacked };
+    read_archive(files, archive, work, &mut unpack).await.map_err(unpacking)?;
     let new_list = staged(LIST).map_err(unpacking)?;
-    let mut lines = Lines::open(files, &new_list).await.map_err(unpacking)?;
+    let (mut lines, mut done) = (Lines::open(files, &new_list).await.map_err(unpacking)?, 0);
     while let Some(line) = lines.next(files).await.map_err(unpacking)? {
         if let Line::File { sum, size, name } = line {
+            tell(Step::Files, part(UNPACKED, COMPARED, done));
+            done += takes(size);
             let there = sum_of(files, &staged(name).map_err(unpacking)?, work.desk().input).await.map_err(unpacking)?;
             if there != Some((sum, size)) {
                 return Err(unpacking(Reason::Damaged));
@@ -46,7 +61,7 @@ pub async fn put_files<F: Files>(
         }
     }
 
-    tell(Step::Clean, 0);
+    tell(Step::Clean, COMPARED);
     // Nobody set the clock for the updater.
     let (mut kept, mut trash) = (0, Trash::new(Some("Oxiflipper"), None));
     let old = match Lines::open(files, LIST).await {
@@ -66,15 +81,16 @@ pub async fn put_files<F: Files>(
         }
     }
 
-    tell(Step::Files, 50);
-    let mut lines = Lines::open(files, &new_list).await.map_err(unpacking)?;
+    let (mut lines, mut done) = (Lines::open(files, &new_list).await.map_err(unpacking)?, 0);
     while let Some(line) = lines.next(files).await.map_err(unpacking)? {
         match line {
             Line::Folder(name) => {
                 make_folders(files, name).await.map_err(unpacking)?;
                 make_folder(files, name).await.map_err(unpacking)?;
             }
-            Line::File { sum, name, .. } => {
+            Line::File { sum, size, name } => {
+                tell(Step::Files, part(COMPARED, 100, done));
+                done += takes(size);
                 match sum_of(files, name, work.desk().input).await.map_err(unpacking)? {
                     Some((there, _)) if there == sum => continue,
                     Some(_) if is_part(name) => remove(files, name).await.map_err(unpacking)?,
@@ -355,11 +371,14 @@ async fn delete_all<F: Files>(files: &mut F, folder: &str) -> Result<(), Reason>
     }
 }
 
-struct Unpack {
+struct Unpack<'t> {
     file: Option<(File, u64)>,
+    /// The room of the files that came until now.
+    done: u64,
+    tell: &'t mut dyn FnMut(u64),
 }
 
-impl<F: Files> Sink<F> for Unpack {
+impl<F: Files> Sink<F> for Unpack<'_> {
     async fn take(&mut self, files: &mut F, event: Event<'_>) -> Result<(), Reason> {
         match event {
             Event::Folder("") | Event::End => self.file = None,
@@ -368,12 +387,14 @@ impl<F: Files> Sink<F> for Unpack {
                 make_folders(files, &path).await?;
                 make_folder(files, &path).await?;
             }
-            Event::File(name, _) => {
+            Event::File(name, size) => {
+                self.done += takes(size);
                 let path = staged(name)?;
                 make_folders(files, &path).await?;
                 self.file = Some((files.create(&path).await.map_err(Reason::writing)?, 0));
             }
             Event::Bytes(bytes) => {
+                (self.tell)(self.done);
                 if let Some((file, at)) = &mut self.file {
                     append(files, file, at, bytes).await?;
                 }

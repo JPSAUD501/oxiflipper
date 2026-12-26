@@ -5,8 +5,9 @@
 use std::{env, error::Error, fs, path::Path};
 
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Fit, HOLD, Key, Line, Text, Turn};
+use oxiflipper_design::{Fit, Frame, HOLD, Key, Line, Text, Turn};
 use oxiflipper_ui::{Beside, Code, Condition, Date, Has, Language, Problem, Reason, SdCard, Settings, Shell, Tries};
+use oxiflipper_updating::Reader;
 
 mod apps;
 mod brand;
@@ -68,6 +69,8 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
                 save(Hand { shell, now: 0 }, None, "")?;
             }
 
+            updater(folder, language, suffix, turn, held)?;
+
             // What the device shows by itself is the same over every area.
             for (words, area, pose) in POSES {
                 let mut hand = Hand { shell: shell(System::default()), now: 0 };
@@ -77,6 +80,22 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
         }
     }
     Ok(())
+}
+
+/// What the updater shows, which has no shell around it, beside the screens before and after it.
+fn updater(folder: &Path, language: Language, suffix: &str, turn: Turn, held: &str) -> Result<(), Box<dyn Error>> {
+    let mut result = Ok(());
+    oxiflipper_updating::scenes(&mut |words, shows| {
+        let name = format!("update/updater.{words}.{held}.{suffix}");
+        let mut frame = Frame::new();
+        shows.draw(&mut frame, Reader { language, turn }, 0);
+        if result.is_ok() {
+            result = gallery::check(&name, &frame, Fit::Shortened).and_then(|()| {
+                Sheet { scale: 4, columns: 1, turn }.save(&[frame], &folder.join(format!("{name}.png")))
+            });
+        }
+    });
+    result
 }
 
 /// What the device shows by itself, over whatever is there: what is special about it, whether it is of no area, and how to

@@ -11,7 +11,7 @@ use oxiflipper_ui::{
     Both, Language, NoOptions, Shown, Sight,
     words::{card, common},
 };
-use oxiflipper_update::{Problem, Reason, Step};
+use oxiflipper_update::Reason;
 
 use crate::{
     Before, BeforeNews, COPIED, COPY, Group, Item, Last, Names, Outcome, Package, Screen, Trouble, Update, packages,
@@ -86,11 +86,10 @@ impl Update {
                 let last = self.last.as_ref();
                 let (thrown, is_without) = (last.map_or(0, |last| last.thrown), self.is_without_files());
                 let in_trash = words::in_trash(thrown, language);
-                let body = match last.and_then(|last| last.problem) {
+                let body = match thrown {
                     _ if is_without => say(NO_FILES),
-                    Some(Problem { step: Step::Restore, .. }) => say(SOME_SETTINGS),
-                    _ if thrown > 0 => in_trash.as_str(),
-                    _ => say(AS_BEFORE),
+                    0 => say(AS_BEFORE),
+                    _ => in_trash.as_str(),
                 };
                 let more = self.below(language).map(|below| match below {
                     Screen::News { .. } => say(words::NEWS),
@@ -227,6 +226,13 @@ impl Update {
                 let action = Some(Action::press(say(INSTALL)).commits());
                 let view = view(Picture::Icon(Icon::Bluetooth), BLUETOOTH, say(OTHER_BLUETOOTH));
                 to.view("bluetooth", &View { action, ..view });
+            }
+            Screen::Options => {
+                let action = Some(Action::press(say(INSTALL)).commits());
+                to.view(
+                    "options",
+                    &View { action, ..view(Picture::Icon(Icon::Settings), CHIP_STAYS, say(OTHER_OPTIONS)) },
+                );
             }
             Screen::Refused(trouble) => {
                 let missing;

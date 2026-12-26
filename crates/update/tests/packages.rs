@@ -342,7 +342,7 @@ fn the_files_of_a_package_of_momentum_go_where_it_puts_them() {
         let mut work = Box::new(Workspace::new());
         let kept = finish(async {
             storage.mount().await.expect("a card");
-            let kept = oxiflipper_update::put_files(&mut storage, name, &mut work, &mut |_, _| {}).await;
+            let kept = oxiflipper_update::put_files(&mut storage, name, 0, &mut work, &mut |_, _| {}).await;
             storage.unmount().await.expect("a card");
             kept
         });

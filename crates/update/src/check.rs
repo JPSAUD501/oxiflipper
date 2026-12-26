@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_files::Reader;
-use oxiflipper_rescue::{Crc, Marked, Options, PAGE, Package, PackageReader, Page, Path, Program, Vectors};
+use oxiflipper_rescue::{Crc, Marked, PAGE, Package, PackageReader, Page, Path, Program, Vectors};
 
 use crate::{Desk, Event, Files, Image, LIST, Part, Problem, Reason, Sink, Step, Workspace, read_archive};
 
@@ -96,17 +96,11 @@ async fn describe<F: Files>(
         let count = files.read(&mut file, at, room).await.map_err(Reason::reading)?;
         if count == 0 {
             let package = reader.finish()?;
-            return Ok((package, reader.options().is_some_and(|options| !fits(options, &device.options))));
+            return Ok((package, reader.options().is_some_and(|options| !options.fit(&device.options))));
         }
         reader.read(&room[..count])?;
         at += count as u64;
     }
-}
-
-/// Whether the option bytes are as a package expects, in the bits that it cares about.
-fn fits(expected: &Options, there: &[u8; 128]) -> bool {
-    let mut bytes = expected.reference.iter().zip(&expected.compared).zip(there);
-    bytes.all(|((reference, mask), there)| reference & mask == there & mask)
 }
 
 impl Checked {
@@ -172,9 +166,9 @@ impl Checked {
             async fn take(&mut self, _: &mut F, event: Event<'_>) -> Result<(), Reason> {
                 match event {
                     // A cluster at most is lost for each.
-                    Event::Folder(_) => self.room += CLUSTER,
+                    Event::Folder(_) => self.room += takes(0),
                     Event::File(name, size) => {
-                        self.room += size.next_multiple_of(CLUSTER);
+                        self.room += takes(size);
                         self.has_list |= name == LIST;
                         self.list = (name == LIST).then(Reader::new);
                     }
@@ -207,8 +201,10 @@ impl Checked {
     }
 }
 
-/// What most cards have. It is only for an estimate.
-const CLUSTER: u64 = 32 * 1024;
+/// The room for a file of this size, in the clusters that most cards have. It is only for an estimate.
+pub(crate) fn takes(size: u64) -> u64 {
+    size.max(1).next_multiple_of(32 * 1024)
+}
 
 fn read_line(raw: &[u8], is_whole: bool) -> Result<(), Reason> {
     let text = core::str::from_utf8(raw).ok().filter(|_| is_whole).ok_or(Reason::Damaged)?;

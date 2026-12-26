@@ -1908,6 +1908,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]
@@ -2138,6 +2139,7 @@ dependencies = [
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-update",
+ "oxiflipper-updating",
  "stm32-metapac",
 ]
 
@@ -2454,6 +2456,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-ui",
+ "oxiflipper-updating",
  "png",
 ]
 
@@ -2558,6 +2561,15 @@ dependencies = [
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-updating"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]

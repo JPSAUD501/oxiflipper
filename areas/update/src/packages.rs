@@ -20,6 +20,8 @@ pub struct Package {
     pub news: Option<Language>,
     /// Both radio stacks, when it brings another one than the one that is there.
     pub radios: Option<Radios>,
+    /// It expects other option bytes than those of the chip. They stay as they are.
+    pub has_other_options: bool,
     /// What is wrong with its description, or that it is for another model.
     pub wrong: Option<Reason>,
 }

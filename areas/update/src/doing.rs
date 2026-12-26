@@ -7,7 +7,10 @@ use core::{cell::Cell, ops::ControlFlow};
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_modules::Listed;
-use oxiflipper_ports::{Battery, Card, Clock, Files, Folder, Path, Permit, Stop, machine::Machine};
+use oxiflipper_ports::{
+    Battery, Card, Clock, Files, Folder, Path, Permit, Stop,
+    machine::{Chip, Machine},
+};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_rescue::{DESCRIPTION, PACKAGES, Package as Description, PackageReader};
 use oxiflipper_storage::{Error, File, Info, Place as InFolder};
@@ -30,8 +33,6 @@ pub(crate) use repair::MOST_CHANGED;
 pub use repair::repair;
 pub use restore::restore;
 
-/// Beside the end of the last update: who asked for it, and from where. The updater does not know.
-const ASKED: &str = "update/.asked";
 /// Where the copies of the settings are.
 const BACKUPS: Folder = Folder::new("backup");
 
@@ -164,15 +165,23 @@ async fn described(
     place: &Place,
     ports: Ports<'_>,
 ) -> Result<(Package, Option<Description>), Error> {
-    let target = ports.machine.chip().target;
-    let described = match describe(card, place).await {
+    let Chip { target, options, .. } = ports.machine.chip();
+    let described = match describe(card, place, &options).await {
         Err(Error::NotFound) => return Err(Error::NotFound),
         described => described?,
     };
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
-    let mut package = Package { place: place.clone(), name: Text::default(), news: None, radios: None, wrong: None };
+    let mut package = Package {
+        place: place.clone(),
+        name: Text::default(),
+        news: None,
+        radios: None,
+        has_other_options: false,
+        wrong: None,
+    };
     match &described {
-        Ok(description) => {
+        Ok((description, has_other_options)) => {
+            package.has_other_options = *has_other_options;
             package.name = called(&description.info);
             package.wrong =
                 (target != 0 && description.target != target).then_some(Reason::OtherModel(description.target));
@@ -189,7 +198,7 @@ async fn described(
         package.name = Text::of(folder.rsplit('/').next().unwrap_or_default());
     }
     package.news = news_of(card, place).await?;
-    Ok((package, described.ok()))
+    Ok((package, described.ok().map(|(description, _)| description)))
 }
 
 /// The first language that a package says in what is new.
@@ -202,13 +211,19 @@ async fn news_of(card: &mut OnCard<'_, '_>, place: &Place) -> Result<Option<Lang
     Ok(None)
 }
 
-async fn describe(card: &mut OnCard<'_, '_>, place: &Place) -> Result<Result<Description, Reason>, Error> {
+/// Also whether it expects other option bytes than those that are there.
+async fn describe(
+    card: &mut OnCard<'_, '_>,
+    place: &Place,
+    there: &[u8; 128],
+) -> Result<Result<(Description, bool), Reason>, Error> {
     let mut file = card.open(place.as_str()).await?;
     let (mut reader, mut at, mut text) = (PackageReader::new(), 0, [0; 256]);
     loop {
         let count = card.read(&mut file, at, &mut text).await?;
         if count == 0 {
-            return Ok(reader.finish().map_err(Reason::from));
+            let has_other_options = reader.options().is_some_and(|options| !options.fit(there));
+            return Ok(reader.finish().map(|package| (package, has_other_options)).map_err(Reason::from));
         }
         if let Err(unread) = reader.read(&text[..count]) {
             return Ok(Err(unread.into()));

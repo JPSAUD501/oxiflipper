@@ -6,6 +6,7 @@ use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Problem, Repaired};
+use oxiflipper_updating::Reader;
 
 use crate::packages::{Package, Place};
 
@@ -21,7 +22,7 @@ pub enum Work {
     Check { place: Place },
     /// Reads all of a package, and restarts the device to install it. Until [`Found::Installing`] it can be stopped, and
     /// nothing has changed.
-    Install { place: Place, may_be_unsigned: bool },
+    Install { place: Place, may_be_unsigned: bool, reader: Reader },
     /// Reads what is new in a package.
     News { place: Place, language: Language },
     /// Reads how the last update ended.
@@ -84,7 +85,6 @@ pub enum Found {
     /// All of the package was read, and it can be installed.
     Fits {
         kilobytes: u32,
-        has_other_options: bool,
     },
     /// The package cannot be installed. Nothing has changed.
     Refused(Problem),
