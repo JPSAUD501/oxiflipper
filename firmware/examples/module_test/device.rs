@@ -138,7 +138,7 @@ impl<'s> Device<'s> {
     pub async fn does_all(&mut self, done: &mut Done) {
         let Bench { computer, header, .. } = self.bench;
         let request = BadusbType { text: "STRINGLN Hi 5", layout: "", by: BadusbTypeBy::Cable, anyway: false };
-        let order = self.once_there(|device| device.ask(&Request::BadusbType(request.clone()))).await;
+        let order = self.once_there(|device| device.ask(&Request::BadusbType(request))).await;
         self.start(order);
         self.wait(4000).await;
         done.typed = computer.typed.take();
