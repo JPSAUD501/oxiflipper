@@ -140,7 +140,8 @@ impl Walk<'_> {
     fn depth_of(&self, circle: &[u64]) -> (Depth, (u64, Option<u64>)) {
         let frames = || circle.iter().filter_map(|address| self.frames.get(address));
         let known = |call: &u64| self.depths.get(call).map(|depth| (*depth, *call));
-        let deepest = |calls: &mut dyn Iterator<Item = &u64>| calls.filter_map(known).max_by_key(|(depth, _)| depth.bytes);
+        let deepest =
+            |calls: &mut dyn Iterator<Item = &u64>| calls.filter_map(known).max_by_key(|(depth, _)| depth.bytes);
         let own = frames().map(|frame| frame.bytes).sum();
         let within = deepest(&mut frames().flat_map(|frame| &frame.calls));
         let behind = deepest(&mut frames().flat_map(|frame| &frame.ends_in));
