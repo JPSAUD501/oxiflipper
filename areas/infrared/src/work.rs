@@ -16,7 +16,7 @@ use crate::{
     keys::{Learned, State},
 };
 
-/// The longest name of a button that a program can ask for, in bytes.
+/// The longest name of a button that a program can look for, in bytes.
 pub(crate) const NAME: usize = 32;
 /// How many bytes of [`Found::Row`]s go in one answer.
 pub(crate) const ROWS: usize = 400;
@@ -70,7 +70,7 @@ pub enum Work {
         path: Line,
         edit: Edit,
         /// What a program read before, and 0 when it does not say. It gets the buttons that are there after it, as
-        /// [`Work::List`] gives them.
+        /// [`Work::List`] gives them, and of a new one [`Found::Added`].
         revision: Option<u32>,
     },
 }
@@ -80,14 +80,30 @@ pub enum To {
     /// When it is taken, nothing is saved, and a free one comes as [`Found::Free`].
     New(Line),
     Path(Line),
-    /// The remote at this path, or a new one when there is none. The name that the button gets comes as [`Found::Added`].
-    Either(Line),
 }
 
 /// What changes in the file of a remote. All else stays as it is, letter by letter.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the name in")]
 pub enum Edit {
+    /// A new button, also of a remote that is not there yet.
+    Insert {
+        name: Line,
+        /// When another one has the name, this one gets a number.
+        is_numbered: bool,
+        signal: Given,
+        /// After the last one when there are not as many.
+        at: usize,
+    },
+    /// Another signal for a button.
+    Replace {
+        which: Which,
+        signal: Given,
+    },
+    /// Recordings become what a protocol says, when one knows all of it. Without a button, it is for every one.
+    Recognize {
+        which: Option<Which>,
+    },
     Rename {
         which: Which,
         name: Line,
@@ -137,6 +153,13 @@ pub enum What {
     /// [`Held`](crate::Held) has it.
     Learned(Heard),
     /// It is nowhere.
+    Given(Given),
+}
+
+/// A signal that a program gave.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the lengths in")]
+pub enum Given {
     Message(Message),
     Raw(Carrier, Lengths),
 }
@@ -250,7 +273,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Name { .. }
             | Self::Draft { .. } => Effect::Reads,
             Self::Learn { .. } => Effect::Listens,
-            Self::Save { .. } | Self::Collect { .. } => Effect::Changes,
+            Self::Save { .. } | Self::Collect { .. } | Self::Edit { edit: Edit::Insert { .. }, .. } => Effect::Changes,
             Self::Edit { .. } => Effect::Replaces,
             Self::Send { .. } | Self::Try { .. } => Effect::Sends,
         }
@@ -268,7 +291,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Name { .. } => "infrared.name",
             Self::Draft { .. } => "infrared.learned",
             Self::Learn { .. } => "infrared.learn",
-            Self::Save { .. } | Self::Collect { .. } => "infrared.save",
+            Self::Save { .. } | Self::Collect { .. } | Self::Edit { edit: Edit::Insert { .. }, .. } => "infrared.save",
             Self::Edit { .. } => "infrared.edit",
             Self::Send { .. } => "infrared.send",
             Self::Try { .. } => "infrared.try",
@@ -296,8 +319,11 @@ pub enum Found {
     More(u32),
     /// Of the remote that the rows are of.
     Revision(u32),
-    /// The name that a new button got.
-    Added(Line),
+    /// The name that a new button got, and its place from 1.
+    Added {
+        name: Line,
+        position: u32,
+    },
     /// The name of a remote that is saved, without its folder and its type.
     Remote(Line),
     /// The name that was wanted has another remote. This one is free.

@@ -12,7 +12,7 @@ use oxiflipper_area_home as home;
 use oxiflipper_area_infrared as infrared;
 use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{HOLD, Key, Line, Text, Turn};
-use oxiflipper_infrared::{Decoder, Index, Message, Protocol, Raw, SILENCE};
+use oxiflipper_infrared::{Decoder, Index, Message, Protocol, Raw, SILENCE, Signal};
 use oxiflipper_ports::{self as ports, Desk, Files, Late, Pin, Sender, Slot, Taken, serve};
 use oxiflipper_pretend::{Ear, Play, Tasks};
 use oxiflipper_protocol::oxi::{
@@ -918,15 +918,15 @@ fn a_program_hears_a_remote_and_the_person_can_save_it() {
 #[test]
 fn a_program_adds_a_button_and_changes_one() {
     let mut port = Port::new();
-    let save =
-        |path, button| Request::InfraredSave(InfraredSave { path, button, protocol: "NEC", address: 4, command: 0x55 });
+    let new = InfraredSave { protocol: "NEC", address: 4, command: 0x55, is_numbered: true, ..Default::default() };
+    let save = |path, button| Request::InfraredSave(InfraredSave { path, button, ..new });
     let edit = |button, change| InfraredEdit { path: TV, button, change, ..Default::default() };
     let does = |port: &mut Port, request: &Request<'_>| {
         port.ask_for(request).expect("nothing goes on");
         port.wait(100);
         let name = match port.device.shell.found() {
-            JobFound::InfraredSave(InfraredSaveResult { button }) => button.to_owned(),
-            _ => String::new(),
+            JobFound::InfraredSave(InfraredSaveResult { button, position }) => (button.to_owned(), position),
+            _ => Default::default(),
         };
         let screen = port.read();
         port.wait(3000);
@@ -937,9 +937,16 @@ fn a_program_adds_a_button_and_changes_one() {
         file.lines().filter_map(|line| line.strip_prefix("name: ")).map(str::to_owned).collect()
     };
     // One that is not there is made, and a name that is taken gets a number.
-    assert_eq!(does(&mut port, &save("/ext/infrared/New.ir", "Power")).0, "Power");
-    assert_eq!(does(&mut port, &save("/ext/infrared/New.ir", "power")).0, "power 2");
-    assert_eq!(names(&port, "infrared/New.ir"), ["Power", "power 2"]);
+    assert_eq!(does(&mut port, &save("/ext/infrared/New.ir", "Power")).0, ("Power".into(), 1));
+    assert_eq!(does(&mut port, &save("/ext/infrared/New.ir", "power")).0, ("power 2".into(), 2));
+    // It goes where the program says, and the ones after it move on.
+    let path = "/ext/infrared/New.ir";
+    let first = InfraredSave { path, button: "Exit", position: 1, is_numbered: false, ..new };
+    assert_eq!(does(&mut port, &Request::InfraredSave(first)).0, ("Exit".into(), 1));
+    let screen = does(&mut port, &Request::InfraredSave(first)).1;
+    assert!(screen.contains("Not saved") && screen.contains("Name in use"), "{screen}");
+    port.press(&[Key::Back]);
+    assert_eq!(names(&port, "infrared/New.ir"), ["Exit", "Power", "power 2"]);
     for (path, button) in [("/ext/infrared/New.txt", "Power"), (TV, " Power"), (TV, "Two\nlines")] {
         assert_eq!(port.ask_for(&save(path, button)), Err(ProblemCode::Invalid));
     }
@@ -957,6 +964,55 @@ fn a_program_adds_a_button_and_changes_one() {
     assert!(port.world.file(ON_CARD).is_some_and(|file| file.contains("frequency: 40000")));
     assert_eq!(port.ask_for(&Request::InfraredEdit(edit("On", Nothing))), Err(ProblemCode::Invalid));
     assert_eq!(port.ask_for(&Request::InfraredEdit(edit("On", Move))), Err(ProblemCode::Invalid));
+    assert!(port.world.plays().is_empty());
+}
+
+/// An agent that finds a code on the web, or that tidies up a remote that was learned as it came.
+#[test]
+fn a_program_replaces_a_signal_and_recognizes_recordings() {
+    let mut port = Port::new();
+    let edit = |button, change| InfraredEdit { path: TV, button, change, ..Default::default() };
+    let does = |port: &mut Port, request: &Request<'_>| {
+        port.ask_for(request).expect("nothing goes on");
+        port.wait(100);
+        let rows = match port.device.shell.found() {
+            JobFound::InfraredEdit(InfraredSignals { rows, .. }) => rows.to_owned(),
+            JobFound::InfraredSave(_) => String::new(),
+            _ => panic!("{}", port.read()),
+        };
+        port.wait(3000);
+        rows
+    };
+    use InfraredEditChange::{Recognize, Replace};
+    let raw = |message| -> String {
+        let pulses = Signal::Known(message).play(false).skip(1);
+        pulses.map(|pulse| format!("{} ", pulse.length())).collect()
+    };
+    // With something after it, the recording says more than the protocol does.
+    let (whole, more) = (raw(nec(0x33)), format!("{}40000 600 500 600 500 600 500", raw(nec(0x44))));
+    let sent = InfraredEdit { new_timings: &whole, ..edit("Power", Replace) };
+    let rows = does(&mut port, &Request::InfraredEdit(sent));
+    assert!(rows.starts_with("1 NEC 0x04 0x33 38000 67 Power\n2 NEC 0x04 0x02 - - Vol_up"), "{rows}");
+    let sent = InfraredEdit { new_protocol: "SIRC", new_address: 1, new_command: 0x15, ..edit("Mute", Replace) };
+    assert!(does(&mut port, &Request::InfraredEdit(sent)).contains("4 SIRC 0x01 0x15 - - Mute"));
+    let save = InfraredSave { path: TV, button: "Lamp", timings: &more, carrier: 36_000, ..Default::default() };
+    does(&mut port, &Request::InfraredSave(save));
+
+    let before = port.world.file(ON_CARD).expect("it is there");
+    let rows = does(&mut port, &Request::InfraredEdit(edit("Lamp", Recognize)));
+    assert!(rows.contains("36000") && port.world.file(ON_CARD).as_ref() == Some(&before), "{rows}");
+    let rows = does(&mut port, &Request::InfraredEdit(edit("", Recognize)));
+    assert!(rows.starts_with("1 NEC 0x04 0x33 - - Power\n"), "{rows}");
+    let after = port.world.file(ON_CARD).expect("it is there");
+    let (_, rest) = before.split_once("#\nname: Vol_up").expect("it is there");
+    assert!(after.ends_with(rest), "{after}");
+    for wrong in [
+        edit("", Replace),
+        edit("Power", Replace),
+        InfraredEdit { new_protocol: "NEC", new_timings: "500 500", ..edit("Power", Replace) },
+    ] {
+        assert_eq!(port.ask_for(&Request::InfraredEdit(wrong)), Err(ProblemCode::Invalid));
+    }
     assert!(port.world.plays().is_empty());
 }
 

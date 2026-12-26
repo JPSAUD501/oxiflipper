@@ -1,6 +1,6 @@
 {
   "name": "infrared.save",
-  "description": "Adds a button to the end of a remote. When there is no such file, it is made.",
+  "description": "Adds a button to a remote. When there is no such file, it is made.",
   "effect": "CHANGES",
   "longestMs": 60000,
   "isPlanned": true,
@@ -18,7 +18,8 @@
       },
       "protocol": {
         "type": "string",
-        "maxLength": 32
+        "maxLength": 32,
+        "description": "What it sends: a protocol with its address and command, or `timings`, as in \"infrared.send\"."
       },
       "address": {
         "type": "integer",
@@ -29,12 +30,36 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295
+      },
+      "timings": {
+        "type": "string",
+        "maxLength": 600,
+        "description": "There is room for about 130. More is answered with TOO_LONG: write them to a file."
+      },
+      "carrier": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "duty": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "position": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Its place among the others, from 1. 0 is after the last one."
+      },
+      "is_numbered": {
+        "type": "boolean",
+        "description": "When another button has the name, it gets the next one that is free, such as \"Power 2\". If not, the answer is EXISTS."
       }
     },
     "required": [
       "path",
-      "button",
-      "protocol"
+      "button"
     ],
     "additionalProperties": false
   },
@@ -44,11 +69,18 @@
       "button": {
         "type": "string",
         "maxLength": 80,
-        "description": "The name that it got. One that is taken gets a number, such as \"Power 2\"."
+        "description": "The name that it got."
+      },
+      "position": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Its place, from 1."
       }
     },
     "required": [
-      "button"
+      "button",
+      "position"
     ]
   }
 }

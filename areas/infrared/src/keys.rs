@@ -8,7 +8,7 @@ use crate::{
     Held, What,
     button::{Button, Buttons, Climate, Climates, Kind, Reader},
     words,
-    work::row,
+    work::{Edit, row},
 };
 
 /// How many buttons of one remote there is room for, and how many bytes for all their names.
@@ -449,6 +449,8 @@ pub enum Keys {
     /// Of many devices, so each name is there many times.
     Library(Names),
     Learned(Learned),
+    /// Nobody looked which there are. A program wants this changed.
+    Asked(Edit),
 }
 
 impl Keys {
@@ -456,13 +458,14 @@ impl Keys {
         match self {
             Self::Saved(names) | Self::Library(names) => names.count,
             Self::Learned(learned) => learned.count(),
+            Self::Asked(_) => 0,
         }
     }
 
     pub fn names(&self) -> Option<&Names> {
         match self {
             Self::Saved(names) | Self::Library(names) => Some(names),
-            Self::Learned(_) => None,
+            Self::Learned(_) | Self::Asked(_) => None,
         }
     }
 
@@ -473,6 +476,7 @@ impl Keys {
                 Mark::Group(_) => None,
             },
             Self::Learned(learned) => learned.all().nth(at).map(|(_, heard)| What::Learned(heard)),
+            Self::Asked(_) => None,
         }
     }
 
@@ -481,13 +485,14 @@ impl Keys {
         match self {
             Self::Saved(names) | Self::Library(names) => Line::of(names.name(at)),
             Self::Learned(learned) => learned.all().nth(at).map_or(Line::default(), |(slot, _)| learned.name(slot)),
+            Self::Asked(_) => Line::default(),
         }
     }
 
     pub fn button(&self, at: usize) -> Option<Button> {
         match self {
             Self::Saved(names) | Self::Library(names) => Button::named(names.name(at)),
-            Self::Learned(_) => Button::named(self.name(at).as_str()),
+            Self::Learned(_) | Self::Asked(_) => Button::named(self.name(at).as_str()),
         }
     }
 

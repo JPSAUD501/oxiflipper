@@ -1,6 +1,6 @@
 {
   "name": "infrared.edit",
-  "description": "Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are then, and the new revision.",
+  "description": "Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are then, and the new revision. To keep the old file too, make a copy with \"file.copy\" first.",
   "effect": "REPLACES",
   "longestMs": 60000,
   "isPlanned": true,
@@ -24,9 +24,11 @@
           "RENAME",
           "MOVE",
           "DELETE",
-          "CARRIER"
+          "CARRIER",
+          "REPLACE",
+          "RECOGNIZE"
         ],
-        "description": "RENAME: To `name`. One that another button has is answered with EXISTS. MOVE: To `position`. DELETE: The button is gone for good. CARRIER: A recording gets `carrier`. Nobody hears which one it had, so what the file says is a guess."
+        "description": "RENAME: To `name`. One that another button has is answered with EXISTS. MOVE: To `position`. DELETE: The button is gone for good. CARRIER: A recording gets `carrier`. Nobody hears which one it had, so what the file says is a guess. REPLACE: It sends something else, and keeps its name and its place. RECOGNIZE: A recording of nothing but what one protocol says becomes that protocol, with its address and command. Any other signal stays as it is. Without a `button`, all of them do, also those of a library."
       },
       "name": {
         "type": "string",
@@ -42,18 +44,41 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "In hertz, from 10000 to 1000000."
+        "description": "In hertz, from 10000 to 1000000. For REPLACE it is that of the timings, and 0 is 38000."
       },
       "revision": {
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
         "description": "Of what was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any."
+      },
+      "new_protocol": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "For REPLACE, what it sends from now on, as in \"infrared.save\"."
+      },
+      "new_address": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "new_command": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "new_timings": {
+        "type": "string",
+        "maxLength": 600
+      },
+      "duty": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
       }
     },
     "required": [
-      "path",
-      "button"
+      "path"
     ],
     "additionalProperties": false
   },

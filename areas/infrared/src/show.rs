@@ -19,7 +19,7 @@ use crate::{
         Pressed, ROOT, Screen, Sent, Source, VERTICAL, Wanted, Write,
     },
     words,
-    work::HearAs,
+    work::{Given, HearAs},
 };
 
 type See<'a> = Sight<'a, Options>;
@@ -271,11 +271,11 @@ impl Infrared {
                     Wanted::Named(name) if !name.as_str().is_empty() => {
                         Line::from_format(format_args!("{}, {}", title.as_str(), name.as_str()))
                     }
-                    Wanted::Message(message) => {
+                    Wanted::Given(Given::Message(message)) => {
                         let (address, command) = (message.address(), message.command());
                         Line::from_format(format_args!("{} {address:02X} {command:02X}", message.protocol().name()))
                     }
-                    Wanted::Raw(carrier, _) => kilohertz(carrier.frequency),
+                    Wanted::Given(Given::Raw(carrier, _)) => kilohertz(carrier.frequency),
                     Wanted::Named(_) => title,
                 };
                 let message = Message {
@@ -291,7 +291,7 @@ impl Infrared {
                 let title = self.title(sight.language());
                 let (name, words) = match asked {
                     Asked::List { .. } | Asked::Libraries { .. } => ("reading", words::READING),
-                    Asked::Add | Asked::Edit(..) => ("saving", words::SAVING),
+                    Asked::Edit(_) => ("saving", words::SAVING),
                 };
                 to.view(name, &View::new(Name(title.as_str()), Content::Loading(sight.say(words))));
             }

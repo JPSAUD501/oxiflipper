@@ -3241,11 +3241,18 @@
               "button": {
                 "type": "string",
                 "maxLength": 80,
-                "description": "The name that it got. One that is taken gets a number, such as \"Power 2\"."
+                "description": "The name that it got."
+              },
+              "position": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Its place, from 1."
               }
             },
             "required": [
-              "button"
+              "button",
+              "position"
             ]
           },
           "infrared_edit": {

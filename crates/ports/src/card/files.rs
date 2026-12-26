@@ -93,29 +93,9 @@ impl<'p> Files<'p> {
         &mut self,
         file: &mut File,
         from: text::Place,
-        mut each: impl FnMut(Part<'_>) -> ControlFlow<T>,
+        each: impl FnMut(Part<'_>) -> ControlFlow<T>,
     ) -> Result<ControlFlow<T>, Error> {
-        let mut reader = Reader::<256>::at(from);
-        let mut at = u64::from(from.offset);
-        loop {
-            let mut flow = ControlFlow::Continue(());
-            let mut into = |mut bytes: &[u8]| {
-                while flow.is_continue()
-                    && let Some(part) = reader.next(&mut bytes)
-                {
-                    flow = each(part);
-                }
-            };
-            let answer = self.ask(Ask::Read { file, at, room: ROOM, into: &mut into }).await?;
-            let Answer::Count(count) = answer else { return Err(MIXED_UP) };
-            if flow.is_break() {
-                return Ok(flow);
-            }
-            if count == 0 {
-                return Ok(reader.finish().map_or(ControlFlow::Continue(()), each));
-            }
-            at += count as u64;
-        }
+        read_text(self.card, file, from, each).await
     }
 
     /// Writes to a place of a file. It can end after a part of the bytes, when the card is pulled out or this is dropped.
@@ -209,6 +189,36 @@ async fn read(card: &dyn Card, file: &mut File, at: u64, into: &mut [u8]) -> Res
     Ok(done)
 }
 
+async fn read_text<T>(
+    card: &dyn Card,
+    file: &mut File,
+    from: text::Place,
+    mut each: impl FnMut(Part<'_>) -> ControlFlow<T>,
+) -> Result<ControlFlow<T>, Error> {
+    let mut reader = Reader::<256>::at(from);
+    let mut at = u64::from(from.offset);
+    loop {
+        let mut flow = ControlFlow::Continue(());
+        let mut into = |mut bytes: &[u8]| {
+            while flow.is_continue()
+                && let Some(part) = reader.next(&mut bytes)
+            {
+                flow = each(part);
+            }
+        };
+        let Answer::Count(count) = wait(card, Ask::Read { file, at, room: ROOM, into: &mut into }).await? else {
+            return Err(MIXED_UP);
+        };
+        if flow.is_break() {
+            return Ok(flow);
+        }
+        if count == 0 {
+            return Ok(reader.finish().map_or(ControlFlow::Continue(()), each));
+        }
+        at += count as u64;
+    }
+}
+
 /// Waits for the answer, and takes the question back when this is dropped.
 async fn wait(card: &dyn Card, ask: Ask<'_>) -> Result<Answer, Error> {
     struct Waiting<'c>(Option<&'c dyn Card>);
@@ -294,6 +304,16 @@ impl Saving<'_> {
     /// Reads from another file on the way.
     pub async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
         read(self.card, file, at, into).await
+    }
+
+    /// As [`Files::read_text`], on the way.
+    pub async fn read_text<T>(
+        &mut self,
+        file: &mut File,
+        from: text::Place,
+        each: impl FnMut(Part<'_>) -> ControlFlow<T>,
+    ) -> Result<ControlFlow<T>, Error> {
+        read_text(self.card, file, from, each).await
     }
 
     /// The file is there.

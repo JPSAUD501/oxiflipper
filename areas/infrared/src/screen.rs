@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Icon, Key, Keyboard, Line, Scroll, Text};
-use oxiflipper_infrared::Message;
-use oxiflipper_signal::Carrier;
 use oxiflipper_ui::{Both, Choice};
 
 use crate::{
     Looks, Trouble,
     button::{Button, Kind},
     words,
-    work::{Edit, How, Lengths, NAME},
+    work::{Given, How, NAME},
 };
 
 pub enum Screen {
@@ -175,12 +173,10 @@ pub enum Screen {
 pub enum Wanted {
     /// The button of the remote that is open.
     Named(Text<NAME>),
-    Message(Message),
-    Raw(Carrier, Lengths),
+    Given(Given),
 }
 
 /// What a program asked for that has no other screen.
-#[allow(clippy::large_enum_variant, reason = "there is no heap to put the name in")]
 pub enum Asked {
     List {
         name: Text<NAME>,
@@ -189,10 +185,8 @@ pub enum Asked {
     Libraries {
         from: u32,
     },
-    /// The button that is learned, in the remote that is open or a new one.
-    Add,
-    /// With the revision that the program read.
-    Edit(Edit, u32),
+    /// What [`Keys::Asked`](crate::keys::Keys) says, with the revision that the program read.
+    Edit(u32),
 }
 
 #[derive(Clone, Copy)]

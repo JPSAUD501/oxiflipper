@@ -23,7 +23,7 @@ use crate::{
     keys::{Heard, Learned, MOST, Purpose, State},
     light::{Out, Unlit, find},
     screen::{LIBRARIES, Library},
-    work::{Edit, How, ROWS, To, What, Which, Work, row},
+    work::{Edit, Given, How, ROWS, To, What, Which, Work, row},
 };
 
 const CARD: &str = "/ext/";
@@ -136,11 +136,11 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
         }
         Work::Edit { path, edit, revision } => {
             let path = path.as_str();
-            let saved = match stop.race(|| change(&mut files, path, edit, *revision, held)).await {
+            let saved = match stop.race(|| change(&mut files, path, edit, *revision, held, tell)).await {
                 Ok(Ok(saving)) => Ok(saving.finish().await.map_err(Failure::from)),
                 other => other.map(|saving| saving.map(drop)),
             };
-            if let (Ok(Ok(())), Some(_)) = (&saved, revision) {
+            if let (Ok(Ok(())), Some(_), false) = (&saved, revision, matches!(edit, Edit::Insert { .. })) {
                 // It is changed, also when nobody can say what is there now.
                 let _ = stop.race(|| facts(&mut files, path, "", 1, held, tell)).await;
             }
@@ -205,15 +205,31 @@ struct Entry {
 
 /// The first signal from this place on. A recording that is longer than `lengths` is broken.
 async fn next(files: &mut Files<'_>, file: &mut File, from: Place, lengths: &mut [u32]) -> Result<Option<Entry>> {
-    let mut reader = SignalReader::new(lengths);
-    let mut entry: Option<Entry> = None;
-    let mut kept = None;
-    let mut before = 0;
-    let see = |part: Part<'_>| {
-        match (name(&part), &mut entry) {
+    let mut reading = Reading::new(lengths);
+    let next = files.read_text(file, from, |part| reading.see(&part)).await?.break_value();
+    Ok(reading.finish(next))
+}
+
+/// What was read so far of one signal.
+struct Reading<'l> {
+    reader: SignalReader<'l>,
+    entry: Option<Entry>,
+    kept: Option<core::result::Result<Kept, oxiflipper_files::Error>>,
+    /// Where the file said last which device it is of.
+    model: u32,
+}
+
+impl<'l> Reading<'l> {
+    fn new(lengths: &'l mut [u32]) -> Self {
+        Self { reader: SignalReader::new(lengths), entry: None, kept: None, model: 0 }
+    }
+
+    /// It breaks with the place of the next signal.
+    fn see(&mut self, part: &Part<'_>) -> ControlFlow<Place> {
+        match (name(part), &mut self.entry) {
             (Some(_), Some(_)) => return ControlFlow::Break(part.place),
             (Some(name), None) => {
-                entry = Some(Entry {
+                self.entry = Some(Entry {
                     name: Line::of(name),
                     place: part.place,
                     kept: Err(oxiflipper_files::Error {
@@ -225,7 +241,7 @@ async fn next(files: &mut Files<'_>, file: &mut File, from: Place, lengths: &mut
                     end: 0,
                     is_closed: false,
                     next: None,
-                    models: [before, 0],
+                    models: [self.model, 0],
                 });
             }
             (None, Some(entry)) => match part.field {
@@ -234,28 +250,30 @@ async fn next(files: &mut Files<'_>, file: &mut File, from: Place, lengths: &mut
                 None if model(part.raw).is_some() => entry.models[1] = part.place.offset,
                 None => {}
             },
-            (None, None) if model(part.raw).is_some() => before = part.place.offset,
+            (None, None) if model(part.raw).is_some() => self.model = part.place.offset,
             (None, None) => {}
         }
-        if let Some(entry) = &mut entry {
+        if let Some(entry) = &mut self.entry {
             if part.field.is_some() {
                 (entry.end, entry.is_closed) = (part.end(), part.raw.ends_with(b"\n"));
             }
-            match reader.read(&part) {
-                _ if kept.is_some() => {}
+            match self.reader.read(part) {
+                _ if self.kept.is_some() => {}
                 Ok(None) => {}
-                Ok(Some(Signal::Known(message))) => kept = Some(Ok(Kept::Known(message))),
-                Ok(Some(Signal::Raw(raw))) => kept = Some(Ok(Kept::Raw(raw.carrier(), raw.lengths().len()))),
-                Err(error) => kept = Some(Err(error)),
+                Ok(Some(Signal::Known(message))) => self.kept = Some(Ok(Kept::Known(message))),
+                Ok(Some(Signal::Raw(raw))) => self.kept = Some(Ok(Kept::Raw(raw.carrier(), raw.lengths().len()))),
+                Err(error) => self.kept = Some(Err(error)),
             }
         }
         ControlFlow::Continue(())
-    };
-    let next = files.read_text(file, from, see).await?.break_value();
-    let Some(entry) = entry else { return Ok(None) };
-    let missing = reader.finish().map(Err);
-    let kept = kept.or(missing).unwrap_or(entry.kept);
-    Ok(Some(Entry { kept, next, ..entry }))
+    }
+
+    fn finish(mut self, next: Option<Place>) -> Option<Entry> {
+        let entry = self.entry?;
+        let missing = self.reader.finish().map(Err);
+        let kept = self.kept.or(missing).unwrap_or(entry.kept);
+        Some(Entry { kept, next, ..entry })
+    }
 }
 
 const FNV: u32 = 0x811C_9DC5;
@@ -958,7 +976,7 @@ async fn send(
         return go_out(unlit, &signal, how, is_toggled, stop, tell).await;
     }
     let found = match what {
-        What::Learned(_) | What::Message(_) | What::Raw(..) => None,
+        What::Learned(_) | What::Given(_) => None,
         What::Saved { path, place } => {
             let mut file = files.open(path_of(path.as_str())?).await?;
             Some(next(files, &mut file, *place, held.room()).await?.ok_or(Reason::Gone)?)
@@ -973,14 +991,20 @@ async fn send(
     };
     let signal = match (found, what) {
         (Some(entry), _) => entry.kept?.signal(held),
-        (None, What::Message(message)) => Some(Signal::Known(*message)),
-        (None, What::Raw(carrier, lengths)) => {
-            let count = held.room().iter_mut().zip(lengths.iter()).map(|(place, length)| *place = length).count();
-            held.recorded(*carrier, count).map(Signal::Raw)
-        }
+        (None, What::Given(signal)) => given(signal, held),
         (None, _) => None,
     };
     go_out(unlit, &signal.ok_or(Reason::Gone)?, how, is_toggled, stop, tell).await
+}
+
+fn given<'h>(signal: &Given, held: &'h mut Held) -> Option<Signal<'h>> {
+    match signal {
+        Given::Message(message) => Some(Signal::Known(*message)),
+        Given::Raw(carrier, lengths) => {
+            let count = held.room().iter_mut().zip(lengths.iter()).map(|(place, length)| *place = length).count();
+            held.recorded(*carrier, count).map(Signal::Raw)
+        }
+    }
 }
 
 async fn go_out(
@@ -1140,17 +1164,11 @@ async fn save<'f>(
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<Saving<'f>>> {
-    let (To::New(path) | To::Path(path) | To::Either(path)) = to;
+    let (To::New(path) | To::Path(path)) = to;
     let path = path.as_str();
-    let is_new = match to {
-        To::New(_) if !is_free(files, path, tell).await? => return Ok(None),
-        To::New(_) => true,
-        To::Path(_) => false,
-        To::Either(_) => matches!(files.stat(path_of(path)?).await, Err(Error::NotFound)),
-    };
-    if is_new {
-        if let To::Either(_) = to {
-            say_name(learned, 1, tell).await;
+    if let To::New(_) = to {
+        if !is_free(files, path, tell).await? {
+            return Ok(None);
         }
         let mut old = from_draft(files, learned, held).await?;
         let mut saving = files.save(path_of(path)?).await?;
@@ -1168,9 +1186,6 @@ async fn save<'f>(
         return Err(Reason::NotInfrared.into());
     }
     let numbers = numbers(files, &mut file, learned).await?;
-    if let To::Either(_) = to {
-        say_name(learned, numbers[0], tell).await;
-    }
     let size = files.stat(path_of(path)?).await?.size;
     let mut last = *b"\n";
     files.read(&mut file, size.saturating_sub(1), &mut last).await?;
@@ -1182,12 +1197,6 @@ async fn save<'f>(
     }
     add(&mut saving, learned, held, &mut old, &numbers).await?;
     Ok(Some(saving))
-}
-
-async fn say_name(learned: &Learned, number: u32, tell: &Tell<'_, Found>) {
-    if let Some((slot, _)) = learned.all().next() {
-        tell.fact(Found::Added(numbered(&learned.name(slot), number))).await;
-    }
 }
 
 /// The name of a new button, or the same with this number when the remote has one with that name.
@@ -1288,6 +1297,7 @@ async fn change<'f>(
     edit: &Edit,
     wanted: Option<u32>,
     held: &mut Held,
+    tell: &Tell<'_, Found>,
 ) -> Result<Saving<'f>> {
     if let Some(wanted @ 1..) = wanted {
         let mut file = files.open(path_of(path)?).await?;
@@ -1295,13 +1305,27 @@ async fn change<'f>(
             return Err(Reason::Changed.into());
         }
     }
-    let (Edit::Rename { which, .. } | Edit::Delete { which } | Edit::Move { which, .. } | Edit::Carrier { which, .. }) =
-        edit;
+    let which = match edit {
+        Edit::Insert { name, is_numbered, signal, at } => {
+            return insert(files, path, (name, *is_numbered), signal, *at, held, tell).await;
+        }
+        Edit::Recognize { which } => which.as_ref(),
+        Edit::Replace { which, .. }
+        | Edit::Rename { which, .. }
+        | Edit::Delete { which }
+        | Edit::Move { which, .. }
+        | Edit::Carrier { which, .. } => Some(which),
+    };
     let at = match which {
-        Which::At(at) => *at,
-        Which::Named(name) => named(files, path, name.as_str(), held).await?.0,
+        Some(Which::At(at)) => *at,
+        Some(Which::Named(name)) => named(files, path, name.as_str(), held).await?.0,
+        None => return recognize(files, path, None, held).await,
     };
     let change = match edit {
+        Edit::Insert { .. } | Edit::Recognize { .. } => return recognize(files, path, Some(at), held).await,
+        Edit::Replace { signal, .. } => {
+            return replace(files, path, at, given(signal, held).ok_or(Reason::Gone)?).await;
+        }
         Edit::Rename { name, .. } => {
             if is_taken(files, path, at, name.as_str()).await? {
                 return Err(Reason::Taken.into());
@@ -1329,6 +1353,80 @@ async fn change<'f>(
     let mut pieces = editor.pieces().ok_or(Reason::Gone)?;
     let mut saving = files.save(path_of(path)?).await?;
     saving.write_pieces(&mut file, &mut pieces).await?;
+    Ok(saving)
+}
+
+/// A new button, in a new remote when there is none.
+async fn insert<'f>(
+    files: &'f mut Files<'_>,
+    path: &str,
+    (name, is_numbered): (&Line, bool),
+    signal: &Given,
+    at: usize,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) -> Result<Saving<'f>> {
+    let mut file = match files.open(path_of(path)?).await {
+        Err(Error::NotFound) => {
+            tell.fact(Found::Added { name: name.clone(), position: 1 }).await;
+            let signal = given(signal, held).ok_or(Reason::Gone)?;
+            let mut saving = files.save(path_of(path)?).await?;
+            saving.write_text(header(KINDS[0].name, 1)).await?;
+            saving.write_text(signal.lines(name.as_str())).await?;
+            return Ok(saving);
+        }
+        file => file?,
+    };
+    let mut free = name.clone();
+    for number in 2.. {
+        if !is_taken(files, path, usize::MAX, free.as_str()).await? {
+            break;
+        }
+        if !is_numbered {
+            return Err(Reason::Taken.into());
+        }
+        free = numbered(name, number);
+    }
+    let signal = given(signal, held).ok_or(Reason::Gone)?;
+    let editor = scan(files, &mut file, Change::Insert { at, name: free.as_str(), signal }).await?;
+    tell.fact(Found::Added { name: free.clone(), position: at.min(editor.count()) as u32 + 1 }).await;
+    let mut pieces = editor.pieces().ok_or(Reason::Gone)?;
+    let mut saving = files.save(path_of(path)?).await?;
+    saving.write_pieces(&mut file, &mut pieces).await?;
+    Ok(saving)
+}
+
+/// Writes the recordings that are nothing but a message of a protocol as that message: this one, or all.
+async fn recognize<'f>(
+    files: &'f mut Files<'_>,
+    path: &str,
+    only: Option<usize>,
+    held: &mut Held,
+) -> Result<Saving<'f>> {
+    let mut file = files.open(path_of(path)?).await?;
+    kind(files, &mut file).await?;
+    let size = files.stat(path_of(path)?).await?.size;
+    let mut saving = files.save(path_of(path)?).await?;
+    let (mut from, mut copied) = (Some(Place::START), 0);
+    for at in 0.. {
+        let Some(place) = from else { break };
+        let mut reading = Reading::new(held.room());
+        let next = saving.read_text(&mut file, place, |part| reading.see(&part)).await?.break_value();
+        let Some(entry) = reading.finish(next) else { break };
+        from = entry.next;
+        if only.is_none_or(|only| only == at)
+            && let Ok(kept) = entry.kept
+            && let Some(Signal::Raw(raw)) = kept.signal(held)
+            && let Some(message) = raw.only_message()
+        {
+            let start = u64::from(entry.place.offset + entry.named);
+            saving.copy(&mut file, copied..start).await?;
+            // The name is there.
+            saving.write_text(Signal::Known(message).lines("").into_iter().skip(2)).await?;
+            copied = entry.end.into();
+        }
+    }
+    saving.copy(&mut file, copied..size).await?;
     Ok(saving)
 }
 

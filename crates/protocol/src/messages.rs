@@ -5375,14 +5375,23 @@ pub mod oxi {
         }
     }
 
-    /// Adds a button to the end of a remote. When there is no such file, it is made.
+    /// Adds a button to a remote. When there is no such file, it is made.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct InfraredSave<'a> {
         pub path: &'a str,
         pub button: &'a str,
+        /// What it sends: a protocol with its address and command, or `timings`, as in "infrared.send".
         pub protocol: &'a str,
         pub address: u32,
         pub command: u32,
+        /// There is room for about 130. More is answered with TOO_LONG: write them to a file.
+        pub timings: &'a str,
+        pub carrier: u32,
+        pub duty: u32,
+        /// Its place among the others, from 1. 0 is after the last one.
+        pub position: u32,
+        /// When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
+        pub is_numbered: bool,
     }
 
     impl<'a> Read<'a> for InfraredSave<'a> {
@@ -5393,6 +5402,11 @@ pub mod oxi {
                 3 => self.protocol = value.text(32)?,
                 4 => self.address = value.uint32()?,
                 5 => self.command = value.uint32()?,
+                6 => self.timings = value.text(600)?,
+                7 => self.carrier = value.uint32()?,
+                8 => self.duty = value.uint32()?,
+                9 => self.position = value.uint32()?,
+                10 => self.is_numbered = value.number()? != 0,
                 _ => {}
             }
             Ok(())
@@ -5401,17 +5415,20 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct InfraredSaveResult<'a> {
-        /// The name that it got. One that is taken gets a number, such as "Power 2".
+        /// The name that it got.
         pub button: &'a str,
+        /// Its place, from 1.
+        pub position: u32,
     }
 
     impl Write for InfraredSaveResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.button, 80);
+            to.number(2, u64::from(self.position));
         }
     }
 
-    /// Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are then, and the new revision.
+    /// Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are then, and the new revision. To keep the old file too, make a copy with "file.copy" first.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct InfraredEdit<'a> {
         pub path: &'a str,
@@ -5421,10 +5438,16 @@ pub mod oxi {
         pub name: &'a str,
         /// From 1.
         pub position: u32,
-        /// In hertz, from 10000 to 1000000.
+        /// In hertz, from 10000 to 1000000. For REPLACE it is that of the timings, and 0 is 38000.
         pub carrier: u32,
         /// Of what was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
         pub revision: u32,
+        /// For REPLACE, what it sends from now on, as in "infrared.save".
+        pub new_protocol: &'a str,
+        pub new_address: u32,
+        pub new_command: u32,
+        pub new_timings: &'a str,
+        pub duty: u32,
     }
 
     impl<'a> Read<'a> for InfraredEdit<'a> {
@@ -5437,6 +5460,11 @@ pub mod oxi {
                 5 => self.position = value.uint32()?,
                 6 => self.carrier = value.uint32()?,
                 7 => self.revision = value.uint32()?,
+                8 => self.new_protocol = value.text(32)?,
+                9 => self.new_address = value.uint32()?,
+                10 => self.new_command = value.uint32()?,
+                11 => self.new_timings = value.text(600)?,
+                12 => self.duty = value.uint32()?,
                 _ => {}
             }
             Ok(())
@@ -5455,6 +5483,10 @@ pub mod oxi {
         Delete = 3,
         /// A recording gets `carrier`. Nobody hears which one it had, so what the file says is a guess.
         Carrier = 4,
+        /// It sends something else, and keeps its name and its place.
+        Replace = 5,
+        /// A recording of nothing but what one protocol says becomes that protocol, with its address and command. Any other signal stays as it is. Without a `button`, all of them do, also those of a library.
+        Recognize = 6,
     }
 
     impl TryFrom<Value<'_>> for InfraredEditChange {
@@ -5467,6 +5499,8 @@ pub mod oxi {
                 2 => Self::Move,
                 3 => Self::Delete,
                 4 => Self::Carrier,
+                5 => Self::Replace,
+                6 => Self::Recognize,
                 _ => return Err(Broken::Value),
             })
         }

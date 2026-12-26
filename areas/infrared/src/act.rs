@@ -387,7 +387,7 @@ impl Infrared {
             (_, Naming::New(_)) if row == 0 => Some(Offer::Own),
             (Keys::Learned(learned), _) => named(learned),
             (Keys::Saved(names), _) => named(&Learned::more_for(names)),
-            (Keys::Library(_), _) => None,
+            (Keys::Library(_) | Keys::Asked(_), _) => None,
         }
     }
 
@@ -1041,20 +1041,16 @@ impl Infrared {
             Screen::Sending { what, how } => {
                 let what = match what {
                     Wanted::Named(name) => What::Named { path: path(), name: name.clone() },
-                    Wanted::Message(message) => What::Message(*message),
-                    Wanted::Raw(carrier, lengths) => What::Raw(*carrier, lengths.clone()),
+                    Wanted::Given(signal) => What::Given(signal.clone()),
                 };
                 Some(send(what, *how))
             }
             Screen::Asked(Asked::List { name, from }) => {
                 Some(Work::List { path: path(), name: name.clone(), from: *from })
             }
-            Screen::Asked(Asked::Add) => {
-                let Keys::Learned(learned) = &self.keys else { return None };
-                Some(Work::Save { to: To::Either(path()), learned: learned.clone() })
-            }
             Screen::Asked(Asked::Libraries { from }) => Some(Work::Libraries { from: *from }),
-            Screen::Asked(Asked::Edit(edit, revision)) => {
+            Screen::Asked(Asked::Edit(revision)) => {
+                let Keys::Asked(edit) = &self.keys else { return None };
                 Some(Work::Edit { path: path(), edit: edit.clone(), revision: Some(*revision) })
             }
             _ => None,
@@ -1135,7 +1131,7 @@ impl Infrared {
             Screen::Asked(asked) => {
                 let heading = match asked {
                     Asked::List { .. } | Asked::Libraries { .. } => words::READ,
-                    Asked::Add | Asked::Edit(..) => words::SAVED,
+                    Asked::Edit(_) => words::SAVED,
                 };
                 let body = oxiflipper_ui::Both("", "");
                 self.opened(Screen::Done { heading, body, then: Goal::Leave })
@@ -1233,12 +1229,10 @@ impl Infrared {
             Screen::Tried { at, number, .. } => (words::NOT_SENT, Goal::Tried { at: *at, number: *number }),
             Screen::Sending { .. } => (words::NOT_SENT, Goal::Leave),
             Screen::Asked(Asked::List { .. } | Asked::Libraries { .. }) => (words::NOT_READ, Goal::Leave),
-            Screen::Asked(Asked::Add) => {
-                // The program still has it.
-                self.keys = Keys::Learned(Learned::new(Kind::Any));
-                (words::NOT_SAVED, Goal::Leave)
-            }
-            Screen::Asked(Asked::Edit(..)) => (words::NOTHING_CHANGED, Goal::Leave),
+            Screen::Asked(Asked::Edit(_)) => match self.keys {
+                Keys::Asked(Edit::Insert { .. }) => (words::NOT_SAVED, Goal::Leave),
+                _ => (words::NOTHING_CHANGED, Goal::Leave),
+            },
             _ => return Change::Stay.into(),
         };
         let at = match (work, &self.keys) {

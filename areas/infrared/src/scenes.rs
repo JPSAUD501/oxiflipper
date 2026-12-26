@@ -13,7 +13,7 @@ use crate::{
     keys::{Called, Heard, Keys, Learned, Mark, Names, Slot, State},
     screen::{Asked, Goal, Heading, Layer, Naming, Screen, Sent, Source, Used, Wanted, Write},
     words,
-    work::How,
+    work::{Given, How},
 };
 
 const TV: &str = "/ext/infrared/TV da sala.ir";
@@ -205,7 +205,7 @@ fn remote(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("off", air(3, None, Some(0)));
     let sending = Screen::Sending { what: Wanted::Named(Text::of("Power")), how: How::Times(3) };
     give("", saved(sending, &[]));
-    let code = Message::new(Protocol::Nec, 4, 8).map(Wanted::Message);
+    let code = Message::new(Protocol::Nec, 4, 8).map(|message| Wanted::Given(Given::Message(message)));
     code.into_iter().for_each(|what| give("code", saved(Screen::Sending { what, how: How::Times(1) }, &[])));
     let sent = |is_stopped, number| Infrared {
         gave: Gave { number, ..Gave::default() },

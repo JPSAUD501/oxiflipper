@@ -36,7 +36,7 @@ pub use jobs::{Ports, run};
 pub use keys::{Heard, Learned, State};
 pub use light::{Light, Out};
 pub use screen::Layer;
-pub use work::{Edit, Found, HearAs, How, Looks, Reason, Through, To, Trouble, What, Which, Work};
+pub use work::{Edit, Found, Given, HearAs, How, Looks, Reason, Through, To, Trouble, What, Which, Work};
 
 use keys::{Keys, Mark, Names};
 use screen::{Goal, Heading, LIBRARIES, Naming, Pressed, ROOT, Screen, Sent, Used};
@@ -430,15 +430,14 @@ impl Area for Infrared {
     fn is_unsaved(&self) -> bool {
         match &self.screen {
             Screen::Typing { .. } => true,
-            // It is saved, it waits on the card, or it is of a program that still has it.
+            // It is saved, or it waits on the card.
             Screen::Root { .. }
             | Screen::Kinds { .. }
             | Screen::SetIt
             | Screen::Universal { .. }
             | Screen::Options { .. }
             | Screen::Opening { .. }
-            | Screen::Done { .. }
-            | Screen::Asked(_) => false,
+            | Screen::Done { .. } => false,
             _ => matches!(self.keys, Keys::Learned(_)) && self.keys.count() > 0,
         }
     }
@@ -456,7 +455,9 @@ impl Area for Infrared {
             Some(Operation::InfraredSend) => JobFound::InfraredSend(InfraredSendResult { sent: number }),
             Some(Operation::InfraredTry) => JobFound::InfraredTry(InfraredTryResult { last: number }),
             Some(Operation::InfraredListen) => JobFound::InfraredListen(InfraredSignals { next: 0, ..signals }),
-            Some(Operation::InfraredSave) => JobFound::InfraredSave(InfraredSaveResult { button: text }),
+            Some(Operation::InfraredSave) => {
+                JobFound::InfraredSave(InfraredSaveResult { button: text, position: number })
+            }
             Some(Operation::InfraredEdit) => JobFound::InfraredEdit(signals),
             Some(Operation::InfraredLibraries) => {
                 JobFound::InfraredLibraries(InfraredLibrariesResult { rows: text, next: number })
@@ -523,7 +524,9 @@ impl Infrared {
             (Found::Row(row), ..) => self.gave.add(row.as_str()),
             (Found::More(number), ..) => self.gave.number = number,
             (Found::Revision(revision), ..) => self.gave.revision = revision,
-            (Found::Added(name), ..) => self.gave.text = Text::of(name.as_str()),
+            (Found::Added { name, position }, ..) => {
+                (self.gave.text, self.gave.number) = (Text::of(name.as_str()), position);
+            }
             (Found::Remote(name), Screen::Names { source, .. }, _) => {
                 let source = *source;
                 let offers = self.offers(source, language);

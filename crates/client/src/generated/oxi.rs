@@ -3223,28 +3223,45 @@ pub mod infrared_listen {
         }
     }
 }
-/// Adds a button to the end of a remote. When there is no such file, it is made.
+/// Adds a button to a remote. When there is no such file, it is made.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredSave {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub button: ::prost::alloc::string::String,
+    /// What it sends: a protocol with its address and command, or `timings`, as in "infrared.send".
     #[prost(string, tag = "3")]
     pub protocol: ::prost::alloc::string::String,
     #[prost(uint32, tag = "4")]
     pub address: u32,
     #[prost(uint32, tag = "5")]
     pub command: u32,
+    /// There is room for about 130. More is answered with TOO_LONG: write them to a file.
+    #[prost(string, tag = "6")]
+    pub timings: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "7")]
+    pub carrier: u32,
+    #[prost(uint32, tag = "8")]
+    pub duty: u32,
+    /// Its place among the others, from 1. 0 is after the last one.
+    #[prost(uint32, tag = "9")]
+    pub position: u32,
+    /// When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
+    #[prost(bool, tag = "10")]
+    pub is_numbered: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredSaveResult {
-    /// The name that it got. One that is taken gets a number, such as "Power 2".
+    /// The name that it got.
     #[prost(string, tag = "1")]
     pub button: ::prost::alloc::string::String,
+    /// Its place, from 1.
+    #[prost(uint32, tag = "2")]
+    pub position: u32,
 }
 /// Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are
-/// then, and the new revision.
+/// then, and the new revision. To keep the old file too, make a copy with "file.copy" first.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredEdit {
     #[prost(string, tag = "1")]
@@ -3259,12 +3276,23 @@ pub struct InfraredEdit {
     /// From 1.
     #[prost(uint32, tag = "5")]
     pub position: u32,
-    /// In hertz, from 10000 to 1000000.
+    /// In hertz, from 10000 to 1000000. For REPLACE it is that of the timings, and 0 is 38000.
     #[prost(uint32, tag = "6")]
     pub carrier: u32,
     /// Of what was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
     #[prost(uint32, tag = "7")]
     pub revision: u32,
+    /// For REPLACE, what it sends from now on, as in "infrared.save".
+    #[prost(string, tag = "8")]
+    pub new_protocol: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "9")]
+    pub new_address: u32,
+    #[prost(uint32, tag = "10")]
+    pub new_command: u32,
+    #[prost(string, tag = "11")]
+    pub new_timings: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "12")]
+    pub duty: u32,
 }
 /// Nested message and enum types in `InfraredEdit`.
 pub mod infrared_edit {
@@ -3280,6 +3308,11 @@ pub mod infrared_edit {
         Delete = 3,
         /// A recording gets `carrier`. Nobody hears which one it had, so what the file says is a guess.
         Carrier = 4,
+        /// It sends something else, and keeps its name and its place.
+        Replace = 5,
+        /// A recording of nothing but what one protocol says becomes that protocol, with its address and command. Any other
+        /// signal stays as it is. Without a `button`, all of them do, also those of a library.
+        Recognize = 6,
     }
     impl Change {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -3293,6 +3326,8 @@ pub mod infrared_edit {
                 Self::Move => "MOVE",
                 Self::Delete => "DELETE",
                 Self::Carrier => "CARRIER",
+                Self::Replace => "REPLACE",
+                Self::Recognize => "RECOGNIZE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3303,6 +3338,8 @@ pub mod infrared_edit {
                 "MOVE" => Some(Self::Move),
                 "DELETE" => Some(Self::Delete),
                 "CARRIER" => Some(Self::Carrier),
+                "REPLACE" => Some(Self::Replace),
+                "RECOGNIZE" => Some(Self::Recognize),
                 _ => None,
             }
         }
