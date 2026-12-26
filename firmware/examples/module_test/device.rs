@@ -76,7 +76,8 @@ impl Bench {
                     let mut keyboard = &self.computer;
                     let files = Files::new(&NoCard);
                     let ports = BadusbPorts { files, keyboard: &mut keyboard, clock: &Time, random: &Always(7) };
-                    let job = Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
+                    let job =
+                        Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
                     running.run(&Time, || does::<Badusb>(part, code, job)).await
                 }
                 (Work::Pins(work), Held::Pins(held)) => {
@@ -93,7 +94,8 @@ impl Bench {
                         slot: Slot::new(&NoCard),
                         clock: &Time,
                     };
-                    let job = Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
+                    let job =
+                        Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
                     running.run(&Time, || does::<Pins>(part, code, job)).await
                 }
                 _ => defmt::panic!("a work has the memory of another area"),
@@ -144,7 +146,8 @@ impl<'s> Device<'s> {
 
     pub async fn does_all(&mut self, done: &mut Done) {
         let Bench { computer, header, .. } = self.bench;
-        let request = BadusbType { text: "STRINGLN Hi 5", layout: "", by: BadusbTypeBy::Cable, anyway: false, path: "" };
+        let request =
+            BadusbType { text: "STRINGLN Hi 5", layout: "", by: BadusbTypeBy::Cable, anyway: false, path: "" };
         let order = self.once_there(|device| device.ask(&Request::BadusbType(request))).await;
         self.start(order);
         self.wait(4000).await;

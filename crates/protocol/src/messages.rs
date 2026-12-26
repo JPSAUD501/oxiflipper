@@ -10758,7 +10758,7 @@ pub mod oxi {
     }
 
     /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventStopped {
         pub again_after_ms: u32,
     }

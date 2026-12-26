@@ -5,8 +5,8 @@
 //! What is chance in a number and what every remote of that kind has there are those of upstream (Read,
 //! `applications/main/subghz/helpers/subghz_gen_info.c`), so that a receiver takes this remote as it takes that one.
 
-use oxiflipper_ports::{NoneLeft, Random};
 use oxiflipper_ports::codes::{Code, Codes, Extra, New, Owner, Pace, Preset, Protocol, Radio, Refused, Remote, Secret};
+use oxiflipper_ports::{NoneLeft, Random};
 use oxiflipper_protocol::oxi::{ProblemCode, SubghzKind, SubghzMaker};
 use oxiflipper_ui::{Both, Choice, Stays};
 

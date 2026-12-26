@@ -300,8 +300,7 @@ impl World {
                 }
             }
             Order::Start { job, who, asked } => {
-                let (sends, is_seen) =
-                    (matches!(asked, Request::SignalSend(_)), !matches!(asked, Request::TagRead(_)));
+                let (sends, is_seen) = (matches!(asked, Request::SignalSend(_)), !matches!(asked, Request::TagRead(_)));
                 let index = self.index(&who);
                 let session = self.programs[index].session;
                 assert!(!sends || self.jobs.iter().all(|job| !job.sends), "two send at once");

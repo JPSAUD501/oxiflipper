@@ -12,9 +12,9 @@ use oxiflipper_badusb::Layout;
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Key, Lamps, Name, Report};
 use oxiflipper_ports::{
-    Answer, Ask, Bridge, BridgeNews, Card, Clock, Connected, DoorCode, DoorReader, Drives, Fault, Gone, HeardByte, Holder, Keyboard, Me,
-    ModuleEnd, Modules, NoAnswer, NoneLeft, NotReady, Pin, PinSet, Pins, Power, Pull, Random, SerialBridge, SerialEar, SerialLine, Supply,
-    Taken, Use, Wires,
+    Answer, Ask, Bridge, BridgeNews, Card, Clock, Connected, DoorCode, DoorReader, Drives, Fault, Gone, HeardByte,
+    Holder, Keyboard, Me, ModuleEnd, Modules, NoAnswer, NoneLeft, NotReady, Pin, PinSet, Pins, Power, Pull, Random,
+    SerialBridge, SerialEar, SerialLine, Supply, Taken, Use, Wires,
 };
 use oxiflipper_storage::{Error, Stamp};
 

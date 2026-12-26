@@ -1696,8 +1696,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
 
     /// The person stopped the owner of a job that gets to its end. That may have begun before, for another reason.
     fn is_ending_for_person(&self, job: &Job) -> bool {
-        job.code == ProblemCode::StoppedByPerson
-            || job.by.is_some_and(|by| self.stops.is_stopped(by.place(), self.now))
+        job.code == ProblemCode::StoppedByPerson || job.by.is_some_and(|by| self.stops.is_stopped(by.place(), self.now))
     }
 
     /// Tells each of these to stop.
