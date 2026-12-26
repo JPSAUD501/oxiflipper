@@ -423,6 +423,19 @@
               "left"
             ]
           },
+          "file_pack": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "files"
+            ]
+          },
           "look_themes": {
             "type": "object",
             "properties": {
@@ -715,9 +728,12 @@
                         "PINS",
                         "RADIO",
                         "CARD",
-                        "INTERNET"
+                        "INTERNET",
+                        "ACCESSORY",
+                        "TERMINAL",
+                        "IDENTITY"
                       ],
-                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Whether it sends is in `transmits`. CARD: Reads cards."
+                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Whether it sends is in `transmits`. CARD: Reads cards. ACCESSORY: Is a disk, a serial port or an accessory of its own for a computer or a phone. TERMINAL: Answers commands in the terminal while it is open. IDENTITY: Knows which device this is, out of all that there are."
                     },
                     "is_allowed": {
                       "type": "boolean"
@@ -2027,6 +2043,25 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "trash_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What was deleted and can come back."
+              },
+              "trash_kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "is_locked": {
+                "type": "boolean",
+                "description": "The card says that nothing may be written on it."
+              },
+              "is_blocked": {
+                "type": "boolean",
+                "description": "A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone."
               }
             },
             "required": [
@@ -2040,7 +2075,11 @@
               "revision",
               "serial",
               "made_in_month",
-              "made_in_year"
+              "made_in_year",
+              "trash_count",
+              "trash_kilobytes",
+              "is_locked",
+              "is_blocked"
             ]
           },
           "card_release": {

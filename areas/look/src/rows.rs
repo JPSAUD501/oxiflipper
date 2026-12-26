@@ -11,8 +11,8 @@ use oxiflipper_ui::{
 };
 
 use crate::words::{
-    ALL_THREE, ANIMATIONS, COLORS, EACH, EVERY, FAVORITE, INSTALLED, LIGHT, LOOK, MENU, NEXT, RAINBOW, SHOW_ALL, SPEED,
-    STEP, STRENGTH, THEME,
+    ALL_THREE, ANIMATIONS, COLORS, EACH, EVERY, FAVORITE, INSTALLED, LIGHT, LOOK, MENU, NEXT, RAINBOW, REVERSED,
+    SHOW_ALL, SPEED, STEP, STRENGTH, THEME,
 };
 
 /// A screen with settings.
@@ -36,6 +36,8 @@ pub(crate) enum Item {
     Color(Which),
     Rainbow,
     Step,
+    /// The rainbow goes the other way.
+    Reversed,
     Every,
     Strength,
     Favorite,
@@ -69,7 +71,7 @@ impl Page {
     }
 
     pub const fn items(self, look: &settings::Look) -> &'static [Item] {
-        const LIGHT: [Item; 10] = [
+        const LIGHT: [Item; 11] = [
             Item::Installed,
             Item::Color(Which::All),
             Item::Color(Which::One(0)),
@@ -77,11 +79,12 @@ impl Page {
             Item::Color(Which::One(2)),
             Item::Rainbow,
             Item::Step,
+            Item::Reversed,
             Item::Every,
             Item::Strength,
             Item::Favorite,
         ];
-        const STILL: [Item; 7] = [LIGHT[0], LIGHT[1], LIGHT[2], LIGHT[3], LIGHT[4], LIGHT[5], LIGHT[9]];
+        const STILL: [Item; 7] = [LIGHT[0], LIGHT[1], LIGHT[2], LIGHT[3], LIGHT[4], LIGHT[5], LIGHT[10]];
         match self {
             Self::First => &[Item::Theme, Item::Menu, Item::Animations, Item::Light, Item::Favorite],
             Self::Animations => &[Item::Speed, Item::Next, Item::ShowAll, Item::Favorite],
@@ -112,6 +115,7 @@ impl Item {
             Self::Color(Which::One(at)) => EACH[at],
             Self::Rainbow => RAINBOW,
             Self::Step => STEP,
+            Self::Reversed => REVERSED,
             Self::Every => EVERY,
             Self::Strength => STRENGTH,
             Self::Favorite => FAVORITE,
@@ -134,6 +138,7 @@ impl Item {
             | Self::ShowAll
             | Self::Installed
             | Self::Color(_)
+            | Self::Reversed
             | Self::Strength
             | Self::Favorite => return false,
         }

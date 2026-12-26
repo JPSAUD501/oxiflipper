@@ -73,6 +73,17 @@ pub const fn right(right: Right) -> Both {
         Right::Radio => Both("Radio", "Rádio"),
         Right::Card => Both("Card", "Cartão"),
         Right::Internet => Both("Internet", "Internet"),
+        Right::Accessory => Both("Accessory", "Acessório"),
+        Right::Terminal => Both("Terminal", "Terminal"),
+        Right::Identity => Both("Knows which Flipper", "Sabe qual Flipper é"),
+    }
+}
+
+/// The same in a list that is held upright, where only the selected row has room for more than a word or two.
+pub const fn short_right(name: Right) -> Both {
+    match name {
+        Right::Identity => Both("Which one", "Qual é"),
+        name => right(name),
     }
 }
 

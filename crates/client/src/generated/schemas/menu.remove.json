@@ -2,7 +2,6 @@
   "name": "menu.remove",
   "description": "Takes a row out of the menu. What it opened stays.",
   "effect": "CHANGES",
-  "isPlanned": true,
   "tool": "home_change",
   "inputSchema": {
     "type": "object",

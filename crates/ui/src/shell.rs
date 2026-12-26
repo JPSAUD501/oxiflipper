@@ -8,7 +8,7 @@
 use core::mem::MaybeUninit;
 
 use oxiflipper_design::{
-    Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
+    Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Line, List, Meaning, Message, Moment,
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
@@ -36,9 +36,11 @@ use crate::{
 };
 
 mod agent;
+mod home;
 mod kept;
 mod locked;
 mod over;
+mod shows;
 mod side;
 mod whose;
 
@@ -46,6 +48,7 @@ pub use kept::Unchanged;
 use locked::Keeper;
 use over::Answered;
 pub use over::Lets;
+use shows::{Felt, NOTE};
 use side::Side;
 use whose::Askers;
 
@@ -55,9 +58,6 @@ const SETTINGS: &str = "settings";
 const FIRST_START: &str = "home.start";
 /// The place of the second use of OK in what the keys do.
 const HELD: usize = Key::ALL.len();
-/// How loud it is now.
-const NOTE: Pattern =
-    Pattern { color: Color::White, light: Light::Once(&[]), vibration: &[], tones: &[(523, 80)], insists: false };
 /// The mark of a held action goes away and comes back this often after a tap, in milliseconds.
 const BLINK: u32 = 160;
 /// How long the light of the display stays on after the last key, in milliseconds.
@@ -786,6 +786,11 @@ impl<A: App> Shell<A> {
             && self.fingers.guards.is_down(Key::Back)
     }
 
+    /// The time that it was told last.
+    pub const fn now(&self) -> u32 {
+        self.now
+    }
+
     /// What it runs. Only [`Shell::happened`] changes it from outside.
     pub fn app(&self) -> &A {
         &self.app
@@ -820,7 +825,8 @@ impl<A: App> Shell<A> {
 
     /// What to vibrate and to play, once, as it begins. There is nothing in silent mode, except for an alarm.
     pub fn started(&mut self) -> Option<Pattern> {
-        self.started.take().filter(|_| self.settings.sound != Some(false) || self.is_ringing())
+        let started = self.started.take();
+        started.filter(|pattern| pattern.insists || self.settings.sound != Some(false) || self.is_ringing())
     }
 
     /// Whether anything may be sent right now, to a radio, a reader or a computer. [`Shell::wants`] goes by it. What a
@@ -1411,6 +1417,7 @@ impl<A: App> Shell<A> {
         let is_yes =
             is_ok && commits && !self.is_covered() && !self.guests.is_on() && self.nature().says == Says::Asking;
         let turn = self.settings.turn;
+        let felt = Felt::of(&self.settings);
         (self.is_stale, self.tapped, self.turns) = (true, None, None);
         self.settings.tries.tick(self.now);
         if !matches!(touch, Touch::Release(_)) {
@@ -1504,6 +1511,9 @@ impl<A: App> Shell<A> {
         }
         if let Some(wish) = self.wish.take() {
             self.grant(wish);
+        }
+        if let Some(pattern) = Felt::of(&self.settings).shows(felt).filter(|_| is_person) {
+            self.say_once(Some(pattern));
         }
         self.changes = Some(self.now);
         // Going through the ways there are is not using one of them, and neither is the rest of the key that did it.

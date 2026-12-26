@@ -65,9 +65,17 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
             });
             result?;
             for guest in System::guests() {
-                let mut shell = shell(System::default());
-                shell.come(guest.scene()).map_err(|problem| format!("a guest has no room: {problem:?}"))?;
-                save(Hand { shell, now: 0, keeps: true }, None, "")?;
+                let mut first = shell(System::default());
+                first.come(guest.scene()).map_err(|problem| format!("a guest has no room: {problem:?}"))?;
+                save(Hand { shell: first, now: 0, keeps: true }, None, "")?;
+                let Some(details) = guest.details() else { continue };
+                let mut hand = Hand { shell: shell(System::default()), now: 0, keeps: true };
+                _ = hand.shell.come(guest.scene());
+                // Until the person saw it, a tick at a time.
+                (0..100).for_each(|_| hand.wait(10));
+                (0..details).for_each(|_| hand.press(Key::Down, TAP));
+                hand.press(Key::Ok, TAP);
+                save(hand, None, "")?;
             }
 
             // What the device shows by itself is the same over every area.

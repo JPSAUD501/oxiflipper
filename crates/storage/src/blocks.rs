@@ -27,6 +27,11 @@ pub trait Blocks {
     /// Finds the card that is in the slot now. After [`Fault::Gone`] nothing works until this did.
     async fn start(&mut self) -> Result<(), Fault>;
     fn count(&self) -> u32;
+    /// The card says of itself that it is only to be read. Nothing is written to one that does, and it answers a write
+    /// with [`Fault::Damaged`].
+    fn is_locked(&self) -> bool {
+        false
+    }
     async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault>;
     async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault>;
     async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault>;

@@ -32,9 +32,10 @@ mod rows;
 mod theme;
 mod words;
 mod work;
+mod worn;
 
 use kept::{Page as Asked, Parts, Themes};
-pub use light::{Glow, rainbow};
+pub use light::light;
 pub use prepare::{Bench, move_old};
 use rows::{Item, Page, Which};
 pub use theme::{Block, Header, Kind, PREPARED, Summary, Why};
@@ -44,6 +45,7 @@ use words::{
     READING, STRENGTH, TAKES_PIN, THEME, THEMES_ON_IT, TURN_ON, UNUSED,
 };
 pub use work::{Found, ThemeName, Tools, Work, work};
+pub use worn::{Loaded, Worn};
 
 pub struct Look {
     screen: Screen,
@@ -211,7 +213,7 @@ impl Look {
             }
             Screen::Strength { dial } => {
                 let strength = strength(dial).unwrap_or(look.strength).get().clamp(1, 255) as u8;
-                Some([rainbow(0, strength, 255); 3])
+                Some(light::at_strength(strength))
             }
             _ => None,
         }
@@ -254,6 +256,10 @@ impl Look {
             Item::Light => Self::page(Page::Light, 0),
             Item::ShowAll => {
                 look.show_all = !look.show_all;
+                return Change::Moved.into();
+            }
+            Item::Reversed => {
+                look.reversed = !look.reversed;
                 return Change::Moved.into();
             }
             Item::Installed if look.has_color => {
@@ -382,6 +388,7 @@ impl Look {
                     };
                     choice(text.as_str())
                 }
+                Item::Reversed => Row::new(name, change).detail(Detail::Switch(look.reversed)),
                 Item::Every => choice(sight.say(look.every.words())),
                 Item::Strength => {
                     text = Text::from_format(format_args!("{}", look.strength.get()));
@@ -889,7 +896,7 @@ impl Area for Look {
             look.light_2 = Rgb([0x1E, 0x90, 0xFF]);
         };
         give("installed", Self { made_up: Some(has_color), ..Self::new(Self::page(Page::Light, 1)) });
-        for (words, selected) in [("different", 1), ("code", 3), ("rainbow", 5), ("strength", 8)] {
+        for (words, selected) in [("different", 1), ("code", 3), ("rainbow", 5), ("strength", 9)] {
             give(words, Self { made_up: Some(is_rainbow), ..Self::new(Self::page(Page::Light, selected)) });
         }
         give("", Self::new(Screen::Ask));
@@ -938,7 +945,7 @@ impl Look {
                     return Change::Moved.into();
                 }
                 // Once for each press, or it would go on and off.
-                let is_switch = matches!(item, Item::ShowAll | Item::Installed | Item::Favorite);
+                let is_switch = matches!(item, Item::ShowAll | Item::Installed | Item::Reversed | Item::Favorite);
                 if is_switch && is_new { self.choose(page, item, around) } else { Change::Stay.into() }
             }
             Screen::Themes(Listing::Ready { selected, problem }) if is_ok => {

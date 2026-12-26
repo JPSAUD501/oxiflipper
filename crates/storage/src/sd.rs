@@ -100,6 +100,7 @@ struct Started {
     /// It counts in blocks. The old ones, up to 2 GB, count in bytes.
     counts_blocks: bool,
     count: u32,
+    is_locked: bool,
     pace: Pace,
     identity: Identity,
 }
@@ -397,8 +398,10 @@ impl<S: Slot> Card<S> {
             self.ask(index, 0, into).await?;
         }
         let count = capacity(&layout).ok_or(Trouble::Damaged)?;
+        // Bits 13 and 12: for good, or for now (5.3.2, PERM_WRITE_PROTECT and TMP_WRITE_PROTECT).
+        let is_locked = layout[14] & 0x30 != 0;
         let pace = if bits(&layout, SWITCHES, 1) == 1 { self.speed_up().await } else { Pace::Fast };
-        Ok(Started { counts_blocks, count, pace, identity: Identity(identity) })
+        Ok(Started { counts_blocks, count, is_locked, pace, identity: Identity(identity) })
     }
 
     /// Asks the card something about itself.
@@ -650,6 +653,10 @@ impl<S: Slot> Blocks for Card<S> {
 
     fn count(&self) -> u32 {
         self.started.map_or(0, |started| started.count)
+    }
+
+    fn is_locked(&self) -> bool {
+        self.started.is_some_and(|started| started.is_locked)
     }
 
     async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {

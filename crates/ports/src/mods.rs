@@ -133,11 +133,27 @@ pub enum Right {
     Radio,
     Card,
     Internet,
+    /// To be another thing than a keyboard for a computer or a phone: a disk, a serial port, an accessory of its own.
+    Accessory,
+    /// To answer commands in the terminal while it is open.
+    Terminal,
+    /// To know which device this is, out of all that there are.
+    Identity,
 }
 
 impl Right {
-    pub const ALL: [Self; 7] =
-        [Self::Keyboard, Self::AllFiles, Self::Write, Self::Pins, Self::Radio, Self::Card, Self::Internet];
+    pub const ALL: [Self; 10] = [
+        Self::Keyboard,
+        Self::AllFiles,
+        Self::Write,
+        Self::Pins,
+        Self::Radio,
+        Self::Card,
+        Self::Internet,
+        Self::Accessory,
+        Self::Terminal,
+        Self::Identity,
+    ];
 }
 
 /// What the person said to each right. One that was never asked for has no answer.

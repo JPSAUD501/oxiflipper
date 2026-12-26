@@ -27,7 +27,7 @@ pub enum Work {
     /// Writes the prepared file of a theme, unless it is there, and says at its end what is in it: [`Found::Ready`].
     Use { theme: ThemeName },
     /// Shows these colors on the light, and has no end of its own. The settings stay as they are. When it is over, whoever
-    /// has the light shows what the settings say by then: see [`Glow`](crate::Glow).
+    /// has the light shows what the settings say by then: see [`light`](crate::light).
     Shine { lights: [Rgb; 3] },
 }
 

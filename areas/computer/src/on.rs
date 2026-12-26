@@ -279,10 +279,10 @@ impl On {
                         Text::<40>::from_format(format_args!("{moves} {}", sight.say(options.awake.words())))
                     }
                     Every::Between(least, most) => match (least / 60_000, most / 60_000) {
-                        (least, most) if least == most => Text::from_format(format_args!("{moves} {least} min")),
+                        (least, most) if least == most => Text::from_format(format_args!("{moves} {least}\u{a0}min")),
                         (least, most) => {
                             let to = sight.say(Both("to", "a"));
-                            Text::from_format(format_args!("{moves} {least} {to} {most} min"))
+                            Text::from_format(format_args!("{moves} {least} {to} {most}\u{a0}min"))
                         }
                     },
                 };

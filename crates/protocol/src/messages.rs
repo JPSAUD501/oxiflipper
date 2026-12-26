@@ -1708,6 +1708,12 @@ pub mod oxi {
         /// Reads cards.
         Card = 6,
         Internet = 7,
+        /// Is a disk, a serial port or an accessory of its own for a computer or a phone.
+        Accessory = 8,
+        /// Answers commands in the terminal while it is open.
+        Terminal = 9,
+        /// Knows which device this is, out of all that there are.
+        Identity = 10,
     }
 
     impl TryFrom<Value<'_>> for AppGetResultRightName {
@@ -1723,6 +1729,9 @@ pub mod oxi {
                 5 => Self::Radio,
                 6 => Self::Card,
                 7 => Self::Internet,
+                8 => Self::Accessory,
+                9 => Self::Terminal,
+                10 => Self::Identity,
                 _ => return Err(Broken::Value),
             })
         }
@@ -2046,6 +2055,13 @@ pub mod oxi {
         pub serial: u32,
         pub made_in_month: u32,
         pub made_in_year: u32,
+        /// What was deleted and can come back.
+        pub trash_count: u32,
+        pub trash_kilobytes: u32,
+        /// The card says that nothing may be written on it.
+        pub is_locked: bool,
+        /// A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone.
+        pub is_blocked: bool,
     }
 
     impl Write for CardReadResult<'_> {
@@ -2061,6 +2077,10 @@ pub mod oxi {
             to.number(9, u64::from(self.serial));
             to.number(10, u64::from(self.made_in_month));
             to.number(11, u64::from(self.made_in_year));
+            to.number(12, u64::from(self.trash_count));
+            to.number(13, u64::from(self.trash_kilobytes));
+            to.number(14, u64::from(self.is_locked));
+            to.number(15, u64::from(self.is_blocked));
         }
     }
 
@@ -4049,7 +4069,7 @@ pub mod oxi {
         /// The whole path that it gets, with its name.
         pub to: &'a str,
         pub on_taken: OnTaken,
-        /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number.
+        /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number. Not between the card and a disk image.
         pub merge: bool,
     }
 
@@ -4081,7 +4101,7 @@ pub mod oxi {
         }
     }
 
-    /// Takes the files out of a .tar archive.
+    /// Takes the files out of an archive: .tar, .tar.gz, .tgz or .ths.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileUnpack<'a> {
         pub path: &'a str,
@@ -4115,7 +4135,7 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileDelete<'a> {
         pub path: &'a str,
-        /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash is answered with UNSUPPORTED.
+        /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash, or in a disk image, is answered with UNSUPPORTED.
         pub for_good: bool,
     }
 
@@ -4214,6 +4234,36 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.freed_kilobytes));
             to.number(2, u64::from(self.left));
+        }
+    }
+
+    /// Puts a file, or a folder with all that is in it, into a new .tar archive, which "file.unpack" opens. It is not packed any smaller. When it stops halfway, nothing of the archive is left.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FilePack<'a> {
+        pub path: &'a str,
+        /// The whole path of the archive, with its name.
+        pub to: &'a str,
+    }
+
+    impl<'a> Read<'a> for FilePack<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.to = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FilePackResult {
+        pub files: u32,
+    }
+
+    impl Write for FilePackResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.files));
         }
     }
 
@@ -4685,6 +4735,8 @@ pub mod oxi {
         pub is_held: bool,
         pub kind: ShortcutKind,
         pub to: &'a str,
+        /// `to` is longer than what fits here, so it is no path to use.
+        pub is_cut: bool,
     }
 
     impl Write for Arrow<'_> {
@@ -4692,7 +4744,8 @@ pub mod oxi {
             to.number(1, self.key as u64);
             to.number(2, u64::from(self.is_held));
             to.number(3, self.kind as u64);
-            to.text(4, self.to, 64);
+            to.text(4, self.to, 112);
+            to.number(5, u64::from(self.is_cut));
         }
     }
 
@@ -4748,14 +4801,14 @@ pub mod oxi {
                 1 => self.key = value.try_into()?,
                 2 => self.is_held = value.number()? != 0,
                 3 => self.kind = value.try_into()?,
-                4 => self.to = value.text(64)?,
+                4 => self.to = value.text(255)?,
                 _ => {}
             }
             Ok(())
         }
     }
 
-    /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own.
+    /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own. An action that opens no page, such as "lock", is INVALID.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HomeOpen<'a> {
         pub kind: ShortcutKind,
@@ -5226,6 +5279,7 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CrashReadResult<'a> {
         pub crash: Option<Crash<'a>>,
+        /// What does not fit in one is in more than one, with the same name.
         pub facts: &'a [CrashReadResultFact<'a>],
     }
 
@@ -5234,7 +5288,7 @@ pub mod oxi {
             if let Some(message) = &self.crash {
                 to.message(1, message);
             }
-            for item in self.facts.iter().take(8) {
+            for item in self.facts.iter().take(10) {
                 to.message(2, item);
             }
         }
@@ -5294,7 +5348,7 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NoticeListResultWaiting<'a> {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         pub name: &'a str,
         pub since_ms: u32,
     }
@@ -5315,8 +5369,8 @@ pub mod oxi {
 
     impl Write for CrashReadResultFact<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.name, 32);
-            to.text(2, self.value, 72);
+            to.text(1, self.name, 24);
+            to.text(2, self.value, 64);
         }
     }
 
@@ -9181,6 +9235,7 @@ pub mod oxi {
         TrashList(TrashList),
         TrashRestore(TrashRestore),
         TrashEmpty(TrashEmpty),
+        FilePack(FilePack<'a>),
         LookThemes(LookThemes<'a>),
         LookCheck(LookCheck<'a>),
         LookUse(LookUse<'a>),
@@ -9366,6 +9421,7 @@ pub mod oxi {
                 26 => Self::TrashList(value.message()?),
                 27 => Self::TrashRestore(value.message()?),
                 28 => Self::TrashEmpty(value.message()?),
+                29 => Self::FilePack(value.message()?),
                 40 => Self::LookThemes(value.message()?),
                 41 => Self::LookCheck(value.message()?),
                 42 => Self::LookUse(value.message()?),
@@ -10164,6 +10220,8 @@ pub mod oxi {
         Lock(EventLockChanged),
         Card(EventCardChanged),
         Stopped(EventStopped),
+        Setting(EventSettingChanged<'a>),
+        Alarms(EventAlarmsChanged),
         App(EventAppChanged<'a>),
         Notice(EventNoticeChanged<'a>),
         Battery(EventBatteryChanged),
@@ -10180,6 +10238,8 @@ pub mod oxi {
                 Self::Lock(message) => (6, message),
                 Self::Card(message) => (7, message),
                 Self::Stopped(message) => (8, message),
+                Self::Setting(message) => (260, message),
+                Self::Alarms(message) => (261, message),
                 Self::App(message) => (340, message),
                 Self::Notice(message) => (341, message),
                 Self::Battery(message) => (342, message),
@@ -10289,6 +10349,7 @@ pub mod oxi {
         TrashList(FileRows<'a>),
         TrashRestore(TrashRestoreResult<'a>),
         TrashEmpty(TrashEmptyResult),
+        FilePack(FilePackResult),
         LookThemes(LookThemesResult<'a>),
         LookCheck(LookCheckResult<'a>),
         LookUse(LookUseResult<'a>),
@@ -10410,6 +10471,7 @@ pub mod oxi {
                 Self::TrashList(message) => (26, message),
                 Self::TrashRestore(message) => (27, message),
                 Self::TrashEmpty(message) => (28, message),
+                Self::FilePack(message) => (29, message),
                 Self::LookThemes(message) => (40, message),
                 Self::LookCheck(message) => (41, message),
                 Self::LookUse(message) => (42, message),
@@ -10566,7 +10628,7 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EventNoticeChanged<'a> {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         pub name: &'a str,
         pub is_there: bool,
     }
@@ -10651,6 +10713,38 @@ pub mod oxi {
         }
     }
 
+    /// A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that they go through.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventSettingChanged<'a> {
+        /// As "settings.get" knows it.
+        pub key: &'a str,
+        pub value: &'a str,
+    }
+
+    impl Write for EventSettingChanged<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.key, 48);
+            to.text(2, self.value, 96);
+        }
+    }
+
+    /// One of them rings or rings no more, or the list is another one.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventAlarmsChanged {
+        pub is_ringing: bool,
+        /// What the alarm that rings was set to. 0 when none does.
+        pub hour: u32,
+        pub minute: u32,
+    }
+
+    impl Write for EventAlarmsChanged {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_ringing));
+            to.number(2, u64::from(self.hour));
+            to.number(3, u64::from(self.minute));
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HistoryReadResultEntry<'a> {
         pub number: u32,
@@ -10728,6 +10822,7 @@ pub mod oxi {
         TrashList,
         TrashRestore,
         TrashEmpty,
+        FilePack,
         LookThemes,
         LookCheck,
         LookUse,
@@ -10905,6 +11000,7 @@ pub mod oxi {
                 Self::TrashList => "trash.list",
                 Self::TrashRestore => "trash.restore",
                 Self::TrashEmpty => "trash.empty",
+                Self::FilePack => "file.pack",
                 Self::LookThemes => "look.themes",
                 Self::LookCheck => "look.check",
                 Self::LookUse => "look.use",
@@ -11133,6 +11229,7 @@ pub mod oxi {
                 | Self::FileMove
                 | Self::FileUnpack
                 | Self::TrashRestore
+                | Self::FilePack
                 | Self::LookUse
                 | Self::AppInstall
                 | Self::ConnectionLeave
@@ -11241,6 +11338,7 @@ pub mod oxi {
                 Self::TrashList => Some(60000),
                 Self::TrashRestore => Some(60000),
                 Self::TrashEmpty => Some(1800000),
+                Self::FilePack => Some(1800000),
                 Self::LookThemes => Some(60000),
                 Self::LookCheck => Some(600000),
                 Self::LookUse => Some(600000),
@@ -11382,6 +11480,7 @@ pub mod oxi {
                 Self::TrashList(_) => Operation::TrashList,
                 Self::TrashRestore(_) => Operation::TrashRestore,
                 Self::TrashEmpty(_) => Operation::TrashEmpty,
+                Self::FilePack(_) => Operation::FilePack,
                 Self::LookThemes(_) => Operation::LookThemes,
                 Self::LookCheck(_) => Operation::LookCheck,
                 Self::LookUse(_) => Operation::LookUse,
@@ -11541,6 +11640,7 @@ pub mod oxi {
                 Self::FileMove(request) => request.path,
                 Self::FileUnpack(request) => request.path,
                 Self::FileDelete(request) => request.path,
+                Self::FilePack(request) => request.path,
                 Self::LookCheck(request) => request.name,
                 Self::LookUse(request) => request.name,
                 Self::UpdateCheck(request) => request.path,

@@ -16,7 +16,7 @@ pub enum Area {
     /// What the device says about itself.
     Device,
     Clock,
-    /// Turning off and on again.
+    /// The battery, and turning off and on again.
     Power,
     /// The light, the sound and the vibration that say "here I am".
     Alert,
@@ -47,7 +47,7 @@ pub enum Area {
     Connection,
     /// The key to log in on a computer.
     Login,
-    /// How the device works: its settings, its alarms, its battery.
+    /// How the device works: its settings and its alarms, and turning it off. All of it has its answer at once.
     Settings,
     /// The SD card as a whole, but for deleting it.
     Card,
@@ -220,14 +220,14 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::AlarmList | Request::AlarmSave(_) | Request::AlarmDelete(_) | Request::AlarmAnswer(_) => {
             Area::Settings
         }
-        Request::BatteryRead => Area::Settings,
+        // It is answered at once, as all of the settings, and what takes a while is of another area.
+        Request::DeviceOff => Area::Settings,
         Request::CardRead | Request::CardRelease | Request::CardUse | Request::CardMeasure => Area::Card,
-        Request::DeviceOff => Area::Power,
         Request::DeviceReset | Request::DeviceWipe => Area::FactoryReset,
         Request::UpdateList(_) | Request::UpdateCheck(_) | Request::UpdateInstall(_) => Area::Update,
         Request::UpdateRepair(_) | Request::UpdateLast => Area::Update,
         Request::SettingsSave(_) | Request::SettingsRestore(_) => Area::Backup,
-        Request::DeviceRecovery => Area::Power,
+        Request::DeviceRecovery | Request::BatteryRead => Area::Power,
         Request::FindRead | Request::FindStart | Request::FindStop | Request::FindSave(_) => Area::Find,
         Request::PinsLook
         | Request::PinsSet(_)
@@ -268,6 +268,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::FileCopy(_)
         | Request::FileMove(_)
         | Request::FileUnpack(_)
+        | Request::FilePack(_)
         | Request::FileDelete(_)
         | Request::TrashList(_)
         | Request::TrashRestore(_)

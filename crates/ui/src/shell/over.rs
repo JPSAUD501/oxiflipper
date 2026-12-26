@@ -42,7 +42,7 @@ impl<A: App> Shell<A> {
     /// on there goes on, unless it sends: see [`Rank`]. [`Shell::reply`] has what the person said. When too many wait
     /// already it is [`ProblemCode::Busy`].
     pub fn come(&mut self, arrival: Arrival) -> Result<u32, ProblemCode> {
-        let number = self.guests.add(arrival)?;
+        let number = self.guests.add(arrival, self.now)?;
         if self.is_locked() {
             self.guests.lock();
         }
@@ -112,6 +112,13 @@ impl<A: App> Shell<A> {
         if may_come {
             return self.let_in(number);
         }
+        // Nothing may come over what is critical, and who sleeps has to hear it all the same.
+        if rank == Rank::Alarm && self.scene.is_none() {
+            if self.once.is_none() {
+                self.say_once(Some(Signal::Alarm.pattern()));
+            }
+            return;
+        }
         // Nothing on the display says so yet, so the light and the vibration do, once for each.
         if (self.is_locked() || is_busy) && number > self.called_for {
             self.called_for = number;
@@ -169,6 +176,7 @@ impl<A: App> Shell<A> {
             Next::Stay | Next::Opens(_) => Change::Stay,
             Next::Moved => Change::Moved,
             Next::Says => Change::Opened,
+            Next::Asks => Change::Returned,
             // What came behind it meanwhile is news.
             Next::Leaves if core::mem::take(&mut self.has_news) => Change::Opened,
             Next::Leaves => Change::Returned,
@@ -252,7 +260,7 @@ impl<A: App> Shell<A> {
     }
 
     pub(super) fn show_guest(&self, eye: &mut dyn Eye) {
-        self.guests.show(&mut Shown::to(eye, self.known()), self.settings.language);
+        self.guests.show(&|give| self.each_setting(give), &mut Shown::to(eye, self.known()), self.settings.language);
     }
 
     /// Turns it off, if it can. Nothing comes back from this.

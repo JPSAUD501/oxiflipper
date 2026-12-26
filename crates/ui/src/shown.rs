@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Battery, Canvas, Content, Gauge, Mark, Status, View,
+    Battery, Canvas, Content, Gauge, Launcher, Mark, Status, Turn, View,
     system::{Lock, Passcode, Prompt},
 };
 
@@ -72,6 +72,7 @@ pub(crate) enum Seen<'a> {
     Prompt(&'a Prompt<'a>),
     Lock(&'a Lock<'a>),
     Passcode(&'a Passcode<'a>),
+    Launcher { title: &'a str, launcher: &'a Launcher<'a>, turn: Turn },
 }
 
 /// Whoever looks at it.
@@ -99,6 +100,12 @@ impl<'a> Shown<'a> {
 
     pub fn view(&mut self, name: &'static str, view: &View<'_>) {
         self.eye.see(self.area, name, Seen::View(view));
+    }
+
+    /// The main menu in the style of the person, who holds the device this way. A program reads it as a list, whatever
+    /// it looks like, and the title is for that one.
+    pub fn launcher(&mut self, name: &'static str, title: &str, launcher: &Launcher<'_>, turn: Turn) {
+        self.eye.see(self.area, name, Seen::Launcher { title, launcher, turn });
     }
 
     pub fn prompt(&mut self, name: &'static str, prompt: &Prompt<'_>) {
@@ -153,6 +160,9 @@ impl Eye for Painter<'_, '_> {
             Seen::Prompt(prompt) => prompt.draw(self.canvas),
             Seen::Lock(lock) => lock.draw(self.canvas),
             Seen::Passcode(passcode) => passcode.draw(self.canvas),
+            Seen::Launcher { title, launcher, .. } => {
+                self.view(&View::new(title, Content::Drawing(&|canvas| launcher.draw(canvas))));
+            }
         }
     }
 }

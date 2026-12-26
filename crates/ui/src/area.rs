@@ -126,7 +126,7 @@ pub enum To<'a> {
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the paths in")]
 pub enum Errand {
-    /// The person picks a file or a folder: [`Answer::Path`].
+    /// The person picks a file, which is an [`Answer::Path`], or a folder: [`Answer::Folder`].
     Pick(Pick),
     /// The person picks one of the mods, or a script among them: [`Answer::Picked`].
     PickMod,
@@ -433,8 +433,10 @@ impl Route {
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub enum Answer {
     Yes,
-    /// Of what they picked, or where the thing is now.
+    /// Of the file that they picked, or where the thing is now.
     Path(Line),
+    /// The folder that they picked.
+    Folder(Line),
     /// What a favorite, a row of the menu or an arrow leads to.
     Picked(Target),
     /// It is in the trash, under this number, and can come back.
@@ -529,6 +531,12 @@ pub trait Area: Sized {
     /// The card went in or out, on every area that is open. The screens for that come by themselves with [`Step::Card`], so
     /// this is for what the area keeps, such as how much room there was. Under another area only its own state may change.
     fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    /// A program changed the favorites, the menu or the arrows, on every area that is open. Under another area only its own
+    /// state may change.
+    fn lists_changed(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Stay.into()
     }
 
