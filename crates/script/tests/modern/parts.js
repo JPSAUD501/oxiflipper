@@ -43,6 +43,15 @@ print(String(/a\/b/g), new RegExp("/").source, new RegExp("").source, new RegExp
 //-- expressions that are wrong
 for (const text of ["(", "[", "a**", "\\", "(?<a>x)(?<a>y)", "a{2,1}", "*"]) { try { new RegExp(text); print("fine"); } catch (error) { print(error.name); } } try { new RegExp("a", "gg"); } catch (error) { print(error.name); }
 
+//-- what groups keep, and loops that get nowhere
+print(/(||.{1,3}?){2}/.exec("abc"), /(z)((a+)?(b+)?(c))*/.exec("zaacbbbcac"), /(a*)*/.exec("b"), /(?=(a+))a*b\1/.exec("baaabac"), /(?<=(\d+)(\d+))$/.exec("1053"), /(?<!(^|[ab]))\w/.exec("abcd"), /(?:(a)|b)*?$/.exec("ab"));
+
+//-- letters that are the same without their case, and halves of letters
+print(/K/i.test("k"), /K/iu.test("k"), /[^\W]/iu.test("ſ"), /\w/i.test("ſ"), /[à-ý]+/i.exec("ÀÉý")[0].length, /(σ)\1/i.test("Σς"), /ß/iu.test("ẞ"), /^[^x]$/.test("😀"), /\ud83d/.test("😀"), /\ud83d/u.test("😀"), "a😀b".search(/\ude00/), "a😀b".split(/(?:)/u).length, "a😀b".split(/(?:)/).length);
+
+//-- what stands in the place of a match
+print("abcd".replace(/(b)(c)/, "[$`|$&|$'|$2$1|$3|$01|$10|$$|$<x>]"), "abab".replace(/(?<x>b)|(c)/g, (all, x, other, at, text, groups) => [all, x, other, at, text, groups.x].join()), "aaa".replace(/a/y, "b"), "A<B>x</B>y".split(/<(\/)?([^<>]+)>/), "a1b2c".split(/\d/, 2)); try { "a".replaceAll(/a/, "b"); } catch (error) { print(error.name); }
+
 //-- a card number, a time and a color
 print(/^([0-9A-F]{2}:){3}[0-9A-F]{2}$/i.test("04:a3:2F:9b"), /^([01]?\d|2[0-3]):[0-5]\d$/.test("23:59"), "#1e90FF".match(/^#(..)(..)(..)$/).slice(1).map(h => parseInt(h, 16)).join());
 

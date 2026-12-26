@@ -12,6 +12,8 @@ use core::panic::{Location, PanicInfo};
 use core::pin::Pin;
 use core::ptr::NonNull;
 
+use oxiflipper_script::Expressions;
+
 use crate::door::{Area, Desk, Door, Opened, live};
 use crate::ports::Ports;
 use crate::script::{Reader, Runner};
@@ -41,6 +43,8 @@ pub enum Brings {
     /// The two halves of the script engine.
     Reader(Reader),
     Runner(Runner),
+    /// What the engine has beside them, for the scripts that use it.
+    Expressions(Expressions),
 }
 
 pub type Panicked = fn(Option<&Location<'_>>) -> !;

@@ -32,6 +32,7 @@ use crate::code::{
     Count, FILE_NAME, Function, GETTER, IS_CONSTANT, IS_HIDDEN, METHOD, NAME, NAMES_HEAD, SETTER, Step, TEXT_HEAD,
     name_value,
 };
+use crate::device::Code;
 use crate::door::Classes;
 use crate::fault::{Fault, Missing, Raised};
 use crate::iteration::Help;
@@ -54,6 +55,8 @@ pub(crate) enum Stop {
     Left(u32),
     /// The step waits for a part of the library.
     Needs(Part),
+    /// The step waits for code that is a file of its own.
+    NeedsCode(Code),
     /// There is nothing to do until the host does something.
     Idle,
 }
@@ -185,6 +188,7 @@ pub(crate) struct Machine<'m> {
     pub is_over: bool,
     /// What the last step gave up for.
     pub needs: Option<Part>,
+    pub needs_code: Option<Code>,
 
     pub classes: &'m Classes,
     /// Some members of the classes that were met: the key, the class, and the place there. It is empty after a collection,
@@ -238,6 +242,7 @@ impl<'m> Machine<'m> {
             look: 0,
             is_over: false,
             needs: None,
+            needs_code: None,
             classes,
             met: [NOT_MET; 8],
             mark: Cell::new(Mark::NONE),
@@ -1352,7 +1357,10 @@ impl<'m> Machine<'m> {
             && word.is_of_the_library()
             && self.is_library(self.unit)
         {
-            return Ok(Some(Value::native(word)));
+            return match word {
+                Word::Expressions => self.method(Part::Expressions, name),
+                _ => Ok(Some(Value::native(word))),
+            };
         }
         match self.find_name(name)? {
             Some(Named::Top(top)) => self.checked(self.top_value(top.unit, top.index), name).map(Some),
@@ -1369,6 +1377,7 @@ impl<'m> Machine<'m> {
             Tag::Known(Word::Infinity) => self.new_number(f64::INFINITY).map(Some),
             Tag::Known(word) if word.is_of_promises() => self.method(Part::Promises, name),
             Tag::Known(word) if word.is_global() => Ok(Some(Value::native(word))),
+            Tag::Known(Word::RegExp) => self.method(Part::Expressions, name),
             _ => self.host_member(0, name),
         }
     }
@@ -1624,6 +1633,10 @@ impl<'m> Machine<'m> {
                             End::Again => {}
                             End::Lack(words) => self.memory.start_collection(words, 0, false),
                             End::Wrong(fault) => {
+                                if let Some(code) = self.needs_code {
+                                    self.memory.task.end();
+                                    return Ok(Stop::NeedsCode(code));
+                                }
                                 if let Some(part) = self.needs {
                                     self.memory.task.end();
                                     return Ok(Stop::Needs(part));
@@ -2380,6 +2393,16 @@ impl<'m> Machine<'m> {
                     1 => Fault::MisplacedContinue,
                     _ => Fault::MisplacedReturn,
                 }));
+            }
+            Step::Regex => {
+                let Some(class) = self.method(Part::Expressions, Value::known(Word::RegExp))? else {
+                    return Err(self.unknown(Value::known(Word::RegExp), Fault::Unsupported(Missing::NotYet)));
+                };
+                let flags = name_value(self.memory.code_half(at + 2), self.unit);
+                for value in [class, Value::EMPTY, class, name, flags] {
+                    self.memory.push(value);
+                }
+                self.next = Some(Call { count: 2, flags: IS_NEW });
             }
             // The reader writes them already.
             _ => return Err(self.memory.raise(Fault::Unsupported(Missing::NotYet))),

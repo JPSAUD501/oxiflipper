@@ -14,6 +14,8 @@
 //! There are two readers. The one for files with types is larger, so how large the place is depends on the first file. A
 //! script without types can still load a file that has some: the place always has room for that reader too, which then has
 //! less to work in.
+//!
+//! Some of what a script can use is [code of its own](Engine::bring), which stands with the modules of the script.
 
 use core::alloc::Layout;
 
@@ -22,7 +24,7 @@ use oxiflipper_firmware_modules::{
     script::{self, Opened},
 };
 use oxiflipper_modules::{ALIGN, Bytes, Manifest, Refusal, read};
-use oxiflipper_script::{Classes, Fault, FileDoor, Language, Object, Part, ScriptDoor, shrink};
+use oxiflipper_script::{Classes, Code, Expressions, Fault, FileDoor, Language, Object, Part, ScriptDoor, shrink};
 
 use crate::arena::{Arena, Block};
 
@@ -46,6 +48,8 @@ pub struct Engine<'a> {
     manifest: &'static Manifest,
     block: Block<'a>,
     place: Block<'a>,
+    /// Where the code is that these lead to.
+    expressions: Option<(Expressions, Block<'a>)>,
 }
 
 /// The half that reads files. It goes when this is dropped, and what it read is in the block.
@@ -59,6 +63,7 @@ pub struct Reader<'e> {
 pub struct Runner<'e> {
     half: script::Runner,
     block: &'e mut [u8],
+    expressions: Option<Expressions>,
 }
 
 impl<'a> Engine<'a> {
@@ -73,7 +78,7 @@ impl<'a> Engine<'a> {
         let place = place.next_multiple_of(ALIGN);
         let left = arena.widest().checked_sub(place).filter(|left| *left > 0)?;
         let take = |size| arena.block(Layout::from_size_align(size, ALIGN).ok()?);
-        Some(Self { manifest, block: take(left / ALIGN * ALIGN)?, place: take(place)? })
+        Some(Self { manifest, block: take(left / ALIGN * ALIGN)?, place: take(place)?, expressions: None })
     }
 
     /// The bytes that the script has.
@@ -108,13 +113,33 @@ impl<'a> Engine<'a> {
     pub async fn runner<B: Bytes>(&mut self, file: &mut B) -> Result<Runner<'_>, Refusal<B::Error>> {
         let (head, _) = self.place.load(self.manifest, RUNNER, file).await?;
         let Brings::Runner(half) = head.brings else { return Err(Refusal::Unknown) };
-        Ok(Runner { half, block: self.block.bytes() })
+        let expressions = self.expressions.as_ref().map(|(expressions, _)| *expressions);
+        Ok(Runner { half, block: self.block.bytes(), expressions })
+    }
+
+    /// Loads the code that the script needs, and keeps it. When there is no gap for it, the block gets smaller by so much.
+    /// If this fails, the script is as it was, and cannot go on.
+    pub async fn bring<B: Bytes>(&mut self, code: Code, file: &mut B) -> Result<(), Refusal<B::Error>> {
+        let room = self.manifest.find(code.module()).ok_or(Refusal::Unknown)?.room().next_multiple_of(ALIGN);
+        let layout = Layout::from_size_align(room, ALIGN).map_err(|_| Refusal::NoRoom)?;
+        let arena = self.place.arena();
+        if arena.widest() < room {
+            let left = self.size().saturating_sub(room);
+            self.shrink(left);
+        }
+        let mut block = arena.block(layout).ok_or(Refusal::NoRoom)?;
+        let (head, _) = block.load(self.manifest, code.module(), file).await?;
+        match (code, head.brings) {
+            (Code::Expressions, Brings::Expressions(brought)) => self.expressions = Some((brought, block)),
+            _ => return Err(Refusal::Unknown),
+        }
+        Ok(())
     }
 }
 
 /// Puts a part of the library into a script that [needs](oxiflipper_script::Event::Needs) it, from the module of that name.
 /// It says whether it is there. If not, the script has to run first, which makes room.
-pub async fn bring<B: Bytes>(
+pub async fn bring_part<B: Bytes>(
     manifest: &Manifest,
     script: &mut dyn ScriptDoor,
     part: Part,
@@ -146,6 +171,8 @@ impl Runner<'_> {
     /// Goes on with the script. Dropping what this gives puts it down. The classes are the ones that it had, in the same
     /// order. None when the block has no script.
     pub fn resume<'r>(&'r mut self, classes: &'r Classes) -> Option<Opened<'r, dyn ScriptDoor + 'r>> {
+        // Whatever they knew, only the code of this engine is there for as long as the script runs.
+        classes.bring(self.expressions);
         // SAFETY: as in `Reader::open`.
         unsafe { self.half.open(self.block, classes) }
     }

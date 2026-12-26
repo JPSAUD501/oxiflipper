@@ -153,6 +153,7 @@ words! {
     IteratorType "Iterator"
     Generator "Generator"
     AsyncGenerator "AsyncGenerator"
+    RegExp "RegExp"
 
     // What only the files of the [library](crate::library) find, up to `Ffi`.
     Own "$own"
@@ -171,6 +172,11 @@ words! {
     Give "$give"
     // What a function of the host came to that had given a promise. Only the machine calls it.
     Settle "$settle"
+    // The object with what texts need from the file of the expressions, and what that needs from its part of the engine.
+    Expressions "$expressions"
+    Pattern "$pattern"
+    Match "$match"
+    Read "$read"
 
     // From here on, what reaches into the firmware on Momentum, and is not here.
     Ffi "ffi"

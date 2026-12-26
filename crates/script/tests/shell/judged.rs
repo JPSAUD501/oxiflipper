@@ -266,6 +266,7 @@ impl Run {
                         script.fail(call, fault);
                     }
                 }
+                Event::NeedsCode(code) => turns::bring(&classes, code),
                 Event::Needs(part) => {
                     if let Err(fault) = turns::load_part(&mut script, part, &mut Steps(STEPS)) {
                         script.end(fault);

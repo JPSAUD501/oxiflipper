@@ -179,3 +179,21 @@ for (let i = 0; i < 1000; i++) { let p = Promise.reject(i); queueMicrotask(() =>
 let a = 1; for (let i = 0; i < 60; i++) { a = [a, a]; } let [[[[[[[[b, c]]]]]]]] = a; while (true) { let [[[[[[d], ...e]]]], ...f] = a; }
 //-- names that iterators put on what everybody has
 Object.prototype.next = 1; Object.prototype.return = 2; Object.prototype.then = 3; Array.prototype[Symbol.iterator] = function* () { while (true) { yield this; } }; let [a, b] = [1]; for (let x of [1]) { [a] = x; }
+//-- an expression with more ways than there is time for
+/^(a+)+(?:a|a?)*b/.exec('a'.repeat(60));
+//-- expressions that go around without getting anywhere
+/(?:){60000}/.test(''); /(?:|a){50000}b/.test('aaaa'); /(?:(?=(a*))\1?)*?b/.exec('a'.repeat(3000)); /(?:a*?|b)*c/.test('ab'.repeat(2000));
+//-- expressions on long texts
+let t = 'aéK'; while (true) { t += t; /[^b]*b/iu.test(t); /^(.*)\1c/i.exec(t); /(?<=^.*)b/.test(t); /\w$/y.test(t); t.replace(/K/g, '€$&'); }
+//-- the units of a long text
+let t = 'é😀'.repeat(900); while (true) { t += t; /(😀)(?=(.*))$/s.exec(t); t.search(/$/); }
+//-- expressions that grow
+let t = '(?:(a)|b)*'; for (let i = 0; i < 9; i++) { t = '(?:' + t + '|c' + t + ')+?'; try { new RegExp(t, 'i').exec('abABx'); } catch { } }
+//-- long expressions
+let all = ['a|', 'a*', '(?:', '(?:a|', '\\w[^\\W]', '[', ']', '{1', 'é', '\\u{1f600}']; for (let i = 0; i < 2 * all.length; i++) { for (let n = 100; n < 20000; n = n * 3) { try { new RegExp(all[i >> 1].repeat(n), i % 2 ? 'iu' : 'i').test('abcé'); } catch { } } }
+//-- an expression that is turned around
+for (let n = 100; n < 3000; n = n * 2) { try { new RegExp('(?<=' + '(?:ab|c)*'.repeat(n) + '|' + 'a'.repeat(n) + ')b').test('abcabcab'); } catch { } }
+//-- many groups
+for (let n = 10; n < 200; n += 50) { try { let t = ''; for (let i = 0; i < n; i++) { t += '(?<a' + i + '>.)?'; } let e = new RegExp('(?:' + t + ')*b', 'g'); e.exec('ac'.repeat(n)); 'acab'.replace(e, '$<a1>$1$20'); } catch { } }
+//-- sets with many letters
+let t = ''; for (let i = 0; i < 1200; i++) { t += '\\u' + (4096 + 2 * i).toString(16); if (i % 300 === 9) { try { let e = new RegExp('[^' + t + ']+$', 'iu'); e.test('éσаb'.repeat(90)); } catch { } } }

@@ -45,6 +45,7 @@ mod builtin;
 mod check;
 mod code;
 mod collector;
+mod device;
 mod door;
 mod doors;
 mod errors;
@@ -60,6 +61,7 @@ mod number;
 mod object;
 mod parser;
 mod reader;
+mod regexp;
 mod script;
 mod state;
 mod table;
@@ -68,6 +70,7 @@ mod text;
 mod value;
 mod word;
 
+pub use device::Code;
 pub use door::{
     Argument, Bytes, Choice, Class, ClassId, Classes, Fields, Function, Kept, List, Member, Object, OneOf, Text, Values,
 };
@@ -77,5 +80,6 @@ pub use language::{Grammar, JavaScript, Language, TypeScript};
 pub use library::{Part, compile};
 pub use memory::shrink;
 pub use reader::{File, PAGE, Reading};
+pub use regexp::{EXPRESSIONS, Expressions};
 pub use script::{CallId, Event, Place, Script, prepare};
 pub use value::{Kind, Value};

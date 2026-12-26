@@ -36,11 +36,13 @@ pub enum Part {
     Promises,
     /// What `async` generators and `for await` are made of, over the ones before.
     Streams,
+    /// `RegExp`, and what a text does with one.
+    Expressions,
 }
 
 impl Part {
-    pub const ALL: [Self; 6] =
-        [Self::Lists, Self::Texts, Self::Objects, Self::Iteration, Self::Promises, Self::Streams];
+    pub const ALL: [Self; 7] =
+        [Self::Lists, Self::Texts, Self::Objects, Self::Iteration, Self::Promises, Self::Streams, Self::Expressions];
 
     /// The name of its file.
     pub fn file(self) -> &'static str {
@@ -51,6 +53,7 @@ impl Part {
             Self::Iteration => "iteration.js",
             Self::Promises => "promises.js",
             Self::Streams => "streams.js",
+            Self::Expressions => "expressions.js",
         }
     }
 
@@ -64,6 +67,7 @@ impl Part {
             Self::Iteration => Root::Iteration,
             Self::Promises => Root::Promises,
             Self::Streams => Root::Streams,
+            Self::Expressions => Root::Expressions,
         }
     }
 }

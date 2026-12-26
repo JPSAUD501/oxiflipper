@@ -14,7 +14,7 @@ use crate::code::{Count, FILE_NAME, Step, TEXT_HEAD};
 use crate::language::{Grammar, JavaScript, Language, TypeScript};
 use crate::memory::Memory;
 use crate::reader::{File, PAGE, Reader, Reading};
-use crate::{Classes, Event, Fault, Part, Script};
+use crate::{Classes, Code, EXPRESSIONS, Event, Fault, Part, Script};
 
 /// What there is before a step: values, and scopes that were entered.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -472,6 +472,7 @@ fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
         match event {
             // What it left to be done later comes after that.
             Event::Paused { .. } | Event::Returned(..) => {}
+            Event::NeedsCode(Code::Expressions) => classes.bring(Some(EXPRESSIONS)),
             Event::Needs(part) => {
                 let code = oxiflipper_script_library::code(part.file());
                 loop {

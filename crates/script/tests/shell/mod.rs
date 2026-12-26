@@ -241,6 +241,7 @@ impl Run<'_> {
             match event {
                 Event::Paused { .. } => {}
                 Event::Left(call) => self.loading.retain(|loading| loading.1 != call),
+                Event::NeedsCode(code) => turns::bring(classes, code),
                 Event::Needs(part) => {
                     if let Err(fault) = turns::load_part(&mut script, part, &mut Steps(self.pieces.steps)) {
                         script.end(fault);

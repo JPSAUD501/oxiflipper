@@ -5,8 +5,8 @@
 use alloc::vec;
 
 use oxiflipper_script::{
-    CallId, Class, ClassId, Classes, Event, Fault, File, FileDoor, Grammar, JavaScript, Language, Object, Part,
-    Reading, Script, TypeScript,
+    CallId, Class, ClassId, Classes, Code, EXPRESSIONS, Event, Fault, File, FileDoor, Grammar, JavaScript, Language,
+    Object, Part, Reading, Script, TypeScript,
 };
 
 /// Who gives the turns. A test only does it, and `tools/script-count` counts what each one takes.
@@ -57,6 +57,13 @@ pub fn load<'m>(
     let mut script = read_in(script, classes, source, pace);
     let call = script.start();
     (script, call)
+}
+
+/// Gives the script the code for the chip that it needs, which is a file of its own on the device.
+pub fn bring(classes: &Classes, code: Code) {
+    match code {
+        Code::Expressions => classes.bring(Some(EXPRESSIONS)),
+    }
 }
 
 /// Gives the script a part of the library that it needs.

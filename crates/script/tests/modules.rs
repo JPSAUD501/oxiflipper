@@ -224,7 +224,7 @@ impl<'m> Bench<'m> {
                     Some(index) => drop(self.waiting.remove(index)),
                     None => self.running = None,
                 },
-                event @ (Event::Failed(_) | Event::Needs(_)) => return event,
+                event @ (Event::Failed(_) | Event::Needs(_) | Event::NeedsCode(_)) => return event,
             }
         }
         Event::Idle
@@ -586,6 +586,7 @@ fn on_bench<T>(source: &[u8], acts: &[(u32, Act)], until: u32, look: impl FnOnce
     let mut bench = Bench::new(script, acts);
     let end = loop {
         match bench.run(until) {
+            Event::NeedsCode(code) => turns::bring(&classes, code),
             Event::Needs(part) => {
                 turns::load_part(&mut bench.script, part, &mut Steps(50)).expect("there is room");
             }
