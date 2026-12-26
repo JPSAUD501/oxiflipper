@@ -5,6 +5,7 @@
 //!
 //! - [`Edges`] makes pulses of the times at which a pin rose and fell.
 //! - [`Waves`] and [`Bursts`] make of pulses what a timer has to be told, and [`Queue`] says how far it got.
+//! - [`Row`] does it with pulses and bits that somebody gave as a whole, for any pin.
 //! - [`Beat`] is a carrier in the steps that the timer has, and [`field`] judges the one of somebody else.
 //! - [`Slot`] and [`Responder`] are the two sides of a 1-Wire bus.
 
@@ -17,6 +18,7 @@ mod capture;
 pub mod field;
 mod plan;
 mod queue;
+mod row;
 mod waves;
 mod wire;
 
@@ -25,6 +27,7 @@ pub use bursts::Bursts;
 pub use capture::{Edges, Heard, Inbox};
 pub use plan::{Entry, Plan};
 pub use queue::{Progress, Queue};
+pub use row::{Is, Row};
 pub use waves::{Tick, Waves, Width};
 pub use wire::{Action, Contact, Hold, Key, Responder, Slot, Step};
 

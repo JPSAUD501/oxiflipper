@@ -10,8 +10,6 @@
 
 #![expect(dead_code, unused_imports, reason = "no service sends or hears yet")]
 
-use core::sync::atomic::AtomicU32;
-
 use embassy_stm32::{
     Peri, PeripheralType,
     gpio::{Flex, Level, Pin, Speed},
@@ -19,7 +17,10 @@ use embassy_stm32::{
     rcc::{self, RccPeripheral},
 };
 
-use crate::turns::{hold, reset};
+use crate::{
+    bench::{RING as LENGTH, RINGS},
+    turns::{hold, reset},
+};
 
 mod carrier;
 mod comparator;
@@ -34,13 +35,6 @@ mod wave;
 pub use comparator::{Ear, Listener};
 pub use player::Stopped;
 pub use recorder::Recorder;
-
-/// How many places each ring has. A card that turns the phase needs a new one every 16 us, so half of a ring lasts 4 ms
-/// with it. That is longer than the display takes for a picture, which no other task gets a turn in.
-const LENGTH: usize = 512;
-
-/// One for each channel below. Whoever has the channels has these.
-static RINGS: [[AtomicU32; LENGTH]; 2] = [const { [const { AtomicU32::new(0) }; LENGTH] }; 2];
 
 /// The two channels that every signal of the bench goes through, in one direction at a time.
 pub struct Dma<'b> {

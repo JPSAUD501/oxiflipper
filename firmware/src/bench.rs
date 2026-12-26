@@ -7,6 +7,8 @@
 
 #![allow(dead_code, reason = "no radio has a driver yet")]
 
+use core::sync::atomic::AtomicU32;
+
 use embassy_stm32::{
     Peri,
     gpio::{Level, Output, Pin},
@@ -19,6 +21,13 @@ use crate::{
     interrupts::Direct,
     turns::{Rest, close, hold, reset, stop},
 };
+
+/// How many places each ring has. A card that turns the phase needs a new one every 16 us, so half of a ring lasts 4 ms
+/// with it. That is longer than the display takes for a picture, which no other task gets a turn in.
+pub const RING: usize = 512;
+
+/// One for each of the first two channels of DMA below. Whoever has the channels has these.
+pub static RINGS: [[AtomicU32; RING]; 2] = [const { [const { AtomicU32::new(0) }; RING] }; 2];
 
 pub struct Bench {
     pub timer_1: Peri<'static, TIM1>,

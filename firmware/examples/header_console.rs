@@ -29,7 +29,7 @@ use embassy_stm32::{
     pac, spi,
 };
 use embassy_time::{Duration, Timer};
-use oxiflipper_header::{Divider, Line, Parity, Pin, Scale, Source, Stop};
+use oxiflipper_header::{Divider, Duty, Line, Parity, Pin, Scale, Source, Stop};
 use oxiflipper_ports::{
     Broken, Bus, ByteFormat, HeardByte, Modules, Receiving, SerialEar, SerialLine, SerialListening, SerialPins, Taken,
     Uart, Wires,
@@ -131,7 +131,7 @@ use header::{
     owner::{Ask, Brings, Loan, Parts},
     pulses::Beats,
     serial::{Came, Hears, Port, Speaks, Which},
-    wires::{Chip, Chips},
+    wires::{Chip, Chips, Format, Words},
 };
 use shared::Shared;
 
@@ -466,7 +466,8 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
         "pulses" => {
             let which = pin(&mut words)?;
             let (hertz, percent) = (number(words.next()), number(words.next()));
-            let beats = Beats::new(header, which, hertz, percent as u8).map_err(why)?;
+            let duty = Duty::percent(percent as u8).ok_or_else(|| why("how much?"))?;
+            let beats = Beats::new(header, which, hertz, duty).map_err(why)?;
             say!(speaks, "{} mHz", beats.now().millihertz());
             core::future::pending().await
         }
@@ -496,20 +497,18 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
         }
         // What a CC1101 says that it is.
         "radio" => {
-            let mut chip = Chip::new(header, Pin::A4, 4_000_000, spi::MODE_0).map_err(why)?;
-            chip.select();
-            let mut bytes = WHO;
-            chip.bus.transfer_in_place(&mut bytes).await.map_err(why)?;
-            chip.let_go();
+            let mut chip = Chip::new(header, Format::bytes(4_000_000, spi::MODE_0)).map_err(why)?;
+            let bytes = who(&mut chip).await.map_err(why)?;
             say!(speaks, "{:02x} {:02x}", bytes[1], bytes[3]);
         }
         "radio-on" => {
-            let mut chip = Chip::new(header, Pin::A4, 250_000, spi::MODE_0).map_err(why)?;
+            let mut chip = Chip::new(header, Format::bytes(250_000, spi::MODE_0)).map_err(why)?;
             say!(speaks, "on");
             chip.select();
             loop {
-                let mut bytes = [WHO; 128];
-                chip.bus.transfer_in_place(bytes.as_flattened_mut()).await.map_err(why)?;
+                let mut words = Words::new();
+                words.0.chunks_exact_mut(WHO.len()).for_each(|words| words.copy_from_slice(&WHO));
+                chip.swap(&mut words, Words::MOST).await.map_err(why)?;
                 yield_now().await;
             }
         }
@@ -722,7 +721,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
             let mut bench = shared.bench.take().await;
             let loan = lend(Ask::new("radio", Parts::pins([Pin::A7, Pin::A6, Pin::B3, Pin::A4]))).await;
             let header = loan.with(Brings::bench(&mut bench));
-            let mut radio = Chip::new(&header, Pin::A4, 4_000_000, spi::MODE_0).map_err(why)?;
+            let mut radio = Chip::new(&header, Format::bytes(4_000_000, spi::MODE_0)).map_err(why)?;
             let mut receiver = ports::gps::Receiver::new(shared);
             let mut gps = Receiving::new(&mut receiver, SerialPins::Pins15And16, 9_600);
             gps.set_speed(number(words.next()));
@@ -734,10 +733,7 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
                     Timer::after_millis(100).await;
                     let mut bytes = [0; 64];
                     let count = gps.read(&mut bytes);
-                    let mut who = WHO;
-                    radio.select();
-                    radio.bus.transfer_in_place(&mut who).await.map_err(why)?;
-                    radio.let_go();
+                    let who = who(&mut radio).await.map_err(why)?;
                     for byte in &bytes[..count] {
                         match byte {
                             b'\n' => {
@@ -853,6 +849,15 @@ async fn once(work: impl Future) {
 
 /// Asks for two of its registers that cannot be written, each with a byte in which it answers.
 const WHO: [u8; 4] = [0xf0, 0, 0xf1, 0];
+
+async fn who(chip: &mut Chip<'_>) -> Result<[u8; 4], header::Refusal> {
+    let mut words = Words::new();
+    words.0[..WHO.len()].copy_from_slice(&WHO);
+    chip.select();
+    let done = chip.swap(&mut words, WHO.len()).await;
+    chip.let_go();
+    done.map(|()| core::array::from_fn(|place| words.0[place]))
+}
 
 /// The least that is a key: it says that it is there, and its number when it is asked.
 struct Key {

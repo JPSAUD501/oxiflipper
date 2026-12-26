@@ -8,6 +8,9 @@
 //! - [`Ear`] keeps account of the bytes that DMA puts into a ring: which are new, which were lost, and where the line was
 //!   wrong. It is the answer to a reader that comes late.
 //! - [`Trace`] counts what a pin did, and [`Stays`] keeps how long it stayed at each level.
+//! - [`Hearing`] makes pulses of the edges of one pin, and says when it went silent.
+//! - [`Spy`] makes bytes of what others say on I2C.
+//! - [`Walk`] finds the chips on 1-Wire one after the other.
 //! - [`Pulses`] is a frequency and a duty as a timer takes them, and what comes out in the end.
 //! - [`Source`] and [`Divider`] are a clock of the chip that something outside can have.
 //! - [`Factory`] and [`Scale`] turn what the converter says into volts and degrees.
@@ -18,26 +21,32 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod bus;
 mod clock;
 mod ear;
 mod five_volts;
+mod hearing;
 mod lending;
 mod line;
 mod moment;
+mod one_wire;
 mod parts;
 mod pin;
 mod pulses;
 mod trace;
 mod volts;
 
-pub use clock::{Divider, Source};
+pub use bus::{Said, Spy};
+pub use clock::{Divider, Source, nearest};
 pub use ear::{Ear, Heard, Wrong};
 pub use five_volts::{Do, FiveVolts, Seen, Share, State, Why};
+pub use hearing::Hearing;
 pub use lending::{Lending, Lost, Manner};
 pub use line::{Line, Parity, Registers, Stop, Unfit};
 pub use moment::Moment;
+pub use one_wire::Walk;
 pub use parts::Parts;
 pub use pin::Pin;
-pub use pulses::{Beat, Pulses};
+pub use pulses::{Beat, Duty, Pulses};
 pub use trace::{Stays, Trace};
 pub use volts::{Factory, Scale};

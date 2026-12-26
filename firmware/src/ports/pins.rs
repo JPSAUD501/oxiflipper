@@ -12,7 +12,7 @@ use embassy_stm32::{
 };
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use embassy_time::{Duration, Instant};
-use oxiflipper_header::{Parts, Pin as Wired, Scale, State, Stays, Trace};
+use oxiflipper_header::{Duty, Parts, Pin as Wired, Scale, State, Stays, Trace};
 use oxiflipper_ports::{Drives, Holder, Pin, PinSet, Pins, Pull, Taken, Use};
 use oxiflipper_services::log::Level as Matters;
 
@@ -285,14 +285,15 @@ impl<'b> Now<'b> {
         let done = match (*told, &mut *does) {
             (Told::Nothing, _) => Ok(Does::Nothing),
             (Told::Drives(Drives::Wave { hertz, pulse }), Does::Beats(beats)) => {
-                if beats.change(hertz, pulse).is_ok() {
+                if Duty::percent(pulse).is_some_and(|duty| beats.change(hertz, duty).is_ok()) {
                     return;
                 }
                 Err(Refusal::Unable)
             }
             (Told::Drives(Drives::Wave { hertz, pulse }), _) => {
                 *does = Does::Nothing;
-                Beats::new(&header, wired(pin), hertz, pulse).map(Does::Beats)
+                let duty = Duty::percent(pulse).ok_or(Refusal::Unable);
+                duty.and_then(|duty| Beats::new(&header, wired(pin), hertz, duty)).map(Does::Beats)
             }
             (Told::Drives(to), does) => {
                 let level = if to == Drives::High { Level::High } else { Level::Low };

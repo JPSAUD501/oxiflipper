@@ -28,11 +28,15 @@ pub mod clock_out;
 pub mod converter;
 pub mod edges;
 pub mod five_volts;
+pub mod heard;
 pub mod modules;
 pub mod one_wire;
 pub mod owner;
 pub mod pulses;
+pub mod row;
+pub mod samples;
 pub mod serial;
+pub mod spy;
 pub mod wires;
 
 /// Why there is none.

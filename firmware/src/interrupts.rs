@@ -16,13 +16,16 @@ use embassy_stm32::{
 };
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 
-use crate::{header::edges::Told, turns::close};
+use crate::{
+    header::{edges::Told, heard::Look, row::Fills},
+    turns::close,
+};
 
 bind_interrupts!(pub struct Interrupts {
     DMA1_CHANNEL3 => dma::InterruptHandler<peripherals::DMA1_CH3>;
     DMA1_CHANNEL4 => dma::InterruptHandler<peripherals::DMA1_CH4>;
     DMA2_CHANNEL1 => dma::InterruptHandler<peripherals::DMA2_CH1>;
-    DMA2_CHANNEL2 => dma::InterruptHandler<peripherals::DMA2_CH2>;
+    DMA2_CHANNEL2 => dma::InterruptHandler<peripherals::DMA2_CH2>, Fills;
     DMA2_CHANNEL3 => dma::InterruptHandler<peripherals::DMA2_CH3>;
     DMA2_CHANNEL4 => dma::InterruptHandler<peripherals::DMA2_CH4>;
     DMA2_CHANNEL5 => dma::InterruptHandler<peripherals::DMA2_CH5>;
@@ -30,7 +33,7 @@ bind_interrupts!(pub struct Interrupts {
     DMA2_CHANNEL7 => dma::InterruptHandler<peripherals::DMA2_CH7>;
 
     TIM1_UP_TIM16 => Direct<TIM1_UP_TIM16>;
-    TIM1_TRG_COM_TIM17 => Direct<TIM1_TRG_COM_TIM17>;
+    TIM1_TRG_COM_TIM17 => Direct<TIM1_TRG_COM_TIM17>, Look;
     TIM1_CC => Direct<TIM1_CC>;
     TIM2 => Direct<TIM2>;
 

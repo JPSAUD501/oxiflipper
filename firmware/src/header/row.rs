@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Rows of pulses and of bits on any pin that drives. TIM2 says when the pin changes, and DMA writes it, together with how
+//! long it stays, so no edge waits for the core. An interrupt fills the ring again: a task would be late for bits, of
+//! which half of the ring lasts only 0.16 ms.
+
+use core::{
+    cell::UnsafeCell,
+    sync::atomic::{
+        AtomicBool,
+        Ordering::{Relaxed, SeqCst},
+        fence,
+    },
+};
+
+use embassy_stm32::{
+    interrupt::{
+        self, InterruptExt, Priority,
+        typelevel::{DMA2_CHANNEL2, Handler},
+    },
+    pac::{self, bdma::vals::Dir},
+    peripherals::{DMA2_CH1, TIM2},
+    rcc,
+    timer::UpDma,
+};
+use embassy_sync::waitqueue::AtomicWaker;
+use oxiflipper_edges::{Entry, Is, Progress, Queue, Row};
+use oxiflipper_header::{Parts, Pin};
+
+use super::{Claim, Header, Refusal, place, soon};
+use crate::{
+    bench::{RING, RINGS},
+    held::Held,
+    sleep,
+    turns::stop,
+};
+
+/// By how many entries the timer takes a time before its pin.
+const AHEAD: u32 = 1;
+/// The pins stay as they are, for as long as the timer can count.
+const REST: Entry = Entry { time: u32::MAX, pin: 0 };
+/// So that the first pulse begins with the timer and not with the start of it.
+const START: Entry = Entry { time: 64, pin: 0 };
+/// Filling half of the ring takes about 0.1 ms (Assumed), which no other driver waits for.
+const FILLS: Priority = Priority::P12;
+/// The one that the bench gives this interrupt otherwise.
+const OTHERWISE: Priority = Priority::P8;
+
+struct Playing(UnsafeCell<Option<Player>>);
+
+// SAFETY: only the interrupt touches what is in it, and `with`, which turns that interrupt off first.
+unsafe impl Sync for Playing {}
+
+static PLAYING: Playing = Playing(UnsafeCell::new(None));
+static IS_ON: AtomicBool = AtomicBool::new(false);
+static WAKER: AtomicWaker = AtomicWaker::new();
+
+fn with<R>(act: impl FnOnce(&mut Option<Player>) -> R) -> R {
+    interrupt::DMA2_CHANNEL2.disable();
+    fence(SeqCst);
+    // SAFETY: the interrupt is off, and this never runs within itself.
+    let done = act(unsafe { &mut *PLAYING.0.get() });
+    fence(SeqCst);
+    // SAFETY: its handlers are bound, and `Fills` finds all of it as it left it.
+    unsafe { interrupt::DMA2_CHANNEL2.enable() };
+    done
+}
+
+/// Comes after the handler that clears what is asked.
+pub struct Fills;
+
+impl Handler<DMA2_CHANNEL2> for Fills {
+    unsafe fn on_interrupt() {
+        if IS_ON.load(Relaxed) {
+            // SAFETY: `with` has it only while this cannot run.
+            if let Some(player) = unsafe { &mut *PLAYING.0.get() } {
+                player.fill();
+            }
+        }
+    }
+}
+
+/// The bytes of a [`Row`], wherever the memory of the app is.
+struct Bytes(*const [u8]);
+
+// SAFETY: nobody writes them while a row has them.
+unsafe impl Send for Bytes {}
+
+impl AsRef<[u8]> for Bytes {
+    fn as_ref(&self) -> &[u8] {
+        // SAFETY: whoever made this keeps them for as long as there is a player.
+        unsafe { &*self.0 }
+    }
+}
+
+struct Player {
+    row: Row<Bytes>,
+    queue: Queue,
+    /// All of it is in the ring.
+    is_over: bool,
+    is_late: bool,
+}
+
+impl Player {
+    fn fill(&mut self) {
+        self.queue.follow(to_go());
+        if self.is_over || self.is_late {
+            return;
+        }
+        if self.queue.progress() != Progress::Playing {
+            self.is_late = true;
+            WAKER.wake();
+            return;
+        }
+        // The one that takes the place of the one at rest goes last, so the timer sees all of it or nothing.
+        let mut first = None;
+        let (mut count, room) = (0, self.queue.room());
+        while count < room {
+            let Some(entry) = self.row.next() else {
+                self.is_over = true;
+                WAKER.wake();
+                break;
+            };
+            match first {
+                None => first = Some(entry),
+                Some(_) => put(self.queue.place(count), entry),
+            }
+            count += 1;
+        }
+        if let Some(first) = first {
+            put(self.queue.place(count), REST);
+            fence(SeqCst);
+            put(self.queue.place(0), first);
+            fence(SeqCst);
+            self.queue.follow(to_go());
+            self.is_late = self.queue.progress() != Progress::Playing;
+            self.queue.wrote(count);
+        }
+    }
+}
+
+fn put((time, pin): (usize, usize), entry: Entry) {
+    RINGS[0][time].store(entry.time, Relaxed);
+    RINGS[1][pin].store(entry.pin, Relaxed);
+}
+
+/// Both channels answer to the same request, one a few beats after the other.
+fn to_go() -> u32 {
+    let left = |channel| pac::DMA2.ch(channel).ndtr().read().0;
+    loop {
+        let to_go = left(1);
+        if left(0) == to_go {
+            return to_go;
+        }
+    }
+}
+
+/// What came of a row.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Now {
+    Plays,
+    /// Its last pulse is over.
+    Over,
+    /// The ring ran dry, and the pin stayed for too long as it was.
+    Late,
+}
+
+/// The pin plays until this is dropped, which stops it wherever it is. There is one at a time.
+pub struct OnPin<'h, M> {
+    pin: Pin,
+    opposite: Option<Pin>,
+    /// The memory of [`Bytes`], which has to stay where it is when this moves. It is given back after the timer stopped.
+    data: Option<M>,
+    _claim: Claim<'h>,
+    _awake: Held,
+}
+
+/// The word that sets these pins of one port high and those low.
+const fn word(high: u32, low: u32) -> u32 {
+    high | low << 16
+}
+
+/// Whether one row can have both pins, because one word sets them.
+pub const fn go_together(pin: Pin, other: Pin) -> bool {
+    place(pin) / 16 == place(other) / 16
+}
+
+impl<'h, M: AsMut<[u8]>> OnPin<'h, M> {
+    /// The row is the first bytes of `data`. `pin` has to drive, and so has `opposite`, which is always what `pin` is not. It goes out so many times `more`, and
+    /// without a number until this is dropped.
+    pub fn new(
+        header: &Header<'h>,
+        (pin, opposite): (Pin, Option<Pin>),
+        data: (M, usize),
+        is: Is,
+        more: Option<u16>,
+    ) -> Result<Self, Refusal> {
+        if opposite.is_some_and(|other| !go_together(pin, other)) {
+            return Err(Refusal::Unable);
+        }
+        let claim = header.claim(Parts::TIMER_2)?;
+        let bit = |pin: Pin| 1 << (place(pin) % 16);
+        let (one, other) = (bit(pin), opposite.map_or(0, bit));
+        let (mut data, length) = data;
+        let bytes = Bytes(&raw const data.as_mut()[..length]);
+        let port = [pac::GPIOA, pac::GPIOB, pac::GPIOC][usize::from(place(pin) / 16)];
+        prepare(port.bsrr().as_ptr() as u32);
+        // From here on, dropping it stops it.
+        let row = Self { pin, opposite, data: Some(data), _claim: claim, _awake: sleep::stay_awake() };
+        let mut player = Player {
+            row: Row::new(bytes, is, word(one, other), word(other, one), more),
+            queue: Queue::new(RING as u32, AHEAD),
+            is_over: false,
+            is_late: false,
+        };
+        put(player.queue.place(0), START);
+        put(player.queue.place(1), REST);
+        player.queue.wrote(1);
+        player.fill();
+        interrupt::DMA2_CHANNEL2.set_priority(FILLS);
+        with(|playing| *playing = Some(player));
+        IS_ON.store(true, SeqCst);
+        // Each step goes around once by hand, which takes one entry.
+        for _ in 0..=AHEAD {
+            let before = to_go();
+            pac::TIM2.egr().write(|w| w.set_ug(true));
+            if !soon(|| to_go() != before) {
+                return Err(Refusal::Broken);
+            }
+        }
+        pac::TIM2.cr1().modify(|w| w.set_cen(true));
+        Ok(row)
+    }
+
+    pub const fn pins(&self) -> (Pin, Option<Pin>) {
+        (self.pin, self.opposite)
+    }
+
+    /// How it goes. The waker hears when all of it is in the ring, or when it is late, and then the last pulse can still
+    /// take a while.
+    pub fn look(&self, waker: &core::task::Waker) -> Now {
+        WAKER.register(waker);
+        with(|playing| {
+            let Some(player) = playing else { return Now::Over };
+            player.queue.follow(to_go());
+            match (player.is_late, player.is_over && player.queue.progress() == Progress::Over) {
+                (true, _) => Now::Late,
+                (false, true) => Now::Over,
+                (false, false) => Now::Plays,
+            }
+        })
+    }
+
+    /// Stops it right now, with the level that it would have left behind.
+    pub fn cut(self) {
+        pac::TIM2.cr1().modify(|w| w.set_cen(false));
+        let last = with(|playing| playing.as_ref().and_then(|player| player.row.leaves()));
+        if let Some(last) = last {
+            let port = [pac::GPIOA, pac::GPIOB, pac::GPIOC][usize::from(place(self.pin) / 16)];
+            port.bsrr().write_value(pac::gpio::regs::Bsrr(last));
+        }
+    }
+}
+
+impl<M> Drop for OnPin<'_, M> {
+    fn drop(&mut self) {
+        IS_ON.store(false, SeqCst);
+        pac::TIM2.dier().write(|_| {});
+        rcc::disable::<TIM2>();
+        stop(pac::DMA2, [0, 1]);
+        with(|playing| *playing = None);
+        interrupt::DMA2_CHANNEL2.set_priority(OTHERWISE);
+        self.data = None;
+    }
+}
+
+fn prepare(pins: u32) {
+    for place in 0..RING {
+        put((place, place), REST);
+    }
+    stop(pac::DMA2, [0, 1]);
+    rcc::enable_and_reset::<TIM2>();
+    let timer = pac::TIM2;
+    // A time counts from the next round on, so DMA may be late by nearly a whole pulse.
+    timer.cr1().write(|w| w.set_arpe(true));
+    timer.arr().write_value(u32::MAX);
+    // SAFETY: only asked for its number.
+    let request = UpDma::<TIM2>::request(&*unsafe { DMA2_CH1::steal() });
+    pac::DMA2.ifcr().write(|w| {
+        for channel in 0..2 {
+            w.set_tcif(channel, true);
+            w.set_htif(channel, true);
+            w.set_teif(channel, true);
+        }
+    });
+    for (channel, to) in [timer.arr().as_ptr() as u32, pins].into_iter().enumerate() {
+        // The channels of the second DMA come after the seven of the first.
+        pac::DMAMUX1.ccr(7 + channel).write(|w| w.set_dmareq_id(request));
+        let ch = pac::DMA2.ch(channel);
+        ch.par().write_value(to);
+        ch.mar().write_value(RINGS[channel].as_ptr() as u32);
+        ch.ndtr().write(|w| w.set_ndt(RING as u32));
+        ch.cr().write(|w| {
+            w.set_dir(Dir::FromMemory);
+            w.set_circ(true);
+            w.set_minc(true);
+            w.set_psize(pac::bdma::vals::Size::Bits32);
+            w.set_msize(pac::bdma::vals::Size::Bits32);
+            w.set_pl(pac::bdma::vals::Pl::VeryHigh);
+            // The second one is done when both are.
+            w.set_htie(channel == 1);
+            w.set_tcie(channel == 1);
+            w.set_en(true);
+        });
+    }
+    timer.dier().write(|w| w.set_ude(true));
+}
