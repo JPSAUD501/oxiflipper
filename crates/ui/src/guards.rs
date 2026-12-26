@@ -237,6 +237,16 @@ impl Guards {
         self.unread = self.unread.filter(is_on);
     }
 
+    /// Every key counts, and none was just now on something else.
+    pub fn is_at_rest(&self) -> bool {
+        let waits = [&self.fingers, &self.unsure, &self.stale].into_iter().flatten();
+        waits.flatten().next().is_none()
+            && self.settling.is_none()
+            && self.tapped.is_none()
+            && self.unread.is_none()
+            && self.resting.is_none()
+    }
+
     /// What was there for this touch as its key went down.
     pub fn began_as(&self, touch: Touch) -> Option<Meaning> {
         let first = self.began_as[key_of(touch) as usize];

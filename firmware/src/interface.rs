@@ -5,26 +5,23 @@
 use core::{
     future::{Future, pending},
     mem::MaybeUninit,
-    pin::pin,
-    sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
 
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::select::{Either4, select4};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal as Told};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
 use oxiflipper_design::{Key, Signal};
 use oxiflipper_parts::{
     identity::Panel,
-    keys::{Contacts, Pace},
+    keys::{BOUNCE, Contacts},
 };
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::battery::Notice;
 use oxiflipper_ui::{Settings, Shell};
 
 use crate::{
-    calendar,
-    display::{self, Display},
-    feedback,
+    calendar, display, feedback,
     keys::{self, Keys},
     light::{self, Wish},
     platform::condition,
@@ -35,60 +32,72 @@ use crate::{
     turns::Turns,
 };
 
-static TYPED: AtomicBool = AtomicBool::new(false);
+/// For as long as a contact bounces, in the time of the tasks.
+const SETTLES: Duration = Duration::from_millis(BOUNCE as u64);
+
+static TYPED: Told<CriticalSectionRawMutex, ()> = Told::new();
 
 /// A key or a letter came from a computer. It counts as use, also when no screen takes it.
 #[expect(dead_code, reason = "no program on a computer types yet")]
 pub fn typed() {
-    TYPED.store(true, Relaxed);
+    TYPED.signal(());
 }
 
 #[embassy_executor::task]
 pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>, keys: keys::Wires) {
-    let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
+    display::start(display, bus, panel);
     let mut keys = Keys::new(keys);
     let shell = shell();
-    let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
+    let (mut contacts, mut wish) = (Contacts::default(), Wish::default());
     // One that was for an alarm is not for the shell when it comes up either.
     let mut taken = None::<Key>;
     // Whether the battery was low, and empty. The person hears of both, and they have no screen here yet.
     let mut had = (false, false);
+    // When the shell was told the time, and when somebody looked at the contacts.
     let mut now = Instant::now();
+    let mut looked = now;
     shell.start_up(millis(now));
     let mut trial = Trial::default();
-    let mut turn = pin!(bus.take());
+    let mut has_drawn = false;
     loop {
         let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
         if new != wish {
             wish = new;
             light::wish(wish);
         }
-        let started = shell.started();
-        if let Some(pattern) = started {
+        if let Some(pattern) = shell.started() {
             feedback::play(pattern);
         }
 
-        let is_busy = wish != Wish::default() || started.is_some() || !contacts.is_at_rest();
-        if !shell.is_due() {
-            // A place in the line that nobody asks about any more would keep the card waiting.
-            turn.set(bus.take());
-        }
-        let mut next = pin!(Timer::at(now + Duration::from_millis(pace.wait(millis(now), is_busy).into())));
-        // The bus can be the card's for a while. The keys go on then, and what is drawn after it is the newest picture.
-        while let Either3::First(mine) =
-            select3(only_if(shell.is_due(), turn.as_mut()), only_if(contacts.is_at_rest(), keys.close()), next.as_mut())
-                .await
-        {
-            if let Some(picture) = shell.picture() {
-                defmt::unwrap!(display.show(mine, picture));
+        // One that is due waits for the display, and the keys go on meanwhile. What is drawn then is the newest picture.
+        let rests = Duration::from_millis(shell.rests_for().into());
+        let next = now + if shell.is_due() { SETTLES } else { rests };
+        let next = if contacts.is_at_rest() { next } else { next.min(looked + SETTLES) };
+        let came = select4(
+            only_if(shell.is_due(), display::is_free()),
+            only_if(contacts.is_at_rest(), keys.close()),
+            TYPED.wait(),
+            Timer::at(next),
+        );
+        let came = came.await;
+        if let Either4::First(()) = came {
+            if has_drawn {
                 trial.shows(Instant::now());
             }
-            turn.set(bus.take());
+            if let Some(picture) = shell.picture() {
+                display::show(picture).await;
+                has_drawn = true;
+            }
+            continue;
         }
         now = Instant::now();
         trial.goes_on(now);
 
-        let mut touch = contacts.read(keys.closed());
+        let mut touch = None;
+        if contacts.is_at_rest() || now >= looked + SETTLES {
+            looked = now;
+            touch = contacts.read(keys.closed());
+        }
         match touch {
             Some((key, true)) => {
                 // The shell does not hear of the key that ends an alarm.
@@ -111,7 +120,7 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
-        if TYPED.swap(false, Relaxed) {
+        if let Either4::Third(()) = came {
             shell.typed(millis(now));
         }
         power::used(now.checked_sub(Duration::from_millis(shell.unused_for().into())).unwrap_or(Instant::MIN));

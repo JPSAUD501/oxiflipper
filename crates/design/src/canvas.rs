@@ -207,6 +207,11 @@ impl<'f> Canvas<'f> {
         self.ink
     }
 
+    /// The picture that this is a part of.
+    pub(crate) const fn whole(&mut self) -> &mut Frame {
+        self.frame
+    }
+
     /// The columns of this part that anyone can see.
     pub(crate) const fn columns_in_sight(&self) -> Range<i32> {
         let from = self.part.x;

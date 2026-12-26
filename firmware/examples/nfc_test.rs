@@ -191,9 +191,10 @@ fn main() -> ! {
 #[embassy_executor::task]
 async fn draw(wires: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>) {
     const A_PICTURE: u32 = 64 * 3000;
-    let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
+    display::start(wires, bus, panel);
     loop {
-        defmt::unwrap!(display.show(bus.take().await, &Frame::new()));
+        display::is_free().await;
+        display::show(&Frame::new()).await;
         asm::delay(A_PICTURE);
         REPORT.pictures.fetch_add(1, Relaxed);
         Timer::after_millis(20).await;

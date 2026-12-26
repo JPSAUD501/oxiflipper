@@ -46,6 +46,8 @@ pub struct Frame {
     /// OK answers or types here, and does not only open something.
     is_answered: bool,
     are_arrows_held: bool,
+    /// See [`Frame::moves`].
+    next: Option<u32>,
 }
 
 /// What OK will do, as far as it matters before the person can tell what it acts on.
@@ -120,7 +122,18 @@ impl Frame {
             title: 0,
             is_answered: false,
             are_arrows_held: false,
+            next: None,
         }
+    }
+
+    /// In how many milliseconds this is another picture by itself, when something on it says so with
+    /// [`Canvas::moves`](crate::Canvas::moves).
+    pub const fn moves(&self) -> Option<u32> {
+        self.next
+    }
+
+    pub(crate) fn move_in(&mut self, again_in: u32) {
+        self.next = Some(self.next.unwrap_or(again_in).min(again_in).max(1));
     }
 
     pub fn fit(&self) -> Fit {

@@ -33,11 +33,13 @@ use crate::{
 mod agent;
 mod kept;
 mod over;
+mod pace;
 mod whose;
 
 pub use kept::Unchanged;
 use over::Answered;
 pub use over::Lets;
+use pace::Beat;
 use whose::Askers;
 
 /// The area that the quick panel opens.
@@ -53,8 +55,6 @@ const BLINK: u32 = 160;
 const LIT: u32 = 30_000;
 /// How long the lock waits before it calls the person again for the same, in milliseconds.
 const ALONE: u32 = 5 * 60_000;
-/// How often the picture is drawn again while no key changes it, in milliseconds. A hold fills in steps this long.
-const PAUSE: u32 = 80;
 /// How long the picture says that a program did something, in milliseconds.
 const ACTED: u32 = 2_000;
 /// Under a question there may be work, and under that some more.
@@ -190,9 +190,9 @@ pub struct Shell<A: App> {
     sent: Option<Meaning>,
     /// The long names that the person read to the end. They go by again after the panel or the lock.
     names_read: NamesRead,
-    /// The picture that the person sees, and when it was drawn.
+    /// The picture that the person sees, and when the next one is due.
     shown: Option<Frame>,
-    drawn: u32,
+    beat: Beat,
     /// The [`Shell::marks`] on it.
     marked: ([bool; 6], Option<Key>),
     /// Something changed since then.
@@ -277,7 +277,7 @@ impl<A: App> Shell<A> {
             sent: None,
             names_read: NamesRead::NONE,
             shown: None,
-            drawn: 0,
+            beat: Beat::new(),
             marked: ([false; 6], None),
             is_stale: true,
             is_new: false,
@@ -555,8 +555,8 @@ impl<A: App> Shell<A> {
         }
     }
 
-    /// Call it a hundred times a second while a key is down or a light is on, and never less than ten, with a clock
-    /// that may go round.
+    /// Call it after everything else that is told here, and again after [`Shell::rests_for`], with a clock that may go
+    /// round.
     #[inline(never)]
     pub fn tick(&mut self, now: u32) {
         let before = core::mem::replace(&mut self.now, now);
@@ -630,18 +630,14 @@ impl<A: App> Shell<A> {
 
     /// Whether what is there may no longer be so.
     fn is_old(&self) -> bool {
-        // A locked device has little to say, until somebody gives the passcode.
-        let is_idle = self.scene.is_none()
-            && !self.fingers.keys.is_down()
-            && self.locked.as_ref().is_some_and(|lock| !lock.is_asking());
-        let pause = if is_idle { 10 * PAUSE } else { PAUSE };
-        self.is_stale || self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked
+        self.is_stale || self.is_picture_due() || self.marks() != self.marked
     }
 
     /// The picture, when there is another one for the display.
     pub fn picture(&mut self) -> Option<&Frame> {
-        self.is_stale |= self.is_old();
-        self.catch_up();
+        if self.is_old() {
+            self.look_again();
+        }
         self.shown.as_ref().filter(|_| core::mem::take(&mut self.is_new))
     }
 
@@ -1497,8 +1493,13 @@ impl<A: App> Shell<A> {
 
     /// Brings the picture up to date. When a key does something else on it, one on its way to what was there is over.
     fn catch_up(&mut self) {
-        let is_other = self.is_stale && self.refresh();
-        if is_other {
+        if self.is_stale {
+            self.look_again();
+        }
+    }
+
+    fn look_again(&mut self) {
+        if self.refresh() {
             self.let_go();
         }
     }
@@ -1532,8 +1533,8 @@ impl<A: App> Shell<A> {
             named.into_iter().flatten().for_each(|key| self.fingers.guards.wait(key, SETTLE, self.now));
             self.draw_in(&mut frame, By::Person);
         }
-        (self.drawn, self.marked) = (self.now, self.marks());
-        self.is_stale = false;
+        self.follow_picture(&frame);
+        (self.marked, self.is_stale) = (self.marks(), false);
         let is_other = |key| self.shown.as_ref().is_some_and(|shown| shown.meaning(key) != frame.meaning(key));
         // One that was not there yet, as while a name goes by, takes no press away. It needs a key of its own.
         let is_other_held =

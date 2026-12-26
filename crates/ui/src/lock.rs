@@ -122,6 +122,12 @@ impl Locked {
         }
     }
 
+    /// When [`Locked::tick`] has something to do, in milliseconds.
+    pub fn changes_in(&self, now: u32) -> Option<u32> {
+        let patience = || self.given.map(|_| PATIENCE.saturating_sub(now.wrapping_sub(self.touched)));
+        if self.waiting.is_some() { Some(self.wait(now)) } else { patience() }
+    }
+
     /// For how long no passcode is taken yet, in milliseconds.
     fn wait(&self, now: u32) -> u32 {
         let wait = WAIT << (self.wrong / TRIES).saturating_sub(1).min(MOST_TIMES_LONGER);

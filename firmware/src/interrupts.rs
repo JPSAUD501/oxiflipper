@@ -49,6 +49,8 @@ bind_interrupts!(pub struct Interrupts {
 const SIGNALS: Priority = Priority::P4;
 /// For all the others, which wake a task and are done.
 const DRIVERS: Priority = Priority::P8;
+/// For what sends a picture to the display, so that no task tears it apart.
+pub const PICTURES: Priority = Priority::P12;
 /// For the tasks, so that none keeps a driver waiting.
 pub const TASKS: Priority = Priority::P15;
 

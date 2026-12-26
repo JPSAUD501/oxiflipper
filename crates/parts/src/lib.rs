@@ -8,6 +8,7 @@
 
 pub mod charger;
 pub mod gauge;
+pub mod glass;
 pub mod identity;
 pub mod keys;
 pub mod light;
