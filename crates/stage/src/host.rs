@@ -729,7 +729,7 @@ fn weight(signal: Signal) -> u8 {
         Signal::Working | Signal::Waiting | Signal::Sending | Signal::ByteOut | Signal::ByteIn | Signal::ByteBroken => {
             0
         }
-        Signal::Done => 1,
+        Signal::Done | Signal::DoneQuietly | Signal::DoneInLight => 1,
         Signal::Failed => 2,
         Signal::Attention => 3,
         Signal::Alarm => 4,

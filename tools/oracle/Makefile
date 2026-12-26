@@ -273,6 +273,9 @@ $(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include fu
 # that it is compiled for. gcc takes the first and leaves the second out only when it optimizes.
 $(VARIANTS:%=$(OBJECTS)/variants/%.o): THEIRS += -O1
 
+# A Flipper is built without the checks of the strings, and one plugin asks for more letters than a number has.
+$(OBJECTS)/theirs/furi/core/string.o: THEIRS += -DNDEBUG
+
 # Bad KB has a profile of its own with the same name.
 $(OBJECTS)/theirs/applications/system/hid_app/helpers/ble_hid_ext_profile.o: \
 	THEIRS += -Dble_profile_hid_ext=ble_profile_hid_remote

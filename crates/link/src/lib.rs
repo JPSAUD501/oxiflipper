@@ -1558,7 +1558,17 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::InfraredListen(_)
             | Request::InfraredSave(_)
             | Request::InfraredEdit(_)
-            | Request::InfraredLibraries(_) => {
+            | Request::InfraredLibraries(_)
+            | Request::SubghzFind(_)
+            | Request::SubghzRepeat(_)
+            | Request::SubghzStatus
+            | Request::SubghzKinds(_)
+            | Request::SubghzCreate(_)
+            | Request::SubghzSteps(_)
+            | Request::SubghzRegion
+            | Request::SubghzEncrypt(_)
+            | Request::SubghzKeep(_)
+            | Request::SubghzSend(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

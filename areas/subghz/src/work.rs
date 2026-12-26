@@ -2,13 +2,17 @@
 
 //! What the screens want done, and what comes of it.
 
+use core::num::NonZeroU32;
+
 use oxiflipper_design::{Line, Text};
-use oxiflipper_ports::{Antenna, Barred, Limits, Region};
+use oxiflipper_files::Decimal;
+use oxiflipper_gps::{self as gps, Time};
+use oxiflipper_ports::{Antenna, Barred, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
+use oxiflipper_subghz::{self as subghz, Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
 
-use crate::{Modulation, Module, Options, Repeats, WhenFull};
+use crate::{Brand, Chosen, Given, Model, Modulation, Module, Numbers, Options, Repeats, WhenFull};
 
 /// The name of a folder in the one that the area has.
 pub type Inside = Text<64>;
@@ -18,6 +22,16 @@ pub type Inside = Text<64>;
 pub enum Work {
     /// Keeps what it hears in [`Held`](crate::Held), and gives each one as [`Found::Heard`].
     Listen(Listening),
+    /// Reads what the last listening heard back into [`Held`](crate::Held), and gives each one as [`Found::Heard`].
+    Recall,
+    /// What the last time left without a name, as [`Found::Waiting`].
+    LookBack,
+    /// Goes through the frequencies until the strongest one rests, which is [`Found::Frequency`].
+    Find(Finding),
+    /// Sends again what it hears. No other work sends without a key for each signal.
+    Repeat(Repeating),
+    /// Says once a second where the device is and whether the radio outside answers.
+    Watch(Watching),
     /// Writes what it hears to the draft as it comes.
     Record(Recording),
     /// The same into a new file, for so many seconds.
@@ -37,6 +51,17 @@ pub enum Work {
         what: What,
     },
     Send(Sending),
+    /// Waits for what the old remote says while a receiver learns the new one, and is over with it.
+    Learn(Learning),
+    /// The saved remotes of this maker, without the one that has this path. Each is a [`Found::File`], with the folder that
+    /// it is in.
+    Others {
+        maker: &'static str,
+        path: Line,
+    },
+    /// Finds what the maker of a new remote needs on the card, and gives it numbers as [`Found::Rolled`]. It fails with
+    /// [`Unsupported`](oxiflipper_protocol::oxi::ProblemCode::Unsupported) when the card does not have it.
+    Roll(Model),
     /// Which of the names that the device proposes are taken, as [`Found::Taken`].
     LookForNames,
     /// Never writes over anything: see [`Found::NameTaken`].
@@ -44,22 +69,49 @@ pub enum Work {
         what: What,
         name: Line,
     },
+    /// Writes what it hears first, or what is in a recording, into a new file, exactly as it came. It is
+    /// [`Found::Opened`] then.
+    Keep {
+        path: Line,
+        from: Origin,
+    },
     /// Writes a remote that a program described. Never over anything either.
     Make {
         path: Line,
         radio: Radio,
         code: Code,
     },
-    /// Changes the counter of a saved remote. It sends nothing.
+    /// Makes a new remote for a program, which is [`Found::Opened`] then. When something has that name, the free one is
+    /// [`Found::NameTaken`], as a path, and it is only made there with `is_numbered`.
+    Create {
+        path: Line,
+        model: Model,
+        given: Given,
+        is_numbered: bool,
+    },
+    /// Which kinds of this maker the card has what is needed for, as [`Found::Known`]. Without a maker there is nothing to
+    /// look for.
+    LookForKeys(Option<Brand>),
+    /// Makes an encrypted file from a plain one with keys or a table. The name is as in [`Work::Create`].
+    Encrypt {
+        path: Line,
+        from: Line,
+        /// None is one by chance.
+        start: Option<[u8; 16]>,
+        is_numbered: bool,
+    },
+    /// Changes a saved remote, which is [`Found::Opened`] then. It sends nothing.
     Change {
         path: Line,
-        to: Counter,
+        to: Changes,
     },
     List {
         folder: Inside,
     },
     /// Where the device may send.
     ReadRegion,
+    /// The modulations of the person, each one as [`Found::Own`].
+    ReadOwn,
     /// The frequencies of the person.
     ReadLists,
     /// Gives them as they are after it, too.
@@ -70,7 +122,7 @@ pub enum Work {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Setting {
     pub frequency: u32,
-    pub modulation: Modulation,
+    pub modulation: Chosen,
     pub antenna: Antenna,
     pub has_sound: bool,
 }
@@ -85,14 +137,106 @@ pub struct Listening {
     pub repeats: Repeats,
     pub when_full: WhenFull,
     pub saves_all: bool,
+    pub gps: Option<Serial>,
     /// It is over with the first remote, which it also gives as [`Found::Opened`].
     pub ends_with_first: bool,
+}
+
+/// Where a signal comes from that is kept.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put a path in")]
+pub enum Origin {
+    Air(Listening),
+    /// The one with this number, where 0 is the first.
+    Recording {
+        path: Line,
+        which: u8,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Recording {
     pub setting: Setting,
     pub above: Option<Strength>,
+    /// It goes on with the one that is there, of which there are so many tenths of a second. None for a new one.
+    pub after: Option<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Finding {
+    /// What is quieter does not count.
+    pub above: Strength,
+    pub antenna: Antenna,
+    /// None goes on until something is found.
+    pub seconds: Option<u32>,
+    /// It is over with the last of so many.
+    pub presses: u8,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Repeating {
+    pub setting: Setting,
+    pub hop: Option<Strength>,
+    /// How often it sends each one, whole.
+    pub each: u32,
+    pub limits: Limits,
+    /// None goes on until it is stopped.
+    pub seconds: Option<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Watching {
+    pub gps: Option<Serial>,
+    /// Whether to look for the radio outside.
+    pub looks_outside: bool,
+    /// It is over once it knows all that there is to know, and after so many seconds in any case.
+    pub seconds: Option<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Learning {
+    pub setting: Setting,
+    pub wants: Wants,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wants {
+    /// What a remote of this kind says when it teaches, which is [`Found::Seed`].
+    Seed(Protocol),
+    /// The remote of this maker that has the seed. It is kept in [`Held`](crate::Held) with both, and is [`Found::Heard`].
+    Remote { maker: &'static str, seed: NonZeroU32 },
+}
+
+/// Where the GPS speaks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Serial {
+    pub pins: SerialPins,
+    /// None looks for it.
+    pub speed: Option<u32>,
+}
+
+/// A place on the ground, in millionths of a degree.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Where {
+    pub latitude: i32,
+    pub longitude: i32,
+}
+
+/// How it goes with the GPS.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sky {
+    /// Nothing that makes sense came yet.
+    Looking,
+    /// Nor did it at any speed.
+    NoAnswer,
+    Speaks {
+        /// None while it sees too few satellites.
+        place: Option<Where>,
+        satellites: Option<u8>,
+        time: Option<Time>,
+        /// At which it is understood.
+        speed: u32,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -103,6 +247,17 @@ pub enum What {
     File(Line),
     /// The recording that has no name yet.
     Draft,
+    /// A remote that is made when it is saved, and is nowhere before.
+    New {
+        model: Model,
+        numbers: Numbers,
+    },
+    /// What a program described. It goes out as it is, and nobody has it after that.
+    Told {
+        frequency: u32,
+        modulation: Modulation,
+        code: Code,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -110,6 +265,9 @@ pub struct Sending {
     pub what: What,
     pub which: Which,
     pub how: How,
+    /// What the old remote of the person said. The remote has it from now on, in its file too, or its receiver would not
+    /// know it for one of its own.
+    pub seed: Option<NonZeroU32>,
     /// How far a rolling counter goes with it.
     pub moves: Step,
     pub limits: Limits,
@@ -141,15 +299,56 @@ impl Which {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum How {
-    /// For as long as the key is down, and at least one whole signal.
+    /// For as long as the key is down, and at least one whole signal. A recording begins again until then, and it ends
+    /// where it is unless its work becomes one with [`How::Times`]: it can be long, and nobody would see it go on.
     Held,
     Times(u32),
 }
 
+/// What a person changes about a counter.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Counter {
     Is(u32),
+    /// By the number that this way to move has in the file.
     Moves(u32),
+}
+
+/// What changes in a saved remote. The rest stays as it is.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Changes {
+    pub counter: Option<u32>,
+    /// How the counter moves.
+    pub mode: Option<u32>,
+    pub button: Option<u8>,
+    pub serial: Option<u32>,
+    pub seed: Option<u32>,
+    pub maker: Option<Name>,
+    pub frequency: Option<u32>,
+}
+
+impl From<Counter> for Changes {
+    fn from(counter: Counter) -> Self {
+        match counter {
+            Counter::Is(number) => Self { counter: Some(number), ..Self::default() },
+            Counter::Moves(mode) => Self { mode: Some(mode), ..Self::default() },
+        }
+    }
+}
+
+impl Changes {
+    /// Whether the code is another one with them.
+    pub(crate) const fn are_in_code(&self) -> bool {
+        let Self { counter, button, serial, seed, maker, .. } = self;
+        counter.is_some() || button.is_some() || serial.is_some() || seed.is_some() || maker.is_some()
+    }
+}
+
+/// What the card has of the secrets that some kinds of remote need.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Tables {
+    pub has_makers: bool,
+    pub has_nice: bool,
+    pub has_alutech: bool,
 }
 
 /// The two lists of frequencies that a person has in `setting_user`.
@@ -166,36 +365,70 @@ pub enum ListEdit {
     Remove(List, u32),
     /// Whether the ones that come with the firmware are there too.
     Ours(bool),
+    /// Where listening begins, for the other firmware as well.
+    First(u32),
 }
 
 impl oxiflipper_ui::Work for Work {
+    /// The key of a recording may go up and down while it is sent.
+    fn becomes(&self, next: &Self) -> bool {
+        match (self, next) {
+            (Self::Send(now), Self::Send(next)) => Sending { how: next.how, ..now.clone() } == *next,
+            _ => false,
+        }
+    }
+
     fn effect(&self) -> Effect {
         match self {
             Self::Decode { .. }
             | Self::Open { .. }
+            | Self::Recall
+            | Self::LookBack
+            | Self::Watch(_)
+            | Self::Roll(_)
             | Self::LookForNames
+            | Self::LookForKeys(_)
             | Self::List { .. }
+            | Self::Others { .. }
             | Self::ReadRegion
+            | Self::ReadOwn
             | Self::ReadLists => Effect::Reads,
-            Self::Listen(_) | Self::Record(_) => Effect::Listens,
-            Self::Save { .. } | Self::Make { .. } | Self::RecordTo { .. } | Self::ChangeLists(_) => Effect::Changes,
+            Self::Listen(_) | Self::Record(_) | Self::Find(_) | Self::Learn(_) => Effect::Listens,
+            Self::Save { .. }
+            | Self::Make { .. }
+            | Self::Create { .. }
+            | Self::Encrypt { .. }
+            | Self::RecordTo { .. }
+            | Self::Keep { .. }
+            | Self::ChangeLists(_) => Effect::Changes,
             Self::Change { .. } => Effect::Replaces,
-            Self::Send(_) => Effect::Sends,
+            Self::Send(_) | Self::Repeat(_) => Effect::Sends,
         }
     }
 
     fn name(&self) -> &'static str {
         match self {
             Self::Listen(_) => "subghz.listen",
+            Self::Recall | Self::LookBack => "subghz.heard",
+            Self::Find(_) => "subghz.find",
+            Self::Repeat(_) => "subghz.repeat",
+            Self::Watch(_) => "subghz.status",
             Self::Record(_) | Self::RecordTo { .. } => "subghz.record",
             Self::Decode { .. } => "subghz.decode",
             Self::Open { .. } => "subghz.facts",
             Self::Send(_) => "subghz.send",
+            Self::Learn(_) => "subghz.teach",
+            Self::Roll(_) => "subghz.new",
             Self::LookForNames => "subghz.names",
             Self::Save { .. } | Self::Make { .. } => "subghz.save",
+            Self::Keep { .. } => "subghz.keep",
+            Self::Create { .. } => "subghz.create",
+            Self::LookForKeys(_) => "subghz.kinds",
+            Self::Encrypt { .. } => "subghz.encrypt",
             Self::Change { .. } => "subghz.edit",
-            Self::List { .. } => "subghz.list",
+            Self::List { .. } | Self::Others { .. } => "subghz.list",
             Self::ReadRegion => "subghz.region",
+            Self::ReadOwn => "subghz.modulations",
             Self::ReadLists | Self::ChangeLists(_) => "subghz.frequencies",
         }
     }
@@ -207,10 +440,40 @@ pub enum Found {
     Heard(Heard),
     /// The place of an old one is for a new one now.
     Forgotten(u8),
+    /// Two rows were the same remote, which is one now and was heard so often.
+    Joined {
+        into: u8,
+        gone: u8,
+        times: u8,
+    },
+    /// A file of the person has this one already, with this name.
+    Named {
+        at: u8,
+        name: Line,
+    },
     /// There is no room for another one.
     Full,
+    /// How many the last listening heard that nobody saved, and whether a recording has no name yet.
+    Waiting {
+        heard: u8,
+        has_recording: bool,
+    },
+    /// How loud it was in one round over the frequencies, and what is strong enough to be it.
+    Near {
+        strength: Strength,
+        now: Option<Strongest>,
+    },
+    /// It rests, so this is it.
+    Frequency(Strongest),
+    /// What the repeater heard goes out from now on, or that is over.
+    Repeats(bool),
+    Sky(Sky),
+    /// Whether a radio outside answers.
+    HasModule(bool),
     /// Which radio it is. Only said for the one outside.
     IsOutside,
+    /// The radio outside is gone, and the one inside goes on.
+    IsInside,
     /// How loud it is, ten times each second, and how much is recorded, in tenths of a second.
     Louder {
         strength: Strength,
@@ -219,6 +482,10 @@ pub enum Found {
     /// The card was too slow for some of it.
     Lost,
     Opened(Opened),
+    /// The first numbers of a new remote.
+    Rolled(Numbers),
+    /// What the old remote said.
+    Seed(NonZeroU32),
     /// One bit for each of the names that the device proposes.
     Taken(u8),
     /// Nothing was saved. This name is free.
@@ -234,10 +501,25 @@ pub enum Found {
     NoModule,
     /// The radio did not get to its frequency.
     NoRadio,
+    /// The person does not have a modulation of that name any more.
+    NoModulation,
     Fault(Fault),
     /// None when nobody told the device where it is.
     Region(Option<Region>),
+    /// In so many minutes it may send again in each of these bands. Zero where it still may.
+    Waits([u8; Region::BANDS]),
+    Tables(Tables),
+    /// One bit for each kind of a maker, when the card has what it needs.
+    Known(u8),
     Lists(Lists),
+    Own(Name),
+}
+
+/// A frequency, and how strong it was there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Strongest {
+    pub hertz: u32,
+    pub strength: Strength,
 }
 
 /// Where a file stops making sense.
@@ -269,9 +551,11 @@ pub struct Heard {
     pub protocol: Option<Protocol>,
     /// What tells it from the others of its kind: the last four digits of its serial or of its code.
     pub tail: u16,
-    /// Whose key opened it, when the kind alone says little.
+    /// Whose key opened it, when the kind alone says little. Of one that is saved it is the name.
     pub maker: Option<Name>,
     pub strength: Strength,
+    pub times: u8,
+    pub is_saved: bool,
     /// The one that is there was pressed again.
     pub is_again: bool,
 }
@@ -279,7 +563,11 @@ pub struct Heard {
 /// All that a screen says about a signal.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Opened {
-    pub radio: Radio,
+    pub frequency: u32,
+    /// None for one that was made for a file.
+    pub modulation: Option<Modulation>,
+    /// Where it was heard.
+    pub place: Option<Where>,
     pub kind: Kind,
     /// When it came, or when its file was written.
     pub when: Stamp,
@@ -343,6 +631,50 @@ impl Lists {
     }
 }
 
+impl Where {
+    /// None for numbers that are on no map.
+    fn new(Decimal(latitude): Decimal, Decimal(longitude): Decimal) -> Option<Self> {
+        let is_there = latitude.unsigned_abs() <= 90_000_000 && longitude.unsigned_abs() <= 180_000_000;
+        is_there.then_some(Self { latitude: latitude as i32, longitude: longitude as i32 })
+    }
+
+    pub(crate) fn of_file(position: subghz::Position) -> Option<Self> {
+        Self::new(position.latitude, position.longitude)
+    }
+
+    pub(crate) fn of_gps(position: gps::Position) -> Option<Self> {
+        Self::new(position.latitude, position.longitude)
+    }
+
+    pub(crate) fn in_file(self) -> subghz::Position {
+        subghz::Position { latitude: Decimal(self.latitude.into()), longitude: Decimal(self.longitude.into()) }
+    }
+
+    pub(crate) fn way_to(self, there: Self) -> gps::Way {
+        let position = |place: Self| gps::Position {
+            latitude: Decimal(place.latitude.into()),
+            longitude: Decimal(place.longitude.into()),
+        };
+        position(self).way_to(&position(there))
+    }
+}
+
+impl Sky {
+    pub(crate) const fn place(&self) -> Option<Where> {
+        match self {
+            Self::Speaks { place, .. } => *place,
+            Self::Looking | Self::NoAnswer => None,
+        }
+    }
+}
+
+impl Opened {
+    pub(crate) fn new(radio: &Radio, kind: Kind, when: Stamp) -> Self {
+        let place = radio.position.and_then(Where::of_file);
+        Self { frequency: radio.frequency, modulation: Modulation::of(&radio.preset), place, kind, when }
+    }
+}
+
 impl Setting {
     pub(crate) fn of(options: &Options) -> Self {
         Self {
@@ -364,14 +696,23 @@ impl Listening {
             repeats: options.repeats,
             when_full: options.when_full,
             saves_all: options.save_all,
+            gps: options.serial(),
             ends_with_first: false,
         }
     }
 }
 
-impl Recording {
+impl Finding {
     pub(crate) fn of(options: &Options) -> Self {
-        Self { setting: Setting::of(options), above: options.above.strength() }
+        let above = Strength(options.find_above.get() as i16 * 10);
+        Self { above, antenna: options.module.antenna(), seconds: None, presses: 1 }
+    }
+}
+
+impl Watching {
+    pub(crate) fn of(options: &Options) -> Self {
+        // On Automatic nothing is missing without one.
+        Self { gps: options.serial(), looks_outside: options.module == Module::Outside, seconds: None }
     }
 }
 

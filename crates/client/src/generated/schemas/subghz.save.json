@@ -16,7 +16,7 @@
       "protocol": {
         "type": "string",
         "maxLength": 32,
-        "description": "The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED."
+        "description": "The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED, and \"subghz.keep\" saves it."
       },
       "bits": {
         "type": "integer",

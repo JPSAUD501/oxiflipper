@@ -75,6 +75,13 @@ impl<A: App> Shell<A> {
             {
                 given.by = by;
             }
+            // It may still wait for the job before it.
+            if let Some(pending) = &mut self.pending
+                && !pending.is_command
+                && !needs_permit(&pending.work)
+            {
+                pending.by = by;
+            }
         }
     }
 

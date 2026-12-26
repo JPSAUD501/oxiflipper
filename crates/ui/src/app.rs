@@ -211,12 +211,21 @@ pub struct Nature {
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
+    /// What goes on under this screen, as the listening that its options lie over does. Its light stays, and it keeps the
+    /// device open, but Back here is only the way back to it.
+    pub beneath: Option<Signal>,
 }
 
 impl Nature {
     /// Nothing goes on, and it stays until the person leaves.
-    pub const STILL: Self =
-        Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false, stays_open: false };
+    pub const STILL: Self = Self {
+        says: Says::Nothing,
+        end: None,
+        is_awaited: false,
+        is_only_for_person: false,
+        stays_open: false,
+        beneath: None,
+    };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
         match self.says {

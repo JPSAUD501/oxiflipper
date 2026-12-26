@@ -289,7 +289,7 @@ fn every_setting_can_be_given_back_as_it_was_read() {
                 Kind::Number { least, most, step } => {
                     [least, least + step, most].into_iter().map(|number| number.to_string()).collect()
                 }
-                Kind::Text { most } => vec!["a".repeat(most), String::new()],
+                Kind::Text { least, most } => vec!["a".repeat(most), "a".repeat(least)],
                 Kind::Color => vec!["#000000".to_owned(), "#FFFFFF".to_owned()],
             };
             assert!(ends.len() > 1, "{key} is no choice");

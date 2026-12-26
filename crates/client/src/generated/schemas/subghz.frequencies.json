@@ -1,6 +1,6 @@
 {
   "name": "subghz.frequencies",
-  "description": "Says which frequencies the person added to those of the firmware, and changes that list. Without a frequency it only says it.",
+  "description": "Says which frequencies the person added to those of the firmware, and changes that list by one thing. When it is asked for no change it only says it.",
   "effect": "CHANGES",
   "longestMs": 10000,
   "isPlanned": true,
@@ -21,6 +21,13 @@
       "is_for_hopping": {
         "type": "boolean",
         "description": "They are for the list to go through while it listens, and not for the one to choose from."
+      },
+      "add_ours": {
+        "type": "boolean",
+        "description": "To offer those of the firmware too, or only those of the person."
+      },
+      "remove_ours": {
+        "type": "boolean"
       }
     },
     "additionalProperties": false

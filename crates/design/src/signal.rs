@@ -7,6 +7,10 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Signal {
     Done,
+    /// The same without a sound, for a person who chose that for one kind of news.
+    DoneQuietly,
+    /// The same with the light alone.
+    DoneInLight,
     Failed,
     /// The device reads, listens or counts, and nothing outside notices. It lasts for as long as the work does.
     Working,
@@ -62,8 +66,10 @@ pub struct Pattern {
 }
 
 impl Signal {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Done,
+        Self::DoneQuietly,
+        Self::DoneInLight,
         Self::Failed,
         Self::Working,
         Self::Waiting,
@@ -83,6 +89,8 @@ impl Signal {
         const BLINK: Rhythm = &[40, 60];
         let (color, light, vibration, tones): (_, _, Rhythm, &[_]) = match self {
             Self::Done => (Color::Green, Light::Once(&[600]), &[80], &[(LOW, 70), (HIGH, 110)]),
+            Self::DoneQuietly => (Color::Green, Light::Once(&[600]), &[80], &[]),
+            Self::DoneInLight => (Color::Green, Light::Once(&[600]), &[], &[]),
             Self::Failed => (Color::Red, Light::Once(&[200, 150, 200]), &[80, 100, 80], &[(HIGH, 70), (LOW, 110)]),
             Self::Working => (Color::Blue, Light::Repeating(&[300, 1200]), &[], &[]),
             Self::Waiting => (Color::Blue, Light::Repeating(&[100, 200, 100, 1100]), &[], &[]),

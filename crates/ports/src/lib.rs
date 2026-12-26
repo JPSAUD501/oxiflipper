@@ -27,6 +27,7 @@ pub mod computer;
 pub mod contact;
 mod ear;
 mod emitter;
+mod gps;
 mod header;
 mod key_cable;
 mod keyboard;
@@ -51,6 +52,7 @@ pub use coil::{Blanking, Coil, Loading, Reading};
 pub use contact::{Answering, Contact, Hold};
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
+pub use gps::{Gps, Receiving, SerialPins};
 pub use header::{
     Connected, Drives, Fault, HeldPins, Holder, ModuleEnd, Modules, Pin, PinSet, Pins, Power, Pull, Supply, Taken, Use,
 };
