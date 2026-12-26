@@ -13,8 +13,8 @@ use core::{arch::asm, hint::black_box};
 use oxiflipper_design::{Action, Content, Details, Fact, Icon, Key, Line, Message, Page, Picture, Scroll, Touch, View};
 use oxiflipper_firmware_apps::app;
 use oxiflipper_kit::{
-    About, App, Both, Change, Deed as Doing, Fact as Known, Glow, Group, Kind, Language, LogLevel, Next, Note, Origin,
-    Over, Pitch, Rgb, Scene, Shipped, With,
+    About, App, Both, Change, Deed as Doing, Fact as Known, Family, Glow, Group, Kind, Language, LogLevel, Next, Note,
+    Origin, Over, Pitch, Rgb, Scene, Shipped, With,
 };
 
 app!(Hostile, stack: 8192);
@@ -150,6 +150,14 @@ impl App for Hostile {
             return Change::Open(Next::new(Line::of("/ext/apps_data/hostile/deed")).and_back());
         }
         Change::Moved
+    }
+
+    const EXPLAINS: &'static [Family] = &[Family::Slix];
+
+    fn explain(file: &str, with: &mut With<'_>, tell: &mut dyn FnMut(Fact<'_>)) {
+        let mut kept = [0; 8];
+        let count = with.files.read(file, 0, &mut kept).unwrap_or(0);
+        tell(Fact::new("Kept", str::from_utf8(&kept[..count]).unwrap_or_default()));
     }
 
     fn clock_set(&mut self, with: &mut With<'_>) -> Change {

@@ -3609,6 +3609,7 @@ dependencies = [
  "oxiflipper-hash",
  "oxiflipper-kit",
  "oxiflipper-modules",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",

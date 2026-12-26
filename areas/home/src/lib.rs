@@ -279,7 +279,7 @@ impl Home {
             _ if is_out => return trouble_with(target, CardProblem::Unusable.into(), around.settings().language),
             Target::Thing(path) | Target::File(path) => Route::File(path.clone()),
             Target::Folder(path) => Route::Spot(Spot::new("files").about(path.clone())),
-            Target::Mod(name) => Route::Spot(Spot::new("mods").about(Line::of(name.as_str()))),
+            Target::Mod(name) => Route::Spot(Spot::new("mods.open").about(Line::of(name.as_str()))),
         };
         self.led = Some(target.clone());
         Step::Go(route)

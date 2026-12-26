@@ -11,10 +11,11 @@ use std::{
     rc::Rc,
 };
 
-use oxiflipper_calls::{Did, Event, LONGEST_CARD, VERSION, Writer};
-use oxiflipper_design::{Text, Turn};
+use oxiflipper_calls::{Did, Event, Families, LONGEST_CARD, VERSION, Writer};
+use oxiflipper_design::{Fact, Text, Turn};
 use oxiflipper_hash::sha256;
-use oxiflipper_kit::{Language, Right as KitRight, Rights};
+use oxiflipper_kit::{Family, Language, Right as KitRight, Rights};
+use oxiflipper_nfc::Protocol;
 use oxiflipper_ports::{
     Desk, Permit, Slot,
     mods::{Among, Delete, Installed, Key, Mods, Next, Refusal, Right, Trouble, Trust, Which},
@@ -22,8 +23,8 @@ use oxiflipper_ports::{
 };
 use oxiflipper_pretend::{Device, Tasks, run as wait};
 use oxiflipper_sandbox::{
-    Bell, Counters, Door, Files as _, Guest, Head, Keeper, Machine, Opening, Piece, Pieces, Sizes, Sorter, Vault,
-    Visit, run,
+    Bell, Counters, Door, Facts, Files as _, Guest, Head, Keeper, Machine, Opening, Piece, Pieces, Sizes, Sorter,
+    Vault, Visit, run,
 };
 use oxiflipper_storage::{Stamp, Storage};
 use puppet::{Does, Mute, Outside, Puppet};
@@ -38,6 +39,7 @@ struct Made<'a> {
     folder: &'a str,
     old_folder: Option<&'a str>,
     opens: &'a str,
+    explains: &'a [Family],
     version: &'a str,
     rights: Rights,
 }
@@ -48,6 +50,7 @@ const RADIO: Made<'_> = Made {
     folder: "radio",
     old_folder: None,
     opens: "",
+    explains: &[],
     version: "1.0",
     rights: Rights::NONE.with(KitRight::Radio).with(KitRight::AllFiles),
 };
@@ -65,7 +68,7 @@ fn package(made: Made<'_>) -> Vec<u8> {
     to.put(None::<u8>);
     to.put(made.rights.bits());
     to.put(None::<u8>);
-    to.put(0_u16);
+    to.put(Families::of(made.explains));
     to.put(made.opens);
     let length = to.finish().expect("it is short");
     let mut head = Head { calls: VERSION, card: length as u16, sizes: SIZES, list: 0, hash: [0; 32] };
@@ -156,6 +159,17 @@ impl Machine for Fake<'_> {
         self.log.borrow_mut().push("closed".into());
         let end = end.map_err(|_| Trouble::Refused(Refusal::Broke))?;
         Ok(end.map(|next| Next { file: next.file, comes_back: next.comes_back }))
+    }
+
+    async fn explain(&self, opening: Opening<'_>, facts: &mut Facts) -> Result<(), Trouble> {
+        self.log.borrow_mut().push(format!("asks {}", opening.id()));
+        let size = opening.home()?.size(opening.file().expect("there is a card")).await.expect("it may read that");
+        match opening.id() {
+            "breaks" => return Err(Trouble::Refused(Refusal::Broke)),
+            "knows" => facts.add(Fact::new("Bytes", &size.to_string())),
+            _ => {}
+        }
+        Ok(())
     }
 }
 
@@ -342,6 +356,38 @@ fn a_mod_is_offered_for_the_files_that_it_opens_and_reads_the_one_that_was_chose
         });
         rig.settle();
         assert_eq!(rig.log.take(), ["opens, and reads all: false", "with /ext/nfc/Casa.nfc, of 4 bytes"]);
+    });
+}
+
+#[test]
+fn a_card_is_explained_by_the_first_mod_that_knows_it_and_that_the_person_allowed() {
+    let fill = |device: &Device| {
+        for id in ["asleep", "breaks", "knows", "later", "other"] {
+            let explains: &[Family] = if id == "other" { &[Family::Slix] } else { &[Family::Desfire, Family::Emv] };
+            let bytes = package(Made { id, name: id, folder: id, explains, ..RADIO });
+            device.card.put(&format!("apps/{id}.oxi"), &bytes);
+        }
+    };
+    with_card(fill, |rig, _| {
+        for id in ["breaks", "knows", "later", "other"] {
+            rig.ask(async move |mods| mods.trust(&key(id)).await).expect("it is whole");
+        }
+        for (protocol, facts, asked) in [
+            (Protocol::Desfire, &["Bytes: 4"][..], &["asks breaks", "asks knows"][..]),
+            (Protocol::Slix, &[], &["asks other"]),
+            (Protocol::Felica, &[], &[]),
+        ] {
+            rig.log.take();
+            let heard = rig.ask(async move |mods| {
+                let mut heard = Vec::new();
+                let tell = &mut |fact: Fact<'_>| heard.push(format!("{}: {}", fact.name, fact.value));
+                let is_known = mods.explain(protocol, "/ext/nfc/Casa.nfc", tell).await;
+                assert_eq!(is_known, Ok(!heard.is_empty()));
+                heard
+            });
+            assert_eq!(heard, facts);
+            assert_eq!(rig.log.take(), asked);
+        }
     });
 }
 

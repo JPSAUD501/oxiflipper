@@ -290,6 +290,8 @@ impl App for GeometryFlip {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[ENDS];
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: LEVELS, steps: &[] },
         Scene { name: "the levels on the card", card: LEVELS, steps: &[OK] },

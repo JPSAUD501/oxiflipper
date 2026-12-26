@@ -428,6 +428,8 @@ impl App for Tamagotchi {
         },
     };
 
+    const OPENS: &'static [&'static str] = &["apps_data/tama_p1/*.bin"];
+
     const SCENES: &'static [Scene] = scenes::ALL;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {

@@ -644,6 +644,10 @@ impl Area for Mods {
                 Self { row: row.unwrap_or_default(), ..Self::list(Among::read(about)?) }
             }
             To::Screen(At { entry: "find", .. }) => Self::new(Self::find()),
+            // For a file that an area opens too, when the person wants a mod for it.
+            To::Screen(At { entry: "with", about, .. }) if !about.is_empty() => {
+                Self::list(Among::For(Line::whole(about)?))
+            }
             // The two that need a mod are for a favorite, an arrow and the way back, and are no entries.
             To::Screen(At { entry: "open", about, .. }) if !about.is_empty() => {
                 Self::opening(What::Key(Key::Mod(Text::whole(about)?)))

@@ -34,7 +34,8 @@ use oxiflipper_ports::{
     mods::{Next, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Bell, Counters, Door, Guest, Keeper, Machine, Numbers, Opening, Sorter, Vault, Visit, World, apart, run,
+    Bell, Counters, Door, Facts, Guest, Keeper, Machine, Numbers, Opening, Screen, Sorter, Vault, Visit, World, apart,
+    run,
 };
 use oxiflipper_services::{battery::Reading, colors, glow, log::Level};
 
@@ -95,6 +96,14 @@ pub(crate) struct Host {
 impl Host {
     pub const fn new(arena: &'static Arena, shared: &'static Shared, seat: Seat, around: Around) -> Self {
         Self { arena, shared, seat: Mutex::new(seat), around, visit: Cell::new(None), bell: Bell::new() }
+    }
+
+    /// The app in memory, with nothing of it run yet.
+    async fn cage<'s>(&self, seat: &'s mut Seat, opening: &Opening<'_>) -> Result<Cage<'s>, Trouble> {
+        let mut block = self.arena.block(opening.memory()).ok_or(TOO_BIG)?;
+        let base = block.start().addr().get() as u32;
+        let placed = opening.load(block.bytes(), base).await?;
+        Cage::new(seat, block, &placed).ok_or(Trouble::Refused(Refusal::Damaged))
     }
 
     /// Comes back when the app did something. [`catch_up`](oxiflipper_sandbox::catch_up) then takes it to the shell.
@@ -220,6 +229,8 @@ impl<T> Drop for Kept<T> {
     }
 }
 
+const TOO_BIG: Trouble = Trouble::Refused(Refusal::TooBig);
+
 struct Sounds {
     voice: Voice,
     samples: [AtomicU16; PLACES],
@@ -241,14 +252,9 @@ impl Machine for &'static Host {
     }
 
     async fn run(&self, opening: Opening<'_>) -> Result<Option<Next>, Trouble> {
-        const TOO_BIG: Trouble = Trouble::Refused(Refusal::TooBig);
         let host = *self;
         let mut seat = host.seat.lock().await;
-        let mut block = host.arena.block(opening.memory()).ok_or(TOO_BIG)?;
-        let base = block.start().addr().get() as u32;
-        let placed = opening.load(block.bytes(), base).await?;
-        let cage = Cage::new(&mut seat, block, &placed).ok_or(Trouble::Refused(Refusal::Damaged))?;
-
+        let cage = host.cage(&mut seat, &opening).await?;
         let (mut start, mut seed) = ([0; 4], [0; 32]);
         for bytes in [&mut start[..], &mut seed] {
             host.shared.random.fill(bytes).await.map_err(|_| Trouble::Failed)?;
@@ -280,6 +286,30 @@ impl Machine for &'static Host {
             Either4::First(Either::Second(never)) => match never {},
             Either4::Second(never) | Either4::Third(never) | Either4::Fourth(never) => match never {},
         }
+    }
+
+    /// Nobody plays, shines or shakes for it, because none of that is started here.
+    async fn explain(&self, opening: Opening<'_>, facts: &mut Facts) -> Result<(), Trouble> {
+        let host = *self;
+        let Some(file) = opening.file() else { return Ok(()) };
+        let mut seat = host.seat.lock().await;
+        let cage = host.cage(&mut seat, &opening).await?;
+        let mut seed = [0; 32];
+        host.shared.random.fill(&mut seed).await.map_err(|_| Trouble::Failed)?;
+        let screen = Kept::new(host.arena, Screen::new).ok_or(TOO_BIG)?;
+        let (voice, body) = (Kept::new(host.arena, Voice::new).ok_or(TOO_BIG)?, Body::new(host));
+        let (id, rights) = (opening.id(), opening.rights());
+        let hands = Hands { around: &host.around, body: &body, numbers: Numbers::new(seed), id, rights };
+        let home = opening.home()?;
+        let mut guest = Kept::new(host.arena, || Guest::new(cage, home, &*voice, hands, &screen)).ok_or(TOO_BIG)?;
+        let Likes { language, turn, .. } = (host.around.likes)();
+        let now = Outside { around: &host.around, voice: &voice, body: &body }.now(language, turn);
+        let mut hear = |fact: oxiflipper_design::Fact<'_>| facts.add(fact);
+        let end = apart(|| guest.explain(now, file, &mut hear)).await;
+        end.map_err(|end| {
+            log::say!(Level::Warning, "mods", "{id} explains nothing: {end:?}");
+            Trouble::Refused(Refusal::Broke)
+        })
     }
 }
 

@@ -6,7 +6,8 @@ use core::future::poll_fn;
 use core::ops::ControlFlow;
 use core::task::{Context, Poll};
 
-use oxiflipper_design::{Drawing, Line, Text};
+use oxiflipper_design::{Drawing, Fact, Line, Text};
+use oxiflipper_nfc::Protocol;
 
 use crate::Permit;
 
@@ -30,6 +31,7 @@ pub enum Ask<'a> {
     Allow { key: &'a Key, right: Right, is_allowed: bool },
     Open { key: &'a Key, file: Option<&'a str> },
     EndScript,
+    Explain { protocol: Protocol, file: &'a str, tell: &'a mut dyn FnMut(Fact<'_>) },
     Install { from: &'a str, folder: &'a str, is_unsigned: bool, progress: &'a mut dyn FnMut(u32, u32) },
     Delete { key: &'a Key, how: Delete, permit: &'a dyn Permit, progress: &'a mut dyn FnMut(u32, u32) },
 }
@@ -339,6 +341,23 @@ impl<'p> Mods<'p> {
     /// Ends the script that waits, as the person would there.
     pub async fn end_script(&mut self) -> Result<(), Trouble> {
         self.ask(Ask::EndScript).await.map(drop)
+    }
+
+    /// Asks the mods that know such a card what is in this `.nfc` file, one after the other until one says something, and
+    /// none of them opens. It gives whether one did. Only those are asked that the person opened before.
+    pub async fn explain(
+        &mut self,
+        protocol: Protocol,
+        file: &str,
+        tell: &mut dyn FnMut(Fact<'_>),
+    ) -> Result<bool, Trouble> {
+        let mut is_known = false;
+        let tell = &mut |fact: Fact<'_>| {
+            is_known = true;
+            tell(fact);
+        };
+        self.ask(Ask::Explain { protocol, file, tell }).await?;
+        Ok(is_known)
     }
 
     /// Puts a file that is on the card in this folder of `apps`. All of it is checked before the one with the same id

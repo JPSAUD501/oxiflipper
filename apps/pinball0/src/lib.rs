@@ -497,6 +497,8 @@ impl App for Pinball0 {
         },
     };
 
+    const OPENS: &'static [&'static str] = &["apps_data/pinball0/*.json"];
+
     const SCENES: &'static [Scene] = scenes::SCENES;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {

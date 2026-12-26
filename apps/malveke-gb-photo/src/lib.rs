@@ -358,6 +358,8 @@ impl App for GbPhoto {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[ENDS];
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: CAMERA, steps: &[] },
         Scene { name: "the files", card: CAMERA, steps: &[Step::Press(Key::Ok)] },

@@ -292,6 +292,8 @@ impl App for PlaylistCreator {
         },
     };
 
+    const OPENS: &'static [&'static str] = &["subghz/playlist/*.txt"];
+
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);
 
     const SCENES: &'static [Scene] = &[

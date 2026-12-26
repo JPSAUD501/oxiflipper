@@ -117,6 +117,7 @@ impl Pretend {
                 self.opened.borrow_mut().push(name);
                 Ok(self.next.take().map_or(Answer::Done, Answer::Next))
             }
+            Ask::Explain { .. } => Ok(Answer::Done),
             Ask::EndScript => {
                 self.script_waits.set(false);
                 Ok(Answer::Done)

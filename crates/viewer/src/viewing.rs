@@ -15,6 +15,9 @@ pub trait Viewer: Sized {
     const SCENES: &'static [Scene];
     /// None is for every file.
     const ENDS: &'static [&'static str] = &[];
+    /// What it opens when the person chose the file elsewhere. One for every file says nothing here, because then it
+    /// would be asked about at each of them.
+    const OPENS: &'static [&'static str] = Self::ENDS;
     /// What to open, while nothing is.
     const INVITE: Both<&'static str>;
     /// The rows of the menu that are its own.
@@ -276,6 +279,7 @@ impl<V: Viewer> Viewing<V> {
 impl<V: Viewer> App for Viewing<V> {
     const ABOUT: About = V::ABOUT;
     const RIGHTS: Rights = V::RIGHTS;
+    const OPENS: &'static [&'static str] = V::OPENS;
     const SCENES: &'static [Scene] = V::SCENES;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {

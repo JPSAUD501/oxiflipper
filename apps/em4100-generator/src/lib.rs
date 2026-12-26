@@ -88,6 +88,8 @@ impl App for Em4100Generator {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[ENDS];
+
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);
 
     const SCENES: &'static [Scene] = &[

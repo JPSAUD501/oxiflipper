@@ -25,8 +25,9 @@ use embassy_futures::{join::join, select::select};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
-use oxiflipper_design::{HOLD, Key as Button, Text, Turn};
+use oxiflipper_design::{Fact, HOLD, Key as Button, Text, Turn};
 use oxiflipper_kit::{Battery, Hours, Language, Modules, Naming, Order, Units, bluetooth::Name};
+use oxiflipper_nfc::Protocol;
 use oxiflipper_parts::{
     identity::{Panel, Serial},
     light::ADDRESS,
@@ -591,6 +592,11 @@ async fn try_all(
     let (end, ..) = stage.with(mods, "hostile", async |stage| stage.press(Button::Right).await).await;
     let leads = end.ok().flatten().is_some_and(|next| next.file.as_str() == DEED && next.comes_back);
     found.is("an app leads to a file", leads && !stage.shell.app().has_mod());
+
+    let mut is_right = false;
+    let tell = &mut |fact: Fact<'_>| is_right = (fact.name, fact.value) == ("Kept", "secret");
+    let is_known = mods.explain(Protocol::Slix, SECRET, tell).await;
+    found.is("an app explains a card and does not open", is_known == Ok(true) && is_right && !stage.is_open());
 
     for (deed, longest) in [("/panic", 300), ("/loop", 2_600)] {
         ask_for(&mut files, deed).await;

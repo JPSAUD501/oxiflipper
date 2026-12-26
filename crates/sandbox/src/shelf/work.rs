@@ -74,6 +74,7 @@ impl<M: Machine> Keeper<'_, M> {
             }
             // No script waits here. Whoever runs them has their end.
             Question::EndScript => Ok(Answer::Done),
+            Question::Explain { protocol, file } => self.explain(counter, protocol, &file).await.map(|()| Answer::Done),
             Question::Open { .. } | Question::Install { .. } | Question::Delete { .. } => Err(Trouble::Failed),
         }
     }

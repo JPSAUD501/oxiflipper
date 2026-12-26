@@ -42,7 +42,7 @@ mod worker;
 
 use job::{Job, Now, State, Task};
 use list::{Act, Kind, List, On, Seek};
-use menu::{Do, Menu, Of};
+use menu::{Do, Menu, Of, Opens};
 use names::{ending, ends_with};
 use reader::Reader;
 pub use rows::From;
@@ -204,6 +204,9 @@ struct Known {
     kept: Option<Kept>,
     end: Option<Ending>,
 }
+
+const NOBODY_OPENS_IT: Both =
+    Both("No mod on the card opens this kind of file", "Nenhum mod do cartão abre esse tipo de arquivo");
 
 /// What a message says when something is not there or does not work.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -385,7 +388,7 @@ impl Files {
         (self.chosen, self.screen) = (chosen, Screen::Menu);
     }
 
-    fn menu(&self, opens: bool, is_favorite: bool) -> Menu {
+    fn menu(&self, opens: Opens, is_favorite: bool) -> Menu {
         let of = match self.source {
             Source::Trash { .. } => Of::InTrash,
             _ if self.is_folder => Of::Folder { is_root: self.path.as_str() == CARD },
@@ -394,10 +397,12 @@ impl Files {
         Menu::new(of, is_favorite)
     }
 
-    /// Whether an area, or a mod, is there for it.
-    fn opens(&self, mut cards: impl Iterator<Item = &'static Card>) -> bool {
-        cards.any(|card| card.opens(self.path.as_str()))
-            || names::kind_of(self.path.as_str()).is_some_and(|kind| kind.of_mod.is_some())
+    fn opens(&self, mut cards: impl Iterator<Item = &'static Card>) -> Opens {
+        match names::kind_of(self.path.as_str()) {
+            _ if cards.any(|card| card.opens(self.path.as_str())) => Opens::Area,
+            Some(names::Kind { of_mod: Some(_), .. }) => Opens::Mod,
+            _ => Opens::Unknown,
+        }
     }
 
     fn target(&self) -> Target {
@@ -693,12 +698,12 @@ impl Files {
         let Some(chosen) = menu.get(row) else { return Change::Stay.into() };
         self.chosen = chosen;
         if chosen == Do::Favorite && (is_ok || matches!(touch, Touch::Press(Key::Left | Key::Right))) {
-            let is_area = around.menu().any(|card| card.opens(self.path.as_str()));
             let done = match favorite {
                 Some(_) => around.favorites().remove(&target).map(|_| ()),
                 None => {
                     // What an area opens is a thing of that area there.
-                    let target = if is_area && !self.is_folder { Target::Thing(self.path.clone()) } else { target };
+                    let target =
+                        if opens == Opens::Area && !self.is_folder { Target::Thing(self.path.clone()) } else { target };
                     around.favorites().add(target, None).map(|_| ())
                 }
             };
@@ -711,6 +716,9 @@ impl Files {
         let name = Line::of(split(self.path.as_str()).1);
         match chosen {
             Do::Open => return Step::Go(Route::File(self.path.clone())),
+            Do::OpenWith => {
+                return Step::Go(Route::Spot(Spot::new("mods.with").about(self.path.clone())));
+            }
             Do::Move => {
                 let spot = Spot::new("settings.home.favorites").on_row(favorite.unwrap_or(0));
                 return Step::Go(Route::Spot(spot));
@@ -1523,6 +1531,9 @@ impl Area for Files {
                 let note = match (code, of_mod) {
                     (ProblemCode::TooManyOpen, _) => Note::DoesNotOpen(common::TOO_MANY),
                     (ProblemCode::NotFound, Some(name)) if self.chosen == Do::Open => Note::NoMod(name),
+                    (ProblemCode::NotFound, _) if matches!(self.chosen, Do::Open | Do::OpenWith) => {
+                        Note::DoesNotOpen(NOBODY_OPENS_IT)
+                    }
                     _ => Note::DoesNotOpen(Both("", "")),
                 };
                 let after = if let Screen::Note(_, after) = screen { *after } else { After::Menu };

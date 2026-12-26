@@ -7,7 +7,8 @@ use core::{
     task::{Context, Poll},
 };
 
-use oxiflipper_design::{Line, Text};
+use oxiflipper_design::{Fact, Line, Text};
+use oxiflipper_nfc::Protocol;
 use oxiflipper_ports::{
     WakerSlot,
     mods::{About, Among, Answer, Ask, Delete, Key, Listed, Right, Shelf, Trouble, Which, is_for},
@@ -62,6 +63,7 @@ pub(super) enum Question {
     Allow { key: Key, right: Right, is_allowed: bool },
     Open { key: Key, file: Option<Line> },
     EndScript,
+    Explain { protocol: Protocol, file: Line },
     Install { from: Line, folder: Text<32>, is_unsigned: bool },
     Delete { key: Key, how: Delete },
 }
@@ -80,6 +82,10 @@ pub(super) enum Item {
     Row(Record),
     Listed(Listed),
     About(About),
+    Fact {
+        name: Text<64>,
+        value: Line,
+    },
     Progress(u32, u32),
 }
 
@@ -109,6 +115,7 @@ impl Question {
                 Self::Open { key: (*key).clone(), file }
             }
             Ask::EndScript => Self::EndScript,
+            Ask::Explain { protocol, file, .. } => Self::Explain { protocol: *protocol, file: Line::whole(file)? },
             Ask::Install { from, folder, is_unsigned, .. } => {
                 Self::Install { from: Line::whole(from)?, folder: Text::whole(folder)?, is_unsigned: *is_unsigned }
             }
@@ -132,6 +139,7 @@ impl Inner {
             }
             (Ask::List { each, .. }, Item::Listed(listed)) => self.has_enough = each(listed) == ControlFlow::Break(()),
             (Ask::About { show, .. }, Item::About(about)) => show(about),
+            (Ask::Explain { tell, .. }, Item::Fact { name, value }) => tell(Fact::new(name.as_str(), value.as_str())),
             (Ask::Install { progress, .. } | Ask::Delete { progress, .. }, Item::Progress(done, total)) => {
                 progress(done, total);
             }

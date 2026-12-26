@@ -213,6 +213,8 @@ impl App for TextToSam {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[".txt"];
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene { name: "a text to write", card: Card::In(&[]), steps: &[OK] },

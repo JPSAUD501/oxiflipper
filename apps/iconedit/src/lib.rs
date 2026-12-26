@@ -852,6 +852,8 @@ impl App for IconEdit {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[".png", ".xbm", ".bmx"];
+
     const SCENES: &'static [Scene] = SCENES;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {

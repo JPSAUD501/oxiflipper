@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_calls::Families;
 use oxiflipper_design::Text;
 use oxiflipper_ports::mods::{Dots, Key, ModName, Refusal};
 
@@ -16,6 +17,7 @@ pub(super) struct Record {
     pub folder: Text<48>,
     /// The kinds of files that it opens, one in each line.
     pub opens: Text<96>,
+    pub explains: Families,
     pub icon: Option<Dots>,
     pub bytes: u32,
     pub refused: Option<Refusal>,
@@ -39,7 +41,7 @@ const REFUSALS: [Refusal; 12] = [
 ];
 
 impl Record {
-    pub const LENGTH: usize = 129 + 41 + 33 + 97 + 49 + 97 + 19 + 4 + 1 + 1;
+    pub const LENGTH: usize = 129 + 41 + 33 + 97 + 49 + 97 + 2 + 19 + 4 + 1 + 1;
 
     /// The folder of `apps` that it is in, or nothing.
     pub fn group(&self) -> &str {
@@ -76,6 +78,7 @@ impl Record {
             put(&[text.len() as u8], 1);
             put(text.as_bytes(), room);
         }
+        put(&self.explains.bits().to_le_bytes(), 2);
         put(&[self.icon.is_some().into()], 1);
         put(&self.icon.unwrap_or_default(), 18);
         put(&self.bytes.to_le_bytes(), 4);
@@ -99,6 +102,7 @@ impl Record {
         };
         let (path, name, id) = (Text::whole(text(128)?)?, Text::whole(text(40)?)?, Text::whole(text(32)?)?);
         let (purpose, folder, opens) = (Text::whole(text(96)?)?, Text::whole(text(48)?)?, Text::whole(text(96)?)?);
+        let explains = Families::from_bits(u16::from_le_bytes(next(2)?.try_into().ok()?))?;
         let has_icon = next(1)? != [0];
         let icon: Dots = next(18)?.try_into().ok()?;
         let bytes = u32::from_le_bytes(next(4)?.try_into().ok()?);
@@ -109,6 +113,6 @@ impl Record {
         };
         let is_first = next(1)? != [0];
         let icon = has_icon.then_some(icon);
-        Some(Self { path, name, id, purpose, folder, opens, icon, bytes, refused, is_first })
+        Some(Self { path, name, id, purpose, folder, opens, explains, icon, bytes, refused, is_first })
     }
 }

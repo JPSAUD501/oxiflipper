@@ -547,6 +547,8 @@ impl App for FlipCrypt {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[ENDS];
+
     const SCENES: &'static [Scene] = scenes::SCENES;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {

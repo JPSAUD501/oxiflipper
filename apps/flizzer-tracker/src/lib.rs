@@ -597,6 +597,8 @@ impl App for FlizzerTracker {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[file::SONG, file::INSTRUMENT];
+
     const SCENES: &'static [Scene] = scenes::ALL;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {

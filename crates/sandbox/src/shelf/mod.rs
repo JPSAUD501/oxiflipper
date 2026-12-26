@@ -4,6 +4,7 @@
 //! [`Shelf`](oxiflipper_ports::mods::Shelf), so whoever asks knows nothing of this.
 
 mod counter;
+mod explain;
 mod file;
 mod grants;
 mod index;
@@ -25,6 +26,7 @@ use oxiflipper_ports::{
 use oxiflipper_storage::Error;
 
 pub use counter::{Counter, Counters};
+pub use explain::Facts;
 pub use index::Sorter;
 pub use vault::Vault;
 
@@ -66,6 +68,10 @@ pub trait Machine: Door {
     /// Opens it, and is over when it closed, with what is to open after it. [`Door`] leads to it from when it shows
     /// something. Dropping this ends it.
     fn run(&self, opening: Opening<'_>) -> impl Future<Output = Result<Option<Next>, Trouble>>;
+
+    /// Asks it what is on the card of 13.56 MHz in [`Opening::file`], with [`Guest::explain`](crate::Guest::explain). It
+    /// does not open, and nobody sees it.
+    fn explain(&self, opening: Opening<'_>, facts: &mut Facts) -> impl Future<Output = Result<(), Trouble>>;
 }
 
 /// A mod that the person allowed, and that opens now.

@@ -166,6 +166,8 @@ impl App for QrCode {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[ENDS];
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: EXAMPLES, steps: &[] },
         Scene { name: "the saved codes", card: EXAMPLES, steps: &[Step::Press(Key::Ok)] },

@@ -320,7 +320,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
 
     /// Asks an app that is not open what is on the card in this file, which it may read for that and which it was told to
     /// [`files`](Self::files) before. It has nothing to do with the hardware meanwhile. After this the app is over.
-    pub async fn explain(mut self, now: Now, file: &str, hear: &mut dyn FnMut(Fact<'_>)) -> Result<(), End> {
+    pub async fn explain(&mut self, now: Now, file: &str, hear: &mut dyn FnMut(Fact<'_>)) -> Result<(), End> {
         self.guard.close();
         let length = self.answer(Event::Explain { file }, None, now).await?;
         let mut bytes = [0; LONGEST_FACTS];

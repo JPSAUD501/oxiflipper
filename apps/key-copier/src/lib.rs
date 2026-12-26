@@ -281,6 +281,8 @@ impl App for KeyCopier {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[ENDS];
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: EXAMPLES, steps: &[] },
         Scene { name: "the formats", card: EXAMPLES, steps: &[OK, RIGHT] },

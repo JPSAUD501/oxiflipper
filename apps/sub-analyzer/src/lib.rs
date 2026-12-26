@@ -101,6 +101,8 @@ impl App for SubAnalyzer {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[".sub"];
+
     const RIGHTS: Rights = Rights::NONE;
 
     const SCENES: &'static [Scene] = &[

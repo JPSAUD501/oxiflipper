@@ -238,6 +238,8 @@ impl App for MusicPlayer {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[".fmf", "apps_data/music_player/*.txt"];
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: SONGS, steps: &[] },
         Scene { name: "the songs", card: SONGS, steps: &[Step::Press(Key::Ok)] },

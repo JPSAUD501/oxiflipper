@@ -185,6 +185,8 @@ impl App for FmfToSub {
         },
     };
 
+    const OPENS: &'static [&'static str] = &[".fmf", "apps_data/music_player/*.txt"];
+
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);
 
     const SCENES: &'static [Scene] = &[
