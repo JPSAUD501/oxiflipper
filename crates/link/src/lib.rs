@@ -1486,6 +1486,11 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TagCopy(_)
             | Request::IbuttonKinds
             | Request::IbuttonSearch(_)
+            | Request::RfidKinds(_)
+            | Request::RfidUnlock(_)
+            | Request::RfidRecord(_)
+            | Request::RfidSend(_)
+            | Request::RfidAnalyze(_)
             | Request::SubghzListen(_)
             | Request::SubghzFacts(_)
             | Request::SubghzSave(_)
