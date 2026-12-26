@@ -178,7 +178,7 @@ impl Launcher<'_> {
         let (key, goes_round) = match touch {
             Touch::Press(key) => (key, true),
             Touch::Repeat(key) => (key, false),
-            Touch::Hold(_) | Touch::Release(_) => return selected,
+            Touch::Hold(_) | Touch::Release(_) | Touch::Letter(_) => return selected,
         };
         let key = if self.style == Style::Vertical { turn.upright(key) } else { key };
         if matches!(key, Key::Ok | Key::Back) {

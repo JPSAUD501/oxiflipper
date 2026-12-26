@@ -7,7 +7,7 @@
 //! is down, or in the place of an answer that only the person can give. On a locked device a program sees the lock and
 //! touches nothing, and what it asks for by name goes on there where the person let it.
 
-use oxiflipper_design::{Key, Signal, Takes, Touch};
+use oxiflipper_design::{Content, Key, Keyboard, Signal, Takes, Touch, View};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays};
 
 use super::{Digest, Does, Pending, Shell};
@@ -15,8 +15,20 @@ use crate::{
     app::{App, Change, Device, Says},
     guests::Yes,
     look::{Finder, Look, Reader, Way},
+    shown::{Eye, Seen},
     work::{By, Order, Work as _},
 };
+
+/// The keyboard that is on the screen.
+struct Keys(Option<Keyboard>);
+
+impl Eye for Keys {
+    fn see(&mut self, _: &'static str, _: &'static str, seen: Seen<'_>) {
+        if let Seen::View(View { content: Content::Keyboard { keyboard, .. }, .. }) = seen {
+            self.0 = Some((*keyboard).clone());
+        }
+    }
+}
 
 /// How a program presses OK.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -110,6 +122,34 @@ impl<A: App> Shell<A> {
             Key::Back => self.press_as_program(Touch::Press(key)),
             _ => self.press_arrow(key, is_held),
         }
+    }
+
+    /// Types this on the keyboard of the screen that was read, or of any with revision 0, all of it or nothing. With
+    /// `is_instead` what is there before the cursor goes first. It never saves: OK is on that after it.
+    pub fn type_text(&mut self, revision: u32, text: &str, is_instead: bool) -> Result<(), ProblemCode> {
+        self.admit(revision)?;
+        if self.is_only_for_person(Touch::ERASE) {
+            return Err(ProblemCode::Refused);
+        }
+        let mut keys = Keys(None);
+        self.see(&mut keys);
+        let mut keyboard = keys.0.ok_or(ProblemCode::NotFound)?;
+        if keyboard.is_secret() {
+            return Err(ProblemCode::Refused);
+        }
+        let mut erased = 0;
+        while is_instead && keyboard.type_letter('\u{8}', self.now) {
+            erased += 1;
+        }
+        if !text.chars().all(|letter| !letter.is_control() && keyboard.type_letter(letter, self.now)) {
+            return Err(ProblemCode::Invalid);
+        }
+        let touches = core::iter::repeat_n(Touch::ERASE, erased).chain(text.chars().map(Touch::Letter));
+        touches.for_each(|touch| self.act_as_program(touch, Does::default()));
+        // It takes nothing while it saves what it had.
+        let mut now = Keys(None);
+        self.see(&mut now);
+        if now.0.is_some_and(|now| now.text() == keyboard.text()) { Ok(()) } else { Err(ProblemCode::Busy) }
     }
 
     /// Does what a program asks for by the name of the operation, and gives the work for it, which is to begin at once. The

@@ -175,9 +175,11 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::Hello(_) | Request::Pair(_) | Request::HistoryRead(_) => Area::Link,
         Request::JobGet(_) | Request::JobStop(_) | Request::EventsFollow(_) | Request::EventsLeave => Area::Link,
         Request::Status => Area::Device,
-        Request::ScreenLook(_) | Request::ScreenImage | Request::ScreenChoose(_) | Request::ScreenPress(_) => {
-            Area::Screen
-        }
+        Request::ScreenLook(_)
+        | Request::ScreenImage
+        | Request::ScreenChoose(_)
+        | Request::ScreenPress(_)
+        | Request::ScreenType(_) => Area::Screen,
         Request::TagRead(_)
         | Request::TagFacts(_)
         | Request::TagSave(_)

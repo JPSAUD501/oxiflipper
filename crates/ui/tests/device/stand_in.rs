@@ -657,7 +657,7 @@ pub mod dolphin {
                 Touch::Hold(Key::Left) => around.asks(Wish::Lock),
                 Touch::Press(_) => *self = Self::Pressed,
                 Touch::Hold(_) => *self = Self::Held,
-                Touch::Repeat(_) | Touch::Release(_) => {}
+                Touch::Repeat(_) | Touch::Release(_) | Touch::Letter(_) => {}
             }
             Change::Moved.into()
         }
@@ -758,7 +758,7 @@ pub mod pointer {
                         self.0.down = 0;
                     }
                 }
-                Touch::Press(_) | Touch::Repeat(_) => {}
+                Touch::Press(_) | Touch::Repeat(_) | Touch::Letter(_) => {}
             }
             Change::Stay.into()
         }

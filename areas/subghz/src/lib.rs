@@ -569,6 +569,7 @@ impl Area for Subghz {
         let is_typing = matches!(self.screen(), Screen::TypeName(_) | Screen::TypeCounter);
         let step = match touch {
             _ if is_typing => self.type_on(touch, is_ok, around),
+            Touch::Letter(_) => return Change::Stay.into(),
             Touch::Release(key) => {
                 let is_it = matches!(self.way.top().sent, Sent::Now(sent) if gate::key_of(sent) == key);
                 if !is_it || self.is_sending_recording() {

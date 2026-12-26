@@ -140,3 +140,16 @@ message ScreenPress {
   Key key = 2;
   bool is_held = 3;
 }
+
+// Types a text on the keyboard that is on the screen, all of it or nothing, and gives the screen that comes after. OK is on
+// its "Save" by then, when the text can be saved, and "screen.press" saves it. With no keyboard there it is NOT_FOUND. A
+// password is only for the person to type, so that is REFUSED. A letter that this text cannot have, or more of them than it
+// has room for, is INVALID.
+message ScreenType {
+  option (operation) = {effect: SENDS, tool: ACT, is_planned: true};
+  // Of the screen that was read. 0 types it whatever the screen is.
+  uint32 revision = 1;
+  string text = 2 [(size) = {bytes: 255}];
+  // In the place of what is there before the cursor. The ending of the name of a file is after it, and stays.
+  bool is_instead = 3;
+}

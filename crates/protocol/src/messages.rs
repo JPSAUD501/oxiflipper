@@ -6341,6 +6341,28 @@ pub mod oxi {
         }
     }
 
+    /// Types a text on the keyboard that is on the screen, all of it or nothing, and gives the screen that comes after. OK is on its "Save" by then, when the text can be saved, and "screen.press" saves it. With no keyboard there it is NOT_FOUND. A password is only for the person to type, so that is REFUSED. A letter that this text cannot have, or more of them than it has room for, is INVALID.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScreenType<'a> {
+        /// Of the screen that was read. 0 types it whatever the screen is.
+        pub revision: u32,
+        pub text: &'a str,
+        /// In the place of what is there before the cursor. The ending of the name of a file is after it, and stays.
+        pub is_instead: bool,
+    }
+
+    impl<'a> Read<'a> for ScreenType<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.revision = value.uint32()?,
+                2 => self.text = value.text(255)?,
+                3 => self.is_instead = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenAction<'a> {
         pub label: &'a str,
@@ -7521,6 +7543,7 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        ScreenType(ScreenType<'a>),
         FileFind(FileFind<'a>),
         FileTree(FileTree<'a>),
         FileCopy(FileCopy<'a>),
@@ -7678,6 +7701,7 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                16 => Self::ScreenType(value.message()?),
                 20 => Self::FileFind(value.message()?),
                 21 => Self::FileTree(value.message()?),
                 22 => Self::FileCopy(value.message()?),
@@ -7938,6 +7962,7 @@ pub mod oxi {
         ScreenImage(ScreenImageResult<'a>),
         ScreenChoose(Screen<'a>),
         ScreenPress(Screen<'a>),
+        ScreenType(Screen<'a>),
         ConnectionList(ConnectionListResult<'a>),
         ConnectionLeave,
         Problem(Problem),
@@ -8002,6 +8027,7 @@ pub mod oxi {
                 Self::ScreenImage(message) => (10, message),
                 Self::ScreenChoose(message) => (11, message),
                 Self::ScreenPress(message) => (12, message),
+                Self::ScreenType(message) => (16, message),
                 Self::ConnectionList(message) => (80, message),
                 Self::ConnectionLeave => (81, &Nothing),
                 Self::Problem(message) => (100, message),
@@ -8092,7 +8118,7 @@ pub mod oxi {
         Busy = 6,
         /// What was asked makes no sense.
         Invalid = 7,
-        /// There is no such file, job or row.
+        /// There is no such file, job or row, or no keyboard on the screen.
         NotFound = 8,
         /// The screen is not the one that was read. Look again.
         Changed = 9,
@@ -8924,6 +8950,7 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        ScreenType,
         FileFind,
         FileTree,
         FileCopy,
@@ -9073,6 +9100,7 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::ScreenType => "screen.type",
                 Self::FileFind => "file.find",
                 Self::FileTree => "file.tree",
                 Self::FileCopy => "file.copy",
@@ -9324,6 +9352,7 @@ pub mod oxi {
                 Self::ScreenChoose
                 | Self::ScreenPress
                 | Self::SignalSend
+                | Self::ScreenType
                 | Self::FindStart
                 | Self::BadusbType
                 | Self::ComputerConnect
@@ -9467,6 +9496,7 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::ScreenType(_) => Operation::ScreenType,
                 Self::FileFind(_) => Operation::FileFind,
                 Self::FileTree(_) => Operation::FileTree,
                 Self::FileCopy(_) => Operation::FileCopy,

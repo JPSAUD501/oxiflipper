@@ -20,7 +20,7 @@ use crate::{
     condition::Condition,
     favorites::Favorites,
     fingers::{Fingers, Later},
-    guards::{ASKED, SETTLE, key_of},
+    guards::{ASKED, SETTLE},
     guests::Guests,
     loading::Loading,
     lock::{self, Did, Locked, Tries},
@@ -1374,7 +1374,7 @@ impl<A: App> Shell<A> {
         self.catch_up();
         let does = self.shown.as_ref().map(|shown| Does::of(shown, touch)).unwrap_or_default();
         let Does { sends, commits, .. } = does;
-        let key = key_of(touch);
+        let Some(key) = touch.key() else { return };
         // Ending the key before it may have brought another picture, and nothing that matters is done to that one.
         let is_other = |shown: &Frame| (sends || commits) && !self.is_as_it_began(shown, touch);
         if self.shown.as_ref().is_some_and(|shown| shown.is_too_soon(touch) || is_other(shown)) {
@@ -1405,7 +1405,7 @@ impl<A: App> Shell<A> {
     /// Does it, whoever asked for it.
     fn act(&mut self, touch: Touch, does: Does, by: By) {
         let Does { is_ok, sends, commits } = does;
-        let (key, is_person) = (key_of(touch), by == By::Person);
+        let is_person = by == By::Person;
         let is_yes =
             is_ok && commits && !self.is_covered() && !self.guests.is_on() && self.nature().says == Says::Asking;
         let turn = self.settings.turn;
@@ -1490,6 +1490,7 @@ impl<A: App> Shell<A> {
             if is_person
                 && (is_press && change.is_new()
                     || matches!(touch, Touch::Press(key) if key != Key::Back) && is_other_screen)
+                && let Some(key) = touch.key()
             {
                 // Whoever hits OK to end a script did not come for the screen that is there now, where it runs.
                 let time = if change == Change::Returned && self.commits(key) { ASKED } else { SETTLE };
@@ -1904,8 +1905,8 @@ impl<A: App> Shell<A> {
 
 impl Does {
     fn of(shown: &Frame, touch: Touch) -> Self {
-        let (is_ok, key) = (shown.offers(touch), key_of(touch));
-        let is_done = is_ok || key != Key::Ok;
+        let is_ok = shown.offers(touch);
+        let is_done = is_ok || touch.key() != Some(Key::Ok);
         let commits = is_done && meaning_of(shown, touch).is_some_and(|meaning| meaning.commits);
         Self { is_ok, sends: shown.sends(touch), commits }
     }
@@ -1913,7 +1914,7 @@ impl Does {
 
 /// What this touch does on the picture. OK may do two things there.
 fn meaning_of(shown: &Frame, touch: Touch) -> Option<Meaning> {
-    shown.held().filter(|_| touch == Touch::Hold(Key::Ok)).or(shown.meaning(key_of(touch)))
+    shown.held().filter(|_| touch == Touch::Hold(Key::Ok)).or(shown.meaning(touch.key()?))
 }
 
 #[cfg(test)]

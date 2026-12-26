@@ -78,6 +78,21 @@ pub enum Touch {
     Hold(Key),
     /// The end of a hold.
     Release(Key),
+    /// No key, but a letter that a program gives to the keyboard on the screen: see
+    /// [`Keyboard::type_letter`](crate::Keyboard::type_letter). Nothing else is touched like this.
+    Letter(char),
+}
+
+impl Touch {
+    /// It takes away the letter before the cursor.
+    pub const ERASE: Self = Self::Letter('\u{8}');
+
+    pub const fn key(self) -> Option<Key> {
+        match self {
+            Self::Press(key) | Self::Repeat(key) | Self::Hold(key) | Self::Release(key) => Some(key),
+            Self::Letter(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
