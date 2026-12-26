@@ -26,7 +26,7 @@ use crate::{
 };
 
 /// What a person does with one command of their own, and not with the operation behind it.
-const BY_HAND: [&str; 4] = ["hello", "pair", "events.follow", "events.leave"];
+const BY_HAND: [&str; 5] = ["hello", "pair", "events.follow", "events.leave", "connection.leave"];
 
 const EXAMPLES: &str = "\
 Start here:
@@ -106,7 +106,7 @@ pub fn command() -> Command {
                 .arg(Arg::new("name").long("name").help("The name that the Flipper shows. At most 32 plain letters")),
         )
         .subcommand(
-            Command::new("unpair").about("Forgets the pairing on this computer. The Flipper keeps it until it is taken back there"),
+            Command::new("unpair").about("Gives the pairing of this computer back. After that the Flipper asks again"),
         )
         .subcommand(
             Command::new("events")
@@ -301,7 +301,7 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         ("pair", _) => pair(&device()?, inner.get_one::<String>("name"), is_json)?,
         ("unpair", _) => {
             device()?.unpair()?;
-            say(&json!({}), is_json, "This computer forgot the pairing. Take it back on the Flipper too.");
+            say(&json!({}), is_json, "The pairing is gone. `oxi pair` asks for a new one.");
         }
         ("events", _) => {
             for heard in device()?.events(inner.get_one::<u32>("after").copied().unwrap_or(0))? {

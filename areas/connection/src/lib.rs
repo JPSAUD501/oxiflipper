@@ -18,7 +18,10 @@ use oxiflipper_ui::{
 };
 
 mod asked;
+mod book;
+mod deeds;
 mod guests;
+pub mod kept;
 mod links;
 mod program;
 mod radio;
@@ -29,6 +32,7 @@ mod work;
 mod worker;
 
 use asked::Forget;
+pub use book::Book;
 pub use guests::{Acting, Coming};
 use links::{Goal, Links, Origin};
 pub use program::{list, question};
@@ -188,19 +192,14 @@ impl Area for Connection {
     }
 
     fn begins(&mut self, work: &Work) {
-        match (&mut self.0, work) {
-            (Screen::Links(links), work) => links.begins(work),
-            (Screen::Record(record), Work::Record { first, .. }) => record.begins(*first),
-            _ => {}
+        if let (Screen::Record(record), Work::Record { first, .. }) = (&mut self.0, work) {
+            record.begins(*first);
         }
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, NoOptions>) -> Step {
         let next = match (&mut self.0, work, told) {
-            (Screen::Links(links), _, Told::Found(found)) => {
-                links.heard(found);
-                Next::Here(Change::Stay)
-            }
+            (Screen::Links(links), _, Told::Found(found)) => Next::Here(links.heard(found)),
             (Screen::Links(links), _, Told::Over(ending)) => Next::Here(links.over(ending)),
             (Screen::Record(record), _, Told::Found(found)) => Next::Here(record.heard(found)),
             (Screen::Radio(radio), _, Told::Found(Found::Stack(stack))) => Next::Here(radio.heard(stack)),

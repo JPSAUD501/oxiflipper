@@ -81,6 +81,7 @@ pub enum Edit {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
+#[allow(clippy::large_enum_variant, reason = "there is one at a time, and no heap to put the paths in")]
 pub enum Work {
     Read(Which),
     /// Says which key is on the pins, again whenever it is another one.
@@ -104,7 +105,7 @@ pub enum Work {
     },
     /// As a new file. When the name is taken, it says which one is free, and uses that if it may.
     Save {
-        new: New,
+        what: What,
         path: Line,
         is_numbered: bool,
     },
@@ -114,6 +115,8 @@ pub enum Work {
         revision: u32,
         edit: Edit,
     },
+    /// In the draft, so that it is not lost with the screen.
+    Keep(New),
     /// Changes the memory of a key that is in no file.
     Put {
         new: New,
@@ -143,9 +146,12 @@ impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
             Self::Read(_) | Self::Look | Self::Search { .. } => Effect::Listens,
-            Self::Open { .. } | Self::Peek { .. } | Self::Names { .. } | Self::Put { .. } | Self::Kinds => {
-                Effect::Reads
-            }
+            Self::Open { .. }
+            | Self::Peek { .. }
+            | Self::Names { .. }
+            | Self::Keep(_)
+            | Self::Put { .. }
+            | Self::Kinds => Effect::Reads,
             Self::Save { .. } => Effect::Changes,
             Self::Edit { .. } => Effect::Replaces,
             Self::Use { .. } => Effect::Sends,
@@ -156,7 +162,7 @@ impl oxiflipper_ui::Work for Work {
     fn needs(&self) -> Needs {
         match self {
             Self::Read(_) | Self::Look | Self::Search { .. } | Self::Use { .. } | Self::Copy { .. } | Self::CopyMemory { .. } => Needs::IBUTTON,
-            Self::Open { .. } | Self::Peek { .. } | Self::Names { .. } | Self::Save { .. } | Self::Edit { .. } | Self::Put { .. } | Self::Kinds => Needs::NOTHING,
+            Self::Open { .. } | Self::Peek { .. } | Self::Names { .. } | Self::Save { .. } | Self::Edit { .. } | Self::Keep(_) | Self::Put { .. } | Self::Kinds => Needs::NOTHING,
         }
     }
 
@@ -170,6 +176,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Names { .. } => "ibutton.names",
             Self::Save { .. } => "ibutton.save",
             Self::Edit { .. } => "ibutton.edit",
+            Self::Keep(_) => "ibutton.keep",
             Self::Put { .. } => "ibutton.put",
             Self::Use { .. } => "ibutton.use",
             Self::Copy { .. } => "ibutton.copy",
@@ -223,6 +230,8 @@ pub enum Found {
     },
     /// It says this again and again, and the check of it is wrong.
     Wrong(Rom),
+    /// Whether the draft has the key as it is now. Without a card it has not.
+    Kept(bool),
     /// The key on the pins is this one now.
     There(Option<Rom>),
     /// One in the list of all came, or went away.
