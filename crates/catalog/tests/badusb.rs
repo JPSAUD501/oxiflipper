@@ -488,8 +488,7 @@ fn the_line_that_stops_a_long_script_is_among_its_troubles() {
     assert_eq!(stage.screen(), "badusb.trouble");
     assert!(stage.words().contains("121"), "{}", stage.words());
     stage.press(Key::Down);
-    // The rest is counted under it.
-    stage.press(Key::Up);
+    // The rest is counted under it, and is no row to go to.
     stage.press(Key::Up);
     stage.press(Key::Ok);
     stage.wait(500);

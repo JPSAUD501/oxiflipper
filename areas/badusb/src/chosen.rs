@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Icon, Key, Keyboard, List, Message, Name, Picture, Question, Row,
-    Text, Touch, Typing, View, leap, step, within,
+    Text, Touch, Turn, Typing, View, leap, step, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Around, Both, Change, Choice, Language, Route, Shown, Sight, words::common};
@@ -64,7 +64,7 @@ enum Page {
         digit: char,
     },
     NotOpened {
-        why: Both,
+        is_full: bool,
     },
 }
 
@@ -337,8 +337,7 @@ impl Choosing {
     }
 
     pub fn did_not_open(&mut self, code: ProblemCode) {
-        let why = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { Both("", "") };
-        self.page = Page::NotOpened { why };
+        self.page = Page::NotOpened { is_full: code == ProblemCode::TooManyOpen };
     }
 
     pub const fn on_card(&self) -> Option<&OnCard> {
@@ -430,7 +429,9 @@ impl Choosing {
             Page::Layouts { on_card, selected, is_damaged, .. } => {
                 let is_on = chosen(&self.from, on_card, *selected, options, language);
                 if !is_ok {
-                    *selected = Some(leap(is_on, count(&self.from, on_card, language), touch));
+                    // The last row only says that there are more.
+                    let rows = count(&self.from, on_card, language) - usize::from(on_card.is_cut());
+                    *selected = Some(leap(is_on, rows, touch));
                     return Reached::Here(Change::Moved);
                 }
                 let Some(at) = is_on.checked_sub(self.from.rows()) else {
@@ -508,13 +509,13 @@ impl Choosing {
                 to.view("options", &View::new(sight.say(OPTIONS), Content::List(list)));
             }
             Page::Reset { selected } => {
-                let (icon, thing) = match options.by {
-                    Way::Cable => (Icon::Usb, "USB"),
-                    Way::Bluetooth => (Icon::Bluetooth, "Bluetooth"),
+                let (icon, thing, words) = match options.by {
+                    Way::Cable => (Icon::Usb, "USB", LOSES_USB),
+                    Way::Bluetooth => (Icon::Bluetooth, "Bluetooth", LOSES_BLUETOOTH),
                 };
                 let answers = [Action::press(sight.say(common::KEEP)), Action::press(sight.say(RESET))];
-                let (thing, selected) = (Name(thing), *selected);
-                let question = Question { icon, thing, words: "", by: "", answers: &answers, selected };
+                let (thing, words, selected) = (Name(thing), sight.say(words), *selected);
+                let question = Question { icon, thing, words, by: "", answers: &answers, selected };
                 to.view("reset", &View::new(sight.say(RESET_IT), Content::Question(question)));
             }
             Page::Layouts { on_card, selected, is_damaged, .. } => {
@@ -535,7 +536,7 @@ impl Choosing {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let Some(at) = at.checked_sub(above) else {
                         let is_on = Detail::Chosen(in_use.is_empty());
-                        return show(Row::new(sight.say(THE_USUAL), choose).detail(is_on));
+                        return show(Row::new(sight.say(DEFAULT), choose).detail(is_on));
                     };
                     let Some(layout) = layouts(on_card, language).nth(at) else {
                         return show(Row::fact(sight.say(common::NOT_ALL), ""));
@@ -557,7 +558,7 @@ impl Choosing {
                 let words = Commands {
                     save: sight.say(SAVE),
                     space: sight.say(SPACE),
-                    erase: sight.say(DELETE),
+                    erase: sight.say(ERASE),
                     all: sight.say(ALL),
                     taken: sight.say(TOO_LONG),
                 };
@@ -572,8 +573,12 @@ impl Choosing {
                 let view = View::new(sight.say(ADDRESS), Content::Message(message));
                 to.view("address.changed", &View { action: close, ..view });
             }
-            Page::NotOpened { why } => {
-                let message = message(sight.say(DOES_NOT_OPEN), sight.say(*why));
+            Page::NotOpened { is_full } => {
+                let (heading, body) = match is_full {
+                    true => (common::TOO_MANY, common::GO_BACK_A_FEW),
+                    false => (common::DOES_NOT_OPEN, common::GO_BACK),
+                };
+                let message = message(sight.say(heading), sight.say(body));
                 let view = View::new(sight.say(PAIRINGS), Content::Message(message));
                 to.view("options.closed", &View { action: close, ..view });
             }
@@ -634,12 +639,12 @@ impl Choosing {
         keyboard.offer("Instituição São João da Boa Vist");
         give("too-long", page(Page::Typing { field: Field::Maker, keyboard }));
         give("", page(Page::Corrected { digit: 'C' }));
-        give("", page(Page::NotOpened { why: common::TOO_MANY }));
+        give("", page(Page::NotOpened { is_full: true }));
     }
 }
 
 impl From {
-    /// The rows over the keyboards: "As usual".
+    /// The rows over the keyboards: "Default".
     const fn rows(&self) -> usize {
         matches!(self, Self::Script { is_kept: true, .. }) as usize
     }
@@ -677,9 +682,10 @@ fn show_setting(
     show: &mut dyn FnMut(Row<'_>),
 ) {
     let options = sight.options;
+    let is_upright = sight.settings.turn == Turn::Portrait;
     let change = Action::press(sight.say(common::CHANGE));
     let text = |text: &str, show: &mut dyn FnMut(Row<'_>), words: Both| {
-        let value = if text.is_empty() { sight.say(AS_USUAL).into() } else { Name(text).into() };
+        let value = if text.is_empty() { sight.say(DEFAULT).into() } else { Name(text).into() };
         show(Row::new(sight.say(words), change).detail(Detail::Text(value)));
     };
     match setting {
@@ -690,8 +696,8 @@ fn show_setting(
             show(Row::new(sight.say(KEYBOARD), change).detail(Detail::Text(name)));
         }
         Setting::Way => {
-            let way = Detail::Choice(sight.say(way.words()).into());
-            show(Row::new(sight.say(CONNECT_BY), change).detail(way));
+            let now = Detail::Choice(sight.say(way.words()).into());
+            show(Row::new(sight.say(CONNECT_BY), change).detail(now));
         }
         Setting::Text(Field::Maker) => text(options.usb_maker.as_str(), show, MAKER),
         Setting::Text(Field::Product) => text(options.usb_product.as_str(), show, PRODUCT),
@@ -708,7 +714,10 @@ fn show_setting(
             text(address.as_ref().map_or("", Text::as_str), show, ADDRESS);
         }
         Setting::Remember => {
-            show(Row::new(sight.say(REMEMBER), change).detail(Detail::Switch(options.bluetooth_remember)));
+            show(
+                Row::new(sight.say(if is_upright { REMEMBER_SHORT } else { REMEMBER }), change)
+                    .detail(Detail::Switch(options.bluetooth_remember)),
+            );
         }
         Setting::ToPair => {
             let pair = Detail::Choice(sight.say(options.bluetooth_pair.words()).into());
@@ -718,7 +727,14 @@ fn show_setting(
             let open = Action::press(sight.say(common::OPEN));
             show(Row::new(sight.say(PAIRINGS), open).detail(Detail::More));
         }
-        Setting::Shuffle => show(Row::of(Action::press(sight.say(SHUFFLE)))),
+        Setting::Shuffle => {
+            let what = match way {
+                _ if is_upright => SHUFFLE,
+                Way::Cable => RANDOM_NUMBERS,
+                Way::Bluetooth => RANDOM_ADDRESS,
+            };
+            show(Row::of(Action::press(sight.say(what))));
+        }
         Setting::Reset => {
             let row = Row::of(Action::press(sight.say(RESET)));
             show(if was_reset { row.detail(Detail::Chosen(true)) } else { row });

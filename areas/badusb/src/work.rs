@@ -174,6 +174,8 @@ pub struct Checked {
     pub lines: u32,
     pub length: Length,
     pub can_finish: bool,
+    /// It waits for a key of the person somewhere, so nobody knows how long it takes.
+    pub awaits_person: bool,
     /// The first line that stops it. There is none when it can finish.
     pub stops_at: u32,
     /// Of the troubles, all of them.

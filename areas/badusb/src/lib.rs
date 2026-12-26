@@ -3,9 +3,8 @@
 //! The scripts that type on a computer: one is read, checked, typed, paused and ended here, and here is with which
 //! keyboard and as whom.
 //!
-//! On the display this has no name of its own. The list of all scripts is of another area, which is to lead here for a
-//! script that types, and until it does the first screen of this one is a short list. It is begun and not finished, so the
-//! device does not show it yet.
+//! It is not in the menu. The list of what a computer or a phone can be used with leads here, and so does the file of a
+//! script.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -222,6 +221,17 @@ impl Script {
 
     fn size(&self) -> usize {
         usize::try_from(self.checked.size).unwrap_or(usize::MAX)
+    }
+
+    /// Letters are missing on its keyboard, which another one may have, and that is the worst of it.
+    fn lacks_letters(&self) -> bool {
+        self.checked.missing.lines > 0 && self.checked.can_finish
+    }
+
+    /// There are none when it takes longer than anybody could know, or when the script waits for the person somewhere.
+    fn seconds_left(&self, done: u32) -> Option<u32> {
+        let all = u32::try_from(duration(self.checked.length, self.way).div_ceil(1000)).ok()?;
+        all.checked_sub(done).filter(|left| *left > 0 && !self.checked.awaits_person)
     }
 
     /// What a person has to know before it runs.
@@ -508,7 +518,7 @@ fn is_script(path: &str) -> bool {
 impl Area for Badusb {
     const CARD: Card = Card {
         name: "badusb",
-        title: TYPING,
+        title: BADUSB,
         icon: Icon::Keyboard,
         is_in_menu: false,
         entries: &[Entry { name: "options", words: OPTIONS }, Entry { name: "layout", words: KEYBOARD }],
@@ -637,6 +647,7 @@ impl Area for Badusb {
                 Change::Returned.into()
             }
             Screen::Opening | Screen::Script | Screen::Trouble { by: None } if is_back => self.leave(),
+            Screen::Trouble { by: None } if is_ok && self.script.checked.lines == 0 => self.leave(),
             Screen::Script | Screen::Trouble { by: None } if is_ok => self.run(around.options),
             Screen::Script => {
                 self.script.scroll.touch(touch);
@@ -645,6 +656,9 @@ impl Area for Badusb {
             Screen::Trouble { by } if is_down && self.script.checked.count > 0 => {
                 self.screen = Screen::Troubles { selected: 0, by: *by };
                 Change::Opened.into()
+            }
+            Screen::Trouble { by: None } if is_right && self.script.lacks_letters() && !self.script.is_asked => {
+                self.choose(self.script.keyboards())
             }
             Screen::Trouble { .. } if is_ok || is_back => self.close(),
             Screen::Troubles { selected, by } if is_ok => match self.script.wrongs().nth(*selected) {
@@ -660,7 +674,8 @@ impl Area for Badusb {
                 Change::Returned.into()
             }
             Screen::Troubles { selected, .. } => {
-                *selected = leap(*selected, self.script.wrongs().count(), touch);
+                // How many more there are is only to be read.
+                *selected = leap(*selected, self.script.wrongs().filter(|wrong| *wrong != Wrong::More).count(), touch);
                 Change::Moved.into()
             }
             Screen::Place { .. } if is_back => self.leave_place(),
@@ -714,6 +729,7 @@ impl Area for Badusb {
                 self.choose(self.script.keyboards())
             }
             Screen::Lost(Lost::NotMoved) if is_ok || is_back => self.left_old(),
+            Screen::Lost(Lost::Layout) if is_ok && !self.script.is_asked => self.choose(self.script.keyboards()),
             Screen::Stopped | Screen::Done | Screen::Lost(_) if is_ok || is_back => self.close(),
             Screen::Choosing(choosing) => {
                 let reached = choosing.touch(touch, is_ok, around);

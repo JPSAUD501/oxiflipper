@@ -2,14 +2,15 @@
 
 //! What each screen of a script shows.
 
+use oxiflipper_badusb::Length;
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Label, Line, List, Message, Name, Page, Picture, Progress, Question,
-    Row, Scroll, Text, View,
+    Row, Scroll, Text, Turn, View,
 };
 use oxiflipper_hid::{Name as Called, UsbIdentity};
 use oxiflipper_protocol::oxi::{BadusbTrouble, BadusbTroubleKind as Kind};
 use oxiflipper_ui::{
-    Both, Language, Shown, Sight,
+    Both, Language, Shared, Shown, Sight, Take,
     words::{card, common},
 };
 
@@ -36,6 +37,14 @@ const fn icon(way: Way) -> Icon {
     match way {
         Way::Cable => Icon::Usb,
         Way::Bluetooth => Icon::Bluetooth,
+    }
+}
+
+/// What there is one of, and what the scripts of all programs want.
+const fn shared(way: Way) -> Shared {
+    match way {
+        Way::Cable => Shared::Cable,
+        Way::Bluetooth => Shared::Bluetooth,
     }
 }
 
@@ -68,7 +77,7 @@ impl Badusb {
                 let question = Question {
                     icon: Icon::Folder,
                     thing: Name("badkb"),
-                    words: "",
+                    words: sight.say(OLD_ONES),
                     by: "",
                     answers: &answers,
                     selected: *selected,
@@ -128,12 +137,16 @@ impl Badusb {
             Screen::Trouble { by } => {
                 let (heading, body) = self.script.trouble(*by, language);
                 let message = message(warning, heading.as_str(), body.as_str());
+                let lacks_letters = by.is_none() && self.script.lacks_letters();
                 let action = match by {
-                    Some(_) => close,
-                    None => run(RUN_ANYWAY).filter(|_| self.script.checked.lines > 0),
+                    // Nothing is in it to run.
+                    None if self.script.checked.lines > 0 => run(if lacks_letters { RUN } else { RUN_ANYWAY }),
+                    _ => close,
                 };
-                let more = (self.script.checked.count > 0).then_some(sight.say(common::DETAILS));
-                to.view("trouble", &View { action, more, ..view(message) });
+                let more = if lacks_letters { LINES } else { common::DETAILS };
+                let more = (self.script.checked.count > 0).then_some(sight.say(more));
+                let right = (lacks_letters && is_own).then_some(Action::press(sight.say(OTHER)));
+                to.view("trouble", &View { action, more, right, ..view(message) });
             }
             Screen::Troubles { selected, .. } => self.show_troubles(*selected, to, sight),
             Screen::Place { selected, scroll, .. } => {
@@ -148,16 +161,8 @@ impl Badusb {
                 to.view("trouble.line", &View::new(Name(title), Content::Details(details)));
             }
             Screen::Taken { by, selected } => {
-                let answers = [Action::press(sight.say(common::KEEP)), Action::press(sight.say(USE_HERE)).sends()];
-                let question = Question {
-                    icon: icon(self.script.way),
-                    thing: Name(by.as_str()),
-                    words: "",
-                    by: "",
-                    answers: &answers,
-                    selected: *selected,
-                };
-                to.view("taken", &View::new(sight.say(IN_USE), Content::Question(question)));
+                let take = Take { by: by.as_str(), selected: *selected, sends: true };
+                shared(self.script.way).ask("taken", take, to, language);
             }
             Screen::Running => {
                 if let Some(going) = &self.going {
@@ -171,7 +176,7 @@ impl Badusb {
                 let body = match state.doing {
                     _ if *is_changed => Line::of(sight.say(CHANGED)),
                     _ if lacks_cable => Line::of(sight.say(PLUG_IN)),
-                    Doing::Waits(seconds) => seconds_more(seconds, language),
+                    Doing::Waits(seconds) => seconds_left(seconds, language),
                     _ => line_of(state.line, self.script.checked.lines, language),
                 };
                 let message = Message {
@@ -188,7 +193,9 @@ impl Badusb {
                 to.view("stopped", &View { action: close.filter(|_| is_own), right: other_keyboard, ..view(message) });
             }
             Screen::Done => {
-                let message = message(Picture::Dolphin, sight.say(FINISHED), sight.say(TO_THE_END));
+                let seconds = self.going.as_ref().map_or(0, |going| going.state.seconds);
+                let body = typed(self.script.checked.lines, seconds, language);
+                let message = message(Picture::Dolphin, sight.say(FINISHED), body.as_str());
                 let action = Some(Action::press(sight.say(CLOSE)).commits());
                 to.view("done", &View { action, right: other_keyboard, ..view(message) });
             }
@@ -197,18 +204,23 @@ impl Badusb {
                 let (heading, body) = match lost {
                     Lost::Computer => (CONNECTION_LOST, line.as_str()),
                     Lost::Card => (card::GONE, line.as_str()),
-                    Lost::File => (DOES_NOT_OPEN, sight.say(CHECK_CARD)),
-                    Lost::TooMany => (DOES_NOT_OPEN, sight.say(common::TOO_MANY)),
+                    Lost::File => (common::DOES_NOT_OPEN, sight.say(CHECK_CARD)),
+                    Lost::TooMany => (common::TOO_MANY, sight.say(common::GO_BACK_A_FEW)),
                     Lost::Radio => (NO_BLUETOOTH, sight.say(TRY_AGAIN)),
-                    Lost::Layout => (KEYBOARD, sight.say(NOT_THERE)),
-                    Lost::InUse => (IN_USE, self.script.way.words_of(language)),
+                    Lost::Layout if is_own => (NO_KEYBOARD, sight.say(CHOOSE_ANOTHER)),
+                    Lost::Layout => (NO_KEYBOARD, sight.say(NOT_THERE)),
+                    Lost::InUse => (shared(self.script.way).is_in_use(), sight.say(STOP_IT_FIRST)),
                     Lost::NotMoved => (NOT_MOVED, sight.say(REST_IN_BADKB)),
                     Lost::LongPath => (NOT_SAVED, sight.say(NAME_TOO_LONG)),
                     Lost::NotSaved => (NOT_SAVED, sight.say(CHECK_CARD)),
                 };
                 let message = message(warning, sight.say(heading), body);
                 let title = if *lost == Lost::NotMoved { "badkb" } else { title };
-                to.view("lost", &View { action: close, ..View::new(Name(title), Content::Message(message)) });
+                let action = match lost {
+                    Lost::Layout if is_own => Some(Action::press(sight.say(CHOOSE))),
+                    _ => close,
+                };
+                to.view("lost", &View { action, ..View::new(Name(title), Content::Message(message)) });
             }
             Screen::Choosing(choosing) => choosing.show(to, sight),
         }
@@ -220,11 +232,15 @@ impl Badusb {
 
     fn show_start(&self, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let open = Action::press(sight.say(common::OPEN));
-        let paused = self.paused().map(|going| Text::<8>::from_format(format_args!("{}%", going.percent)));
+        // Upright the value has a line of its own.
+        let paused = self.paused().map(|going| match sight.settings.turn {
+            Turn::Portrait => Line::from_format(format_args!("{}, {}%", sight.say(PAUSED), going.percent)),
+            Turn::Landscape | Turn::LeftHanded => Line::of(sight.say(PAUSED)),
+        });
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.row(at, sight.options) {
             First::Paused => {
                 let title = self.script.title(sight.language());
-                let detail = Detail::Text(paused.as_ref().map_or("", Text::as_str).into());
+                let detail = Detail::Text(paused.as_ref().map_or("", Line::as_str).into());
                 show(Row::new(Name(title), open).detail(detail));
             }
             First::Last => {
@@ -236,7 +252,7 @@ impl Badusb {
             First::Options => show(Row::new(sight.say(OPTIONS), open)),
         };
         let list = List { count: self.rows(sight.options).count(), selected, row: &row, empty: None };
-        to.view("", &View::new(sight.say(TYPING), Content::List(list)));
+        to.view("", &View::new(sight.say(BADUSB), Content::List(list)));
     }
 
     fn show_troubles(&self, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -278,7 +294,8 @@ impl Badusb {
             Doing::AwaitsComputer => {
                 let message = match way {
                     Way::Cable => message(nears, sight.say(PLUG_IN), sight.say(AS_SOON_AS)),
-                    Way::Bluetooth => message(nears, sight.say(CHOOSE_NAME), called.as_str()),
+                    // The name is what the person looks for over there.
+                    Way::Bluetooth => message(nears, called.as_str(), sight.say(common::CHOOSE_IN_BLUETOOTH)),
                 };
                 let right = Action::press(way.other().words_of(language)).sends();
                 let right = (is_first && !is_asked).then_some(right);
@@ -290,9 +307,13 @@ impl Badusb {
             }
             Doing::Types | Doing::Waits(_) | Doing::AwaitsKey => {
                 let (heading, body) = match state.doing {
-                    Doing::Waits(seconds) => (Line::of(sight.say(IT_WAITS)), seconds_more(seconds, language)),
+                    Doing::Waits(seconds) => (Line::of(sight.say(IT_WAITS)), seconds_left(seconds, language)),
                     Doing::AwaitsKey => (Line::of(sight.say(YOUR_TURN)), Line::of(sight.say(PRESS_OK))),
-                    _ => (typing(state.seconds, language), line_of(state.line, self.script.checked.lines, language)),
+                    _ => {
+                        let left = self.script.seconds_left(state.seconds);
+                        let body = on_the_way(state.line, self.script.checked.lines, left, language);
+                        (Line::of(sight.say(IT_TYPES)), body)
+                    }
                 };
                 let message = Message {
                     progress: Some(Progress::Known(*percent)),
@@ -321,7 +342,10 @@ impl Script {
                 (stops_at(found.line, by.is_some(), language), Line::of(body.as_str()))
             }
             None if *lines == 0 => words(NOTHING_IN_IT, Line::of(WRITE_IT.of(language))),
-            None if missing.lines > 0 => words(NOT_ON_KEYBOARD, letters_in(missing, language)),
+            None if missing.lines > 0 => {
+                let keyboard = called(self.checked.layout.as_str(), language);
+                (are_missing(missing, language), not_on(keyboard, missing, language))
+            }
             None => words(LEFT_OUT, letters_in(never, language)),
         }
     }
@@ -344,7 +368,8 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Badusb)) {
         let mut script = Script::new(What::File(Line::of("/ext/badusb/demo.txt")), Keys::default());
         script.part.put(0, TEXT.as_bytes());
         let size = u32::try_from(TEXT.len()).unwrap_or(0);
-        script.checked = Checked { size, lines: 30, can_finish: true, ..Checked::default() };
+        let length = Length { waits_ms: 180_000, strokes: 0 };
+        script.checked = Checked { size, lines: 30, length, can_finish: true, ..Checked::default() };
         script
     };
     let with = |screen, change: &dyn Fn(&mut Script)| {
@@ -454,7 +479,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Badusb)) {
         give(words, with(list(selected), &each));
     }
     give("letters", with(list(0), &lacks));
-    give("more", with(list(TROUBLES + 1), &lacks));
+    give("more", with(list(TROUBLES), &lacks));
     let place = || Screen::Place { selected: 0, by: None, scroll: Scroll::down(0) };
     let types = |script: &mut Script| {
         let offset = TEXT.find("STRINGLN").and_then(|at| u32::try_from(at).ok()).unwrap_or(0);
@@ -483,8 +508,12 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Badusb)) {
     give("", running(Doing::Types));
     let long = |going: &mut Going, script: &mut Script| {
         (going.state.seconds, going.state.line, script.checked.lines) = (3750, 1234, 5678);
+        script.checked.length.waits_ms = 9_000_000;
     };
     give("long", going(Screen::Running, Begins::Start, Doing::Types, 40, &long));
+    // A script that waits for the person somewhere has no time.
+    let unknown_length = |_: &mut Going, script: &mut Script| script.checked.awaits_person = true;
+    give("no-time", going(Screen::Running, Begins::Start, Doing::Types, 40, &unknown_length));
     give("wait", running(Doing::Waits(12)));
     give("key", running(Doing::AwaitsKey));
     // No cable is in the one of the pictures.

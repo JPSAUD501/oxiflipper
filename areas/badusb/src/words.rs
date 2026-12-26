@@ -8,7 +8,8 @@ use oxiflipper_ui::{Both, Language};
 
 use crate::{options::Way, work::Letters};
 
-pub const TYPING: Both = Both("Typing", "Digitar");
+/// The name of the folder and of the files, and what every guide says.
+pub const BADUSB: Both = Both("BadUSB", "BadUSB");
 pub const SCRIPTS: Both = Both("Scripts", "Scripts");
 pub const WHICH: Both = Both("Which script", "Qual script");
 pub const OPTIONS: Both = Both("Options", "Opções");
@@ -24,14 +25,15 @@ pub const HAS_EXAMPLES: Both = Both("The examples can come back", "Os exemplos p
 pub const PUT_BACK: Both = Both("Put back", "Repor");
 
 pub const OLD_FOLDER_ASKED: Both = Both("Old folder asked", "Pasta antiga vista");
-pub const MOVE_THEM: Both = Both("Move to badusb?", "Levar para badusb?");
+pub const MOVE_THEM: Both = Both("Move the scripts?", "Mover os scripts?");
+pub const OLD_ONES: Both = Both("The old ones are in it", "Os antigos estão lá");
 pub const LEAVE_IT: Both = Both("Leave it", "Deixar lá");
-pub const MOVE_IT: Both = Both("Move it", "Levar");
-pub const MOVING: Both = Both("Moving", "Levando");
-pub const MOVED: Both = Both("Moved", "Levado");
+pub const MOVE_IT: Both = Both("Move", "Mover");
+pub const MOVING: Both = Both("Moving", "Movendo");
+pub const MOVED: Both = Both("Moved", "Movido");
 pub const ALL_IN_BADUSB: Both = Both("All is in badusb now", "Tudo está em badusb agora");
 pub const GOT_NUMBER: Both = Both("Same names got a number", "Nomes repetidos têm número");
-pub const NOT_MOVED: Both = Both("Not all moved", "Não levou tudo");
+pub const NOT_MOVED: Both = Both("Not all moved", "Nem tudo foi movido");
 pub const REST_IN_BADKB: Both = Both("The rest is still in badkb", "O resto ainda está em badkb");
 
 pub const SAVING: Both = Both("Saving", "Salvando");
@@ -41,24 +43,25 @@ pub const WHAT_IS_WRONG: Both = Both("Problem", "Problema");
 
 pub const NOTHING_IN_IT: Both = Both("Nothing in it", "Sem nada");
 pub const WRITE_IT: Both = Both("Write the script on a computer", "Escreva o script no computador");
-pub const NOT_ON_KEYBOARD: Both = Both("Not on this keyboard", "Este teclado não tem");
+pub const LINES: Both = Both("Lines", "Linhas");
+/// Another keyboard may have what this one lacks.
+pub const OTHER: Both = Both("Change", "Trocar");
 pub const LEFT_OUT: Both = Both("It leaves these out", "Vai pular estas");
 
 pub const ANOTHER_WAITS: Both = Both("Another one is paused", "Há outro pausado");
 pub const IT_ENDS_FIRST: Both = Both("It has to end first", "Ele precisa terminar antes");
 pub const END_IT: Both = Both("End it", "Encerrar");
 
-pub const IN_USE: Both = Both("In use", "Em uso");
-pub const USE_HERE: Both = Both("Use here", "Usar aqui");
+pub const STOP_IT_FIRST: Both = Both("Stop what uses it and try again", "Pare o que usa e tente de novo");
 
 pub const PLUG_IN: Both = Both("Plug in the cable", "Ligue o cabo");
 pub const AS_SOON_AS: Both = Both("It types as soon as it is in", "Vai digitar assim que ligar");
-pub const CHOOSE_NAME: Both = Both("Choose this name", "Escolha este nome");
 pub const STARTING: Both = Both("Starting", "Começando");
 pub const DO_NOT_TOUCH: Both = Both("Do not touch the computer", "Não mexa no computador");
 pub const CANCEL: Both = Both("Cancel", "Cancelar");
 pub const CABLE: Both = Both("Cable", "Cabo");
 pub const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
+pub const IT_TYPES: Both = Both("Typing", "Digitando");
 pub const IT_WAITS: Both = Both("It waits", "Esperando");
 pub const YOUR_TURN: Both = Both("Your turn", "Sua vez");
 pub const PRESS_OK: Both = Both("Press OK to go on", "Aperte OK para seguir");
@@ -68,11 +71,9 @@ pub const PAUSE: Both = Both("Pause", "Pausar");
 pub const PAUSED: Both = Both("Paused", "Pausado");
 pub const CHANGED: Both = Both("The script changed", "O script mudou");
 pub const FINISHED: Both = Both("Finished", "Terminou");
-pub const TO_THE_END: Both = Both("It ran to the end", "Rodou até o fim");
 pub const STOPPED: Both = Both("Stopped", "Parado");
 
 pub const CONNECTION_LOST: Both = Both("Connection lost", "Conexão perdida");
-pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
 pub const CHECK_CARD: Both = Both("Check the SD card", "Veja o cartão SD");
 pub const NO_BLUETOOTH: Both = Both("Bluetooth did not start", "O Bluetooth não ligou");
 pub const TRY_AGAIN: Both = Both("Try again, or use the cable", "Tente de novo ou use o cabo");
@@ -86,18 +87,22 @@ pub const USB_NUMBERS: Both = Both("USB numbers", "Números USB");
 pub const NAME: Both = Both("Name", "Nome");
 pub const BLUETOOTH_NAME: Both = Both("Bluetooth name", "Nome Bluetooth");
 pub const ADDRESS: Both = Both("Address", "Endereço");
-pub const REMEMBER: Both = Both("Remember", "Lembrar");
+pub const REMEMBER: Both = Both("Remember the PC", "Lembrar o PC");
+pub const REMEMBER_SHORT: Both = Both("Remember", "Lembrar");
 pub const TO_PAIR: Both = Both("To pair", "Ao parear");
-pub const COMPARE: Both = Both("Compare", "Comparar");
-pub const TYPE_THERE: Both = Both("Type there", "Digitar lá");
-pub const JUST_YES: Both = Both("Just yes", "Só aceitar");
+pub const COMPARE: Both = Both("Compare code", "Comparar código");
+pub const TYPE_THERE: Both = Both("Type code", "Digitar código");
+pub const JUST_YES: Both = Both("Accept", "Aceitar");
 pub const PAIRINGS: Both = Both("Pairings", "Pareados");
+pub const RANDOM_NUMBERS: Both = Both("Random numbers", "Sortear números");
+/// The same, where there is no room to say of what.
 pub const SHUFFLE: Both = Both("Shuffle", "Sortear");
+pub const RANDOM_ADDRESS: Both = Both("Random address", "Sortear endereço");
 pub const RESET: Both = Both("Reset", "Restaurar");
-pub const RESET_IT: Both = Both("Reset?", "Restaurar?");
-pub const AS_USUAL: Both = Both("As usual", "O de sempre");
-/// The same, where a mark stands beside it.
-pub const THE_USUAL: Both = Both("As usual", "O normal");
+pub const RESET_IT: Both = Both("Back to default?", "Voltar ao padrão?");
+pub const LOSES_USB: Both = Both("The names and the numbers", "Os nomes e os números");
+pub const LOSES_BLUETOOTH: Both = Both("The name and the address", "O nome e o endereço");
+pub const DEFAULT: Both = Both("Default", "Padrão");
 pub const ASKS_FOR_IT: Both = Both("Bluetooth asks for it", "O Bluetooth exige isso");
 pub const TOO_LONG: Both = Both("Too long", "Longo demais");
 
@@ -105,11 +110,14 @@ pub const DAMAGED: Both = Both("Damaged", "Com defeito");
 pub const NOT_A_KEYBOARD: Both = Both("Not a keyboard", "Não é um teclado");
 pub const HAS_256: Both = Both("It has to have 256 bytes", "Precisa ter 256 bytes");
 pub const NOT_THERE: Both = Both("It is not there any more", "Não está mais lá");
+pub const NO_KEYBOARD: Both = Both("The keyboard is missing", "Falta o teclado");
+pub const CHOOSE_ANOTHER: Both = Both("Choose another one", "Escolha outro");
+pub const CHOOSE: Both = Both("Choose", "Escolher");
 pub const GOT_IT: Both = Both("Got it", "Entendi");
 
 pub const SAVE: Both = Both("Save", "Salvar");
 pub const SPACE: Both = Both("Space", "Espaço");
-pub const DELETE: Both = Both("Delete", "Apagar");
+pub const ERASE: Both = Both("Erase", "Apagar");
 pub const ALL: Both = Both("All", "Tudo");
 
 pub fn line(number: u32, language: Language) -> Text<16> {
@@ -159,32 +167,56 @@ pub fn stops_at(number: u32, has_run: bool, language: Language) -> Line {
     }
 }
 
-pub fn seconds_more(seconds: u32, language: Language) -> Line {
+pub fn seconds_left(seconds: u32, language: Language) -> Line {
     match language {
-        Language::English => Line::from_format(format_args!("{seconds} s more")),
-        Language::Portuguese => Line::from_format(format_args!("Mais {seconds} s")),
+        Language::English => Line::from_format(format_args!("{seconds} s left")),
+        Language::Portuguese if seconds == 1 => Line::of("Falta 1 s"),
+        Language::Portuguese => Line::from_format(format_args!("Faltam {seconds} s")),
     }
 }
 
 pub fn more(count: u32, language: Language) -> Text<16> {
     match language {
-        Language::English => Text::from_format(format_args!("{count} more")),
-        Language::Portuguese => Text::from_format(format_args!("Mais {count}")),
+        Language::English => Text::from_format(format_args!("and {count} more")),
+        Language::Portuguese => Text::from_format(format_args!("e mais {count}")),
     }
 }
 
-/// For how long it types: "Typing 1:30".
-pub fn typing(seconds: u32, language: Language) -> Line {
-    let word = Both("Typing", "Digitando").of(language);
+/// "1:30".
+fn clock(seconds: u32) -> Text<16> {
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     match hours {
-        0 => Line::from_format(format_args!("{word} {minutes}:{seconds:02}")),
-        _ => Line::from_format(format_args!("{word} {hours}:{minutes:02}:{seconds:02}")),
+        0 => Text::from_format(format_args!("{minutes}:{seconds:02}")),
+        _ => Text::from_format(format_args!("{hours}:{minutes:02}:{seconds:02}")),
     }
 }
 
-/// "~ and ^, in 4 lines".
-pub fn letters_in(letters: &Letters, language: Language) -> Line {
+/// Where it is, and how long the person still stands there when somebody knows that.
+pub fn on_the_way(number: u32, of: u32, left: Option<u32>, language: Language) -> Line {
+    let line = line_of(number, of, language);
+    let Some(left) = left else { return line };
+    let (line, left) = (line.as_str(), clock(left));
+    match language {
+        Language::English => Line::from_format(format_args!("{line}\n{} left", left.as_str())),
+        Language::Portuguese => Line::from_format(format_args!("{line}\nFalta {}", left.as_str())),
+    }
+}
+
+/// "30 lines in 1:30".
+pub fn typed(lines: u32, seconds: u32, language: Language) -> Line {
+    let word = match lines {
+        1 => Both("1 line in", "1 linha em").of(language),
+        _ => Both("lines in", "linhas em").of(language),
+    };
+    let time = clock(seconds);
+    match lines {
+        1 => Line::from_format(format_args!("{word} {}", time.as_str())),
+        _ => Line::from_format(format_args!("{lines} {word} {}", time.as_str())),
+    }
+}
+
+/// "~ and ^".
+fn list_of(letters: &Letters, language: Language) -> Line {
     let mut line = Line::default();
     let count = letters.all.count();
     for (at, letter) in letters.all.as_str().chars().enumerate() {
@@ -196,11 +228,46 @@ pub fn letters_in(letters: &Letters, language: Language) -> Line {
         between.chars().all(|letter| line.push(letter));
         line.push(letter);
     }
-    let (letters, lines) = (line.as_str(), letters.lines);
+    line
+}
+
+/// "~ and ^ are missing".
+pub fn are_missing(letters: &Letters, language: Language) -> Line {
+    let list = list_of(letters, language);
+    let (list, count) = (list.as_str(), letters.all.count());
+    match language {
+        Language::English if count == 1 => Line::from_format(format_args!("{list} is missing")),
+        Language::English => Line::from_format(format_args!("{list} are missing")),
+        Language::Portuguese if count == 1 => Line::from_format(format_args!("Falta {list}")),
+        Language::Portuguese => Line::from_format(format_args!("Faltam {list}")),
+    }
+}
+
+/// Which keyboard does not have them, and where they are.
+pub fn not_on(keyboard: &str, letters: &Letters, language: Language) -> Line {
+    let them = if letters.all.count() == 1 { "it" } else { "them" };
+    match (language, letters.lines) {
+        (Language::English, 1) => {
+            Line::from_format(format_args!("The {keyboard} keyboard does not have {them}, on 1 line"))
+        }
+        (Language::English, lines) => {
+            Line::from_format(format_args!("The {keyboard} keyboard does not have {them}, on {lines} lines"))
+        }
+        (Language::Portuguese, 1) => Line::from_format(format_args!("O teclado {keyboard} não tem, em 1 linha")),
+        (Language::Portuguese, lines) => {
+            Line::from_format(format_args!("O teclado {keyboard} não tem, em {lines} linhas"))
+        }
+    }
+}
+
+/// "ç and ã, on 4 lines".
+pub fn letters_in(letters: &Letters, language: Language) -> Line {
+    let list = list_of(letters, language);
+    let (letters, lines) = (list.as_str(), letters.lines);
     match (language, lines) {
-        (Language::English, 1) => Line::from_format(format_args!("{letters}, in 1 line")),
+        (Language::English, 1) => Line::from_format(format_args!("{letters}, on 1 line")),
         (Language::Portuguese, 1) => Line::from_format(format_args!("{letters}, em 1 linha")),
-        (Language::English, _) => Line::from_format(format_args!("{letters}, in {lines} lines")),
+        (Language::English, _) => Line::from_format(format_args!("{letters}, on {lines} lines")),
         (Language::Portuguese, _) => Line::from_format(format_args!("{letters}, em {lines} linhas")),
     }
 }
