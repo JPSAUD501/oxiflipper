@@ -394,30 +394,28 @@ impl Frame {
         }
     }
 
-    /// Dots of one column, with the top row of the display in the lowest bit. Says whether one of them was dark.
-    pub(crate) fn dots_down(&mut self, x: usize, dots: u64, ink: Ink) -> bool {
-        let first = dots.trailing_zeros() as usize / STRIP_ROWS;
-        let mut dots = dots.checked_shr((first * STRIP_ROWS) as u32).unwrap_or(0);
+    /// Makes dots of one column dark, from this row on, with the first one in the lowest bit. Says whether one of them was.
+    pub(crate) fn dots_down(&mut self, x: usize, y: usize, dots: u16) -> bool {
+        let (mut at, mut dots) = (y / STRIP_ROWS * WIDTH + x, u32::from(dots) << (y % STRIP_ROWS));
         let mut was_dark = false;
-        for byte in self.strips.iter_mut().skip(first * WIDTH + x).step_by(WIDTH) {
-            if dots == 0 {
-                break;
+        while dots != 0 {
+            if let Some(byte) = self.strips.get_mut(at) {
+                was_dark |= *byte & dots as u8 != 0;
+                *byte |= dots as u8;
             }
-            was_dark |= *byte & dots as u8 != 0;
-            ink.put(byte, dots as u8);
-            dots >>= STRIP_ROWS;
+            (at, dots) = (at + WIDTH, dots >> STRIP_ROWS);
         }
         was_dark
     }
 
     /// The same for dots of one row, from this column on.
-    pub(crate) fn dots_across(&mut self, x: usize, y: usize, mut dots: u32, ink: Ink) -> bool {
-        let bit = 1 << (y % STRIP_ROWS);
-        let mut was_dark = false;
+    pub(crate) fn dots_across(&mut self, x: usize, y: usize, dots: u16) -> bool {
+        let (from, bit) = (y / STRIP_ROWS * WIDTH + x, 1 << (y % STRIP_ROWS));
+        let (mut dots, mut was_dark) = (u32::from(dots), false);
         while dots != 0 {
-            if let Some(byte) = self.strips.get_mut(y / STRIP_ROWS * WIDTH + x + dots.trailing_zeros() as usize) {
+            if let Some(byte) = self.strips.get_mut(from + dots.trailing_zeros() as usize) {
                 was_dark |= *byte & bit != 0;
-                ink.put(byte, bit);
+                *byte |= bit;
             }
             dots &= dots - 1;
         }

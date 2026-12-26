@@ -257,7 +257,7 @@ impl<'a> Row<'a> {
         }
         // A long name and a long value share the lines, and both go by. What OK does keeps its place beside them.
         let all = (canvas.height() - 1) / LINE;
-        let least = self.name.lines(name.width, Weight::Regular).min((all - i32::from(is_label_last)) / 2).max(1);
+        let least = self.name.lines_up_to((all - i32::from(is_label_last)) / 2, name.width, Weight::Regular).max(1);
         let most_value = all - least - i32::from(self.needs_line(&places, least));
         let value = if is_under { self.detail.lines(width).min(most_value) } else { 0 };
         let most = all - value;
@@ -478,7 +478,7 @@ impl List<'_> {
         };
         let mut area = canvas.area();
         // The lines of the selected row may be what leaves another one out of sight.
-        let has_bar = self.overflows(height - more_lines(area.width));
+        let has_bar = self.overflows(height) || self.overflows(height - more_lines(area.width));
         if has_bar {
             area.take_right(3);
         }

@@ -223,6 +223,7 @@ impl Lines for Read<'_> {
         Some((0, self.notes.len() - after_spaces(self.notes).len()))
     }
 
+    #[inline]
     fn after(&self, (of, start): Place) -> (i32, Option<Place>) {
         if of > 0 {
             return (LINE, self.cut(start).next.map(|next| (1, start + next)));
@@ -245,10 +246,12 @@ impl<'a> Read<'a> {
         cut_words(&self.notes[start..], self.room, Weight::Regular)
     }
 
+    #[inline]
     fn rest(&self, start: usize) -> &'a str {
         &self.text[start - self.before..]
     }
 
+    #[inline]
     fn cut(&self, start: usize) -> Cut {
         match self.written {
             Written::Words => cut_words(self.rest(start), self.room, Weight::Regular),

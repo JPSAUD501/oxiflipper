@@ -89,7 +89,12 @@ impl Value<'_> {
         let is_of_number = |letter: &char| letter.is_ascii_digit() || matches!(letter, '-' | '−' | '+' | '.' | ',');
         let unit = self.number.chars().filter(|letter| !is_of_number(letter));
         let names = self.facts.iter().flat_map(|fact| core::iter::once('\n').chain(fact.name.chars()));
-        unit.chain(names).for_each(|letter| _ = step.push(letter));
+        for letter in unit.chain(names) {
+            if step.room() == 0 {
+                break;
+            }
+            step.push(letter);
+        }
         step
     }
 
@@ -189,8 +194,9 @@ impl Fact<'_> {
             Packing::Tight | Packing::Short | Packing::Least => (Weight::Regular, if self.sideways { 15 } else { 0 }),
         };
         let is_cut = packing == Packing::Least || packing == Packing::Short && !self.sideways;
-        let room = || width - Weight::Regular.width(self.name) - 4 - arrows;
-        let is_beside = is_cut || weight.width_within(self.value, room()).is_some();
+        let room = width - 4 - arrows;
+        let fits_after = |name| weight.width_within(self.value, room - name).is_some();
+        let is_beside = is_cut || Weight::Regular.width_within(self.name, room).is_some_and(fits_after);
         let lines = if is_beside { LINE } else { 2 * LINE };
         lines + i32::from(packing == Packing::Airy)
     }
@@ -428,6 +434,7 @@ impl Dialing<'_> {
 
 /// Which of several texts, and how far into it. A text that changes does not move the ones after it.
 pub(crate) type Place = (usize, usize);
+
 /// What is laid out in lines, of which only a few are in sight. It keeps none of them: each one says where the next one
 /// starts.
 pub(crate) trait Lines {
@@ -526,7 +533,7 @@ impl Scroll {
 
     /// Which lines are in sight in this height. Only the person changes the place: what one way to hold the device cannot
     /// show is there again in the other. `has_end` says whether the last of these lines is the last of all.
-    pub(crate) fn sight(&self, lines: &dyn Lines, height: i32, has_end: bool) -> Sight {
+    pub(crate) fn sight(&self, lines: &impl Lines, height: i32, has_end: bool) -> Sight {
         let (laid, line) = Laid::out(lines, self.at.get());
         let end = laid.end;
         // The first one from which on all fit.
@@ -600,8 +607,8 @@ const KNOWN: usize = 32;
 /// Lines that were gone through once, from the first to the last. That is most of what a picture of a long text costs, so
 /// it is done one time for each picture. It keeps where some of them start, and whoever looks for another one goes on
 /// from there.
-struct Laid<'a> {
-    lines: &'a dyn Lines,
+struct Laid<'a, L> {
+    lines: &'a L,
     /// One of every so many, from the first one on.
     known: [Spot; KNOWN],
     every: usize,
@@ -609,26 +616,26 @@ struct Laid<'a> {
     end: Spot,
 }
 
-impl<'a> Laid<'a> {
+impl<'a, L: Lines> Laid<'a, L> {
     /// Also gives the line that this place is in.
-    fn out(lines: &'a dyn Lines, at: Place) -> (Self, Spot) {
+    fn out(lines: &'a L, at: Place) -> (Self, Spot) {
         let (mut known, mut every) = ([Spot::default(); KNOWN], 1);
         let (mut line, mut end) = (Spot::default(), Spot::default());
         let mut next = lines.first();
         while let Some(start) = next {
             let (tall, after) = lines.after(start);
-            let spot = Spot { start, tall, ..end };
-            if spot.index == 0 || start <= at {
-                line = spot;
+            (end.start, end.tall) = (start, tall);
+            if end.index == 0 || start <= at {
+                line = end;
             }
-            if spot.index & (every - 1) == 0 {
-                if spot.index == KNOWN * every {
+            if end.index & (every - 1) == 0 {
+                if end.index == KNOWN * every {
                     every *= 2;
                     (0..KNOWN / 2).for_each(|place| known[place] = known[2 * place]);
                 }
-                known[spot.index / every] = spot;
+                known[end.index / every] = end;
             }
-            end = Spot { index: spot.index + 1, top: spot.bottom(), ..spot };
+            (end.index, end.top) = (end.index + 1, end.bottom());
             next = after;
         }
         (Self { lines, known, every, end }, line)
@@ -686,17 +693,18 @@ impl Lines for Known<'_> {
         (!self.facts.is_empty()).then_some((0, 0))
     }
 
+    #[inline]
     fn after(&self, (of, start): Place) -> (i32, Option<Place>) {
         let next = of / 2 + 1;
-        let following = (next < self.facts.len()).then_some((2 * next, 0));
+        let following = || (next < self.facts.len()).then_some((2 * next, 0));
         let Some(fact) = self.facts.get(of / 2) else { return (LINE, None) };
         if of.is_multiple_of(2) {
             let first = if self.is_exact { 0 } else { fact.value.len() - after_spaces(fact.value).len() };
             let is_under = Details::beside(fact, self.width, self.is_exact).is_none();
             let has_lines = is_under && (self.is_exact || first < fact.value.len());
-            return (ROW, if has_lines { Some((of + 1, first)) } else { following });
+            return (ROW, if has_lines { Some((of + 1, first)) } else { following() });
         }
-        (LINE, self.cut(fact, start).next.map(|next| (of, start + next)).or(following))
+        (LINE, self.cut(fact, start).next.map(|next| (of, start + next)).or_else(following))
     }
 }
 
@@ -706,6 +714,7 @@ impl Known<'_> {
         Exactly { room: self.width - 8, further: 0, weight: Weight::Bold, has_ends: false }
     }
 
+    #[inline]
     fn cut(&self, fact: &Fact<'_>, start: usize) -> Cut {
         let rest = &fact.value[start..];
         if self.is_exact { self.exactly().cut(rest, start > 0) } else { cut_words(rest, self.width - 8, Weight::Bold) }

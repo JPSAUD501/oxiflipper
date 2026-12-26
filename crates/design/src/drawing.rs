@@ -56,13 +56,13 @@ impl<'a> Drawing<'a> {
     }
 
     /// The dots of each row, eight by eight: where they start, and the first one in the lowest bit.
-    pub(crate) fn rows(&self) -> impl Iterator<Item = impl Iterator<Item = (i32, u32)>> {
+    pub(crate) fn rows(&self) -> impl Iterator<Item = impl Iterator<Item = (i32, u16)>> {
         let width = self.width;
         self.bits.chunks_exact(width.div_ceil(8)).map(move |row| {
             row.iter().zip((0..width).step_by(8)).map(move |(byte, from)| {
                 // What a file has after the end of a row is no part of it.
                 let rest = (width - from).min(8);
-                (from as i32, u32::from(*byte) & ((1 << rest) - 1))
+                (from as i32, u16::from(*byte) & ((1 << rest) - 1))
             })
         })
     }

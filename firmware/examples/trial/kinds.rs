@@ -25,23 +25,40 @@ pub type Kind = (&'static str, Draw);
 
 const HOLD: Action<'static> = Action::hold("Send").sends();
 const COUNT: usize = 40;
+const SELECTED: usize = 20;
+/// No fewer than any list shows at once.
+const IN_SIGHT: usize = 12;
+
+/// All the texts of a picture take their room together. So the selected row has the first half of a long one, and each of
+/// the others has its part of what is left.
+fn shared(text: &str, at: usize, selected: usize) -> &str {
+    if text.len() < 5 * IN_SIGHT {
+        return text;
+    }
+    let (first, rest) = text.split_at(text.floor_char_boundary(text.len() / 2));
+    let edge = |part: usize| rest.floor_char_boundary(rest.len() * part / IN_SIGHT);
+    let part = at % IN_SIGHT;
+    if at == selected { first } else { &rest[edge(part)..edge(part + 1)] }
+}
 
 pub const KINDS: &[Kind] = &[
     ("list", |canvas, given| {
         let [title, name, detail, _] = given.words;
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            let [name, detail] = [name, detail].map(|text| shared(text, at, SELECTED));
             let row = Row::new(Name(name), if at.is_multiple_of(2) { HOLD } else { Action::press("Open") });
             show(row.icon(Icon::Radio).detail(Detail::Text(Name(detail).into())));
         };
         let marks = &[Mark::Waiting, Mark::Silent];
         let status = Status { time: "14:32", battery: battery(), marks, ..Status::default() };
         let tabs = Some(Tabs { icons: &[Icon::Radio, Icon::Star, Icon::Badge], selected: 1 });
-        let list = List { count: COUNT, selected: 20, row: &row, empty: None };
+        let list = List { count: COUNT, selected: SELECTED, row: &row, empty: None };
         View { status: Some(status), tabs, ..View::new(title, Content::List(list)) }.draw(canvas);
     }),
     ("menu", |canvas, given| {
         let [title, name, detail, _] = given.words;
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            let [name, detail] = [name, detail].map(|text| shared(text, at, SELECTED));
             show(Row::new(name, HOLD).detail(match at % 4 {
                 0 => Detail::Choice(Name(detail).into()),
                 1 => Detail::Switch(true),
@@ -49,7 +66,7 @@ pub const KINDS: &[Kind] = &[
                 _ => Detail::More,
             }));
         };
-        let list = List { count: COUNT, selected: 20, row: &row, empty: None };
+        let list = List { count: COUNT, selected: SELECTED, row: &row, empty: None };
         View::new(Name(title), Content::Menu(list)).draw(canvas);
     }),
     ("message", |canvas, given| {
@@ -174,10 +191,13 @@ fn page(canvas: &mut Canvas<'_>, given: &Given<'_>, reading: Reading<'_>, is_run
 
 fn launcher(canvas: &mut Canvas<'_>, given: &Given<'_>, style: Style) {
     let [name, short, about, level] = given.words;
+    const SELECTED: usize = 4;
     let launch = |at: usize, show: &mut dyn FnMut(Launch<'_>)| {
+        let [name, short] = [name, short].map(|text| shared(text, at, SELECTED));
         let icon = if at.is_multiple_of(2) { Icon::Radio } else { Icon::Card };
         show(Launch::new(Name(name), icon).short(short));
     };
     let about = About { name: about, level, time: "14:32", battery: battery(), power: "Off", memory: about };
-    Launcher { style, count: 12, selected: 4, launch: &launch, open: "Open", empty: "Empty", about }.draw(canvas);
+    Launcher { style, count: 12, selected: SELECTED, launch: &launch, open: "Open", empty: "Empty", about }
+        .draw(canvas);
 }

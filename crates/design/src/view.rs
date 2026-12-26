@@ -301,7 +301,7 @@ impl<'a> View<'a> {
         };
         let most = most.min((area.height - 2 - least) / LINE).max(1);
         let weight = self.title.weight(room.width, most);
-        room.height = self.title.lines(room.width, weight).min(most) * LINE;
+        room.height = self.title.lines_up_to(most, room.width, weight) * LINE;
         let align = if portrait && self.tabs.is_some() { Align::Center } else { Align::Left };
         // The next screens may have less room for it than the row that opened them. Who read it there does not wait
         // here.

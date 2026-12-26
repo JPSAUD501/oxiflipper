@@ -129,6 +129,15 @@ enum Way {
     Across,
 }
 
+/// How many of them go together.
+const MOST_DOTS: i32 = u16::BITS as i32;
+
+/// Which of as many dots are in sight, when the first one is here.
+fn seen(start: i32, sight: Range<i32>) -> u16 {
+    let before = |place: i32| ((1_u32 << (place - start).clamp(0, MOST_DOTS)) - 1) as u16;
+    before(sight.end) & !before(sight.start)
+}
+
 /// From a place in the picture to the same place on the display as it is built.
 const fn turned(turn: Turn, x: usize, y: usize) -> (usize, usize) {
     match turn {
@@ -138,12 +147,12 @@ const fn turned(turn: Turn, x: usize, y: usize) -> (usize, usize) {
     }
 }
 
-/// The first 16 of these dots, each with a clear one after it.
-const fn apart(dots: u32) -> u32 {
-    let dots = (dots & 0xff00) << 8 | dots & 0xff;
-    let dots = (dots << 4 | dots) & 0x0f0f_0f0f;
-    let dots = (dots << 2 | dots) & 0x3333_3333;
-    (dots << 1 | dots) & 0x5555_5555
+/// The first eight of these dots, each with a clear one after it.
+const fn apart(dots: u32) -> u16 {
+    let dots = dots & 0xff;
+    let dots = (dots << 4 | dots) & 0x0f0f;
+    let dots = (dots << 2 | dots) & 0x3333;
+    ((dots << 1 | dots) & 0x5555) as u16
 }
 
 impl<'f> Canvas<'f> {
@@ -211,56 +220,57 @@ impl<'f> Canvas<'f> {
         }
     }
 
-    /// Dots of a letter, one under the other from here on, with the first one in the lowest bit. One that is lost, or
-    /// that falls on something dark, breaks the picture.
-    pub(crate) fn letter_dots(&mut self, x: i32, y: i32, dots: u16) {
-        if !self.dots(x, y, dots.into(), Way::Down) {
+    /// The columns of a letter from here on, each with its top dot in the lowest bit. One that is lost, or that falls on
+    /// something dark, breaks the picture.
+    pub(crate) fn letter_columns(&mut self, x: i32, y: i32, columns: &[u16]) {
+        let (x, y) = (self.part.x + x, self.part.y + y);
+        let sight = self.visible.x..self.visible.right();
+        let seen = seen(y, self.visible.y..self.visible.bottom());
+        let mut is_clean = true;
+        for (dots, x) in columns.iter().zip(x..) {
+            let shown = if sight.contains(&x) { dots & seen } else { 0 };
+            is_clean &= !self.darken(x, y, shown, Way::Down) && shown == *dots;
+        }
+        if !is_clean {
             self.frame.worsen(Fit::Broken);
         }
     }
 
-    /// Makes these dots dark, from the first one in the lowest bit on. Says whether all of them are in sight, and were
-    /// clear before.
+    /// Makes these dots of one row dark, from the first one in the lowest bit on. Says whether all of them are in sight,
+    /// and were clear before.
+    fn dots_across(&mut self, x: i32, y: i32, dots: u16) -> bool {
+        let (x, y) = (self.part.x + x, self.part.y + y);
+        let is_there = (self.visible.y..self.visible.bottom()).contains(&y);
+        let shown = if is_there { dots & seen(x, self.visible.x..self.visible.right()) } else { 0 };
+        !self.darken(x, y, shown, Way::Across) && shown == dots
+    }
+
+    /// Makes dots dark that are in sight, and says whether one of them was. The place is that of the first one in the whole
+    /// picture, and may be before its edge.
     ///
     /// A picture has thousands of dots, and one by one they take longer than all else that it needs. A byte of the
     /// display has eight of a column, so those go together, and the others at least share their place.
-    fn dots(&mut self, x: i32, y: i32, dots: u32, way: Way) -> bool {
-        let (x, y) = (self.part.x + x, self.part.y + y);
-        let Area { x: left, y: top, .. } = self.visible;
-        let (right, bottom) = (self.visible.right(), self.visible.bottom());
-        // Where the dots start in the direction that they go, what is in sight there, and whether the other one is.
-        let (start, sight, is_there) = match way {
-            Way::Down => (y, top..bottom, x >= left && x < right),
-            Way::Across => (x, left..right, y >= top && y < bottom),
-        };
-        let before = |place: i32| ((1_u64 << (place - start).clamp(0, 32)) - 1) as u32;
-        let shown = if is_there { dots & before(sight.end) & !before(sight.start) } else { 0 };
-        if shown == 0 {
-            return dots == 0;
+    fn darken(&mut self, x: i32, y: i32, dots: u16, way: Way) -> bool {
+        if dots == 0 {
+            return false;
         }
-        // Something is in sight, so neither of these goes over an end of the display.
-        let place = |start: i32| if start < 0 { u64::from(shown) >> -start } else { u64::from(shown) << start };
-        let was_dark = match (self.turn, way) {
-            (Turn::Landscape, Way::Down) => self.frame.dots_down(x as usize, place(y), Ink::Dark),
-            (Turn::LeftHanded, Way::Down) => {
-                self.frame.dots_down(WIDTH - 1 - x as usize, place(y).reverse_bits(), Ink::Dark)
-            }
-            (Turn::Portrait, Way::Across) => self.frame.dots_down(y as usize, place(x).reverse_bits(), Ink::Dark),
-            (Turn::Landscape, Way::Across) => {
-                let (x, shown) = if x < 0 { (0, shown >> -x) } else { (x, shown) };
-                self.frame.dots_across(x as usize, y as usize, shown, Ink::Dark)
-            }
-            (Turn::LeftHanded, Way::Across) => {
-                let (x, shown) = (WIDTH as i32 - 32 - x, shown.reverse_bits());
-                let (x, shown) = if x < 0 { (0, shown >> -x) } else { (x, shown) };
-                self.frame.dots_across(x as usize, HEIGHT - 1 - y as usize, shown, Ink::Dark)
-            }
-            (Turn::Portrait, Way::Down) => {
-                let (y, shown) = if y < 0 { (0, shown >> -y) } else { (y, shown) };
-                self.frame.dots_across(y as usize, HEIGHT - 1 - x as usize, shown, Ink::Dark)
-            }
+        let (start, line) = if let Way::Down = way { (y, x as usize) } else { (x, y as usize) };
+        // Where they start on the display, and all of them from there on.
+        let from = |start: i32, dots: u16| if start < 0 { (0, dots >> -start) } else { (start as usize, dots) };
+        let back_from = |end: usize| from(end as i32 - MOST_DOTS - start, dots.reverse_bits());
+        let (first, dots) = match (self.turn, way) {
+            (Turn::Landscape, _) | (Turn::Portrait, Way::Down) => from(start, dots),
+            (Turn::LeftHanded, Way::Across) => back_from(WIDTH),
+            (Turn::LeftHanded, Way::Down) | (Turn::Portrait, Way::Across) => back_from(HEIGHT),
         };
-        shown == dots && !was_dark
+        match (self.turn, way) {
+            (Turn::Landscape, Way::Down) | (Turn::Portrait, Way::Across) => self.frame.dots_down(line, first, dots),
+            (Turn::LeftHanded, Way::Down) => self.frame.dots_down(WIDTH - 1 - line, first, dots),
+            (Turn::Landscape, Way::Across) => self.frame.dots_across(first, line, dots),
+            (Turn::LeftHanded, Way::Across) | (Turn::Portrait, Way::Down) => {
+                self.frame.dots_across(first, HEIGHT - 1 - line, dots)
+            }
+        }
     }
 
     pub(crate) fn worsen(&mut self, fit: Fit) {
@@ -528,7 +538,7 @@ impl<'f> Canvas<'f> {
         self.draw_dots(drawing, x, y);
     }
 
-    /// The same for one that is read, as a large digit is: see [`Self::letter_dots`].
+    /// The same for one that is read, as a large digit is: see [`Self::letter_columns`].
     pub(crate) fn draw_letter(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
         if !self.draw_dots(drawing, x, y) {
             self.worsen(Fit::Broken);
@@ -539,7 +549,7 @@ impl<'f> Canvas<'f> {
         let mut is_clean = true;
         for (row, y) in drawing.rows().zip(y..) {
             for (column, dots) in row {
-                is_clean &= self.dots(x + column, y, dots, Way::Across);
+                is_clean &= self.dots_across(x + column, y, dots);
             }
         }
         is_clean
@@ -547,19 +557,21 @@ impl<'f> Canvas<'f> {
 
     /// The drawing at twice its size, with its stairs smoothed.
     pub fn draw_large(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
-        const DOTS: i32 = 16;
-        for row in 0..drawing.height() {
-            for column in (0..drawing.width()).step_by(DOTS as usize) {
-                // With one more on each side.
-                let [up, here, down] = [-1, 0, 1].map(|beside| drawing.part(column - 1, row + beside));
+        for column in (0..drawing.width()).step_by(8) {
+            // With one more on each side.
+            let part = |row| drawing.part(column - 1, row);
+            let (mut up, mut here) = (0, part(0));
+            for row in 0..drawing.height() {
+                let down = part(row + 1);
                 let (left, right) = (here << 1, here >> 1);
                 for (edge, below) in [(up, 0), (down, 1)] {
                     let half = |side: u32| {
                         let is_smooth = !(side ^ edge) & (up ^ down) & (left ^ right);
                         apart((side & is_smooth | here & !is_smooth) >> 1)
                     };
-                    self.dots(x + 2 * column, y + 2 * row + below, half(left) | half(right) << 1, Way::Across);
+                    self.dots_across(x + 2 * column, y + 2 * row + below, half(left) | half(right) << 1);
                 }
+                (up, here) = (here, down);
             }
         }
     }
