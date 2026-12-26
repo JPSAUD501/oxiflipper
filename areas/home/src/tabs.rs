@@ -14,7 +14,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Home, Screen, TURN_OFF_PAGE,
+    Home, Screen, TURN_OFF_PAGE, Under,
     edit::{ADD, Page, What},
     rows::{Entry, Source},
     work::{Shelf, Waiting, is_shown},
@@ -29,7 +29,7 @@ const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 const MARK_ONE: Both = Both("Mark one in its details", "Marque um nos detalhes dele");
 const READ_ONE: Both = Both("Read one, or use one of ours", "Leia um, ou use um dos nossos");
 const READ_CARD: Both = Both("Read a card to keep it", "Leia um cartão para guardar");
-const EMPTY: Both = Both("Empty", "Vazio");
+pub const EMPTY: Both = Both("Empty", "Vazio");
 const FILL_IT: Both = Both("Put in what you use", "Coloque o que você usa");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -236,7 +236,7 @@ impl Home {
     fn count_own(&self, card: Option<SdCard>, kept: Option<&Kept>, has: &dyn Fn(&str) -> bool) -> usize {
         match (self.tab, kept) {
             (Tab::Read, _) => self.reads(has).count(),
-            (Tab::More, _) => self.rows.count.unwrap_or_else(|| menu_as_it_came(has).count()),
+            (Tab::More, _) => self.count_menu(has),
             (_, Some(kept)) => kept.all(has).count(),
             (_, None) if self.trouble(card).is_of_card() => 0,
             (_, None) => self.rows.count.unwrap_or(0),
@@ -259,11 +259,22 @@ impl Home {
         }
         match (self.tab, kept) {
             (Tab::Read, _) => self.reads(has).nth(index),
-            (Tab::More, _) if self.rows.count.is_none() => {
-                menu_as_it_came(has).nth(index).map(|target| Leads::To(target, true))
-            }
+            (Tab::More, _) => self.of_menu(index, has).map(|(target, is_there)| Leads::To(target, is_there)),
             (_, Some(kept)) => kept.all(has).nth(index).map(|target| Leads::To(target, true)),
             (_, None) => self.rows.get(index).map(|entry| Leads::To(entry.target.clone(), entry.is_there)),
+        }
+    }
+
+    /// How many rows the main menu has, as far as anyone knows.
+    pub(crate) fn count_menu(&self, has: &dyn Fn(&str) -> bool) -> usize {
+        self.rows.count.unwrap_or_else(|| menu_as_it_came(has).count())
+    }
+
+    /// The thing of a row of the main menu, and whether its file is there.
+    pub(crate) fn of_menu(&self, index: usize, has: &dyn Fn(&str) -> bool) -> Option<(Target, bool)> {
+        match self.rows.count {
+            None => menu_as_it_came(has).nth(index).map(|target| (target, true)),
+            Some(_) => self.rows.get(index).map(|entry| (entry.target.clone(), entry.is_there)),
         }
     }
 
@@ -391,6 +402,9 @@ impl Home {
             |tab: Tab, by: isize| Tab::ALL.get((tab as usize).saturating_add_signed(by)).copied().unwrap_or(tab);
         let next = match touch {
             Touch::Press(Key::Back) => {
+                if let Some(from) = self.tabs_from.take() {
+                    return self.back_to(from);
+                }
                 if self.tab == Tab::Favorites {
                     self.end_of_way(around);
                 } else {
@@ -456,7 +470,9 @@ impl Home {
         };
         let is_held = touch == Touch::Hold(Key::Ok);
         match (&target, self.tab.source()) {
-            (_, Some(Source::List(list))) if !is_there => return self.goes(Screen::Gone { list, target }),
+            (_, Some(Source::List(list))) if !is_there => {
+                return self.goes(Screen::Gone { from: Under::Tabs, list, target });
+            }
             (Target::Thing(path), _)
                 if is_held && Kind::of(path.as_str()).is_some_and(|kind| kind.at_once.is_some()) =>
             {
@@ -496,7 +512,7 @@ const fn verb(does: Does) -> Both {
 }
 
 /// What a held key does at once, because nothing asks after it.
-fn held_wish(does: Does, has_page: bool) -> Option<Wish> {
+pub fn held_wish(does: Does, has_page: bool) -> Option<Wish> {
     match does {
         Does::LockAndTurnOff => Some(Wish::LockAndTurnOff),
         Does::TurnOff if !has_page => Some(Wish::TurnOff),

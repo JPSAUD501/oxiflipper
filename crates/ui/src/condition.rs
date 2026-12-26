@@ -32,6 +32,8 @@ pub struct Condition {
     pub clock: u64,
     /// What this Flipper is called.
     pub name: Text<32>,
+    /// Of the memory that an app gets, in bytes. There is none while nobody counts it.
+    pub free_memory: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

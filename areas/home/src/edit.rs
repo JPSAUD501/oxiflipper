@@ -18,7 +18,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Home, REMOVE, Screen, Why, page_of,
+    Home, REMOVE, Screen, Under, Why, page_of,
     rows::{Entry, Source},
     tabs::{self, Tab},
 };
@@ -517,7 +517,7 @@ impl Home {
                         return Change::Opened.into();
                     }
                     let What::List(list) = self.editor.what else { return Change::Stay.into() };
-                    return self.remove(list, target, around);
+                    return self.remove(Under::Editor, list, target, around);
                 }
                 (1 + usize::from(can_move), selected)
             }
