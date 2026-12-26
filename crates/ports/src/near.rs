@@ -21,7 +21,7 @@ pub trait Near {
     /// A card has microseconds for an answer, so it runs in an interrupt, while the job waits in its task. It is there
     /// before and after, so it can hold what it likes, as long as that is [`Send`]: what it shares with the job meanwhile
     /// has a lock. Nothing in it can wait, and what it does keeps every task waiting. It gets its random numbers through
-    /// `Card::stir`.
+    /// [`Card::stir`].
     fn act(
         &mut self,
         permit: &impl Permit,

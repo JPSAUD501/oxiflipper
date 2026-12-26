@@ -89,9 +89,7 @@ async fn try_to_load(files: &mut impl Files, name: &str, dump: &mut Dump) -> Res
     let mut reader = HeadReader::new();
     let found = each(files, name, Place::START, |part| match reader.read(&part) {
         Ok(None) => ControlFlow::Continue(()),
-        Ok(Some(head)) => {
-            ControlFlow::Break(Some((head, Place { offset: part.end(), line: part.place.line + 1 })))
-        }
+        Ok(Some(head)) => ControlFlow::Break(Some((head, Place { offset: part.end(), line: part.place.line + 1 }))),
         Err(_) => ControlFlow::Break(None),
     });
     let (head, from) = found.await?.flatten().ok_or(NOTHING_IN_IT)?;

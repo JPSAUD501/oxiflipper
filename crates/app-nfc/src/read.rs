@@ -323,7 +323,8 @@ impl<N: Near> Reads<'_, N> {
     }
 
     async fn read_desfire(&mut self, card: a::Identity) -> Result<Got, NearFault> {
-        self.held.dump = Dump::Desfire { card: CardA { identity: card, ats: Ats::default() }, used: 0, memory: [0; ROOM] };
+        self.held.dump =
+            Dump::Desfire { card: CardA { identity: card, ats: Ats::default() }, used: 0, memory: [0; ROOM] };
         let Dump::Desfire { card, used, memory } = &mut self.held.dump else { return Ok(Got::Lost) };
         let mut reader = a::Reader::new(Asking::new(oxiflipper_desfire::Reading::new(Memory::new(memory))));
         self.near.talk(&mut reader).await?;

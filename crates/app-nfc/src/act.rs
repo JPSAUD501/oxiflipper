@@ -121,6 +121,10 @@ impl Card for Watched<'_> {
         self.card.chosen();
     }
 
+    fn stir(&mut self, random: u64) {
+        self.card.stir(random);
+    }
+
     fn field_lost(&mut self) {
         self.seen.leave();
         self.card.field_lost();
@@ -318,16 +322,12 @@ fn introduction(history: &[u8]) -> Ats {
 /// such a number.
 pub(crate) fn ntag(id: CardId, bytes: &[u8]) -> Option<Dump> {
     let uid = a::Uid::Seven(id.as_slice().try_into().ok()?);
-    let (model, late, settings) = [
-        (Model::Ntag213, 40, 41),
-        (Model::Ntag215, 130, 131),
-        (Model::Ntag216, 226, 227),
-    ]
-    .into_iter()
-    .find(|(model, ..)| {
-        let [pages, _] = model.user_pages();
-        bytes.len() <= pages.len() * 4
-    })?;
+    let (model, late, settings) = [(Model::Ntag213, 40, 41), (Model::Ntag215, 130, 131), (Model::Ntag216, 226, 227)]
+        .into_iter()
+        .find(|(model, ..)| {
+            let [pages, _] = model.user_pages();
+            bytes.len() <= pages.len() * 4
+        })?;
     debug_assert!(bytes.len() <= Role::LONGEST_MEMORY);
     let mut card = oxiflipper_ultralight::Card::new();
     card.renew(model, false, [0; 6]);

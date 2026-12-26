@@ -44,7 +44,7 @@ use embedded_hal::spi::SpiDevice;
 use oxiflipper_nfc::frame::LONGEST_STREAM;
 use oxiflipper_nfc::{Cycles, Frame};
 
-use bus::Bus;
+use bus::{Bus, Waiting};
 use registers::{Command, Interrupts, Register, display, operation};
 
 pub use doors::{Line, Moment, Wires};
@@ -91,6 +91,14 @@ pub struct Radio<S: SpiDevice, L: Line> {
     is_set_up: bool,
 }
 
+/// What the line rose for.
+#[derive(Clone, Copy)]
+struct Event {
+    happened: Interrupts,
+    at: Moment,
+    waiting: Waiting,
+}
+
 impl<S: SpiDevice, L: Line> Radio<S, L> {
     /// Says nothing to the chip yet.
     pub const fn new(spi: S, line: L) -> Self {
@@ -105,12 +113,12 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     }
 
     /// Waits for one of the interrupts that pull the line. Nothing is when the other moment came first.
-    async fn next(&mut self, until: Option<Moment>) -> Result<Option<(Interrupts, Moment)>, Fault> {
+    async fn next(&mut self, until: Option<Moment>) -> Result<Option<Event>, Fault> {
         for _ in 0..RIDDLES {
             let Some(at) = self.line.rise(until).await else { return Ok(None) };
-            let happened = self.bus.interrupts()?;
+            let (happened, waiting) = self.bus.interrupts()?;
             if happened != Interrupts::NONE {
-                return Ok(Some((happened, at)));
+                return Ok(Some(Event { happened, at, waiting }));
             }
         }
         Err(Fault::Stuck)

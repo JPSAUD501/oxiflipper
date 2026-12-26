@@ -117,7 +117,8 @@ impl<N: Near> Writes<'_, N> {
                 let total = u32::from(tag.length()).max(1);
                 // It makes no room on a card that has none, because nobody could take that away again.
                 let mut writing = Asking::new(oxiflipper_type4::Writing::new(tag.message(), false));
-                let written = |writing: &Asking<oxiflipper_type4::Writing<'_>>| (writing.talk().written().into(), total);
+                let written =
+                    |writing: &Asking<oxiflipper_type4::Writing<'_>>| (writing.talk().written().into(), total);
                 let result = self.insist::<a::Choosing, _>(&mut writing, written).await?;
                 match writing.talk().stop() {
                     Some(oxiflipper_type4::Stop::NoApplication) => (Err(Trouble::OtherKind), false),

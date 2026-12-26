@@ -17,6 +17,7 @@ use embassy_stm32::{
 use crate::{
     interrupts::Direct,
     turns::{Rest, close, hold, reset, stop},
+    urgent::Urgent,
 };
 
 pub struct Bench {
@@ -71,6 +72,9 @@ pub struct Bench {
     pub ibutton: Peri<'static, PB14>,
     pub line_14: Peri<'static, EXTI14>,
     pub line_14_interrupt: Direct<vector::EXTI15_10>,
+
+    /// What cannot wait for a task runs in an interrupt of its own.
+    pub urgent: Urgent,
 
     pub header: Header,
 }

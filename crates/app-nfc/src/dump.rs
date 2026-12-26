@@ -104,10 +104,7 @@ impl Dump {
         Some(match card.family {
             Family::Felica => {
                 // Nobody knows what it can do, so it says what a phone says that is such a card.
-                let identity = oxiflipper_felica::Identity {
-                    idm: card.id.as_slice().try_into().ok()?,
-                    pmm: [0xFF; 8],
-                };
+                let identity = oxiflipper_felica::Identity { idm: card.id.as_slice().try_into().ok()?, pmm: [0xFF; 8] };
                 let mut felica = oxiflipper_felica::Card::new();
                 felica.clear(identity, identity.kind());
                 Self::Felica(felica)

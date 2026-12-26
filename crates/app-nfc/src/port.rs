@@ -57,9 +57,7 @@ impl Port<'_> {
                 }
                 desk.begin_slowly(Does::IsNtag, Mail::BeginNtag(id, bytes)).await
             }
-            Role::Id(card) if can_be(card.family) => {
-                desk.begin_slowly(Does::IsNumber(card), Mail::Begin).await
-            }
+            Role::Id(card) if can_be(card.family) => desk.begin_slowly(Does::IsNumber(card), Mail::Begin).await,
             Role::Program { card, history } => {
                 let mut bytes = Bytes::new();
                 bytes.extend(history);
