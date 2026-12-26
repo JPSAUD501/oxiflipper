@@ -43,13 +43,7 @@ impl Slot {
     }
 
     /// AES-256 in CBC. The bytes are in the order that AES gives them.
-    pub fn work(
-        self,
-        crypt: Crypt,
-        start: &Block,
-        blocks: &mut [Block],
-        device: &mut dyn Device,
-    ) -> Result<(), NoKey> {
+    pub fn work(self, crypt: Crypt, start: &Block, blocks: &mut [Block], device: &mut dyn Device) -> Result<(), NoKey> {
         if self != Self::OWN {
             return device.use_slot(self.0, crypt, start, blocks);
         }

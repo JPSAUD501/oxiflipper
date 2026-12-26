@@ -9,7 +9,7 @@ use zeroize::Zeroizing;
 use crate::codes::{Algorithm, Digits, Encoding, Plain};
 use crate::config::{Account, Counts, Job, Secret};
 use crate::words::{WORDS, Words};
-use crate::{After, Screen, Authenticator, Way, Wrong, aside, count_rows, row_at};
+use crate::{After, Authenticator, Screen, Way, Wrong, aside, count_rows, row_at};
 
 /// How long a code lasts comes in steps of this, and any other number can be typed.
 const STEP: u8 = 15;

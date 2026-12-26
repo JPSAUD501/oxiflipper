@@ -63,8 +63,9 @@ fn typed(stage: &mut Stage<Authenticator>) -> String {
     press(stage, &[Key::Ok, Key::Ok]);
     stage.wait(3_000);
     let letters = || (b'0'..=b'9').chain(b'A'..=b'Z');
-    let read =
-        |stroke: &Stroke| letters().find(|letter| Layout::Qwerty.stroke(*letter) == Some(*stroke)).map_or('?', char::from);
+    let read = |stroke: &Stroke| {
+        letters().find(|letter| Layout::Qwerty.stroke(*letter) == Some(*stroke)).map_or('?', char::from)
+    };
     stage.typed()[before..].iter().map(read).collect()
 }
 

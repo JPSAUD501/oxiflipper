@@ -15,7 +15,7 @@ use crate::config::{self, Account, Backup, Counts, Job, Secret, Settings, Zone};
 use crate::keys::Slot;
 use crate::lock::{Arrow, Pin};
 use crate::typing::{Ends, Layout};
-use crate::{After, Doubt, Purpose, Screen, Authenticator, Way, Wrong, uri};
+use crate::{After, Authenticator, Doubt, Purpose, Screen, Way, Wrong, uri};
 
 /// What the terminal has for the app.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
