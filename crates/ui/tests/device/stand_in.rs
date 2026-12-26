@@ -140,13 +140,7 @@ pub mod things {
 
     impl Default for Things {
         fn default() -> Self {
-            Self {
-                folder: Line::default(),
-                row: 0,
-                name: Line::of("Casa"),
-                does: None,
-                heard: Line::default(),
-            }
+            Self { folder: Line::default(), row: 0, name: Line::of("Casa"), does: None, heard: Line::default() }
         }
     }
 
@@ -454,7 +448,9 @@ pub mod script {
     pub enum Script {
         #[default]
         Runs,
-        Asks { selected: usize },
+        Asks {
+            selected: usize,
+        },
         Sends,
     }
 
