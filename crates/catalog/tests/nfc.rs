@@ -318,7 +318,7 @@ fn a_tag_is_read_saved_and_used_and_what_a_reader_wrote_can_be_undone() {
     stage.press(Key::Down);
     stage.is_on("nfc.details", "Changed");
     stage.press(Key::Ok);
-    stage.choose("Inside");
+    stage.choose("Advanced");
     stage.choose("Undo");
     stage.is_on("nfc.undo", "");
     stage.choose("Undo");
@@ -746,7 +746,7 @@ fn a_card_for_transport_says_its_money_and_its_trips() {
     stage.is_on("nfc.details", "Clipper");
     stage.is_on("nfc.details", "USD 12.34");
     stage.press(Key::Ok);
-    stage.choose("Inside");
+    stage.choose("Advanced");
     stage.choose("History");
     stage.is_on("nfc.contents", "BART");
     stage.choose("BART");
@@ -874,7 +874,7 @@ fn each_record_and_each_block_is_looked_at_by_itself() {
         stage.wait(3000);
         stage.press(Key::Down);
         stage.press(Key::Ok);
-        stage.choose("Inside");
+        stage.choose("Advanced");
         stage.choose("Contents");
         stage
     };
@@ -975,7 +975,7 @@ fn a_card_of_paris_is_asked_while_it_is_there_and_its_stations_come_from_the_lis
     stage.wait(3000);
     stage.is_on("nfc.details", "13/02/2027");
     stage.press(Key::Ok);
-    stage.choose("Inside");
+    stage.choose("Advanced");
     stage.choose("History");
     stage.choose("Metro");
     let told = [0, 5, 10].map(|first| stage.device.shell.look(first).lend(|screen| format!("{:?}", screen.content)));

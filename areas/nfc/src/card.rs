@@ -352,8 +352,8 @@ const fn row(words: Both, does: Does) -> Extra<Does> {
 const USE: Extra<Does> = row(Both("Use", "Usar"), Does::Use);
 const REST: Extra<Does> = row(Both("Read all", "Ler o resto"), Does::Rest);
 const COPY: Extra<Does> = row(Both("Copy", "Copiar"), Does::Copy);
-const NUMBERS: Extra<Does> = row(Both("Numbers", "Números"), Does::Numbers);
-const INSIDE: Extra<Does> = row(Both("Inside", "Por dentro"), Does::Inside);
+const NUMBERS: Extra<Does> = row(Both("Edit number", "Mudar número"), Does::Numbers);
+const INSIDE: Extra<Does> = row(Both("Advanced", "Avançado"), Does::Inside);
 
 /// The rows that a card can have in a menu. One that can be copied also has numbers.
 const fn rows(has_use: bool, has_rest: bool, can_copy: bool, has_numbers: bool) -> &'static [Extra<Does>] {

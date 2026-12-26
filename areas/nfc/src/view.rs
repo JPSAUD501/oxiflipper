@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{
     Action, Bytes, Content, Detail, Details, Fact, Icon, Line, List, Message, Name, Page, Picture, Progress, Question,
-    Reading as Shape, Row, Scroll, Text, View,
+    Reading as Shape, Row, Scroll, Text, Turn, View,
 };
 use oxiflipper_felica::LiteBlock;
 use oxiflipper_ports::NearFault;
@@ -29,9 +29,10 @@ const UNLOCK: Both = Both("Unlock", "Destravar");
 const UNSAVED: Both = Both("Unsaved", "Não salvo");
 const SAVE_FIRST: Both = Both("Save it first?", "Salvar antes?");
 const IS_NOT_SAVED: Both = Both("It is not saved", "Ele não está salvo");
+const DISCARD: Both = Both("Discard", "Descartar");
 
 const LOADING: Both = Both("Loading", "Carregando");
-const TYPE: Both = Both("Type", "Tipo");
+const READ_AS: Both = Both("Read as", "Ler como");
 const CHOOSE: Both = Both("Choose", "Escolher");
 const READ: Both = Both("Read", "Ler");
 const DONE: Both = Both("Done", "Pronto");
@@ -76,7 +77,7 @@ const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 
 const CONTENTS: Both = Both("Contents", "Conteúdo");
 const HISTORY: Both = Both("History", "Histórico");
-const ALL_FACTS: Both = Both("All facts", "Informações");
+const ALL_FACTS: Both = Both("More facts", "Mais dados");
 const TICKETS: Both = Both("Tickets", "Bilhetes");
 const KEYS: Both = Both("Keys", "Chaves");
 const PASSWORDS: Both = Both("Passwords", "Senhas");
@@ -176,38 +177,32 @@ pub(crate) fn no_log() -> LogWindow {
 }
 
 /// A way to read a card, as a person chooses it.
-type Way = (KindName, As);
-
-#[derive(Clone, Copy)]
-pub(crate) struct KindName(Both, &'static str);
-
-const fn way(words: Both, standard: &'static str, ways: As) -> Way {
-    (KindName(words, standard), ways)
-}
+type Way = (Both, As);
 
 /// The kinds that a reading can be told to look for: all of them, or only those that this card also speaks.
 pub(crate) const fn kinds(of: Option<Kind>) -> &'static [Way] {
-    const BANK: Way = way(Both("Bank card", "De banco"), "", As::Bank);
-    const DESFIRE: Way = way(Both("DESFire", "DESFire"), "", As::Desfire);
-    const TYPE_4: Way = way(Both("Type 4", "Type 4"), "", As::Type4);
-    const NTAG_4XX: Way = way(Both("NTAG 4xx", "NTAG 4xx"), "", As::Ntag4xx);
-    const V: Way = way(Both("Any NFC-V", "NFC-V"), "", As::V);
-    const A: Way = way(Both("Any NFC-A", "NFC-A"), "ISO 14443-3A", As::A);
-    const BLOCKS_A: Way = way(Both("14443-4A", "14443-4A"), "ISO", As::BlocksA);
-    const B: Way = way(Both("Any NFC-B", "NFC-B"), "ISO 14443-3B", As::B);
-    const BLOCKS_B: Way = way(Both("14443-4B", "14443-4B"), "ISO", As::BlocksB);
-    const SLIX: Way = way(Both("SLIX", "SLIX"), "", As::Slix);
-    const NTAG: Way = way(Both("NTAG", "NTAG"), "Ultralight", As::Ultralight);
+    // The number is the part of ISO 14443 that such a reading stops at.
+    const BANK: Way = (Both("Bank card", "De banco"), As::Bank);
+    const DESFIRE: Way = (Both("DESFire", "DESFire"), As::Desfire);
+    const TYPE_4: Way = (Both("Type 4", "Type 4"), As::Type4);
+    const NTAG_4XX: Way = (Both("NTAG 4xx", "NTAG 4xx"), As::Ntag4xx);
+    const V: Way = (Both("NFC-V", "NFC-V"), As::V);
+    const A: Way = (Both("NFC-A (3A)", "NFC-A (3A)"), As::A);
+    const BLOCKS_A: Way = (Both("NFC-A (4A)", "NFC-A (4A)"), As::BlocksA);
+    const B: Way = (Both("NFC-B (3B)", "NFC-B (3B)"), As::B);
+    const BLOCKS_B: Way = (Both("NFC-B (4B)", "NFC-B (4B)"), As::BlocksB);
+    const SLIX: Way = (Both("SLIX", "SLIX"), As::Slix);
+    const NTAG: Way = (Both("NTAG", "NTAG"), As::Ultralight);
     const ALL: &[Way] = &[
         NTAG,
         BANK,
         DESFIRE,
-        way(Both("Plus", "Plus"), "", As::Plus),
-        way(Both("FeliCa", "FeliCa"), "", As::Felica),
+        (Both("Plus", "Plus"), As::Plus),
+        (Both("FeliCa", "FeliCa"), As::Felica),
         NTAG_4XX,
         TYPE_4,
         SLIX,
-        way(Both("ST25TB", "ST25TB"), "", As::St25tb),
+        (Both("ST25TB", "ST25TB"), As::St25tb),
         V,
         A,
         BLOCKS_A,
@@ -445,7 +440,11 @@ fn show_talked(
         Talked::Damaged => (Icon::Warning, BROKEN_ANSWER),
         Talked::TooLong => (Icon::Warning, TOO_LONG),
     };
-    let count = Text::<16>::from_format(format_args!("{} / {}", answers.count, exchange.commands.count));
+    let (count, all) = (answers.count, exchange.commands.count);
+    let count = match sight.language() {
+        Language::English => Text::<48>::from_format(format_args!("Answers: {count} of {all}")),
+        Language::Portuguese => Text::from_format(format_args!("Respostas: {count} de {all}")),
+    };
     let content = Content::Message(message(Picture::Icon(icon), sight.say(heading), count.as_str()));
     to.view("talk.over", &View::new(sight.say(NFC), content));
 }
@@ -520,8 +519,16 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
                 // A card with a file only has to be written there.
                 let writes = *row == Home::Waiting && area.hand.path().is_some();
                 let action = if writes { Action::press(sight.say(SAVE)).commits() } else { open };
-                show(Row::new(sight.say(words), action).icon(icon));
+                let row = Row::new(sight.say(words), action).icon(icon);
+                let kind = area.hand.card().filter(|_| icon == Icon::Card).map(|hand| hand.kind.name(language));
+                show(match &kind {
+                    Some(kind) if sight.settings.turn != Turn::Portrait => {
+                        row.detail(Detail::Text(kind.as_str().into()))
+                    }
+                    _ => row,
+                });
             };
+            let selected = area.homes().iter().position(|home| *home == selected).unwrap_or(0);
             let content = Content::List(list(area.homes().len(), selected, &row));
             to.view("home", &View::new(sight.say(Nfc::CARD.title), content));
         }
@@ -529,14 +536,16 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
             let kinds = kinds(area.hand.card().filter(|_| of_card).map(|hand| hand.kind));
             let read = Action::press(sight.say(READ));
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                let Some((KindName(words, standard), ways)) = kinds.get(at) else { return };
+                let Some((words, ways)) = kinds.get(at) else { return };
                 let row = Row::new(sight.say(*words), read);
-                show(match *standard {
-                    "" => row.detail(Detail::Chosen(*ways == area.ways)),
-                    standard => row.detail(Detail::Text(standard.into())),
+                // Both names are printed on such tags. Upright the second one has room only where the person is.
+                let has_room = sight.settings.turn != Turn::Portrait || at == selected;
+                show(match ways {
+                    As::Ultralight if has_room => row.detail(Detail::Text("Ultralight".into())),
+                    _ => row.detail(Detail::Chosen(*ways == area.ways)),
                 });
             };
-            to.view("kind", &View::new(sight.say(TYPE), Content::List(list(kinds.len(), selected, &row))));
+            to.view("kind", &View::new(sight.say(READ_AS), Content::List(list(kinds.len(), selected, &row))));
         }
         Place::Found(selected) => {
             if let Some(hand) = area.hand.card() {
@@ -581,7 +590,7 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
                     New::Ultralight(..) => row,
                 });
             };
-            to.view("add", &View::new(sight.say(TYPE), Content::List(list(New::ALL.len(), selected, &row))));
+            to.view("add", &View::new(sight.say(NEW), Content::List(list(New::ALL.len(), selected, &row))));
         }
         Place::Undo(selected) => {
             let answers = [Action::press(sight.say(common::KEEP)), Action::press(sight.say(UNDO)).commits()];
@@ -590,7 +599,7 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
             to.view("undo", &View::new(sight.say(UNDO_CHANGES), Content::Question(question)));
         }
         Place::Losing(_, selected) => {
-            let answers = [Action::press(sight.say(SAVE)), Action::press(sight.say(GO_ON)).commits()];
+            let answers = [Action::press(sight.say(SAVE)), Action::press(sight.say(DISCARD)).commits()];
             let words = sight.say(IS_NOT_SAVED);
             let question = Question { icon: Icon::Card, thing: Name(name), words, by: "", answers: &answers, selected };
             to.view("losing", &View::new(sight.say(SAVE_FIRST), Content::Question(question)));

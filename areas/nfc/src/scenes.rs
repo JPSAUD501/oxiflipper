@@ -14,9 +14,9 @@ use oxiflipper_ui::Both;
 use oxiflipper_ultralight::{Model, Outcome};
 
 use crate::{
-    Answers, Classic, Commands, Copied, Data, Exchange, Fact, Hand, How, InHand, Kind, Level, Lines, LogWindow, Method,
-    Nfc, Note, Numbers, Opening, Opens, Paged, Part, Risk, Row, Secret, Style, Talked, There, Uid, Unlocked, Value,
-    Wants, What, Where, Window, Written,
+    Answers, Classic, Commands, Copied, Data, Exchange, Fact, Hand, Home, How, InHand, Kind, Level, Lines, LogWindow,
+    Method, Nfc, Note, Numbers, Opening, Opens, Paged, Part, Risk, Row, Secret, Style, Talked, There, Uid, Unlocked,
+    Value, Wants, What, Where, Window, Written,
     card::{Felica, Has, Secrets},
     screen::{Place, Purpose, Rows, SaveLog, Screen, Then, Undoing},
 };
@@ -96,8 +96,9 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let of = |card: &InHand, screen| Nfc::new(Hand::Card(card.clone()), screen, style);
     let details = || Screen::Details { scroll: Scroll::default() };
 
-    give("", nothing(Screen::At(Place::Home(0))));
-    give("waiting", of(&tag, Screen::At(Place::Home(4))));
+    give("", nothing(Screen::At(Place::Home(Home::Read))));
+    give("waiting", of(&tag, Screen::At(Place::Home(Home::Waiting))));
+    give("waits", of(&clipper, Screen::At(Place::Home(Home::Read))));
     give("", of(&tag, Screen::At(Place::Losing(Then::ReadAgain, 0))));
     for (words, hearing) in [("", Hearing::Nothing), ("something", Hearing::Something), ("begins", Hearing::Begins)] {
         give(words, nothing(Screen::Read { hearing }));
