@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 
@@ -144,8 +145,9 @@ def picture(strips: bytes) -> bytes:
     return b"P1 128 64\n" + b"\n".join(bytes(b"01"[dot] for dot in row) for row in dots) + b"\n"
 
 
-def judge(description: str) -> int:
-    """Runs the program that the arguments name, and says each thing that it finds."""
+def judge(description: str, begin: Callable[[Trial], object] = lambda _: None) -> int:
+    """Runs the program that the arguments name, and says each thing that it finds. What it needs from outside comes from
+    `begin`."""
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("firmware", type=Path)
     parser.add_argument("emulator", type=Path)
@@ -155,6 +157,7 @@ def judge(description: str) -> int:
     shown, moved, is_right = 0, time.monotonic(), True
     try:
         with Trial(given.firmware.absolute(), given.emulator.absolute()) as trial:
+            begin(trial)
             while time.monotonic() < moved + PATIENCE:
                 time.sleep(0.2)
                 memory = trial.after(MARK)

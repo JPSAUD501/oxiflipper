@@ -27,6 +27,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod asking;
 mod copying;
 mod decoder;
 mod encoder;
@@ -42,6 +43,7 @@ mod writing;
 
 pub use oxiflipper_edges::{Hold, Slot};
 
+pub use asking::{Asked, Asking};
 pub use copying::{Copied, Copying};
 pub use decoder::Decoder;
 pub use encoder::Encoder;
