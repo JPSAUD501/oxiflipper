@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Rust
+description: The toolchain, and what the job of the same name built on main of the crates that are not ours
+
+runs:
+  using: composite
+  steps:
+    # Installs what rust-toolchain.toml names.
+    - run: rustup toolchain install
+      shell: bash
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        # A pull request can read what main saved, and nobody else what a pull request saved. All of them together would
+        # push out the ones of main.
+        save-if: ${{ github.ref == 'refs/heads/main' }}

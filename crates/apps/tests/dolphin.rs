@@ -19,7 +19,7 @@ fn tap<A: App>(stage: &mut Stage<A>, keys: &[Key]) {
 }
 
 /// The keys that begin a game, that go on with it after a pause, and that begin another one.
-fn begins<A: App>(card: Card, first: &[Key], go_on: &[Key], again: &[Key]) {
+fn begins<A: App + 'static>(card: Card, first: &[Key], go_on: &[Key], again: &[Key]) {
     let id = A::ABOUT.id;
     let mut stage = Stage::<A>::new(Slot::new(card), Language::English, Turn::Landscape);
     stage.wait(100);
@@ -71,7 +71,7 @@ fn a_saved_game_of_doom_goes_on_and_is_not_another_one() {
     assert_eq!(next.deeds(), []);
 }
 
-fn after<A: App>(scene: &str) -> Vec<Deed> {
+fn after<A: App + 'static>(scene: &str) -> Vec<Deed> {
     let scene = A::SCENES.iter().find(|other| other.name == scene).expect("a scene");
     Stage::<A>::play(scene, Language::English, Turn::Landscape).deeds().to_vec()
 }

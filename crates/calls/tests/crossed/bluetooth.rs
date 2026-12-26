@@ -134,7 +134,7 @@ impl App for Talker {
 
 #[test]
 fn bluetooth_crosses_as_it_is() {
-    fn play<A: App>() -> Stage<A> {
+    fn play<A: App + 'static>() -> Stage<A> {
         let mut stage = Stage::<A>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
         for _ in 0..7 {
             stage.press(Key::Ok);

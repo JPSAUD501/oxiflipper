@@ -98,7 +98,7 @@ fn work_in_many_pieces_crosses_as_it_is() {
         slot.put(&format!("old/{number}.txt"), b"old");
         slot.put(&format!("/ext/shop/{number}.txt"), &vec![number; 1000 * usize::from(number)]);
     }
-    fn play<A: App>(slot: Slot) -> Slot {
+    fn play<A: App + 'static>(slot: Slot) -> Slot {
         let mut stage = Stage::<A>::new(slot, Language::English, Turn::Landscape);
         while stage.app().wakes().is_some() {
             stage.wait(100);

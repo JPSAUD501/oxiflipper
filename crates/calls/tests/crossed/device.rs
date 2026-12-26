@@ -59,7 +59,7 @@ impl App for Curious {
 }
 
 /// What the app shows, whichever side of the wall it is on.
-fn words<A: App>(stage: &Stage<A>) -> String {
+fn words<A: App + 'static>(stage: &Stage<A>) -> String {
     let mut words = String::new();
     stage.app().show(Language::English, &mut |view| {
         let Content::Message(message) = &view.content else { panic!("it is a message") };
@@ -70,7 +70,7 @@ fn words<A: App>(stage: &Stage<A>) -> String {
 
 #[test]
 fn what_the_device_says_of_itself_crosses_as_it_is() {
-    fn play<A: App>() -> [String; 3] {
+    fn play<A: App + 'static>() -> [String; 3] {
         let mut stage = Stage::<A>::new(Slot::new(Card::Out), Language::English, Turn::Landscape);
         let all = words(&stage);
         stage.allow(Rights::NONE);

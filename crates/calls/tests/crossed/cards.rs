@@ -185,7 +185,7 @@ impl App for Cards {
 /// The bench of the stage does the same for an app behind the wall, and tells it the same.
 #[test]
 fn what_an_app_does_with_cards_and_keys_crosses_as_it_is() {
-    fn play<A: App>() -> (Stage<A>, Vec<Vec<u8>>) {
+    fn play<A: App + 'static>() -> (Stage<A>, Vec<Vec<u8>>) {
         let mut stage = Stage::<A>::new(Slot::new(Card::In(&[])), Language::English, Turn::Portrait);
         stage.change_bench(|bench| {
             bench.chips = vec![[0x28; 8], [0x26; 8]];

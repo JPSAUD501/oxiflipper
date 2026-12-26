@@ -22,7 +22,7 @@ struct Entry {
 struct Entries(Vec<Entry>);
 
 impl Visit for Entries {
-    fn visit<A: App>(&mut self) {
+    fn visit<A: App + 'static>(&mut self) {
         let (name, group) = (A::ABOUT.name, A::ABOUT.group);
         self.0.extend(A::ICON.map(|icon| Entry { name, group, icon }));
     }

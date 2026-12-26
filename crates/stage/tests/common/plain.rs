@@ -122,6 +122,6 @@ impl<D: Does> App for Plain<D> {
     }
 }
 
-pub fn stage<D: Does>() -> Stage<Plain<D>> {
+pub fn stage<D: Does + 'static>() -> Stage<Plain<D>> {
     Stage::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape)
 }
