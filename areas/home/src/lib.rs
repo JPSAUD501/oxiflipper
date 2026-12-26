@@ -35,7 +35,6 @@ use oxiflipper_ui::{
 
 use dolphin::Stage;
 use edit::{Editor, Page, What};
-use guests::GOT_IT;
 use record::Record;
 use rows::Rows;
 use start::Start;
@@ -50,9 +49,6 @@ pub use work::{Edge, Found, Shelf, Waits, Work, run};
 
 const HOME: Both = Both("Home", "Início");
 const DOLPHIN: Both = Both("Dolphin", "Golfinho");
-const YOUR_DOLPHIN: Both = Both("Your dolphin", "Seu golfinho");
-const ARROWS_OPEN: Both = Both("The arrows open things", "As setas abrem coisas");
-const CHOOSE_THEM: Both = Both("Choose them in Settings, Home", "Escolha em Ajustes, Início");
 const CLOCK: Both = Both("Clock", "Relógio");
 const ALARMS: Both = Both("Alarm", "Alarme");
 const NOT_SET: Both = Both("Not set yet", "Ainda sem hora");
@@ -146,8 +142,10 @@ enum Screen {
     Menu {
         style: Style,
     },
-    /// What the arrows do there, once.
-    Arrows,
+    /// What the arrows open there, once.
+    Arrows {
+        selected: usize,
+    },
     Clock {
         from: Under,
     },
@@ -234,7 +232,7 @@ impl Home {
 
     const fn under(&self) -> Under {
         match self.screen {
-            Screen::Dolphin | Screen::Arrows => Under::Dolphin,
+            Screen::Dolphin | Screen::Arrows { .. } => Under::Dolphin,
             Screen::Edit(_) => Under::Editor,
             Screen::Menu { style } => Under::Menu(style),
             Screen::Problem { from, .. } | Screen::Gone { from, .. } | Screen::Removed { from, .. } => from,
@@ -271,7 +269,8 @@ impl Home {
 
     /// To the end of the way. The first time it says what is new there.
     fn end_of_way(&mut self, around: &Around<'_, '_, NoOptions>) {
-        self.screen = if around.settings().home.knows_arrows { Screen::Dolphin } else { Screen::Arrows };
+        self.screen =
+            if around.settings().home.knows_arrows { Screen::Dolphin } else { Screen::Arrows { selected: 0 } };
     }
 
     /// The first screen, once it is known which one that is, and what goes by the settings on any of them.
@@ -485,10 +484,7 @@ impl Home {
         let (heading, body) = (sight.say(heading), sight.say(body));
         let message = Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None };
         let action = does.map(|words| Action::press(sight.say(words)));
-        to.view(
-            "problem",
-            &View { action, ..View::new(label(target, sight.language()), Content::Message(message)) },
-        );
+        to.view("problem", &View { action, ..View::new(label(target, sight.language()), Content::Message(message)) });
     }
 }
 
@@ -648,12 +644,12 @@ impl Area for Home {
         let press = |words| Some(Action::press(sight.say(words)));
         let is_first_dolphin = begins_with_dolphin(sight.settings);
         match &self.screen {
-            Screen::First if is_first_dolphin && !sight.settings.home.knows_arrows => show_arrows(to, sight),
+            Screen::First if is_first_dolphin && !sight.settings.home.knows_arrows => edit::show_arrows(0, to, sight),
             Screen::First if is_first_dolphin => self.stage.show(to, sight),
             Screen::First | Screen::Tabs => self.show_tabs(to, sight),
             Screen::Dolphin => self.stage.show(to, sight),
             Screen::Menu { style } => self.show_menu(*style, to, sight),
-            Screen::Arrows => show_arrows(to, sight),
+            Screen::Arrows { selected } => edit::show_arrows(*selected, to, sight),
             Screen::Clock { .. } => self.show_clock(to, sight),
             Screen::Passport { .. } => self.show_passport(to, sight),
             Screen::Grows { scroll, .. } => {
@@ -701,9 +697,18 @@ impl Area for Home {
                 let style = *style;
                 self.touch_menu(style, touch, is_ok, around)
             }
-            Screen::Arrows if is_ok || is_back => {
+            Screen::Arrows { selected } if is_ok || is_back => {
                 around.change_device().home.knows_arrows = true;
+                if is_ok && *selected == edit::CHANGES {
+                    self.edits(What::Arrows, Page::Rows);
+                    return Change::Opened.into();
+                }
                 self.goes(Screen::Dolphin)
+            }
+            Screen::Arrows { selected } => {
+                let had = *selected;
+                *selected = edit::step_arrows(had, touch);
+                if *selected == had { Change::Stay.into() } else { Change::Moved.into() }
             }
             Screen::Clock { .. } if is_ok => {
                 let is_set = around.condition().is_some_and(|condition| !condition.time.as_str().is_empty());
@@ -963,7 +968,7 @@ impl Area for Home {
         let gone = || Target::Thing(Line::of("/ext/subghz/Garagem.sub"));
         Stage::scenes(&mut |words, stage| give(words, Self { stage, ..Self::on(Screen::Dolphin) }));
         Self::menu_scenes(give);
-        give("", Self::on(Screen::Arrows));
+        give("", Self::on(Screen::Arrows { selected: 0 }));
         give("", Self::on(Screen::Clock { from }));
         give("", Self::on(Screen::Passport { from }));
         give("", Self::on(Screen::Grows { from, scroll: Scroll::default() }));
@@ -990,11 +995,4 @@ impl Area for Home {
 /// The menus of the other styles have the dolphin before them, as the tabs do for who chose that.
 fn begins_with_dolphin(settings: &Settings) -> bool {
     settings.home.opens_on == OpensOn::Dolphin || menu::style(settings.look.menu).is_some()
-}
-
-fn show_arrows(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let (heading, body) = (sight.say(ARROWS_OPEN), sight.say(CHOOSE_THEM));
-    let invite = Content::Invite(Message { picture: Picture::Dolphin, heading, body, progress: None });
-    let action = Some(Action::press(sight.say(GOT_IT)));
-    to.view("arrows", &View { action, ..View::new(sight.say(YOUR_DOLPHIN), invite) });
 }

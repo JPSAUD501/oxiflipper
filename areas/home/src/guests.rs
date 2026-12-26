@@ -15,10 +15,10 @@ const TURNS_OFF: Both = Both("It turns off in 90 s or less. Charge it", "Desliga
 const TURN_OFF: Both = Both("Turn off", "Desligar");
 const STAY_ON: Both = Both("Stay on", "Ficar ligado");
 const STARTED_AGAIN: Both = Both("The Flipper started again", "O Flipper reiniciou");
-const BROKE: Both =
-    Both("Something broke. The report is on the card", "Algo deu errado. O relatório está no cartão");
+const BROKE: Both = Both("Something broke. The report is on the card", "Algo deu errado. O relatório está no cartão");
 const HUNG: Both = Both("Something got stuck. The report is on the card", "Algo travou. O relatório está no cartão");
-const LOST_POWER: Both = Both("The power failed. The report is on the card", "Faltou energia. O relatório está no cartão");
+const LOST_POWER: Both =
+    Both("The power failed. The report is on the card", "Faltou energia. O relatório está no cartão");
 const NOT_KEPT: Both = Both(
     "Something broke. Put a card in to keep the report",
     "Algo deu errado. Coloque um cartão para guardar o relatório",

@@ -18,7 +18,9 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Again, Home, REMOVE, Screen, Under, Why, page_of,
+    Again, Home, REMOVE, Screen, Under, Why,
+    guests::GOT_IT,
+    page_of,
     rows::{Entry, Source},
     tabs::{self, Tab},
 };
@@ -33,6 +35,8 @@ const MOVE: Both = Both("Move", "Mover");
 const ONLY_ONE: Both = Both("Only one", "Só há um");
 const DROP: Both = Both("Drop", "Soltar");
 const NOTHING: Both = Both("Nothing", "Nada");
+/// Over the arrows that are held.
+const HELD: Both = Both("Held", "Segurando");
 /// What is there already is not put there twice.
 const SHOW: Both = Both("Show", "Mostrar");
 const WHICH_FILE: Both = Both("Which file", "Qual arquivo");
@@ -142,13 +146,59 @@ impl Editor {
 
     /// The arrow that is being changed.
     fn arrow(self) -> Option<Arrow> {
-        Arrow::ALL.get(self.row).copied().filter(|_| self.what == What::Arrows)
+        arrow_at(self.row).filter(|_| self.what == What::Arrows)
     }
 
     /// The selected row, among those of the list.
     fn index(self) -> usize {
         self.row.saturating_sub(1)
     }
+}
+
+/// The row that only says that those after it are held. Nobody stops on it.
+const HELD_ROW: usize = Arrow::ALL.len() / 2;
+/// The eight, and what parts them.
+const ARROW_ROWS: usize = Arrow::ALL.len() + 1;
+
+fn arrow_at(row: usize) -> Option<Arrow> {
+    let at = if row > HELD_ROW { row - 1 } else { row };
+    Arrow::ALL.get(at).copied().filter(|_| row != HELD_ROW)
+}
+
+/// Past the row between them, the way that the person was going.
+const fn past_held(had: usize, selected: usize) -> usize {
+    if selected != HELD_ROW {
+        selected
+    } else if had < selected {
+        selected + 1
+    } else {
+        selected - 1
+    }
+}
+
+/// An arrow with what it opens, or what parts the two kinds.
+fn show_arrow(row: usize, does: Both, sight: &Sight<'_, NoOptions>, show: &mut dyn FnMut(Row<'_>)) {
+    let Some(arrow) = arrow_at(row) else { return show(Row::fact(sight.say(HELD), "")) };
+    let target = sight.home().arrows.get(arrow);
+    let opens = target.map_or(sight.say(NOTHING).into(), |target| label(target, sight.language()));
+    show(Row::new(opens, Action::press(sight.say(does))).picture(&arrow_picture(arrow)));
+}
+
+/// The row after the arrows, the first time that somebody sees them. It opens the page where they are changed.
+pub const CHANGES: usize = ARROW_ROWS;
+
+/// The first time: the same rows as on that page, so that the person knows it when they get there.
+pub fn show_arrows(selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match at {
+        CHANGES => show(Row::of(Action::press(sight.say(common::CHANGE))).icon(Icon::Settings)),
+        _ => show_arrow(at, GOT_IT, sight, show),
+    };
+    let list = Rows { count: CHANGES + 1, selected, row: &row, empty: None };
+    to.view("arrows", &View::new(sight.say(ARROWS), Content::List(list)));
+}
+
+pub fn step_arrows(had: usize, touch: Touch) -> usize {
+    past_held(had, step(had, CHANGES + 1, touch))
 }
 
 const fn arrow_words(arrow: Arrow) -> Both {
@@ -327,7 +377,7 @@ impl Home {
     fn count_edited(&self) -> usize {
         let rows = match self.editor.what {
             What::List(_) => 1 + self.rows.count.unwrap_or(0),
-            What::Arrows => Arrow::ALL.len(),
+            What::Arrows => ARROW_ROWS,
         };
         rows + usize::from(self.editor.what.can_reset())
     }
@@ -367,11 +417,8 @@ impl Home {
                         if what.can_reset() && at + 1 == count {
                             return show(Row::of(press(RESET)).icon(Icon::Turn));
                         }
-                        if let (What::Arrows, Some(arrow)) = (what, Arrow::ALL.get(at)) {
-                            let does = sight.home().arrows.get(*arrow);
-                            let does = does.map_or(sight.say(NOTHING).into(), |target| label(target, language));
-                            let picture = arrow_picture(*arrow);
-                            return show(Row::new(does, press(common::CHANGE)).picture(&picture));
+                        if what == What::Arrows {
+                            return show_arrow(at, common::CHANGE, sight, show);
                         }
                         match at.checked_sub(1) {
                             None => show(Row::of(press(ADD)).icon(Icon::Plus)),
@@ -567,7 +614,11 @@ impl Home {
         };
         let had = *selected;
         *selected = if count > 2 { leap(had, count, touch) } else { step(had, count, touch) };
-        if *selected == had { Change::Stay.into() } else { Change::Moved.into() }
+        let is_same = *selected == had;
+        if self.editor.what == What::Arrows && matches!(self.screen, Screen::Edit(Page::Rows)) {
+            self.editor.row = past_held(had, self.editor.row);
+        }
+        if is_same { Change::Stay.into() } else { Change::Moved.into() }
     }
 
     fn opens_row(&mut self, count: usize, around: &mut Around<'_, '_, NoOptions>) -> Step {
@@ -741,13 +792,13 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
     give("", filled(more, 3, Page::Rows, &mut menu()));
     give("last", filled(more, 11, Page::Rows, &mut menu()));
     give("", filled(What::Arrows, 0, Page::Rows, &mut core::iter::empty()));
-    give("held", filled(What::Arrows, 7, Page::Rows, &mut core::iter::empty()));
+    give("held", filled(What::Arrows, 8, Page::Rows, &mut core::iter::empty()));
     let badge = || thing("/ext/nfc/Crachá do escritório.nfc");
     give("", filled(list, 2, Page::Item { target: badge(), selected: 0 }, &mut favorites()));
     give("alone", filled(list, 1, Page::Item { target: badge(), selected: 0 }, &mut core::iter::once(badge())));
     give("", filled(list, 2, Page::Carries { target: badge(), from: 1, at: 0 }, &mut favorites()));
     give("", filled(more, 0, kinds(), &mut menu()));
-    give("an-arrow", filled(What::Arrows, 7, Page::Kinds(2), &mut core::iter::empty()));
+    give("an-arrow", filled(What::Arrows, 8, Page::Kinds(2), &mut core::iter::empty()));
     let chosen = |of, selected| Page::Choices { of, selected };
     give("", filled(more, 0, chosen(Choices::Places, 0), &mut menu()));
     give("", filled(more, 0, chosen(Choices::Pages, 0), &mut menu()));
