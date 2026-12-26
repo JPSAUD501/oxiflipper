@@ -389,7 +389,8 @@ fn drop_reader_after(steps: usize, technology: Technology) -> bool {
     let world = world();
     let door = chip(&world);
     world.borrow_mut().cards.push((Technology::A, Box::new(turning(FOUR))));
-    let mut radio = started(&door);
+    // The first job also sets the chip up, and can be dropped in there.
+    let mut radio = Radio::new(door.clone(), door.clone());
     let mut first = a::Reader::new(Asker::new(20));
     let mut script = Script::new(Technology::V, [frame(&"02".repeat(200))]);
     let reader: &mut dyn Reader = if technology == Technology::A { &mut first } else { &mut script };

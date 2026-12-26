@@ -8,14 +8,15 @@
 use core::mem::MaybeUninit;
 
 use oxiflipper_design::{
-    Action, Battery, Begins, Canvas, Color, Content, Detail, Frame, Icon, Key, Light, Line, List, Mark, Meaning,
-    Moment, NamesRead, Needs, Pattern, Row, Signal, Status, Takes, Touch, Turn, View, leap,
+    Action, Begins, Canvas, Color, Content, Detail, Frame, Icon, Key, Light, Line, List, Meaning, Moment, NamesRead,
+    Needs, Pattern, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
 use oxiflipper_protocol::oxi::Effect;
 
 use crate::{
     app::{App, Change, Device, End, Says, Wish},
+    condition::Condition,
     favorites::Favorites,
     fingers::{Fingers, Later},
     guards::{ASKED, SETTLE, key_of},
@@ -60,15 +61,6 @@ const ACTED: u32 = 2_000;
 const REFUSED_FOR: u32 = 10_000;
 /// Under a question there may be work, and under that some more.
 const DEEPEST: usize = 4;
-
-/// What the device knows about itself.
-#[derive(Clone)]
-pub struct Condition {
-    pub time: Line,
-    /// From 0 to 100.
-    pub battery: u8,
-    pub charging: bool,
-}
 
 /// What the lock calls the person for, from less to more.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1629,14 +1621,6 @@ impl Does {
 /// What this touch does on the picture. OK may do two things there.
 fn meaning_of(shown: &Frame, touch: Touch) -> Option<Meaning> {
     shown.held().filter(|_| touch == Touch::Hold(Key::Ok)).or(shown.meaning(key_of(touch)))
-}
-
-impl Condition {
-    pub fn status(&self, settings: &Settings) -> Status<'_> {
-        let marks: &[Mark] = if settings.sound == Some(false) { &[Mark::Silent] } else { &[] };
-        let battery = Battery { charge: Some(self.battery), is_charging: self.charging, ..Battery::default() };
-        Status { time: self.time.as_str(), battery, marks, ..Status::default() }
-    }
 }
 
 #[cfg(test)]

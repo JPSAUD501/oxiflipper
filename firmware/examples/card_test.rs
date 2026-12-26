@@ -18,7 +18,7 @@ use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
 use embassy_stm32::{interrupt, interrupt::InterruptExt, peripherals::PC10};
 use embassy_time::{Instant, Timer};
-use oxiflipper_card::State;
+use oxiflipper_card::Seen;
 use oxiflipper_storage::{Error, Place, sd::Slot};
 use panic_probe as _;
 
@@ -65,7 +65,12 @@ mod light;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
+#[path = "../src/platform"]
+mod platform {
+    pub mod condition;
+}
 #[path = "../src/power.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod power;
 #[path = "../src/random.rs"]
 #[allow(dead_code, reason = "it has no job here")]
@@ -205,11 +210,11 @@ fn start() {
 
 #[embassy_executor::task]
 async fn count(keeper: &'static card::Keeper) {
-    let mut changes = defmt::unwrap!(keeper.changes());
+    let mut listener = defmt::unwrap!(keeper.listen());
     loop {
-        match changes.changed().await {
-            State::Ready { .. } => add(&REPORT.ready),
-            State::Unread { .. } => add(&REPORT.unread),
+        match listener.next().await {
+            Seen::Ready { .. } => add(&REPORT.ready),
+            Seen::Bad(_) => add(&REPORT.unread),
             _ => {}
         }
     }
