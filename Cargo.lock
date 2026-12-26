@@ -2104,6 +2104,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-can"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-card"
 version = "0.1.0"
 dependencies = [
