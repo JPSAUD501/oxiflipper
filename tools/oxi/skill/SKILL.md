@@ -10,7 +10,7 @@ description: Uses a Flipper Zero that runs Oxiflipper through the `oxi` program 
 
 ## Who may act
 
-- **The person pairs, and you do not.** When you get `NOT_PAIRED`, ask them to run `oxi pair` and to answer on the Flipper.
+- **The person pairs, and you do not.** When you get `NOT_PAIRED`, ask them to run `oxi pair` and to answer on the Flipper. `oxi console` is theirs too: do not use it to get around a pairing.
   Never answer for them, never look for the secret of a pairing, and never read or copy the files where oxi keeps it.
 - **Back is final.** `STOPPED_BY_PERSON` (exit code 5) means that they pressed Back to stop you. Do not try again, and do
   not look for another way. Say what you were doing, and wait until they say that you may go on. The Flipper itself

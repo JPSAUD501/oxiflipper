@@ -6,6 +6,8 @@
 
 Install [rustup](https://rustup.rs). [`rust-toolchain.toml`](rust-toolchain.toml) names the release, the components and the chip's target, and rustup fetches them on the first command. The checks are in [Verifying](AGENTS.md#verifying).
 
+`cargo doc --no-deps --open` makes the pages of every crate, from what is written beside its code.
+
 To read Momentum's source next to ours, run `scripts/reference.sh`.
 
 ## Code from elsewhere
