@@ -6,6 +6,7 @@
 pub mod backlight;
 pub mod battery;
 pub mod beacons;
+pub mod bridge;
 pub mod cipher;
 pub mod clock;
 pub mod coil;

@@ -48,7 +48,7 @@ pub use embassy_usb::{
 pub use keyboard::{Keyboard, KeyboardState, Unsent};
 pub use line::Line;
 pub use security_key::{SecurityKey, SecurityKeyState};
-pub use serial::{Reader, Serial, SerialState, Signals, Visit, Wanted, Writer};
+pub use serial::{Raised, Reader, Serial, SerialState, Signals, Visit, Wanted, Writer};
 pub use users::{By, Claim, Guest, Look, Part, Plug, State, User, Users, Who};
 
 use embassy_time::Duration;

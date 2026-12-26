@@ -24,6 +24,7 @@ publish = false
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
+oxiflipper-bridge = { path = "crates/bridge" }
 oxiflipper-calls = { path = "crates/calls" }
 oxiflipper-card = { path = "crates/card" }
 oxiflipper-cards = { path = "crates/cards" }

@@ -290,6 +290,19 @@ The Flipper is one thing at a time to a computer: one or two serial ports, a key
 - **The block needs its 48 MHz,** so there can be no deep sleep while a computer sees a role (**Read** in upstream). A role holds `sleep::stay_awake` for as long as it is there. Without a cable there is no role, not even the command line.
 - **A computer that resets the bus and then never asks what is there** gets the device anew after 2.5 s, as upstream does.
 
+### The adapter from serial to USB
+
+[`ports/bridge.rs`](../../firmware/src/ports/bridge.rs) is a role of the cable and has a loan of the pins, and [`oxiflipper-bridge`](../../crates/bridge/src/lib.rs) moves the bytes between the two. [`run.py`](../../scripts/bridge-test/run.py) plays both of its ends in the emulator.
+
+- **It has both or neither.** A job that asks hears who has the one that is missing. When somebody takes one of them, the adapter gives the other back too, and tries every 200 ms to have both again.
+- **Without a cable its pins rest,** as those of an adapter without power. The 5 V of the header are the person's, so the adapter goes on when a short circuit takes them away.
+- **What the computer said before another speed goes out at the old one.** The computer keeps what the pins are too slow for, so in that direction bytes are only lost when the adapter ends.
+- **What the computer does not take is lost and counted:** after 1 s for the first packet, and then at once until it takes one again. Upstream waits 100 ms and tells nobody. The last two packets wait in the chip and count as taken.
+- **460,800 baud is the fastest of the usual speeds that has to hold beside the slowest picture,** which keeps the tasks waiting for 16.8 ms. The ring for what comes in has 1,024 bytes, and at 609,000 baud it is full by then. In the emulator nothing was lost up to 460,800, but its port does not get to its full speed there. While no picture is drawn, more is possible.
+- **A program that has the port open and leaves RTS and DTR low** is only seen once it says or takes something, because nothing else tells of it.
+
+On a device, look first at whether `esptool` starts the loader of an ESP board through RTS and DTR, and then writes to it at 460,800 baud.
+
 ## The NFC chip
 
 The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](../../crates/st25r3916/src/lib.rs). It asks the board for the SPI, the interrupt line with the moment of its rise, and both lines as plain wires. [`radios/nfc.rs`](../../firmware/src/radios/nfc.rs) gives it the first two, so the device can read a card and not be one yet. **Read** in its data sheet, DS12484 revision 8, unless it says otherwise:

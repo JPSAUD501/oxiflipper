@@ -2177,6 +2177,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-bridge"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb",
+ "oxiflipper-header",
+ "oxiflipper-ports",
+ "oxiflipper-usb",
+]
+
+[[package]]
 name = "oxiflipper-budget"
 version = "0.1.0"
 dependencies = [
@@ -2544,6 +2558,7 @@ dependencies = [
  "heapless",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
+ "oxiflipper-bridge",
  "oxiflipper-calls",
  "oxiflipper-card",
  "oxiflipper-catalog",
