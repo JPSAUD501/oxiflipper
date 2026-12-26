@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Fact, Glow, LogLevel, Over, Part, Rgb, Space, Trouble};
+use oxiflipper_kit::{Block, Crypt, Deed, Entry, Fact, Glow, LogLevel, NoKey, Over, Part, Rgb, Space, Trouble};
 
 use crate::{
     device::Beats,
@@ -120,12 +120,20 @@ pub enum Request<'a> {
     Stop(Part),
     /// See [`Hardware::keep_sending`](oxiflipper_kit::Hardware::keep_sending).
     KeepSending(Part),
+    /// It has an [`OnAir`](crate::OnAir).
+    OnAir(Rest<'a>),
     /// It has an [`NfcRequest`](crate::NfcRequest).
     Nfc(Rest<'a>),
+    /// It has an [`RfidUse`](crate::RfidUse).
+    Rfid(Rest<'a>),
+    /// It has a [`KeyUse`](crate::KeyUse).
+    ContactKey(Rest<'a>),
     /// It has an [`OnBluetooth`](crate::OnBluetooth).
     Bluetooth(Rest<'a>),
     /// It has a [`Wired`](crate::Wired).
     Wired(Rest<'a>),
+    /// It has a [`WireUse`](crate::WireUse).
+    OneWire(Rest<'a>),
     /// The answer has nothing.
     Log {
         level: LogLevel,
@@ -135,7 +143,20 @@ pub enum Request<'a> {
     LogLevel,
     /// The answer has the time in microseconds, as a `u32` that goes round.
     Micros,
+    /// The answer has the key, or [`NoKey`].
+    OwnKey,
+    /// The answer has the blocks after it, or [`NoKey`].
+    UseSlot {
+        slot: u8,
+        crypt: Crypt,
+        start: Block,
+        /// Of whole ones, [`BLOCKS`] at the most.
+        blocks: &'a [u8],
+    },
 }
+
+/// How many blocks one [`Request::UseSlot`] has at the most.
+pub const BLOCKS: usize = 16;
 
 /// How the answer to each of them starts, but for those of the hardware.
 pub type Reply = Result<(), Trouble>;
@@ -178,6 +199,12 @@ crosses_as!(Request<'a> {
     34 => Log { level, text },
     35 => LogLevel,
     36 => Micros,
+    37 => Rfid(ask),
+    38 => ContactKey(ask),
+    39 => OneWire(ask),
+    40 => OnAir(ask),
+    41 => OwnKey,
+    42 => UseSlot { slot, crypt, start, blocks },
 });
 
 crosses_whole!(Space { total, free });
@@ -194,6 +221,10 @@ crosses_as!(Trouble {
     6 => Damaged,
     7 => NotAllowed,
 });
+
+crosses_as!(Crypt { 0 => Encrypt, 1 => Decrypt });
+
+crosses_as!(NoKey { 0 => Empty, 1 => Silent });
 
 crosses_whole!(Entry<'a> { name, is_folder, size, changed, place });
 

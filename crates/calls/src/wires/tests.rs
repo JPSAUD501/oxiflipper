@@ -70,10 +70,6 @@ fn each_ask(each: &mut dyn FnMut(Wired<'_>)) {
         Wired::OpenSerial(SerialPort::Main, Ways::Talks, SerialSettings::new(4_000_000)),
         Wired::Write(SerialPort::Second, b"AT"),
         Wired::Close(SerialPort::Main),
-        Wired::OpenOneWire(Pin::W1),
-        Wired::OneWire { write: &[0xCC, 0xBE], read: 9 },
-        Wired::Next(None),
-        Wired::Next(Some([1, 2, 3, 4, 5, 6, 7, 8])),
         Wired::PowerOn,
         Wired::RestartPower { off: 500 },
         Wired::IsPowerOn,
@@ -110,6 +106,7 @@ pub fn each_news() -> Vec<Vec<u8>> {
         News::Flawed(0, Flaw::Parity),
         News::Flawed(0, Flaw::Frame),
         News::Flawed(1, Flaw::Noise),
+        News::Told(0x4E, &[1; 16]),
     ];
     news.iter().map(news_as_bytes).collect()
 }

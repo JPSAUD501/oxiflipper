@@ -2,7 +2,7 @@
 
 use oxiflipper_signal::Level;
 
-use crate::{Pin, Refusal};
+use crate::{Pin, Refusal, Which, WireChip, WireTalk, ibutton::Speed};
 
 /// Chips on the pins [`C1`](Pin::C1), for data, and [`C0`](Pin::C0), for the clock.
 pub trait I2c {
@@ -266,6 +266,27 @@ pub trait OneWire {
 
     /// The number of the chip that comes after this one, or of the first one. None is that there are no more.
     fn next(&mut self, after: Option<[u8; 8]>) -> Result<Option<[u8; 8]>, Refusal>;
+
+    /// The same as [`exchange`](Self::exchange), at another speed, without a reset, or with a pause. One without a reset is
+    /// never [`Missing::Chip`](crate::Missing::Chip), because nobody says that they are there.
+    fn talk(&mut self, how: WireTalk, write: &[u8], read: &mut [u8]) -> Result<(), Refusal>;
+
+    /// One bit. To read one is to write a one and to look whether a chip pulled the wire meanwhile, so it gives what was on
+    /// the wire: after a zero that is always a zero.
+    fn bit(&mut self, bit: bool, speed: Speed) -> Result<bool, Refusal>;
+
+    /// The same as [`next`](Self::next), among some of the chips. When there are chips and none of these, it is None.
+    fn next_of(&mut self, which: Which, after: Option<[u8; 8]>) -> Result<Option<[u8; 8]>, Refusal>;
+
+    /// The device is a chip on this wire. It answers a reset, says its number, is found in a search, and goes to overdrive
+    /// when it knows that, all by itself. Each command that a master gives it is a [`News::Told`](crate::News::Told). It
+    /// [`Serves`](crate::Nature::Serves), and takes the place of [`open`](Self::open). A chip that does not fit is
+    /// [`Refusal::NotPossible`].
+    fn be(&mut self, pin: Pin, chip: WireChip<'_>) -> Result<(), Refusal>;
+
+    /// Changes what the chip that the device is says to this command, from the next time on. It takes no key. More bytes
+    /// than it said at first are [`Refusal::NotPossible`].
+    fn answer(&mut self, code: u8, says: &[u8]) -> Result<(), Refusal>;
 }
 
 /// The 5 V on pin 1.

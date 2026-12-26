@@ -3,8 +3,8 @@
 use oxiflipper_design::{Drawing, Fact, LONGEST, Line, Signal, Touch, Turn, View};
 
 use crate::{
-    About, Battery, Clock, Device, Family, Files, Hardware, Language, Naming, News, Next, Random, Rights, Scene,
-    Shipped, Sound, Stroke, Through, Typed, Units,
+    About, Battery, Clock, Device, Family, Files, Hardware, Language, Naming, News, Next, Part, Random, Rights, Scene,
+    Shipped, Sound, Stroke, Through, Typed, Units, signal::Pulse,
 };
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
@@ -18,6 +18,9 @@ pub trait App: Sized {
     const ICON: Option<Drawing<'static>> = None;
     /// A file of Momentum's app from before it had a folder.
     const OLD_FILE: Option<OldFile> = None;
+    /// How many bytes it has in [`With::room`], for what is too large to be a part of its state, such as an archive that is
+    /// unpacked. They count as its memory, so an app that is too large for what is free does not open.
+    const ROOM: usize = 0;
     /// Every screen it has, and each one again when it is empty, too full or went wrong.
     const SCENES: &'static [Scene];
     /// The files that come with it, which are not in memory while it runs.
@@ -91,6 +94,18 @@ pub trait App: Sized {
         Change::Stay
     }
 
+    /// Gives the next marks and pauses of the signal that [`SubGhz::send_made`](crate::SubGhz::send_made) or
+    /// [`Infrared::send_made`](crate::Infrared::send_made) began on this part, and says how many: up to as many as `into`
+    /// has room for, which is at most [`MADE`](crate::MADE). None is the end, and once they are all out it is
+    /// [`News::Ended`]. A mark is high, and two of the same level in a row are one that is longer.
+    ///
+    /// It is asked again and again while the ones before go out, less than 50 ms ahead of them, so what the person does is
+    /// in the signal at once. It takes 40 ms at most: a signal cannot wait, so an app that is late ends it, with
+    /// [`Refusal::NotPossible`](crate::Refusal::NotPossible). As in [`App::samples`], nothing changes on the screen.
+    fn pulses(&mut self, _part: Part, _into: &mut [Pulse], _with: &mut With<'_>) -> usize {
+        0
+    }
+
     /// Somebody set the clock, or the person writes the time in another way now: [`With::clock`] is not what it was.
     /// [`With::now`] goes on as before, so an app that waits for a time of the day works out anew when it wakes.
     fn clock_set(&mut self, _with: &mut With<'_>) -> Change {
@@ -153,6 +168,8 @@ pub struct With<'a> {
     pub sound: &'a mut dyn Sound,
     pub device: &'a mut dyn Device,
     pub hardware: &'a mut dyn Hardware,
+    /// [`App::ROOM`] bytes that are the app's alone. They are zeros when it opens, and keep what it puts there.
+    pub room: &'a mut [u8],
 }
 
 /// One file that an older version of Momentum's app kept somewhere else on the card. When it is there and the app does

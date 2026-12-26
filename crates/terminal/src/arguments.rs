@@ -113,8 +113,8 @@ impl<'a> Arguments<'a> {
     }
 }
 
-/// What upstream takes off both ends.
-pub(crate) fn trim(text: &str) -> &str {
+/// Without what upstream takes off both ends of a line.
+pub fn trim(text: &str) -> &str {
     text.trim_matches([' ', '\t', '\r', '\n'])
 }
 

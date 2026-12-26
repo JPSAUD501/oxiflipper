@@ -54,6 +54,11 @@ pub trait Files {
     fn make_folder(&mut self, name: &str) -> impl Future<Output = Result<(), Trouble>>;
 
     fn space(&mut self) -> impl Future<Output = Result<Space, Trouble>>;
+    /// Where on the card this is, as a path from its root, for a driver that reads or writes a file by itself. Whoever has
+    /// no such place refuses it. For one that `is_written` the folders are there then.
+    fn place(&mut self, _name: &str, _is_written: bool) -> impl Future<Output = Result<Line, Trouble>> {
+        async { Err(Trouble::NotAllowed) }
+    }
 }
 
 /// What is saved comes from the app, a piece at a time.
@@ -130,7 +135,7 @@ impl<'c> Home<'c> {
     }
 
     /// Where a name of the app is on the card. There is none for what it has no right to.
-    fn place<'n>(&self, name: &str, right: Right, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
+    fn path<'n>(&self, name: &str, right: Right, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
         *whole = Line::default();
         if name.starts_with('/') {
             let rest = name.strip_prefix(TOP).ok_or(Trouble::BadName)?;
@@ -160,7 +165,7 @@ impl<'c> Home<'c> {
             whole.write_str(path).map_err(|_| Trouble::BadName)?;
             return Folder::CARD.path(whole.as_str()).map_err(trouble);
         }
-        self.place(name, Right::AllFiles, whole)
+        self.path(name, Right::AllFiles, whole)
     }
 
     /// The same for something that is made, changed or taken away. The folder of the app and the card itself are not.
@@ -168,7 +173,7 @@ impl<'c> Home<'c> {
         if shipped_name(name).is_some() {
             return Err(Trouble::Protected);
         }
-        let path = self.place(name, Right::Write, whole)?;
+        let path = self.path(name, Right::Write, whole)?;
         let is_itself = path.rest().is_empty() || is_same_name(path.rest(), self.folder.as_str());
         if is_itself { Err(Trouble::BadName) } else { Ok(path) }
     }
@@ -217,7 +222,7 @@ impl Files for Home<'_> {
             return shipped.list(card, folder, from, each).await;
         }
         let mut whole = Line::default();
-        let place = self.place(folder, Right::AllFiles, &mut whole)?;
+        let place = self.path(folder, Right::AllFiles, &mut whole)?;
         let is_home = is_same_name(place.rest(), self.folder.as_str());
         let found = self.card.list(place, Place::at(from), |listed| {
             let entry = Entry {
@@ -354,7 +359,7 @@ impl Files for Home<'_> {
     async fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
         let mut whole = Line::default();
         // Its own folder may be missing too.
-        let place = self.place(name, Right::Write, &mut whole)?;
+        let place = self.path(name, Right::Write, &mut whole)?;
         if place.rest().is_empty() {
             return Ok(());
         }
@@ -368,6 +373,17 @@ impl Files for Home<'_> {
     async fn space(&mut self) -> Result<Space, Trouble> {
         let found = self.card.space().await.map_err(trouble)?;
         Ok(Space { total: found.total, free: found.free })
+    }
+
+    async fn place(&mut self, name: &str, is_written: bool) -> Result<Line, Trouble> {
+        let mut whole = Line::default();
+        if is_written {
+            let place = self.place_to_change(name, &mut whole)?;
+            self.make_way_to(place).await?;
+        } else {
+            self.place_to_read(name, &mut whole)?;
+        }
+        Ok(whole)
     }
 }
 

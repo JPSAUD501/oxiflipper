@@ -17,9 +17,8 @@ use crate::{
 };
 
 /// What an app asks of the pins, the buses and the 5 V: each is a call of [`Pins`](oxiflipper_kit::Pins),
-/// [`I2c`](oxiflipper_kit::I2c), [`Spi`](oxiflipper_kit::Spi), [`Serial`](oxiflipper_kit::Serial),
-/// [`OneWire`](oxiflipper_kit::OneWire) or [`Power`](oxiflipper_kit::Power). The answer has nothing more where nothing is
-/// said here.
+/// [`I2c`](oxiflipper_kit::I2c), [`Spi`](oxiflipper_kit::Spi), [`Serial`](oxiflipper_kit::Serial) or
+/// [`Power`](oxiflipper_kit::Power). The answer has nothing more where nothing is said here.
 ///
 /// It goes right after a [`Request::Wired`](crate::Request::Wired).
 ///
@@ -112,14 +111,6 @@ pub enum Wired<'a> {
     /// The answer has how many of the bytes there was room for, as a `u16`.
     Write(SerialPort, &'a [u8]),
     Close(SerialPort),
-    OpenOneWire(Pin),
-    /// The answer has the bytes that were read.
-    OneWire {
-        write: &'a [u8],
-        read: u16,
-    },
-    /// The answer has the number of a chip, or none.
-    Next(Option<[u8; 8]>),
     PowerOn,
     RestartPower {
         off: u32,
@@ -191,6 +182,8 @@ pub enum PinNews<'a> {
     OnBus(Row<'a, OnBus>),
     Sent(Part, u8),
     Flawed(u8, Flaw),
+    /// A command for the chip on 1-Wire that the device is.
+    Told(u8, &'a [u8]),
 }
 
 impl<'a> PinNews<'a> {
@@ -206,6 +199,7 @@ impl<'a> PinNews<'a> {
             News::OnBus(heard) => Self::OnBus(Row::new(heard)?),
             News::Sent(part, channel) => Self::Sent(part, channel),
             News::Flawed(channel, flaw) => Self::Flawed(channel, flaw),
+            News::Told(code, bytes) => Self::Told(code, bytes),
             _ => return None,
         })
     }
@@ -225,6 +219,7 @@ impl<'a> PinNews<'a> {
             Self::OnBus(heard) => hear(News::OnBus(heard.copy_to(&mut [OnBus::Start; OnBus::MOST]))),
             Self::Sent(part, channel) => hear(News::Sent(part, channel)),
             Self::Flawed(channel, flaw) => hear(News::Flawed(channel, flaw)),
+            Self::Told(code, bytes) => hear(News::Told(code, bytes)),
         }
     }
 }
@@ -256,12 +251,9 @@ crosses_as!(Wired<'a> {
     23 => OpenSerial(port, ways, settings),
     24 => Write(port, bytes),
     25 => Close(port),
-    26 => OpenOneWire(pin),
-    27 => OneWire { write, read },
-    28 => Next(after),
-    29 => PowerOn,
-    30 => RestartPower { off },
-    31 => IsPowerOn,
+    26 => PowerOn,
+    27 => RestartPower { off },
+    28 => IsPowerOn,
 });
 
 crosses_as!(PinNews<'a> {
@@ -274,6 +266,7 @@ crosses_as!(PinNews<'a> {
     6 => OnBus(heard),
     7 => Sent(part, channel),
     8 => Flawed(channel, flaw),
+    9 => Told(code, bytes),
 });
 
 impl Crosses<'_> for Pin {

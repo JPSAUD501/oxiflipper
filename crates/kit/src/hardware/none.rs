@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_bluetooth::Beacon;
-use oxiflipper_signal::{Level, Pulse};
+use oxiflipper_signal::{Carrier, Level, Pulse};
 
 use crate::{
-    BitShape, Bluetooth, BluetoothRole, Came, ContactKeys, Drive, Family, Frequency, Hardware, I2c, I2cAddress,
-    I2cStep, Infrared, KeyRole, Lasts, Layer, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal, Rfid, Role,
-    Sent, Serial, SerialPort, SerialSettings, Shift, Spi, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb,
-    UsbRole,
+    Band, BitShape, Bluetooth, BluetoothRole, Buttons, Came, ContactKeys, Drive, Family, Frequency, Hardware, I2c,
+    I2cAddress, I2cStep, Infrared, KeyRole, Lasts, Layer, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal,
+    Region, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift, Spi, SpiSettings, SubGhz, Technology,
+    Terminal, Tuning, Usb, UsbRole, Which, WireChip, WireTalk,
     hid::Report,
+    ibutton::Speed,
     infrared::Signal,
     nfc,
-    rfid::{Card, t5577},
-    subghz::{Name, Preset, Strength},
+    rfid::{Card, Demodulation, em4305, t5577},
+    subghz::{Key, Name, Preset, Step, Strength},
 };
 
 /// For where no driver answers: nothing is there, and all that begins something is [`Refusal::NotPossible`].
@@ -96,6 +97,10 @@ impl Infrared for NoHardware {
     fn listen_raw(&mut self, _: u32) -> Result<(), Refusal> {
         REFUSED
     }
+
+    fn send_made(&mut self, _: Carrier, _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
 }
 
 impl SubGhz for NoHardware {
@@ -123,8 +128,8 @@ impl SubGhz for NoHardware {
         Err(Refusal::NotPossible)
     }
 
-    fn may_send(&mut self, _: u32) -> Result<(), Refusal> {
-        REFUSED
+    fn may_send(&mut self, _: u32) -> Result<Band, Refusal> {
+        Err(Refusal::NotPossible)
     }
 
     fn frequency(&mut self, _: usize) -> Option<Frequency> {
@@ -137,6 +142,26 @@ impl SubGhz for NoHardware {
 
     fn has(&mut self, _: Radio) -> bool {
         false
+    }
+
+    fn region(&mut self) -> Option<Region> {
+        None
+    }
+
+    fn send_made(&mut self, _: &Tuning, _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn buttons(&mut self, _: &str) -> Result<Buttons, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn press_file(&mut self, _: &str, _: Key, _: Step, _: Radio, _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn mirror(&mut self, _: Option<Pin>) -> Result<(), Refusal> {
+        REFUSED
     }
 }
 
@@ -216,6 +241,42 @@ impl Rfid for NoHardware {
     }
 
     fn send_pulses(&mut self, _: &[Pulse], _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn read_only(&mut self, _: Demodulation) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn record(&mut self, _: &str, _: Carrier) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn play(&mut self, _: &str, _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn listen(&mut self, _: Carrier) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn ask(&mut self, _: Carrier, _: &[Pulse]) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn be_pulses(&mut self, _: &[Pulse], _: Lasts) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn write_em4305(&mut self, _: &em4305::Image) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn write_blocks(&mut self, _: &[t5577::Block], _: t5577::Password) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn lock_block(&mut self, _: t5577::Block, _: t5577::Password) -> Result<(), Refusal> {
         REFUSED
     }
 }
@@ -409,6 +470,26 @@ impl OneWire for NoHardware {
 
     fn next(&mut self, _: Option<[u8; 8]>) -> Result<Option<[u8; 8]>, Refusal> {
         Err(Refusal::NotPossible)
+    }
+
+    fn talk(&mut self, _: WireTalk, _: &[u8], _: &mut [u8]) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn bit(&mut self, _: bool, _: Speed) -> Result<bool, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn next_of(&mut self, _: Which, _: Option<[u8; 8]>) -> Result<Option<[u8; 8]>, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn be(&mut self, _: Pin, _: WireChip<'_>) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn answer(&mut self, _: u8, _: &[u8]) -> Result<(), Refusal> {
+        REFUSED
     }
 }
 

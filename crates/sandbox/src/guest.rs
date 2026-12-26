@@ -3,14 +3,14 @@
 use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
-    Bad, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, NO_MORE,
-    REQUEST, Reader, Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply, read_facts, read_samples,
-    read_strokes, show,
+    BLOCKS, Bad, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_MADE, LONGEST_NAME, LONGEST_SAMPLES,
+    LONGEST_STROKES, NO_MORE, REQUEST, Reader, Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply,
+    read_facts, read_pulses, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Canvas, Fact, Frame, Key, Line, Moment, Scroll, Signal, Text, Touch, Turn, View};
 use oxiflipper_kit::{
-    Battery, Clock, Device, Entry, LONGEST_LOG, Language, Leaves, LogLevel, NOTES, Naming, News, Note, Rights, SAMPLES,
-    STROKES, Sound, Stroke, Trouble, Units, bluetooth::Name,
+    Battery, Block, Clock, Device, Entry, LONGEST_LOG, Language, Leaves, LogLevel, MADE, NOTES, Naming, News, NoKey,
+    Note, Part, Rights, SAMPLES, SLOTS, STROKES, Sound, Stroke, Trouble, Units, bluetooth::Name, signal::Pulse,
 };
 
 use crate::{
@@ -20,6 +20,7 @@ use crate::{
     files::{Files, Piece, Pieces},
     guard::{Guard, Press},
     hardware::{self, Asks},
+    secrets::Slots,
 };
 
 /// How long an app sleeps at least, in milliseconds. The display does not show more pictures than that.
@@ -163,7 +164,7 @@ impl Last {
         // Where a held OK does nothing of its own, a slow press is still a press.
         let held = frame.held().filter(|_| touch == Touch::Hold(Key::Ok));
         let meaning = held.or_else(|| frame.meaning(key)).filter(|_| is_ok || key != Key::Ok);
-        meaning.map_or(Press::default(), |meaning| Press { sends: meaning.sends })
+        meaning.map_or(Press::default(), |meaning| Press { sends: meaning.sends, commits: meaning.commits })
     }
 }
 
@@ -181,7 +182,7 @@ pub struct Guest<'s, C, F, S, D, H = NoDrivers> {
     guard: Guard,
 }
 
-impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
+impl<'s, C: Cage, F: Files, S: Sound, D: Device + Slots> Guest<'s, C, F, S, D> {
     /// The first thing to tell it is [`Event::Open`]. The screen is for this app from here on.
     ///
     /// Whoever has the speaker knows what is on the display, so `sound` takes nothing while something else is. The same is
@@ -201,7 +202,7 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
     }
 }
 
-impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H> {
+impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F, S, D, H> {
     pub const fn drivers(&mut self) -> &mut H {
         &mut self.drivers
     }
@@ -288,6 +289,17 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
         strokes.inspect_err(|end| over(&mut self.screen.0.borrow_mut(), &mut self.device, *end))
     }
 
+    /// Asks the app for the next pulses of the signal that it makes with this part, as many as there is room for, which is at
+    /// most [`MADE`]. [`Making`](oxiflipper_kit::Making) says when, and for how many. None is the end of the signal.
+    pub async fn pulses<'i>(&mut self, now: Now, part: Part, into: &'i mut [Pulse]) -> Result<&'i [Pulse], End> {
+        let most = into.len().min(MADE) as u8;
+        let length = self.answer(Event::Pulses { part, most }, None, now).await?;
+        let mut bytes = [0; LONGEST_MADE];
+        let given = copy(&mut self.cage, &mut bytes, length);
+        let pulses = given.and_then(|bytes| read_pulses(bytes, into).map_err(|Bad| End::Nonsense));
+        pulses.inspect_err(|end| over(&mut self.screen.0.borrow_mut(), &mut self.device, *end))
+    }
+
     /// How long its answer is, which is on the desk now.
     async fn answer(&mut self, event: Event<'_>, news: Option<&News<'_>>, now: Now) -> Result<usize, End> {
         {
@@ -357,11 +369,15 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
                 Wants::Answer(length) => {
                     let request = asked(copy(&mut self.cage, &mut request, length)?)?;
                     let length = if let Some(asks) = Asks::of(request)? {
-                        let press = || self.screen.0.borrow().press(event, turn);
-                        hardware::act(&mut self.cage, &mut self.drivers, &mut self.guard, press, asks).await
+                        let screen = self.screen;
+                        let press = || screen.0.borrow().press(event, turn);
+                        let Self { cage, files, drivers, guard, .. } = self;
+                        hardware::act(cage, files, drivers, guard, press, asks).await
                     } else if let Some(heard) = hear(&mut self.sound, request) {
                         heard.answer(&mut self.cage)
                     } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {
+                        length
+                    } else if let Some(length) = crypt(&mut self.cage, &mut self.device, request).await? {
                         length
                     } else {
                         act(&mut self.cage, &mut self.files, request).await?
@@ -522,9 +538,32 @@ fn serve(cage: &mut impl Cage, device: &mut impl Device, request: Request<'_>) -
             let time = device.micros();
             return Some(with_reply(cage, |to| to.put(time)));
         }
+        Request::OwnKey => {
+            let key = device.own_key();
+            return Some(with_reply(cage, |to| {
+                to.put(key.err());
+                to.put(key.unwrap_or_default());
+            }));
+        }
         _ => return None,
     }
     Some(answer(cage, Ok(())))
+}
+
+/// The same for the keys inside the chip, which take a while.
+async fn crypt(cage: &mut impl Cage, slots: &mut impl Slots, request: Request<'_>) -> Result<Option<usize>, End> {
+    let Request::UseSlot { slot, crypt, start, blocks } = request else { return Ok(None) };
+    let mut room = [Block::default(); BLOCKS];
+    let (whole, rest) = blocks.as_chunks();
+    let room = room.get_mut(..whole.len()).filter(|_| rest.is_empty()).ok_or(End::Nonsense)?;
+    room.copy_from_slice(whole);
+    let done = if SLOTS.contains(&slot) { slots.work(slot, crypt, &start, room).await } else { Err(NoKey::Empty) };
+    Ok(Some(with_reply(cage, |to| {
+        to.put(done.err());
+        if done.is_ok() {
+            to.raw(room.as_flattened());
+        }
+    })))
 }
 
 /// Does what the app asked for, and says how long the answer is that is on the desk now.
@@ -571,7 +610,7 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             }
             saved
         }
-        // Only `Asked` waits for the first two, and `hardware`, `hear` and `serve` took the others.
+        // Only `Asked` waits for the first two, and `hardware`, `hear`, `serve` and `crypt` took the others.
         Request::Piece(_)
         | Request::Keep
         | Request::Play(_)
@@ -592,9 +631,15 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::Micros
         | Request::Stop(_)
         | Request::KeepSending(_)
+        | Request::OnAir(_)
         | Request::Nfc(_)
+        | Request::Rfid(_)
+        | Request::ContactKey(_)
+        | Request::OneWire(_)
         | Request::Wired(_)
-        | Request::Bluetooth(_) => return Err(End::Nonsense.into()),
+        | Request::Bluetooth(_)
+        | Request::OwnKey
+        | Request::UseSlot { .. } => return Err(End::Nonsense.into()),
         Request::Size { name } => {
             let size = files.size(name).await;
             if let Ok(size) = size {

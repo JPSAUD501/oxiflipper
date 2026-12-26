@@ -64,8 +64,7 @@ impl Tokens {
     }
 }
 
-/// Unpacks a stream of heatshrink that has nothing before it, with a window of any size. A [`Memory`](crate::Memory) is
-/// not needed.
+/// Unpacks a stream of heatshrink that has nothing before it, with a window of any size.
 #[derive(Clone, Debug)]
 pub struct Heatshrink {
     tokens: Tokens,

@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::BTreeMap;
+
+use aes::{
+    Aes256,
+    cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit},
+};
 use oxiflipper_design::Line;
 use oxiflipper_kit::{
-    BEATS, Battery, BatteryDetails, Deed, Device, Fact, Glow, LogLevel, Modules, Naming, NoRandom, Rgb, Rights, Units,
+    BEATS, Battery, BatteryDetails, Block, Crypt, Deed, Device, Fact, Glow, LogLevel, Modules, Naming, NoKey, NoRandom,
+    Rgb, Rights, SLOTS, Units,
 };
 
 /// The light, the motor, the light of the display, the battery and the chip's random numbers. It writes down what an app
@@ -21,6 +28,10 @@ pub struct Body {
     /// None is that the chip that counts the battery does not answer.
     pub details: Option<BatteryDetails>,
     pub modules: Modules,
+    /// What the app gets for a key of its own. None is that the device does not answer.
+    pub own_key: Option<[u8; 32]>,
+    /// The keys inside the chip, by their slot. A new device has none that an app may use.
+    pub slots: BTreeMap<u8, [u8; 32]>,
     given: usize,
     glow: Option<Glow>,
     backlight: Option<u8>,
@@ -75,6 +86,7 @@ impl Body {
             fits: 2005,
             health: 95,
         });
+        let (own_key, slots) = (Some([0x5A; 32]), BTreeMap::new());
         Self {
             battery,
             units,
@@ -83,6 +95,8 @@ impl Body {
             random,
             details,
             modules: Modules::default(),
+            own_key,
+            slots,
             given: 0,
             glow: None,
             backlight: None,
@@ -218,6 +232,35 @@ impl Device for Hands<'_> {
     /// Everything that an app does takes no time here.
     fn micros(&mut self) -> u32 {
         self.now.wrapping_mul(1000)
+    }
+
+    fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
+        self.body.own_key.ok_or(NoKey::Silent)
+    }
+
+    fn use_slot(&mut self, slot: u8, crypt: Crypt, start: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        let Some(key) = self.body.slots.get(&slot).filter(|_| SLOTS.contains(&slot)) else {
+            blocks.fill(Block::default());
+            return Err(NoKey::Empty);
+        };
+        let (cipher, mut last) = (Aes256::new(&(*key).into()), *start);
+        let mix = |block: &mut Block, with: Block| block.iter_mut().zip(with).for_each(|(byte, with)| *byte ^= with);
+        for block in blocks {
+            let before = *block;
+            match crypt {
+                Crypt::Encrypt => {
+                    mix(block, last);
+                    cipher.encrypt_block(block.into());
+                    last = *block;
+                }
+                Crypt::Decrypt => {
+                    cipher.decrypt_block(block.into());
+                    mix(block, last);
+                    last = before;
+                }
+            }
+        }
+        Ok(())
     }
 }
 

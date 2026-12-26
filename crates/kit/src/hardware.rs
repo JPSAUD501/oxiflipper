@@ -4,6 +4,7 @@ mod bluetooth;
 mod buses;
 mod contact_key;
 mod infrared;
+mod making;
 mod news;
 mod nfc;
 mod none;
@@ -13,6 +14,7 @@ mod rfid;
 mod subghz;
 mod terminal;
 mod usb;
+mod wire_talk;
 
 pub use bluetooth::{AppIdentity, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService};
 pub use buses::{
@@ -21,15 +23,17 @@ pub use buses::{
 };
 pub use contact_key::{ContactKey, ContactKeys, KeyRole};
 pub use infrared::Infrared;
-pub use news::{Ending, News};
+pub use making::{MADE, Making};
+pub use news::{Ending, News, Try};
 pub use nfc::{Came, CardId, Family, LONGEST_COMMAND, Layer, Nfc, NfcCard, Role, Technology};
 pub use none::NoHardware;
 pub use pins::{BitShape, Drive, PULSES, Pin, Pins, Pull, Shift};
 pub use refusal::{Ban, By, Missing, Refusal};
 pub use rfid::Rfid;
-pub use subghz::{Frequency, Radio, Sent, SubGhz, Tuning};
+pub use subghz::{Band, Buttons, Frequency, Radio, Region, Sent, SubGhz, Tuning};
 pub use terminal::Terminal;
 pub use usb::{DiskIdentity, Endpoint, EndpointKind, Request, Usb, UsbClass, UsbInterface, UsbRole, Way};
+pub use wire_talk::{Which, WireChip, WireTalk};
 
 use crate::{Right, Rights};
 

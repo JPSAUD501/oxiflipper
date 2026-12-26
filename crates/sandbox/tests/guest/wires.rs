@@ -218,7 +218,6 @@ fn what_the_pins_cannot_do_never_gets_to_the_driver() {
         Wired::OpenSpi(SpiSettings { bits: 99, ..spi }),
         Wired::Spi { write: &[], read: u16::MAX, goes_on: false },
         Wired::OpenSerial(SerialPort::Main, Ways::Both, SerialSettings::new(0)),
-        Wired::OneWire { write: &[], read: u16::MAX },
     ];
     let begins = [(DRIVE, Ok(())), (Wired::OpenSpi(spi), Ok(()))];
     let impossible = refused.map(|wired| (wired, Err(Refusal::NotPossible)));

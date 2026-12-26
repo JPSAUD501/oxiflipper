@@ -164,6 +164,16 @@ impl Image {
         (count > 0).then_some(Self { blocks, count: count + 1 })
     }
 
+    /// The [`blocks`](Self::blocks) of an image, as they are. None when the first one does not say how many come after it,
+    /// or asks for a password.
+    pub fn of_blocks(blocks: &[u32]) -> Option<Self> {
+        let (first, data) = blocks.split_first()?;
+        let is_whole = (first >> 5 & 7) as usize == data.len() && first & HAS_PASSWORD == 0 && !data.is_empty();
+        let mut image = Self { blocks: [0; BLOCKS], count: blocks.len() as u8 };
+        image.blocks.get_mut(..blocks.len())?.copy_from_slice(blocks);
+        is_whole.then_some(image)
+    }
+
     /// The blocks from the first one, which says how the card sends.
     pub fn blocks(&self) -> &[u32] {
         &self.blocks[..self.count.into()]
@@ -248,6 +258,30 @@ pub fn write_block(page: Page, at: u8, data: u32, is_locked: bool, password: Pas
     write.steps[0] = Step { page, at, data, is_locked, password };
     write.count = 1;
     (at < count).then_some(write)
+}
+
+/// What goes into one place of a chip.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Block {
+    pub page: Page,
+    pub at: u8,
+    pub data: u32,
+}
+
+/// Writes only these blocks, in this order, and leaves the others as they are. None of them is locked.
+///
+/// `password` is the one that the card has at the start, and it is sent with each of them. So a new block 7 or a new
+/// password bit in block 0 comes last, because a card that has taken it wants the next one with the new password.
+///
+/// None for no blocks, for more than nine, and for one that the page does not have.
+pub fn write_blocks(blocks: &[Block], password: Password) -> Option<Write> {
+    let mut write = Write::EMPTY;
+    for (step, block) in write.steps.get_mut(..blocks.len())?.iter_mut().zip(blocks) {
+        let Block { page, at, data } = *block;
+        *step = *write_block(page, at, data, false, password)?.steps.first()?;
+    }
+    write.count = blocks.len() as u8;
+    (write.count > 0).then_some(write)
 }
 
 /// How long the field is off before the next password is tried, in milliseconds.
