@@ -179,8 +179,13 @@ fn a_long_shelf_goes_by_whole_and_in_order() {
         is_at(&mut device, number);
         card.press(&mut device, &[Key::Down]);
     }
-    // It goes round, and back the same way.
+    // The remotes that come with it end the tab. Then it goes round, and back the same way.
+    let is_at_the_end = |device: &mut Device| assert_eq!(selected(device, 41), "Universal");
+    is_at_the_end(&mut device);
+    card.press(&mut device, &[Key::Down]);
     is_at(&mut device, 0);
+    card.press(&mut device, &[Key::Up]);
+    is_at_the_end(&mut device);
     for number in (0..=40).rev() {
         card.press(&mut device, &[Key::Up]);
         is_at(&mut device, number);

@@ -16,11 +16,11 @@ use oxiflipper_design::{
     Alphabet, Icon, Key, Keyboard, LONGEST, Line, Scroll, Signal, Text, Touch, Typing, leap, step,
 };
 use oxiflipper_protocol::oxi::{
-    FileCopyResult, FileDeleteResult, FileMoveResult, FileRows, FileUnpackResult, JobFound, OnTaken, Operation,
-    ProblemCode, Request, TrashEmptyResult, TrashRestoreResult,
+    FileCopyResult, FileDeleteResult, FileMoveResult, FilePackResult, FileRows, FileUnpackResult, JobFound, OnTaken,
+    Operation, ProblemCode, Request, TrashEmptyResult, TrashRestoreResult,
 };
 use oxiflipper_storage::Info;
-use oxiflipper_trash::{Kept, Measured, join, split};
+use oxiflipper_trash::{Kept, Measured, archive_end, join, split};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, End, Ending, Entry, Errand, Kinds, Nature,
     NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
@@ -29,6 +29,8 @@ use oxiflipper_ui::{
     words::{card, common},
 };
 
+mod disk;
+mod follow;
 mod job;
 mod list;
 mod menu;
@@ -43,7 +45,7 @@ mod worker;
 use job::{Job, Now, State, Task};
 use list::{Act, Kind, List, On, Seek};
 use menu::{Do, Menu, Of};
-use names::{ending, ends_with};
+use names::{ending, ends_with, image_of, is_image, split_image};
 use reader::Reader;
 pub use rows::From;
 use rows::Row;
@@ -245,18 +247,19 @@ fn levels(folder: &str) -> usize {
     folder.matches('/').count().saturating_sub(1)
 }
 
-/// A path that a program gave: its other name for the card is the same card.
+/// The names of the storages for a program, and where each is on the card. Momentum moved what was in the memory of the
+/// device to a folder too, and gives that one the old name.
+const STORAGES: [(&str, &str); 3] = [(CARD, CARD), ("/any", CARD), ("/int", "/ext/.int")];
+
+/// Where on the card a path is that a program gave.
 fn on_card(path: &str) -> Result<Line, ProblemCode> {
     let path = path.trim_end_matches('/');
-    let path = match path.strip_prefix("/any") {
-        Some(rest) => Line::from_format(format_args!("{CARD}{rest}")),
-        None => Line::whole(path).ok_or(ProblemCode::Invalid)?,
-    };
-    match path.as_str().strip_prefix(CARD) {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => Ok(path),
-        _ if path.as_str().starts_with("/int") => Err(ProblemCode::Unsupported),
-        _ => Err(ProblemCode::Invalid),
-    }
+    let of = |(name, place)| Some((place, path.strip_prefix(name)?));
+    let (place, rest): (&str, &str) = STORAGES.into_iter().find_map(of).ok_or(ProblemCode::Invalid)?;
+    let whole = Line::from_format(format_args!("{place}{rest}"));
+    let is_whole = whole.as_str().len() == place.len() + rest.len();
+    let is_inside = rest.is_empty() || rest.starts_with('/');
+    (is_whole && is_inside).then_some(whole).ok_or(ProblemCode::Invalid)
 }
 
 /// On the name, before its ending.
@@ -320,12 +323,18 @@ impl Files {
 
     fn shows(&self, kind: Kind) -> Show {
         let files = match (kind, &self.why) {
+            // An image is a folder too, but there is none in another one.
+            (Kind::Place(_), _)
+                if image_of(self.path.as_str()).is_none() && split_image(self.folder.as_str()).is_none() =>
+            {
+                Kinds::new(&[names::IMAGE]).unwrap_or_default()
+            }
             (Kind::Place(_), _) => Kinds::none(),
             (Kind::Pick, Why::Pick(pick)) => pick.files.clone(),
             _ => Kinds::new(&[Kinds::ANY]).unwrap_or_default(),
         };
         let without = match kind {
-            Kind::Place(_) if self.is_folder => self.path.clone(),
+            Kind::Place(_) if self.is_folder || is_image(self.path.as_str()) => self.path.clone(),
             _ => Line::default(),
         };
         Show { order: self.order, hidden: self.hidden, files, without }
@@ -342,7 +351,7 @@ impl Files {
     /// Opens the folder over this one, on the row of this one.
     fn go_up(&mut self, kind: Kind) -> Step {
         let folder = self.folder.clone();
-        self.mark(folder.as_str(), true);
+        self.mark(folder.as_str(), !is_image(folder.as_str()));
         self.folder = Line::of(split(folder.as_str()).0);
         self.depth = self.depth.saturating_sub(1);
         self.open_list(kind, Seek::Mark);
@@ -392,15 +401,18 @@ impl Files {
         let of = match self.source {
             Source::Trash { .. } => Of::InTrash,
             _ if self.is_folder => Of::Folder { is_root: self.path.as_str() == CARD },
-            _ => Of::File { opens, is_archive: ends_with(self.path.as_str(), ".tar") },
+            _ => Of::File { opens, is_archive: archive_end(self.path.as_str()).is_some() },
         };
-        Menu::new(of, is_favorite)
+        // The other areas know nothing of what is in an image.
+        Menu::new(of, image_of(self.path.as_str()).is_none().then_some(is_favorite))
     }
 
     /// Whether an area, or a mod, is there for it.
     fn opens(&self, mut cards: impl Iterator<Item = &'static Card>) -> bool {
-        cards.any(|card| card.opens(self.path.as_str()))
-            || names::kind_of(self.path.as_str()).is_some_and(|kind| kind.of_mod.is_some())
+        image_of(self.path.as_str()).is_none()
+            && (is_image(self.path.as_str())
+                || cards.any(|card| card.opens(self.path.as_str()))
+                || names::kind_of(self.path.as_str()).is_some_and(|kind| kind.of_mod.is_some()))
     }
 
     fn target(&self) -> Target {
@@ -518,8 +530,24 @@ impl Files {
         if matches!(self.why, Why::Browse) { After::Menu } else { After::Out(Outcome::NotDone(code)) }
     }
 
+    /// Whether what is on the screen would be written in a disk image.
+    pub(crate) fn writes_in_image(&self) -> bool {
+        let path = match &self.screen {
+            Screen::Job(job) if !job.to.as_str().is_empty() => &job.to,
+            Screen::Typing { naming: Naming::NewFolder(_), .. } => return split_image(self.folder.as_str()).is_some(),
+            Screen::Note(Note::NotSaved(_, Naming::NewFolder(_)), _) => {
+                return split_image(self.folder.as_str()).is_some();
+            }
+            _ => &self.path,
+        };
+        image_of(path.as_str()).is_some()
+    }
+
     /// The card is in the way of the screen that is on, which stays as it is under that.
     fn card_trouble(&self, code: ProblemCode) -> Option<CardTrouble> {
+        if matches!(code, ProblemCode::Full | ProblemCode::FolderFull) && self.writes_in_image() {
+            return None;
+        }
         let title = match &self.screen {
             Screen::List(List { kind: Kind::Pick, .. }) if let Why::Pick(pick) = &self.why => pick.title.clone(),
             Screen::List(_) | Screen::Answer { .. } => Title::Ours(FILES),
@@ -591,6 +619,10 @@ impl Files {
         Change::Opened.into()
     }
 
+    fn moves(&self, to: &Line, merges: bool) -> Task {
+        Task::Move { merges, is_copy: image_of(self.path.as_str()) != image_of(to.as_str()) }
+    }
+
     /// Puts it in the folder that is open, under this name.
     fn place(&mut self, act: Act, to: Option<Line>, around: &mut Us<'_, '_>) -> Step {
         let Some(to) = to else {
@@ -599,7 +631,7 @@ impl Files {
         };
         let task = match act {
             Act::Copy => Task::Copy,
-            Act::Move => Task::Move { merges: false },
+            Act::Move => self.moves(&to, false),
             Act::Unpack => Task::Unpack,
         };
         self.begin_job(task, to, around)
@@ -630,7 +662,8 @@ impl Files {
         if let Some((name, is_folder, id)) = thing {
             let row = selected - front;
             return match kind {
-                Kind::Browse | Kind::Place(_) | Kind::Pick if is_folder => self.enter(name.as_str(), kind),
+                Kind::Browse | Kind::Pick if is_folder => self.enter(name.as_str(), kind),
+                Kind::Place(_) => self.enter(name.as_str(), kind),
                 Kind::Pick => match join(self.folder.as_str(), name.as_str()) {
                     Some(path) => Step::Give(Answer::Path(path)),
                     None => {
@@ -638,7 +671,7 @@ impl Files {
                         Change::Opened.into()
                     }
                 },
-                Kind::Browse | Kind::Place(_) => {
+                Kind::Browse => {
                     let Some(path) = join(self.folder.as_str(), name.as_str()) else {
                         self.screen = Screen::Note(Note::TooLong, After::Folder(Seek::Row(row)));
                         return Change::Opened.into();
@@ -667,7 +700,7 @@ impl Files {
             Kind::Place(act) => {
                 let name = split(self.path.as_str()).1;
                 // An archive goes into a folder with its name.
-                let end = if act == Act::Unpack { ending(name).len() } else { 0 };
+                let end = archive_end(name).filter(|_| act == Act::Unpack).map_or(0, str::len);
                 let to = join(self.folder.as_str(), &name[..name.len() - end]);
                 return self.place(act, to, around);
             }
@@ -713,9 +746,19 @@ impl Files {
         }
         let name = Line::of(split(self.path.as_str()).1);
         match chosen {
+            Do::Open if is_image(self.path.as_str()) => {
+                (self.depth, self.under) = match self.source {
+                    Source::Results(row) => (0, Under::Results(row)),
+                    // Back leads to where it was chosen.
+                    _ if self.begin == Begin::Item => (0, Under::Out),
+                    _ => (self.depth + 1, self.under),
+                };
+                self.folder = self.path.clone();
+                self.open_list(Kind::Browse, Seek::Start);
+            }
             Do::Open => return Step::Go(Route::File(self.path.clone())),
             Do::Move => {
-                let spot = Spot::new("settings.home.favorites").on_row(favorite.unwrap_or(0));
+                let spot = Spot::new("home.edit.favorites").on_row(favorite.unwrap_or(0));
                 return Step::Go(Route::Spot(spot));
             }
             Do::SdCard => return Step::Go(Route::to("settings.card")),
@@ -858,7 +901,9 @@ impl Files {
         match (task, self.source) {
             (Task::Rename, _) => self.back_to_menu(),
             (Task::Restore(_), Source::Trash { row, .. }) => self.go_to_it(Under::Trash(row)),
-            (Task::Copy | Task::Move { .. } | Task::Unpack | Task::Restore(_), _) => self.go_to_it(Under::Out),
+            (Task::Copy | Task::Move { .. } | Task::Unpack | Task::Pack | Task::Restore(_), _) => {
+                self.go_to_it(Under::Out)
+            }
             (Task::ToTrash | Task::Delete | Task::Remove(_) | Task::Empty, _) => self.go_from_it(),
         }
     }
@@ -950,6 +995,10 @@ impl Files {
             Told::Found(Found::Count(count)) => job.number = count,
             Told::Found(Found::Freed { bytes, left }) => (job.bytes, job.number) = (bytes, left),
             Told::Found(Found::Missing(bytes)) => job.bytes = bytes,
+            Told::Found(Found::Waits(is_out)) => {
+                job.state = if is_out { State::Waiting } else { State::BEGINS };
+                return if is_out { Change::Opened } else { Change::Progress }.into();
+            }
             Told::Found(_) => {}
             Told::Over(Ending::Done) => {
                 job.state = State::Done;
@@ -961,7 +1010,10 @@ impl Files {
                     if let Task::Move { .. } = task {
                         // Nothing says it to the person when no more changes can wait. Its row leads to nowhere then, and
                         // says so.
-                        let _ = around.favorites().moved(&self.path, &path, is_folder);
+                        let _ = match image_of(path.as_str()) {
+                            Some(_) => around.favorites().remove(&self.target()).map(|_| ()),
+                            None => around.favorites().moved(&self.path, &path, is_folder),
+                        };
                     }
                     self.take(path, is_folder, self.source);
                     if let (Task::Restore(_), Some(row)) = (task, favorite) {
@@ -1174,6 +1226,7 @@ impl Area for Files {
             Operation::TrashList,
             Operation::TrashRestore,
             Operation::TrashEmpty,
+            Operation::FilePack,
         ],
         guests: &[],
     };
@@ -1259,6 +1312,7 @@ impl Area for Files {
             Screen::Answer { .. } => Says::Signal(Signal::Done),
             Screen::Job(job) => match job.state {
                 State::Going { .. } => Says::Signal(Signal::Working),
+                State::Waiting => Says::Signal(Signal::Waiting),
                 State::Stopped => Says::Nothing,
                 State::Done => Says::Signal(Signal::Done),
                 State::Failed(_) => Says::Signal(Signal::Failed),
@@ -1587,11 +1641,15 @@ impl Area for Files {
                 job(on_card(request.path)?.as_str(), Task::Copy, on_card(request.to)?, request.on_taken)
             }
             Request::FileMove(request) => {
-                let task = Task::Move { merges: request.merge };
-                job(on_card(request.path)?.as_str(), task, on_card(request.to)?, request.on_taken)
+                let (path, to) = (on_card(request.path)?, on_card(request.to)?);
+                let task = new(path.as_str(), Screen::Menu).moves(&to, request.merge);
+                job(path.as_str(), task, to, request.on_taken)
             }
             Request::FileUnpack(request) => {
                 job(on_card(request.path)?.as_str(), Task::Unpack, on_card(request.to)?, OnTaken::Refuse)
+            }
+            Request::FilePack(request) => {
+                job(on_card(request.path)?.as_str(), Task::Pack, on_card(request.to)?, OnTaken::Refuse)
             }
             Request::FileDelete(request) => {
                 let task = if request.for_good { Task::Delete } else { Task::ToTrash };
@@ -1632,6 +1690,7 @@ impl Area for Files {
                     Task::Copy => JobFound::FileCopy(FileCopyResult { path }),
                     Task::Move { .. } => JobFound::FileMove(FileMoveResult { path, renamed: *number }),
                     Task::Unpack => JobFound::FileUnpack(FileUnpackResult { files: *number }),
+                    Task::Pack => JobFound::FilePack(FilePackResult { files: *number }),
                     Task::ToTrash => JobFound::FileDelete(FileDeleteResult { number: *number }),
                     Task::Delete => JobFound::FileDelete(FileDeleteResult { number: 0 }),
                     Task::Restore(_) => JobFound::TrashRestore(TrashRestoreResult { path }),

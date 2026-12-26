@@ -81,6 +81,7 @@ message Request {
     TrashList trash_list = 26;
     TrashRestore trash_restore = 27;
     TrashEmpty trash_empty = 28;
+    FilePack file_pack = 29;
     LookThemes look_themes = 40;
     LookCheck look_check = 41;
     LookUse look_use = 42;
@@ -450,6 +451,7 @@ message Job {
       FileRows trash_list = 26;
       TrashRestoreResult trash_restore = 27;
       TrashEmptyResult trash_empty = 28;
+      FilePackResult file_pack = 29;
       LookThemesResult look_themes = 40;
       LookCheckResult look_check = 41;
       LookUseResult look_use = 42;

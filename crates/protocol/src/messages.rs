@@ -4049,7 +4049,7 @@ pub mod oxi {
         /// The whole path that it gets, with its name.
         pub to: &'a str,
         pub on_taken: OnTaken,
-        /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number.
+        /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number. Not between the card and a disk image.
         pub merge: bool,
     }
 
@@ -4081,7 +4081,7 @@ pub mod oxi {
         }
     }
 
-    /// Takes the files out of a .tar archive.
+    /// Takes the files out of an archive: .tar, .tar.gz, .tgz or .ths.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileUnpack<'a> {
         pub path: &'a str,
@@ -4115,7 +4115,7 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileDelete<'a> {
         pub path: &'a str,
-        /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash is answered with UNSUPPORTED.
+        /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash, or in a disk image, is answered with UNSUPPORTED.
         pub for_good: bool,
     }
 
@@ -4214,6 +4214,36 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.freed_kilobytes));
             to.number(2, u64::from(self.left));
+        }
+    }
+
+    /// Puts a file, or a folder with all that is in it, into a new .tar archive, which "file.unpack" opens. It is not packed any smaller. When it stops halfway, nothing of the archive is left.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FilePack<'a> {
+        pub path: &'a str,
+        /// The whole path of the archive, with its name.
+        pub to: &'a str,
+    }
+
+    impl<'a> Read<'a> for FilePack<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.to = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FilePackResult {
+        pub files: u32,
+    }
+
+    impl Write for FilePackResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.files));
         }
     }
 
@@ -8224,6 +8254,7 @@ pub mod oxi {
         TrashList(TrashList),
         TrashRestore(TrashRestore),
         TrashEmpty(TrashEmpty),
+        FilePack(FilePack<'a>),
         LookThemes(LookThemes<'a>),
         LookCheck(LookCheck<'a>),
         LookUse(LookUse<'a>),
@@ -8394,6 +8425,7 @@ pub mod oxi {
                 26 => Self::TrashList(value.message()?),
                 27 => Self::TrashRestore(value.message()?),
                 28 => Self::TrashEmpty(value.message()?),
+                29 => Self::FilePack(value.message()?),
                 40 => Self::LookThemes(value.message()?),
                 41 => Self::LookCheck(value.message()?),
                 42 => Self::LookUse(value.message()?),
@@ -9288,6 +9320,7 @@ pub mod oxi {
         TrashList(FileRows<'a>),
         TrashRestore(TrashRestoreResult<'a>),
         TrashEmpty(TrashEmptyResult),
+        FilePack(FilePackResult),
         LookThemes(LookThemesResult<'a>),
         LookCheck(LookCheckResult<'a>),
         LookUse(LookUseResult<'a>),
@@ -9394,6 +9427,7 @@ pub mod oxi {
                 Self::TrashList(message) => (26, message),
                 Self::TrashRestore(message) => (27, message),
                 Self::TrashEmpty(message) => (28, message),
+                Self::FilePack(message) => (29, message),
                 Self::LookThemes(message) => (40, message),
                 Self::LookCheck(message) => (41, message),
                 Self::LookUse(message) => (42, message),
@@ -9685,6 +9719,7 @@ pub mod oxi {
         TrashList,
         TrashRestore,
         TrashEmpty,
+        FilePack,
         LookThemes,
         LookCheck,
         LookUse,
@@ -9847,6 +9882,7 @@ pub mod oxi {
                 Self::TrashList => "trash.list",
                 Self::TrashRestore => "trash.restore",
                 Self::TrashEmpty => "trash.empty",
+                Self::FilePack => "file.pack",
                 Self::LookThemes => "look.themes",
                 Self::LookCheck => "look.check",
                 Self::LookUse => "look.use",
@@ -10053,6 +10089,7 @@ pub mod oxi {
                 | Self::FileMove
                 | Self::FileUnpack
                 | Self::TrashRestore
+                | Self::FilePack
                 | Self::LookUse
                 | Self::AppInstall
                 | Self::ConnectionLeave
@@ -10154,6 +10191,7 @@ pub mod oxi {
                 Self::TrashList => Some(60000),
                 Self::TrashRestore => Some(60000),
                 Self::TrashEmpty => Some(1800000),
+                Self::FilePack => Some(1800000),
                 Self::LookThemes => Some(60000),
                 Self::LookCheck => Some(600000),
                 Self::LookUse => Some(600000),
@@ -10280,6 +10318,7 @@ pub mod oxi {
                 Self::TrashList(_) => Operation::TrashList,
                 Self::TrashRestore(_) => Operation::TrashRestore,
                 Self::TrashEmpty(_) => Operation::TrashEmpty,
+                Self::FilePack(_) => Operation::FilePack,
                 Self::LookThemes(_) => Operation::LookThemes,
                 Self::LookCheck(_) => Operation::LookCheck,
                 Self::LookUse(_) => Operation::LookUse,
@@ -10424,6 +10463,7 @@ pub mod oxi {
                 Self::FileMove(request) => request.path,
                 Self::FileUnpack(request) => request.path,
                 Self::FileDelete(request) => request.path,
+                Self::FilePack(request) => request.path,
                 Self::LookCheck(request) => request.name,
                 Self::LookUse(request) => request.name,
                 Self::UpdateCheck(request) => request.path,
