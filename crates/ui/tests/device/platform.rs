@@ -93,6 +93,10 @@ impl Memory for Platform {
         Some(Place(Box::default()))
     }
 
+    fn first<T: Stays + Default>(&mut self) -> Place<T> {
+        Place(Box::default())
+    }
+
     fn code<A: Area>(&mut self, part: PartId) -> Loads<Code<A>> {
         if self.0.there.borrow().as_ref().is_some_and(|there| !there.contains(&part)) {
             return Loads::Waits;

@@ -8,8 +8,8 @@
    comes and goes. Two regions of the memory protection can cover it to the byte: see docs/architecture/modules.md. Its end
    is also the stack of crash.rs, when nothing else goes on any more.
 
-   The shell is 22 KB with the areas that show today, and there twice while it is made. When it holds only the areas that
-   are open, RAM goes back to 56 KB, and ARENA to 136 KB from 0x2000E000. */
+   The shell holds no area: each has its place in ARENA, the first screen too. It is there twice while it is made, which
+   takes more of the stack than anything later. */
 MEMORY
 {
   FLASH : ORIGIN = 0x08000000, LENGTH = 792K

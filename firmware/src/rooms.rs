@@ -59,6 +59,11 @@ impl Memory for Rooms {
         Some(Room { block, _value: PhantomData })
     }
 
+    /// It is asked for as the device starts, and where not even that has room there is nothing to show.
+    fn first<T: Stays + Default>(&mut self) -> Room<T> {
+        defmt::unwrap!(self.place())
+    }
+
     fn code<A: Area>(&mut self, part: PartId) -> Loads<&'static dyn Door<A>> {
         Loads::Here(A::code(part.part))
     }

@@ -16,6 +16,10 @@ impl Memory for Heap {
         Some(Box::default())
     }
 
+    fn first<T: Stays + Default>(&mut self) -> Box<T> {
+        Box::default()
+    }
+
     fn code<A: Area>(&mut self, part: PartId) -> Loads<&'static dyn Door<A>> {
         Loads::Here(A::code(part.part))
     }
