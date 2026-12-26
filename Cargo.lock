@@ -1942,6 +1942,7 @@ dependencies = [
 name = "oxiflipper-area-ibutton"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-ibutton",
@@ -2517,6 +2518,9 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "heapless",
+ "oxiflipper-app",
+ "oxiflipper-area-home",
+ "oxiflipper-area-ibutton",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-calls",

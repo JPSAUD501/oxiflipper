@@ -18,7 +18,7 @@ use oxiflipper_ibutton::{
 use oxiflipper_ports::{self as ports, Answering, Clock, Contact, Hold, Listening, Stop, contact::Pull};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::{Decoder as _, Encoder, Level, Pulse, Repeat};
-use oxiflipper_ui::{Permit, Told};
+use oxiflipper_ui::Permit;
 
 use crate::{
     Bench, End, Found, Seen, Shelf, What, Which,
@@ -174,22 +174,22 @@ struct Watch {
 impl Watch {
     const NEW: Self = Self { seen: Seen::Nothing, since: None };
 
-    fn see(&mut self, seen: Seen, tell: Tell<'_>) {
+    async fn see(&mut self, seen: Seen, tell: Tell<'_>) {
         if self.seen != seen {
             self.seen = seen;
-            tell(Told::Found(Found::Seen(seen)));
+            tell.fact(Found::Seen(seen)).await;
         }
     }
 
-    fn hear(&mut self, heard: Heard, now: u64, tell: Tell<'_>) {
+    async fn hear(&mut self, heard: Heard, now: u64, tell: Tell<'_>) {
         match heard {
             Heard::Nothing => {
                 self.since = None;
-                self.see(Seen::Nothing, tell);
+                self.see(Seen::Nothing, tell).await;
             }
             Heard::Unknown | Heard::Wrong(_) => {
                 if now >= *self.since.get_or_insert(now) + PUZZLED {
-                    self.see(Seen::Something, tell);
+                    self.see(Seen::Something, tell).await;
                 }
             }
             Heard::Part(_) | Heard::Whole(_) => self.since = None,
@@ -212,11 +212,11 @@ pub(crate) async fn read<C: Contact>(
         Which::After(_) | Which::This(_) => read_one(contact, clock, shelf, which, tell).await,
     };
     if rom.is_some_and(|rom| !rom.is_right()) {
-        tell(Told::Found(Found::Wrong(rom?)));
+        tell.fact(Found::Wrong(rom?)).await;
         return None;
     }
     let at = rom.and_then(|rom| keys.place(rom)).map_or(1, |at| at as u8 + 1);
-    tell(Told::Found(Found::Key { key, at, of: keys.count.max(1) as u8 }));
+    tell.fact(Found::Key { key, at, of: keys.count.max(1) as u8 }).await;
     Some(key)
 }
 
@@ -232,7 +232,7 @@ async fn read_any<C: Contact>(contact: &mut C, clock: &dyn Clock, shelf: &mut Sh
             let keys = if host.job().is_crowded() { Keys::find(contact).await } else { Keys::NONE };
             return (Some(rom), key, keys);
         }
-        watch.hear(heard, clock.now(), tell);
+        watch.hear(heard, clock.now(), tell).await;
         if matches!(heard, Heard::Nothing | Heard::Unknown)
             && let Some(key) = listen(contact, clock).await
         {
@@ -263,7 +263,7 @@ async fn read_one<C: Contact>(
             Which::Any => None,
         };
         let Some(wanted) = wanted else {
-            watch.hear(Heard::Nothing, clock.now(), tell);
+            watch.hear(Heard::Nothing, clock.now(), tell).await;
             clock.sleep(PAUSE).await;
             continue;
         };
@@ -288,13 +288,11 @@ async fn read_one<C: Contact>(
 
 /// One try, which says so as soon as there is a memory to wait for.
 async fn reading<C: Contact>(contact: &mut C, host: &mut Host<Reading<'_>>, watch: &mut Watch, tell: Tell<'_>) {
-    let each = |reading: &Reading<'_>| {
-        if reading.key().is_some_and(|key| key.model.memory().is_some()) {
-            watch.see(Seen::Reading, tell);
-        }
-        true
-    };
-    talk(contact, host, each).await;
+    let has_no_memory = |reading: &Reading<'_>| reading.key().is_none_or(|key| key.model.memory().is_none());
+    if !talk(contact, host, has_no_memory).await {
+        watch.see(Seen::Reading, tell).await;
+        talk(contact, host, |_| true).await;
+    }
 }
 
 /// Hears the same key of Cyfral or Metakom twice. Neither says anything that could be checked.
@@ -342,7 +340,7 @@ pub(crate) async fn look<C: Contact>(contact: &mut C, clock: &dyn Clock, tell: T
         let is_away = clock.now() >= last + AWAY;
         if (is_sure && told != now) || (is_away && told.is_some()) {
             told = now.filter(|_| is_sure);
-            tell(Told::Found(Found::There(told)));
+            tell.fact(Found::There(told)).await;
         }
         clock.sleep(PAUSE).await;
     }
@@ -358,12 +356,12 @@ pub(crate) async fn search<C: Contact>(contact: &mut C, clock: &dyn Clock, secon
         for rom in now.all() {
             if !there.has(*rom) && (rom.is_right() || before.has(*rom)) {
                 there.add(*rom);
-                tell(Told::Found(Found::Device { rom: *rom, is_there: true }));
+                tell.fact(Found::Device { rom: *rom, is_there: true }).await;
             }
         }
         while let Some(rom) = there.all().iter().copied().find(|rom| !now.has(*rom) && !before.has(*rom)) {
             there.remove(rom);
-            tell(Told::Found(Found::Device { rom, is_there: false }));
+            tell.fact(Found::Device { rom, is_there: false }).await;
         }
         before = now;
         if !is_first {
@@ -401,7 +399,7 @@ pub(crate) async fn be<C: Contact>(
                     let now = (times.load(Ordering::Relaxed), is_crowded.load(Ordering::Relaxed));
                     if now != told {
                         told = now;
-                        tell(Told::Found(Found::Asked { times: now.0, is_crowded: now.1 }));
+                        tell.fact(Found::Asked { times: now.0, is_crowded: now.1 }).await;
                     }
                 }
             };
@@ -487,8 +485,8 @@ async fn comes<C: Contact>(contact: &mut C, clock: &dyn Clock) -> Option<Rom> {
     }
 }
 
-fn over(end: End, tell: Tell<'_>) -> Done {
-    tell(Told::Found(Found::Ended(end)));
+async fn over(end: End, tell: Tell<'_>) -> Done {
+    tell.fact(Found::Ended(end)).await;
     match end {
         End::Copied(_) | End::MemoryCopied | End::Same => Ok(()),
         End::NoKey => Err(ProblemCode::NotFound.into()),
@@ -506,7 +504,7 @@ impl<C: Contact> Bench<'_, C> {
         if !is_alone || wanted.is_some_and(|wanted| wanted != had) {
             return Ok(Err(End::Other));
         }
-        tell(Told::Found(Found::Had(had)));
+        tell.fact(Found::Had(had)).await;
         Ok(Ok(had))
     }
 
@@ -524,12 +522,12 @@ impl<C: Contact> Bench<'_, C> {
         let key = stop.race(|| self.load(what, opening, tell)).await??;
         let Key::Dallas(Dallas { model, rom }) = key else { return Err(ProblemCode::Unsupported.into()) };
         let had = match self.target(wanted, stop, tell).await? {
-            Ok(had) if had == rom => return over(End::Same, tell),
+            Ok(had) if had == rom => return over(End::Same, tell).await,
             Ok(had) => had,
-            Err(end) => return over(end, tell),
+            Err(end) => return over(end, tell).await,
         };
         for round in 0..ROUNDS {
-            tell(Told::Progress { done: round, total: ROUNDS });
+            tell.progress(round, ROUNDS);
             for blank in model.blanks().chunks(1) {
                 if stop.is_stopped() {
                     return Err(Fail::Stopped);
@@ -537,20 +535,20 @@ impl<C: Contact> Bench<'_, C> {
                 let mut host = Host::new(Writing::new(rom, blank));
                 talk(self.contact, &mut host, |_| true).await;
                 let now = match host.outcome() {
-                    Some(Written::As(blank)) => return over(End::Copied(*blank), tell),
+                    Some(Written::As(blank)) => return over(End::Copied(*blank), tell).await,
                     Some(Written::Refused(now)) => Some(*now),
                     Some(Written::Gone) | None => stop.race(|| comes(self.contact, self.clock)).await?,
                 };
                 match now {
-                    None => return over(End::NoKey, tell),
-                    Some(now) if now == rom => return over(End::Same, tell),
+                    None => return over(End::NoKey, tell).await,
+                    Some(now) if now == rom => return over(End::Same, tell).await,
                     // A broken number is what became of this one. A right one is another key.
-                    Some(now) if now != had && now.is_right() => return over(End::Other, tell),
+                    Some(now) if now != had && now.is_right() => return over(End::Other, tell).await,
                     Some(_) => {}
                 }
             }
         }
-        over(End::NoChange, tell)
+        over(End::NoChange, tell).await
     }
 
     /// Writes the memory. It stops between two parts, and what was written until then stays.
@@ -569,14 +567,14 @@ impl<C: Contact> Bench<'_, C> {
             return Err(ProblemCode::Unsupported.into());
         }
         let had = match self.target(wanted, stop, tell).await? {
-            Ok(had) if matches!(key, Key::Dallas(key) if key.rom == had) => return over(End::Same, tell),
+            Ok(had) if matches!(key, Key::Dallas(key) if key.rom == had) => return over(End::Same, tell).await,
             Ok(had) => had,
-            Err(end) => return over(end, tell),
+            Err(end) => return over(end, tell).await,
         };
         let copying = Image::new(key, &self.shelf.memory).and_then(|image| Copying::new(image, had));
-        let Some(copying) = copying else { return over(End::OtherKind, tell) };
+        let Some(copying) = copying else { return over(End::OtherKind, tell).await };
         let mut host = Host::new(copying);
-        tell(Told::Progress { done: 0, total });
+        tell.progress(0, total);
         let (mut written, mut away) = (0, None);
         loop {
             let each = |copying: &Copying<'_>| {
@@ -585,20 +583,20 @@ impl<C: Contact> Bench<'_, C> {
                     return true;
                 }
                 (written, away) = (now, None);
-                tell(Told::Progress { done: now as u32, total });
+                tell.progress(now as u32, total);
                 !stop.is_stopped()
             };
             if !talk(self.contact, &mut host, each).await {
                 return Err(Fail::Stopped);
             }
             let is_other = match host.outcome() {
-                Some(Copied::Whole) => return over(End::MemoryCopied, tell),
-                Some(Copied::Refused) => return over(End::NoChange, tell),
+                Some(Copied::Whole) => return over(End::MemoryCopied, tell).await,
+                Some(Copied::Refused) => return over(End::NoChange, tell).await,
                 Some(Copied::Other(_)) => true,
                 Some(Copied::Nothing | Copied::Part) | None => false,
             };
             if away.replace(is_other) != Some(is_other) {
-                tell(Told::Found(Found::Away { is_other }));
+                tell.fact(Found::Away { is_other }).await;
             }
             stop.race(|| self.clock.sleep(PAUSE)).await?;
             host.again();

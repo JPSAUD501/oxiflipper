@@ -30,12 +30,12 @@ class NoEmulator(Exception):
 
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
-    `given` are options of its `run`.
+    `given` are options of its `run`. `card` is the image of an SD card, which it writes to.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
 
-    def __init__(self, firmware: Path, emulator: Path, *given: str, counts: bool = True):
+    def __init__(self, firmware: Path, emulator: Path, *given: str, counts: bool = True, card: Path | None = None):
         if why := complaint(emulator):
             raise NoEmulator(why)
         sys.path.insert(0, str(emulator / "scripts"))
@@ -47,7 +47,12 @@ class Trial:
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
-        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
+        if card:
+            self.device.mkdir(parents=True)
+            (self.device / "sd.img").symlink_to(card.absolute())
+        else:
+            given = ("--no-sd", *given)
+        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", *given)
         if counts:
             call += ["--", "-icount", "shift=4,sleep=off"]
         with self.said.open("wb") as output:

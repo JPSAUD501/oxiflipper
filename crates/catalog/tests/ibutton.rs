@@ -9,8 +9,8 @@ use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::rc::Rc;
 
-use oxiflipper_app::{Job as Errand, Needs, News as Heard, Runner};
-use oxiflipper_area_files::{self as files, Worker};
+use oxiflipper_app::{Job as Errand, Needs, News as Heard, Runner, Tell};
+use oxiflipper_area_files::Worker;
 use oxiflipper_area_ibutton::{Bench, Shelf};
 use oxiflipper_catalog::{Found, Held as Kept, System, Work};
 use oxiflipper_design::{Key as Button, Turn};
@@ -23,7 +23,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_signal::{Decoder as _, Encoder as _, Level};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Language, OPEN, Order, Rooms, Told};
+use oxiflipper_ui::{Ending, Language, OPEN, Order, Rooms, Told};
 
 mod device;
 
@@ -140,51 +140,61 @@ impl Room {
 
     async fn work(&self, order: Order<Work>, stop: Rc<Stop>) {
         let Order { number, work, permit, place, .. } = order;
-        let tell = |told| self.news.borrow_mut().push_back((number, told));
-        let work = match work {
-            Work::Ibutton(work) => work,
+        let ending = match work {
+            Work::Ibutton(work) => {
+                let mut shelf = self.shelf.take().expect("one work at a time");
+                let mut contact = self.device.contact.clone();
+                let files = Files::new(&self.desks[0]);
+                let mut bench = Bench { contact: &mut contact, files, clock: &self.device.clock, shelf: &mut shelf };
+                let does =
+                    async |tell: Tell<'_, _>| bench.run(&work, place.opening, permit.as_ref(), &stop, &tell).await;
+                let ending = self.run(number, does, Found::Ibutton).await;
+                self.shelf.set(Some(shelf));
+                ending
+            }
             Work::Files(work) => {
-                let runner = Runner::<(), files::Found, 4>::new();
-                let job = Errand { number, effect: Effect::Reads, needs: Needs::NOTHING, work: () };
-                runner.start(job).expect("nothing else goes on");
                 let mut rooms = self.rooms.take().expect("one work at a time");
                 let held = rooms.of(place).files();
-                let (clock, ending) = (&self.device.clock, Cell::new(None));
-                let does = async {
-                    let (running, ()) = runner.next().await;
-                    let worker = Worker { card: &self.desks[0], clock, stop: &stop, tell: &running.tell() };
-                    ending.set(running.run(clock, || worker.run(&work, held, permit.as_ref())).await);
+                let does = async |tell: Tell<'_, _>| {
+                    let worker = Worker { card: &self.desks[0], clock: &self.device.clock, stop: &stop, tell: &tell };
+                    worker.run(&work, held, permit.as_ref()).await
                 };
-                let hears = async {
-                    loop {
-                        match runner.news().await.1 {
-                            Heard::Fact(found) => tell(Told::Found(Found::Files(found))),
-                            Heard::Progress(at) => tell(Told::Progress { done: at.done, total: at.total }),
-                            Heard::Ended(_) => break,
-                        }
-                    }
-                };
-                {
-                    let (mut does, mut hears, mut is_done) = (pin!(does), pin!(hears), false);
-                    poll_fn(|cx| {
-                        is_done = is_done || does.as_mut().poll(cx).is_ready();
-                        hears.as_mut().poll(cx)
-                    })
-                    .await;
-                }
+                let ending = self.run(number, does, Found::Files).await;
                 self.rooms.set(Some(rooms));
-                return tell(Told::Over(ending.take().expect("it is over")));
+                ending
             }
             _ => panic!("nothing else has any work"),
         };
-        let mut shelf = self.shelf.take().expect("one work at a time");
-        let mut contact = self.device.contact.clone();
-        let files = Files::new(&self.desks[0]);
-        let mut bench = Bench { contact: &mut contact, files, clock: &self.device.clock, shelf: &mut shelf };
-        let mut say = |told: Told<_>| tell(told.of(|found| Some(Found::Ibutton(found))).expect("all of them"));
-        let ending = bench.run(&work, place.opening, permit.as_ref(), &stop, &mut say).await;
-        say(Told::Over(ending));
-        self.shelf.set(Some(shelf));
+        self.news.borrow_mut().push_back((number, Told::Over(ending)));
+    }
+
+    /// Does this work, and tells what it finds as it comes.
+    async fn run<F>(&self, number: u32, does: impl AsyncFnOnce(Tell<'_, F>) -> Ending, of: fn(F) -> Found) -> Ending {
+        let runner = Runner::<(), F, 4>::new();
+        let job = Errand { number, effect: Effect::Reads, needs: Needs::NOTHING, work: () };
+        runner.start(job).expect("nothing else goes on");
+        let ending = Cell::new(None);
+        let does = async {
+            let (running, ()) = runner.next().await;
+            ending.set(running.run(&self.device.clock, || does(running.tell())).await);
+        };
+        let hears = async {
+            loop {
+                let told = match runner.news().await.1 {
+                    Heard::Fact(found) => Told::Found(of(found)),
+                    Heard::Progress(at) => Told::Progress { done: at.done, total: at.total },
+                    Heard::Ended(_) => break,
+                };
+                self.news.borrow_mut().push_back((number, told));
+            }
+        };
+        let (mut does, mut hears, mut is_done) = (pin!(does), pin!(hears), false);
+        poll_fn(|cx| {
+            is_done = is_done || does.as_mut().poll(cx).is_ready();
+            hears.as_mut().poll(cx)
+        })
+        .await;
+        ending.take().expect("it is over")
     }
 }
 
@@ -391,6 +401,30 @@ fn a_key_is_read_saved_and_used_at_a_reader() {
 
 /// Where a key is until it has a name.
 const DRAFT: &str = "/ext/ibutton/.draft.ibtn";
+
+#[test]
+fn back_leaves_after_a_key_was_read_from_the_list_of_all() {
+    use Button::{Back, Down, Ok};
+    let room = Room::new();
+    let mut port = Port::new(&room);
+    port.open("ibutton.read", None);
+    port.press(&[Down, Down, Ok]);
+    port.hold([Held::new(GATE, &[]), Held::new(Rom([0x01, 9, 9, 9, 9, 9, 9, 0]).corrected(), &[])]);
+    port.wait(1500);
+    assert_eq!(port.screen(), "ibutton.pins");
+    port.press(&[Ok]);
+    port.wait_for("ibutton.found");
+    // The keys are gone, or the search would find them again.
+    port.hold([]);
+    for screen in ["ibutton.pins", "ibutton.read.kind", "ibutton.read"] {
+        port.press(&[Back]);
+        port.wait(500);
+        assert_eq!(port.screen(), screen);
+    }
+    port.press(&[Back]);
+    port.wait(500);
+    assert!(!port.screen().starts_with("ibutton."), "{}", port.screen());
+}
 
 #[test]
 fn a_key_that_nobody_saved_is_still_there_later() {

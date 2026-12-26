@@ -3,7 +3,8 @@
 //! Contact keys: what is on the pins is read, a saved one opens, and either can be used at a reader or copied onto
 //! another key. One can also be typed by hand.
 //!
-//! It is begun and not finished, so the device does not show it yet: the driver of the pins is missing.
+//! It is begun and not finished, so the device does not show it yet: its jobs run over the pins in
+//! `firmware/examples/ibutton_test.rs`, and no task of the firmware starts them.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -718,7 +719,11 @@ impl Ibutton {
         }
         self.screen = match &self.screen {
             Screen::Kinds { .. } => Self::read(Which::Any),
-            Screen::Search { .. } if self.began != Began::Pins => Screen::Kinds { selected: 1 },
+            Screen::Search { .. } if self.began != Began::Pins => {
+                // The one that was open from the list would come back from what is under this, and lead here again.
+                (self.subject, self.is_from_list) = (None, false);
+                Screen::Kinds { selected: 1 }
+            }
             // The key that was there before is still good.
             Screen::Read { .. } if self.subject.is_some() => Screen::Found { selected: 0 },
             Screen::Read { .. } | Screen::Unsure { .. } | Screen::Found { .. } if self.is_from_list => {

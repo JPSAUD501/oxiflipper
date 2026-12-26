@@ -39,6 +39,7 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
 | Pulses in and out | Yes, to the microsecond in and to the beat of the clock out, as [`run.py`](../../scripts/signals-test/run.py) measures them, with patches 7 to 10 and 12. It counts 16 ns for each instruction there, and access to a device takes no more. Not imitated are the filters of the timers, the time that DMA waits for the bus, and the shape of an edge. |
+| iButton keys | Yes: they are read, written, and heard, and a reader asks ours. [`run.py`](../../scripts/ibutton-test/run.py) presses the keys of the device and looks at what the screens say, what the key on the pins has then and what went over the wire. Not imitated are a bad contact, two keys whose answers are mixed, and how strong a wire is pulled. |
 | Other limits in microseconds, noise, a radio in the air, contrast of the display | No. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.
@@ -59,6 +60,8 @@ They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each w
 10. **Where instructions are counted, the time of this computer does not count.** The emulator leaves out of the cycle counter what the host kept it waiting, and its iButton key measured a reader by the same. With `-icount`, as our trials run, that made both wrong on a busy computer, and right numbers of keys came out as wrong ones. The key now also lets go after 30 µs, looked at or not, which is stricter. It says nothing about the chip.
 11. **The charger says when it makes 5 V.** Its state had nothing of them. That it does so is upstream's reading (**Read** in `bq25896_reg.h`, `VBusStatOTG`), but upstream itself only reads back the bit that it wrote. **If the state is wrong, the 5 V of the header fail on every device,** because our driver believes it. To know, turn them on and look at `0x0B`. That their voltage is measured like a cable's is assumed, and ours does not rest on it.
 12. **A compare of a timer asks DMA too,** as a capture does. The model only raised a flag. ST describes the two in the same way, and upstream has nothing that does it. Ours asks an iButton key with it: one compare lets go of the wire, and the next one looks at it. **If the patch is wrong, no key of 1-Wire answers on a device.** To know, hold a DS1990 to one.
+
+The one with the number 60 has a place of its own, as it says nothing about the chip: **a memory key can be written, and a key can need the 5 V.** The model only knew how a memory is read. It takes the scratchpad commands of the DS1992, DS1996 and DS1971 now, by their data sheets, which is also where ours has them from. That a blank without 5 V says nothing at all is assumed. There may be some that answer and only do not keep what they are told.
 
 ## The header
 
