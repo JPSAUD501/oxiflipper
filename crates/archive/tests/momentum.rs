@@ -3,7 +3,7 @@
 //! What Momentum packs is read here, and what is made here is what Momentum read.
 
 use oxiflipper_archive::{
-    Archive, Damaged, END, Event, Heatshrink, Memory, Tokens, Unpacker, expand, filling, header, squeeze,
+    Archive, Damaged, END, Event, Heatshrink, WINDOW, Tokens, Unpacker, expand, filling, header, squeeze,
 };
 use oxiflipper_golden::{Case, open, unquote};
 
@@ -12,11 +12,11 @@ const PIECES: [usize; 4] = [1, 7, 512, usize::MAX];
 
 type Entries = Vec<(String, Option<Vec<u8>>)>;
 
-fn read(path: &str, file: &[u8], piece: usize, memory: &mut Memory) -> Result<Entries, Damaged> {
+fn read(path: &str, file: &[u8], piece: usize, window: &mut [u8]) -> Result<Entries, Damaged> {
     let mut archive = Archive::new(path);
     let mut entries = Entries::new();
     for mut bytes in file.chunks(piece.min(file.len())) {
-        while let Some(event) = archive.next(&mut bytes, memory)? {
+        while let Some(event) = archive.next(&mut bytes, window)? {
             match event {
                 Event::Folder(name) => entries.push((name.to_owned(), None)),
                 Event::File(name, _) => entries.push((name.to_owned(), Some(Vec::new()))),
@@ -47,11 +47,11 @@ fn entries(case: &Case) -> Entries {
 
 #[test]
 fn an_archive_has_what_momentum_finds_in_it() {
-    // The same memory every time, because a packed archive starts as if it was empty.
-    let mut memory = Box::new(Memory::new());
+    // The same window every time, because a packed archive starts as if it was empty.
+    let mut window = vec![0xAA; WINDOW];
     for case in open("toolbox/archives").cases() {
         for piece in PIECES {
-            let read = read(case.get("path"), &case.hex("file"), piece, &mut memory);
+            let read = read(case.get("path"), &case.hex("file"), piece, &mut window);
             let expected = (case.get("whole") == "true").then(|| entries(case)).ok_or(Damaged);
             assert_eq!(read, expected, "{} in pieces of {piece}", case.name());
         }
@@ -75,7 +75,7 @@ fn an_archive_is_made_as_momentum_read_it() {
 
 #[test]
 fn a_stream_unpacks_to_what_momentum_reads() {
-    let mut memory = Box::new(Memory::new());
+    let mut window = vec![0xAA; WINDOW];
     for case in open("toolbox/packed").cases() {
         let file = case.hex("file");
         let packing = case.get("packing");
@@ -95,7 +95,7 @@ fn a_stream_unpacks_to_what_momentum_reads() {
             } else {
                 let mut unpacker = Unpacker::new("it.tgz");
                 for mut bytes in file.chunks(piece.min(file.len())) {
-                    while let new @ [_, ..] = unpacker.next(&mut bytes, &mut memory).expect("it is whole") {
+                    while let new @ [_, ..] = unpacker.next(&mut bytes, &mut window).expect("it is whole") {
                         plain.extend(new);
                     }
                 }

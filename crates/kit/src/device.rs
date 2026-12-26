@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Icon, Message, Picture};
+use oxiflipper_design::{Icon, Message, Picture, Rgb};
 
 use crate::{Both, Language};
 
@@ -46,27 +46,6 @@ pub trait Device {
 
 /// How many times on and off one [`Device::vibrate`] takes, both counted.
 pub const BEATS: usize = 16;
-
-/// How much of each color, from 0 to 255 of the brightness that the person chose.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Rgb {
-    pub red: u8,
-    pub green: u8,
-    pub blue: u8,
-}
-
-impl Rgb {
-    /// The light is dark, and does not say that the battery charges either.
-    pub const BLACK: Self = Self::new(0, 0, 0);
-    pub const WHITE: Self = Self::new(255, 255, 255);
-    pub const RED: Self = Self::new(255, 0, 0);
-    pub const GREEN: Self = Self::new(0, 255, 0);
-    pub const BLUE: Self = Self::new(0, 0, 255);
-
-    pub const fn new(red: u8, green: u8, blue: u8) -> Self {
-        Self { red, green, blue }
-    }
-}
 
 /// A light that stays.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

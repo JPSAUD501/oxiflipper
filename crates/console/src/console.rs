@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_terminal::{Key, Pressed};
+use oxiflipper_terminal::{Key, Pressed, trim};
 
 use crate::{
-    arguments::trim,
     history::History,
     page::Page,
     table::{Command, List},

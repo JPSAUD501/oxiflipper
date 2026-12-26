@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use miniz_oxide::inflate::{
-    TINFLStatus,
-    core::{DecompressorOxide, decompress, inflate_flags::TINFL_FLAG_HAS_MORE_INPUT},
-};
 use oxiflipper_hash::Crc32;
 
-use crate::{Damaged, WINDOW};
+use crate::{Damaged, inflate::Inflate};
 
 /// Reads what is around the packed bytes, and compares their sum (RFC 1952).
 pub(crate) struct Gzip {
@@ -17,6 +13,7 @@ pub(crate) struct Gzip {
     flags: u8,
     sum: Crc32,
     length: u32,
+    inflate: Inflate,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,7 +31,7 @@ enum GzipPart {
 
 impl Gzip {
     pub(crate) const fn new() -> Self {
-        Self { part: GzipPart::Head, seen: [0; 10], count: 0, flags: 0, sum: Crc32::new(), length: 0 }
+        Self { part: GzipPart::Head, seen: [0; 10], count: 0, flags: 0, sum: Crc32::new(), length: 0, inflate: Inflate::new() }
     }
 
     pub(crate) fn finish(&self) -> Result<(), Damaged> {
@@ -42,43 +39,33 @@ impl Gzip {
     }
 
     /// How many bytes there are now from `at` on.
-    pub(crate) fn next(
-        &mut self,
-        input: &mut &[u8],
-        window: &mut [u8; WINDOW],
-        at: usize,
-        inflate: &mut DecompressorOxide,
-    ) -> Result<usize, Damaged> {
+    pub(crate) fn next(&mut self, input: &mut &[u8], window: &mut [u8], at: usize, end: usize) -> Result<usize, Damaged> {
         const HAS_HEAD_SUM: u8 = 2;
         const HAS_EXTRA: u8 = 4;
         const HAS_NAME: u8 = 8;
         const HAS_COMMENT: u8 = 16;
-        while !input.is_empty() {
+        loop {
             if self.part == GzipPart::Body {
-                let (status, taken, count) = decompress(inflate, input, window, at, TINFL_FLAG_HAS_MORE_INPUT);
-                *input = &input[taken..];
+                let count = self.inflate.step(input, window, at..end)?;
                 self.sum.add(&window[at..at + count]);
                 self.length = self.length.wrapping_add(count as u32);
-                match status {
-                    TINFLStatus::Done => (self.part, self.count) = (GzipPart::Tail, 0),
-                    TINFLStatus::NeedsMoreInput | TINFLStatus::HasMoreOutput => {}
-                    _ => return Err(Damaged),
+                if self.inflate.is_over() {
+                    (self.part, self.count) = (GzipPart::Tail, 0);
                 }
-                if count > 0 || input.is_empty() {
+                if count > 0 || input.is_empty() && self.part == GzipPart::Body {
                     return Ok(count);
                 }
                 continue;
             }
-            let (byte, rest) = input.split_first().ok_or(Damaged)?;
-            *input = rest;
+            let Some(byte) = self.inflate.left_over().or_else(|| input.split_off_first().copied()) else { return Ok(0) };
             let place = self.count.min(self.seen.len() - 1);
-            self.seen[place] = *byte;
+            self.seen[place] = byte;
             self.count += 1;
             let is_done = match self.part {
                 GzipPart::Head => self.count == 10,
                 GzipPart::ExtraLength | GzipPart::HeadSum => self.count == 2,
                 GzipPart::Extra(length) => self.count == length.into(),
-                GzipPart::Name | GzipPart::Comment => *byte == 0,
+                GzipPart::Name | GzipPart::Comment => byte == 0,
                 GzipPart::Tail => self.count == 8,
                 GzipPart::Body | GzipPart::Over => return Err(Damaged),
             };
@@ -109,10 +96,6 @@ impl Gzip {
                 _ if has(HAS_HEAD_SUM) => GzipPart::HeadSum,
                 _ => GzipPart::Body,
             };
-            if self.part == GzipPart::Body {
-                inflate.init();
-            }
         }
-        Ok(0)
     }
 }
