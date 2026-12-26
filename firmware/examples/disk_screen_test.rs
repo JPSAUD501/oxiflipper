@@ -390,6 +390,7 @@ async fn answer(bench: &Bench, port: &mut Serial<'_>, guest: &Guest<'_>) -> Resu
 }
 
 /// What stays for good, and is too large for the memory of what is always there.
+#[expect(clippy::mut_from_ref, reason = "each call has a block of its own")]
 fn kept<T>(arena: &'static Arena) -> &'static mut MaybeUninit<T> {
     let block = defmt::unwrap!(arena.block(Layout::new::<T>()));
     let place = block.start().cast::<MaybeUninit<T>>();

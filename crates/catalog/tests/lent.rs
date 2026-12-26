@@ -264,7 +264,9 @@ fn back_waits_for_the_file_and_says_what_may_be_missing() {
 
 #[test]
 fn the_person_hears_how_it_ended_wherever_they_are() {
-    let ends: [(fn(&Hardware), &str, &str); 3] = [
+    /// What ends it, what its screen says then, and what a notice says to who is somewhere else.
+    type Ends = (fn(&Hardware), &'static str, &'static str);
+    let ends: [Ends; 3] = [
         (|hardware| hardware.disk.end(End::Ejected), "All is saved", ""),
         (|hardware| hardware.disk.set_cable(false), "The cable came out", "The cable came out"),
         (
