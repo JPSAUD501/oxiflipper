@@ -1,0 +1,67 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+is: vibro_touch_level 0
+is: vibro_touch_trigger_mask 3
+saved: 29020300000000000003
+
+[all is changed]
+file: 29021C00000000001B01
+is: vibro_touch_level 27
+is: vibro_touch_trigger_mask 1
+saved: 29021C00000000001B01
+
+[more bytes than it needs]
+file: 29021C00000000001B01AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+is: vibro_touch_level 27
+is: vibro_touch_trigger_mask 1
+saved: 29021C00000000001B01
+
+[one byte less]
+file: 29021C00000000001B
+is: vibro_touch_level 0
+is: vibro_touch_trigger_mask 3
+saved: 29020300000000000003
+
+[half a header]
+file: 29021C00
+is: vibro_touch_level 0
+is: vibro_touch_trigger_mask 3
+saved: 29020300000000000003
+
+[empty]
+file: 
+is: vibro_touch_level 0
+is: vibro_touch_trigger_mask 3
+saved: 29020300000000000003
+
+[another sum]
+file: 29021D00000000001B01
+is: vibro_touch_level 0
+is: vibro_touch_trigger_mask 3
+saved: 29020300000000000003
+
+[another kind]
+file: 28021C00000000001B01
+is: vibro_touch_level 0
+is: vibro_touch_trigger_mask 3
+saved: 29020300000000000003
+
+[a newer version]
+file: 29031C00000000001B01
+is: vibro_touch_level 0
+is: vibro_touch_trigger_mask 3
+saved: 29020300000000000003
+
+[the version before]
+file: 290121000000000021
+is: vibro_touch_level 33
+is: vibro_touch_trigger_mask 3
+saved: 29022400000000002103
+
+[values that it never writes]
+file: 29021500000000000D08
+is: vibro_touch_level 13
+is: vibro_touch_trigger_mask 8
+saved: 29021500000000000D08

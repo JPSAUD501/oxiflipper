@@ -1,0 +1,32 @@
+// A tenth of a dot is 1, and the display has 640 by 1280 of them.
+{
+    "lives": {"value": 3, "display": true, "position": [0, 0]},
+    "score": {"display": true, "position": [63, 1]},
+    "balls": [{"position": [590, 1000], "velocity": [0.0, -7.6]}],
+    "flippers": [
+        {"position": [150, 1190], "side": "LEFT"},
+        {"position": [490, 1190], "side": "RIGHT"}
+    ],
+    // The coral.
+    "bumpers": [
+        {"position": [320, 250]},
+        {"position": [200, 360], "radius": 50},
+        {"position": [440, 360], "radius": 50},
+        {"position": [320, 480]},
+        {"position": [150, 590], "radius": 30},
+        {"position": [470, 590], "radius": 30}
+    ],
+    "arcs": [
+        {"position": [320, 340], "radius": 310, "start_angle": 0, "end_angle": 180, "surface": "INSIDE"}
+    ],
+    "rails": [
+        // The sides, and the ways down to the flippers.
+        {"start": [10, 340], "end": [10, 1070]},
+        {"start": [10, 1070], "end": [164, 1173]},
+        {"start": [476, 1173], "end": [630, 1070]},
+        {"start": [630, 1070], "end": [630, 340]},
+        // Two that throw.
+        {"start": [110, 860], "end": [190, 990], "bounce": 1.2},
+        {"start": [450, 990], "end": [530, 860], "bounce": 1.2}
+    ]
+}

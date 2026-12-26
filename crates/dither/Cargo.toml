@@ -1,0 +1,17 @@
+[package]
+name = "oxiflipper-dither"
+description = "A grey picture as black and white dots, and the camera boards that send such pictures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true

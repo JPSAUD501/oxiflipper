@@ -60,7 +60,7 @@ const ENTRIES: [Entry; 12] = [
     Entry { name: "meeting", words: Both("Meeting", "Reunião") },
     Entry { name: "mouse", words: Both("Mouse", "Mouse") },
     Entry { name: "numbers", words: Both("Numbers", "Números") },
-    Entry { name: "shorts", words: Both("Short videos", "Vídeo curto") },
+    Entry { name: "shorts", words: Both("Shorts", "Shorts") },
     Entry { name: "movie", words: Both("Movie", "Filme") },
     Entry { name: "awake", words: Both("Stay awake", "Não dormir") },
     Entry { name: "clicker", words: Both("Clicker", "Cliques") },

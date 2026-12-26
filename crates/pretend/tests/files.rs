@@ -31,8 +31,8 @@ impl Room {
     fn tasks(&self) -> Tasks<'_> {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(self.device.card.clone());
-            serve(&mut storage, &[&self.desks[0], &self.desks[1]], &self.device.clock).await
+            let storage = RefCell::new(Storage::new(self.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.device.clock).await
         });
         tasks
     }
@@ -182,6 +182,53 @@ fn a_file_that_is_being_saved_goes_first_and_the_others_wait() {
     assert_eq!(*order.borrow(), ["first", "second"]);
     assert_eq!(room.card().names("nfc"), ["first", "second"]);
     assert_eq!(room.card().file("nfc/second"), Some(vec![2; 3000]));
+}
+
+/// The card is being prepared, or somebody formats it, and the person goes back.
+#[test]
+fn what_was_given_up_before_the_card_came_is_not_done() {
+    let room = Room::new();
+    let [old, new] = ["old", "new"].map(|name| NFC.path(name).expect("a name"));
+    room.card().put("nfc/old", b"mine");
+    let is_there = Cell::new(true);
+    let storage = RefCell::new(Storage::new(room.device.card.clone()));
+    let desks = [&room.desks[0], &room.desks[1]];
+    let size = Cell::new(None);
+    let mut tasks = Tasks::new();
+    tasks.add(serve(
+        async || {
+            while !is_there.get() {
+                <dyn oxiflipper_ports::Clock>::sleep(&room.device.clock, 10).await;
+            }
+            storage.borrow_mut()
+        },
+        &desks,
+        &room.device.clock,
+    ));
+    tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("a card") });
+    tasks.settle();
+
+    for step in &[0, 1, 2, 3] {
+        is_there.set(false);
+        let given_up = tasks.add(async {
+            let mut files = room.files();
+            match *step {
+                0 => files.delete(old).await.expect("it is there"),
+                1 => files.rename(old, new).await.expect("it is free"),
+                2 => files.replace(old, new).await.expect("it is there"),
+                _ => files.save(new).await.expect("room").finish().await.expect("room"),
+            }
+        });
+        tasks.run_for(&room.device.clock, 100);
+        tasks.drop(given_up);
+        // At the same desk, while the card is still away.
+        let asked = tasks.add(async { size.set(Some(room.files().stat(old).await.map(|info| info.size))) });
+        tasks.run_for(&room.device.clock, 100);
+        is_there.set(true);
+        tasks.run_for(&room.device.clock, 100);
+        assert!(tasks.is_over(asked) && storage.try_borrow().is_ok(), "{step}");
+        assert_eq!((size.take(), room.card().names("nfc")), (Some(Ok(4)), vec!["old".to_owned()]), "{step}");
+    }
 }
 
 #[test]

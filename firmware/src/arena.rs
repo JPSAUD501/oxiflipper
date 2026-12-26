@@ -6,7 +6,9 @@
 use core::{
     alloc::Layout,
     cell::RefCell,
-    ops::Range,
+    marker::PhantomData,
+    mem::{self, MaybeUninit},
+    ops::{Deref, DerefMut, Range},
     ptr::{self, NonNull},
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -33,6 +35,12 @@ pub struct Block<'a> {
     range: Range<usize>,
 }
 
+/// A value in a block of the arena. Both go when this is dropped.
+pub struct Place<'a, T> {
+    block: Block<'a>,
+    _value: PhantomData<T>,
+}
+
 impl Arena {
     /// It can only be had once.
     pub fn take() -> Option<Self> {
@@ -48,6 +56,18 @@ impl Arena {
     pub fn block(&self, layout: Layout) -> Option<Block<'_>> {
         let range = self.shelf.borrow_mut().take(layout.size(), layout.align())?;
         Some(Block { arena: self, range })
+    }
+
+    /// `fill` writes the value there, so that it never has to be on the stack whole. None when there is no gap for it, and
+    /// then nothing is made.
+    pub fn place<T>(&self, fill: impl FnOnce(&mut MaybeUninit<T>) -> &mut T) -> Option<Place<'_, T>> {
+        let block = self.block(Layout::new::<T>())?;
+        let at = block.start().cast::<T>();
+        // SAFETY: the block has the size and the alignment of `T`, and nobody else has an address of it.
+        let made = fill(unsafe { at.cast::<MaybeUninit<T>>().as_mut() });
+        // Otherwise it is one from elsewhere, and there may be nothing here.
+        assert!(ptr::eq(made, at.as_ptr()));
+        Some(Place { block, _value: PhantomData })
     }
 
     /// In bytes, all together.
@@ -72,6 +92,39 @@ impl<'a> Block<'a> {
         // SAFETY: only this has the range. The arena is outside of the program, so what is there before anyone writes it is
         // some number, and never undefined.
         unsafe { NonNull::slice_from_raw_parts(self.start(), self.range.len()).as_mut() }
+    }
+}
+
+impl<T> Place<'static, T> {
+    /// It is never given back.
+    pub fn keep(self) -> &'static mut T {
+        let mut at = self.block.start().cast();
+        mem::forget(self);
+        // SAFETY: the value is there for as long as the arena, which never goes, and only this has it now.
+        unsafe { at.as_mut() }
+    }
+}
+
+impl<T> Deref for Place<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        // SAFETY: `Arena::place` saw the value written there. The block is nobody else's, and stays for as long as `self`.
+        unsafe { self.block.start().cast().as_ref() }
+    }
+}
+
+impl<T> DerefMut for Place<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: as in `deref`, and `self` is borrowed for as long as the value.
+        unsafe { self.block.start().cast().as_mut() }
+    }
+}
+
+impl<T> Drop for Place<'_, T> {
+    fn drop(&mut self) {
+        // SAFETY: nobody can ask for the value after this, and the block goes later.
+        unsafe { self.block.start().cast::<T>().drop_in_place() };
     }
 }
 

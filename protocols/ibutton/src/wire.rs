@@ -2,20 +2,8 @@
 
 //! The 1-Wire bus from the side that asks.
 
+use oxiflipper_edges::Slot;
 use oxiflipper_signal::Level;
-
-/// What the wire does next: it is pulled low for some time, and then left alone.
-///
-/// A bit is one slot, whoever sends it, and so is a reset. The wire may stay high for longer than `rest` asks.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Slot {
-    /// Not at all when it is zero: this is only a look.
-    pub low: u32,
-    /// When to look at the wire, counted from when it was let go.
-    pub look: Option<u32>,
-    /// For how long nothing happens after the look, or after the wire was let go.
-    pub rest: u32,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Speed {
