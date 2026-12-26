@@ -9,7 +9,7 @@
 mod words;
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Row, Scroll, Touch, View, leap, step,
+    Action, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Row, Scroll, Text, Touch, View, leap, step,
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With,
@@ -77,7 +77,7 @@ const fn shift_of(selected: usize) -> u8 {
 
 impl CaesarCipher {
     fn ask(&self, language: Language) -> Change {
-        Change::Ask(Ask::Text { title: WORDS.of(language).text, longest: 64, text: self.text.clone() })
+        Change::Ask(Ask::Text { title: WORDS.of(language).text, longest: Ask::LONGEST, text: self.text.clone() })
     }
 }
 
@@ -168,7 +168,8 @@ impl App for CaesarCipher {
                 let title = Line::from_format(format_args!("{} {by}", words.shift));
                 let [before, after] = words.way_back;
                 let text = shift(text, by);
-                let text = Line::from_format(format_args!("{}\n\n{before}{}{after}", text.as_str(), LETTERS - by));
+                let end = format_args!("{before}{}{after}", LETTERS - by);
+                let text = Text::<{ 2 * Ask::LONGEST }>::from_format(format_args!("{}\n\n{end}", text.as_str()));
                 show(&View::new(title.as_str(), Content::Page(Page::new(text.as_str(), scroll))));
             }
         }
@@ -214,7 +215,9 @@ impl App for CaesarCipher {
     }
 }
 
-/// As long as the keyboard lets a text be.
-const LONGEST: &str = "The gate in front of the house opens at seven, and the dog is in";
+/// 255 letters, as many as the keyboard lets a text have.
+const LONGEST: &str = "The gate in front of the house opens at seven, and the dog is in the garden until then. The key of \
+    the shed hangs behind the door of the kitchen. If it rains, please close the two windows upstairs. A neighbor \
+    has another key, and she is at home most days.";
 const SHORT: &[Step] = &[Step::Press(Key::Ok), Step::Type("At noon")];
 const BACK: &[Step] = &[Step::Press(Key::Ok), Step::Type("Meet me at 7"), Step::Press(Key::Back)];

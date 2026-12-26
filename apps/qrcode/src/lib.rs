@@ -294,7 +294,7 @@ impl App for QrCode {
                 Change::Ask(Ask::File { title: words.saved, ends: ENDS, empty: words.none_yet })
             }
             (Screen::Home { .. }, _) if is_ok => {
-                Change::Ask(Ask::Text { title: words.text, longest: 64, text: Line::default() })
+                Change::Ask(Ask::Text { title: words.text, longest: Ask::LONGEST, text: Line::default() })
             }
             (Screen::Home { selected }, _) => {
                 *selected = step(*selected, 2, touch);
