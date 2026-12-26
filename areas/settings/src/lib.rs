@@ -1021,7 +1021,7 @@ impl Area for Settings {
         }
         (self.rests, self.alarms) = (false, around.settings().alarms);
         self.note = match with {
-            Returned::NotOpened(ProblemCode::TooManyOpen) => Some(common::TOO_MANY),
+            Returned::NotOpened(ProblemCode::TooManyOpen) => Some(common::GO_BACK_FIRST),
             Returned::NotOpened(_) => Some(common::FAILED),
             Returned::Left | Returned::Answer(_) => None,
         };

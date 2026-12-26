@@ -243,7 +243,7 @@ impl Page {
         match self {
             Self::Index => &[
                 Item::Area("connection", Both("Connection", "Conexão")),
-                Item::Area("find", Both("Find Flipper", "Achar")),
+                Item::Area("find", Both("Find the Flipper", "Achar o Flipper")),
                 Item::Open(Self::Lock),
                 Item::Open(Self::Home),
                 Item::Open(Self::Card),
@@ -529,6 +529,7 @@ pub(crate) fn change_new_names(settings: &mut Device, steps: i32) {
 /// name. Each of these is whole and has the word that tells it from the rows beside it.
 fn short_name(item: Item) -> Option<Both> {
     Some(match item {
+        Item::Area("find", _) => Both("Find it", "Achar"),
         Item::Set("lock.asks") => Both("Ask for it", "Pedir"),
         Item::Set("lock.waits_for_link") => Both("Stay open", "Aberto"),
         Item::Person("lock.at_start") => Both("At start", "Ao ligar"),
