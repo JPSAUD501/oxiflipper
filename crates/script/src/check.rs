@@ -232,7 +232,8 @@ fn read_code_as<G: Grammar>(name: &[u8], source: &[u8]) -> Result<(u32, Vec<u8>)
         longest = longest.max(reader.work(&memory));
     }
     reader.result().map_err(|wrong| {
-        format!("{:?} at line {}, near {}", wrong.fault, wrong.line, String::from_utf8_lossy(wrong.near()))
+        let fault = wrong.fault.expect("what is wrong has a fault");
+        format!("{fault:?} at line {}, near {}", wrong.line, String::from_utf8_lossy(wrong.near()))
     })?;
     let start = memory.unit_start(unit);
     Ok((longest, memory.at(start..start + reader.length()).to_vec()))
