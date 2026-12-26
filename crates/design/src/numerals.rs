@@ -369,7 +369,7 @@ impl Canvas<'_> {
                 continue;
             };
             if left < sight.end && left + drawing.width() > sight.start {
-                drawing.dots().for_each(|(column, row)| self.letter_dot(left + column, y + row));
+                self.draw_letter(drawing, left, y);
             } else {
                 // Each of its dots is lost.
                 self.worsen(Fit::Broken);

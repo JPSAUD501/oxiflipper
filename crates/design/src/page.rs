@@ -7,10 +7,10 @@ use crate::{
     drawing,
     drawing::Drawing,
     frame::{Fit, Ink},
-    letters::{Align, CELL, ExactLine, LINE, Weight, even_lines, exact_lines, wrap},
+    letters::{Align, CELL, Cut, ExactLine, Exactly, LINE, Weight, after_spaces, cut_even, cut_words},
     line::Text,
     list::scroll_bar,
-    value::{Place, Scroll, Sight, start_in},
+    value::{Lines, Place, Scroll, Sight},
 };
 
 /// Before a line that goes on from the one over it.
@@ -95,52 +95,41 @@ impl<'a> Page<'a> {
     }
 
     fn draw_text(&self, canvas: &mut Canvas<'_>, text: &str, is_even: bool, is_exact: bool) {
-        let further = GOES_ON.width() + 3;
-        let room = canvas.width() - 8;
         if !is_even {
             // OK runs all of it, and not only what is in sight.
             canvas.aim_with(text);
         }
-        let cells = (canvas.width() - BAR - 1) / CELL;
-        let each = |show: &mut dyn FnMut(Place, Part<'_>)| {
-            if self.before == 0 && !self.notes.is_empty() {
-                let lines = wrap(self.notes, room, Weight::Regular);
-                lines.for_each(|line| show((0, start_in(self.notes, line)), Part::Note(line)));
-                show((0, self.notes.len()), Part::Rule);
+        let room = canvas.width() - 8;
+        let written = match (is_even, is_exact) {
+            (true, _) => Written::Evenly { cells: (canvas.width() - BAR - 1) / CELL },
+            (_, true) => {
+                let further = GOES_ON.width() + 3;
+                Written::Exactly(Exactly { room, further, weight: Weight::Regular, has_ends: true })
             }
-            let place = |line| (1, self.before + start_in(text, line));
-            if is_even {
-                even_lines(text, cells).for_each(|line| show(place(line), Part::Even(line)));
-            } else if is_exact {
-                exact_lines(text, room, further).for_each(|line| show(place(line.line), Part::Exact(line)));
-            } else {
-                wrap(text, room, Weight::Regular).for_each(|line| show(place(line), Part::Words(line)));
-            }
+            _ => Written::Words,
         };
+        let notes = if self.before == 0 { self.notes } else { "" };
+        let lines = Read { notes, text, before: self.before, room, written };
         let height = canvas.height();
-        let each_line = |show: &mut dyn FnMut(Place, i32)| each(&mut |start, part| show(start, part.height()));
-        let Sight { first, furthest, count } = self.scroll.sight(&each_line, height, self.after == 0);
+        let Sight { first, from, furthest, count } = self.scroll.sight(&lines, height, self.after == 0);
 
-        let (mut y, mut index, mut seen) = (0, 0, (usize::MAX, 0));
+        let (mut y, mut next, mut seen) = (0, from, (usize::MAX, 0));
+        // Where the line is that has the mark, if it is in sight.
         let mut marked = None;
-        each(&mut |(of, start), part| {
-            index += 1;
-            if index <= first || y + part.height() > height {
-                return y += if index > first { height } else { 0 };
+        while let Some(at @ (of, start)) = next {
+            let (tall, after) = lines.after(at);
+            if y + tall > height {
+                break;
             }
-            part.draw(canvas, y + 1, further);
+            lines.draw(canvas, at, y + 1);
             if of == 1 {
                 seen = (seen.0.min(start), start);
                 marked = if self.mark.is_some_and(|mark| start <= mark) { Some(y) } else { marked };
             }
-            y += part.height();
-        });
+            (y, next) = (y + tall, after);
+        }
         // The last line before the mark has it, unless the mark is under all that is in sight.
-        let is_past = self.mark.is_some_and(|mark| {
-            let mut next = None;
-            each(&mut |(of, start), _| next = next.or((of == 1 && start > seen.1).then_some(start)));
-            next.is_some_and(|next| next <= mark)
-        });
+        let is_past = self.mark.zip(next).is_some_and(|(mark, (_, next))| next <= mark);
         if let Some(y) = marked.filter(|_| !is_past) {
             canvas.fill(Area::new(0, y, canvas.width() - BAR, LINE), Ink::Flip);
         }
@@ -208,36 +197,90 @@ fn bar(canvas: &mut Canvas<'_>, first: usize, shown: usize, count: usize) {
     scroll_bar(&mut canvas.part(place), first, shown, count);
 }
 
-/// One line of a [`Page`].
-#[derive(Clone, Copy)]
-enum Part<'a> {
-    Note(&'a str),
-    /// Under the notes.
-    Rule,
-    Words(&'a str),
-    Exact(ExactLine<'a>),
-    Even(&'a str),
+/// The text of a [`Page`], in lines. Its notes are the first text, with the line under them at their end, and what is read
+/// is the second.
+struct Read<'a> {
+    notes: &'a str,
+    text: &'a str,
+    /// Where the text starts in the whole.
+    before: usize,
+    room: i32,
+    written: Written,
 }
 
-impl Part<'_> {
-    const fn height(&self) -> i32 {
-        if let Self::Rule = self { 3 } else { LINE }
+#[derive(Clone, Copy)]
+enum Written {
+    Words,
+    Exactly(Exactly),
+    Evenly { cells: i32 },
+}
+
+impl Lines for Read<'_> {
+    fn first(&self) -> Option<Place> {
+        if self.notes.is_empty() {
+            return self.first_of_text();
+        }
+        Some((0, self.notes.len() - after_spaces(self.notes).len()))
     }
 
-    fn draw(&self, canvas: &mut Canvas<'_>, y: i32, further: i32) {
-        match self {
-            Self::Note(line) | Self::Words(line) => canvas.write(line, 2, y, Align::Left, Weight::Regular),
-            Self::Rule => {
-                let area = Area::new(0, y - 1, canvas.width() - BAR - 1, 3);
-                canvas.part(area).rule(1);
-            }
-            Self::Exact(line) => {
+    fn after(&self, (of, start): Place) -> (i32, Option<Place>) {
+        if of > 0 {
+            return (LINE, self.cut(start).next.map(|next| (1, start + next)));
+        }
+        if start == self.notes.len() {
+            return (3, self.first_of_text());
+        }
+        let next = self.cut_note(start).next.map_or(self.notes.len(), |next| start + next);
+        (LINE, Some((0, next)))
+    }
+}
+
+impl<'a> Read<'a> {
+    fn first_of_text(&self) -> Option<Place> {
+        let rest = if let Written::Words = self.written { after_spaces(self.text) } else { self.text };
+        (!rest.is_empty()).then_some((1, self.before + self.text.len() - rest.len()))
+    }
+
+    fn cut_note(&self, start: usize) -> Cut {
+        cut_words(&self.notes[start..], self.room, Weight::Regular)
+    }
+
+    fn rest(&self, start: usize) -> &'a str {
+        &self.text[start - self.before..]
+    }
+
+    fn cut(&self, start: usize) -> Cut {
+        match self.written {
+            Written::Words => cut_words(self.rest(start), self.room, Weight::Regular),
+            Written::Exactly(exactly) => exactly.cut(self.rest(start), self.goes_on(start)),
+            Written::Evenly { cells } => cut_even(self.rest(start), cells),
+        }
+    }
+
+    /// Whether the line that starts here goes on from the one over it, and is none of the text itself.
+    fn goes_on(&self, start: usize) -> bool {
+        let before = (start - self.before).checked_sub(1).and_then(|before| self.text.as_bytes().get(before));
+        before.is_some_and(|before| *before != b'\n')
+    }
+
+    fn draw(&self, canvas: &mut Canvas<'_>, (of, start): Place, y: i32) {
+        if of == 0 && start == self.notes.len() {
+            let area = Area::new(0, y - 1, canvas.width() - BAR - 1, 3);
+            return canvas.part(area).rule(1);
+        }
+        let (rest, cut) =
+            if of == 0 { (&self.notes[start..], self.cut_note(start)) } else { (self.rest(start), self.cut(start)) };
+        let line = &rest[..cut.end];
+        match self.written {
+            Written::Exactly(exactly) if of > 0 => {
+                let line = ExactLine::cut(rest, cut, self.goes_on(start));
                 if line.goes_on {
                     canvas.draw(&GOES_ON, 2, y + 1);
                 }
-                canvas.write_exactly(line, if line.goes_on { 2 + further } else { 2 }, y, Weight::Regular);
+                canvas.write_exactly(&line, if line.goes_on { 2 + exactly.further } else { 2 }, y, Weight::Regular);
             }
-            Self::Even(line) => canvas.write_even(line, 1, y),
+            Written::Evenly { .. } if of > 0 => canvas.write_even(line, 1, y),
+            _ => canvas.write(line.trim_end(), 2, y, Align::Left, Weight::Regular),
         }
     }
 }

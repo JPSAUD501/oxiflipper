@@ -275,7 +275,7 @@ impl<'a> View<'a> {
         }
         // The name of what everything here acts on comes before how many there are.
         let has_room = |count: &Line| {
-            Weight::Bold.width(self.title.text) + 4 + Weight::Regular.width(count.as_str()) <= room.width
+            Weight::Bold.width_or_more(self.title.text) + 4 + Weight::Regular.width(count.as_str()) <= room.width
         };
         if let Some(count) = count.filter(|count| !is_menu || has_room(count)) {
             canvas.write(count.as_str(), room.right(), room.y + 1, Align::Right, Weight::Regular);

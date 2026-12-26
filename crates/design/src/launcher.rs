@@ -467,8 +467,8 @@ fn first_of(selected: usize, count: usize, shown: i32) -> usize {
 /// In our words when all of them fit in so many lines, else in fewer of them, and else as any name.
 fn fitted<'a>([name, short]: [Label<'a>; 2], room: i32, lines: i32, weight: Weight) -> Label<'a> {
     let is_whole = |label: &Label<'_>| {
-        let widest = label.text.split(' ').map(|word| weight.width(word)).max().unwrap_or(0);
-        widest <= room && label.lines(room, weight) <= lines
+        // Only a short one is worth a look at each of its words.
+        label.lines(room, weight) <= lines && label.text.split(' ').all(|word| weight.width(word) <= room)
     };
     [name, short]
         .into_iter()

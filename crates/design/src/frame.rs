@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::ops::Range;
+
 use crate::{
     action::{Action, Aside, Meaning, Needs, Takes},
     keys::{Key, Touch},
@@ -387,12 +389,48 @@ impl Frame {
     }
 
     pub(crate) fn dot(&mut self, x: usize, y: usize, ink: Ink) {
-        let Some(byte) = self.strips.get_mut(y / STRIP_ROWS * WIDTH + x) else { return };
+        if let Some(byte) = self.strips.get_mut(y / STRIP_ROWS * WIDTH + x) {
+            ink.put(byte, 1 << (y % STRIP_ROWS));
+        }
+    }
+
+    /// Dots of one column, with the top row of the display in the lowest bit. Says whether one of them was dark.
+    pub(crate) fn dots_down(&mut self, x: usize, dots: u64, ink: Ink) -> bool {
+        let first = dots.trailing_zeros() as usize / STRIP_ROWS;
+        let mut dots = dots.checked_shr((first * STRIP_ROWS) as u32).unwrap_or(0);
+        let mut was_dark = false;
+        for byte in self.strips.iter_mut().skip(first * WIDTH + x).step_by(WIDTH) {
+            if dots == 0 {
+                break;
+            }
+            was_dark |= *byte & dots as u8 != 0;
+            ink.put(byte, dots as u8);
+            dots >>= STRIP_ROWS;
+        }
+        was_dark
+    }
+
+    /// The same for dots of one row, from this column on.
+    pub(crate) fn dots_across(&mut self, x: usize, y: usize, mut dots: u32, ink: Ink) -> bool {
         let bit = 1 << (y % STRIP_ROWS);
-        match ink {
-            Ink::Dark => *byte |= bit,
-            Ink::Clear => *byte &= !bit,
-            Ink::Flip => *byte ^= bit,
+        let mut was_dark = false;
+        while dots != 0 {
+            if let Some(byte) = self.strips.get_mut(y / STRIP_ROWS * WIDTH + x + dots.trailing_zeros() as usize) {
+                was_dark |= *byte & bit != 0;
+                ink.put(byte, bit);
+            }
+            dots &= dots - 1;
+        }
+        was_dark
+    }
+
+    pub(crate) fn fill(&mut self, columns: Range<usize>, rows: Range<usize>, ink: Ink) {
+        for (strip, top) in self.strips.as_chunks_mut::<WIDTH>().0.iter_mut().zip((0..).step_by(STRIP_ROWS)) {
+            let below = |row: usize| 0xff_u8.checked_shl(row.saturating_sub(top) as u32).unwrap_or(0);
+            let bits = below(rows.start) & !below(rows.end);
+            if bits != 0 {
+                strip.iter_mut().take(columns.end).skip(columns.start).for_each(|byte| ink.put(byte, bits));
+            }
         }
     }
 }
@@ -414,4 +452,14 @@ pub enum Ink {
     Clear,
     /// Dark becomes clear and clear becomes dark.
     Flip,
+}
+
+impl Ink {
+    const fn put(self, byte: &mut u8, bits: u8) {
+        match self {
+            Self::Dark => *byte |= bits,
+            Self::Clear => *byte &= !bits,
+            Self::Flip => *byte ^= bits,
+        }
+    }
 }
