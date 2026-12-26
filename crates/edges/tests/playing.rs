@@ -2,7 +2,9 @@
 
 //! What is played, against a timer that does with the entries what the manual of the chip says.
 
-use oxiflipper_edges::{Beat, Bursts, Entry, Left, PER_MICRO, Plan, Progress, Queue, Tick, Waves, Width};
+use oxiflipper_edges::{
+    Beat, Bursts, Entry, Left, Levels as Written, PER_MICRO, Plan, Progress, Queue, Tick, Waves, Width,
+};
 use oxiflipper_infrared::{Decoder, Found, SILENCE};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
 use proptest::prelude::*;
@@ -141,6 +143,22 @@ proptest! {
                 prop_assert_eq!(played, wanted);
             }
         }
+    }
+
+    #[test]
+    fn a_pin_without_a_timer_does_what_the_pulses_say(
+        pulses in any_pulses(prop_oneof![2_u32..100, 2_u32..70_000, 2_u32..3_000_000]),
+        steps in prop::collection::vec(1_u32..(RING as u32 / 2), 1..50),
+    ) {
+        let mut steps = steps.into_iter().cycle();
+        let mut wanted = joined(&pulses, 1);
+        wanted.pop_if(|(level, _)| *level == Level::Low);
+        let (mut played, end) = play(Written::new(3, 4), &pulses, || steps.next().unwrap_or(1), |levels, entry| {
+            put(levels, if entry.pin == 4 { Level::High } else { Level::Low }, u64::from(entry.time) + 1);
+        });
+        played.pop_if(|(level, _)| *level == Level::Low);
+        prop_assert_eq!(end, Progress::Over);
+        prop_assert_eq!(played, wanted);
     }
 
     #[test]

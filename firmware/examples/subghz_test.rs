@@ -50,6 +50,8 @@ mod display;
 mod feedback;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/gauge.rs"]
+mod gauge;
 #[path = "../src/header/mod.rs"]
 mod header;
 #[path = "../src/held.rs"]
@@ -66,6 +68,8 @@ mod log;
 mod ports {
     pub mod radio;
 }
+#[path = "../src/power.rs"]
+mod power;
 #[path = "../src/radios/mod.rs"]
 mod radios;
 #[path = "../src/random.rs"]
@@ -101,8 +105,11 @@ mod watch;
 
 use board::Board;
 use keys::Keys;
-use ports::radio::{Law, SubGhz, half::Half, inside::InsideWire};
-use radios::subghz::{Data, Wires, airtime, inside, region};
+use ports::radio::{Law, SubGhz, half::Half, wire::DataWire};
+use radios::{
+    spi::Wires,
+    subghz::{Data, airtime, inside, region},
+};
 use report::Findings;
 use shared::Shared;
 use signals::{Dma, Lane, Rings};
@@ -153,7 +160,8 @@ macro_rules! chip {
                 clock: $bench.spi_clock.reborrow(),
                 input: $bench.spi_in.reborrow(),
                 output: $bench.spi_out.reborrow(),
-            },
+            }
+            .for_subghz(),
             &mut $bench.subghz_select,
             &mut $bench.subghz_antenna,
         )
@@ -169,7 +177,7 @@ macro_rules! radio {
             second: bench.dma2_channel_2.reborrow(),
             rings: $rings.reborrow(),
         });
-        let wire = InsideWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, $speaker);
+        let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, $speaker);
         let mut half = Half::new(chip!(bench), wire, $law);
         let mut $radio = SubGhz::new(&mut half, None, $law);
     };

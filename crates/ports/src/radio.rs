@@ -100,8 +100,8 @@ pub struct Band {
     /// In hertz, as the next one.
     pub from: u32,
     pub to: u32,
-    /// In dBm.
-    pub power: u8,
+    /// In dBm. Some countries allow less than 0 in a band.
+    pub power: i8,
     /// How much of the time, in percent.
     pub duty: u8,
 }

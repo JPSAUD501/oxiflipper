@@ -37,7 +37,7 @@ pub mod rfid;
 pub mod subghz;
 mod wave;
 
-pub use comparator::{Ear, Listener};
+pub use comparator::{Comparator, Ear, Listener};
 pub use player::Stopped;
 pub use recorder::Recorder;
 

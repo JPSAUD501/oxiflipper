@@ -595,7 +595,8 @@ async fn hear_subghz(bench: &mut Bench, rings: &mut Rings<'static>) {
     // The chip gives its data to the pin as it comes, on 433.92 MHz, and listens. None of it sends.
     order_the_chip(bench, &[&[0x02, 0x0d], &[0x4d, 0x10, 0xb0, 0x71], &[0x34]]);
     let pin = bench.subghz_data.reborrow();
-    let mut air = subghz::Air::new(bench.timer_2.reborrow(), dma!(bench, rings), pin, BETWEEN_CODES);
+    let mut air =
+        subghz::Air::new(bench.timer_2.reborrow(), dma!(bench, rings), subghz::Pin::Inside(pin), BETWEEN_CODES);
     let mut receiver = Receiver::new(Selection::ALL);
     let mut pulses = [Pulse::low(0); 1];
     loop {
@@ -870,7 +871,7 @@ async fn learn_and_send(bench: &mut Bench, rings: &mut Rings<'static>) {
 macro_rules! sender {
     ($bench:expr, $rings:expr) => {{
         order_the_chip($bench, &[&[0x36], &[0x02, 0x2e]]);
-        let quiet = subghz::Quiet::new($bench.subghz_data.reborrow());
+        let quiet = subghz::Quiet::new(subghz::Pin::Inside($bench.subghz_data.reborrow()));
         subghz::Sender::new(quiet, $bench.timer_2.reborrow(), dma!($bench, $rings))
     }};
 }

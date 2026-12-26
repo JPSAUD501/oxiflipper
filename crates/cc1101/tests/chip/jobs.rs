@@ -265,7 +265,7 @@ fn a_check_says_what_is_wrong() {
     };
     assert_eq!(check(None), Ok(Identity { part: 0, version: 20 }));
     assert_eq!(check(Some(Fault::Absent)), Err(Trouble::Absent));
-    assert_eq!(check(Some(Fault::Shorted)), Err(Trouble::Absent));
+    assert_eq!(check(Some(Fault::Shorted)), Err(Trouble::Stranger));
     assert_eq!(check(Some(Fault::DataWire)), Err(Trouble::DataPin));
 }
 

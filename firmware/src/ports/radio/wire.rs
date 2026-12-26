@@ -4,21 +4,21 @@ use core::task::{Context, Poll};
 
 use embassy_stm32::{
     Peri,
-    peripherals::{PA1, TIM2},
+    peripherals::{PA1, PB2, TIM2},
 };
 use oxiflipper_ports::{Ear, Heard, Late};
 use oxiflipper_signal::Pulse;
 
 use super::half::Wire;
 use crate::signals::{
-    Dma, Lane, Taken,
-    subghz::{Air, Quiet, Sender},
+    Comparator, Dma, Lane, Taken,
+    subghz::{Air, Pin, Quiet, Sender},
 };
 
-/// The data pin of the chip inside, with TIM2 and the channels of the bench.
-pub struct InsideWire<'b> {
+/// The data pin of a chip, with TIM2 and the channels of the bench.
+pub struct DataWire<'b> {
     timer: Peri<'b, TIM2>,
-    pin: Peri<'b, PA1>,
+    pin: Pin<'b>,
     lane: &'b Lane<'b>,
     /// None while the speaker is somebody else's. Whoever runs the job takes the bench first and the speaker then, and
     /// has [`Hears::tend`](crate::speaker::Hears::tend) go on beside the job.
@@ -39,13 +39,32 @@ enum Doing<'b> {
     Leaving(#[expect(dead_code, reason = "it holds the pin low")] Quiet<'b>, #[expect(dead_code)] Taken<'b>),
 }
 
-impl<'b> InsideWire<'b> {
+impl<'b> DataWire<'b> {
+    /// Of the chip inside.
     pub fn new(
         timer: Peri<'b, TIM2>,
         pin: Peri<'b, PA1>,
         lane: &'b Lane<'b>,
         speaker: Option<&'b dyn Fn(Pulse)>,
     ) -> Self {
+        Self::of(timer, Pin::Inside(pin), lane, speaker)
+    }
+
+    /// Of the chip inside, and of a module on the header. Only one of the two listens or sends at a time.
+    pub fn both(
+        timer: Peri<'b, TIM2>,
+        inside: Peri<'b, PA1>,
+        (outside, comparator): (Peri<'b, PB2>, &'b Comparator<'b>),
+        lane: &'b Lane<'b>,
+        speaker: Option<&'b dyn Fn(Pulse)>,
+    ) -> (Self, Self) {
+        // SAFETY: each uses the timer only while it has the lane, which one of them has at a time.
+        let same = unsafe { timer.clone_unchecked() };
+        let outside = Pin::Header(outside, comparator);
+        (Self::new(same, inside, lane, speaker), Self::of(timer, outside, lane, speaker))
+    }
+
+    fn of(timer: Peri<'b, TIM2>, pin: Pin<'b>, lane: &'b Lane<'b>, speaker: Option<&'b dyn Fn(Pulse)>) -> Self {
         Self { timer, pin, lane, speaker, is_loud: false, silence: None, doing: Doing::Nothing }
     }
 
@@ -66,7 +85,7 @@ impl<'b> InsideWire<'b> {
     }
 }
 
-impl Ear for InsideWire<'_> {
+impl Ear for DataWire<'_> {
     fn listen(&mut self, silence: u32) {
         self.rest();
         self.silence = Some(silence);
@@ -91,7 +110,7 @@ impl Ear for InsideWire<'_> {
     }
 }
 
-impl Wire for InsideWire<'_> {
+impl Wire for DataWire<'_> {
     fn hear_aloud(&mut self, is_loud: bool) {
         self.is_loud = is_loud;
     }

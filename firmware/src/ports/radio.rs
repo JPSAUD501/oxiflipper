@@ -3,7 +3,8 @@
 //! Sub-GHz as the radio of a job: the chip inside, and the one of a module on the header where there is one.
 //!
 //! Each of the two is a [`Side`], and [`SubGhz`] says which one works. A side is a [`half::Half`]: the chip, which is the
-//! same for both, and a [`half::Wire`], which is what hears and drives its data pin.
+//! same for both, and a [`half::Wire`], which is what hears and drives its data pin. Which wires the module has, and why there
+//! may be none, is in [`outside`](crate::radios::outside).
 
 #![expect(dead_code, reason = "no job uses the radio yet")]
 
@@ -21,7 +22,7 @@ use oxiflipper_ports::{
 };
 
 pub mod half;
-pub mod inside;
+pub mod wire;
 
 use half::Side;
 
@@ -102,7 +103,7 @@ impl<'b> SubGhz<'b> {
         tune(self.side()).map(|()| to).map_err(|trouble| {
             defmt::warn!("the radio is not tuned: {}", defmt::Debug2Format(&trouble));
             match (to, trouble) {
-                (Used::Outside, Trouble::Absent) => Untuned::NoModule,
+                (Used::Outside, Trouble::Absent | Trouble::Stranger) => Untuned::NoModule,
                 _ => Untuned::NoRadio,
             }
         })

@@ -18,7 +18,7 @@ const CHECK: Duration = Duration::from_millis(250);
 /// The chip says by itself when a packet came or went only on the data pin, which here belongs to the signals.
 const LOOK: Duration = Duration::from_millis(1);
 
-/// One of the two radios. Nothing of it is on, and none of its pins is driven, before the first call and after `off`.
+/// One of the two radios. Before the first call and after `off` its chip sleeps, and nobody drives its data pin.
 pub trait Side {
     /// Whether the chip is there.
     fn answers(&mut self) -> bool;

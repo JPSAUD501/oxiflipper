@@ -69,6 +69,7 @@ The ones from 20 on are about what the timers, the pins and the chips of the rad
 20. **A compare of a timer asks DMA too,** as a capture does. The model only raised a flag. ST describes the two in the same way, and upstream has nothing that does it. Ours asks an iButton key with it: one compare lets go of the wire, and the next one looks at it. **If the patch is wrong, no key of 1-Wire answers on a device.** To know, hold a DS1990 to one.
 21. **The CC1101 takes its time, and has its memory.** It is made from TI's data sheet, SWRS061I, with the place of each number beside it. Assumed are four things: from `FSTXON` to `TX` takes no time, `SRES` starts the crystal anew, `SIDLE` halfway to a state gives `IDLE` at once, and carrier sense is at -90 dBm whatever the registers say. **If they are wrong, a driver waits a little too short after one of them,** and `MARCSTATE` on a device says so. What has edges on an output of a timer now also has the second one only when the timer runs.
 22. **The ST25R3916 takes its time, and has somebody to talk to.** It is made from ST's data sheet, DS12484 revision 8, and from the standards. Assumed are the crystal's 0.7 ms, that the chip says 200 cycles late that a frame starts or is over, that an answer takes 5 cycles through the chip, that a question of type A is sent when the zero after it is, and that in transparent mode the interrupt pin is high for as long as a pause. Where the data sheet says two things about what clears the FIFO, 4.4.3 was taken: the interrupts stay. **If the 200 cycles are more, a card has less time to answer than here,** and a logic analyzer on the interrupt pin says so.
+23. **A CC1101 on the header is heard through a comparator, sends what TIM2 has written to B2, and can be pulled out.** The model only knew upstream's way, with TIM17. That B2 is input 1 of the first comparator is **Read** in ST's header, and our driver and this patch both have it from there. **If the number is another one, nothing is heard from a module on a device,** and it sends all the same. The charger can also be told that too much is drawn from the 5 V.
 
 ## The header
 
@@ -77,7 +78,9 @@ The ones from 20 on are about what the timers, the pins and the chips of the rad
 - **A transfer on I2C or SPI and a conversion take no time here,** so a job is only dropped between two of them, and never in the middle of one. A serial port takes its time, and is dropped in the middle of a byte.
 - **The reader of 1-Wire keys only moves when somebody looks at the pin,** because upstream's key does nothing else. Ours sleeps, so the example looks for it. That proves the order of the bits and nothing about their time.
 - **An emulated key loses a bit now and then** when the computer is busy, also when each slot of the firmware is right to the third of a microsecond.
-- **Nobody draws too much from the 5 V,** and no wire has noise that nobody asked for.
+- **Nobody draws too much from the 5 V** unless the charger is told so (`overload`), and no wire has noise that nobody asked for.
+
+[`outside-test`](../../scripts/outside-test/run.py) has a CC1101 there. It puts nothing, something else and the module on the pins, pulls it out while it listens and while it sends, breaks the 5 V, and looks after each step whether any pin is still driven. A module that comes back still has its registers, which a real one has not, and none needs power from the pins.
 
 [`run.py`](../../scripts/door-test/run.py) holds a key on the contact while [another example](../../firmware/examples/door_test.rs) hears cards on two wires, with every task kept waiting. The reader of cards is the example's own: it moves the wires with the pulls of the pins, so it says nothing about what a real one does to them.
 

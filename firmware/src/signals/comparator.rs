@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The analog way in, which RFID and two kinds of iButton share.
+//! The analog way in, which RFID and two kinds of iButton share. The signal of a CC1101 on the header comes in through it
+//! too, because no timer has an input on that pin.
 
 use core::{
     future::poll_fn,
@@ -16,7 +17,7 @@ use embassy_stm32::{
     },
     peripherals::{COMP1, PC5, TIM2},
 };
-use embassy_time::{Duration, Instant};
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_edges as edges;
 use oxiflipper_ports::Heard;
 use oxiflipper_signal::{Level, Pulse};
@@ -36,7 +37,7 @@ pub struct Ear<'b> {
 }
 
 /// Makes the last input of the timer the output of the first comparator.
-const COMPARATOR_1: u32 = 0b01 << 2;
+pub(super) const COMPARATOR_1: u32 = 0b01 << 2;
 
 /// The reference of the comparator takes up to 200 us to get there.
 const SETTLES: Duration = Duration::from_millis(1);
@@ -61,18 +62,7 @@ impl<'b> Ear<'b> {
     /// are one.
     pub fn listen(self, silence: u32) -> Listener<'b> {
         let Self { timer, dma, comparator, pin } = self;
-        pac::COMP1.csr().write(|w| {
-            w.set_pwrmode(PowerMode::MediumSpeed);
-            // 0.6 V: upstream's name for it, `1_2VREFINT`, is one half of the reference of 1.2 V.
-            w.set_inmsel(Inm::HalfVRef);
-            w.set_brgen(true);
-            w.set_scalen(true);
-            w.set_hyst(Hysteresis::High);
-            // The first input is that pin, which is analog while nobody makes anything else of it.
-            w.set_inpsel(0);
-            w.set_en(true);
-        });
-        let comparator = On(comparator);
+        let comparator = Comparator::new(comparator, Place::Antenna);
         let input = Input { channel: 3, high: Level::High, filter: Filter::None, remap: COMPARATOR_1 };
         Listener {
             recorder: Recorder::new(timer, dma, Flex::new(pin), input, silence),
@@ -86,7 +76,7 @@ pub struct Listener<'b> {
     recorder: Recorder<'b>,
     /// When what it hears is worth something, until then.
     ready: Option<Instant>,
-    _comparator: On<'b>,
+    _comparator: Comparator<'b>,
 }
 
 impl Listener<'_> {
@@ -116,9 +106,44 @@ impl Listener<'_> {
     }
 }
 
-struct On<'b>(#[expect(dead_code, reason = "it is off again before somebody else has it")] Peri<'b, COMP1>);
+/// What the first comparator looks at. The pin is analog while nobody makes anything else of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// C5, against 0.6 V: upstream's name for that, `1_2VREFINT`, is one half of the reference of 1.2 V.
+    Antenna = 0,
+    /// B2, against the whole reference. A wire that has 3.3 V or nothing is far from it either way.
+    Header = 1,
+}
 
-impl Drop for On<'_> {
+/// The comparator, while it looks.
+pub struct Comparator<'b>(#[expect(dead_code, reason = "it is off again before somebody else has it")] Peri<'b, COMP1>);
+
+impl<'b> Comparator<'b> {
+    /// It looks at B2, the data of a CC1101 there.
+    pub async fn on_header(comparator: Peri<'b, COMP1>) -> Self {
+        let looks = Self::new(comparator, Place::Header);
+        Timer::after(SETTLES).await;
+        looks
+    }
+
+    fn new(comparator: Peri<'b, COMP1>, place: Place) -> Self {
+        pac::COMP1.csr().write(|w| {
+            w.set_pwrmode(PowerMode::MediumSpeed);
+            w.set_inmsel(match place {
+                Place::Antenna => Inm::HalfVRef,
+                Place::Header => Inm::VRef,
+            });
+            w.set_brgen(place == Place::Antenna);
+            w.set_scalen(true);
+            w.set_hyst(Hysteresis::High);
+            w.set_inpsel(place as u8);
+            w.set_en(true);
+        });
+        Self(comparator)
+    }
+}
+
+impl Drop for Comparator<'_> {
     fn drop(&mut self) {
         pac::COMP1.csr().write_value(Default::default());
     }
