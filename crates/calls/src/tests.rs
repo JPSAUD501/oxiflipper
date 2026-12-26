@@ -9,9 +9,9 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
-    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
-    Units, With, hid,
+    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Fact as KitFact, Glow, Group, Hours, Kind, Language,
+    License, NOTES, Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke,
+    Through, Typed, Units, With, hid,
 };
 use proptest::prelude::*;
 
@@ -258,6 +258,7 @@ fn each_event() -> Vec<Vec<u8>> {
         Event::ClockSet,
         Event::Samples,
         Event::Strokes { from: 70_000, most: 32 },
+        Event::CardChanged,
     ];
     for end in [End::Whole, End::Stopped, End::Lost, End::NotAllowed] {
         events.push(Event::Answered(Answer::Typed(Typed { end, count: 70_000, left_out: 2 })));
@@ -307,6 +308,11 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Vibrate(Beats::new(&[300, 50])),
         Request::Backlight(Some(40)),
         Request::RandomBytes { most: 256 },
+        Request::Fact(KitFact::Firmware),
+        Request::Fact(KitFact::Version),
+        Request::Fact(KitFact::Chip),
+        Request::BatteryDetails,
+        Request::Modules,
     ];
     let kinds = [Kind::SubGhz, Kind::Rfid, Kind::Nfc, Kind::Infrared, Kind::ContactKey];
     let with_kind = [
@@ -386,7 +392,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["e927bf0d", "60353132", "df50ab35", "ba388f5a", "69a84cce"],
+        ["f4b5a574", "8dd9d6d9", "df50ab35", "ba388f5a", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }

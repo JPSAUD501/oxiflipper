@@ -6,10 +6,10 @@ use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending}
 
 use embassy_futures::select::select;
 use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
-use oxiflipper_design::{Signal, Turn};
+use oxiflipper_design::{Line, Signal, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
-    Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
+    self as kit, Battery, BatteryDetails, Clock, DateTime, Deed, Fact, Glow, Hours, Language, Modules, NoRandom, Note,
+    Order, Over, Pitch, Rgb, Right, Rights, SAMPLES, SerialPort, Sound, Stroke, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
@@ -177,6 +177,40 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+}
+
+/// A device that knows something of itself, and whose app may not know which one it is.
+struct Known;
+
+impl kit::Device for Known {
+    fn light(&mut self, _: Option<Glow>) {}
+
+    fn blink(&mut self, _: Rgb, _: u16) {}
+
+    fn vibrate(&mut self, _: &[u16]) -> usize {
+        0
+    }
+
+    fn backlight(&mut self, _: Option<u8>) {}
+
+    fn random_bytes(&mut self, _: &mut [u8]) -> Result<(), NoRandom> {
+        Err(NoRandom)
+    }
+
+    fn did(&mut self, _: Deed) {}
+
+    fn fact(&mut self, fact: Fact) -> Option<Line> {
+        fact.right().is_none().then(|| Line::of("1.0"))
+    }
+
+    fn battery_details(&mut self) -> Option<BatteryDetails> {
+        let (millivolts, milliamperes, temperature) = (1, -1, 3);
+        Some(BatteryDetails { millivolts, milliamperes, temperature, left: 4, fits: 5, health: 6 })
+    }
+
+    fn modules(&mut self) -> Modules {
+        Modules { wifi: SerialPort::Second, ..Modules::default() }
+    }
 }
 
 struct Room {
@@ -461,6 +495,27 @@ fn a_long_folder_comes_in_several_answers() {
     let mut found = found.take();
     found.sort_by_key(|name| names.iter().position(|other| other == name));
     assert_eq!(found, names);
+}
+
+#[test]
+fn an_app_reads_what_the_device_says_of_itself() {
+    let expects = |what: &'static [u8], mut then: Step| -> Step {
+        Box::new(move |desk, length| {
+            assert_eq!(&desk[..length], what);
+            then(desk, length)
+        })
+    };
+    let steps = vec![
+        asks(Request::Fact(Fact::Version)),
+        expects(b"\0\x01\x03\x001.0", asks(Request::Fact(Fact::Chip))),
+        expects(b"\0\0", asks(Request::BatteryDetails)),
+        expects(b"\0\x01\x01\0\xFF\xFF\x03\0\x04\0\x05\0\x06", asks(Request::Modules)),
+        // The second port, the first one, and the pin that is the third of them.
+        expects(b"\0\x01\0\x02", says(Did::Stay, None)),
+    ];
+    let (room, screen) = (Room::new(), Screen::new());
+    let mut guest = Guest::new(script(steps), room.home(), Mute, Known, &screen);
+    assert_eq!(room.run(guest.tell(Event::CardChanged, NOW, |_| ())), Ok(()));
 }
 
 /// The file from before stays, whatever the app does instead of the end of a new one.

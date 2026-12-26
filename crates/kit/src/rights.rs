@@ -22,6 +22,8 @@ pub enum Right {
     Accessory,
     /// Answers commands in the terminal while it is open.
     Terminal,
+    /// Reads which device this is, out of all that there are.
+    Identity,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -29,7 +31,7 @@ pub struct Rights(u16);
 
 impl Right {
     /// In the order in which a person reads them.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Keyboard,
         Self::AllFiles,
         Self::Write,
@@ -39,6 +41,7 @@ impl Right {
         Self::Internet,
         Self::Accessory,
         Self::Terminal,
+        Self::Identity,
     ];
 
     /// Packages have these numbers, so they never change.
@@ -53,6 +56,7 @@ impl Right {
             Self::Internet => 1 << 6,
             Self::Accessory => 1 << 7,
             Self::Terminal => 1 << 8,
+            Self::Identity => 1 << 9,
         }
     }
 }

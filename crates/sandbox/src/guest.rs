@@ -6,7 +6,7 @@ use oxiflipper_calls::{
     Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader, Request,
     Said, Tune, Writer, put_entry, put_reply, read_samples, read_strokes, show,
 };
-use oxiflipper_design::{Scroll, Signal, Turn, View};
+use oxiflipper_design::{Line, Scroll, Signal, Turn, View};
 use oxiflipper_kit::{
     Battery, Clock, Device, Entry, Language, NOTES, Note, SAMPLES, STROKES, Sound, Stroke, Trouble, Units,
     bluetooth::Name,
@@ -158,7 +158,7 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
     /// The first thing to tell it is [`Event::Open`]. The screen is for this app from here on.
     ///
     /// Whoever has the speaker knows what is on the display, so `sound` takes nothing while something else is. The same is
-    /// so for what `device` does once.
+    /// so for what `device` does once. It also knows the rights of the app, for [`Fact::right`](oxiflipper_kit::Fact::right).
     pub fn new(cage: C, files: F, sound: S, device: D, screen: &'s Screen) -> Self {
         let mut last = screen.0.borrow_mut();
         (last.length, last.wakes, last.is_at_work, last.end) = (0, None, false, None);
@@ -365,6 +365,18 @@ fn serve(cage: &mut impl Cage, device: &mut impl Device, request: Request<'_>) -
             let given = device.random_bytes(bytes);
             return Some(with_reply(cage, |to| to.put(given.ok().map(|()| &*bytes))));
         }
+        Request::Fact(fact) => {
+            let known = device.fact(fact);
+            return Some(with_reply(cage, |to| to.put(known.as_ref().map(Line::as_str))));
+        }
+        Request::BatteryDetails => {
+            let details = device.battery_details();
+            return Some(with_reply(cage, |to| to.put(details)));
+        }
+        Request::Modules => {
+            let modules = device.modules();
+            return Some(with_reply(cage, |to| to.put(modules)));
+        }
         _ => return None,
     }
     Some(answer(cage, Ok(())))
@@ -424,7 +436,10 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::Vibrate(_)
         | Request::Backlight(_)
         | Request::RandomBytes { .. }
-        | Request::Tell(_) => return Err(End::Nonsense.into()),
+        | Request::Tell(_)
+        | Request::Fact(_)
+        | Request::BatteryDetails
+        | Request::Modules => return Err(End::Nonsense.into()),
         Request::Size { name } => {
             let size = files.size(name).await;
             if let Ok(size) = size {

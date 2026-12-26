@@ -218,7 +218,8 @@ async fn compare<A: App>(
         same += u32::from(opened.is_ok() && picture(screen) == picture_of(&here) && is_as(&here, screen));
         now = now.wrapping_add(170);
         let event = step(number);
-        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut NoHardware);
+        let hardware = &mut NoHardware;
+        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, hardware);
         match event {
             Event::Touch { touch, is_ok } => drop(here.touch(touch, is_ok, with)),
             Event::Wake => drop(here.wake(with)),

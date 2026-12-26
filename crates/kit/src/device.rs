@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Icon, Message, Picture};
+use oxiflipper_design::{Icon, Line, Message, Picture};
 
-use crate::{Both, Language};
+use crate::{BatteryDetails, Both, Fact, Language, Modules};
 
 /// What an app does with the device besides the screen and the speaker.
 ///
@@ -42,6 +42,22 @@ pub trait Device {
     /// Tells the dolphin what the person did here, once it is done. What that is worth, and how often on one day, only
     /// the dolphin knows. That the app was opened it knows by itself. It counts while something covers the screen too.
     fn did(&mut self, deed: Deed);
+
+    /// Reads what the device says of itself. None is that the app may not know it, because it lacks [`Fact::right`], or
+    /// that nobody knows it.
+    fn fact(&mut self, _fact: Fact) -> Option<Line> {
+        None
+    }
+
+    /// What the chip that counts the battery says of it. None is that it does not answer.
+    fn battery_details(&mut self) -> Option<BatteryDetails> {
+        None
+    }
+
+    /// Where the modules on the pins are.
+    fn modules(&mut self) -> Modules {
+        Modules::default()
+    }
 }
 
 /// How many times on and off one [`Device::vibrate`] takes, both counted.

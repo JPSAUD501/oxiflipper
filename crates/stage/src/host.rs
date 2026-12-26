@@ -224,7 +224,7 @@ impl World {
             random: &mut self.random,
             files: &mut Reach { slot: &mut self.slot, rights: self.rights, chosen: self.chosen.as_ref() },
             sound: &mut Mouth { speaker: &mut self.speaker, now, is_on },
-            device: &mut Hands { body: &mut self.body, now, is_on },
+            device: &mut Hands { body: &mut self.body, now, is_on, rights: self.rights },
             hardware: &mut Tools { bench: &mut self.bench, given: self.rights, now },
         })
     }
@@ -358,6 +358,14 @@ impl<A: App> Host<A> {
         change(&mut clock);
         (self.world.clock, self.world.set) = (clock, self.world.now);
         let change = self.call(A::clock_set);
+        self.follow_unseen(change)
+    }
+
+    /// The card is this one now.
+    pub fn put_card(&mut self, slot: Slot) -> Shown {
+        self.world.slot = slot;
+        self.world.slot.give_to(A::ABOUT.folder);
+        let change = self.call(A::card_changed);
         self.follow_unseen(change)
     }
 

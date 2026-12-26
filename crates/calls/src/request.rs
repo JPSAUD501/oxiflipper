@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Trouble};
+use oxiflipper_kit::{Deed, Entry, Fact, Glow, Over, Rgb, Trouble};
 
 use crate::device::Beats;
 use crate::sound::Tune;
@@ -87,6 +87,12 @@ pub enum Request<'a> {
         name: &'a str,
         size: u32,
     },
+    /// The answer has a text, or none.
+    Fact(Fact),
+    /// The answer has the [`BatteryDetails`](oxiflipper_kit::BatteryDetails), or none.
+    BatteryDetails,
+    /// The answer has the [`Modules`](oxiflipper_kit::Modules).
+    Modules,
 }
 
 /// How the answer to each of them starts.
@@ -115,6 +121,9 @@ crosses_as!(Request<'a> {
     19 => RandomBytes { most },
     20 => Tell(deed),
     21 => Make { name, size },
+    50 => Fact(fact),
+    51 => BatteryDetails,
+    52 => Modules,
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });
