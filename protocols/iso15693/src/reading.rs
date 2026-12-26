@@ -66,12 +66,16 @@ impl<'a> Reading<'a> {
     }
 
     /// Goes on with this block, or with what comes after the last one.
-    fn block(&self, at: u16) -> Stage {
+    fn block(&mut self, at: u16) -> Stage {
         if at < self.card.kept() { Stage::Block(at) } else { self.security(0) }
     }
 
-    fn security(&self, at: u16) -> Stage {
-        if at < self.card.kept() { Stage::Security(at) } else { Stage::Over }
+    fn security(&mut self, at: u16) -> Stage {
+        if at < self.card.kept() {
+            return Stage::Security(at);
+        }
+        self.card.has_lost_locks = false;
+        Stage::Over
     }
 
     /// Takes what the tag says about itself. It says whether that made sense.
@@ -173,7 +177,11 @@ impl<'a> Reading<'a> {
                 self.card.end_at(at);
                 self.security(0)
             }
-            Stage::Start | Stage::Security(_) | Stage::Over => Stage::Over,
+            Stage::Security(_) => {
+                self.card.has_lost_locks = false;
+                Stage::Over
+            }
+            Stage::Start | Stage::Over => Stage::Over,
         };
     }
 
@@ -205,6 +213,7 @@ impl<I: Named> Dialog<I> for Reading<'_> {
             self.card.uid = card.uid();
             // Until it says so. It can leave before.
             self.card.has_lost_info = true;
+            self.card.has_lost_locks = true;
             self.stage = Stage::Info;
         }
         self.losses.start();
@@ -217,7 +226,11 @@ impl<I: Named> Dialog<I> for Reading<'_> {
             Next::Ask => {}
             Next::Wake => return Ask::Wake { turns_off: true },
             silent => {
-                if is_block { self.losses.go_on() } else { self.losses.clear() }
+                if is_block {
+                    self.losses.go_on()
+                } else {
+                    self.losses.clear()
+                }
                 if silent == Next::Lost { self.lose() } else { self.refuse() }
             }
         }

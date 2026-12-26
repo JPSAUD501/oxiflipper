@@ -52,6 +52,7 @@ struct Quiet<'a> {
 const INFO: u8 = 0x2B;
 const LONG_INFO: u8 = 0x3B;
 const READ: u8 = 0x20;
+const SECURITY: u8 = 0x2C;
 
 impl oxiflipper_nfc::Card for Quiet<'_> {
     fn heard(&mut self, frame: &Frame) -> Reply<'_> {
@@ -142,6 +143,32 @@ fn a_tag_that_says_nothing_about_itself_is_not_the_same_as_one_that_was_not_hear
         let mut tag = tag(UID, 9, 4);
         read_quiet(&mut card, &mut tag, is_silent, |_| Harm::None);
         assert_eq!((card.blocks(), card.is_whole()), (9, true));
+    }
+}
+
+#[test]
+fn locks_that_were_lost_are_not_open() {
+    let mut tags = [tag(UID, 40, 4)];
+    let mut card = Tag::new();
+    talk(Reading::new(&mut card), &mut tags, breaking(SECURITY, None));
+    assert_eq!((card.missing().count(), card.is_whole()), (0, false));
+    check(&card, &tags[0]);
+}
+
+#[test]
+fn a_tag_that_leaves_is_not_whole() {
+    let mut tag = tag(UID, 20, 4);
+    for leaves in 0..50 {
+        let mut card = Tag::new();
+        let mut chip = Chip::new(&mut tag);
+        let mut reader = Reader::new(Reading::new(&mut card));
+        if !meet(&mut reader, &mut [(Technology::V, &mut chip)], |_| Harm::None, leaves) {
+            assert!(meet(&mut reader, &mut [], |_| Harm::None, 1000));
+        }
+        let is_found = reader.identity().is_some();
+        if is_found {
+            check(&card, &tag);
+        }
     }
 }
 
