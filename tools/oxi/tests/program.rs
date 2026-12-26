@@ -5,7 +5,7 @@
 mod common;
 
 use std::{
-    fs,
+    fs::{self, File},
     process::{Command, Output},
     thread,
 };
@@ -95,4 +95,37 @@ fn a_file_goes_there_and_comes_back() {
         "it is there already"
     );
     assert!(oxi(&bench, &["files", "get", "/ext/a.bin", "-"]).stdout == content);
+}
+
+#[test]
+fn a_picture_is_on_the_display_until_back() {
+    let (bench, _) = Bench::paired("draw", false);
+    let path = bench.home.join("half.png");
+    let mut png = png::Encoder::new(File::create(&path).expect("a file"), 128, 64);
+    png.set_color(png::ColorType::Grayscale);
+    let dots: Vec<u8> = (0..128 * 64).map(|at| if at % 128 < 64 { 0 } else { 255 }).collect();
+    png.write_header().and_then(|mut png| png.write_image_data(&dots)).expect("a picture");
+    let path = path.to_string_lossy().into_owned();
+    let middle = || bench.flipper.show().lines().nth(16).unwrap_or_default().to_owned();
+
+    let ended = thread::scope(|scope| {
+        let draws = scope.spawn(|| oxi(&bench, &["--json", "screen", "draw", &path]));
+        bench.sees(|notice| *notice == Notice::Acts("test".into()));
+        assert!(!middle().contains(&"\u{2588}".repeat(60)), "the person reads first who has the display");
+        bench.flipper.act(Act::Press(Key::Up));
+        bench.flipper.pass(2_000);
+        let shown = middle();
+        assert!(shown.contains(&"\u{2588}".repeat(60)) && shown.chars().skip(64).take(60).all(|dot| dot == ' '));
+        bench.flipper.act(Act::Press(Key::Ok));
+        bench.flipper.act(Act::Press(Key::Back));
+        draws.join().expect("it does not panic")
+    });
+    assert_eq!(ended.status.code(), Some(5), "{ended:?}");
+    let said = String::from_utf8(ended.stdout).expect("it is text");
+    let said: Vec<Value> = said.lines().map(|line| line.parse().expect("each line is JSON")).collect();
+    let pressed = ["PRESS", "SHORT", "RELEASE"].map(|r#type| json!({ "key": "OK", "type": r#type }));
+    let (last, keys) = said.split_last().expect("it says why it ended");
+    assert_eq!(keys, pressed, "a key that came before the picture is for nobody");
+    assert_eq!(last["problem"]["code"], "STOPPED_BY_PERSON");
+    assert!(!middle().contains(&"\u{2588}".repeat(60)));
 }

@@ -4,6 +4,7 @@
 //! reads them, and every other program that shows the display may.
 
 use oxiflipper_ui::{
+    NoOptions,
     options::Rgb,
     settings::{Look, Rainbow},
 };
@@ -21,9 +22,21 @@ pub struct TvColors {
     pub background: u32,
 }
 
-impl Options {
+/// Also where this area is not shown yet, so that whoever sends the pictures asks the same way in both.
+pub trait ForTv {
     /// `look` has the color of the light of the display, for who wants the TV to be like it.
-    pub fn tv_colors(&self, look: &Look) -> TvColors {
+    fn tv_colors(&self, look: &Look) -> TvColors;
+}
+
+/// Nobody could choose anything.
+impl ForTv for NoOptions {
+    fn tv_colors(&self, _: &Look) -> TvColors {
+        TvColors::default()
+    }
+}
+
+impl ForTv for Options {
+    fn tv_colors(&self, look: &Look) -> TvColors {
         TvColors {
             drawing: self.tv_drawing.sent(self.tv_drawing_color, look),
             background: self.tv_background.sent(self.tv_background_color, look),

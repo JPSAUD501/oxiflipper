@@ -416,17 +416,28 @@ impl Session {
         self.connection.ask(Ask::HistoryRead(HistoryRead { before: 1 }), ANSWERS_WITHIN).map(drop)
     }
 
+    /// Whether what this program has on the device is still its own, or why it was taken. Another firmware cannot say.
+    pub fn has_it_still(&self) -> Result<(), Error> {
+        self.may_read()?;
+        if self.hello.is_none() {
+            return Ok(());
+        }
+        match self.connection.ask(Ask::Status(Status {}), ANSWERS_WITHIN)? {
+            Said::Status(status) if status.is_stopped => {
+                Err(Problem::new(Code::StoppedByPerson, Retry::Never).into())
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// An old message only says that it may not. In our words the device says why.
     fn why(&self, error: Error) -> Error {
         let is_vague = error.is(Code::Failed) || error.is(Code::Busy);
         if self.hello.is_none() || !is_vague {
             return error;
         }
-        if let Err(why @ Error::Problem(_)) = self.may_read() {
-            return why;
-        }
-        match self.connection.ask(Ask::Status(Status {}), ANSWERS_WITHIN) {
-            Ok(Said::Status(status)) if status.is_stopped => Problem::new(Code::StoppedByPerson, Retry::Never).into(),
+        match self.has_it_still() {
+            Err(why @ Error::Problem(_)) => why,
             _ => error,
         }
     }

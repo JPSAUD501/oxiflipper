@@ -18,6 +18,7 @@
 
 mod connection;
 mod device;
+mod display;
 mod door;
 mod errors;
 mod files;
@@ -29,6 +30,7 @@ mod shell;
 
 pub use connection::Connection;
 pub use device::{Device, Done, Events, Greeting, Wait};
+pub use display::{Display, PICTURE};
 pub use door::{Address, Found, Stream, address, find};
 pub use errors::{Error, Problem};
 pub use files::Save;
