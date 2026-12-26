@@ -342,7 +342,7 @@ impl Nfc {
                 let memory = hand.map_or(0, |hand| hand.memory);
                 let so_far = (u64::from(memory) * u64::from(*done) / u64::from((*total).max(1))) as u32;
                 let (end, written) = match over {
-                    None => (TagCopyResultEnd::None, so_far),
+                    None | Some(Copied::Cut(_)) => (TagCopyResultEnd::None, so_far),
                     Some(Copied::Done) => (TagCopyResultEnd::Copied, memory),
                     Some(Copied::Partly(pages)) => {
                         (TagCopyResultEnd::Copied, memory.saturating_sub(u32::from(*pages) * 4))

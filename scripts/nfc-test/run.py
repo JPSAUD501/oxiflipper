@@ -199,8 +199,6 @@ class Cards(Trial):
         link = fe_nfc_reader.ReaderLink(self.device / "nfc.sock")
         try:
             link.on()
-            # A reader gives a card at least 5 ms of field before the first question, by ISO14443-3 too.
-            time.sleep(0.02)
             if reader == "ulc":
                 key = "\n".join(f"Page {44 + at}: {key[at * 4 :][:4].hex(' ')}" for at in range(4))
                 return fe_nfc_reader.read_ulc(link, key)[0]

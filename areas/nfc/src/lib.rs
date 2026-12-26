@@ -197,6 +197,11 @@ impl Nfc {
         !is_own && is_wanted && hand.is_some_and(|hand| hand.kind.is_supported() && hand.is_unsaved())
     }
 
+    /// Whether a copy of the card in hand is written page by page.
+    fn has_pages(&self) -> bool {
+        self.hand.card().is_some_and(|hand| matches!(hand.kind, Kind::Ultralight { .. }))
+    }
+
     fn homes(&self) -> &'static [Home] {
         const ALL: &[Home] = &Home::ALL;
         if self.is_waiting() { ALL } else { &ALL[..ALL.len() - 1] }
@@ -1198,7 +1203,7 @@ impl Area for Nfc {
         let signal = Says::Signal;
         let says = match &self.screen {
             Screen::Read { .. }
-            | Screen::Reading { .. }
+            | Screen::Reading { is_over: false, .. }
             | Screen::Copying { over: None, .. }
             | Screen::Talking { over: None, .. }
             | Screen::Page { over: None, .. }
@@ -1222,7 +1227,7 @@ impl Area for Nfc {
             }
             | Screen::Unlocked(Unlocked::All { .. } | Unlocked::Shown(_) | Unlocked::Already) => signal(Signal::Done),
             Screen::Copying {
-                over: Some(Copied::Partly(_) | Copied::Password | Copied::Another | Copied::Nobody),
+                over: Some(Copied::Partly(_) | Copied::Password | Copied::Cut(_) | Copied::Another | Copied::Nobody),
                 ..
             }
             | Screen::NotYet
@@ -1327,10 +1332,6 @@ impl Area for Nfc {
                     *details = None;
                     Change::Returned.into()
                 }
-                Screen::Reading { is_over: is_over @ false, .. } => {
-                    *is_over = true;
-                    Change::Moved.into()
-                }
                 Screen::Unlocked(how) if how.is_open() && self.hand.path().is_none() => self.see_opened(),
                 _ => self.back(),
             };
@@ -1391,6 +1392,7 @@ impl Area for Nfc {
     }
 
     fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        let is_tag = self.has_pages();
         match &mut self.screen {
             Screen::Naming { is_known: is_known @ false, .. } => *is_known = true,
             Screen::Naming { saving, .. } => *saving = None,
@@ -1404,6 +1406,11 @@ impl Area for Nfc {
                 rows.count = rows.count.or(Some(0));
             }
             Screen::Part { lines, .. } => *lines = Some(Lines::default()),
+            // What was read until now is a card too. A program is told that it was stopped.
+            Screen::Reading { is_over: is_over @ false, .. } if self.asked.is_none() => *is_over = true,
+            Screen::Copying { over: over @ None, done: done @ 1.., is_asked: false, .. } => {
+                *over = Some(Copied::Cut(is_tag.then(|| Copied::last(*done))));
+            }
             // What came of it is told, and the card stays on.
             Screen::Use { .. } if self.asked.is_some() && self.way.is_empty() => return self.first_screen(),
             _ => return self.back(),
@@ -1506,6 +1513,22 @@ impl Area for Nfc {
             self.learn();
         }
         step
+    }
+
+    fn stopped(&mut self, work: &Work, done: u32, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        let is_tag = self.has_pages();
+        // Its last word comes after the key went down, and before or after the person let it go.
+        let (Work::Copy { .. }, Screen::Copying { done: last, over, .. }) = (work, &mut self.screen) else {
+            return Change::Stay.into();
+        };
+        *last = done;
+        match over {
+            Some(Copied::Cut(last)) if is_tag => {
+                *last = Some(Copied::last(done));
+                Change::Corrected.into()
+            }
+            _ => Change::Stay.into(),
+        }
     }
 
     fn again(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {

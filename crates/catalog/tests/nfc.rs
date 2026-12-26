@@ -5,6 +5,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::pin::pin;
+use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
@@ -372,6 +373,54 @@ fn only_the_tag_that_was_there_at_ok_becomes_the_copy() {
     stage.is_on("nfc.copy.over", "");
     let copy = stage.read_back();
     assert_eq!((copy.identity, pages(&copy)), (tag(5).identity, pages(&tag(3))));
+}
+
+/// A tag that leaves after so many more answers.
+struct Leaving {
+    tag: a::Chip<Emulated<'static>>,
+    answers: Rc<Cell<u32>>,
+}
+
+impl oxiflipper_nfc::Card for Leaving {
+    fn heard(&mut self, frame: &oxiflipper_nfc::Frame) -> oxiflipper_nfc::Reply<'_> {
+        let Some(left) = self.answers.get().checked_sub(1) else { return oxiflipper_nfc::Reply::Silence };
+        self.answers.set(left);
+        self.tag.heard(frame)
+    }
+
+    fn field_lost(&mut self) {
+        self.tag.field_lost();
+    }
+}
+
+#[test]
+fn a_copy_that_was_cut_says_which_pages_are_new() {
+    let room = Room::new();
+    room.put(tag(3));
+    let mut stage = Stage::new(&room, "nfc.read", None);
+    stage.wait(3000);
+    let answers = Rc::new(Cell::new(u32::MAX));
+    room.device.near.put(Technology::A, Leaving { tag: chip(tag(5)), answers: answers.clone() });
+    stage.choose("More");
+    stage.choose("Copy");
+    answers.set(30);
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    stage.is_on("nfc.copy", "Put it back");
+    stage.press(Key::Back);
+    stage.wait(200);
+    answers.set(u32::MAX);
+    let new = pages(&stage.read_back()).iter().zip(pages(&tag(3))).take_while(|(is, new)| **is == *new).count();
+    assert!((1..30).contains(&new), "{new}");
+    stage.is_on("nfc.copy.over", &format!("Pages 4 to {} are new", 3 + new));
+
+    // The next try goes on with it.
+    stage.press(Key::Ok);
+    stage.wait(1000);
+    stage.press(Key::Ok);
+    stage.wait(5000);
+    stage.is_on("nfc.copy.over", "Copied");
+    assert_eq!(pages(&stage.read_back()), pages(&tag(3)));
 }
 
 #[test]

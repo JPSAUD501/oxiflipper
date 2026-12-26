@@ -14,7 +14,7 @@ use crate::Why;
 pub enum News<F> {
     /// None of these is lost, and they come in order.
     Fact(F),
-    /// Only the latest is told.
+    /// Only the latest is told, and before the facts that came after it.
     Progress(Progress),
     /// It comes last, and everything that the job had is free again.
     Ended(End),
@@ -39,10 +39,17 @@ pub struct End {
 /// Where the news of the job in front waits until somebody looks.
 pub(crate) struct Board<F, const FACTS: usize> {
     facts: RefCell<Facts<F, FACTS>>,
-    progress: Cell<Option<Progress>>,
+    progress: Cell<Option<Latest>>,
     /// The job, when there is no room for another fact.
     room: WakerSlot,
     pub(crate) reader: WakerSlot,
+}
+
+#[derive(Clone, Copy)]
+struct Latest {
+    progress: Progress,
+    /// How many of the facts that wait were told before it.
+    behind: usize,
 }
 
 struct Facts<F, const FACTS: usize> {
@@ -62,12 +69,14 @@ impl<F, const FACTS: usize> Board<F, FACTS> {
     }
 
     pub fn take(&self) -> Option<News<F>> {
-        let fact = self.facts.borrow_mut().take();
-        if let Some(fact) = fact {
-            self.room.wake();
-            return Some(News::Fact(fact));
+        let latest = self.progress.take();
+        if let Some(Latest { progress, behind: 0 }) = latest {
+            return Some(News::Progress(progress));
         }
-        self.progress.take().map(News::Progress)
+        self.progress.set(latest.map(|latest| Latest { behind: latest.behind - 1, ..latest }));
+        let fact = self.facts.borrow_mut().take()?;
+        self.room.wake();
+        Some(News::Fact(fact))
     }
 }
 
@@ -76,6 +85,10 @@ impl<F, const FACTS: usize> Facts<F, FACTS> {
         let fact = self.kept[self.first].take()?;
         self.first = (self.first + 1) % FACTS;
         Some(fact)
+    }
+
+    fn count(&self) -> usize {
+        self.kept.iter().flatten().count()
     }
 
     /// Where the next one goes, if there is room.
@@ -108,7 +121,7 @@ impl<A, F: Into<A>, const FACTS: usize> Hears<F> for Board<A, FACTS> {
     }
 
     fn progress(&self, progress: Progress) {
-        self.progress.set(Some(progress));
+        self.progress.set(Some(Latest { progress, behind: self.facts.borrow().count() }));
         self.reader.wake();
     }
 }

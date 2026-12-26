@@ -299,13 +299,9 @@ class Device(Cards):
         link = fe_nfc_reader.ReaderLink(self.device / "nfc.sock")
         for at in range(times):
             link.on()
-            # A card has at least 5 ms of field before the first question, by ISO14443-3.
-            self.rest(5)
             link.ask("activate")
             link.ask(("send 32 3000028A", "send 32 E0803173", "send 40 260100F60A", "send 32 E0803173")[at % 4])
             link.off()
-            # The next reader only comes to a field that was off. ISO14443-3 has at least 5 ms for that.
-            self.rest(10)
         link.close()
 
     # --------------------------------------------------------------------- files

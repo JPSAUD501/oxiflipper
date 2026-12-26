@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use oxiflipper_nfc::a::{self, Uid};
 use oxiflipper_nfc::air::{Harm, meet};
-use oxiflipper_nfc::{Card, Checksum, Chosen, Cycles, Frame, Heard, Reaction, Reader, Reply, Step, Tag, Technology, Told};
+use oxiflipper_nfc::{
+    Card, Checksum, Chosen, Cycles, Frame, Heard, Reaction, Reader, Reply, Step, Tag, Technology, Told,
+};
 use oxiflipper_ports::{Clock as Port, Guise, NearFault, Permit, Random as _};
 
 use crate::{Clock, Random};

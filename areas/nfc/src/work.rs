@@ -692,10 +692,28 @@ pub enum Copied {
     Password,
     Locked,
     NotTaken,
+    /// It ended in the middle. This is the last page that is as in the card, and the ones after it may be as they were. One
+    /// that holds a message has none then, and no page.
+    Cut(Option<u16>),
     /// The person said yes to another one, or it is of another kind. Nothing was written.
     Another,
     /// None came.
     Nobody,
+}
+
+impl Copied {
+    /// Before it are the number of the tag and its locks, which no copy changes.
+    const FIRST_PAGE: u16 = 4;
+
+    /// How many pages of a tag are as in the card when the writing is at this one.
+    pub(crate) fn done(at: u16) -> u32 {
+        at.saturating_sub(Self::FIRST_PAGE).into()
+    }
+
+    /// The last of so many.
+    pub(crate) const fn last(done: u32) -> u16 {
+        Self::FIRST_PAGE - 1 + done as u16
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
