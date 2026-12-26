@@ -188,7 +188,7 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
     /// that goes into the link or out of it.
     pub async fn work<const LINKED: usize, D: Device, C: Card>(
         &mut self,
-        link: &mut Link<LINKED>,
+        link: &mut Link<'_, LINKED>,
         device: &mut D,
         card: &mut C,
     ) -> bool {
@@ -222,13 +222,13 @@ fn hidden(slot: usize) -> u8 {
 }
 
 /// The way back to who asked.
-struct Way<'l, const LINKED: usize> {
-    link: &'l mut Link<LINKED>,
+struct Way<'l, 'r, const LINKED: usize> {
+    link: &'l mut Link<'r, LINKED>,
     ticket: Ticket,
     is_full: bool,
 }
 
-impl<const LINKED: usize> Way<'_, LINKED> {
+impl<const LINKED: usize> Way<'_, '_, LINKED> {
     /// False when there is no room now, and the same has to be said again. When nobody is there any more it goes nowhere,
     /// and the link says so soon.
     fn say(&mut self, status: CommandStatus, content: SaidMainContent<'_>, has_more: bool) -> bool {
@@ -244,7 +244,7 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
     job: &mut Job,
     path: &mut Path,
     room: &mut [u8; NAMES],
-    way: &mut Way<'_, LINKED>,
+    way: &mut Way<'_, '_, LINKED>,
     device: &mut D,
     card: &mut C,
 ) -> Result<bool, Failure> {
@@ -375,7 +375,7 @@ impl Sum {
     }
 }
 
-fn say_answer<const LINKED: usize>(way: &mut Way<'_, LINKED>, answer: Answer) -> bool {
+fn say_answer<const LINKED: usize>(way: &mut Way<'_, '_, LINKED>, answer: Answer) -> bool {
     const PLACES: [messages::File<'_>; 3] = [place("any"), place("int"), place("ext")];
     let mut status = CommandStatus::Ok;
     let content = match answer {
@@ -412,7 +412,7 @@ const fn place(name: &'static str) -> messages::File<'static> {
     messages::File { r#type: messages::FileType::Dir, name, size: 0, data: &[], md5sum: "" }
 }
 
-fn say_fact<const LINKED: usize>(way: &mut Way<'_, LINKED>, fact: &Fact<'_>, asked: &Asked) -> bool {
+fn say_fact<const LINKED: usize>(way: &mut Way<'_, '_, LINKED>, fact: &Fact<'_>, asked: &Asked) -> bool {
     let (key, value) = (fact.name, fact.value);
     let has_more = fact.next.is_some();
     match asked {
@@ -453,7 +453,7 @@ async fn list<const LINKED: usize, B: Blocks>(
     from: Option<Place>,
     largest: u32,
     room: &mut [u8; NAMES],
-    way: &mut Way<'_, LINKED>,
+    way: &mut Way<'_, '_, LINKED>,
 ) -> Result<Option<Option<Place>>, Failure> {
     let mut found: [Option<(Info, usize)>; FILES] = [None; FILES];
     let (mut count, mut used) = (0, 0);
