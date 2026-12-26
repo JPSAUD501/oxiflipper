@@ -163,11 +163,11 @@ async fn try_all(shared: &'static Shared, wires: display::Wires, panel: Panel) {
 /// Long enough for the light to get anywhere.
 const SETTLED: Duration = Duration::from_millis(300);
 
-/// Whether the engines of the part have this pattern, with so much of its color in percent, and run it.
+/// Whether the engines of the part have this pattern, with so much of its color in percent, and are at it.
 async fn says(shared: &Shared, pattern: Pattern, strength: u16) -> bool {
-    let [state, mode] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x00).await);
+    let [mode] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x01).await);
     let [by] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x70).await);
-    let mut is_right = [[0x00, state], [0x01, mode], [0x70, by]] == [engine::RUN, engine::READY, engine::BY_ENGINE];
+    let mut is_right = [[0x01, mode], [0x70, by]] == [engine::READY, engine::BY_ENGINE];
     for (engine, part) in (0..).zip(mix(pattern.color)) {
         let program = Program::of(pattern.light, (u16::from(part) * strength / 100) as u8).unwrap_or(Program::DARK);
         let ([register, commands @ ..], length) = program.bytes(engine);

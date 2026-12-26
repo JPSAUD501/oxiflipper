@@ -91,9 +91,10 @@ pub fn say_goodbye() {
 pub async fn run(motor: &'static Turns<Motor>, speaker: &'static Turns<Speaker>) {
     let mut part = NOTHING;
     loop {
-        part = match select3(NEXT.wait(), stillness(), say(part, motor, speaker)).await {
-            Either3::First(newer) => newer,
-            Either3::Second(()) => wait_for_the_end().await,
+        // Stillness goes first, so that what is said in the same moment waits for its end and is not lost.
+        part = match select3(stillness(), NEXT.wait(), say(part, motor, speaker)).await {
+            Either3::First(()) => wait_for_the_end().await,
+            Either3::Second(newer) => newer,
             Either3::Third(never) => match never {},
         };
     }
