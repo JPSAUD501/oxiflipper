@@ -32,7 +32,9 @@ Files are in `/ext`, the SD card: `/ext/infrared` (`.ir`), `/ext/subghz` (`.sub`
 (`.rfid`), `/ext/ibutton` (`.ibtn`), `/ext/badusb` (`.txt`).
 
 A theme is a folder in `/ext/asset_packs`. `oxi theme pack <folder>` makes one from PNG pictures, with no Flipper, and
-`oxi theme check <folder>` says what the Flipper would leave out of it.
+`oxi theme check <folder>` says what the Flipper would leave out of it. With `--preview <file.png>`, `check` also draws it: look
+at that picture before you say that a theme is good. `pack` does not replace a folder that `oxi` did not make, or that was changed
+since: ask the person before you add `--over`.
 
 ## When it does not work
 

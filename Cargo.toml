@@ -44,6 +44,7 @@ oxiflipper-shortcuts = { path = "crates/shortcuts" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
+oxiflipper-themes = { path = "crates/themes" }
 oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }

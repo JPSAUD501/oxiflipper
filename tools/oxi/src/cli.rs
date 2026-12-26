@@ -320,9 +320,9 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         ("skill", _) => print(SKILL.trim_end()),
         ("udev", _) => print(UDEV.trim_end()),
         ("theme", Some((action, typed))) => {
-            let (made, text, is_useful) = theme::obey(action, typed)?;
-            say(&made, is_json, &text);
-            return Ok((!is_useful).then_some(Code::Failed));
+            let answer = theme::obey(action, typed)?;
+            say(&answer.value, is_json, &answer.text);
+            return Ok((!answer.is_right).then_some(Code::Failed));
         }
         ("files", Some(("get", typed))) => copy_here(&device()?, typed, is_json)?,
         ("files", Some(("put", typed))) => copy_there(&device()?, typed, is_json)?,

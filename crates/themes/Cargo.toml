@@ -1,0 +1,30 @@
+[package]
+name = "oxiflipper-themes"
+description = "Makes themes for the device on a computer, and says what the device will do with them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-animations.workspace = true
+oxiflipper-app.workspace = true
+oxiflipper-area-home = { path = "../../areas/home" }
+oxiflipper-area-look = { path = "../../areas/look" }
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-hash.workspace = true
+oxiflipper-packs = { path = "../packs" }
+oxiflipper-ports.workspace = true
+oxiflipper-pretend = { path = "../pretend" }
+oxiflipper-protocol.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-ui.workspace = true
+png = "0.18.1"
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true
