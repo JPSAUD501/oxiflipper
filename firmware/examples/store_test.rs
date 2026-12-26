@@ -20,7 +20,7 @@ use embassy_stm32::{
     peripherals::FLASH,
 };
 use embassy_time::{Duration, Instant, TICK_HZ, Timer};
-use oxiflipper_kept::{Pages, Piece};
+use oxiflipper_kept::{self as kept, Pages, Piece};
 use oxiflipper_ports::Store as _;
 use panic_probe as _;
 
@@ -47,7 +47,7 @@ mod time;
 
 use flash::{Flash, KeptPages};
 use ports::store::{
-    self, Store,
+    self, Store, Unusable,
     table::{ALL, HELD, LOCK, SETTINGS},
 };
 use second_core::SecondCore;
@@ -188,6 +188,7 @@ async fn try_the_port(store: &Store) {
     };
 
     // It counts at once, and nothing is erased while a person is at the keys. The store is empty, so it needs an erase.
+    check!(store.find(&LOCK, &mut room) == Ok(None));
     store.key_pressed();
     check!(give(store, b"dark: true\n") && is_there(b"dark: true\n"));
     Timer::after(SHORT).await;
@@ -199,12 +200,17 @@ async fn try_the_port(store: &Store) {
     let timed = store.hold_still();
     check!(store.keep(&LOCK, b"up up down").is_ok());
     check!(!store.all_written(SHORT).await);
+    check!(!store.is_written(&LOCK, SHORT).await);
     drop(timed);
-    check!(store.all_written(LONG).await);
+    // The settings are there and the lock is not, which only a store that lost it has.
+    let flash = kept::Store::open(&KeptPages);
+    check!(!flash.is_new() && flash.find(&KeptPages, &LOCK.key).is_none());
+    check!(store.is_written(&LOCK, LONG).await && store.find(&LOCK, &mut room) == Ok(Some(10)));
+    check!(store.find(&LOCK, &mut room[..9]) == Err(Unusable::Foreign));
     check!(store.read(&LOCK, &mut room) == Some(10) && room.starts_with(b"up up down"));
 
     check!(store.forget(&LOCK).is_ok() && store.read(&LOCK, &mut room).is_none());
-    check!(store.all_written(LONG).await && store.read(&LOCK, &mut room).is_none());
+    check!(store.all_written(LONG).await && store.find(&LOCK, &mut room) == Err(Unusable::Lost));
     check!(!give(store, &[b'#'; SETTINGS.key.limit() + 1]) && is_there(b"dark: true\n"));
     check!(store.clear(LONG).await && store.read(&SETTINGS, &mut room).is_none() && is_blank());
 }

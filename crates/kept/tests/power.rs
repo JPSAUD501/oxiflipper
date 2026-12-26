@@ -245,6 +245,8 @@ fn cut_everywhere<const COUNT: usize>() {
                 other.restart();
                 let there = read(&other);
                 assert!(there == before || there == after, "{place}: {there:?}");
+                let store = Store::open(&other);
+                assert!(NAMES.iter().all(|name| (0..3).all(|version| !store.is_damaged(&other, &key(name), version))));
 
                 // Somebody else's value is written next, and holds whatever becomes of the one that was cut.
                 let next = Change::Keep("n", 9, 70);
@@ -326,6 +328,35 @@ fn a_place_that_is_worn_out_is_left_behind() {
     for at in 0..60 {
         finish(store.keep(&mut flash, &key("lock"), 1, &Change::value(at, 300)[..])).expect("another place");
         assert_eq!(read(&flash)["lock"].1, Change::value(at, 300), "{at}");
+    }
+}
+
+#[test]
+fn what_is_damaged_is_not_taken_for_a_cut() {
+    let lock = Key::new("a passcode", 32).expect("a key");
+    let mut flash = Flash::<2>::new();
+    assert!(Store::open(&flash).is_new());
+    for (at, value) in [[1; 8], [2; 8]].iter().enumerate() {
+        finish(Store::open(&flash).keep(&mut flash, &lock, 1, &value[..])).expect("room for it");
+        // After the two numbers. The first eight bytes have the length and the sum, and the name begins after them.
+        let first = 2 + 4 * at;
+        let found = |flash: &Flash<2>| {
+            let store = Store::open(flash);
+            assert!(!store.is_new());
+            (store.find(flash, &lock).is_some(), store.is_damaged(flash, &lock, 1))
+        };
+        assert_eq!(found(&flash), (true, false));
+        for piece in first..first + 4 {
+            let mut other = flash.clone();
+            other.torn.insert(piece);
+            assert_eq!(found(&other), (at > 0, piece > first), "{at}: {piece}");
+        }
+        let mut other = flash.clone();
+        other.bytes[(first + 2) * 8 + 3] ^= 1;
+        assert_eq!(found(&other), (at > 0, true), "{at}");
+        // What is kept after it is right again.
+        finish(Store::open(&other).keep(&mut other, &lock, 1, &[3; 8][..])).expect("room for it");
+        assert_eq!(found(&other), (true, false));
     }
 }
 

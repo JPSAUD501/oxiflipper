@@ -104,6 +104,19 @@ impl Store {
         Some(Value { from: record.value(), length: record.length?, version: record.version, store: PhantomData })
     }
 
+    /// Whether nothing is kept here, because nothing ever was or all of it was erased. Whatever is kept first is there
+    /// whole from the moment that this is false.
+    pub const fn is_new(&self) -> bool {
+        self.now.is_none()
+    }
+
+    /// Whether the newest value of this name was there and is damaged by now, for whoever cannot do with the one from
+    /// before, which [`Store::find`] gives then. One that was cut while it was written is not damaged: it never counted.
+    /// A damage to its first eight bytes is taken for a cut, because it looks the same.
+    pub fn is_damaged(&self, pages: &impl Pages, key: &Key<'_>, version: u8) -> bool {
+        self.now.is_some_and(|now| now.walk().ends_damaged(pages, key, version))
+    }
+
     /// Keeps a value in the place of the one before. One that is there already is not written again.
     pub async fn keep<W: Writer>(
         &mut self,

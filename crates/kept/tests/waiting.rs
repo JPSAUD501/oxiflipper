@@ -80,9 +80,10 @@ fn a_value_that_changes_while_it_is_written_is_never_half_there_and_the_newest_c
         let mut store = Store::open(&flash);
         finish(store.keep(&mut flash, &key("settings"), 1, &[1; 90][..])).expect("room for it");
         let waiting = RefCell::new(Desk::new());
+        put(&mut waiting.borrow_mut(), "settings", &[1; 30]).expect("room for it");
         put(&mut waiting.borrow_mut(), "lock", &[9; 20]).expect("room for it");
+        // It is the first in the line, whatever its value is by now.
         put(&mut waiting.borrow_mut(), "settings", &[2; 120]).expect("room for it");
-        waiting.borrow_mut().forget(key("lock")).expect("room for it");
 
         let ticket = next(&waiting.borrow(), Moment::default());
         assert_eq!(ticket.key().name(), "settings");
@@ -101,14 +102,18 @@ fn a_value_that_changes_while_it_is_written_is_never_half_there_and_the_newest_c
         assert_eq!(there(&flash, "settings"), Some(whole), "after {polls}");
         // What was written says nothing about the one that came later.
         waiting.borrow_mut().written(&ticket);
-        let forgets = next(&waiting.borrow(), Moment::default());
-        assert_eq!((forgets.key().name(), forgets.length()), ("lock", None));
-        waiting.borrow_mut().written(&forgets);
-        let newest = next(&waiting.borrow(), Moment::default());
-        finish(store.keep(&mut flash, newest.key(), 1, newest.bytes(&waiting))).expect("room for it");
-        waiting.borrow_mut().written(&newest);
+        for name in ["settings", "lock"] {
+            let newest = next(&waiting.borrow(), Moment::default());
+            assert_eq!(newest.key().name(), name);
+            finish(store.keep(&mut flash, newest.key(), 1, newest.bytes(&waiting))).expect("room for it");
+            waiting.borrow_mut().written(&newest);
+        }
         assert!(waiting.borrow().is_empty());
         assert_eq!(there(&flash, "settings"), Some(vec![3; 120]), "after {polls}");
+        assert_eq!(there(&flash, "lock"), Some(vec![9; 20]), "after {polls}");
+        waiting.borrow_mut().forget(key("lock")).expect("room for it");
+        let forgets = next(&waiting.borrow(), Moment::default());
+        assert_eq!((forgets.key().name(), forgets.length()), ("lock", None));
     }
 }
 

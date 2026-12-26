@@ -16,7 +16,7 @@ use core::{
 };
 
 use embassy_futures::select::select;
-use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal, waitqueue::MultiWakerRegistration};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use oxiflipper_kept::{self as kept, Moment, Next, Ticket, Unkept, Waiting};
 use oxiflipper_ports as ports;
@@ -42,8 +42,17 @@ pub struct Store {
     clearing: Cell<Clearing>,
     /// For [`run`].
     changed: Signal<NoopRawMutex, ()>,
-    /// From [`run`], when it has nothing more to do.
-    rests: Signal<NoopRawMutex, ()>,
+    /// Whoever waits until [`run`] is so far. When there are more, they look more often.
+    onlookers: RefCell<MultiWakerRegistration<4>>,
+}
+
+/// Why a value that is there says nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unusable {
+    /// It is damaged, or gone from a store that has other values.
+    Lost,
+    /// It is whole, and a later firmware wrote it in its own way.
+    Foreign,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -86,7 +95,7 @@ impl Store {
             awaited: Cell::new(0),
             clearing: Cell::new(Clearing::No),
             changed: Signal::new(),
-            rests: Signal::new(),
+            onlookers: RefCell::new(MultiWakerRegistration::new()),
         }
     }
 
@@ -101,6 +110,26 @@ impl Store {
             length += part.len();
         });
         (is_whole && length <= into.len()).then_some(length)
+    }
+
+    /// As [`Store::read`], for whoever cannot take what is damaged for nothing, or for the one from before. It is right for
+    /// a value that every store is given before all others.
+    pub fn find(&self, item: &Item, into: &mut [u8]) -> Result<Option<usize>, Unusable> {
+        if self.waiting.borrow().find(&item.key).is_none() {
+            let store = kept::Store::open(&KeptPages);
+            if store.is_damaged(&KeptPages, &item.key, item.version) {
+                return Err(Unusable::Lost);
+            }
+            match store.find(&KeptPages, &item.key) {
+                None if store.is_new() => return Ok(None),
+                None => return Err(Unusable::Lost),
+                Some(value) if value.version() != item.version || value.len() > into.len() => {
+                    return Err(Unusable::Foreign);
+                }
+                Some(_) => {}
+            }
+        }
+        self.read(item, into).map(Some).ok_or(Unusable::Lost)
     }
 
     /// Gives all of a value, in parts, and says whether there was one.
@@ -183,6 +212,13 @@ impl Store {
         self.until(limit, || self.waiting.borrow().is_over()).await && self.waiting.borrow().is_empty()
     }
 
+    /// As [`Store::all_written`], for one value and whatever waits before it.
+    pub async fn is_written(&self, item: &Item, limit: Duration) -> bool {
+        let _awaited = Counted::new(&self.awaited, &self.changed);
+        self.until(limit, || self.waiting.borrow().is_settled(&item.key)).await
+            && self.waiting.borrow().find(&item.key).is_none()
+    }
+
     /// Erases all of it, with every byte that was ever there and with what another firmware kept.
     pub async fn clear(&self, limit: Duration) -> bool {
         self.waiting.borrow_mut().clear();
@@ -192,11 +228,13 @@ impl Store {
     }
 
     async fn until(&self, limit: Duration, is_over: impl Fn() -> bool) -> bool {
-        let over = async {
-            while !is_over() {
-                self.rests.wait().await;
+        let over = poll_fn(|cx| {
+            if is_over() {
+                return Poll::Ready(());
             }
-        };
+            self.onlookers.borrow_mut().register(cx.waker());
+            Poll::Pending
+        });
         with_timeout(limit, over).await.is_ok()
     }
 
@@ -250,6 +288,8 @@ impl ports::Store for Store {
 pub async fn run(store: &'static Store) -> ! {
     let mut there = kept::Store::open(&KeptPages);
     loop {
+        // Something may have come to its end since the last time.
+        store.onlookers.borrow_mut().wake();
         if store.clearing.get() == Clearing::Asked {
             match store.unless_timed(store.erase(&mut there)).await {
                 Some(result) => store.clearing.set(result),
@@ -270,10 +310,7 @@ pub async fn run(store: &'static Store) -> ! {
             Next::At(moment) => {
                 select(store.changed.wait(), Timer::at(Instant::from_millis(moment))).await;
             }
-            Next::Nothing => {
-                store.rests.signal(());
-                store.changed.wait().await;
-            }
+            Next::Nothing => store.changed.wait().await,
         }
     }
 }

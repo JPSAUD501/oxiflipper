@@ -34,8 +34,8 @@ table! {
     /// What the person set, one text for the shell and all areas, with a line for each that is not as usual. The alarms are
     /// in it too.
     SETTINGS: "settings", version 1, up to 2048;
-    /// The passcode, how many wrong ones there were in a row, how long none is taken yet, and whether the device was
-    /// locked.
+    /// The passcode, how many wrong ones there were in a row, whether the device was locked, and whether everything is
+    /// being deleted. Every store gets it first, so one without it lost it.
     LOCK: "lock", version 1, up to 32;
     /// The programs that the person let in: for each of eight its name, its secret and when it was here last.
     PROGRAMS: "programs", version 1, up to 480;
