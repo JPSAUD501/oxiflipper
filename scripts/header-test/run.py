@@ -396,7 +396,8 @@ def five_volts(trial: Console) -> None:
     trial.emu("usb", "plug")
     trial.expect("five on", "FromCable")
     trial.emu("usb", "unplug")
-    time.sleep(1)
+    # Nothing tells the firmware, which asks the charger every two seconds.
+    time.sleep(2.5)
     trial.expect("five", "FromBattery")
     trial.expect("five off", "Off")
 
