@@ -156,10 +156,17 @@ impl<'a> Jobs<'a> {
 
     /// Starts one for a program, when none runs. It takes the place of the oldest that is kept, whose last event is given
     /// back.
-    pub fn start(&mut self, operation: Operation, by: Actor, entry: u32, now: u64) -> (u32, u32) {
+    pub fn start(
+        &mut self,
+        operation: Operation,
+        by: Actor,
+        entry: u32,
+        longest_ms: Option<u32>,
+        now: u64,
+    ) -> (u32, u32) {
         self.put(Job {
             by: Some(by),
-            ends_at: Some(now + u64::from(operation.longest_ms().unwrap_or(0))),
+            ends_at: longest_ms.map(|longest| now + u64::from(longest)),
             entry,
             ..Job::new(operation.name(), operation.effect(), now)
         })

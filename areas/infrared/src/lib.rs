@@ -102,7 +102,7 @@ enum Screen {
     /// A program asked for it by the name of the button.
     Sending {
         name: Text<{ work::NAME }>,
-        times: u32,
+        how: How,
         sent: u32,
     },
     Sent {
@@ -641,8 +641,10 @@ impl Area for Infrared {
                 self.screen = Screen::Learned { selected: 0 };
                 return Change::Opened.into();
             }
-            Screen::Sending { sent, .. } => {
-                self.screen = Screen::Sent { sent: *sent, is_stopped: true };
+            Screen::Sending { sent, how, .. } => {
+                // It is the only end that a held one has.
+                let is_stopped = *how != How::Held || *sent == 0;
+                self.screen = Screen::Sent { sent: *sent, is_stopped };
                 return Change::Opened.into();
             }
             _ => return self.leave(),
@@ -653,7 +655,7 @@ impl Area for Infrared {
     /// What was on its way when it was stopped still went out.
     fn stopped(&mut self, work: &Work, done: u32, _: &mut Around<'_, '_, Options>) -> Step {
         match (work, &mut self.screen) {
-            (Work::Send { .. }, Screen::Sent { sent, is_stopped: true }) if *sent != done => {
+            (Work::Send { .. }, Screen::Sent { sent, .. }) if *sent != done => {
                 *sent = done;
                 Change::Progress.into()
             }
@@ -672,9 +674,9 @@ impl Area for Infrared {
                 let how = if *is_held { How::Held } else { How::Times(1) };
                 Some(Work::Send { what: self.keys.what(*at)?, how })
             }
-            (Screen::Sending { name, times, .. }, Keys::Saved(saved)) => {
+            (Screen::Sending { name, how, .. }, Keys::Saved(saved)) => {
                 let what = What::Named { path: saved.path().clone(), name: name.clone() };
-                Some(Work::Send { what, how: How::Times(*times) })
+                Some(Work::Send { what, how: *how })
             }
             _ => None,
         }
@@ -769,7 +771,8 @@ impl Area for Infrared {
         let Request::SignalSend(request) = request else { return Err(ProblemCode::Unsupported) };
         let path = Line::whole(request.path).ok_or(ProblemCode::Invalid)?;
         let name = Text::whole(request.button).ok_or(ProblemCode::NotFound)?;
-        let screen = Screen::Sending { name, times: request.times.max(1), sent: 0 };
+        let how = if request.is_held { How::Held } else { How::Times(request.times.max(1)) };
+        let screen = Screen::Sending { name, how, sent: 0 };
         Ok(Self::new(screen, Keys::Saved(Saved::new(path))))
     }
 

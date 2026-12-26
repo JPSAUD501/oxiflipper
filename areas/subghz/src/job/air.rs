@@ -8,7 +8,7 @@ use oxiflipper_files::{Place, Writer};
 use oxiflipper_ports::{
     Clock, Files, Heard, Listening as Ears, Meter, Permit, Radio, Sender, Stop, Tuning, Unsent, Untuned, Used,
 };
-use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source as _};
+use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_subghz::{
     BinRaw, BinRawFinder, Cipher, Code, Gate, Hopper, Key, Needs, Player, Press, Radio as Tuned, Recorder,
@@ -553,6 +553,20 @@ enum Out {
     Recording(File, Place),
 }
 
+/// A recording has no code to send whole, so it ends as soon as nobody wants it any more.
+struct WhileWanted<'s, S> {
+    source: S,
+    stop: &'s Stop,
+}
+
+impl<S: Source> Source for WhileWanted<'_, S> {
+    type Error = S::Error;
+
+    async fn fill(&mut self, pulses: &mut [Pulse]) -> Result<usize, S::Error> {
+        if self.stop.is_wanted() { self.source.fill(pulses).await } else { Ok(0) }
+    }
+}
+
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, because the signal is read while it is sent")]
 pub async fn send(
     how: &Sending,
@@ -569,6 +583,8 @@ pub async fn send(
     let ready = stop.race(|| prepare(how, files, radio, cipher, held, &mut bits)).await;
     let Ok(ready) = ready else { return Ok(()) };
     let Ready { radio: tuned, signal, least } = ready?;
+    // Nothing is in the way any more, for whoever waits to know that it is being sent.
+    tell.progress(0, 0);
 
     let carrier = Carrier { frequency: tuned.frequency, duty: 1_000_000 };
     let mut sender = Sender::new(radio.emitter(), permit, stop);
@@ -587,7 +603,8 @@ pub async fn send(
         Out::Bits => whole(&mut sender, carrier, bits.play(), least, goes_on).await,
         Out::Recording(mut file, from) => loop {
             let tape = OnCard { files, file: &mut file, at: from.offset.into(), tell };
-            if let Err(error) = sender.play(carrier, &mut Player::new(tape, from)).await {
+            let mut source = WhileWanted { source: Player::new(tape, from), stop };
+            if let Err(error) = sender.play(carrier, &mut source).await {
                 break Err(error);
             }
             // The key of a recording is only touched, so it does not go on when it is let go.

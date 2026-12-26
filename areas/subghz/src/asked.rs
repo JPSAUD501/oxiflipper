@@ -2,6 +2,8 @@
 
 //! What a program asks for by the name of an operation, what the display says meanwhile, and what the program gets.
 
+use core::num::NonZeroU32;
+
 use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Progress, View};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SignalSendResult, SubghzDecodeResult, SubghzFactsResult,
@@ -38,7 +40,8 @@ const LONGEST: u32 = 600;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Asked {
     Send {
-        times: u32,
+        /// None is for as long as the program holds the button.
+        times: Option<NonZeroU32>,
     },
     Listen,
     Facts,
@@ -66,7 +69,8 @@ impl Subghz {
         match request {
             Request::SignalSend(request) => {
                 let which = Which::named(request.button).ok_or(ProblemCode::NotFound)?;
-                Ok(Self { which, ..new(Asked::Send { times: request.times.max(1) }, request.path)? })
+                let times = (!request.is_held).then(|| NonZeroU32::new(request.times).unwrap_or(NonZeroU32::MIN));
+                Ok(Self { which, ..new(Asked::Send { times }, request.path)? })
             }
             Request::SubghzListen(request) => {
                 let mut area = new(Asked::Listen, "")?;
@@ -135,7 +139,7 @@ impl Subghz {
             Asked::Send { times } => Work::Send(Sending {
                 what: What::File(path),
                 which: self.which,
-                how: How::Times(times),
+                how: times.map_or(How::Held, |times| How::Times(times.get())),
                 moves: self.radio.moves,
                 limits: self.radio.limits,
                 antenna: self.radio.antenna,

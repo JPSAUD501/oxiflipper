@@ -6414,10 +6414,12 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SignalSend<'a> {
         pub path: &'a str,
-        /// Which button, when the file has more than one.
+        /// Which button, when the file has more than one. Of a remote for infrared it is its name, or its position, such as "#12".
         pub button: &'a str,
         /// 0 is once.
         pub times: u32,
+        /// It goes on until the job is stopped, as for a key that stays down, and is sent whole at least once. How many times says nothing then.
+        pub is_held: bool,
     }
 
     impl<'a> Read<'a> for SignalSend<'a> {
@@ -6426,6 +6428,7 @@ pub mod oxi {
                 1 => self.path = value.text(255)?,
                 2 => self.button = value.text(32)?,
                 3 => self.times = value.uint32()?,
+                4 => self.is_held = value.number()? != 0,
                 _ => {}
             }
             Ok(())

@@ -223,7 +223,7 @@ fn a_program_hears_a_remote_saves_it_and_sends_it() {
     port.wait(3_000);
     assert_eq!(port.ask(&Request::SubghzSave(unknown)), Err(ProblemCode::Unsupported), "its file says more");
 
-    port.ask(&Request::SignalSend(SignalSend { path: GATE, button: "", times: 2 })).expect("it sends");
+    port.ask(&Request::SignalSend(SignalSend { path: GATE, times: 2, ..SignalSend::default() })).expect("it sends");
     assert_eq!(port.air.sent, [(How::Times(2), By::Agent)]);
     port.wait(3_000);
 
