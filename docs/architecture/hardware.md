@@ -264,7 +264,7 @@ How long the firmware takes was measured in the [emulator](emulator.md) with [`r
 | ISO 14443-4, a Type 4 Tag | 82 µs at most, of 86 | 123 µs |
 | Ultralight C, while the reader proves its key | 1.6 ms | 1.7 ms |
 | FeliCa Lite-S | It waits for its moment, 302 µs or more after the question | 150 µs |
-| SLIX2 | The first edge is where it belongs, 318 µs after the question | 369 µs |
+| SLIX2 | The first edge is where it belongs, 318 µs after the question | 386 µs |
 
 ## The Sub-GHz chip
 
