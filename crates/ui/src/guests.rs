@@ -45,6 +45,12 @@ pub trait Guest: Sync {
         }
     }
 
+    /// Whether it comes over a program that has the display, because it cannot wait until that is done. Anything else is
+    /// only felt then, once.
+    fn cannot_wait(&self) -> bool {
+        self.rank() == Rank::Alarm
+    }
+
     /// What says that it is there to who is not looking. A question has its own.
     fn signal(&self) -> Signal {
         if self.rank() == Rank::Alarm { Signal::Alarm } else { Signal::Attention }
@@ -315,6 +321,13 @@ impl Guests {
         // The numbers go up, and `max_by_key` gives the last of several.
         let next = self.waiting().map(of).max_by_key(|(number, rank)| (*rank, core::cmp::Reverse(*number)))?;
         self.rank().is_none_or(|on| next.1 > on).then_some(next)
+    }
+
+    /// The same, of those that come over a program that has the display.
+    pub fn next_over_lent(&self) -> Option<(u32, Rank)> {
+        let cannot_wait = self.waiting().filter(|slot| slot.arrival.guest.cannot_wait());
+        let of = |slot: &Slot| (slot.number, slot.arrival.guest.rank());
+        cannot_wait.map(of).max_by_key(|(number, rank)| (*rank, core::cmp::Reverse(*number)))
     }
 
     /// The lock says so, without what it is.

@@ -1108,7 +1108,11 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             // Without a display to draw on it is ignored, as upstream does. One of another size is too: no program waits
             // for the answer to a picture.
             let has_display = self.display.is_some_and(|display| display.hold.session == id);
-            return Ok(if has_display && picture.data.len() == PICTURE { Heard::Order(Step::Draw { index }) } else { Heard::Done });
+            return Ok(if has_display && picture.data.len() == PICTURE {
+                Heard::Order(Step::Draw { index })
+            } else {
+                Heard::Done
+            });
         }
 
         let ticket = match goes_on {

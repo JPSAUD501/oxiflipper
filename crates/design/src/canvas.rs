@@ -146,6 +146,13 @@ impl<'f> Canvas<'f> {
         Canvas::new(self.frame, Turn::Portrait, self.moment)
     }
 
+    /// All of the display, as whoever holds it in landscape sees it, however it is held now. For a picture that is as wide
+    /// as the display.
+    pub fn sideways(&mut self) -> Canvas<'_> {
+        let turn = if self.turn == Turn::LeftHanded { Turn::LeftHanded } else { Turn::Landscape };
+        Canvas::new(self.frame, turn, self.moment)
+    }
+
     pub const fn area(&self) -> Area {
         Area::new(0, 0, self.part.width, self.part.height)
     }

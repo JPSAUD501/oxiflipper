@@ -5,7 +5,7 @@
 //! Back, and a permission is given by the firmware itself.
 
 use crate::{
-    Icon,
+    Drawing, Icon,
     action::{Action, Foot, ROW, filled},
     brand::MARK,
     canvas::{Area, Canvas},
@@ -139,23 +139,48 @@ pub fn close(canvas: &mut Canvas<'_>, age: u32) {
 /// A program acts for the person. Dashes go round the edge of whatever picture is there for as long as the program acts.
 /// They are left out where they would touch something of the picture, so no letter and no icon is harder to read.
 pub fn draw_acting(canvas: &mut Canvas<'_>, now: u32) {
-    /// They meet at the corner, because the edge has 380 dots.
-    const DASH: i32 = 5;
     let (right, bottom) = (canvas.width() - 1, canvas.height() - 1);
-    let around = (0..right)
-        .map(|x| (x, 0))
-        .chain((0..bottom).map(|y| (right, y)))
-        .chain((0..right).map(|x| (right - x, bottom)))
-        .chain((0..bottom).map(|y| (0, bottom - y)));
-    let step = (now / STEP % (2 * DASH) as u32) as i32;
-    for ((x, y), at) in around.zip(0..) {
+    for (x, y) in dashes(canvas.width(), canvas.height(), now) {
         let touches = (y - 1..=y + 1)
             .flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y)))
             .any(|(x, y)| (1..right).contains(&x) && (1..bottom).contains(&y) && canvas.is_dark(x, y));
-        if !touches && (at + 2 * DASH - step) / DASH % 2 == 0 {
+        if !touches {
             canvas.dot(x, y, Ink::Dark);
         }
     }
+}
+
+/// The picture of a program that the display was lent to. It stays as it was made, in landscape, however the device is
+/// held. The outermost dots are never the program's: they are clear, and the dashes always go round there. So whatever it
+/// draws, also a lock or a question of ours, nobody takes it for the device.
+pub fn draw_lent(canvas: &mut Canvas<'_>, picture: &Drawing<'_>) {
+    canvas.sideways().draw(picture, 0, 0);
+    let (width, height) = (canvas.width(), canvas.height());
+    for edge in [
+        Area::new(0, 0, width, 1),
+        Area::new(0, height - 1, width, 1),
+        Area::new(0, 0, 1, height),
+        Area::new(width - 1, 0, 1, height),
+    ] {
+        canvas.fill(edge, Ink::Clear);
+    }
+    for (x, y) in dashes(width, height, canvas.moment().now) {
+        canvas.dot(x, y, Ink::Dark);
+    }
+}
+
+/// The dots of the dashes that go round the edge.
+fn dashes(width: i32, height: i32, now: u32) -> impl Iterator<Item = (i32, i32)> {
+    /// They meet at the corner, because the edge has 380 dots.
+    const DASH: i32 = 5;
+    let (right, bottom) = (width - 1, height - 1);
+    let around = (0..right)
+        .map(|x| (x, 0))
+        .chain((0..bottom).map(move |y| (right, y)))
+        .chain((0..right).map(move |x| (right - x, bottom)))
+        .chain((0..bottom).map(move |y| (0, bottom - y)));
+    let step = (now / STEP % (2 * DASH) as u32) as i32;
+    around.zip(0..).filter(move |(_, at)| (at + 2 * DASH - step) / DASH % 2 == 0).map(|(dot, _)| dot)
 }
 
 /// The locked device.
