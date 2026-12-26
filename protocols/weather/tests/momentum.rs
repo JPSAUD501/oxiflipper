@@ -125,6 +125,8 @@ fn hears_and_saves_what_the_apps_do() {
         for heard in heard {
             let Heard::Weather(reading) = heard else { continue };
             assert_eq!(reading.checksum(), reading.more.map(|_| true), "{name}");
+            let again = Reading::again(reading.sensor, reading.bits, reading.data, reading.beside());
+            assert_eq!(again, reading, "{name}");
         }
     }
 }
@@ -223,7 +225,8 @@ fn the_list_has_one_line_for_each_sensor() {
     let line = latest.get(0).expect("it is there");
     assert_eq!((line.heard.temperature, line.heard.humidity, line.time), (warm.temperature, Some(48), 1100));
 
-    // A file keeps both too.
+    // Whoever keeps it in short has both too, and so does a file.
+    assert_eq!(Reading::again(Sensor::LacrosseTx, 44, line.heard.data, line.heard.beside()), line.heard);
     let radio = Radio { frequency: 433_920_000, preset: Preset::Am650, position: None };
     let saved = Saved { radio, heard: Heard::Weather(line.heard), time: TIME };
     assert_eq!(open(write(&saved).as_bytes()), Ok(saved));

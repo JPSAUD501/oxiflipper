@@ -5,6 +5,7 @@
 //! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear.
 //! - `teach` is what a new remote needs from the old one.
 //! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
+//! - `report` is what is only about weather sensors, tires and pages.
 //! - `card` is what only uses files, `secrets` is the keys of the makers, and `log` is the file of what was heard.
 
 use core::ops::ControlFlow;
@@ -27,6 +28,7 @@ mod card;
 mod find;
 mod log;
 mod repeat;
+mod report;
 mod secrets;
 mod sky;
 mod teach;

@@ -6,16 +6,18 @@ use core::num::NonZeroU32;
 
 use oxiflipper_design::{Alphabet, Dial, Keyboard, Line, Text};
 use oxiflipper_gps::Time;
+use oxiflipper_pocsag::{Call, Function, Speed};
 use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{Code, Extra, New, Owner, Pace, Protocol, Remote, Secret, Strength};
+use oxiflipper_subghz::{Code, Extra, Name, New, Owner, Pace, Protocol, Remote, Secret, Strength};
 use oxiflipper_ui::Choice;
+use oxiflipper_weather::{Reading, Sensor, Tire, TireSensor};
 
 use crate::{
-    About, Asked, Brand, Counter, Fault, Folder, For, FromCard, Gps, Heard, HearsFrom, Kind, List, ListEdit, Lists,
-    Model, Modulation, Module, Numbers, Of, Opened, Options, Part, Place, Problem, Screen, Sent, Sheet, Sky, Strongest,
-    Subghz, Waiting, What, Where, Why, Wrong,
+    About, Asked, Brand, Counter, Fault, Folder, For, FromCard, Gist, Gps, Heard, HearsFrom, Kind, List, ListEdit,
+    Lists, Model, Modulation, Module, Numbers, Of, Opened, Options, Page, Part, Place, Problem, Report, Screen, Sent,
+    Sheet, Sky, Strongest, Subghz, Waiting, What, Where, Why, Wrong,
     lessons::{Course, Does, Whose},
     make::Making,
     name::Naming,
@@ -52,8 +54,42 @@ fn on_row(mut area: Subghz, row: u8) -> Subghz {
 }
 
 fn heard(at: u8, protocol: Option<Protocol>, tail: u16, strength: i16) -> Heard {
-    let strength = Strength(strength);
-    Heard { at, protocol, tail, maker: None, strength, times: 1, is_saved: false, is_again: false }
+    let gist = protocol.map_or(Gist::Unknown { tail }, |protocol| Gist::Remote { protocol, tail });
+    Heard { at, gist, maker: None, strength: Strength(strength), times: 1, is_saved: false, is_again: false }
+}
+
+/// A weather sensor, one that says nothing but the temperature, a tire and a page.
+fn sensed(mut area: Subghz) -> Subghz {
+    let page = "Fogo no galpao 3, Rua das Flores 120";
+    for (at, report) in [weather(), cold(), tire(), paged(page)].into_iter().enumerate() {
+        let maker = if let Report::Page(_) = report { Name::new(&page[..Name::LONGEST]) } else { None };
+        let heard = Heard { gist: report.gist(), maker, ..heard(at as u8, None, 0, -520 - 90 * at as i16) };
+        area.rows.hear(&heard, Of::Air);
+    }
+    area
+}
+
+fn weather() -> Report {
+    Report::Weather(Reading::again(Sensor::NexusTh, 36, 0x781B_1F39, 0))
+}
+
+/// Below zero, with a weak battery.
+fn cold() -> Report {
+    Report::Weather(Reading::again(Sensor::ThermoProTx4, 37, 0x12_1D3D_A464, 0))
+}
+
+/// From a file, with a sum that does not fit it.
+fn wrong() -> Report {
+    Report::Weather(Reading::again(Sensor::Oregon2, 32, 0x1D20_4850, 24 << 56 | 0x4400_5245))
+}
+
+fn tire() -> Report {
+    Report::Tire(Tire { sensor: TireSensor::SchraderGg4, data: 0x4F01_2345_6758_4B00 })
+}
+
+fn paged(text: &str) -> Report {
+    let call = Call { speed: Speed::Baud1200, address: 1_234_567, function: Function::D, is_cut: false };
+    Report::Page(Page { call, text: Line::of(text), is_damaged: false })
 }
 
 /// With four remotes in its list, and the first one chosen.
@@ -342,6 +378,8 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("quiet", Subghz { is_quiet: true, ..blank(listening) });
     give("outside", Subghz { hears_from: HearsFrom::Outside, ..blank(listening) });
     give("inside-again", Subghz { hears_from: HearsFrom::InsideAgain, ..blank(listening) });
+    give("sensors", sensed(blank(listening)));
+    give("sensors-stopped", on_row(sensed(blank(stopped)), 3));
     give("no-place", under(blank(listening), NO_PLACE));
     give("satellites", under(blank(listening), SEEN));
     give("some", listened(blank(listening)));
@@ -358,6 +396,13 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     let mut unknown = known(listened(over(listening, Screen::Found)), About::Heard, None);
     (unknown.heard, unknown.opened_of) = (3, Some((About::Heard, 3)));
     give("unknown", unknown);
+    let sensor = |at, report| {
+        let mut area = known(sensed(over(listening, Screen::Found)), About::Heard, Some(Kind::Report(report)));
+        (area.heard, area.opened_of) = (at, Some((About::Heard, at)));
+        area
+    };
+    give("weather", sensor(0, weather()));
+    give("page", sensor(3, paged("Fogo no galpao 3, Rua das Flores 120")));
     give("", known(listened(over(listening, Screen::Removed)), About::Heard, simple()));
 
     let naming = |screen| {
@@ -422,6 +467,12 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("rolling", rolls(Screen::Details(About::File)));
     give("recording", tape(Screen::Details(About::File)));
     give("place", placed(file(Screen::Details(About::File))));
+    let report = |report| known(blank(Screen::Details(About::File)), About::File, Some(Kind::Report(report)));
+    give("weather", report(weather()));
+    give("wrong-sum", report(wrong()));
+    give("tire", report(tire()));
+    give("page", report(paged("Fogo no galpao 3, Rua das Flores 120, fundos. Levar a chave do hidrante")));
+    give("page-empty", report(paged("")));
     give("heard", known(listened(over(listening, Screen::Details(About::Heard))), About::Heard, simple()));
     give("", rolls(Screen::Edit(About::File)));
     give("recording", tape(Screen::Edit(About::File)));

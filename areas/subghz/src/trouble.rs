@@ -17,6 +17,7 @@ const CHOOSE_IT: Both = Both("Choose it to send", "Escolha para enviar");
 const CANNOT_REACH: Both = Both("This radio cannot reach it", "Este rádio não alcança");
 const TIME_IS_UP: Both = Both("Time is up", "Tempo esgotado");
 const NOT_A_RADIO_FILE: Both = Both("Not a radio file", "Não é arquivo de rádio");
+const NOT_A_REMOTE: Both = Both("It is not a remote", "Não é um controle");
 const NEWER: Both = Both("Made by a newer version", "De uma versão mais nova");
 const MISSING: Both = Both("missing", "faltando");
 const WRONG: Both = Both("not right", "errado");
@@ -69,6 +70,8 @@ impl Problem {
         match why {
             Some(Why::NoModule) => Self::new(words::NOT_SENT, words::NO_MODULE),
             Some(Why::NoRadio) => Self::new(words::NOT_SENT, words::DID_NOT_START),
+            // Such as a weather sensor.
+            Some(Why::Fault(Fault { wrong: Wrong::OtherFile, .. })) => Self::new(words::NOT_SENT, NOT_A_REMOTE),
             _ if code == ProblemCode::Unsupported => Self::new(words::NOT_SENT, words::NO_KEYS),
             None if code == ProblemCode::Invalid => Self::new(words::NOT_SENT, words::NUMBERS_WRONG),
             _ => Self::file(words::NOT_SENT, code),
@@ -165,6 +168,8 @@ impl Subghz {
                 self.sheet.set_lists(Lists::NONE);
             }
             _ if self.is_old && self.facts().is_some() => self.is_old = false,
+            // The screens under this one about the same thing would want to read it too.
+            _ if self.about().is_some() => return self.leave_thing(),
             _ => return self.leave(),
         }
         Change::Returned.into()

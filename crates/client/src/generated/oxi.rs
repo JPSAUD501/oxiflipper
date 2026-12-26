@@ -4905,12 +4905,13 @@ pub struct SignalSendResult {
 /// What a radio heard, or what is in a file.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzSignal {
-    /// Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording.
+    /// Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording. Of what is no remote it is
+    /// the kind of the sensor, such as "Nexus-TH", or "POCSAG" for a page, and the result has a `report` beside this.
     #[prost(string, tag = "1")]
     pub protocol: ::prost::alloc::string::String,
     #[prost(uint32, tag = "2")]
     pub bits: u32,
-    /// The code. There is none for "BinRAW" and "RAW".
+    /// The code, or what a sensor sent. There is none for "BinRAW", "RAW" and "POCSAG".
     #[prost(bytes = "vec", tag = "3")]
     pub key: ::prost::alloc::vec::Vec<u8>,
     /// In hertz.
@@ -4952,6 +4953,92 @@ pub struct SubghzSignal {
     #[prost(uint32, optional, tag = "17")]
     pub seed: ::core::option::Option<u32>,
 }
+/// What something says that is no remote. It is never sent.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzReport {
+    #[prost(oneof = "subghz_report::Of", tags = "1, 2, 3")]
+    pub of: ::core::option::Option<subghz_report::Of>,
+}
+/// Nested message and enum types in `SubghzReport`.
+pub mod subghz_report {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Of {
+        #[prost(message, tag = "1")]
+        Weather(super::SubghzWeather),
+        #[prost(message, tag = "2")]
+        Tire(super::SubghzTire),
+        #[prost(message, tag = "3")]
+        Page(super::SubghzPage),
+    }
+}
+/// What a weather sensor says. What is not here it did not say.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzWeather {
+    #[prost(message, optional, tag = "1")]
+    pub temperature: ::core::option::Option<SubghzTemperature>,
+    /// In percent.
+    #[prost(uint32, optional, tag = "2")]
+    pub humidity: ::core::option::Option<u32>,
+    /// What a switch of the sensor chose, so that two of a kind can be told apart.
+    #[prost(uint32, optional, tag = "3")]
+    pub channel: ::core::option::Option<u32>,
+    /// The sensor says that its battery is weak. Not every kind can say it.
+    #[prost(bool, tag = "4")]
+    pub has_low_battery: bool,
+    /// Somebody pressed the button on the sensor.
+    #[prost(bool, tag = "5")]
+    pub is_pressed: bool,
+    /// Many sensors take another one when they get a new battery.
+    #[prost(uint32, tag = "6")]
+    pub id: u32,
+    /// In millimeters per second.
+    #[prost(uint32, optional, tag = "7")]
+    pub wind: ::core::option::Option<u32>,
+    /// Where the wind comes from, in tenths of a degree from the north to the east.
+    #[prost(uint32, optional, tag = "8")]
+    pub wind_from: ::core::option::Option<u32>,
+    /// The message has a sum that does not fit it, so the values may be wrong.
+    #[prost(bool, tag = "9")]
+    pub is_wrong: bool,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzTemperature {
+    /// In hundredths of a degree Celsius.
+    #[prost(int32, tag = "1")]
+    pub celsius: i32,
+}
+/// What a sensor in a tire says.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzTire {
+    /// Above that of the air outside, in pascals. 100000 is 1 bar.
+    #[prost(uint32, tag = "1")]
+    pub pressure: u32,
+    #[prost(message, optional, tag = "2")]
+    pub temperature: ::core::option::Option<SubghzTemperature>,
+    #[prost(uint32, tag = "3")]
+    pub id: u32,
+}
+/// A text for a pager.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzPage {
+    /// The number of the pager, which is also called its RIC.
+    #[prost(uint32, tag = "1")]
+    pub address: u32,
+    /// In bits per second.
+    #[prost(uint32, tag = "2")]
+    pub speed: u32,
+    /// "A", "B", "C" or "D". By custom, A has digits, B is a call without a text, and C and D have letters.
+    #[prost(string, tag = "3")]
+    pub function: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub text: ::prost::alloc::string::String,
+    /// The end of the text is missing.
+    #[prost(bool, tag = "5")]
+    pub is_cut: bool,
+    /// Some of the letters may be others.
+    #[prost(bool, tag = "6")]
+    pub is_damaged: bool,
+}
 /// A place on the ground, in millionths of a degree.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzPlace {
@@ -4967,7 +5054,7 @@ pub struct SubghzPlace {
     pub is_west: bool,
 }
 /// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a
-/// few times, close to the Flipper.
+/// few times, close to the Flipper. A weather sensor, a tire or a page only with `takes_sensors`.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzListen {
     /// In hertz, such as 433920000. 0 for the one that the person has set.
@@ -4977,13 +5064,19 @@ pub struct SubghzListen {
     /// NOT_FOUND when it is not there. Empty for the one that the person has set.
     #[prost(string, tag = "2")]
     pub modulation: ::prost::alloc::string::String,
+    /// To take a weather sensor, a tire or a page, too. They speak by themselves, so one of them may come before a remote.
+    /// Weather sensors and tires are in AM, and most send once or twice each minute. Pages are in "FM95" and "Pagers".
+    #[prost(bool, tag = "3")]
+    pub takes_sensors: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzListenResult {
     #[prost(message, optional, tag = "1")]
     pub signal: ::core::option::Option<SubghzSignal>,
+    #[prost(message, optional, tag = "2")]
+    pub report: ::core::option::Option<SubghzReport>,
 }
-/// Says what a file of a remote or a recording has.
+/// Says what a file of a remote, a recording, a sensor or a page has.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzFacts {
     #[prost(string, tag = "1")]
@@ -4993,8 +5086,10 @@ pub struct SubghzFacts {
 pub struct SubghzFactsResult {
     #[prost(message, optional, tag = "1")]
     pub signal: ::core::option::Option<SubghzSignal>,
+    #[prost(message, optional, tag = "2")]
+    pub report: ::core::option::Option<SubghzReport>,
 }
-/// Finds the remotes that are in a recording.
+/// Finds the remotes, sensors and pages that are in a recording.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzDecode {
     #[prost(string, tag = "1")]
@@ -5010,6 +5105,8 @@ pub struct SubghzDecodeResult {
     /// Nothing when there is no such one.
     #[prost(message, optional, tag = "2")]
     pub signal: ::core::option::Option<SubghzSignal>,
+    #[prost(message, optional, tag = "3")]
+    pub report: ::core::option::Option<SubghzReport>,
 }
 /// Saves a remote, such as one that "subghz.listen" heard. EXISTS when there is something with that name.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5056,11 +5153,16 @@ pub struct SubghzKeep {
     /// To take a signal that no protocol knows, too, as its bits. Something else that sends nearby may come first then.
     #[prost(bool, tag = "6")]
     pub takes_unknown: bool,
+    /// As in "subghz.listen". The apps of Momentum for such sensors and pages open the file.
+    #[prost(bool, tag = "7")]
+    pub takes_sensors: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzKeepResult {
     #[prost(message, optional, tag = "1")]
     pub signal: ::core::option::Option<SubghzSignal>,
+    #[prost(message, optional, tag = "2")]
+    pub report: ::core::option::Option<SubghzReport>,
 }
 /// Sends a code that no file has. The limits of the region hold. A code that is another one with each press goes out as it
 /// is here, and a receiver that heard it before does not open. A remote that is saved is better sent with "signal.send",

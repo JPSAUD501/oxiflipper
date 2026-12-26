@@ -448,8 +448,8 @@ answer, and only a device can say. Each model is only as good as this:
 - **The cipher of the Flipper** ([`hardware.c`](shim/hardware.c)) has made-up keys for U2F, and changes nothing for the
   keystore of sub-GHz.
 
-What it does not have: the other workers, the way a plugin finds out what card it has and asks for its blocks with keys of
-its own (`verify` and `read`), a MIFARE Classic in `nfc read`, `emulate` and `describe`, and the radios but for what the Sub-GHz chip and the NFC chip are
+What it does not have: the other workers, the way a plugin finds out what card it has and asks for its blocks with keys
+of its own (`verify` and `read`), a MIFARE Classic in `nfc read`, `emulate` and `describe`, and the radios but for what the Sub-GHz chip and the NFC chip are
 told. `nfc-base` calls the functions of the pollers and the listeners one by one, so the order is the one that the request
 gives, and not the one of their state machines: `nfc read` and `nfc emulate` have that. `nfc-ultralight` runs those of its
 family whole, and leaves out how the card is chosen. `nfc-felica` runs those of its families as they are. There, a search
