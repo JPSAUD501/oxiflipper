@@ -10,9 +10,9 @@ mod draw;
 mod password;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, Touch, View};
+use oxiflipper_design::{Canvas, Content, Key, Line, Touch, View};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Group, Language, License, NoRandom, Origin, Rgb, Scene, Step, With,
+    About, App, Both, Card, Change, Group, Language, License, NoRandom, Origin, Rgb, Scene, Step, With, try_again,
 };
 
 use draw::{Shown, draw};
@@ -84,7 +84,7 @@ impl App for PasswordGenerator {
         let password = match &self.password {
             Ok(password) => password.text(),
             Err(none) => {
-                let action = Some(Action::press(words.try_again));
+                let action = Some(try_again(language));
                 return show(&View { action, ..View::new(words.title, Content::Message(none.message(language))) });
             }
         };
