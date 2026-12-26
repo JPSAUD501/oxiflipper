@@ -97,7 +97,7 @@ pub async fn repeat(
             }
             Caught::Bits => {
                 held.bits().clone_from(&catcher.bits);
-                keep_bits(codes, &moment, WhenFull::RemoveOld, files, held, tell).await;
+                keep_bits(codes, &moment, WhenFull::RemoveOld, held, tell).await;
                 Some(Out::Bits)
             }
         };

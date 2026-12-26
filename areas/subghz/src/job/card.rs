@@ -14,7 +14,7 @@ use oxiflipper_ports::{Files, Folder, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
 use oxiflipper_ui::{Language, options::Value as _};
 
-use super::air::go_through;
+use super::air::{HOPS, go_through};
 use super::{SIGNALS, Trouble, owner, path_of, place, read, secret, secret_of_new, update};
 use crate::{
     Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
@@ -90,10 +90,19 @@ pub async fn write<'f>(
     radio: &Radio,
 ) -> Result<Saving<'f>, Error> {
     let mut saving = files.save(path).await?;
-    match kept {
-        Kept::Code(code) => saving.write_text(radio.lines().chain(code.lines())).await?,
-        Kept::Bits(bits) => saving.write_text(radio.lines().chain(bits.lines())).await?,
-    }
+    let (mut code_lines, mut bit_lines);
+    // One writer for both.
+    let lines: &mut dyn Iterator<Item = Written<'_>> = match kept {
+        Kept::Code(code) => {
+            code_lines = radio.lines().chain(code.lines());
+            &mut code_lines
+        }
+        Kept::Bits(bits) => {
+            bit_lines = radio.lines().chain(bits.lines());
+            &mut bit_lines
+        }
+    };
+    saving.write_text(lines).await?;
     Ok(saving)
 }
 
@@ -438,7 +447,7 @@ async fn own_presets(
     let Some(mut file) = open_lists(files).await? else { return Ok(()) };
     let mut from = Place::START;
     let mut reader = SettingsReader::default();
-    let mut settings = Settings::<0, 1>::new();
+    let mut settings = Settings::<HOPS, 1>::new();
     loop {
         // One after the other, because there is no room for all of them.
         let next = files.read_text(&mut file, from, |part| {

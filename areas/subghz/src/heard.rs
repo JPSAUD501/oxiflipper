@@ -167,6 +167,14 @@ impl Rows {
         }
     }
 
+    /// Its maker, which nobody knew when it came. A name of its own stays.
+    pub fn make(&mut self, at: u8, maker: &str) {
+        let label = self.label(maker);
+        if let Some(row) = self.change(at).filter(|row| !row.is_saved) {
+            row.label = label;
+        }
+    }
+
     /// Where this text is. Without room there is none, and the row says its kind.
     fn label(&mut self, text: &str) -> Option<NonZeroU8> {
         let mut label = [0; Self::LABEL];

@@ -5,6 +5,7 @@
 //! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear.
 //! - `teach` is what a new remote needs from the old one.
 //! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
+//! - `settle` is what the card has to do with what was heard.
 //! - `card` is what only uses files, `secrets` is the keys of the makers, and `log` is the file of what was heard.
 
 use core::ops::ControlFlow;
@@ -28,9 +29,11 @@ mod find;
 mod log;
 mod repeat;
 mod secrets;
+mod settle;
 mod sky;
 mod teach;
 
+use settle::WithCard;
 pub(crate) use teach::said_seed;
 
 /// What the device lends to a work.
@@ -66,9 +69,11 @@ pub async fn work<P: Permit>(
     let files = &mut files;
     let done = match work {
         Work::Listen(how) => {
-            let heard = stop.race(|| air::listen(how, files, clock, radio, gps, cipher, codes, held, tell)).await;
+            let heard =
+                stop.race(|| air::listen::<WithCard>(how, files, clock, radio, gps, cipher, codes, held, tell)).await;
             heard.map(|heard| heard.map(|_| ()))
         }
+        Work::Settle { saves_all } => stop.race(|| settle::settle(*saves_all, files, cipher, codes, held, tell)).await,
         Work::Recall => stop.race(|| log::recall(files, codes, held, tell)).await,
         Work::LookBack => stop.race(|| log::look_back(files, tell)).await,
         Work::Find(how) => stop.race(|| find::find(how, files, clock, radio, tell)).await,
@@ -89,7 +94,8 @@ pub async fn work<P: Permit>(
         Work::Keep { path, from } => {
             let to = path.as_str();
             card::finish(
-                stop.race(|| air::keep_to(to, from, files, clock, radio, gps, cipher, codes, held, tell)).await,
+                stop.race(|| air::keep_to::<WithCard>(to, from, files, clock, radio, gps, cipher, codes, held, tell))
+                    .await,
             )
             .await
         }
@@ -111,7 +117,7 @@ pub async fn work<P: Permit>(
                 if let (What::Heard(at), Ok(Ok(()))) = (what, &done) {
                     held.saved(*at);
                     // It is saved in any case, and at worst the list offers it once more.
-                    let _ = log::keep(files, held, *at, None, Some(name.as_str())).await;
+                    let _ = log::keep(files, held, *at, Some(name.as_str())).await;
                 }
                 done
             }
@@ -335,19 +341,22 @@ async fn update<'f, const COUNT: usize>(
 /// it is as if the card did not know that maker.
 async fn secret(files: &mut Files<'_>, cipher: &mut dyn Cipher, codes: &dyn Codes, code: Code) -> (Code, Secret) {
     match code.protocol().needs() {
-        Needs::Maker => {
-            let mut search = Search::new(codes, &code);
-            for path in KEYS {
-                if search.is_over() {
-                    break;
-                }
-                let offer = |secrets| matches!(secrets, Secrets::Key(key) if search.offer(codes, &key));
-                read_secrets(files, cipher, path, offer).await;
-            }
-            search.finish(codes)
-        }
+        Needs::Maker => maker(files, cipher, codes, code).await,
         needs => (code, table(files, cipher, needs).await),
     }
+}
+
+/// The same for a protocol whose makers each have a key.
+async fn maker(files: &mut Files<'_>, cipher: &mut dyn Cipher, codes: &dyn Codes, code: Code) -> (Code, Secret) {
+    let mut search = Search::new(codes, &code);
+    for path in KEYS {
+        if search.is_over() {
+            break;
+        }
+        let mut offer = |secrets| matches!(secrets, Secrets::Key(key) if search.offer(codes, &key));
+        read_secrets(files, cipher, path, &mut offer).await;
+    }
+    search.finish(codes)
 }
 
 /// What a remote of this kind needs, before there is one.
@@ -381,7 +390,7 @@ async fn owner(files: &mut Files<'_>, cipher: &mut dyn Cipher, name: &str) -> Op
         if owner.is_some() {
             break;
         }
-        let offer = |secrets| {
+        let mut offer = |secrets| {
             if let Secrets::Key(key) = secrets
                 && key.name.as_str() == name
             {
@@ -389,7 +398,7 @@ async fn owner(files: &mut Files<'_>, cipher: &mut dyn Cipher, name: &str) -> Op
             }
             owner.is_some()
         };
-        read_secrets(files, cipher, path, offer).await;
+        read_secrets(files, cipher, path, &mut offer).await;
     }
     owner
 }
@@ -402,7 +411,7 @@ async fn table(files: &mut Files<'_>, cipher: &mut dyn Cipher, needs: Needs) -> 
         Needs::AlutechAt4nTable => "/ext/subghz/assets/alutech_at_4n",
     };
     let mut secret = Secret::None;
-    read_secrets(files, cipher, table, |secrets| {
+    read_secrets(files, cipher, table, &mut |secrets| {
         if let Secrets::Table(table) = secrets {
             secret = Secret::Table(table);
         }
@@ -417,7 +426,7 @@ async fn read_secrets(
     files: &mut Files<'_>,
     cipher: &mut dyn Cipher,
     path: &str,
-    mut is_last: impl FnMut(Secrets) -> bool,
+    is_last: &mut dyn FnMut(Secrets) -> bool,
 ) {
     let Ok(path) = place(path) else { return };
     let Ok(mut file) = files.open(path).await else { return };

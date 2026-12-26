@@ -15,7 +15,7 @@ pub async fn tables(files: &mut Files<'_>, cipher: &mut dyn Cipher) -> Tables {
     let mut has_makers = false;
     for path in KEYS {
         if !has_makers {
-            read_secrets(files, cipher, path, |secrets| {
+            read_secrets(files, cipher, path, &mut |secrets| {
                 has_makers |= matches!(secrets, Secrets::Key(_));
                 has_makers
             })

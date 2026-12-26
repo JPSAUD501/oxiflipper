@@ -22,6 +22,8 @@ pub struct Held {
     bits: BinRaw,
     /// Where the last one went, from which the next goes on.
     last: u8,
+    /// What the file of what was heard does not have yet, by its place.
+    due: [Due; Rows::MOST],
     /// The file of what was heard has these, and not those of a listening before.
     pub(crate) is_on_card: bool,
     /// How fast the GPS turned out to speak.
@@ -111,6 +113,32 @@ enum Slim {
     Long([u8; 14]),
 }
 
+/// What a place still needs on the card, in one byte, because there are a hundred: how strong it was, in dBm, and as a
+/// number over zero when it was there before.
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
+pub(crate) struct Due(i8);
+
+impl Due {
+    const NOTHING: Self = Self(0);
+    /// What was there is not there any more.
+    pub const GONE: Self = Self(i8::MAX);
+    const LEAST: i16 = -126;
+
+    fn heard(strength: Strength, is_new: bool) -> Self {
+        // A strength is in tenths.
+        let strength = (strength.0 / 10).clamp(Self::LEAST, -1) as i8;
+        Self(if is_new { strength } else { -strength })
+    }
+
+    pub const fn is_new(self) -> bool {
+        self.0 < 0
+    }
+
+    fn strength(self) -> Option<Strength> {
+        (self != Self::NOTHING && self != Self::GONE).then(|| Strength(-10 * i16::from(self.0.abs())))
+    }
+}
+
 /// One of the things that are held.
 pub enum Kept<'a> {
     Code(Code),
@@ -181,6 +209,7 @@ impl Default for Held {
             own: None,
             bits: BinRaw::EMPTY,
             last: 0,
+            due: [Due::NOTHING; Rows::MOST],
             is_on_card: false,
             gps_speed: None,
         }
@@ -225,6 +254,30 @@ impl Held {
         }
     }
 
+    /// The card has to know of it.
+    pub(crate) fn note(&mut self, at: u8, strength: Strength, is_again: bool) {
+        if let Some(due) = self.due.get_mut(usize::from(at)) {
+            // It is new for as long as the card never had it.
+            *due = Due::heard(strength, !is_again || due.is_new());
+        }
+    }
+
+    pub(crate) fn next_due(&self) -> Option<(u8, Due)> {
+        let at = self.due.iter().position(|due| *due != Due::NOTHING)?;
+        Some((at as u8, self.due[at]))
+    }
+
+    pub(crate) fn settled(&mut self, at: u8) {
+        if let Some(due) = self.due.get_mut(usize::from(at)) {
+            *due = Due::NOTHING;
+        }
+    }
+
+    /// How strong it was, while the card does not know that yet.
+    pub(crate) fn strength(&self, at: u8) -> Option<Strength> {
+        self.due.get(usize::from(at))?.strength()
+    }
+
     /// Forgets all that was heard, in its place, because all of it at once is too much for a stack.
     pub(crate) fn empty(&mut self) {
         self.items.fill(None);
@@ -232,6 +285,7 @@ impl Held {
         self.tunings.fill(None);
         self.own = None;
         self.bits = BinRaw::EMPTY;
+        self.due.fill(Due::NOTHING);
         (self.last, self.is_on_card) = (0, false);
     }
 
@@ -248,6 +302,7 @@ impl Held {
         let is_own = |item: &Item| matches!(self.tunings.get(item.mark.tuning()), Some(Some((_, None))));
         let at = self.items.iter().position(|item| item.as_ref().is_some_and(is_own))?;
         self.items[at] = None;
+        self.due[at] = Due::GONE;
         Some(at as u8)
     }
 
@@ -358,6 +413,7 @@ impl Held {
         let before = self.items.iter().position(|item| item.is_some_and(|item| item.protocol.is_none()));
         if let Some(before) = before {
             self.items[before] = None;
+            self.due[before] = Due::GONE;
             found(Found::Forgotten(before as u8));
         }
         let place = self.place(when_full, moment.of, found);
@@ -381,6 +437,7 @@ impl Held {
         };
         let gone = (0..self.items.len()).find(is_it)?;
         let other = self.items[gone].take()?;
+        self.due[gone] = Due::GONE;
         let (old, new) = if other.when.0 < item.when.0 { (other, item) } else { (item, other) };
         let joined = new.after(Some(old));
         self.items[into] = Some(Item { times: old.times.saturating_add(new.times), ..joined });

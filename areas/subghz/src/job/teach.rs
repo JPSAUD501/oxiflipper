@@ -84,7 +84,8 @@ pub async fn learn(
                     });
                     // The screen goes on once it knows, and nobody waits for the card after that.
                     if let Some(at) = at {
-                        let _ = log::keep(files, held, at, Some(moment.strength), None).await;
+                        held.note(at, moment.strength, false);
+                        let _ = log::keep(files, held, at, None).await;
                     }
                     for found in news.into_iter().flatten() {
                         tell.fact(found).await;

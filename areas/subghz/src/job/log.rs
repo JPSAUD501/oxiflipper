@@ -96,15 +96,9 @@ async fn slot(files: &mut Files<'_>, file: &mut File, at: u8, into: &mut [u8; SL
     Ok((count == SLOT && into[0] != 0).then(|| Beside::read(into)))
 }
 
-/// Writes one that is held into its slot. Without a strength or a name it keeps the one that is there. What did not come
-/// from the air has none.
-pub async fn keep(
-    files: &mut Files<'_>,
-    held: &mut Held,
-    at: u8,
-    strength: Option<Strength>,
-    saved_as: Option<&str>,
-) -> Result<(), Trouble> {
+/// Writes one that is held into its slot. Its strength, when it was not heard since, and its name, when there is none
+/// here, stay as they are there. What did not come from the air has no slot.
+pub async fn keep(files: &mut Files<'_>, held: &mut Held, at: u8, saved_as: Option<&str>) -> Result<(), Trouble> {
     if !held.is_of(at, Of::Air) {
         return Ok(());
     }
@@ -122,6 +116,7 @@ pub async fn keep(
         file
     };
     let mut text = [0; SLOT];
+    let strength = held.strength(at);
     let before = match strength {
         Some(_) if !held.is_saved(at) => None,
         _ => slot(files, &mut file, at, &mut text).await?,
@@ -137,10 +132,10 @@ pub async fn keep(
         is_unknown: matches!(kept, Kept::Bits(_)),
     };
     let length = match &kept {
-        Kept::Code(code) => Writer::new(radio.lines().chain(code.lines()).chain(beside.lines())).fill(&mut text),
+        Kept::Code(code) => fill(&mut radio.lines().chain(code.lines()).chain(beside.lines()), &mut text),
         Kept::Bits(_) => {
             card::write(files, place(UNKNOWN)?, &kept, &radio).await?.finish().await?;
-            Writer::new(radio.lines().chain(beside.lines())).fill(&mut text)
+            fill(&mut radio.lines().chain(beside.lines()), &mut text)
         }
     };
     match text.get_mut(length..) {
@@ -148,6 +143,10 @@ pub async fn keep(
         Some(rest) => rest.fill(b'\n'),
     }
     Ok(files.write(&mut file, start(at), &text).await?)
+}
+
+fn fill<'l>(lines: &mut dyn Iterator<Item = Line<'l>>, text: &mut [u8; SLOT]) -> usize {
+    Writer::new(lines).fill(text)
 }
 
 /// There is nothing in this place any more.
@@ -168,8 +167,7 @@ pub async fn join(files: &mut Files<'_>, held: &mut Held, into: u8, gone: u8) ->
     }
     let mut file = files.open(place(HEARD)?).await?;
     let name = slot(files, &mut file, gone, &mut [0; SLOT]).await?.and_then(|gone| gone.saved_as);
-    keep(files, held, into, None, name.as_ref().map(Name::as_str)).await?;
-    forget(files, held, gone).await
+    keep(files, held, into, name.as_ref().map(Name::as_str)).await
 }
 
 async fn open(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {

@@ -25,6 +25,10 @@ pub type Inside = Text<64>;
 pub enum Work {
     /// Keeps what it hears in [`Held`](crate::Held), and gives each one as [`Found::Heard`].
     Listen(Listening),
+    /// Does for the list what listening left for later while a screen of another part was over it.
+    Settle {
+        saves_all: bool,
+    },
     /// Reads what the last listening heard back into [`Held`](crate::Held), and gives each one as [`Found::Heard`].
     Recall,
     /// What the last time left without a name, as [`Found::Waiting`].
@@ -401,7 +405,8 @@ impl oxiflipper_ui::Work for Work {
             | Self::ReadOwn
             | Self::ReadLists => Effect::Reads,
             Self::Listen(_) | Self::Record(_) | Self::Find(_) | Self::Learn(_) => Effect::Listens,
-            Self::Save { .. }
+            Self::Settle { .. }
+            | Self::Save { .. }
             | Self::Make { .. }
             | Self::Create { .. }
             | Self::Encrypt { .. }
@@ -429,7 +434,8 @@ impl oxiflipper_ui::Work for Work {
             Self::Watch(Watching { gps, looks_outside, .. }) => {
                 both(if *looks_outside { Needs::SUBGHZ_OUTSIDE } else { Needs::NOTHING }, serial(*gps))
             }
-            Self::Recall
+            Self::Settle { .. }
+            | Self::Recall
             | Self::LookBack
             | Self::Decode { .. }
             | Self::Open { .. }
@@ -453,7 +459,7 @@ impl oxiflipper_ui::Work for Work {
     fn name(&self) -> &'static str {
         match self {
             Self::Listen(_) => "subghz.listen",
-            Self::Recall | Self::LookBack => "subghz.heard",
+            Self::Settle { .. } | Self::Recall | Self::LookBack => "subghz.heard",
             Self::Find(_) => "subghz.find",
             Self::Repeat(_) => "subghz.repeat",
             Self::Watch(_) => "subghz.status",
@@ -519,6 +525,11 @@ pub enum Found {
         into: u8,
         gone: u8,
         times: u8,
+    },
+    /// Somebody found out who made the remote.
+    Made {
+        at: u8,
+        name: Name,
     },
     /// A file of the person has this one already, with this name.
     Named {
