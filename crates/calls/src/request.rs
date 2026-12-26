@@ -34,17 +34,6 @@ pub enum Request<'a> {
     Piece(&'a [u8]),
     /// That was all of it.
     Keep,
-    Rename {
-        name: &'a str,
-        to: &'a str,
-    },
-    Delete {
-        name: &'a str,
-    },
-    /// The answer has the size, as a `u32`.
-    Size {
-        name: &'a str,
-    },
     /// Writes over what is there. The answer has how many of the bytes that was, as a `u16`.
     Write {
         name: &'a str,
@@ -56,9 +45,43 @@ pub enum Request<'a> {
         name: &'a str,
         bytes: &'a [u8],
     },
+    /// Puts a part of another file at the end of this one. The answer has how much that was, as a `u16`.
+    AddFrom {
+        name: &'a str,
+        from: &'a str,
+        at: u32,
+        most: u16,
+    },
+    /// Makes a file of this size, whatever is in it.
+    Make {
+        name: &'a str,
+        size: u32,
+    },
+    /// Takes away what a file has after this size.
+    Shorten {
+        name: &'a str,
+        size: u32,
+    },
     Replace {
         name: &'a str,
         to: &'a str,
+    },
+    Rename {
+        name: &'a str,
+        to: &'a str,
+    },
+    Delete {
+        name: &'a str,
+    },
+    /// The answer has the size, as a `u32`.
+    Size {
+        name: &'a str,
+    },
+    /// The answer has a [`Space`].
+    Space,
+    /// Fine for one that is there.
+    MakeFolder {
+        name: &'a str,
     },
     /// These notes in the place of what is heard now. The answer has how many were taken, as a `u8`.
     Play(Tune<'a>),
@@ -86,35 +109,31 @@ pub enum Request<'a> {
         most: u16,
     },
     Tell(Deed),
-    /// Makes a file of this size, whatever is in it.
-    Make {
-        name: &'a str,
-        size: u32,
-    },
-    /// Fine for one that is there.
-    MakeFolder {
-        name: &'a str,
-    },
-    /// Takes away what a file has after this size.
-    Shorten {
-        name: &'a str,
-        size: u32,
-    },
-    /// Puts a part of another file at the end of this one. The answer has how much that was, as a `u16`.
-    AddFrom {
-        name: &'a str,
-        from: &'a str,
-        at: u32,
-        most: u16,
-    },
-    /// The answer has a [`Space`].
-    Space,
     /// The answer has a text, or none.
     Fact(Fact),
     /// The answer has the [`BatteryDetails`](oxiflipper_kit::BatteryDetails), or none.
     BatteryDetails,
     /// The answer has the [`Modules`](oxiflipper_kit::Modules).
     Modules,
+    /// The answer has the time in microseconds, as a `u32` that goes round.
+    Micros,
+    /// The answer has nothing.
+    Log {
+        level: LogLevel,
+        text: &'a str,
+    },
+    /// The answer has the last level that gets into the log, or none.
+    LogLevel,
+    /// The answer has the key, or [`NoKey`].
+    OwnKey,
+    /// The answer has the blocks after it, or [`NoKey`].
+    UseSlot {
+        slot: u8,
+        crypt: Crypt,
+        start: Block,
+        /// Of whole ones, [`BLOCKS`] at the most.
+        blocks: &'a [u8],
+    },
     /// Ends all that the app does with this part of the hardware. This one and those after it are answered with
     /// [`put_answer`](crate::put_answer).
     Stop(Part),
@@ -128,33 +147,14 @@ pub enum Request<'a> {
     Rfid(Rest<'a>),
     /// It has a [`KeyUse`](crate::KeyUse).
     ContactKey(Rest<'a>),
-    /// It has a [`Computer`](crate::Computer).
-    Computer(Rest<'a>),
-    /// It has an [`OnBluetooth`](crate::OnBluetooth).
-    Bluetooth(Rest<'a>),
-    /// It has a [`Wired`](crate::Wired).
-    Wired(Rest<'a>),
     /// It has a [`WireUse`](crate::WireUse).
     OneWire(Rest<'a>),
-    /// The answer has nothing.
-    Log {
-        level: LogLevel,
-        text: &'a str,
-    },
-    /// The answer has the last level that gets into the log, or none.
-    LogLevel,
-    /// The answer has the time in microseconds, as a `u32` that goes round.
-    Micros,
-    /// The answer has the key, or [`NoKey`].
-    OwnKey,
-    /// The answer has the blocks after it, or [`NoKey`].
-    UseSlot {
-        slot: u8,
-        crypt: Crypt,
-        start: Block,
-        /// Of whole ones, [`BLOCKS`] at the most.
-        blocks: &'a [u8],
-    },
+    /// It has a [`Wired`](crate::Wired).
+    Wired(Rest<'a>),
+    /// It has an [`OnBluetooth`](crate::OnBluetooth).
+    Bluetooth(Rest<'a>),
+    /// It has a [`Computer`](crate::Computer).
+    Computer(Rest<'a>),
 }
 
 /// How many blocks one [`Request::UseSlot`] has at the most.
@@ -169,44 +169,44 @@ crosses_as!(Request<'a> {
     2 => Save { name, over },
     3 => Piece(bytes),
     4 => Keep,
-    5 => Rename { name, to },
-    6 => Delete { name },
-    7 => Size { name },
-    8 => Write { name, at, bytes },
-    9 => Add { name, bytes },
+    5 => Write { name, at, bytes },
+    6 => Add { name, bytes },
+    7 => AddFrom { name, from, at, most },
+    8 => Make { name, size },
+    9 => Shorten { name, size },
     10 => Replace { name, to },
-    11 => Play(tune),
-    12 => PlayNext(tune),
-    13 => Stream { rate },
-    14 => Silence,
-    15 => Light(glow),
-    16 => Blink { color, milliseconds },
-    17 => Vibrate(beats),
-    18 => Backlight(percent),
-    19 => RandomBytes { most },
-    20 => Tell(deed),
-    21 => Make { name, size },
-    22 => MakeFolder { name },
-    23 => Shorten { name, size },
-    24 => AddFrom { name, from, at, most },
-    25 => Space,
+    11 => Rename { name, to },
+    12 => Delete { name },
+    13 => Size { name },
+    14 => Space,
+    15 => MakeFolder { name },
+    16 => Play(tune),
+    17 => PlayNext(tune),
+    18 => Stream { rate },
+    19 => Silence,
+    20 => Light(glow),
+    21 => Blink { color, milliseconds },
+    22 => Vibrate(beats),
+    23 => Backlight(percent),
+    24 => RandomBytes { most },
+    25 => Tell(deed),
     26 => Fact(fact),
     27 => BatteryDetails,
     28 => Modules,
-    29 => Stop(part),
-    30 => KeepSending(part),
-    31 => Nfc(ask),
-    32 => Bluetooth(ask),
-    33 => Wired(ask),
-    34 => Log { level, text },
-    35 => LogLevel,
-    36 => Micros,
-    37 => Rfid(ask),
-    38 => ContactKey(ask),
-    39 => OneWire(ask),
-    40 => OnAir(ask),
-    41 => OwnKey,
-    42 => UseSlot { slot, crypt, start, blocks },
+    29 => Micros,
+    30 => Log { level, text },
+    31 => LogLevel,
+    32 => OwnKey,
+    33 => UseSlot { slot, crypt, start, blocks },
+    34 => Stop(part),
+    35 => KeepSending(part),
+    36 => OnAir(ask),
+    37 => Nfc(ask),
+    38 => Rfid(ask),
+    39 => ContactKey(ask),
+    40 => OneWire(ask),
+    41 => Wired(ask),
+    42 => Bluetooth(ask),
     43 => Computer(ask),
 });
 

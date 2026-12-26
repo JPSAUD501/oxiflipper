@@ -31,16 +31,16 @@ pub enum Did<'a> {
     Says(Signal),
     Opened,
     Returned,
-    Ask(Wish<'a>),
-    /// There is nothing to go back to, and it has already saved what it had to.
-    Closed,
     /// The answer will not do, and why.
     Refused(&'a str),
+    Ask(Wish<'a>),
     /// The same as [`Did::Closed`], and this is to open next, as a [`Next`](oxiflipper_kit::Next).
     Open {
         file: &'a str,
         comes_back: bool,
     },
+    /// There is nothing to go back to, and it has already saved what it had to.
+    Closed,
 }
 
 impl Did<'_> {
@@ -54,18 +54,18 @@ impl Did<'_> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Wish<'a> {
     Text { title: &'a str, longest: u16, text: &'a str },
+    Optional { title: &'a str, longest: u16, text: &'a str },
+    Exact { title: &'a str, longest: u16, text: &'a str },
+    Secret { title: &'a str, longest: u16 },
     Name { title: &'a str, ends: &'a str, name: &'a str, own: Option<&'a str> },
     File { title: &'a str, ends: &'a str, empty: &'a str },
     Browse { title: &'a str, ends: Ends<'a>, empty: &'a str, top: &'a str, at: Option<&'a str> },
+    Several { title: &'a str, ends: Ends<'a>, empty: &'a str, top: &'a str, most: u8 },
     Hex { title: &'a str, least: u16, most: u16, bytes: &'a [u8] },
     Number { title: &'a str, least: i32, most: i32, number: i32, unit: &'a str },
-    Exact { title: &'a str, longest: u16, text: &'a str },
-    Secret { title: &'a str, longest: u16 },
-    Several { title: &'a str, ends: Ends<'a>, empty: &'a str, top: &'a str, most: u8 },
-    Type { title: &'a str, through: Through, count: u32 },
-    Optional { title: &'a str, longest: u16, text: &'a str },
     Date { title: &'a str, date: [u16; 3] },
     Time { title: &'a str, time: [u8; 2] },
+    Type { title: &'a str, through: Through, count: u32 },
 }
 
 impl Wish<'_> {
@@ -153,26 +153,26 @@ crosses_as!(Did<'a> {
     5 => Says(signal),
     6 => Opened,
     7 => Returned,
-    8 => Ask(wish),
-    9 => Closed,
-    10 => Refused(why),
-    11 => Open { file, comes_back },
+    8 => Refused(why),
+    9 => Ask(wish),
+    10 => Open { file, comes_back },
+    11 => Closed,
 });
 
 crosses_as!(Wish<'a> {
     0 => Text { title, longest, text },
-    1 => Name { title, ends, name, own },
-    2 => File { title, ends, empty },
-    3 => Browse { title, ends, empty, top, at },
-    4 => Hex { title, least, most, bytes },
-    5 => Number { title, least, most, number, unit },
-    6 => Exact { title, longest, text },
-    7 => Secret { title, longest },
-    8 => Several { title, ends, empty, top, most },
-    9 => Type { title, through, count },
-    10 => Optional { title, longest, text },
-    11 => Date { title, date },
-    12 => Time { title, time },
+    1 => Optional { title, longest, text },
+    2 => Exact { title, longest, text },
+    3 => Secret { title, longest },
+    4 => Name { title, ends, name, own },
+    5 => File { title, ends, empty },
+    6 => Browse { title, ends, empty, top, at },
+    7 => Several { title, ends, empty, top, most },
+    8 => Hex { title, least, most, bytes },
+    9 => Number { title, least, most, number, unit },
+    10 => Date { title, date },
+    11 => Time { title, time },
+    12 => Type { title, through, count },
 });
 
 crosses_as!(Through { 0 => Cable, 1 => Bluetooth });

@@ -37,8 +37,8 @@ crosses_as!(Refusal {
     3 => NotPossible,
     4 => Damaged,
     5 => Overloaded,
-    6 => Card(trouble),
-    7 => Broken,
+    6 => Broken,
+    7 => Card(trouble),
     8 => File(trouble),
 });
 

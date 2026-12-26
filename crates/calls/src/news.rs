@@ -22,12 +22,17 @@ use crate::{
 pub enum Told<'a> {
     Ended(Part, Ending),
     Lost(Part, Refusal),
+    Progress(Part, u8),
     Connected(Part, bool),
-    Lamps(Lamps),
+    /// Whether what is at the other end sleeps.
+    Asleep(Part, bool),
     /// At most [`ROW`] of them.
     Bytes(Part, u8, &'a [u8]),
     Broken(Part, u8),
-    Progress(Part, u8),
+    /// A channel takes more again.
+    Room(Part, u8),
+    Lamps(Lamps),
+    Typed(char),
     Gone(Part),
     Field(Part, Option<u32>),
     /// At most as many as one [`Row`] has.
@@ -35,11 +40,6 @@ pub enum Told<'a> {
     Silence(Part),
     Tried(Part, Try),
     Served(Part),
-    /// Whether what is at the other end sleeps.
-    Asleep(Part, bool),
-    /// A channel takes more again.
-    Room(Part, u8),
-    Typed(char),
     /// It has an [`AirNews`].
     Air(Rest<'a>),
     /// It has a [`NfcNews`].
@@ -55,24 +55,24 @@ pub enum Told<'a> {
 crosses_as!(Told<'a> {
     0 => Ended(part, ending),
     1 => Lost(part, refusal),
-    2 => Connected(part, is_there),
-    3 => Lamps(lamps),
-    4 => Bytes(part, channel, bytes),
-    5 => Broken(part, channel),
-    6 => Progress(part, percent),
-    7 => Gone(part),
-    8 => Field(part, field),
-    9 => Nfc(news),
-    10 => Pins(news),
-    11 => Pulses(part, pulses),
-    12 => Silence(part),
-    13 => Tried(part, how),
-    14 => Served(part),
-    15 => Cards(news),
+    2 => Progress(part, percent),
+    3 => Connected(part, is_there),
+    4 => Asleep(part, is_asleep),
+    5 => Bytes(part, channel, bytes),
+    6 => Broken(part, channel),
+    7 => Room(part, channel),
+    8 => Lamps(lamps),
+    9 => Typed(letter),
+    10 => Gone(part),
+    11 => Field(part, field),
+    12 => Pulses(part, pulses),
+    13 => Silence(part),
+    14 => Tried(part, how),
+    15 => Served(part),
     16 => Air(news),
-    17 => Typed(letter),
-    18 => Asleep(part, is_asleep),
-    19 => Room(part, channel),
+    17 => Nfc(news),
+    18 => Cards(news),
+    19 => Pins(news),
     20 => Computer(news),
 });
 
@@ -175,4 +175,4 @@ pub(crate) enum Letter {
     Typed(char),
 }
 
-crosses_as!(Letter { 17 => Typed(letter) });
+crosses_as!(Letter { 9 => Typed(letter) });
