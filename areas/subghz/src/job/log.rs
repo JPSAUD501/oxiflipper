@@ -2,20 +2,20 @@
 
 //! The file of what was heard, so that nothing is lost when a person leaves the list or the device is off.
 //!
-//! It has one slot for each place in [`Held`], and a slot is the text of a `.sub` file with a few fields more. A signal
-//! that comes is written alone, in its own place. Without a card there is only what is in memory.
+//! It has one slot for each place in [`Held`], and a slot is the text of a `.sub` file with a few fields more, except that
+//! of a page. A signal that comes is written alone, in its own place. Without a card there is only what is in memory.
 
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_ports::Files;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_subghz::{BinRaw, Name, Radio, Saved, Signal, Strength, SubReader};
 
-use super::{Tell, Trouble, card, place, read};
-use crate::{DRAFT, Found, HEARD, Held, Kept, Modulation, Moment, Of, Where, heard::Rows, held::When};
+use super::{Tell, Trouble, card, place, read, report};
+use crate::{DRAFT, Found, HEARD, Held, Kept, Modulation, Moment, Of, Report, Where, heard::Rows, held::When};
 
 /// The bits of a signal that nobody knows are too long for a slot, and there is never more than one of those.
 const UNKNOWN: &str = "/ext/subghz/.unknown.sub";
-/// The longest code needs less than 400 bytes. What is free ends with empty lines, and a slot with nothing in it begins
+/// The longest code needs less than 400 bytes, and the longest page 500. What is free ends with empty lines, and a slot with nothing in it begins
 /// with a zero.
 const SLOT: usize = 512;
 
@@ -141,6 +141,7 @@ pub async fn keep(
             card::write(files, place(UNKNOWN)?, &kept, &radio).await?.finish().await?;
             Writer::new(radio.lines().chain(beside.lines())).fill(&mut text)
         }
+        Kept::Report { report, when } => report::fill(report, (&radio, *when), beside.lines(), &mut text),
     };
     match text.get_mut(length..) {
         Some([]) | None => text = [0; SLOT],
@@ -201,6 +202,10 @@ pub async fn recall(files: &mut Files<'_>, held: &mut Held, tell: &Tell<'_, Foun
             && let Some(moment) = beside.moment(&radio)
         {
             held.restore(at, Some(&code), &moment, beside.times, beside.saved_as.is_some());
+        } else if let Some((report, radio)) = report::recall(&text)
+            && let Some(moment) = beside.moment(&radio)
+        {
+            held.restore_report(at, &report, &moment, beside.times, beside.saved_as.is_some());
         }
     }
     // Its bits come last, because each of the others is read into the same place.
@@ -216,6 +221,9 @@ pub async fn recall(files: &mut Files<'_>, held: &mut Held, tell: &Tell<'_, Foun
             continue;
         }
         let Some(beside) = slot(files, &mut file, at, &mut text).await? else { continue };
+        if let Some((Report::Page(page), _)) = report::recall(&text) {
+            held.put_text(at, page.text.as_str());
+        }
         if let Some(mut heard) = held.heard(at, Strength(beside.strength)) {
             heard.maker = beside.saved_as.or(heard.maker);
             tell.fact(Found::Heard(heard)).await;

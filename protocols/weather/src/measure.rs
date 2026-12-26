@@ -58,6 +58,14 @@ impl Temperature {
         Decimal(self.celsius as i64)
     }
 
+    pub(crate) const fn to_bits(self) -> u32 {
+        self.celsius as u32
+    }
+
+    pub(crate) const fn from_bits(bits: u32) -> Self {
+        Self { celsius: bits as i32 }
+    }
+
     /// None for what is colder than anything can be, which is how a file says that there is none.
     pub(crate) fn from_decimal(celsius: Decimal) -> Option<Self> {
         let celsius = i32::try_from(celsius.0).ok()?;

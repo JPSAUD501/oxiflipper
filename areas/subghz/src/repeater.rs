@@ -135,7 +135,7 @@ impl Subghz {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(row) = self.rows.get(Of::Repeated, at) else { return };
             let times = Line::from_format(format_args!("{}x", row.times));
-            let name = self.rows.name(row, sight.language());
+            let name = self.rows.name(row, sight.settings);
             let open = Action::press(sight.say(common::OPEN));
             show(Row::new(Name(name.as_str()), open).detail(Detail::Text(times.as_str().into())));
         };

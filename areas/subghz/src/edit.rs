@@ -14,12 +14,12 @@ use oxiflipper_subghz::Protocol;
 use oxiflipper_ui::{Around, Both, Change, Errand, Route, Shown, Sight, Step, Target, Thing, words::common};
 
 use crate::{
-    About, Counter, FOLDER, Kind, Opened, Options, Problem, Screen, Sheet, Subghz,
+    About, Counter, FOLDER, Kind, Opened, Options, Problem, Report, Screen, Sheet, Subghz,
     facts::{self, Value},
     listen::long,
     position::coordinates,
     record::seconds,
-    words,
+    say, words,
 };
 
 const BUTTONS: Both = Both("Buttons", "Botões");
@@ -384,8 +384,19 @@ impl Subghz {
             }
         };
         self.each_fact(about, opened, sight, &mut tell);
-        let shown: [Shows<'_>; 24] = from_fn(|at| Shows::new(all[at].0, all[at].1.as_str()));
-        let details = Details { facts: &shown[..count], scroll: &self.scroll };
+        // The text of a page is what it is about, and is longer than all the other facts together.
+        let text = match &opened.kind {
+            Kind::Report(Report::Page(page)) if page.text.as_str().is_empty() => Some(sight.say(say::NO_TEXT)),
+            Kind::Report(Report::Page(page)) => Some(page.text.as_str()),
+            _ => None,
+        };
+        let text = text.map(|text| Shows::new(sight.say(say::TEXT), text));
+        let first = usize::from(text.is_some());
+        let shown: [Shows<'_>; 25] = from_fn(|at| match text {
+            Some(text) if at == 0 => text,
+            _ => all.get(at - first).map_or(Shows::new("", ""), |(name, value)| Shows::new(name, value.as_str())),
+        });
+        let details = Details { facts: &shown[..first + count], scroll: &self.scroll };
         let words = if about == About::File { words::EDIT } else { words::MORE };
         let action = Some(Action::press(sight.say(words)));
         to.view("details", &View { action, ..View::new(name, Content::Details(details)) });
@@ -418,9 +429,16 @@ impl Subghz {
                 tell(Both("Length", "Duração"), Value::of(length.as_str()));
                 tell(Both("Pulses", "Pulsos"), number(*pulses));
             }
+            Kind::Report(report) => {
+                say::each_fact(report, sight.settings, tell);
+                tell(TYPE, Value::of(report.kind()));
+            }
         }
-        tell(words::FREQUENCY, Value::of(long(opened.frequency).as_str()));
-        tell(words::MODULATION, Value::of(opened.modulation.map_or("CUSTOM", oxiflipper_ui::Choice::key)));
+        // The file of a page may leave both out.
+        if opened.frequency != 0 {
+            tell(words::FREQUENCY, Value::of(long(opened.frequency).as_str()));
+            tell(words::MODULATION, Value::of(opened.modulation.map_or("CUSTOM", oxiflipper_ui::Choice::key)));
+        }
         if let Some(place) = opened.place {
             tell(WHERE, coordinates(place));
         }

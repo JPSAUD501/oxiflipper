@@ -402,6 +402,8 @@ impl Subghz {
                     Both("Sensors", "Sensores"),
                     Both("Princeton", "Princeton"),
                     Both("Nice Flor-S", "Nice Flor-S"),
+                    Both("Weather", "Clima"),
+                    Both("Tires", "Pneus"),
                 ];
                 let ignored = sight.options.is_ignored();
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {

@@ -76,6 +76,10 @@ impl Golden {
         &self.cases
     }
 
+    pub fn into_cases(self) -> Vec<Case> {
+        self.cases
+    }
+
     pub fn add(&mut self, case: Case) {
         assert!(self.cases.iter().all(|other| other.name != case.name), "two cases are called {}", case.name);
         self.cases.push(case);

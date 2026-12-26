@@ -5,6 +5,7 @@
 //!
 //! - `listen`, `gate`, `name`, `make`, `teach`, `edit`, `record`, `folder_list`, `pages`, `finder`, `repeater`, `position`
 //!   and `trouble` are the screens, each file with those that belong together.
+//! - `report` is what is heard and is no remote: weather sensors, tires and pages. `say` puts it into words.
 //! - `recipes` is the table of the remotes that the device can make, and `lessons` the one of how a receiver learns them.
 //! - `asked` is what a program asks for, on a screen that says so.
 //! - `way` is how the person got to a screen. What several screens are about is in [`Subghz`] itself, so that listening
@@ -45,6 +46,8 @@ mod position;
 mod recipes;
 mod record;
 mod repeater;
+mod report;
+mod say;
 mod scenes;
 mod sheet;
 mod teach;
@@ -67,14 +70,15 @@ pub use options::{
 };
 pub use recipes::{Brand, Given, Model, Numbers, Part, Recipe};
 use record::Samples;
+pub use report::{Celsius, Gist, Page, Report, Reports};
 use sheet::Sheet;
 use teach::Stage;
 use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
 pub use work::{
     Changes, Counter, Fault, Finding, Found, Heard, How, Inside, Kind, Learning, List, ListEdit, Listening, Lists,
-    Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Tables, Wants, Watching, What, Where,
-    Which, Work, Wrong,
+    Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Tables, Wants, Watching, What,
+    Where, Which, Work, Wrong,
 };
 
 /// Where `.sub` files are, here and in Momentum.
@@ -516,7 +520,6 @@ impl Subghz {
         if is_without_place { Signal::Waiting } else { Signal::Working }
     }
 
-
     /// As the options of the radio want it.
     fn sending(&self, what: What, which: Which, how: How) -> Sending {
         let Radio { moves, limits, module, .. } = self.radio;
@@ -717,10 +720,11 @@ impl Area for Subghz {
             (Sent::Nothing, Screen::Teach(stage)) if stage.hears() => Says::Signal(Signal::Working),
             (_, Screen::Teach(stage)) if stage.hears() => Says::Signal(Signal::Done),
             // Also while it waits, because it sends without another key.
-            (_, Screen::Repeater { is_on: true }
-                | Screen::Asked(Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat)) => {
-                Says::Signal(Signal::Sending)
-            }
+            (
+                _,
+                Screen::Repeater { is_on: true }
+                | Screen::Asked(Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat),
+            ) => Says::Signal(Signal::Sending),
             (_, Screen::Asked(_)) => Says::Signal(Signal::Working),
             (_, Screen::Found | Screen::Recorded | Screen::Saved | Screen::Made(_) | Screen::Done(_)) => {
                 Says::Signal(Signal::Done)
@@ -1070,8 +1074,15 @@ impl Area for Subghz {
                     Work::Open { what: What::File(_) } | Work::Change { .. } | Work::Create { .. } => (About::File, 0),
                     _ => (About::Draft, 0),
                 };
-                if let Kind::Code { code, .. } = &opened.kind {
-                    self.key = code.key().to_be_bytes();
+                match &opened.kind {
+                    Kind::Code { code, .. } => self.key = code.key().to_be_bytes(),
+                    Kind::Report(Report::Weather(reading)) => self.key = reading.data.to_be_bytes(),
+                    Kind::Report(Report::Tire(tire)) => self.key = tire.data.to_be_bytes(),
+                    _ => {}
+                }
+                if matches!(opened.kind, Kind::Report(_)) && self.screen() == Screen::Gate {
+                    // There is nothing to send, and what it says is what the person wants to see.
+                    self.way.replace(Screen::Details(About::File));
                 }
                 (self.opened, self.opened_of, self.is_old) = (Some(opened), Some(about), false);
                 Change::Moved.into()
@@ -1173,7 +1184,7 @@ impl Area for Subghz {
         }
         match self.way.back().last()? {
             Place { screen: Screen::Signals, row, .. } => Some(spot.on_row((*row).into())),
-            Place { screen: Screen::Gate, .. } => Some(spot.about(self.path.clone())),
+            Place { screen: Screen::Gate | Screen::Details(About::File), .. } => Some(spot.about(self.path.clone())),
             _ => None,
         }
     }

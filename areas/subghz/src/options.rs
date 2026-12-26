@@ -25,6 +25,9 @@ options! {
         pub ignore_sensors: bool = false => Both("Ignore sensors", "Ignorar sensores"),
         pub ignore_princeton: bool = false => Both("Ignore Princeton", "Ignorar Princeton"),
         pub ignore_nice_flor_s: bool = false => Both("Ignore Nice Flor-S", "Ignorar Nice Flor-S"),
+        /// Neither are weather sensors and those of tires.
+        pub ignore_weather: bool = false => Both("Ignore weather", "Ignorar clima"),
+        pub ignore_tires: bool = false => Both("Ignore tires", "Ignorar pneus"),
         pub repeats: Repeats = Repeats::OneRow => words::REPEATS,
         pub when_full: WhenFull = WhenFull::Stop => words::LIST_FULL,
         pub save_all: bool = false => words::SAVE_ALL,
@@ -55,9 +58,9 @@ options! {
 }
 
 impl Options {
-    const IGNORED: [Group; Self::GROUPS] =
-        [Group::Cars, Group::Alarms, Group::Sensors, Group::Princeton, Group::NiceFlorS];
-    pub(crate) const GROUPS: usize = 5;
+    /// Those of [`Options::ignored`] that are groups of remotes, which come first.
+    const IGNORED: [Group; 5] = [Group::Cars, Group::Alarms, Group::Sensors, Group::Princeton, Group::NiceFlorS];
+    pub(crate) const GROUPS: usize = 7;
 
     /// How far the person let the device send.
     pub fn limits(&self) -> Limits {
@@ -86,12 +89,22 @@ impl Options {
             &mut self.ignore_sensors,
             &mut self.ignore_princeton,
             &mut self.ignore_nice_flor_s,
+            &mut self.ignore_weather,
+            &mut self.ignore_tires,
         ]
     }
 
     /// The same, only to look at.
     pub(crate) const fn is_ignored(&self) -> [bool; Self::GROUPS] {
-        [self.ignore_cars, self.ignore_alarms, self.ignore_sensors, self.ignore_princeton, self.ignore_nice_flor_s]
+        [
+            self.ignore_cars,
+            self.ignore_alarms,
+            self.ignore_sensors,
+            self.ignore_princeton,
+            self.ignore_nice_flor_s,
+            self.ignore_weather,
+            self.ignore_tires,
+        ]
     }
 
     /// The frequency that a new listening begins with. None is the one of the last listening.

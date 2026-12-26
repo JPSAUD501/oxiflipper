@@ -357,7 +357,9 @@ impl Subghz {
             (Does::Sends(..), sent) => {
                 let content = match sent {
                     Sent::Done => Content::Message(message(icon(Icon::Check), words::SENT, task.body)),
-                    Sent::Now(_) | Sent::ToItsEnd => Content::Invite(message(Picture::Emitting(Icon::Gate), words::SENDING, task.body)),
+                    Sent::Now(_) | Sent::ToItsEnd => {
+                        Content::Invite(message(Picture::Emitting(Icon::Gate), words::SENDING, task.body))
+                    }
                     Sent::Nothing => Content::Invite(message(icon(Icon::Gate), task.heading, task.body)),
                 };
                 (content, Some(Action::at_once(sight.say(common::SEND)).sends()))

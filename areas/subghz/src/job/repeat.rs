@@ -9,7 +9,7 @@ use oxiflipper_subghz::{self as subghz, Cipher, Code, Secret, Selection};
 
 use super::air::{Catcher, Caught, LONGEST_UNKNOWN, There, Tuner, keep, keep_bits, late, whole};
 use super::{Trouble, secret};
-use crate::{Found, Held, Moment, Of, Repeating, Repeats, WhenFull, held::is_same_press};
+use crate::{Found, Held, Moment, Of, Repeating, Repeats, Reports, WhenFull, held::is_same_press, report::Senses};
 
 /// Whatever says the same so soon after we did is an echo of it, in milliseconds.
 const ECHO: u64 = 100;
@@ -46,7 +46,8 @@ pub async fn repeat(
     held.forget(Of::Repeated);
     let ends = how.seconds.map(|seconds| clock.now() + u64::from(seconds) * 1_000);
     let mut pulses = [Pulse::low(0); LONGEST_UNKNOWN];
-    let mut catcher = Catcher::new(how.setting.frequency, Selection::ALL, true, &mut pulses);
+    let senses = Senses::new(how.setting.modulation, Reports::NONE);
+    let mut catcher = Catcher::new(how.setting.frequency, Selection::ALL, senses, true, &mut pulses);
     if let Some(over) = how.hop {
         // Where it may not send there is nothing to repeat.
         let may_send = |frequency| radio.may_send(frequency, how.limits).is_ok();
@@ -71,7 +72,7 @@ pub async fn repeat(
                 && match &caught {
                     Caught::Code(code) => echo.code.is_some_and(|last| is_same_press(&last, code)),
                     Caught::Bits => echo.code.is_none(),
-                    Caught::Elsewhere | Caught::Nothing => false,
+                    Caught::Report(_) | Caught::Elsewhere | Caught::Nothing => false,
                 };
             if !is_echo && !matches!(caught, Caught::Nothing) {
                 break caught;
@@ -87,7 +88,7 @@ pub async fn repeat(
         };
         drop(there);
         let out = match caught {
-            Caught::Elsewhere | Caught::Nothing => None,
+            Caught::Report(_) | Caught::Elsewhere | Caught::Nothing => None,
             Caught::Code(code) => {
                 keep(&code, &moment, Repeats::OneRow, WhenFull::RemoveOld, held, tell).await;
                 // One that we hear and cannot say is only in the list.

@@ -6,26 +6,28 @@ use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Progress, V
 use oxiflipper_ports::Limits;
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SignalSendResult, SubghzBand, SubghzCreate, SubghzCreateResult,
-    SubghzDecodeResult, SubghzEdit, SubghzEditResult, SubghzEncryptResult, SubghzFactsResult, SubghzFindResult, SubghzFound,
-    SubghzFrequenciesResult, SubghzKindsResult, SubghzLesson, SubghzListenResult, SubghzMakerKinds, SubghzMakers,
-    SubghzPlace, SubghzRecordResult, SubghzRegionResult, SubghzRepeatResult, SubghzSave, SubghzSend, SubghzSendResult, SubghzKeepResult, SubghzSignal,
-    SubghzStatusResult, SubghzStepsResult,
+    SubghzDecodeResult, SubghzEdit, SubghzEditResult, SubghzEncryptResult, SubghzFactsResult, SubghzFindResult,
+    SubghzFound, SubghzFrequenciesResult, SubghzKeep, SubghzKeepResult, SubghzKindsResult, SubghzLesson,
+    SubghzListenResult, SubghzMakerKinds, SubghzMakers, SubghzPage, SubghzPlace, SubghzRecordResult,
+    SubghzRegionResult, SubghzRepeatResult, SubghzReport, SubghzSave, SubghzSend, SubghzSendResult, SubghzSignal,
+    SubghzStatusResult, SubghzStepsResult, SubghzTemperature, SubghzTire, SubghzWeather,
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
     Code, Extra, Maker, Name as KeyName, Pace, Protocol, Radio as Tuned, Secret, Selection, Strength,
 };
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
+use oxiflipper_weather::{Battery, Temperature};
 
 use crate::{
-    Brand, Changes, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module, Numbers, Of, Origin, Opened,
-    Options, Place, Problem, Repeats, STAY, Screen, Sheet, Sky, Strongest, Subghz, What, WhenFull, Where, Which, Why,
-    Work,
+    Brand, Celsius, Changes, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module,
+    Numbers, Of, Opened, Options, Origin, Page, Place, Problem, Repeats, Report, Reports, STAY, Screen, Sheet, Sky,
+    Strongest, Subghz, What, WhenFull, Where, Which, Why, Work,
     finder::{self, Find},
     job::said_seed,
     lessons::{Course, Lesson, Task},
     listen::long,
-    words,
+    say, words,
 };
 
 const LISTENING: Both = Both("Listening", "Ouvindo");
@@ -128,19 +130,19 @@ impl Subghz {
             }
             Request::SubghzListen(request) => {
                 let mut area = new(Asked::Listen, "")?;
-                area.listen_for_one(request.frequency, request.modulation, false)?;
+                area.listen_for_one(request.frequency, request.modulation, false, request.takes_sensors)?;
                 Ok(area)
             }
             Request::SubghzKeep(request) => {
                 let which = u8::try_from(request.which).unwrap_or(u8::MAX);
                 let mut area = new(Asked::Keep { which }, request.path)?;
-                let asks_to_listen =
-                    request.frequency != 0 || !request.modulation.is_empty() || request.takes_unknown;
+                let SubghzKeep { frequency, modulation, takes_unknown, takes_sensors, .. } = *request;
+                let asks_to_listen = frequency != 0 || !modulation.is_empty() || takes_unknown || takes_sensors;
                 if request.from.is_empty() {
                     if which != 0 {
                         return Err(ProblemCode::Invalid);
                     }
-                    area.listen_for_one(request.frequency, request.modulation, request.takes_unknown)?;
+                    area.listen_for_one(frequency, modulation, takes_unknown, takes_sensors)?;
                 } else if asks_to_listen {
                     return Err(ProblemCode::Invalid);
                 } else {
@@ -272,11 +274,18 @@ impl Subghz {
     }
 
     /// Listens until something comes, whatever the person set for their own list.
-    fn listen_for_one(&mut self, frequency: u32, modulation: &str, takes_unknown: bool) -> Result<(), ProblemCode> {
+    fn listen_for_one(
+        &mut self,
+        frequency: u32,
+        modulation: &str,
+        takes_unknown: bool,
+        takes_sensors: bool,
+    ) -> Result<(), ProblemCode> {
         self.tune(frequency, modulation)?;
         let listening = &mut self.radio.listening;
         // What a person hides from a list would be a silence that a program cannot explain.
         listening.selection = Selection::ALL;
+        listening.reports = if takes_sensors { Reports::ALL } else { Reports::NONE };
         listening.finds_unknown = takes_unknown;
         (listening.repeats, listening.when_full) = (Repeats::OneRow, WhenFull::RemoveOld);
         (listening.saves_all, listening.ends_with_first) = (false, true);
@@ -381,7 +390,9 @@ impl Subghz {
             Asked::Record { .. } | Asked::Keep { .. } if why.is_some_and(|why| !matches!(why, Why::Fault(_))) => {
                 Problem::radio(why)
             }
-            Asked::Record { .. } | Asked::Keep { .. } | Asked::Save | Asked::Encrypt { .. } => Problem::file(words::NOT_SAVED, code),
+            Asked::Record { .. } | Asked::Keep { .. } | Asked::Save | Asked::Encrypt { .. } => {
+                Problem::file(words::NOT_SAVED, code)
+            }
             Asked::Create { .. } => Problem::making(words::NOT_SAVED, why, code),
             Asked::Edit => Problem::making(words::NOTHING_CHANGED, why, code),
             Asked::Frequencies(_) => Problem::file(words::NOTHING_CHANGED, code),
@@ -477,12 +488,16 @@ impl Subghz {
         match asked {
             Asked::Send { .. } => JobFound::SignalSend(SignalSendResult { sent: self.sent }),
             Asked::Tell { .. } => JobFound::SubghzSend(SubghzSendResult { sent: self.sent }),
-            Asked::Keep { .. } => JobFound::SubghzKeep(SubghzKeepResult { signal: self.signal() }),
-            Asked::Listen => JobFound::SubghzListen(SubghzListenResult { signal: self.signal() }),
-            Asked::Facts => JobFound::SubghzFacts(SubghzFactsResult { signal: self.signal() }),
+            Asked::Keep { .. } => {
+                JobFound::SubghzKeep(SubghzKeepResult { signal: self.signal(), report: self.report() })
+            }
+            Asked::Listen => {
+                JobFound::SubghzListen(SubghzListenResult { signal: self.signal(), report: self.report() })
+            }
+            Asked::Facts => JobFound::SubghzFacts(SubghzFactsResult { signal: self.signal(), report: self.report() }),
             Asked::Decode { .. } => {
                 let count = self.rows.count(Of::Recording) as u32;
-                JobFound::SubghzDecode(SubghzDecodeResult { count, signal: self.signal() })
+                JobFound::SubghzDecode(SubghzDecodeResult { count, signal: self.signal(), report: self.report() })
             }
             Asked::Save => JobFound::SubghzSave,
             Asked::Record { .. } => JobFound::SubghzRecord(SubghzRecordResult {
@@ -605,7 +620,49 @@ impl Subghz {
                     ..signal
                 }
             }
+            Kind::Report(report) => {
+                let (bits, key) = match report {
+                    Report::Weather(reading) => (reading.bits.into(), &self.key[..]),
+                    Report::Tire(tire) => (tire.sensor.bits().into(), &self.key[..]),
+                    Report::Page(_) => (0, &[][..]),
+                };
+                SubghzSignal { protocol: report.kind(), bits, key, ..signal }
+            }
         })
+    }
+
+    /// What it says, when it is no remote.
+    fn report(&self) -> SubghzReport<'_> {
+        let Some(Opened { kind: Kind::Report(report), .. }) = &self.opened else { return SubghzReport::Unknown };
+        match report {
+            Report::Weather(reading) => {
+                let wind = reading.wind();
+                SubghzReport::Weather(SubghzWeather {
+                    temperature: reading.temperature.map(as_temperature),
+                    humidity: reading.humidity.map(u32::from),
+                    channel: reading.channel.map(u32::from),
+                    has_low_battery: reading.battery == Some(Battery::Low),
+                    is_pressed: reading.is_pressed == Some(true),
+                    id: reading.id,
+                    wind: wind.map(|wind| wind.speed),
+                    wind_from: wind.and_then(|wind| wind.direction).map(u32::from),
+                    is_wrong: reading.checksum() == Some(false),
+                })
+            }
+            Report::Tire(tire) => SubghzReport::Tire(SubghzTire {
+                pressure: tire.pressure().pascals(),
+                temperature: Some(as_temperature(tire.temperature())),
+                id: tire.id(),
+            }),
+            Report::Page(Page { call, text, is_damaged }) => SubghzReport::Page(SubghzPage {
+                address: call.address,
+                speed: call.speed.bits_per_second(),
+                function: say::function(call.function),
+                text: text.as_str(),
+                is_cut: call.is_cut,
+                is_damaged: *is_damaged,
+            }),
+        }
     }
 
     pub(crate) fn show_asked(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -629,7 +686,9 @@ impl Subghz {
                 Asked::Keep { .. } if matches!(self.sheet, Sheet::Tape(_)) => {
                     Content::Loading(sight.say(common::OPENING))
                 }
-                Asked::Listen | Asked::Keep { .. } => message(Picture::Receiving(Icon::Radio), sight.say(LISTENING), None),
+                Asked::Listen | Asked::Keep { .. } => {
+                    message(Picture::Receiving(Icon::Radio), sight.say(LISTENING), None)
+                }
                 Asked::Find => message(Picture::Receiving(Icon::Globe), sight.say(finder::PRESS_CLOSE), None),
                 Asked::Record { .. } => {
                     let progress = Some(Progress::Known(self.samples.percent));
@@ -742,6 +801,10 @@ fn described(asked: &SubghzSave<'_>) -> Result<Opened, ProblemCode> {
     };
     let kind = Kind::Code { code, secret: Secret::None, mode: 0 };
     Ok(Opened { frequency, modulation: Some(modulation), place: None, kind, when: Stamp::EARLIEST })
+}
+
+fn as_temperature(temperature: Temperature) -> SubghzTemperature {
+    SubghzTemperature { celsius: Celsius::of(temperature).hundredths().into() }
 }
 
 const fn as_place(place: Where) -> SubghzPlace {

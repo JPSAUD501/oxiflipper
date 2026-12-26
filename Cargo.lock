@@ -1914,12 +1914,14 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-gps",
+ "oxiflipper-pocsag",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-ui",
+ "oxiflipper-weather",
 ]
 
 [[package]]
@@ -2054,6 +2056,7 @@ dependencies = [
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-weather",
  "p256",
 ]
 
@@ -2469,6 +2472,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-ui",
+ "oxiflipper-weather",
  "prost",
  "serde_json",
 ]
