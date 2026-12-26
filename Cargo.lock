@@ -2062,6 +2062,7 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-type4",
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-ultralight",

@@ -589,7 +589,7 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
         }
         Place::Prepare(uid, selected) => {
             let answers = [Action::press(sight.say(common::NO)), Action::press(sight.say(PREPARE)).commits()];
-            let tag = Line::from_format(format_args!("DESFire {}", uid.short().as_str()));
+            let tag = Line::from_format(format_args!("DESFire {}", crate::card::Hex(uid.bytes())));
             let (icon, thing, words) = (Icon::Card, Name(tag.as_str()), sight.say(IT_STAYS));
             let question = Question { icon, thing, words, by: "", answers: &answers, selected };
             to.view("copy.prepare", &View::new(sight.say(PREPARE_IT), Content::Question(question)));

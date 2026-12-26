@@ -164,7 +164,10 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         ],
         None,
     );
+    let signature =
+        Screen::Part { part: Part::Technical, lines: Some(technical.clone()), scroll: Scroll::down(20) };
     give("", of(&tag, part_of(Part::Technical, technical)));
+    give("signature", of(&tag, signature));
     let known = lines(
         &[
             (What::LastUse.words(), "24/12/2026 18:05"),
