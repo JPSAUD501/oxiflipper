@@ -223,7 +223,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    let ports::files::Desks { front, listening, asked, beacon, guest, device } =
+    let ports::files::Desks { front, listening, asked, beacon, settings, guest, device } =
         platform::card::start(tasks, keeper, &ports::clock::Ticking);
     tasks.spawn(defmt::unwrap!(interface::run(display, panel, &shared.display_and_card, keys)));
 
@@ -234,6 +234,7 @@ async fn begin(parts: Parts) {
         tasks.spawn(defmt::unwrap!(work(number as u32, desk)));
     }
     tasks.spawn(defmt::unwrap!(change_the_mind(beacon)));
+    tasks.spawn(defmt::unwrap!(change_the_mind(settings)));
     tasks.spawn(defmt::unwrap!(save_slowly(guest, device)));
 }
 
@@ -327,7 +328,7 @@ async fn save_and_read(number: u32, version: u32, card: &dyn Card) -> Result<(),
 }
 
 /// Asks what is in the folder, and goes away before the answer.
-#[embassy_executor::task]
+#[embassy_executor::task(pool_size = 2)]
 async fn change_the_mind(desk: ports::files::OwnDesk) {
     let mut desk = desk;
     let mut wait = 1;

@@ -35,7 +35,7 @@ macro_rules! table {
 table! {
     /// What the person set, one text for the shell and all areas, with a line for each that is not as usual. The alarms are
     /// in it too.
-    SETTINGS: "settings", version 1, up to 2048;
+    SETTINGS: oxiflipper_choices::NAME, version 1, up to 2048;
     /// The passcode, how many wrong ones there were in a row, how long none is taken yet, and whether the device was
     /// locked.
     LOCK: "lock", version 1, up to 32;

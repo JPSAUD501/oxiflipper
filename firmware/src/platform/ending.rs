@@ -14,6 +14,7 @@ use embassy_futures::{
 };
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, with_timeout};
+use oxiflipper_choices::AFTER_RESET;
 use oxiflipper_rescue::{Mode, Notes};
 use oxiflipper_services::log::Level;
 use oxiflipper_whole::{End, Ending, Kind, Next, Parts, Wiped};
@@ -22,7 +23,10 @@ use crate::{
     calendar,
     card::Keeper,
     log,
-    ports::{clock::Ticking, store::Store},
+    ports::{
+        clock::Ticking,
+        store::{Store, table::SETTINGS},
+    },
     power, radios,
     restart::restart,
     shared::Shared,
@@ -71,17 +75,21 @@ pub async fn run(store: &'static Store, keeper: &'static Keeper, shared: &'stati
     };
     let Either::First(next) = select(ENDING.run(&Ticking, &owners, late), listen).await else { return };
     log::say!(Level::Info, "end", "now {next:?}");
-    match next {
-        Next::Off if owners.is_quiet.get() => power::cut(&shared.bus).await,
+    let mode = match next {
+        Next::Off if owners.is_quiet.get() => {
+            power::cut(&shared.bus).await;
+            return;
+        }
         Next::Off => {
             // With a cable in, whoever still has a radio could go on sending. Only a restart stops that.
             _ = with_timeout(Duration::from_secs(3), power::cut(&shared.bus)).await;
-            restart(Mode::Normal)
+            Mode::Normal
         }
-        Next::Again => restart(Mode::Normal),
-        Next::Bootloader => restart(Mode::Rom),
-        Next::Updater => restart(Mode::Update),
-    }
+        Next::Again => Mode::Normal,
+        Next::Bootloader => Mode::Rom,
+        Next::Updater => Mode::Update,
+    };
+    restart(mode)
 }
 
 struct Owners {
@@ -108,6 +116,11 @@ impl Parts for Owners {
         calendar::forget();
         calendar::keep(Wiped::WORD, Wiped::Halfway.word());
         if self.store.clear(LONG).await {
+            // A card that still has the settings of another firmware does not bring them again.
+            if let Err(why) = self.store.keep(&SETTINGS, AFTER_RESET) {
+                log::say!(Level::Error, "end", "the settings of a card can come back: {why:?}");
+            }
+            self.write_settings().await;
             calendar::keep(Wiped::WORD, tells.map_or(0, Wiped::word));
         }
     }

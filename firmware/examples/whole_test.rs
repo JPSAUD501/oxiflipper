@@ -19,6 +19,7 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::join::join;
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Instant, Timer};
+use oxiflipper_choices::AFTER_RESET;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{
     Files, Folder, Path, Permit,
@@ -304,7 +305,9 @@ async fn walk(tasks: Spawner, shared: &'static Shared, store: &'static Store, ma
             let wiped = ending::wiped();
             report.same("everything was erased", wiped, Some(Wiped::Whole));
             report.check("and that is told once", ending::wiped().is_none());
-            report.check("no setting is left", store.read(&SETTINGS, &mut [0; 64]).is_none());
+            let mut setting = [0; 128];
+            let length = store.read(&SETTINGS, &mut setting).unwrap_or_default();
+            report.check("no setting is left, and those of a card do not come", &setting[..length] == AFTER_RESET);
             report.check("the date goes on", calendar::now().year == DATE.year);
             card(&whole).await;
             let gone: Result<Info, Error> = Files::new(device.card()).stat(path("gone.txt")).await;
