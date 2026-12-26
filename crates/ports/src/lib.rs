@@ -37,7 +37,7 @@ pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Savin
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};
-pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
+pub use emitter::{Emitter, Late, Permit, Piece, Sender, Unsent};
 pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};

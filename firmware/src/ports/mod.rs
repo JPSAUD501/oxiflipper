@@ -7,6 +7,8 @@ pub mod battery;
 pub mod beacons;
 pub mod cipher;
 pub mod clock;
+pub mod ear;
+pub mod emitter;
 pub mod files;
 pub mod links;
 pub mod log;
