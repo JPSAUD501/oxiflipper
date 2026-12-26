@@ -42,6 +42,10 @@ pub const HEAR_AS: Both = Both("Learning", "Ao aprender");
 
 pub const WHICH_BUTTON: Both = Both("Which button?", "Que botão?");
 pub const TYPE_IT: Both = Both("Type it", "Digitar");
+/// The button stays without one, and only has a number.
+pub const NO_NAME: Both = Both("No name", "Sem nome");
+/// Before its number, in the file too.
+pub const BUTTON: Both = Both("Button", "Botão");
 pub const SAVE: Both = Both("Save", "Salvar");
 pub const SPACE: Both = Both("Space", "Espaço");
 pub const DELETE: Both = Both("Delete", "Apagar");
@@ -111,8 +115,6 @@ pub const ADDRESS: Both = Both("Address", "Endereço");
 pub const COMMAND: Both = Both("Command", "Comando");
 pub const UNKNOWN: Both = Both("Unknown", "Desconhecido");
 pub const TIMINGS: Both = Both("Timings", "Tempos");
-/// After how many there are.
-pub const SOME_TIMINGS: Both = Both("timings", "tempos");
 pub const LINE: Both = Both("Line", "Linha");
 
 pub const FOR_GOOD: Both = Both("Delete for good?", "Apagar de vez?");

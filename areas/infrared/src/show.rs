@@ -12,7 +12,7 @@ use crate::{
     Infrared, Options, Reason, Trouble,
     act::Offer,
     button::{Kind, Reader},
-    keys::{Keys, Purpose},
+    keys::{Keys, Purpose, Slot},
     screen::{Again, Asked, Goal, Heading, Naming, Screen, Source, Write},
     words,
 };
@@ -103,15 +103,18 @@ impl Infrared {
         let save = if is_saved { save.commits() } else { save };
         let row = |at: usize, show: Give<'_>| {
             let name = match (self.offer(what, at), what, &self.keys) {
-                (Some(Offer::Own), Naming::New(own), Keys::Learned(learned)) => learned.say_new(own, reader(sight)),
+                (Some(Offer::Own), Naming::New(own), Keys::Learned(learned)) => {
+                    learned.say(Slot::More(own), reader(sight))
+                }
                 (Some(Offer::Button(button)), ..) => button.say(reader(sight)),
                 (Some(Offer::Climate(climate)), ..) => climate.say(reader(sight)),
+                (Some(Offer::NoName), ..) => return show(Row::new(sight.say(words::NO_NAME), save)),
                 _ => {
                     let open = Action::press(sight.say(common::OPEN));
                     return show(Row::new(sight.say(words::TYPE_IT), open).icon(Icon::Keyboard));
                 }
             };
-            show(Row::new(Name(name.as_str()), save).icon(Icon::Remote));
+            show(Row::new(Name(name.as_str()), save));
         };
         let title = if is_saved { words::RENAME } else { words::WHICH_BUTTON };
         let list = list(self.offer_count(what), selected, &row);
@@ -154,9 +157,7 @@ impl Infrared {
         let offers = self.offers(source, sight.language());
         let row = |at: usize, show: Give<'_>| {
             show(match Self::free_offer(taken, at).and_then(|at| offers.get(at)) {
-                Some(name) => {
-                    Row::new(Name(name.as_str()), Action::press(sight.say(words::SAVE)).commits()).icon(Icon::Remote)
-                }
+                Some(name) => Row::new(Name(name.as_str()), Action::press(sight.say(words::SAVE)).commits()),
                 None => {
                     Row::new(sight.say(words::TYPE_IT), Action::press(sight.say(common::OPEN))).icon(Icon::Keyboard)
                 }

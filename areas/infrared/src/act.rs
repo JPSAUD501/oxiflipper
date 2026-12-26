@@ -22,11 +22,13 @@ use crate::{
 /// A name that a new button may get.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Offer {
-    /// The one that it has now.
+    /// The one that it has now, which is what a library calls it.
     Own,
     Button(Button),
     Climate(Climate),
     Type,
+    /// It only gets a number.
+    NoName,
 }
 
 impl Infrared {
@@ -356,13 +358,16 @@ impl Infrared {
 
     /// The names that a button may get, by their row.
     pub fn offer(&self, what: Naming, row: usize) -> Option<Offer> {
-        let own = usize::from(matches!(what, Naming::New(_)));
         let named = |learned: &Learned| {
             let climates = learned.free_climates().filter(|_| learned.kind() == Kind::Air).map(Offer::Climate);
-            learned.free_buttons().map(Offer::Button).chain(climates).chain([Offer::Type]).nth(row - own)
+            let (own, no_name) = match what {
+                Naming::New(at) => ((!learned.has_no_name(at)).then_some(Offer::Own), Some(Offer::NoName)),
+                Naming::Key(_) | Naming::Remote(_) => (None, None),
+            };
+            let common = learned.free_buttons().map(Offer::Button).chain(climates);
+            own.into_iter().chain(common).chain([Offer::Type]).chain(no_name).nth(row)
         };
         match (&self.keys, what) {
-            (_, Naming::New(_)) if row == 0 => Some(Offer::Own),
             (Keys::Learned(learned), _) => named(learned),
             (Keys::Saved(names), _) => named(&Learned::more_for(names)),
             (Keys::Library(_) | Keys::Asked(_), _) => None,

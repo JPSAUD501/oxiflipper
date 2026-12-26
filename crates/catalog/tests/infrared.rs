@@ -487,6 +487,11 @@ impl Port {
         port
     }
 
+    /// What was learned and not saved, as it is on the card.
+    fn draft(&self) -> String {
+        self.world.file("infrared/.draft.ir").expect("it is on the card while it listens")
+    }
+
     /// How many rows of the screen say that they are done.
     fn rows_chosen(&mut self) -> usize {
         self.device.shell.look(0).lend(|screen| match screen.content {
@@ -1119,20 +1124,23 @@ fn a_button_that_a_library_knows_has_its_name() {
     let index = oxiflipper_libraries::index(sound.as_bytes()).expect("it is a library");
     port.world.put_bytes("infrared/assets/audio.ir.index", &index);
     port.press(LEARN_ANY);
-    for (case, name) in [("decoder_input1", "Surround"), ("decoder_input2", "Volume +"), ("decoder_input3", "Kaseikyo")]
-    {
+    for (case, name) in [("decoder_input1", "Surround"), ("decoder_input2", "Volume +"), ("decoder_input3", "Power")] {
         port.hear(&format!("test_kaseikyo {case}"));
         port.wait(1000);
         assert_eq!(port.device.screen(), "infrared.key.name");
         assert!(port.read().contains(name), "{}", port.read());
-        // To go back keeps the first row.
-        port.press(&[if name == "Surround" { Key::Back } else { Key::Ok }]);
+        // To go back keeps what a library calls it. Without one it is the last row that gives it no name.
+        port.press(match name {
+            "Surround" => &[Key::Back],
+            "Power" => &[Key::Up, Key::Ok],
+            _ => &[Key::Ok],
+        });
         assert_eq!(port.device.screen(), "infrared.learn");
     }
     port.wait(500);
     let draft = port.world.file("infrared/.draft.ir").expect("it is on the card");
     let names: Vec<_> = draft.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
-    assert_eq!(names, ["Surround", "Vol_up", "Kaseikyo 170"]);
+    assert_eq!(names, ["Surround", "Vol_up", "Button 1"]);
 }
 
 /// The battery is empty, or the person leaves: it is offered again, and only once it is saved it is not.
@@ -1147,7 +1155,7 @@ fn what_was_learned_and_not_saved_waits() {
         port.hear_lengths(&long(start));
         assert_eq!(port.device.screen(), "infrared.key.name", "{}", port.read());
         port.wait(1000);
-        port.press(&[Key::Ok]);
+        port.press(&[Key::Up, Key::Ok]);
     }
     let draft = port.world.file(DRAFT).expect("it is on the card while it listens");
     for mut port in [port, Port::new()] {
@@ -1175,7 +1183,7 @@ fn what_was_learned_and_not_saved_waits() {
         port.wait(2000);
         let saved = port.world.file("infrared/Bedroom TV.ir").expect("it is on the card");
         let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
-        assert_eq!(names, ["Power", "Vol_up", "Vol_dn", "RAW 700 #1", "RAW 700 #2"]);
+        assert_eq!(names, ["Power", "Vol_up", "Vol_dn", "Button 1", "Button 2"]);
         for start in [300, 1500] {
             let lengths: Vec<_> = long(start).iter().map(u32::to_string).collect();
             assert!(saved.contains(&format!("\ndata: {}\n", lengths.join(" "))));
@@ -1780,7 +1788,10 @@ fn half_of_a_signal_is_no_part_of_the_next_one() {
     // The same area, with what it holds.
     port.press(&[Key::Ok]);
     port.hear_lengths(&[900; 9]);
-    assert!(port.read().contains("9 timings"), "{}", port.read());
+    port.wait(1000);
+    port.press(&[Key::Ok]);
+    port.wait(1000);
+    assert!(port.draft().ends_with("\ndata: 900 900 900 900 900 900 900 900 900\n"), "{}", port.draft());
 }
 
 /// Three keys at once, and OK is up again before what it did had its turn.
@@ -1951,12 +1962,12 @@ fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
     port.hear_lengths(&[&lengths[..], &[500]].concat());
     assert_eq!((title(&mut port).as_str(), port.rows_chosen()), ("Just a quick tap", 0));
     port.hear_lengths(&lengths);
-    // Nobody asked for this one, so it needs a name, and the one that it has will do.
+    // Nobody asked for this one, so it needs a name, and the first one is what most people learn first.
     assert_eq!((title(&mut port).as_str(), port.device.screen().as_str()), ("Which button?", "infrared.key.name"));
     port.wait(1000);
     port.press(&[Key::Ok]);
     assert_eq!((title(&mut port).as_str(), port.rows_chosen()), ("Point and press", 1));
-    assert!(port.read().contains("RAW 1024"));
+    assert!(port.read().contains("Power"));
     // The same button once more, as a receiver hears it, is not another one.
     port.hear_lengths(&lengths.iter().map(|length| length + length / 10).collect::<Vec<_>>());
     assert_eq!(port.rows_chosen(), 1);
@@ -1975,7 +1986,12 @@ fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
     port.press(&[Key::Back, Key::Back]);
     port.press(&[Key::Ok, Key::Ok]);
     port.hear_lengths(&[900; 9]);
-    assert!(port.read().contains("9 timings"), "{}", port.read());
+    port.wait(1000);
+    port.press(&[Key::Ok, Key::Up]);
+    port.world.forget();
+    port.press_for(Key::Ok, HOLD);
+    let plays = port.world.plays();
+    assert!(plays[0].pulses[1..9].iter().all(|pulse| pulse.length() == 900), "{:?}", plays[0].pulses);
 }
 
 #[test]
@@ -1991,7 +2007,10 @@ fn what_it_listens_for_changes_while_it_listens() {
     port.press(&[Key::Ok]);
     port.hear("test_kaseikyo decoder_input1");
     assert_eq!(port.device.screen(), "infrared.key.name");
-    assert!(port.read().contains("99 timings"), "{}", port.read());
+    port.wait(1000);
+    port.press(&[Key::Ok]);
+    port.wait(1000);
+    assert!(port.draft().contains("\ntype: raw\n"), "{}", port.draft());
 }
 
 #[test]

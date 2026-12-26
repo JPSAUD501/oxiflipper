@@ -6,7 +6,7 @@ use oxiflipper_design::{Alphabet, Key, Keyboard, LONGEST, Line, Scroll, Text};
 use oxiflipper_files::Place;
 use oxiflipper_infrared::{Message, Protocol};
 use oxiflipper_ports::Fault;
-use oxiflipper_ui::Both;
+use oxiflipper_ui::{Both, Language};
 
 use crate::{
     ASSETS, Gave, Infrared, Looks, Reason, Trouble,
@@ -35,9 +35,18 @@ fn names(all: &[&str], state: State) -> Names {
 fn learned(kind: Kind, count: u32) -> Learned {
     let mut learned = Learned::new(kind);
     for heard in (0..count).filter_map(code).map(Heard::Known) {
-        learned.hear(learned.next(), heard);
+        hear(&mut learned, heard);
     }
     learned
+}
+
+/// As for a person: one that nobody asked for has a number.
+fn hear(learned: &mut Learned, heard: Heard) {
+    if let Some(Slot::More(at)) = learned.hear(learned.next(), heard)
+        && learned.has_no_name(at)
+    {
+        learned.number(at, Language::Portuguese);
+    }
 }
 
 pub fn all(give: &mut dyn FnMut(&'static str, Infrared)) {
@@ -49,7 +58,7 @@ pub fn all(give: &mut dyn FnMut(&'static str, Infrared)) {
     let recorded = || {
         let mut learned = Learned::new(Kind::Any);
         for (at, lengths) in [(0, 67), (1, 67), (2, 1024)] {
-            learned.hear(learned.next(), Heard::Recorded { at, lengths });
+            hear(&mut learned, Heard::Recorded { at, lengths });
         }
         learned
     };
@@ -115,7 +124,7 @@ fn learning(give: Give<'_>, new: New<'_>, recorded: &dyn Fn() -> Learned, of_tv:
     give("one", new(done(2), learned(Kind::Any, 1)));
     let with_two = |mut learned: Learned| {
         for heard in (0..2).filter_map(code).map(Heard::Known) {
-            learned.hear(learned.next(), heard);
+            hear(&mut learned, heard);
         }
         learned
     };
@@ -144,21 +153,19 @@ fn naming(give: Give<'_>, new: New<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     found.suggest(0, "Vol_up");
     give("library", new(naming(Naming::New(0)), found));
     let mut taken = Learned::more_for(&names(of_tv, State::Known));
-    code(1).map(Heard::Known).and_then(|heard| taken.hear(taken.next(), heard));
+    code(1).map(Heard::Known).into_iter().for_each(|heard| hear(&mut taken, heard));
     taken.suggest(0, "Vol_up");
     give("library-taken", new(naming(Naming::New(0)), taken));
     let mut air = learned(Kind::Air, 7);
     air.call(0, Called::Own);
     give("air", new(naming(Naming::New(0)), air));
-    let mut recorded = Learned::new(Kind::Any);
-    recorded.hear(0, Heard::Recorded { at: 0, lengths: 67 });
-    let own = recorded.name(Slot::More(0));
-    give("recorded", new(naming(Naming::New(0)), recorded));
+    let last = Screen::Naming { what: Naming::New(0), selected: Button::OF_TV + 1, is_looked_up: true };
+    give("last", new(last, learned(Kind::Any, 1)));
     give("rename", saved(naming(Naming::Key(0)), &of_tv[..12]));
 
     let empty = || Keyboard::new(Alphabet::Name, LONGEST);
     let typing = |what, text: &str| Screen::Typing { what, keyboard: empty().with_text(text).unwrap_or_else(empty) };
-    give("", new(typing(Naming::New(0), own.as_str()), learned(Kind::Any, 1)));
+    give("", new(typing(Naming::New(0), "Netflix"), learned(Kind::Any, 1)));
     give("rename", saved(typing(Naming::Key(0), "Netflix"), of_tv));
     let long = "The button that turns on the light of the balcony and all of the others too";
     give("", saved(Screen::TooLong { at: 0 }, &[long]));

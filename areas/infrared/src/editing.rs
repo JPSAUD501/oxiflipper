@@ -312,7 +312,7 @@ impl Infrared {
                 };
                 return self.opened(screen);
             }
-            Some(Offer::Own) | None => return Change::Stay.into(),
+            Some(Offer::Own | Offer::NoName) | None => return Change::Stay.into(),
         };
         self.opened(Screen::Writing(Write::Rename { at }, name))
     }

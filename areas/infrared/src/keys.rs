@@ -3,7 +3,7 @@
 use oxiflipper_design::{LONGEST, Line, free_name, is_same_name};
 use oxiflipper_files::Place;
 use oxiflipper_infrared::Message;
-use oxiflipper_ui::Stays;
+use oxiflipper_ui::{Language, Stays};
 
 use crate::{
     Held, What,
@@ -145,6 +145,8 @@ pub struct Learned {
     more: [Option<(Heard, Called)>; Learned::EXTRA],
     /// The names that the person typed, each on a line.
     typed: Line,
+    /// The highest number that a button without a name has in the remote that they are for.
+    numbered: u32,
 }
 
 /// What becomes of them.
@@ -161,8 +163,10 @@ pub enum Purpose {
 /// The name of a button that nobody asked for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Called {
-    /// What it says: "NEC 08".
+    /// What it says: "NEC 08". Only a program has them like this.
     Own,
+    /// Nobody said what it is called: "Button 3", in the words of whoever learned it.
+    Numbered(u32, Language),
     Button(Button),
     Climate(Climate),
     /// The person typed it. It is on this line.
@@ -190,13 +194,21 @@ impl Learned {
             known: [None; Button::OF_TV],
             more: [None; Self::EXTRA],
             typed: Line::default(),
+            numbered: 0,
         }
     }
 
     /// More buttons for this remote: only what it lacks is asked for.
     pub fn more_for(names: &Names) -> Self {
         let has = names.buttons();
-        Self { purpose: Purpose::Add, has, climates: names.climates(), ..Self::new(Kind::like(has)) }
+        let numbered = (0..names.count).filter_map(|at| number_of(names.name(at))).map(|(number, _)| number).max();
+        Self {
+            purpose: Purpose::Add,
+            has,
+            climates: names.climates(),
+            numbered: numbered.unwrap_or(0),
+            ..Self::new(Kind::like(has))
+        }
     }
 
     /// Another signal for this button.
@@ -221,6 +233,7 @@ impl Learned {
     pub fn is_there(&mut self, name: &str) {
         self.has = Button::named(name).map_or(self.has, |button| self.has.with(button));
         Climate::named(name).into_iter().for_each(|climate| self.climates.add(climate));
+        self.numbered = number_of(name).map_or(self.numbered, |(number, _)| self.numbered.max(number));
     }
 
     /// The buttons that are asked for.
@@ -299,11 +312,12 @@ impl Learned {
             return;
         }
         let Some(at) = self.more.iter().position(Option::is_none) else { return };
-        let called = match (button, Climate::named(name)) {
-            (Some(button), _) => Called::Button(button),
-            (None, Some(climate)) => Called::Climate(climate),
-            (None, None) if self.own_name(heard).as_str() == name => Called::Own,
-            (None, None) => self.typed(name).unwrap_or(Called::Own),
+        let called = match (button, Climate::named(name), number_of(name)) {
+            (Some(button), ..) => Called::Button(button),
+            (None, Some(climate), _) => Called::Climate(climate),
+            (None, None, Some((number, language))) => Called::Numbered(number, language),
+            (None, None, None) if self.own_name(heard).as_str() == name => Called::Own,
+            (None, None, None) => self.typed(name).unwrap_or(Called::Own),
         };
         self.more[at] = Some((heard, Called::Own));
         self.call(at, called);
@@ -317,7 +331,18 @@ impl Learned {
 
     /// Whether nobody said yet what this one is called.
     pub fn has_no_name(&self, at: usize) -> bool {
-        matches!(self.more.get(at), Some(Some((_, Called::Own))))
+        matches!(self.more.get(at), Some(Some((_, Called::Own | Called::Numbered(..)))))
+    }
+
+    /// Gives it the first number that no other one has, until somebody says what it is called.
+    pub fn number(&mut self, at: usize, language: Language) {
+        let is_free = |number: &u32| {
+            let name = numbered(*number, language);
+            let is_other = |(slot, _)| slot != Slot::More(at) && is_same_name(self.name(slot).as_str(), name.as_str());
+            !self.all().any(is_other)
+        };
+        let number = (self.numbered + 1..).find(is_free).unwrap_or(1);
+        self.call(at, Called::Numbered(number, language));
     }
 
     pub fn call(&mut self, at: usize, called: Called) {
@@ -379,6 +404,7 @@ impl Learned {
     fn name_of(&self, heard: Heard, called: Called) -> Line {
         match called {
             Called::Own => self.own_name(heard),
+            Called::Numbered(number, language) => numbered(number, language),
             Called::Button(button) => Line::of(button.name()),
             Called::Climate(climate) => climate.name(),
             Called::Typed(line) => Line::of(self.typed.as_str().lines().nth(line).unwrap_or_default()),
@@ -400,16 +426,6 @@ impl Learned {
         words.or_else(|| Climate::named(name.as_str()).map(|climate| climate.say(reader))).unwrap_or(name)
     }
 
-    /// What a new one is before the person gave it a name.
-    pub fn say_new(&self, at: usize, reader: Reader) -> Line {
-        match self.heard(Slot::More(at)) {
-            Some(Heard::Recorded { lengths, .. }) if self.has_no_name(at) => {
-                Line::from_format(format_args!("{lengths} {}", words::SOME_TIMINGS.of(reader.language)))
-            }
-            _ => self.say(Slot::More(at), reader),
-        }
-    }
-
     /// A name like this that nothing else has. The one that a button has now is free for it.
     pub fn free(&self, wanted: &str, at: usize) -> Option<Line> {
         let is_taken = |name: &str| {
@@ -419,7 +435,7 @@ impl Learned {
         if is_taken(wanted) { free_name(wanted, is_taken) } else { Line::whole(wanted) }
     }
 
-    /// What a button that nobody asked for is called at first: "NEC 08", or "RAW 67", for its 67 lengths, when no
+    /// What a button that a program heard is called at first: "NEC 08", or "RAW 67", for its 67 lengths, when no
     /// protocol knows it. When another one would be the same, it has its address too, or its place.
     fn own_name(&self, heard: Heard) -> Line {
         let others = || self.more.iter().flatten().map(|(other, _)| *other).filter(|other| *other != heard);
@@ -442,6 +458,17 @@ impl Learned {
             }
         }
     }
+}
+
+/// What a button without a name is called.
+fn numbered(number: u32, language: Language) -> Line {
+    Line::from_format(format_args!("{} {number}", words::BUTTON.of(language)))
+}
+
+fn number_of(name: &str) -> Option<(u32, Language)> {
+    let (word, number) = name.rsplit_once(' ')?;
+    let language = Language::ALL.iter().copied().find(|language| words::BUTTON.of(*language) == word)?;
+    Some((number.parse().ok()?, language))
 }
 
 /// The buttons of a remote, wherever they are.

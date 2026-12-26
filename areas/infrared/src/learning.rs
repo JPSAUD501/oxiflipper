@@ -127,7 +127,7 @@ impl Scenes for Learning {
             }
             Screen::Naming { what: Naming::New(at), selected, .. } => {
                 let (at, selected) = (*at, *selected);
-                area.call(at, selected)
+                area.call(at, selected, around.settings().language)
             }
             Screen::Learned { .. } => area.ok_learned(),
             _ => area.ok_any(),
@@ -161,7 +161,7 @@ impl Scenes for Learning {
         }
     }
 
-    fn finds(area: &mut Infrared, found: Found, _: Language) -> Step {
+    fn finds(area: &mut Infrared, found: Found, language: Language) -> Step {
         match (found, &mut area.screen, &mut area.keys) {
             (Found::Name(name), ..) => area.was_found(&name),
             (Found::Heard(heard), Screen::Learn { selected, .. }, Keys::Learned(learned)) => {
@@ -171,7 +171,7 @@ impl Scenes for Learning {
                 if area.gave.operation == Some(Operation::InfraredListen) {
                     area.gave.add(learned.row(slot, heard).as_str());
                 }
-                area.was_heard(slot)
+                area.was_heard(slot, language)
             }
             (found, Screen::Learn { wrong, .. }, _) => {
                 let words = match found {
@@ -191,12 +191,13 @@ impl Scenes for Learning {
 
 impl Infrared {
     /// Something was heard on this row, so the next one waits.
-    pub fn was_heard(&mut self, slot: Slot) -> Step {
-        let Keys::Learned(learned) = &self.keys else { return Change::Stay.into() };
+    pub fn was_heard(&mut self, slot: Slot, language: Language) -> Step {
+        let Keys::Learned(learned) = &mut self.keys else { return Change::Stay.into() };
         match (learned.purpose(), slot) {
             (Purpose::Replace(_), _) => self.opened(Screen::Learned { selected: 0 }),
             // A program has no name for it yet, and wants to hear the others.
             (_, Slot::More(at)) if learned.has_no_name(at) && self.most.is_none() => {
+                learned.number(at, language);
                 let naming = self.naming(Naming::New(at));
                 self.opened(naming)
             }
@@ -207,7 +208,8 @@ impl Infrared {
         }
     }
 
-    /// A library has a name for the one that is new. Whatever the person got to in the meantime stays selected.
+    /// A library has a name for the one that is new, so that is the first one. Whatever the person got to in the meantime
+    /// stays selected.
     pub fn was_found(&mut self, name: &Line) -> Step {
         let Screen::Naming { what: what @ Naming::New(at), selected, .. } = self.screen else {
             return Change::Stay.into();
@@ -216,25 +218,32 @@ impl Infrared {
         if let Keys::Learned(learned) = &mut self.keys {
             learned.suggest(at, name.as_str());
         }
-        let row = (0..self.offer_count(what)).find(|row| self.offer(what, *row) == before);
+        let row = (0..self.offer_count(what)).find(|row| selected > 0 && self.offer(what, *row) == before);
         self.screen = Screen::Naming { what, selected: row.unwrap_or(0), is_looked_up: true };
         Change::Moved.into()
     }
 
     /// The person chose a name for a button that is new.
-    fn call(&mut self, at: usize, row: usize) -> Step {
+    fn call(&mut self, at: usize, row: usize, language: Language) -> Step {
         let what = Naming::New(at);
         let called = match self.offer(what, row) {
             Some(Offer::Button(button)) => Called::Button(button),
             Some(Offer::Climate(climate)) => Called::Climate(climate),
             Some(Offer::Type) => {
-                // Without the name that it has, when that is longer than one that can be typed.
+                // With the name that a library has for it, unless that is longer than one that can be typed.
                 let Keys::Learned(learned) = &self.keys else { return Change::Stay.into() };
-                let keyboard = Self::keyboard_for(&learned.name(Slot::More(at))).unwrap_or_else(Self::no_name);
+                let own = (!learned.has_no_name(at)).then(|| learned.name(Slot::More(at)));
+                let keyboard = own.and_then(|own| Self::keyboard_for(&own)).unwrap_or_else(Self::no_name);
                 return self.opened(Screen::Typing { what, keyboard });
             }
             // It has that name.
             Some(Offer::Own) => return self.go(Goal::Learn),
+            Some(Offer::NoName) => {
+                if let Keys::Learned(learned) = &mut self.keys {
+                    learned.number(at, language);
+                }
+                return self.go(Goal::Learn);
+            }
             None => return Change::Stay.into(),
         };
         if let Keys::Learned(learned) = &mut self.keys {
@@ -255,7 +264,7 @@ impl Infrared {
         }
         let Keys::Learned(learned) = &mut self.keys else { return Change::Stay.into() };
         let called = learned.typed(name.as_str());
-        learned.call(at, called.unwrap_or(Called::Own));
+        called.into_iter().for_each(|called| learned.call(at, called));
         let selected = learned.next();
         let wrong = called.is_none().then(|| common::NOT_ALL.into());
         self.opened(Screen::Learn { selected, sent: Sent::Nothing, wrong })
