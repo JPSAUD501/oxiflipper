@@ -125,8 +125,9 @@ impl<'a> Tag<'a> {
         self.known = end as u16;
     }
 
-    /// Whether this is surely another card. Nobody can tell two apart that make up a new number each time.
+    /// Whether this is surely another card. One that begins with 08 makes up a number each time.
     pub(crate) fn is_other(&self, identity: &Identity) -> bool {
-        self.identity.uid != identity.uid && !(self.identity.uid.is_random() && identity.uid.is_random())
+        let is_made_up = |uid| matches!(uid, Uid::Four([8, ..]));
+        self.identity.uid != identity.uid && !(is_made_up(self.identity.uid) && is_made_up(identity.uid))
     }
 }

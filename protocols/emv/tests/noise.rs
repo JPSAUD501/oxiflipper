@@ -118,6 +118,36 @@ fn tags() -> impl Strategy<Value = Vec<u8>> {
     })
 }
 
+/// A list of one application, and then what the commands after it get, whatever they are.
+fn listed(answers: &[Vec<u8>]) -> Anything {
+    let list = vec![0x61, 9, 0x4F, 7, 0xA0, 0, 0, 0, 3, 0x10, 0x10, 0x90, 0];
+    Anything([list].iter().chain(answers).cloned().collect(), 0)
+}
+
+const REFUSED: [u8; 2] = [0x6A, 0x83];
+
+#[test]
+fn a_list_that_there_is_no_room_for_is_missing() {
+    for (files, is_whole) in [(64, true), (68, false)] {
+        let options = [&[0x77, files + 2, 0x94, files][..], &vec![0; files.into()], &[0x90, 0]].concat();
+        let answers = [vec![vec![0x90, 0], options], vec![REFUSED.to_vec(); 60]].concat();
+        let mut card = chip(NUMBER, listed(&answers));
+        let read = read(Reading::new(), &mut [&mut card], 5000, |_| Harm::None);
+        assert_eq!((read.result, read.card.is_whole()), (Some(Ok(())), is_whole), "{files} bytes");
+    }
+}
+
+#[test]
+fn an_application_that_there_is_no_room_for_is_missing() {
+    for (count, is_whole) in [(6, true), (7, false)] {
+        let entries = (0..count).flat_map(|last| [0x61, 7, 0x4F, 5, 0xA0, 0, 0, 0, last]);
+        let list = entries.chain([0x90, 0]).collect();
+        let mut card = chip(NUMBER, Anything([vec![list], vec![REFUSED.to_vec(); 200]].concat(), 0));
+        let read = read(Reading::new(), &mut [&mut card], 5000, |_| Harm::None);
+        assert_eq!((read.result, read.card.is_whole()), (Some(Ok(())), is_whole), "{count} applications");
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 

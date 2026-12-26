@@ -205,10 +205,13 @@ impl Reading {
             if tag == tags::ENTRY && self.card.applications.get(now).is_some_and(|now| !now.id.is_empty()) {
                 now += 1;
             }
-            let Some(application) = self.card.applications.get_mut(now) else { return };
+            let Some(application) = self.card.applications.get_mut(now) else {
+                self.has_lost = true;
+                return;
+            };
             match tag {
                 tags::ENTRY => *application = Application::default(),
-                tags::APPLICATION => fill(&mut application.id, value),
+                tags::APPLICATION => self.has_lost |= !fill(&mut application.id, value),
                 tags::LABEL => application.label = Name::of_application(value),
                 tags::PRIORITY => application.priority = value.first().map(|priority| priority & 0x0F),
                 _ => {}
@@ -219,27 +222,29 @@ impl Reading {
     fn learn(&mut self, data: &[u8]) {
         for (tag, value) in Values(data) {
             match (tag, value) {
-                (tags::OPTIONS, _) => fill(&mut self.options, value),
-                (tags::FILES, _) => fill(&mut self.files, value),
+                (tags::OPTIONS, _) => self.has_lost |= !fill(&mut self.options, value),
+                (tags::FILES, _) => self.has_lost |= !fill(&mut self.files, value),
                 (tags::PLAIN_ANSWER, [first, second, files @ ..]) if self.now() == Stage::Options => {
                     self.card.learn(tags::PROFILE, &[*first, *second]);
-                    fill(&mut self.files, files);
+                    self.has_lost |= !fill(&mut self.files, files);
                 }
                 (tags::LABEL, _) => self.card.applications[self.card.chosen].label = Name::of_application(value),
                 (tags::LOG, &[file, last]) if (1..=30).contains(&file) => self.log = Some((file, last)),
-                (tags::LOG_FORMAT, _) => fill(&mut self.format, value),
+                (tags::LOG_FORMAT, _) => self.has_lost |= !fill(&mut self.format, value),
                 _ => self.card.learn(tag, value),
             }
         }
     }
 }
 
-/// Takes all of it or nothing, because half of a list says something else.
-fn fill<const ROOM: usize>(place: &mut Bytes<ROOM>, value: &[u8]) {
+/// Takes all of it or nothing, because half of a list says something else. It says whether there was room.
+fn fill<const ROOM: usize>(place: &mut Bytes<ROOM>, value: &[u8]) -> bool {
     place.clear();
-    if value.len() <= ROOM {
+    let is_short = value.len() <= ROOM;
+    if is_short {
         place.extend(value);
     }
+    is_short
 }
 
 fn read_record(file: u8, record: u8) -> Command<'static> {

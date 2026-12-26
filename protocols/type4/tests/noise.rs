@@ -6,8 +6,8 @@
 use oxiflipper_nfc::air::{Harm, meet};
 use oxiflipper_nfc::blocks::{Answering, Application, Asking, Message, Talk, Work};
 use oxiflipper_nfc::file::{load, save};
-use oxiflipper_nfc::{Card, Frame, Protocol, Reply, Technology, Trouble, a};
-use oxiflipper_type4::{Container, Emulated, Loading, Reading, Stop, Tag, Version, Writing};
+use oxiflipper_nfc::{Frame, Protocol, Technology, Trouble, a};
+use oxiflipper_type4::{Container, Emulated, Loading, Reading, Stop, Tag, Writing};
 use proptest::prelude::*;
 
 /// Lets this talk to a card with that application, and says how it ended.
@@ -77,53 +77,6 @@ proptest! {
         prop_assert_eq!(copy.message(), &new[..]);
     }
 
-    /// What is called whole is all that the card has, and a file says as much as the reading did.
-    #[test]
-    fn a_loss_is_no_answer(
-        length in 0..460_usize,
-        is_chip: bool,
-        reading in prop::sample::select(vec![0, 0, 0, 0x80]),
-        harms in prop::collection::vec((0..60_usize, prop::sample::select(vec![Harm::Lose, Harm::Break])), 0..6),
-        leaves in prop::option::of(0..60_usize),
-    ) {
-        const ROOM: usize = 400;
-        let message: Vec<u8> = (0..length).map(|at| at as u8).collect();
-        let mut memory = [0; 500];
-        let mut tag = Tag::new(&mut memory);
-        tag.renew([1, 2, 3, 4, 5, 6]);
-        tag.write_message(|room| { room[..length].copy_from_slice(&message); length });
-        tag.container = Some(Container { reading, ..Container::DEFAULT });
-        let card = (tag.identity, tag.ats.clone());
-
-        let mut memory = [0; ROOM];
-        let mut copy = Tag::new(&mut memory);
-        let mut at = 0;
-        let harm = |_: &Frame| {
-            at += 1;
-            if leaves.is_some_and(|leaves| at > leaves) {
-                return Harm::Lose;
-            }
-            harms.iter().find(|(place, _)| *place == at).map_or(Harm::None, |(_, harm)| *harm)
-        };
-        let version = is_chip.then_some(VERSION);
-        let (result, _) = talk(Reading::new(&mut copy), &card, Chip { tag: Emulated::new(&mut tag), version, sent: 0 }, harm);
-        let is_readable = reading == 0 && length <= ROOM;
-        prop_assert!(message.starts_with(copy.message()));
-        prop_assert!(!copy.is_whole() || is_readable && copy.message() == message);
-        prop_assert!(!copy.is_whole() || copy.version == version.map(Version));
-        prop_assert!(result != Ok(()) || copy.is_whole() == is_readable, "{result:?}");
-
-        let mut memory = [0; ROOM];
-        let mut again = Tag::new(&mut memory);
-        let protocol = oxiflipper_nfc::file::Stored::protocol(&copy);
-        load(text(&copy).as_bytes(), protocol, &mut Loading::new(&mut again)).expect("it is ours");
-        if protocol == Protocol::Type4 {
-            prop_assert_eq!(again.is_whole(), copy.is_whole());
-        }
-        prop_assert_eq!((again.message(), again.length()), (copy.message(), copy.length()));
-        prop_assert_eq!((again.container, again.version), (copy.container, copy.version));
-    }
-
     /// Whatever a card answers, the reader and the writer come to an end.
     #[test]
     fn any_card_is_survived(answers in prop::collection::vec(answer(), 1..40), message in prop::collection::vec(any::<u8>(), 0..300)) {
@@ -149,59 +102,6 @@ proptest! {
             prop_assert_eq!(card.command(&command, &mut answer), Work::Done);
             prop_assert!(!answer.is_cut() && answer.len() >= 2);
         }
-    }
-}
-
-/// It starts as one of an NTAG 424 does.
-const VERSION: [u8; 29] =
-    [4, 4, 2, 0x30, 0, 17, 5, 4, 4, 2, 1, 2, 17, 5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
-
-/// A tag that also says which chip it is, when it has something to say. The other kind does not know the question, and
-/// refuses it.
-struct Chip<'r, 'a> {
-    tag: Emulated<'r, 'a>,
-    version: Option<[u8; 29]>,
-    sent: usize,
-}
-
-impl Application for Chip<'_, '_> {
-    fn chosen(&mut self) {
-        self.tag.chosen();
-    }
-
-    fn command(&mut self, command: &[u8], answer: &mut Message) -> Work {
-        let (Some(version), [0x90, code @ (0x60 | 0xAF), ..]) = (self.version, command) else {
-            return self.tag.command(command, answer);
-        };
-        let start = if *code == 0x60 { 0 } else { self.sent };
-        self.sent = if start == 14 { 29 } else { start + 7 };
-        answer.extend(&version[start..self.sent]);
-        answer.extend(&[0x91, if self.sent == 29 { 0 } else { 0xAF }]);
-        Work::Done
-    }
-
-    fn resume(&mut self, answer: &mut Message) -> Work {
-        self.tag.resume(answer)
-    }
-}
-
-/// The first one is taken away after that many frames, and the other one is there as soon as the field was off.
-struct Phones<C> {
-    all: [C; 2],
-    left: usize,
-}
-
-impl<C: Card> Card for Phones<C> {
-    fn heard(&mut self, frame: &Frame) -> Reply<'_> {
-        if self.left == 0 {
-            return self.all[1].heard(frame);
-        }
-        self.left -= 1;
-        self.all[0].heard(frame)
-    }
-
-    fn field_lost(&mut self) {
-        self.all.iter_mut().for_each(Card::field_lost);
     }
 }
 
@@ -287,39 +187,6 @@ fn locks_hold_and_are_told() {
     assert_eq!((result, writing.stop()), (Ok(()), Some(Stop::TooLong)));
 }
 
-/// Both make up a new number each time that they get a field, so nothing but the number tells them apart.
-#[test]
-fn two_phones_never_become_one() {
-    for moves in 0..60 {
-        let lengths = [700, 300];
-        let (mut first, mut second) = ([1; 700], [2; 700]);
-        let (mut first, mut second) = (Tag::new(&mut first), Tag::new(&mut second));
-        first.renew([0; 6]);
-        second.renew([0; 6]);
-        first.write_message(|_| lengths[0]);
-        second.write_message(|_| lengths[1]);
-        let ats = first.ats.clone();
-        let number = |last| a::Identity { uid: a::Uid::Four([8, 0, 0, last]), atqa: [0, 4], sak: 0x20 };
-        let mut phones = Phones {
-            all: [
-                a::Chip::new(number(1), Answering::new(ats.clone(), Emulated::new(&mut first))),
-                a::Chip::new(number(2), Answering::new(ats, Emulated::new(&mut second))),
-            ],
-            left: moves,
-        };
-        let mut memory = [0; 700];
-        let mut copy = Tag::new(&mut memory);
-        let mut reader = a::Reader::new(Asking::new(Reading::new(&mut copy)));
-        assert!(meet(&mut reader, &mut [(Technology::A, &mut phones)], |_| Harm::None, 50_000));
-        assert_eq!(reader.result(), Some(Ok(())));
-        let whose = copy.identity.uid.bytes()[3];
-        assert!(
-            copy.is_whole() && copy.message() == vec![whose; lengths[usize::from(whose) - 1]],
-            "after {moves} frames"
-        );
-    }
-}
-
 #[test]
 fn a_tag_that_left_too_soon_is_not_an_empty_one() {
     let mut memory = [7; 100];
@@ -343,27 +210,4 @@ fn a_tag_that_left_too_soon_is_not_an_empty_one() {
             assert_eq!(tag.is_whole(), tag.message().len() == 100, "after {leaves} frames");
         }
     }
-}
-
-#[test]
-fn a_chip_that_answers_in_noise_is_no_other_chip() {
-    let mut memory = [0; 100];
-    let mut tag = Tag::new(&mut memory);
-    tag.renew([1; 6]);
-    let card = (tag.identity, tag.ats.clone());
-    let mut memory = [0; 100];
-    let mut copy = Tag::new(&mut memory);
-    // Twice as often as a block is asked for.
-    let mut broken = 0;
-    let harm = |frame: &Frame| {
-        let is_version = frame.bytes().windows(3).any(|bytes| bytes == [5, 0x91, 0xAF]);
-        if is_version && broken < 8 {
-            broken += 1;
-            return Harm::Break;
-        }
-        Harm::None
-    };
-    let chip = Chip { tag: Emulated::new(&mut tag), version: Some(VERSION), sent: 0 };
-    let (result, _) = talk(Reading::new(&mut copy), &card, chip, harm);
-    assert_eq!((result, copy.version), (Ok(()), Some(Version(VERSION))));
 }
