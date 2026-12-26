@@ -50,8 +50,8 @@ impl World {
         {
             let mut tasks = Tasks::new();
             tasks.add(async {
-                let mut storage = Storage::new(self.hardware.card.clone());
-                serve(&mut storage, &[&self.desks[0], &self.desks[1]], &self.hardware.clock).await
+                let storage = RefCell::new(Storage::new(self.hardware.card.clone()));
+                serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.hardware.clock).await
             });
             tasks.add(async {
                 Slot::new(&self.desks[1]).mount().await.expect("a card");
@@ -148,8 +148,8 @@ impl World {
         {
             let mut tasks = Tasks::new();
             tasks.add(async {
-                let mut storage = Storage::new(self.hardware.card.clone());
-                serve(&mut storage, &[&self.desks[0]], clock).await
+                let storage = RefCell::new(Storage::new(self.hardware.card.clone()));
+                serve(async || storage.borrow_mut(), &[&self.desks[0]], clock).await
             });
             tasks.add(async {
                 Slot::new(&self.desks[0]).mount().await.expect("a card");

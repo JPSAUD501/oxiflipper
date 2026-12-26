@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_design::{Icon, Message, Picture};
+
+use crate::{Both, Language};
+
+/// What an app does with the device besides the screen and the speaker.
+///
+/// How bright the light and the display are, and whether anything vibrates, is up to the person. An app does not ask:
+/// with everything silent, a vibration takes as long as ever and nobody feels it.
+///
+/// What an app sets, which is [`light`](Device::light) and [`backlight`](Device::backlight), is there while its own
+/// screen is. Something of the firmware over it, a question of the app too, has the light of the firmware, and then that
+/// of the app is back by itself. What an app does once, which is [`blink`](Device::blink) and
+/// [`vibrate`](Device::vibrate), is over as soon as something covers the screen, does nothing until the app is back, and
+/// does not come back. When the app closes, all of it is over.
+pub trait Device {
+    /// Keeps the light of the device in a color, until another call. None gives it back to the firmware, which shows with
+    /// it that the battery charges. What the firmware says with a [`Change::Says`](crate::Change::Says) is seen over it.
+    fn light(&mut self, glow: Option<Glow>);
+
+    /// Shows a color for this long, over the one that [`light`](Device::light) keeps. A second one takes its place.
+    /// To blink again and again, call it from [`App::wake`](crate::App::wake).
+    fn blink(&mut self, color: Rgb, milliseconds: u16);
+
+    /// Vibrates for as long as the first of these says, in milliseconds, rests for the second, and so on. It says how many
+    /// it took: at most [`BEATS`], or none while the screen is covered. It takes the place of the one before, so with
+    /// nothing in it that one stops.
+    ///
+    /// It is for what a [`Change::Felt`](crate::Change::Felt) or a [`Signal`](oxiflipper_design::Signal) cannot say.
+    fn vibrate(&mut self, beats: &[u16]) -> usize;
+
+    /// How bright the display is, in percent of what the person chose. With 0 it is dark, and the keys still get to the
+    /// app. None gives it back. [`App::keeps_light`](crate::App::keeps_light) is apart from it: without that the display
+    /// goes dark after a while as ever.
+    fn backlight(&mut self, percent: Option<u8>);
+
+    /// Fills this with bytes that nobody can guess, for a key or a password. For a game there is
+    /// [`Random`](crate::Random). When the chip does not give them, all are 0 and none may be used.
+    fn random_bytes(&mut self, into: &mut [u8]) -> Result<(), NoRandom>;
+
+    /// Tells the dolphin what the person did here, once it is done. What that is worth, and how often on one day, only
+    /// the dolphin knows. That the app was opened it knows by itself. It counts while something covers the screen too.
+    fn did(&mut self, deed: Deed);
+}
+
+/// How many times on and off one [`Device::vibrate`] takes, both counted.
+pub const BEATS: usize = 16;
+
+/// How much of each color, from 0 to 255 of the brightness that the person chose.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Rgb {
+    pub red: u8,
+    pub green: u8,
+    pub blue: u8,
+}
+
+impl Rgb {
+    /// The light is dark, and does not say that the battery charges either.
+    pub const BLACK: Self = Self::new(0, 0, 0);
+    pub const WHITE: Self = Self::new(255, 255, 255);
+    pub const RED: Self = Self::new(255, 0, 0);
+    pub const GREEN: Self = Self::new(0, 255, 0);
+    pub const BLUE: Self = Self::new(0, 0, 255);
+
+    pub const fn new(red: u8, green: u8, blue: u8) -> Self {
+        Self { red, green, blue }
+    }
+}
+
+/// A light that stays.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Glow {
+    pub color: Rgb,
+    /// The battery does not charge while this is on.
+    pub holds_charge: bool,
+}
+
+impl Glow {
+    pub const fn new(color: Rgb) -> Self {
+        Self { color, holds_charge: false }
+    }
+
+    /// For what the charge disturbs: a light that has to be dark, or a measurement. It is only for as long as the light
+    /// is on, so an app never leaves behind a device that does not charge.
+    #[must_use]
+    pub const fn holding_charge(self) -> Self {
+        Self { holds_charge: true, ..self }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Battery {
+    /// From 0 to 100. None is that the chip that counts it does not answer.
+    pub percent: Option<u8>,
+    pub is_charging: bool,
+}
+
+/// The chip gave no random bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct NoRandom;
+
+impl NoRandom {
+    /// What to tell the person, so that it is said in the same way in every app.
+    pub fn message(self, language: Language) -> Message<'static> {
+        let (heading, body) = *Both {
+            english: ("Not made", "The chip gave no random numbers"),
+            portuguese: ("Não foi criada", "O chip não deu números aleatórios"),
+        }
+        .of(language);
+        Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None }
+    }
+}
+
+/// What a person can do that the dolphin is glad about.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Deed {
+    /// Looked at what the device received, before anything was saved.
+    Looked(Kind),
+    Read(Kind),
+    Saved(Kind),
+    /// Saved one that the person typed or made up.
+    SavedTyped(Kind),
+    /// Sent it, or was the card or the key.
+    Used(Kind),
+    /// The same with one that was typed or made up.
+    UsedTyped(Kind),
+    /// Wrote it to a card or a key.
+    Wrote(Kind),
+    /// Added a key to a list of them.
+    AddedKey(Kind),
+    /// Heard what a reader asks a card.
+    HeardReader(Kind),
+    /// Recorded a signal as it is.
+    Recorded(Kind),
+    FoundFrequency,
+    /// The device was a bridge from a computer to another chip.
+    Bridged,
+    /// The device was a second key to get into something.
+    LoggedIn,
+    /// Typed on a computer.
+    Typed,
+    /// Ran a script.
+    Ran,
+    /// Began a game.
+    Played,
+    Won,
+}
+
+/// What a [`Deed`] was done with.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    SubGhz,
+    Rfid,
+    Nfc,
+    Infrared,
+    /// The keys that are held to a reader, such as an iButton.
+    ContactKey,
+}

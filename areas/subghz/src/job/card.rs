@@ -158,7 +158,7 @@ pub async fn roll(
         Some(typed) => recipe.checked(codes, typed).ok_or(Trouble::Invalid)?,
         None => {
             secret_of_new(files, cipher, recipe).await?;
-            recipe.roll(codes, random)
+            recipe.roll(codes, random)?
         }
     };
     tell.fact(Found::Rolled(numbers)).await;
@@ -179,7 +179,7 @@ pub async fn create<'f>(
     tell: &Tell<'_, Found>,
 ) -> Result<Saving<'f>, Trouble> {
     let recipe = model.recipe();
-    let numbers = recipe.given(recipe.roll(codes, random), given);
+    let numbers = recipe.given(recipe.roll(codes, random)?, given);
     let numbers = numbers.and_then(|numbers| recipe.checked(codes, numbers)).ok_or(Trouble::Invalid)?;
     number(path, is_numbered, files, tell).await?;
     let secret = secret_of_new(files, cipher, recipe).await?;

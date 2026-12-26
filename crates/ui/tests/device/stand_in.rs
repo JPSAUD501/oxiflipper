@@ -338,6 +338,12 @@ pub mod keeper {
             if self.selected == 0 {
                 return Step::Leave;
             }
+            // Nobody can delete that from a card that is locked.
+            if let Errand::Delete(thing) = &self.errand
+                && thing.name.as_str() == "OXIFLIP.LOG"
+            {
+                return CardTrouble::of(ProblemCode::CardLocked).map_or(Step::Leave, Step::Card);
+            }
             let other = |path: &str| Answer::Path(Line::of(path));
             self.answer = Some(match &self.errand {
                 Errand::Delete(thing) if thing.path.as_str().starts_with("/ext/infrared") => Answer::Deleted,

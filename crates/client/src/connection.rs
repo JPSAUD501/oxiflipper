@@ -279,10 +279,19 @@ impl Drop for Connection {
     }
 }
 
-/// Why an old message was not done.
+/// Why an old message was not done. When the device refuses it, it says so in our words too, as the old ones do not tell a
+/// person who pressed Back from a device that has no time.
 fn failed(main: &Main) -> Option<Problem> {
     let status = CommandStatus::try_from(main.command_status).unwrap_or(CommandStatus::Error);
-    (status != CommandStatus::Ok).then(|| Problem::of_old(status))
+    if status == CommandStatus::Ok {
+        return None;
+    }
+    Some(match &main.content {
+        Some(Content::Oxi(oxi::Message {
+            body: Some(Body::Reply(oxi::Reply { result: Some(reply::Result::Problem(problem)) })),
+        })) => (*problem).into(),
+        _ => Problem::of_old(status),
+    })
 }
 
 /// What is behind these locks is whole after each change, also when a thread ended in the middle of something else.

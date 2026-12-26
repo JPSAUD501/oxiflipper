@@ -507,10 +507,16 @@ fn first_of(selected: usize, count: usize, shown: i32) -> usize {
 
 /// In our words when all of them fit in so many lines, else in fewer of them, and else as any name.
 fn fitted<'a>([name, short]: [Label<'a>; 2], room: i32, lines: i32, weight: Weight) -> Label<'a> {
-    let is_whole = |label: &Label<'_>| {
-        let widest = label.text.split(' ').map(|word| weight.width(word)).max().unwrap_or(0);
-        widest <= room && label.lines(room, weight) <= lines
+    let has_wide_word = |text: &str| {
+        let mut width = -1;
+        text.chars().any(|letter| {
+            width = if letter == ' ' { -1 } else { width + weight.width_of(letter) + 1 };
+            width > room
+        })
     };
+    // Only a short one is worth a look at each of its words.
+    let is_whole =
+        |label: &Label<'_>| label.lines_up_to(lines + 1, room, weight) <= lines && !has_wide_word(label.text);
     [name, short]
         .into_iter()
         .find(is_whole)
@@ -573,7 +579,7 @@ impl Spot {
             canvas.fill(place, Ink::Clear);
         }
         let room = place.width - lead - 4;
-        let height = label.lines(room, self.weight).min(most(place)) * LINE;
+        let height = label.lines_up_to(most(place), room, self.weight) * LINE;
         let y = place.y + (place.height - height + 1) / 2;
         draw_lead(canvas, Area { x: place.x + 2, width: lead, ..place });
         canvas.write_lines(label, Area::new(place.x + lead + 2, y, room, height), Align::Left, self.weight);
@@ -607,7 +613,7 @@ impl Spot {
         if self.is_selected {
             canvas.fill(place, Ink::Clear);
         }
-        let height = label.lines(place.width - 4, self.weight).min(lines(place)) * LINE;
+        let height = label.lines_up_to(lines(place), place.width - 4, self.weight) * LINE;
         let y = place.y + (place.height - ABOVE - height + 1) / 2;
         large(canvas, place.x + (place.width - LARGE) / 2, y + 1 - self.lift(canvas), launch.drawing());
         let words = Area::new(place.x + 2, y + ABOVE, place.width - 4, height);
@@ -628,7 +634,7 @@ fn lift(canvas: &Canvas<'_>) -> i32 {
 fn name_under(canvas: &mut Canvas<'_>, place: Area, name: Label<'_>, is_centered: bool) {
     let most = place.height / LINE;
     let label = fitted([name, name], place.width - 2, most, Weight::Bold);
-    let height = label.lines(place.width - 2, Weight::Bold).min(most) * LINE;
+    let height = label.lines_up_to(most, place.width - 2, Weight::Bold) * LINE;
     let y = if is_centered { place.y + (place.height - height) / 2 } else { place.y + (place.height - height) / 3 };
     canvas.write_lines(label, Area { y, height, ..place.inset(1, 0) }, Align::Center, Weight::Bold);
 }

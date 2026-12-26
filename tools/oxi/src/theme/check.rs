@@ -4,7 +4,7 @@
 //! the same.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     task::{Context, Poll, Waker},
 };
 
@@ -30,8 +30,8 @@ pub fn check(name: &str, content: &Content) -> Result<(Summary, Vec<LeftOut>), S
 
     let mut tasks = Tasks::new();
     tasks.add(async {
-        let mut storage = Storage::new(device.card.clone());
-        serve(&mut storage, &[&desks[0], &desks[1]], &device.clock).await
+        let storage = RefCell::new(Storage::new(device.card.clone()));
+        serve(async || storage.borrow_mut(), &[&desks[0], &desks[1]], &device.clock).await
     });
     tasks.add(async {
         let mut files = Files::new(&desks[0]);

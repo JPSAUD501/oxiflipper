@@ -44,7 +44,7 @@ fn module() -> (Listed, Vec<u8>) {
     let mut moves = Vec::new();
     Moves::Whole.write(0, |word| moves.extend(word.to_le_bytes()));
     Moves::Whole.write(40_000, |word| moves.extend(word.to_le_bytes()));
-    let file = [&header(BUILD)[..], &image, &moves].concat();
+    let file = [&header(BUILD, [1, 2, 3])[..], &image, &moves].concat();
     let hash = sha256(&[&file]);
     let listed = Listed { name: "test", hash, image: image.len() as u32, zeros: 24, moves: moves.len() as u32 };
     (listed, file)
@@ -87,7 +87,8 @@ fn no_other_file_is_taken_for_it() {
         for bit in 0..8 {
             let mut other = file.clone();
             other[at] ^= 1 << bit;
-            let why = if (8..HEADER).contains(&at) { Refusal::OtherBuild } else { Refusal::Changed };
+            let is_build = (8..24).contains(&at);
+            let why = if is_build { Refusal::OtherBuild([1, 2, 3]) } else { Refusal::Changed };
             assert_eq!(load(&listed, whole(&other)), Err(why), "{at}");
         }
     }

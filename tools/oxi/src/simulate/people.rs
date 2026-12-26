@@ -23,16 +23,19 @@ use super::device::SESSIONS;
 /// When all of them were here last, as this device has no calendar.
 const TODAY: Stamp = Stamp { year: 2027, month: 1, day: 1, hour: 12, minute: 0, second: 0 };
 
-pub struct People<'a>(RefCell<&'a mut Link<SESSIONS>>);
+pub struct People<'a> {
+    link: RefCell<&'a mut Link<SESSIONS>>,
+    now: u64,
+}
 
 impl<'a> People<'a> {
-    pub const fn new(link: &'a mut Link<SESSIONS>) -> Self {
-        Self(RefCell::new(link))
+    pub const fn new(link: &'a mut Link<SESSIONS>, now: u64) -> Self {
+        Self { link: RefCell::new(link), now }
     }
 
     /// Answers "connection.list".
     pub fn list(&self, ticket: Ticket, first: u32) -> Result<(), NotSaid> {
-        connection::list(self, first, |result| self.0.borrow_mut().reply(ticket, Reply::ConnectionList(*result)))
+        connection::list(self, first, |result| self.link.borrow_mut().reply(ticket, Reply::ConnectionList(*result)))
     }
 
     /// Does what the person said yes to. Nothing here takes time.
@@ -47,7 +50,7 @@ impl<'a> People<'a> {
 
 impl Clock for People<'_> {
     fn now(&self) -> u64 {
-        0
+        self.now
     }
 
     fn date(&self) -> Stamp {
@@ -66,7 +69,7 @@ impl Links for People<'_> {
     }
 
     fn peer(&self, at: usize) -> Option<Peer> {
-        let link = self.0.borrow();
+        let link = self.link.borrow();
         let mut paired = link.pairings().iter().zip(1..).filter_map(|(pairing, id)| Some((pairing.as_ref()?, id)));
         let (pairing, id) = paired.nth(at)?;
         Some(Peer {
@@ -90,7 +93,7 @@ impl Links for People<'_> {
     }
 
     fn poll_forget(&self, _: &mut Context<'_>, which: Which, _: &dyn Permit) -> Poll<Result<(), LinkTrouble>> {
-        let mut link = self.0.borrow_mut();
+        let mut link = self.link.borrow_mut();
         let is_it = |id| which == Which::All || which == Which::One(id);
         let programs: Vec<Program> = { link.pairings().iter().zip(1..) }
             .filter_map(|(pairing, id)| pairing.filter(|_| is_it(id)).map(|pairing| pairing.program))
@@ -100,7 +103,7 @@ impl Links for People<'_> {
     }
 
     fn poll_free(&self, _: &mut Context<'_>, _: &str, _: &dyn Permit) -> Poll<Result<(), LinkTrouble>> {
-        self.0.borrow_mut().stop();
+        self.link.borrow_mut().stop(self.now);
         Poll::Ready(Ok(()))
     }
 }

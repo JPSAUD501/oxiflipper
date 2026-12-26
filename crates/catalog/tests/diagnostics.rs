@@ -347,8 +347,8 @@ impl World {
         let mut tasks = Tasks::new();
         let parts = bench.0.clone();
         tasks.add(async move {
-            let mut storage = Storage::new(parts.device.card.clone());
-            serve(&mut storage, &[&parts.desks[0], &parts.desks[1]], &parts.device.clock).await
+            let storage = RefCell::new(Storage::new(parts.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&parts.desks[0], &parts.desks[1]], &parts.device.clock).await
         });
         let parts = bench.0.clone();
         tasks.add(async move { Slot::new(&parts.desks[1]).mount().await.expect("a card") });

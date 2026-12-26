@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-st25tb"
+description = "ST25TB and the SRI, SRT and SRIX chips it follows: reading, writing, the card and its part of the file"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-nfc = { path = "../nfc" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Puts `memory.x` where the linker looks for it, with the start that `cargo bundle` asks for, and what `cargo modules`
-//! made where a program can include it.
+//! and `cargo apps` made where a program can include it. Beside them goes which commit this is.
 
-use std::{env, error::Error, fmt::Write as _, fs, path::Path};
+use std::{
+    env,
+    error::Error,
+    fmt::Write as _,
+    fs,
+    path::Path,
+    process::Command,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=memory.x");
@@ -13,13 +21,49 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::write(Path::new(&folder).join("memory.x"), memory()?)?;
     println!("cargo::rustc-link-search={folder}");
 
+    fs::write(Path::new(&folder).join("built.rs"), built()?)?;
+
     let modules = match env::var("OXIFLIPPER_MODULES") {
         Ok(folder) => modules(Path::new(&folder))?,
         // One that `cargo modules` did not build knows no module, so it refuses all of them.
         Err(_) => describe(&[0; 16], "", ""),
     };
     fs::write(Path::new(&folder).join("modules.rs"), modules)?;
+
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_APPS");
+    let packages = env::var("OXIFLIPPER_APPS").map_or(Ok(String::new()), |folder| packages(Path::new(&folder)))?;
+    fs::write(Path::new(&folder).join("packages.rs"), format!("pub static FILES: &[(&str, &[u8])] = &[{packages}];"))?;
     Ok(())
+}
+
+/// The commit that the person sees, and when it was made, so that two builds of one commit are the same. Who builds without
+/// git says both from outside.
+fn built() -> Result<String, Box<dyn Error>> {
+    const COMMIT: &str = "OXIFLIPPER_COMMIT";
+    /// The name that tools which build the same thing twice agreed on, in seconds since 1970.
+    const DATE: &str = "SOURCE_DATE_EPOCH";
+    const UNTIL_2000: u64 = 946_684_800;
+    println!("cargo::rerun-if-env-changed={COMMIT}");
+    println!("cargo::rerun-if-env-changed={DATE}");
+    if let Some(log) = git(&["rev-parse", "--git-path", "logs/HEAD"]) {
+        println!("cargo::rerun-if-changed={log}");
+    }
+    let commit = env::var(COMMIT).ok().or_else(|| {
+        let branch = git(&["branch", "--show-current"]).unwrap_or_default();
+        git(&["rev-parse", "--short", "HEAD"]).map(|number| format!("{number} {branch}").trim_end().to_owned())
+    });
+    let seconds = match env::var(DATE).ok().or_else(|| git(&["log", "-1", "--format=%ct"])) {
+        Some(seconds) => seconds.parse()?,
+        None => SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+    };
+    let since_2000 = u32::try_from(seconds.saturating_sub(UNTIL_2000))?;
+    let commit = commit.unwrap_or_default();
+    Ok(format!("pub const COMMIT: &str = {commit:?};\npub const SECONDS: u32 = {since_2000};\n"))
+}
+
+fn git(words: &[&str]) -> Option<String> {
+    let said = Command::new("git").args(words).output().ok().filter(|said| said.status.success())?;
+    Some(String::from_utf8(said.stdout).ok()?.trim().to_owned())
 }
 
 /// On its own, a firmware starts where the chip does. That is what the emulator and a probe need.
@@ -41,13 +85,13 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
     for line in fs::read_to_string(&manifest)?.lines() {
         match line.split(' ').collect::<Vec<_>>()[..] {
             ["build", id] => build = bytes(id)?,
-            ["module", name, hash, image, zeros, moves] => {
+            ["module", name, hash, image, zeros, moves, _] => {
                 let hash = bytes(hash)?;
                 write!(
                     listed,
                     "oxiflipper_modules::Listed {{ name: {name:?}, hash: {hash:?}, image: {image}, zeros: {zeros}, moves: {moves} }},"
                 )?;
-                write!(files, "({name:?}, include_bytes!({:?})),", folder.join(format!("{name}.mod")))?;
+                write!(files, "({name:?}, include_bytes!({:?})),", folder.join(name))?;
             }
             _ => return Err(format!("{} has a line that is not known: {line}", manifest.display()).into()),
         }
@@ -55,12 +99,25 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
     Ok(describe(&build, &listed, &files))
 }
 
+/// Of each app, for a test that has no card.
+fn packages(folder: &Path) -> Result<String, Box<dyn Error>> {
+    let mut files = String::new();
+    for file in fs::read_dir(folder)? {
+        let path = file?.path();
+        if let (Some("oxi"), Some(name)) = (path.extension().and_then(|end| end.to_str()), path.file_stem()) {
+            println!("cargo::rerun-if-changed={}", path.display());
+            write!(files, "({name:?}, include_bytes!({path:?})),")?;
+        }
+    }
+    Ok(files)
+}
+
 fn describe(build: &[u8], listed: &str, files: &str) -> String {
     format!(
         "use oxiflipper_modules::{{Build, Manifest}};
          pub static MANIFEST: Manifest = Manifest {{ build: Build({build:?}), modules: &[{listed}] }};
-         /// The files themselves, for a test that has no card.
-         pub static FILES: &[(&str, &[u8])] = &[{files}];"
+         /// The files themselves, for a test that has no card. Only those that it names go into its flash.
+         pub const FILES: &[(&str, &[u8])] = &[{files}];"
     )
 }
 

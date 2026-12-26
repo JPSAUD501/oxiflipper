@@ -32,11 +32,14 @@ const ROOM: usize = 64;
 /// one, so a write always starts at 125 kHz whatever the card.
 const WRITING: Demodulation = Demodulation::Ask;
 
-/// Makes a password that no copier knows, and that is not all zeros.
+/// Makes a password that no copier knows, and that is not all zeros. While there are no numbers for one none is offered,
+/// and the person can still type theirs.
 pub async fn suggest(random: &dyn Random, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
     let mut bytes = [0; 4];
     let password = loop {
-        random.fill(&mut bytes);
+        if random.fill(&mut bytes).is_err() {
+            return Ok(());
+        }
         let password = u32::from_be_bytes(bytes);
         if password != 0 && !t5577::PASSWORDS.contains(&password) {
             break password;

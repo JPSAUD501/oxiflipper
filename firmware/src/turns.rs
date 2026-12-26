@@ -2,6 +2,8 @@
 
 //! Turns with a part of the chip, and what it takes to leave one at rest.
 
+use core::ops::{Deref, DerefMut};
+
 use embassy_stm32::{
     Peri, PeripheralType,
     gpio::{Level, Output, Pin, Speed},
@@ -16,8 +18,51 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 
 pub use oxiflipper_turns::Rest;
 
-pub type Turns<T> = oxiflipper_turns::Turns<CriticalSectionRawMutex, T>;
-pub type Turn<'t, T> = oxiflipper_turns::Turn<'t, CriticalSectionRawMutex, T>;
+use crate::{held::Held, sleep};
+
+pub struct Turns<T: Rest>(oxiflipper_turns::Turns<CriticalSectionRawMutex, T>);
+
+impl<T: Rest> Turns<T> {
+    pub fn new(part: T) -> Self {
+        Self(oxiflipper_turns::Turns::new(part))
+    }
+
+    /// Waits until it is free.
+    pub async fn take(&self) -> Turn<'_, T> {
+        Turn { part: self.0.take().await, _awake: sleep::stay_awake() }
+    }
+
+    /// The same for who only waits for something with it. Whoever turns it on then holds [`sleep::stay_awake`] too.
+    pub async fn take_asleep(&self) -> oxiflipper_turns::Turn<'_, CriticalSectionRawMutex, T> {
+        self.0.take().await
+    }
+
+    /// There is none while somebody else has it.
+    pub fn try_take(&self) -> Option<Turn<'_, T>> {
+        self.0.try_take().map(|part| Turn { part, _awake: sleep::stay_awake() })
+    }
+}
+
+/// The part, and the clocks that it needs, until this is dropped.
+pub struct Turn<'t, T: Rest> {
+    /// First, because it takes the clocks to leave the part at rest.
+    part: oxiflipper_turns::Turn<'t, CriticalSectionRawMutex, T>,
+    _awake: Held,
+}
+
+impl<T: Rest> Deref for Turn<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.part
+    }
+}
+
+impl<T: Rest> DerefMut for Turn<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.part
+    }
+}
 
 /// Every register as after a reset of the chip, and the clock off. Embassy does not reset a peripheral whose clock it
 /// finds on, so that goes off first.

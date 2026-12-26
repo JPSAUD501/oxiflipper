@@ -1,0 +1,15 @@
+[package]
+name = "oxiflipper-kept"
+description = "Small values that are kept in pages of the flash, whole or not at all after a loss of power"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embassy-futures.workspace = true
+oxiflipper-rescue.workspace = true
+
+[lints]
+workspace = true

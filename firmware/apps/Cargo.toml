@@ -1,0 +1,56 @@
+[package]
+name = "oxiflipper-firmware-apps"
+description = "Our apps as programs of their own, which the firmware runs without trusting them"
+version.workspace = true
+# Whoever a person sees as the one who made an app.
+authors = ["Oxiflipper"]
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+autobins = false
+
+# Each program is an app. `cargo apps` links them with app.x, which is not how the firmware is linked.
+[[bin]]
+name = "barcode_app"
+test = false
+bench = false
+
+[[bin]]
+name = "counter"
+test = false
+bench = false
+
+[[bin]]
+name = "qrcode"
+test = false
+bench = false
+
+[[bin]]
+name = "tetris"
+test = false
+bench = false
+
+# It does what no app should, for the trial of the firmware.
+[[example]]
+name = "hostile"
+test = false
+
+[lib]
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+oxiflipper-barcode = { path = "../../apps/barcode" }
+oxiflipper-calls.workspace = true
+oxiflipper-counter = { path = "../../apps/counter" }
+oxiflipper-kit.workspace = true
+oxiflipper-qrcode = { path = "../../apps/qrcode" }
+oxiflipper-tetris = { path = "../../apps/tetris" }
+
+[dev-dependencies]
+oxiflipper-design.workspace = true
+
+[lints]
+workspace = true

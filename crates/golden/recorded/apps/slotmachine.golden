@@ -1,0 +1,1179 @@
+# Slot Machine: what each spin gives, how long it takes, and whole games.
+# Made by tools/codes/apps.py, from Momentum-Apps 85b0cdb.
+
+[spin 2]
+pictures: 26
+reel: 13 28 13 27 13 26 13 25 13 24 13 23 13 22 31 13 21 29 13 20 27 23 23 23 23 23
+reel: 25 25 25 25 13 28 13 27 13 26 13 25 13 24 13 23 13 22 31 13 21 29 13 20 27 23
+
+[spin 3]
+pictures: 30
+reel: 13 28 13 27 13 26 13 25 13 24 13 23 13 22 31 13 21 29 13 20 27 23 23 23 23 23 23 23 23 23
+reel: 25 25 25 25 13 28 13 27 13 26 13 25 13 24 13 23 13 22 31 13 21 29 13 20 27 23 23 23 23 23
+reel: 25 25 25 25 25 25 25 25 13 28 13 27 13 26 13 25 13 24 13 23 13 22 31 13 21 29 13 20 27 23
+
+[spin 4]
+pictures: 34
+reel: 13 28 13 27 13 26 13 25 13 24 13 23 13 22 31 13 21 29 13 20 27 23 23 23 23 23 23 23 23 23 23 23 23 23
+reel: 25 25 25 25 13 28 13 27 13 26 13 25 13 24 13 23 13 22 31 13 21 29 13 20 27 23 23 23 23 23 23 23 23 23
+reel: 25 25 25 25 25 25 25 25 13 28 13 27 13 26 13 25 13 24 13 23 13 22 31 13 21 29 13 20 27 23 23 23 23 23
+reel: 25 25 25 25 25 25 25 25 25 25 25 25 13 28 13 27 13 26 13 25 13 24 13 23 13 22 31 13 21 29 13 20 27 23
+
+[x2 x2 for 330]
+reels: x2 x2
+bet: 330
+money before: 1500
+win: 220.00
+money after: 1720
+best: 220
+
+[x2 x3 for 370]
+reels: x2 x3
+bet: 370
+money before: 1500
+win: 0
+money after: 1130
+best: 0
+
+[x4 x2 for 1500]
+reels: x4 x2
+bet: 1500
+money before: 1500
+win: 0
+money after: 0
+best: 0
+
+[x2_2 x2 for 10]
+reels: x2_2 x2
+bet: 10
+money before: 1500
+win: 0
+money after: 1490
+best: 0
+
+[x2 x5 for 190]
+reels: x2 x5
+bet: 190
+money before: 1500
+win: 0
+money after: 1310
+best: 0
+
+[x3 x3 for 10]
+reels: x3 x3
+bet: 10
+money before: 1500
+win: 10.00
+money after: 1510
+best: 10
+
+[x4 x3 for 130]
+reels: x4 x3
+bet: 130
+money before: 1500
+win: 0
+money after: 1370
+best: 0
+
+[x2_2 x3 for 230]
+reels: x2_2 x3
+bet: 230
+money before: 1500
+win: 0
+money after: 1270
+best: 0
+
+[x5 x3 for 800]
+reels: x5 x3
+bet: 800
+money before: 1500
+win: 0
+money after: 700
+best: 0
+
+[x4 x4 for 20]
+reels: x4 x4
+bet: 20
+money before: 1500
+win: 26.67
+money after: 1527
+best: 26
+
+[x2_2 x4 for 300]
+reels: x2_2 x4
+bet: 300
+money before: 1500
+win: 0
+money after: 1200
+best: 0
+
+[x4 x5 for 10]
+reels: x4 x5
+bet: 10
+money before: 1500
+win: 0
+money after: 1490
+best: 0
+
+[x2_2 x2_2 for 300]
+reels: x2_2 x2_2
+bet: 300
+money before: 1500
+win: 200.00
+money after: 1700
+best: 200
+
+[x5 x2_2 for 270]
+reels: x5 x2_2
+bet: 270
+money before: 1500
+win: 0
+money after: 1230
+best: 0
+
+[x5 x5 for 270]
+reels: x5 x5
+bet: 270
+money before: 1500
+win: 450.00
+money after: 1950
+best: 450
+
+[x2 x2 x2 for 330]
+reels: x2 x2 x2
+bet: 330
+money before: 1500
+win: 330.00
+money after: 1830
+best: 330
+
+[x2 x3 x2 for 330]
+reels: x2 x3 x2
+bet: 330
+money before: 1500
+win: 220.00
+money after: 1720
+best: 220
+
+[x4 x2 x2 for 1500]
+reels: x4 x2 x2
+bet: 1500
+money before: 1500
+win: 1000.00
+money after: 2500
+best: 1000
+
+[x2 x2_2 x2 for 800]
+reels: x2 x2_2 x2
+bet: 800
+money before: 1500
+win: 533.33
+money after: 2033
+best: 533
+
+[x5 x2 x2 for 100]
+reels: x5 x2 x2
+bet: 100
+money before: 1500
+win: 66.67
+money after: 1567
+best: 66
+
+[x3 x2 x3 for 430]
+reels: x3 x2 x3
+bet: 430
+money before: 1500
+win: 430.00
+money after: 1930
+best: 430
+
+[x4 x3 x2 for 800]
+reels: x4 x3 x2
+bet: 800
+money before: 1500
+win: 0
+money after: 700
+best: 0
+
+[x2_2 x3 x2 for 430]
+reels: x2_2 x3 x2
+bet: 430
+money before: 1500
+win: 0
+money after: 1070
+best: 0
+
+[x3 x5 x2 for 270]
+reels: x3 x5 x2
+bet: 270
+money before: 1500
+win: 0
+money after: 1230
+best: 0
+
+[x2 x4 x4 for 10]
+reels: x2 x4 x4
+bet: 10
+money before: 1500
+win: 13.33
+money after: 1513
+best: 13
+
+[x2 x2_2 x4 for 1500]
+reels: x2 x2_2 x4
+bet: 1500
+money before: 1500
+win: 0
+money after: 0
+best: 0
+
+[x5 x4 x2 for 130]
+reels: x5 x4 x2
+bet: 130
+money before: 1500
+win: 0
+money after: 1370
+best: 0
+
+[x2_2 x2_2 x2 for 330]
+reels: x2_2 x2_2 x2
+bet: 330
+money before: 1500
+win: 220.00
+money after: 1720
+best: 220
+
+[x2_2 x5 x2 for 190]
+reels: x2_2 x5 x2
+bet: 190
+money before: 1500
+win: 0
+money after: 1310
+best: 0
+
+[x5 x5 x2 for 300]
+reels: x5 x5 x2
+bet: 300
+money before: 1500
+win: 500.00
+money after: 2000
+best: 500
+
+[x3 x3 x3 for 100]
+reels: x3 x3 x3
+bet: 100
+money before: 1500
+win: 150.00
+money after: 1650
+best: 150
+
+[x3 x4 x3 for 430]
+reels: x3 x4 x3
+bet: 430
+money before: 1500
+win: 430.00
+money after: 1930
+best: 430
+
+[x3 x2_2 x3 for 20]
+reels: x3 x2_2 x3
+bet: 20
+money before: 1500
+win: 20.00
+money after: 1520
+best: 20
+
+[x3 x3 x5 for 300]
+reels: x3 x3 x5
+bet: 300
+money before: 1500
+win: 300.00
+money after: 1800
+best: 300
+
+[x3 x4 x4 for 300]
+reels: x3 x4 x4
+bet: 300
+money before: 1500
+win: 400.00
+money after: 1900
+best: 400
+
+[x2_2 x3 x4 for 130]
+reels: x2_2 x3 x4
+bet: 130
+money before: 1500
+win: 0
+money after: 1370
+best: 0
+
+[x3 x5 x4 for 430]
+reels: x3 x5 x4
+bet: 430
+money before: 1500
+win: 0
+money after: 1070
+best: 0
+
+[x2_2 x2_2 x3 for 10]
+reels: x2_2 x2_2 x3
+bet: 10
+money before: 1500
+win: 6.67
+money after: 1507
+best: 6
+
+[x2_2 x5 x3 for 330]
+reels: x2_2 x5 x3
+bet: 330
+money before: 1500
+win: 0
+money after: 1170
+best: 0
+
+[x3 x5 x5 for 370]
+reels: x3 x5 x5
+bet: 370
+money before: 1500
+win: 616.67
+money after: 2117
+best: 616
+
+[x4 x4 x4 for 270]
+reels: x4 x4 x4
+bet: 270
+money before: 1500
+win: 540.00
+money after: 2040
+best: 540
+
+[x2_2 x4 x4 for 1500]
+reels: x2_2 x4 x4
+bet: 1500
+money before: 1500
+win: 2000.00
+money after: 3500
+best: 2000
+
+[x5 x4 x4 for 270]
+reels: x5 x4 x4
+bet: 270
+money before: 1500
+win: 360.00
+money after: 1860
+best: 360
+
+[x4 x2_2 x2_2 for 10]
+reels: x4 x2_2 x2_2
+bet: 10
+money before: 1500
+win: 6.67
+money after: 1507
+best: 6
+
+[x4 x2_2 x5 for 10]
+reels: x4 x2_2 x5
+bet: 10
+money before: 1500
+win: 0
+money after: 1490
+best: 0
+
+[x5 x5 x4 for 10]
+reels: x5 x5 x4
+bet: 10
+money before: 1500
+win: 16.67
+money after: 1517
+best: 16
+
+[x2_2 x2_2 x2_2 for 430]
+reels: x2_2 x2_2 x2_2
+bet: 430
+money before: 1500
+win: 430.00
+money after: 1930
+best: 430
+
+[x2_2 x5 x2_2 for 20]
+reels: x2_2 x5 x2_2
+bet: 20
+money before: 1500
+win: 13.33
+money after: 1513
+best: 13
+
+[x5 x5 x2_2 for 100]
+reels: x5 x5 x2_2
+bet: 100
+money before: 1500
+win: 166.67
+money after: 1667
+best: 166
+
+[x5 x5 x5 for 370]
+reels: x5 x5 x5
+bet: 370
+money before: 1500
+win: 925.00
+money after: 2425
+best: 925
+
+[x2 x2 x2 x2 for 330]
+reels: x2 x2 x2 x2
+bet: 330
+money before: 1500
+win: 660.00
+money after: 2160
+best: 660
+
+[x3 x2 x2 x2 for 10]
+reels: x3 x2 x2 x2
+bet: 10
+money before: 1500
+win: 10.00
+money after: 1510
+best: 10
+
+[x2 x2 x4 x2 for 800]
+reels: x2 x2 x4 x2
+bet: 800
+money before: 1500
+win: 800.00
+money after: 2300
+best: 800
+
+[x2 x2_2 x2 x2 for 100]
+reels: x2 x2_2 x2 x2
+bet: 100
+money before: 1500
+win: 100.00
+money after: 1600
+best: 100
+
+[x2 x5 x2 x2 for 330]
+reels: x2 x5 x2 x2
+bet: 330
+money before: 1500
+win: 330.00
+money after: 1830
+best: 330
+
+[x3 x2 x2 x3 for 100]
+reels: x3 x2 x2 x3
+bet: 100
+money before: 1500
+win: 166.67
+money after: 1667
+best: 166
+
+[x3 x2 x2 x4 for 300]
+reels: x3 x2 x2 x4
+bet: 300
+money before: 1500
+win: 200.00
+money after: 1700
+best: 200
+
+[x2_2 x2 x3 x2 for 230]
+reels: x2_2 x2 x3 x2
+bet: 230
+money before: 1500
+win: 153.33
+money after: 1653
+best: 153
+
+[x5 x2 x2 x3 for 20]
+reels: x5 x2 x2 x3
+bet: 20
+money before: 1500
+win: 13.33
+money after: 1513
+best: 13
+
+[x2 x2 x4 x4 for 300]
+reels: x2 x2 x4 x4
+bet: 300
+money before: 1500
+win: 600.00
+money after: 2100
+best: 600
+
+[x4 x2 x2 x2_2 for 230]
+reels: x4 x2 x2 x2_2
+bet: 230
+money before: 1500
+win: 153.33
+money after: 1653
+best: 153
+
+[x2 x5 x2 x4 for 370]
+reels: x2 x5 x2 x4
+bet: 370
+money before: 1500
+win: 246.67
+money after: 1747
+best: 246
+
+[x2_2 x2_2 x2 x2 for 370]
+reels: x2_2 x2_2 x2 x2
+bet: 370
+money before: 1500
+win: 493.33
+money after: 1993
+best: 493
+
+[x2_2 x5 x2 x2 for 1500]
+reels: x2_2 x5 x2 x2
+bet: 1500
+money before: 1500
+win: 1000.00
+money after: 2500
+best: 1000
+
+[x5 x2 x2 x5 for 20]
+reels: x5 x2 x2 x5
+bet: 20
+money before: 1500
+win: 46.67
+money after: 1547
+best: 46
+
+[x2 x3 x3 x3 for 330]
+reels: x2 x3 x3 x3
+bet: 330
+money before: 1500
+win: 495.00
+money after: 1995
+best: 495
+
+[x3 x3 x2 x4 for 230]
+reels: x3 x3 x2 x4
+bet: 230
+money before: 1500
+win: 230.00
+money after: 1730
+best: 230
+
+[x3 x2_2 x3 x2 for 10]
+reels: x3 x2_2 x3 x2
+bet: 10
+money before: 1500
+win: 10.00
+money after: 1510
+best: 10
+
+[x5 x3 x3 x2 for 10]
+reels: x5 x3 x3 x2
+bet: 10
+money before: 1500
+win: 10.00
+money after: 1510
+best: 10
+
+[x2 x4 x4 x3 for 20]
+reels: x2 x4 x4 x3
+bet: 20
+money before: 1500
+win: 26.67
+money after: 1527
+best: 26
+
+[x2 x4 x3 x2_2 for 1500]
+reels: x2 x4 x3 x2_2
+bet: 1500
+money before: 1500
+win: 0
+money after: 0
+best: 0
+
+[x5 x4 x2 x3 for 230]
+reels: x5 x4 x2 x3
+bet: 230
+money before: 1500
+win: 0
+money after: 1270
+best: 0
+
+[x3 x2_2 x2_2 x2 for 430]
+reels: x3 x2_2 x2_2 x2
+bet: 430
+money before: 1500
+win: 286.67
+money after: 1787
+best: 286
+
+[x2 x2_2 x3 x5 for 270]
+reels: x2 x2_2 x3 x5
+bet: 270
+money before: 1500
+win: 0
+money after: 1230
+best: 0
+
+[x5 x3 x2 x5 for 10]
+reels: x5 x3 x2 x5
+bet: 10
+money before: 1500
+win: 16.67
+money after: 1517
+best: 16
+
+[x4 x4 x4 x2 for 800]
+reels: x4 x4 x4 x2
+bet: 800
+money before: 1500
+win: 1600.00
+money after: 3100
+best: 1600
+
+[x2 x4 x4 x2_2 for 370]
+reels: x2 x4 x4 x2_2
+bet: 370
+money before: 1500
+win: 493.33
+money after: 1993
+best: 493
+
+[x2 x4 x4 x5 for 330]
+reels: x2 x4 x4 x5
+bet: 330
+money before: 1500
+win: 440.00
+money after: 1940
+best: 440
+
+[x2 x2_2 x2_2 x4 for 370]
+reels: x2 x2_2 x2_2 x4
+bet: 370
+money before: 1500
+win: 246.67
+money after: 1747
+best: 246
+
+[x2 x5 x2_2 x4 for 330]
+reels: x2 x5 x2_2 x4
+bet: 330
+money before: 1500
+win: 0
+money after: 1170
+best: 0
+
+[x5 x5 x4 x2 for 270]
+reels: x5 x5 x4 x2
+bet: 270
+money before: 1500
+win: 450.00
+money after: 1950
+best: 450
+
+[x2_2 x2_2 x2_2 x2 for 270]
+reels: x2_2 x2_2 x2_2 x2
+bet: 270
+money before: 1500
+win: 270.00
+money after: 1770
+best: 270
+
+[x2_2 x5 x2 x2_2 for 100]
+reels: x2_2 x5 x2 x2_2
+bet: 100
+money before: 1500
+win: 66.67
+money after: 1567
+best: 66
+
+[x2 x5 x2_2 x5 for 1500]
+reels: x2 x5 x2_2 x5
+bet: 1500
+money before: 1500
+win: 2500.00
+money after: 4000
+best: 2500
+
+[x5 x2 x5 x5 for 190]
+reels: x5 x2 x5 x5
+bet: 190
+money before: 1500
+win: 475.00
+money after: 1975
+best: 475
+
+[x3 x3 x3 x3 for 100]
+reels: x3 x3 x3 x3
+bet: 100
+money before: 1500
+win: 300.00
+money after: 1800
+best: 300
+
+[x3 x4 x3 x3 for 230]
+reels: x3 x4 x3 x3
+bet: 230
+money before: 1500
+win: 345.00
+money after: 1845
+best: 345
+
+[x3 x3 x2_2 x3 for 300]
+reels: x3 x3 x2_2 x3
+bet: 300
+money before: 1500
+win: 450.00
+money after: 1950
+best: 450
+
+[x3 x5 x3 x3 for 800]
+reels: x3 x5 x3 x3
+bet: 800
+money before: 1500
+win: 1200.00
+money after: 2700
+best: 1200
+
+[x4 x3 x3 x4 for 130]
+reels: x4 x3 x3 x4
+bet: 130
+money before: 1500
+win: 303.33
+money after: 1803
+best: 303
+
+[x4 x3 x2_2 x3 for 330]
+reels: x4 x3 x2_2 x3
+bet: 330
+money before: 1500
+win: 330.00
+money after: 1830
+best: 330
+
+[x5 x4 x3 x3 for 100]
+reels: x5 x4 x3 x3
+bet: 100
+money before: 1500
+win: 100.00
+money after: 1600
+best: 100
+
+[x2_2 x3 x3 x2_2 for 230]
+reels: x2_2 x3 x3 x2_2
+bet: 230
+money before: 1500
+win: 383.33
+money after: 1883
+best: 383
+
+[x5 x3 x2_2 x3 for 190]
+reels: x5 x3 x2_2 x3
+bet: 190
+money before: 1500
+win: 190.00
+money after: 1690
+best: 190
+
+[x5 x5 x3 x3 for 800]
+reels: x5 x5 x3 x3
+bet: 800
+money before: 1500
+win: 2133.33
+money after: 3633
+best: 2133
+
+[x3 x4 x4 x4 for 370]
+reels: x3 x4 x4 x4
+bet: 370
+money before: 1500
+win: 740.00
+money after: 2240
+best: 740
+
+[x3 x4 x4 x2_2 for 330]
+reels: x3 x4 x4 x2_2
+bet: 330
+money before: 1500
+win: 440.00
+money after: 1940
+best: 440
+
+[x3 x5 x4 x4 for 230]
+reels: x3 x5 x4 x4
+bet: 230
+money before: 1500
+win: 306.67
+money after: 1807
+best: 306
+
+[x2_2 x4 x3 x2_2 for 100]
+reels: x2_2 x4 x3 x2_2
+bet: 100
+money before: 1500
+win: 66.67
+money after: 1567
+best: 66
+
+[x2_2 x4 x5 x3 for 100]
+reels: x2_2 x4 x5 x3
+bet: 100
+money before: 1500
+win: 0
+money after: 1400
+best: 0
+
+[x5 x3 x5 x4 for 270]
+reels: x5 x3 x5 x4
+bet: 270
+money before: 1500
+win: 450.00
+money after: 1950
+best: 450
+
+[x2_2 x2_2 x3 x2_2 for 100]
+reels: x2_2 x2_2 x3 x2_2
+bet: 100
+money before: 1500
+win: 100.00
+money after: 1600
+best: 100
+
+[x2_2 x5 x3 x2_2 for 10]
+reels: x2_2 x5 x3 x2_2
+bet: 10
+money before: 1500
+win: 6.67
+money after: 1507
+best: 6
+
+[x3 x5 x5 x2_2 for 20]
+reels: x3 x5 x5 x2_2
+bet: 20
+money before: 1500
+win: 33.33
+money after: 1533
+best: 33
+
+[x5 x5 x3 x5 for 370]
+reels: x5 x5 x3 x5
+bet: 370
+money before: 1500
+win: 925.00
+money after: 2425
+best: 925
+
+[x4 x4 x4 x4 for 300]
+reels: x4 x4 x4 x4
+bet: 300
+money before: 1500
+win: 1200.00
+money after: 2700
+best: 1200
+
+[x4 x4 x2_2 x4 for 190]
+reels: x4 x4 x2_2 x4
+bet: 190
+money before: 1500
+win: 380.00
+money after: 1880
+best: 380
+
+[x4 x5 x4 x4 for 300]
+reels: x4 x5 x4 x4
+bet: 300
+money before: 1500
+win: 600.00
+money after: 2100
+best: 600
+
+[x2_2 x4 x2_2 x4 for 430]
+reels: x2_2 x4 x2_2 x4
+bet: 430
+money before: 1500
+win: 860.00
+money after: 2360
+best: 859
+
+[x5 x2_2 x4 x4 for 20]
+reels: x5 x2_2 x4 x4
+bet: 20
+money before: 1500
+win: 26.67
+money after: 1527
+best: 26
+
+[x4 x4 x5 x5 for 1500]
+reels: x4 x4 x5 x5
+bet: 1500
+money before: 1500
+win: 4500.00
+money after: 6000
+best: 4500
+
+[x2_2 x4 x2_2 x2_2 for 330]
+reels: x2_2 x4 x2_2 x2_2
+bet: 330
+money before: 1500
+win: 330.00
+money after: 1830
+best: 330
+
+[x2_2 x2_2 x5 x4 for 230]
+reels: x2_2 x2_2 x5 x4
+bet: 230
+money before: 1500
+win: 153.33
+money after: 1653
+best: 153
+
+[x2_2 x4 x5 x5 for 800]
+reels: x2_2 x4 x5 x5
+bet: 800
+money before: 1500
+win: 1333.33
+money after: 2833
+best: 1333
+
+[x5 x5 x5 x4 for 130]
+reels: x5 x5 x5 x4
+bet: 130
+money before: 1500
+win: 325.00
+money after: 1825
+best: 325
+
+[x2_2 x2_2 x2_2 x2_2 for 190]
+reels: x2_2 x2_2 x2_2 x2_2
+bet: 190
+money before: 1500
+win: 380.00
+money after: 1880
+best: 380
+
+[x2_2 x2_2 x2_2 x5 for 300]
+reels: x2_2 x2_2 x2_2 x5
+bet: 300
+money before: 1500
+win: 300.00
+money after: 1800
+best: 300
+
+[x5 x2_2 x2_2 x5 for 230]
+reels: x5 x2_2 x2_2 x5
+bet: 230
+money before: 1500
+win: 536.67
+money after: 2037
+best: 536
+
+[x5 x5 x2_2 x5 for 190]
+reels: x5 x5 x2_2 x5
+bet: 190
+money before: 1500
+win: 475.00
+money after: 1975
+best: 475
+
+[x5 x5 x5 x5 for 10]
+reels: x5 x5 x5 x5
+bet: 10
+money before: 1500
+win: 50.00
+money after: 1550
+best: 50
+
+[game 0]
+spin: 360 on x4 x2_2 x4 x2 wins 480.00, money 1980, best 480
+spin: 640 on x5 x5 x3 x2_2 wins 1066.67, money 3047, best 1066
+spin: 460 on x4 x2 x2_2 x3 wins 0, money 2587, best 1066
+spin: 20 on x5 x4 x3 wins 0, money 2567, best 1066
+spin: 430 on x5 x2_2 x2_2 x2_2 wins 430.00, money 2997, best 1066
+spin: 460 on x2 x3 wins 0, money 2537, best 1066
+spin: 820 on x4 x4 wins 1093.33, money 3630, best 1093
+spin: 30 on x2_2 x5 wins 0, money 3600, best 1093
+spin: 360 on x4 x2 x5 x3 wins 0, money 3240, best 1093
+spin: 690 on x2 x3 wins 0, money 2550, best 1093
+spin: 430 on x2_2 x3 wins 0, money 2120, best 1093
+spin: 220 on x4 x2 x5 x2_2 wins 0, money 1900, best 1093
+spin: 460 on x5 x5 x3 x2 wins 766.67, money 2667, best 1093
+spin: 40 on x2_2 x2 x3 wins 0, money 2627, best 1093
+spin: 710 on x5 x3 x2_2 x4 wins 0, money 1917, best 1093
+spin: 220 on x4 x5 x2_2 wins 0, money 1697, best 1093
+spin: 170 on x4 x4 x2 wins 226.67, money 1923, best 1093
+spin: 630 on x2 x2_2 wins 0, money 1293, best 1093
+spin: 240 on x2_2 x3 x4 wins 0, money 1053, best 1093
+spin: 180 on x2_2 x4 x3 x5 wins 0, money 873, best 1093
+spin: 20 on x2 x5 x5 wins 33.33, money 907, best 1093
+spin: 250 on x2_2 x5 x2 wins 0, money 657, best 1093
+spin: 170 on x5 x4 x2_2 x4 wins 226.67, money 883, best 1093
+spin: 220 on x4 x3 x2 wins 0, money 663, best 1093
+spin: 180 on x4 x5 wins 0, money 483, best 1093
+spin: 130 on x2 x5 x3 x2 wins 86.67, money 570, best 1093
+spin: 160 on x3 x2_2 wins 0, money 410, best 1093
+spin: 90 on x3 x5 x3 x4 wins 90.00, money 500, best 1093
+spin: 160 on x5 x4 wins 0, money 340, best 1093
+spin: 60 on x2_2 x5 x5 x5 wins 150.00, money 490, best 1093
+spin: 90 on x5 x5 wins 150.00, money 640, best 1093
+spin: 50 on x3 x3 x5 x2 wins 50.00, money 690, best 1093
+spin: 220 on x4 x4 wins 293.33, money 983, best 1093
+spin: 120 on x4 x5 wins 0, money 863, best 1093
+spin: 230 on x3 x2_2 x3 wins 230.00, money 1093, best 1093
+spin: 120 on x2 x3 x3 x2_2 wins 120.00, money 1213, best 1093
+spin: 400 on x5 x2 x4 wins 0, money 813, best 1093
+spin: 80 on x4 x5 x2 x2_2 wins 0, money 733, best 1093
+spin: 220 on x2_2 x3 x4 x3 wins 220.00, money 953, best 1093
+spin: 250 on x2 x2_2 x2 x2 wins 250.00, money 1203, best 1093
+
+[game 1]
+spin: 70 on x5 x4 x4 wins 93.33, money 1593, best 93
+spin: 490 on x3 x5 wins 0, money 1103, best 93
+spin: 130 on x2_2 x2_2 wins 86.67, money 1190, best 93
+spin: 160 on x3 x3 wins 160.00, money 1350, best 160
+spin: 430 on x3 x4 x3 wins 430.00, money 1780, best 430
+spin: 350 on x2_2 x2_2 x4 wins 233.33, money 2013, best 430
+spin: 270 on x2_2 x5 x5 wins 450.00, money 2463, best 450
+spin: 620 on x3 x3 wins 620.00, money 3083, best 620
+spin: 150 on x4 x5 wins 0, money 2933, best 620
+spin: 890 on x2 x3 wins 0, money 2043, best 620
+spin: 270 on x2_2 x3 x2_2 x2 wins 180.00, money 2223, best 620
+spin: 710 on x4 x4 wins 946.67, money 3170, best 946
+spin: 950 on x2_2 x2 x2_2 wins 633.33, money 3803, best 946
+spin: 670 on x4 x4 x2_2 wins 893.33, money 4697, best 946
+spin: 360 on x3 x5 wins 0, money 4337, best 946
+spin: 570 on x2_2 x2_2 x5 wins 380.00, money 4717, best 946
+spin: 1520 on x5 x4 wins 0, money 3197, best 946
+spin: 970 on x2 x2_2 x2_2 wins 646.67, money 3843, best 946
+spin: 890 on x5 x5 x2 x4 wins 1483.33, money 5327, best 1483
+spin: 760 on x2 x5 wins 0, money 4567, best 1483
+spin: 110 on x5 x2_2 wins 0, money 4457, best 1483
+spin: 1450 on x2_2 x5 wins 0, money 3007, best 1483
+spin: 590 on x2_2 x5 x2 x3 wins 0, money 2417, best 1483
+spin: 410 on x2 x2 wins 273.33, money 2690, best 1483
+spin: 510 on x3 x5 wins 0, money 2180, best 1483
+spin: 330 on x2 x2 wins 220.00, money 2400, best 1483
+spin: 780 on x2 x4 x3 x4 wins 1040.00, money 3440, best 1483
+spin: 610 on x4 x2_2 wins 0, money 2830, best 1483
+spin: 890 on x2_2 x3 wins 0, money 1940, best 1483
+spin: 410 on x2 x2_2 x3 wins 0, money 1530, best 1483
+spin: 440 on x2_2 x3 wins 0, money 1090, best 1483
+spin: 80 on x2_2 x5 x2_2 x2_2 wins 80.00, money 1170, best 1483
+spin: 340 on x2_2 x3 wins 0, money 830, best 1483
+spin: 130 on x2 x5 x2_2 x3 wins 0, money 700, best 1483
+spin: 100 on x5 x4 wins 0, money 600, best 1483
+spin: 130 on x5 x2 x4 wins 0, money 470, best 1483
+spin: 100 on x3 x5 x2 x5 wins 166.67, money 637, best 1483
+spin: 130 on x5 x2 wins 0, money 507, best 1483
+spin: 60 on x2_2 x2 x2 wins 40.00, money 547, best 1483
+spin: 140 on x2 x3 x3 wins 140.00, money 687, best 1483
+
+[game 2]
+spin: 40 on x3 x5 x4 wins 0, money 1460, best 0
+spin: 240 on x4 x3 wins 0, money 1220, best 0
+spin: 30 on x5 x2 wins 0, money 1190, best 0
+spin: 290 on x2 x4 x2_2 x5 wins 0, money 900, best 0
+spin: 210 on x3 x2_2 wins 0, money 690, best 0
+spin: 20 on x2 x3 x2 wins 13.33, money 703, best 13
+spin: 90 on x2 x4 wins 0, money 613, best 13
+spin: 200 on x2 x2_2 x4 x2 wins 133.33, money 747, best 133
+spin: 230 on x5 x3 x5 x5 wins 575.00, money 1322, best 575
+spin: 380 on x3 x2_2 x2 x5 wins 0, money 942, best 575
+spin: 120 on x5 x2_2 wins 0, money 822, best 575
+spin: 150 on x3 x2 wins 0, money 672, best 575
+spin: 10 on x2_2 x5 x2 wins 0, money 662, best 575
+spin: 150 on x5 x3 x3 x3 wins 225.00, money 887, best 575
+spin: 60 on x3 x5 x4 x2_2 wins 0, money 827, best 575
+spin: 90 on x3 x2_2 x2 x2 wins 60.00, money 887, best 575
+spin: 120 on x3 x5 wins 0, money 767, best 575
+spin: 170 on x2_2 x3 wins 0, money 597, best 575
+spin: 110 on x2_2 x5 wins 0, money 487, best 575
+spin: 40 on x2 x2_2 wins 0, money 447, best 575
+spin: 70 on x2_2 x2_2 x5 x4 wins 46.67, money 493, best 575
+spin: 120 on x5 x2 wins 0, money 373, best 575
+spin: 150 on x3 x2 x2_2 wins 0, money 223, best 575
+spin: 20 on x5 x5 x5 wins 50.00, money 273, best 575
+spin: 50 on x5 x2 x2 wins 33.33, money 307, best 575
+spin: 80 on x3 x2_2 x5 x2 wins 0, money 227, best 575
+spin: 20 on x2_2 x3 x5 x5 wins 33.33, money 260, best 575
+spin: 80 on x2 x3 wins 0, money 180, best 575
+spin: 10 on x5 x4 x3 x2_2 wins 0, money 170, best 575
+spin: 40 on x2_2 x5 wins 0, money 130, best 575
+spin: 70 on x2_2 x2 wins 0, money 60, best 575
+spin: 10 on x2 x2 x3 x4 wins 6.67, money 67, best 575
+spin: 40 on x2_2 x4 wins 0, money 27, best 575
+spin: 10 on x4 x4 x2_2 wins 13.33, money 40, best 575
+spin: 10 on x4 x4 x3 wins 13.33, money 53, best 575
+spin: 40 on x5 x2 x3 x3 wins 40.00, money 93, best 575
+spin: 70 on x2_2 x3 x4 wins 0, money 23, best 575
+spin: 10 on x3 x2_2 wins 0, money 13, best 575
+spin: 10 on x4 x5 x2_2 x3 wins 0, money 3, best 575
+
+[game 3]
+spin: 1410 on x5 x5 x2_2 wins 2350.00, money 3850, best 2350
+spin: 3560 on x4 x2_2 x3 wins 0, money 290, best 2350
+spin: 60 on x4 x2 x5 x3 wins 0, money 230, best 2350
+spin: 100 on x2_2 x5 wins 0, money 130, best 2350
+spin: 30 on x2_2 x2_2 x2 wins 20.00, money 150, best 2350
+spin: 100 on x2 x5 x5 wins 166.67, money 317, best 2350
+spin: 130 on x4 x2_2 x3 x5 wins 0, money 187, best 2350
+spin: 170 on x5 x5 x4 wins 283.33, money 470, best 2350
+spin: 230 on x5 x3 x2 wins 0, money 240, best 2350
+spin: 140 on x2_2 x2_2 x5 x4 wins 93.33, money 333, best 2350
+spin: 170 on x5 x2_2 x4 x2 wins 0, money 163, best 2350
+spin: 40 on x3 x3 wins 40.00, money 203, best 2350
+spin: 160 on x2_2 x2_2 x3 x2_2 wins 160.00, money 363, best 2350
+spin: 330 on x4 x2 wins 0, money 33, best 2350
+spin: 30 on x2 x2 wins 20.00, money 53, best 2350
+spin: 30 on x2 x2_2 x5 wins 0, money 23, best 2350
+
+[game 4]
+spin: 1140 on x2 x5 x2_2 wins 0, money 360, best 0
+spin: 90 on x2 x2_2 wins 0, money 270, best 0
+spin: 140 on x2_2 x2_2 wins 93.33, money 363, best 93
+spin: 40 on x2_2 x4 x2 wins 0, money 323, best 93
+spin: 70 on x3 x2_2 x2 wins 0, money 253, best 93
+spin: 100 on x5 x5 x3 x2_2 wins 166.67, money 420, best 166
+spin: 70 on x3 x2 x3 wins 70.00, money 490, best 166
+spin: 390 on x4 x4 x2_2 x2 wins 520.00, money 1010, best 520
+spin: 890 on x4 x2 wins 0, money 120, best 520
+spin: 70 on x2 x5 x5 x4 wins 116.67, money 237, best 520
+spin: 110 on x5 x5 x4 wins 183.33, money 420, best 520
+spin: 150 on x5 x5 x3 x5 wins 375.00, money 795, best 520
+spin: 540 on x2 x5 x5 wins 900.00, money 1695, best 900
+spin: 650 on x2_2 x4 x2_2 x4 wins 1300.00, money 2995, best 1300
+spin: 1070 on x5 x2_2 x3 x4 wins 0, money 1925, best 1300
+spin: 1330 on x4 x4 x2 wins 1773.33, money 3698, best 1773
+spin: 3110 on x2 x3 wins 0, money 588, best 1773
+spin: 390 on x4 x4 x2 x4 wins 780.00, money 1368, best 1773
+spin: 1040 on x2_2 x5 x2_2 x5 wins 2426.67, money 3795, best 2426
+spin: 1930 on x2 x4 x2_2 x2_2 wins 1286.67, money 5082, best 2426
+spin: 3000 on x5 x2_2 x4 wins 0, money 2082, best 2426
+spin: 40 on x2_2 x4 x4 wins 53.33, money 2135, best 2426
+spin: 2010 on x2 x4 x2_2 wins 0, money 125, best 2426
+spin: 80 on x5 x2 wins 0, money 45, best 2426
+spin: 30 on x5 x2 x2 x4 wins 20.00, money 65, best 2426
+spin: 60 on x2_2 x4 x4 wins 80.00, money 145, best 2426
+spin: 10 on x3 x2 wins 0, money 135, best 2426
+spin: 40 on x3 x2 wins 0, money 95, best 2426
+spin: 70 on x5 x2_2 x2 x5 wins 116.67, money 212, best 2426
+spin: 180 on x5 x2 x4 x3 wins 0, money 32, best 2426
+spin: 10 on x3 x2 x2 wins 6.67, money 38, best 2426
+spin: 10 on x5 x2_2 wins 0, money 28, best 2426
+spin: 10 on x2_2 x5 wins 0, money 18, best 2426
+spin: 10 on x2_2 x4 x5 wins 0, money 8, best 2426
+
+[game 5]
+spin: 1130 on x2 x2_2 wins 0, money 370, best 0
+spin: 200 on x4 x5 wins 0, money 170, best 0
+spin: 60 on x2_2 x2 x2 x2_2 wins 80.00, money 250, best 80
+spin: 190 on x2_2 x2_2 x3 wins 126.67, money 377, best 126
+spin: 10 on x2 x3 x2_2 wins 0, money 367, best 126
+spin: 130 on x2_2 x5 x5 wins 216.67, money 583, best 216
+spin: 100 on x4 x3 wins 0, money 483, best 216
+spin: 450 on x2 x2 x3 wins 300.00, money 783, best 300
+spin: 600 on x2 x4 x2_2 wins 0, money 183, best 300
+spin: 30 on x4 x5 wins 0, money 153, best 300
+spin: 110 on x4 x5 wins 0, money 43, best 300
+spin: 20 on x4 x4 wins 26.67, money 70, best 300
+spin: 50 on x5 x5 x2 wins 83.33, money 153, best 300
+spin: 140 on x2 x3 x2_2 x5 wins 0, money 13, best 300
+spin: 10 on x3 x3 wins 10.00, money 23, best 300
+spin: 10 on x4 x2 x2_2 x4 wins 13.33, money 37, best 300
+spin: 10 on x2_2 x4 x3 x3 wins 10.00, money 47, best 300
+spin: 40 on x2_2 x2 x5 wins 0, money 7, best 300

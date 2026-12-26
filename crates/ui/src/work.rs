@@ -126,6 +126,11 @@ pub struct Place {
 impl Place {
     /// How many there can be at once, with the first screen.
     pub const MOST: usize = 4;
+
+    /// Where it is in a list with one thing for each of them, the first screen first.
+    pub(crate) const fn index(self) -> usize {
+        if self.opening == 0 { 0 } else { self.at + 1 }
+    }
 }
 
 /// What a work says while it goes on, and at its end.

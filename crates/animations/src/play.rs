@@ -112,9 +112,10 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         self.tools.clock.now() as u32
     }
 
+    /// It is no secret, so the clock does where there are no numbers for a moment.
     fn chance(&self) -> [u8; 4] {
-        let mut bytes = [0; 4];
-        self.tools.random.fill(&mut bytes);
+        let mut bytes = self.now().to_le_bytes();
+        let _ = self.tools.random.fill(&mut bytes);
         bytes
     }
 

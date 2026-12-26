@@ -19,7 +19,7 @@ use oxiflipper_ports::codes::{
     SubReader,
 };
 use oxiflipper_ports::{
-    Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Random, Saving, Stop, Stopped, Untuned,
+    Barred, Clock, Files, Folder, Gps, NoneLeft, Path, Permit, Radio, Random, Saving, Stop, Stopped, Untuned,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File};
@@ -337,6 +337,14 @@ enum Trouble {
     Late,
     /// No remote of its kind can be so.
     Invalid,
+    /// There are no numbers by chance now. More come by themselves.
+    NoChance,
+}
+
+impl From<NoneLeft> for Trouble {
+    fn from(NoneLeft: NoneLeft) -> Self {
+        Self::NoChance
+    }
 }
 
 impl From<Error> for Trouble {
@@ -391,6 +399,7 @@ impl Trouble {
             Self::Unasked => (None, ProblemCode::Refused),
             Self::Late => (None, ProblemCode::Failed),
             Self::Invalid => (None, ProblemCode::Invalid),
+            Self::NoChance => (None, ProblemCode::Busy),
         };
         if let Some(found) = found {
             tell.fact(found).await;

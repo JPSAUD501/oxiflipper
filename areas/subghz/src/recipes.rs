@@ -5,7 +5,7 @@
 //! What is chance in a number and what every remote of that kind has there are those of upstream (Read,
 //! `applications/main/subghz/helpers/subghz_gen_info.c`), so that a receiver takes this remote as it takes that one.
 
-use oxiflipper_ports::Random;
+use oxiflipper_ports::{NoneLeft, Random};
 use oxiflipper_ports::codes::{Code, Codes, Extra, New, Owner, Pace, Preset, Protocol, Radio, Refused, Remote, Secret};
 use oxiflipper_protocol::oxi::{ProblemCode, SubghzKind, SubghzMaker};
 use oxiflipper_ui::{Both, Choice, Stays};
@@ -520,14 +520,14 @@ impl Model {
 }
 
 impl Dice {
-    fn roll(self, random: &dyn Random) -> u64 {
+    fn roll(self, random: &dyn Random) -> Result<u64, NoneLeft> {
         let mut bytes = [0; 8];
-        random.fill(&mut bytes);
+        random.fill(&mut bytes)?;
         let number = u64::from_le_bytes(bytes);
-        match self {
+        Ok(match self {
             Self::Bits { chance, always } => number & chance | always,
             Self::UpTo(last) => number % (last + 1),
-        }
+        })
     }
 }
 
@@ -557,17 +557,20 @@ impl Recipe {
     }
 
     /// Numbers that no other remote has, as far as chance goes.
-    pub fn roll(&self, codes: &dyn Codes, random: &dyn Random) -> Numbers {
-        match self.begins {
+    pub fn roll(&self, codes: &dyn Codes, random: &dyn Random) -> Result<Numbers, NoneLeft> {
+        Ok(match self.begins {
             Begins::Code(dice, _) => {
-                let key = dice.roll(random);
+                let key = dice.roll(random)?;
                 Numbers { first: self.whole(codes, key).map_or(key, |code| code.key()), ..Numbers::default() }
             }
             Begins::Remote { serial, button, counter, seed } => {
-                let seed = seed.map_or(0, |bits| Dice::Bits { chance: bits.into(), always: 0 }.roll(random) as u32);
-                Numbers { first: serial.roll(random), button, counter, seed }
+                let seed = match seed {
+                    Some(bits) => Dice::Bits { chance: bits.into(), always: 0 }.roll(random)? as u32,
+                    None => 0,
+                };
+                Numbers { first: serial.roll(random)?, button, counter, seed }
             }
-        }
+        })
     }
 
     /// The numbers that a person can type, with how many hexadecimal digits each has.

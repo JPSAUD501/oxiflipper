@@ -30,12 +30,20 @@ class NoEmulator(Exception):
 
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
-    `given` are options of its `run`.
+    `given` are options of its `run`. `flash` is what the chip had before, from `off`, and `parts` are options of QEMU.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
 
-    def __init__(self, firmware: Path, emulator: Path, *given: str, counts: bool = True):
+    def __init__(
+        self,
+        firmware: Path,
+        emulator: Path,
+        *given: str,
+        counts: bool = True,
+        flash: bytes | None = None,
+        parts: tuple[str, ...] = (),
+    ):
         if why := complaint(emulator):
             raise NoEmulator(why)
         sys.path.insert(0, str(emulator / "scripts"))
@@ -44,12 +52,17 @@ class Trial:
         self.emulator = emulator
         self.device = emulator / "devices" / self.name
         shutil.rmtree(self.device, ignore_errors=True)
+        if flash is not None:
+            self.device.mkdir(parents=True)
+            (self.device / "flash.img").write_bytes(flash)
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
         call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
         if counts:
-            call += ["--", "-icount", "shift=4,sleep=off"]
+            parts = "-icount", "shift=4,sleep=off", *parts
+        if parts:
+            call += ["--", *parts]
         with self.said.open("wb") as output:
             self.process = subprocess.Popen(
                 call, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True
@@ -61,13 +74,19 @@ class Trial:
     def __enter__(self) -> "Trial":
         return self
 
-    def __exit__(self, *_) -> None:
+    def off(self) -> bytes:
+        """At once, as when the battery comes out. It gives what is in the flash then."""
         if self.monitor:
             self.monitor.close()
         # An emulator that hangs does not end when it is asked to.
         with suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGKILL)
         self.process.wait()
+        flash = self.device / "flash.img"
+        return flash.read_bytes() if flash.exists() else b""
+
+    def __exit__(self, *_) -> None:
+        self.off()
         shutil.rmtree(self.device, ignore_errors=True)
         self.scratch.cleanup()
 

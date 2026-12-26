@@ -2,31 +2,77 @@
 
 //! Every part that more than one driver uses, each with its own turns.
 
-#![expect(dead_code, reason = "no driver yet for the radios, the header and the card")]
+#![expect(dead_code, reason = "no driver yet for the radios and the header")]
 
 use embassy_stm32::{
     Peri,
-    gpio::{AfType, Flex, Level, Output, OutputOpenDrain, OutputType, Pull, Speed},
-    pac,
+    gpio::{AfType, Flex, Level, Output, OutputOpenDrain, OutputType, Pin, Pull, Speed},
+    pac::{self, vrefbuf::vals::Hiz},
     peripherals::*,
 };
 
 use crate::{
     bench::{Bench, Silent},
+    bluetooth::Bluetooth,
     bus::Bus,
+    flash::Flash,
+    random::Random,
+    second_core::SecondCore,
+    secrets::Secrets,
     turns::{Rest, Turns, close, hold, reset, stop},
+    usb::Cable,
 };
 
 /// Whoever needs two of them at once takes them from the top down, so that no two wait for each other.
 pub struct Shared {
     pub bench: Turns<Bench>,
+    pub header: Turns<HeaderPins>,
+    pub cable: Cable,
     pub serial: Turns<Serial>,
     pub low_power_serial: Turns<LowPowerSerial>,
     pub probe: Turns<Probe>,
     pub speaker: Turns<Speaker>,
+    pub motor: Turns<Motor>,
     pub supply: Turns<Supply>,
     pub display_and_card: Turns<DisplayAndCard>,
+    pub secrets: Secrets,
+    pub flash: Flash,
+    pub random: Random,
+    pub second_core: SecondCore,
+    /// Apart, because it is most of what has to be moved to its place while the device starts.
+    pub bluetooth: &'static Bluetooth,
     pub bus: Bus,
+}
+
+/// The pins of the header that no serial port and no probe has, by the names that are printed on the device, and what only
+/// they have. Apart from the bench, so that one can stay high while a radio works. Edges on B2, pulses on A7 and SPI take
+/// the bench as well, and edges on A7 the serial port. A6, B3 and C3 have no interrupt, because their lines are the keys'.
+pub struct HeaderPins {
+    pub a7: Peri<'static, PA7>,
+    pub a6: Peri<'static, PA6>,
+    pub a4: Peri<'static, PA4>,
+    pub line_4: Peri<'static, EXTI4>,
+    pub b3: Peri<'static, PB3>,
+    pub b2: Peri<'static, PB2>,
+    pub c3: Peri<'static, PC3>,
+
+    /// Makes the pulses on A4.
+    pub low_power_timer_2: Peri<'static, LPTIM2>,
+    pub converter: Peri<'static, ADC1>,
+    /// The voltage that the converter compares with.
+    pub reference: Peri<'static, VREFBUF>,
+}
+
+impl Rest for HeaderPins {
+    fn rest(&mut self) {
+        close([4]);
+        reset(&mut self.low_power_timer_2);
+        reset(&mut self.converter);
+        pac::VREFBUF.csr().write(|w| {
+            w.set_envr(false);
+            w.set_hiz(Hiz::HighZ);
+        });
+    }
 }
 
 /// TX and RX of the header, with what it takes to use both at once. Apart from the bench, so that a GPS can tell a radio
@@ -92,13 +138,34 @@ impl Rest for Probe {
 /// No current goes through it while the pin is low.
 pub struct Speaker {
     pub timer: Peri<'static, TIM16>,
+    /// Brings it samples, or the pulses that a radio hears.
+    pub dma: Peri<'static, DMA1_CH2>,
     pub pin: Silent<PB8>,
 }
 
 impl Rest for Speaker {
     fn rest(&mut self) {
+        stop(pac::DMA1, [1]);
         reset(&mut self.timer);
         self.pin.rest();
+    }
+}
+
+/// It vibrates while the pin is high. With LEDs of any color behind the display, the pin is their wire instead.
+pub struct Motor(pub Flex<'static>);
+
+impl Motor {
+    pub fn new(pin: Peri<'static, impl Pin>) -> Self {
+        let mut motor = Self(Flex::new(pin));
+        motor.rest();
+        motor
+    }
+}
+
+impl Rest for Motor {
+    fn rest(&mut self) {
+        self.0.set_low();
+        self.0.set_as_output(Speed::Low);
     }
 }
 

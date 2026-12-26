@@ -134,8 +134,8 @@ impl<'r> Stage<'r> {
     fn new(room: &'r Room) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.device.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            let storage = RefCell::new(Storage::new(room.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("a card") });
         tasks.settle();
@@ -780,7 +780,7 @@ fn every_kind_of_new_remote_is_heard_as_itself_with_the_numbers_it_was_given() {
             };
             assert_eq!(parts_of(&same, &secret), Some(remote), "{what}");
         };
-        let numbers = recipe.roll(codes, &random);
+        let numbers = recipe.roll(codes, &random).expect("there is always one");
         is_heard(numbers);
         // The largest that can be typed for each is one that it can have, or the keyboard does not take it.
         for (part, digits) in recipe.parts() {
@@ -855,7 +855,7 @@ fn a_new_remote_gets_what_only_the_old_one_of_its_gate_says() {
     let new = |stage: &mut Stage<'_>, maker: &str, protocol, name: &str| {
         let is_it = |model: &Model| model.brand().name() == maker && model.recipe().protocol == protocol;
         let model = Model::all().find(is_it).expect("it can be made");
-        let numbers = model.recipe().roll(&Engine::default(), &room.device.random);
+        let numbers = model.recipe().roll(&Engine::default(), &room.device.random).expect("there is always one");
         assert_eq!(stage.does(save(What::New { model, numbers }, name)), (Ok(()), vec![]));
         numbers
     };

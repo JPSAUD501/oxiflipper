@@ -1,0 +1,2713 @@
+# Yatzee: what every five dice are worth in each box, and whole games.
+# Made by tools/codes/dice.py, from Momentum-Apps 85b0cdb.
+
+[11111]
+boxes: 5 0 0 0 0 0 5 5 0 0 0 5 50
+
+[11112]
+boxes: 4 2 0 0 0 0 6 6 25 0 0 6 0
+
+[11113]
+boxes: 4 0 3 0 0 0 7 7 25 0 0 7 0
+
+[11114]
+boxes: 4 0 0 4 0 0 8 8 25 0 0 8 0
+
+[11115]
+boxes: 4 0 0 0 5 0 9 9 25 0 0 9 0
+
+[11116]
+boxes: 4 0 0 0 0 6 10 10 25 0 0 10 0
+
+[11122]
+boxes: 3 4 0 0 0 0 7 0 25 0 0 7 0
+
+[11123]
+boxes: 3 2 3 0 0 0 8 0 25 0 0 8 0
+
+[11124]
+boxes: 3 2 0 4 0 0 9 0 25 0 0 9 0
+
+[11125]
+boxes: 3 2 0 0 5 0 10 0 25 0 0 10 0
+
+[11126]
+boxes: 3 2 0 0 0 6 11 0 25 0 0 11 0
+
+[11133]
+boxes: 3 0 6 0 0 0 9 0 25 0 0 9 0
+
+[11134]
+boxes: 3 0 3 4 0 0 10 0 25 0 0 10 0
+
+[11135]
+boxes: 3 0 3 0 5 0 11 0 25 0 0 11 0
+
+[11136]
+boxes: 3 0 3 0 0 6 12 0 25 0 0 12 0
+
+[11144]
+boxes: 3 0 0 8 0 0 11 0 25 0 0 11 0
+
+[11145]
+boxes: 3 0 0 4 5 0 12 0 25 0 0 12 0
+
+[11146]
+boxes: 3 0 0 4 0 6 13 0 25 0 0 13 0
+
+[11155]
+boxes: 3 0 0 0 10 0 13 0 25 0 0 13 0
+
+[11156]
+boxes: 3 0 0 0 5 6 14 0 25 0 0 14 0
+
+[11166]
+boxes: 3 0 0 0 0 12 15 0 25 0 0 15 0
+
+[11222]
+boxes: 2 6 0 0 0 0 8 0 25 0 0 8 0
+
+[11223]
+boxes: 2 4 3 0 0 0 0 0 0 0 0 9 0
+
+[11224]
+boxes: 2 4 0 4 0 0 0 0 0 0 0 10 0
+
+[11225]
+boxes: 2 4 0 0 5 0 0 0 0 0 0 11 0
+
+[11226]
+boxes: 2 4 0 0 0 6 0 0 0 0 0 12 0
+
+[11233]
+boxes: 2 2 6 0 0 0 0 0 0 0 0 10 0
+
+[11234]
+boxes: 2 2 3 4 0 0 0 0 0 30 0 11 0
+
+[11235]
+boxes: 2 2 3 0 5 0 0 0 0 0 0 12 0
+
+[11236]
+boxes: 2 2 3 0 0 6 0 0 0 0 0 13 0
+
+[11244]
+boxes: 2 2 0 8 0 0 0 0 0 0 0 12 0
+
+[11245]
+boxes: 2 2 0 4 5 0 0 0 0 0 0 13 0
+
+[11246]
+boxes: 2 2 0 4 0 6 0 0 0 0 0 14 0
+
+[11255]
+boxes: 2 2 0 0 10 0 0 0 0 0 0 14 0
+
+[11256]
+boxes: 2 2 0 0 5 6 0 0 0 0 0 15 0
+
+[11266]
+boxes: 2 2 0 0 0 12 0 0 0 0 0 16 0
+
+[11333]
+boxes: 2 0 9 0 0 0 11 0 25 0 0 11 0
+
+[11334]
+boxes: 2 0 6 4 0 0 0 0 0 0 0 12 0
+
+[11335]
+boxes: 2 0 6 0 5 0 0 0 0 0 0 13 0
+
+[11336]
+boxes: 2 0 6 0 0 6 0 0 0 0 0 14 0
+
+[11344]
+boxes: 2 0 3 8 0 0 0 0 0 0 0 13 0
+
+[11345]
+boxes: 2 0 3 4 5 0 0 0 0 0 0 14 0
+
+[11346]
+boxes: 2 0 3 4 0 6 0 0 0 0 0 15 0
+
+[11355]
+boxes: 2 0 3 0 10 0 0 0 0 0 0 15 0
+
+[11356]
+boxes: 2 0 3 0 5 6 0 0 0 0 0 16 0
+
+[11366]
+boxes: 2 0 3 0 0 12 0 0 0 0 0 17 0
+
+[11444]
+boxes: 2 0 0 12 0 0 14 0 25 0 0 14 0
+
+[11445]
+boxes: 2 0 0 8 5 0 0 0 0 0 0 15 0
+
+[11446]
+boxes: 2 0 0 8 0 6 0 0 0 0 0 16 0
+
+[11455]
+boxes: 2 0 0 4 10 0 0 0 0 0 0 16 0
+
+[11456]
+boxes: 2 0 0 4 5 6 0 0 0 0 0 17 0
+
+[11466]
+boxes: 2 0 0 4 0 12 0 0 0 0 0 18 0
+
+[11555]
+boxes: 2 0 0 0 15 0 17 0 25 0 0 17 0
+
+[11556]
+boxes: 2 0 0 0 10 6 0 0 0 0 0 18 0
+
+[11566]
+boxes: 2 0 0 0 5 12 0 0 0 0 0 19 0
+
+[11666]
+boxes: 2 0 0 0 0 18 20 0 25 0 0 20 0
+
+[12222]
+boxes: 1 8 0 0 0 0 9 9 0 0 0 9 0
+
+[12223]
+boxes: 1 6 3 0 0 0 10 0 25 0 0 10 0
+
+[12224]
+boxes: 1 6 0 4 0 0 11 0 25 0 0 11 0
+
+[12225]
+boxes: 1 6 0 0 5 0 12 0 25 0 0 12 0
+
+[12226]
+boxes: 1 6 0 0 0 6 13 0 25 0 0 13 0
+
+[12233]
+boxes: 1 4 6 0 0 0 0 0 0 0 0 11 0
+
+[12234]
+boxes: 1 4 3 4 0 0 0 0 0 30 0 12 0
+
+[12235]
+boxes: 1 4 3 0 5 0 0 0 0 0 0 13 0
+
+[12236]
+boxes: 1 4 3 0 0 6 0 0 0 0 0 14 0
+
+[12244]
+boxes: 1 4 0 8 0 0 0 0 0 0 0 13 0
+
+[12245]
+boxes: 1 4 0 4 5 0 0 0 0 0 0 14 0
+
+[12246]
+boxes: 1 4 0 4 0 6 0 0 0 0 0 15 0
+
+[12255]
+boxes: 1 4 0 0 10 0 0 0 0 0 0 15 0
+
+[12256]
+boxes: 1 4 0 0 5 6 0 0 0 0 0 16 0
+
+[12266]
+boxes: 1 4 0 0 0 12 0 0 0 0 0 17 0
+
+[12333]
+boxes: 1 2 9 0 0 0 12 0 0 0 0 12 0
+
+[12334]
+boxes: 1 2 6 4 0 0 0 0 0 30 0 13 0
+
+[12335]
+boxes: 1 2 6 0 5 0 0 0 0 0 0 14 0
+
+[12336]
+boxes: 1 2 6 0 0 6 0 0 0 0 0 15 0
+
+[12344]
+boxes: 1 2 3 8 0 0 0 0 0 30 0 14 0
+
+[12345]
+boxes: 1 2 3 4 5 0 0 0 0 30 40 15 0
+
+[12346]
+boxes: 1 2 3 4 0 6 0 0 0 30 0 16 0
+
+[12355]
+boxes: 1 2 3 0 10 0 0 0 0 0 0 16 0
+
+[12356]
+boxes: 1 2 3 0 5 6 0 0 0 0 0 17 0
+
+[12366]
+boxes: 1 2 3 0 0 12 0 0 0 0 0 18 0
+
+[12444]
+boxes: 1 2 0 12 0 0 15 0 0 0 0 15 0
+
+[12445]
+boxes: 1 2 0 8 5 0 0 0 0 0 0 16 0
+
+[12446]
+boxes: 1 2 0 8 0 6 0 0 0 0 0 17 0
+
+[12455]
+boxes: 1 2 0 4 10 0 0 0 0 0 0 17 0
+
+[12456]
+boxes: 1 2 0 4 5 6 0 0 0 0 0 18 0
+
+[12466]
+boxes: 1 2 0 4 0 12 0 0 0 0 0 19 0
+
+[12555]
+boxes: 1 2 0 0 15 0 18 0 0 0 0 18 0
+
+[12556]
+boxes: 1 2 0 0 10 6 0 0 0 0 0 19 0
+
+[12566]
+boxes: 1 2 0 0 5 12 0 0 0 0 0 20 0
+
+[12666]
+boxes: 1 2 0 0 0 18 21 0 0 0 0 21 0
+
+[13333]
+boxes: 1 0 12 0 0 0 13 13 0 0 0 13 0
+
+[13334]
+boxes: 1 0 9 4 0 0 14 0 25 0 0 14 0
+
+[13335]
+boxes: 1 0 9 0 5 0 15 0 25 0 0 15 0
+
+[13336]
+boxes: 1 0 9 0 0 6 16 0 25 0 0 16 0
+
+[13344]
+boxes: 1 0 6 8 0 0 0 0 0 0 0 15 0
+
+[13345]
+boxes: 1 0 6 4 5 0 0 0 0 0 0 16 0
+
+[13346]
+boxes: 1 0 6 4 0 6 0 0 0 0 0 17 0
+
+[13355]
+boxes: 1 0 6 0 10 0 0 0 0 0 0 17 0
+
+[13356]
+boxes: 1 0 6 0 5 6 0 0 0 0 0 18 0
+
+[13366]
+boxes: 1 0 6 0 0 12 0 0 0 0 0 19 0
+
+[13444]
+boxes: 1 0 3 12 0 0 16 0 0 0 0 16 0
+
+[13445]
+boxes: 1 0 3 8 5 0 0 0 0 0 0 17 0
+
+[13446]
+boxes: 1 0 3 8 0 6 0 0 0 0 0 18 0
+
+[13455]
+boxes: 1 0 3 4 10 0 0 0 0 0 0 18 0
+
+[13456]
+boxes: 1 0 3 4 5 6 0 0 0 30 0 19 0
+
+[13466]
+boxes: 1 0 3 4 0 12 0 0 0 0 0 20 0
+
+[13555]
+boxes: 1 0 3 0 15 0 19 0 0 0 0 19 0
+
+[13556]
+boxes: 1 0 3 0 10 6 0 0 0 0 0 20 0
+
+[13566]
+boxes: 1 0 3 0 5 12 0 0 0 0 0 21 0
+
+[13666]
+boxes: 1 0 3 0 0 18 22 0 0 0 0 22 0
+
+[14444]
+boxes: 1 0 0 16 0 0 17 17 0 0 0 17 0
+
+[14445]
+boxes: 1 0 0 12 5 0 18 0 25 0 0 18 0
+
+[14446]
+boxes: 1 0 0 12 0 6 19 0 25 0 0 19 0
+
+[14455]
+boxes: 1 0 0 8 10 0 0 0 0 0 0 19 0
+
+[14456]
+boxes: 1 0 0 8 5 6 0 0 0 0 0 20 0
+
+[14466]
+boxes: 1 0 0 8 0 12 0 0 0 0 0 21 0
+
+[14555]
+boxes: 1 0 0 4 15 0 20 0 0 0 0 20 0
+
+[14556]
+boxes: 1 0 0 4 10 6 0 0 0 0 0 21 0
+
+[14566]
+boxes: 1 0 0 4 5 12 0 0 0 0 0 22 0
+
+[14666]
+boxes: 1 0 0 4 0 18 23 0 0 0 0 23 0
+
+[15555]
+boxes: 1 0 0 0 20 0 21 21 0 0 0 21 0
+
+[15556]
+boxes: 1 0 0 0 15 6 22 0 25 0 0 22 0
+
+[15566]
+boxes: 1 0 0 0 10 12 0 0 0 0 0 23 0
+
+[15666]
+boxes: 1 0 0 0 5 18 24 0 0 0 0 24 0
+
+[16666]
+boxes: 1 0 0 0 0 24 25 25 0 0 0 25 0
+
+[22222]
+boxes: 0 10 0 0 0 0 10 10 0 0 0 10 50
+
+[22223]
+boxes: 0 8 3 0 0 0 11 11 25 0 0 11 0
+
+[22224]
+boxes: 0 8 0 4 0 0 12 12 25 0 0 12 0
+
+[22225]
+boxes: 0 8 0 0 5 0 13 13 25 0 0 13 0
+
+[22226]
+boxes: 0 8 0 0 0 6 14 14 25 0 0 14 0
+
+[22233]
+boxes: 0 6 6 0 0 0 12 0 25 0 0 12 0
+
+[22234]
+boxes: 0 6 3 4 0 0 13 0 25 0 0 13 0
+
+[22235]
+boxes: 0 6 3 0 5 0 14 0 25 0 0 14 0
+
+[22236]
+boxes: 0 6 3 0 0 6 15 0 25 0 0 15 0
+
+[22244]
+boxes: 0 6 0 8 0 0 14 0 25 0 0 14 0
+
+[22245]
+boxes: 0 6 0 4 5 0 15 0 25 0 0 15 0
+
+[22246]
+boxes: 0 6 0 4 0 6 16 0 25 0 0 16 0
+
+[22255]
+boxes: 0 6 0 0 10 0 16 0 25 0 0 16 0
+
+[22256]
+boxes: 0 6 0 0 5 6 17 0 25 0 0 17 0
+
+[22266]
+boxes: 0 6 0 0 0 12 18 0 25 0 0 18 0
+
+[22333]
+boxes: 0 4 9 0 0 0 13 0 25 0 0 13 0
+
+[22334]
+boxes: 0 4 6 4 0 0 0 0 0 0 0 14 0
+
+[22335]
+boxes: 0 4 6 0 5 0 0 0 0 0 0 15 0
+
+[22336]
+boxes: 0 4 6 0 0 6 0 0 0 0 0 16 0
+
+[22344]
+boxes: 0 4 3 8 0 0 0 0 0 0 0 15 0
+
+[22345]
+boxes: 0 4 3 4 5 0 0 0 0 30 0 16 0
+
+[22346]
+boxes: 0 4 3 4 0 6 0 0 0 0 0 17 0
+
+[22355]
+boxes: 0 4 3 0 10 0 0 0 0 0 0 17 0
+
+[22356]
+boxes: 0 4 3 0 5 6 0 0 0 0 0 18 0
+
+[22366]
+boxes: 0 4 3 0 0 12 0 0 0 0 0 19 0
+
+[22444]
+boxes: 0 4 0 12 0 0 16 0 25 0 0 16 0
+
+[22445]
+boxes: 0 4 0 8 5 0 0 0 0 0 0 17 0
+
+[22446]
+boxes: 0 4 0 8 0 6 0 0 0 0 0 18 0
+
+[22455]
+boxes: 0 4 0 4 10 0 0 0 0 0 0 18 0
+
+[22456]
+boxes: 0 4 0 4 5 6 0 0 0 0 0 19 0
+
+[22466]
+boxes: 0 4 0 4 0 12 0 0 0 0 0 20 0
+
+[22555]
+boxes: 0 4 0 0 15 0 19 0 25 0 0 19 0
+
+[22556]
+boxes: 0 4 0 0 10 6 0 0 0 0 0 20 0
+
+[22566]
+boxes: 0 4 0 0 5 12 0 0 0 0 0 21 0
+
+[22666]
+boxes: 0 4 0 0 0 18 22 0 25 0 0 22 0
+
+[23333]
+boxes: 0 2 12 0 0 0 14 14 0 0 0 14 0
+
+[23334]
+boxes: 0 2 9 4 0 0 15 0 25 0 0 15 0
+
+[23335]
+boxes: 0 2 9 0 5 0 16 0 25 0 0 16 0
+
+[23336]
+boxes: 0 2 9 0 0 6 17 0 25 0 0 17 0
+
+[23344]
+boxes: 0 2 6 8 0 0 0 0 0 0 0 16 0
+
+[23345]
+boxes: 0 2 6 4 5 0 0 0 0 30 0 17 0
+
+[23346]
+boxes: 0 2 6 4 0 6 0 0 0 0 0 18 0
+
+[23355]
+boxes: 0 2 6 0 10 0 0 0 0 0 0 18 0
+
+[23356]
+boxes: 0 2 6 0 5 6 0 0 0 0 0 19 0
+
+[23366]
+boxes: 0 2 6 0 0 12 0 0 0 0 0 20 0
+
+[23444]
+boxes: 0 2 3 12 0 0 17 0 0 0 0 17 0
+
+[23445]
+boxes: 0 2 3 8 5 0 0 0 0 30 0 18 0
+
+[23446]
+boxes: 0 2 3 8 0 6 0 0 0 0 0 19 0
+
+[23455]
+boxes: 0 2 3 4 10 0 0 0 0 30 0 19 0
+
+[23456]
+boxes: 0 2 3 4 5 6 0 0 0 30 40 20 0
+
+[23466]
+boxes: 0 2 3 4 0 12 0 0 0 0 0 21 0
+
+[23555]
+boxes: 0 2 3 0 15 0 20 0 0 0 0 20 0
+
+[23556]
+boxes: 0 2 3 0 10 6 0 0 0 0 0 21 0
+
+[23566]
+boxes: 0 2 3 0 5 12 0 0 0 0 0 22 0
+
+[23666]
+boxes: 0 2 3 0 0 18 23 0 0 0 0 23 0
+
+[24444]
+boxes: 0 2 0 16 0 0 18 18 0 0 0 18 0
+
+[24445]
+boxes: 0 2 0 12 5 0 19 0 25 0 0 19 0
+
+[24446]
+boxes: 0 2 0 12 0 6 20 0 25 0 0 20 0
+
+[24455]
+boxes: 0 2 0 8 10 0 0 0 0 0 0 20 0
+
+[24456]
+boxes: 0 2 0 8 5 6 0 0 0 0 0 21 0
+
+[24466]
+boxes: 0 2 0 8 0 12 0 0 0 0 0 22 0
+
+[24555]
+boxes: 0 2 0 4 15 0 21 0 0 0 0 21 0
+
+[24556]
+boxes: 0 2 0 4 10 6 0 0 0 0 0 22 0
+
+[24566]
+boxes: 0 2 0 4 5 12 0 0 0 0 0 23 0
+
+[24666]
+boxes: 0 2 0 4 0 18 24 0 0 0 0 24 0
+
+[25555]
+boxes: 0 2 0 0 20 0 22 22 0 0 0 22 0
+
+[25556]
+boxes: 0 2 0 0 15 6 23 0 25 0 0 23 0
+
+[25566]
+boxes: 0 2 0 0 10 12 0 0 0 0 0 24 0
+
+[25666]
+boxes: 0 2 0 0 5 18 25 0 0 0 0 25 0
+
+[26666]
+boxes: 0 2 0 0 0 24 26 26 0 0 0 26 0
+
+[33333]
+boxes: 0 0 15 0 0 0 15 15 0 0 0 15 50
+
+[33334]
+boxes: 0 0 12 4 0 0 16 16 25 0 0 16 0
+
+[33335]
+boxes: 0 0 12 0 5 0 17 17 25 0 0 17 0
+
+[33336]
+boxes: 0 0 12 0 0 6 18 18 25 0 0 18 0
+
+[33344]
+boxes: 0 0 9 8 0 0 17 0 25 0 0 17 0
+
+[33345]
+boxes: 0 0 9 4 5 0 18 0 25 0 0 18 0
+
+[33346]
+boxes: 0 0 9 4 0 6 19 0 25 0 0 19 0
+
+[33355]
+boxes: 0 0 9 0 10 0 19 0 25 0 0 19 0
+
+[33356]
+boxes: 0 0 9 0 5 6 20 0 25 0 0 20 0
+
+[33366]
+boxes: 0 0 9 0 0 12 21 0 25 0 0 21 0
+
+[33444]
+boxes: 0 0 6 12 0 0 18 0 25 0 0 18 0
+
+[33445]
+boxes: 0 0 6 8 5 0 0 0 0 0 0 19 0
+
+[33446]
+boxes: 0 0 6 8 0 6 0 0 0 0 0 20 0
+
+[33455]
+boxes: 0 0 6 4 10 0 0 0 0 0 0 20 0
+
+[33456]
+boxes: 0 0 6 4 5 6 0 0 0 30 0 21 0
+
+[33466]
+boxes: 0 0 6 4 0 12 0 0 0 0 0 22 0
+
+[33555]
+boxes: 0 0 6 0 15 0 21 0 25 0 0 21 0
+
+[33556]
+boxes: 0 0 6 0 10 6 0 0 0 0 0 22 0
+
+[33566]
+boxes: 0 0 6 0 5 12 0 0 0 0 0 23 0
+
+[33666]
+boxes: 0 0 6 0 0 18 24 0 25 0 0 24 0
+
+[34444]
+boxes: 0 0 3 16 0 0 19 19 0 0 0 19 0
+
+[34445]
+boxes: 0 0 3 12 5 0 20 0 25 0 0 20 0
+
+[34446]
+boxes: 0 0 3 12 0 6 21 0 25 0 0 21 0
+
+[34455]
+boxes: 0 0 3 8 10 0 0 0 0 0 0 21 0
+
+[34456]
+boxes: 0 0 3 8 5 6 0 0 0 30 0 22 0
+
+[34466]
+boxes: 0 0 3 8 0 12 0 0 0 0 0 23 0
+
+[34555]
+boxes: 0 0 3 4 15 0 22 0 0 0 0 22 0
+
+[34556]
+boxes: 0 0 3 4 10 6 0 0 0 30 0 23 0
+
+[34566]
+boxes: 0 0 3 4 5 12 0 0 0 30 0 24 0
+
+[34666]
+boxes: 0 0 3 4 0 18 25 0 0 0 0 25 0
+
+[35555]
+boxes: 0 0 3 0 20 0 23 23 0 0 0 23 0
+
+[35556]
+boxes: 0 0 3 0 15 6 24 0 25 0 0 24 0
+
+[35566]
+boxes: 0 0 3 0 10 12 0 0 0 0 0 25 0
+
+[35666]
+boxes: 0 0 3 0 5 18 26 0 0 0 0 26 0
+
+[36666]
+boxes: 0 0 3 0 0 24 27 27 0 0 0 27 0
+
+[44444]
+boxes: 0 0 0 20 0 0 20 20 0 0 0 20 50
+
+[44445]
+boxes: 0 0 0 16 5 0 21 21 25 0 0 21 0
+
+[44446]
+boxes: 0 0 0 16 0 6 22 22 25 0 0 22 0
+
+[44455]
+boxes: 0 0 0 12 10 0 22 0 25 0 0 22 0
+
+[44456]
+boxes: 0 0 0 12 5 6 23 0 25 0 0 23 0
+
+[44466]
+boxes: 0 0 0 12 0 12 24 0 25 0 0 24 0
+
+[44555]
+boxes: 0 0 0 8 15 0 23 0 25 0 0 23 0
+
+[44556]
+boxes: 0 0 0 8 10 6 0 0 0 0 0 24 0
+
+[44566]
+boxes: 0 0 0 8 5 12 0 0 0 0 0 25 0
+
+[44666]
+boxes: 0 0 0 8 0 18 26 0 25 0 0 26 0
+
+[45555]
+boxes: 0 0 0 4 20 0 24 24 0 0 0 24 0
+
+[45556]
+boxes: 0 0 0 4 15 6 25 0 25 0 0 25 0
+
+[45566]
+boxes: 0 0 0 4 10 12 0 0 0 0 0 26 0
+
+[45666]
+boxes: 0 0 0 4 5 18 27 0 0 0 0 27 0
+
+[46666]
+boxes: 0 0 0 4 0 24 28 28 0 0 0 28 0
+
+[55555]
+boxes: 0 0 0 0 25 0 25 25 0 0 0 25 50
+
+[55556]
+boxes: 0 0 0 0 20 6 26 26 25 0 0 26 0
+
+[55566]
+boxes: 0 0 0 0 15 12 27 0 25 0 0 27 0
+
+[55666]
+boxes: 0 0 0 0 10 18 28 0 25 0 0 28 0
+
+[56666]
+boxes: 0 0 0 0 5 24 29 29 0 0 0 29 0
+
+[66666]
+boxes: 0 0 0 0 0 30 30 30 0 0 0 30 50
+
+[game 0]
+roll: 51545
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 5, now 10101
+roll: 54555
+keep: 4, now 10111
+keep: 5, now 10110
+roll: 54552
+score: 7, boxes - - - - - - 21 - - - - - -, upper 0, total 21
+roll: 36113
+keep: 1, now 10000
+keep: 5, now 10001
+roll: 31343
+score: 2, boxes - 0 - - - - 21 - - - - - -, upper 0, total 21
+roll: 51543
+keep: 1, now 10000
+keep: 3, now 10100
+roll: 55526
+score: 11, boxes - 0 - - - - 21 - - - 0 - -, upper 0, total 21
+roll: 52214
+keep: 2, now 01000
+keep: 3, now 01100
+roll: 52236
+roll: 12255
+score: 10, boxes - 0 - - - - 21 - - 0 0 - -, upper 0, total 21
+roll: 34451
+keep: 2, now 01000
+keep: 3, now 01100
+roll: 54426
+score: 12, boxes - 0 - - - - 21 - - 0 0 21 -, upper 0, total 42
+roll: 42414
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 5, now 10101
+roll: 42454
+keep: 1, now 00101
+roll: 64424
+score: 5, boxes - 0 - - 0 - 21 - - 0 0 21 -, upper 0, total 42
+roll: 55425
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 5, now 11001
+roll: 55215
+score: 6, boxes - 0 - - 0 0 21 - - 0 0 21 -, upper 0, total 42
+roll: 31431
+keep: 1, now 10000
+keep: 4, now 10010
+roll: 35535
+score: 3, boxes - 0 6 - 0 0 21 - - 0 0 21 -, upper 6, total 48
+roll: 52251
+keep: 1, now 10000
+keep: 4, now 10010
+roll: 51555
+score: 4, boxes - 0 6 0 0 0 21 - - 0 0 21 -, upper 6, total 48
+roll: 24123
+keep: 1, now 10000
+keep: 4, now 10010
+roll: 23425
+score: 9, boxes - 0 6 0 0 0 21 - 0 0 0 21 -, upper 6, total 48
+roll: 21656
+score: 1, boxes 1 0 6 0 0 0 21 - 0 0 0 21 -, upper 7, total 49
+roll: 35265
+keep: 2, now 01000
+keep: 5, now 01001
+roll: 15125
+keep: 1, now 11001
+keep: 2, now 10001
+keep: 3, now 10101
+keep: 5, now 10100
+roll: 13121
+score: 13, boxes 1 0 6 0 0 0 21 - 0 0 0 21 0, upper 7, total 49
+roll: 13343
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 5, now 01101
+roll: 33363
+score: 8, boxes 1 0 6 0 0 0 21 18 0 0 0 21 0, upper 7, total 67
+
+[game 1]
+roll: 56433
+keep: 4, now 00010
+keep: 5, now 00011
+roll: 33333
+score: 13, boxes - - - - - - - - - - - - 50, upper 0, total 50
+roll: 31331
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+roll: 35332
+score: 3, boxes - - 9 - - - - - - - - - 50, upper 9, total 59
+roll: 52155
+keep: 1, now 10000
+keep: 4, now 10010
+keep: 5, now 10011
+roll: 52555
+keep: 3, now 10111
+roll: 55555
+score: 13, boxes - - 9 - - - - - - - - - 150, upper 9, total 159
+roll: 55425
+score: 5, boxes - - 9 - 15 - - - - - - - 150, upper 24, total 174
+roll: 43353
+score: 11, boxes - - 9 - 15 - - - - - 0 - 150, upper 24, total 174
+roll: 53611
+keep: 4, now 00010
+keep: 5, now 00011
+roll: 24311
+roll: 15611
+score: 1, boxes 3 - 9 - 15 - - - - - 0 - 150, upper 27, total 177
+roll: 55435
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+keep: 5, now 11011
+roll: 55535
+keep: 3, now 11111
+keep: 4, now 11101
+roll: 55515
+score: 2, boxes 3 0 9 - 15 - - - - - 0 - 150, upper 27, total 177
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes 3 0 9 - 15 - - - - - 0 - 250, upper 27, total 277
+roll: 65155
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+keep: 5, now 01111
+roll: 25155
+keep: 3, now 01011
+roll: 25655
+score: 4, boxes 3 0 9 0 15 - - - - - 0 - 250, upper 27, total 277
+roll: 45552
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+roll: 55556
+score: 12, boxes 3 0 9 0 15 - - - - - 0 26 250, upper 27, total 303
+roll: 11112
+score: 8, boxes 3 0 9 0 15 - - 6 - - 0 26 250, upper 27, total 309
+roll: 14321
+keep: 1, now 10000
+keep: 5, now 10001
+roll: 14211
+score: 10, boxes 3 0 9 0 15 - - 6 - 0 0 26 250, upper 27, total 309
+roll: 35334
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+roll: 35333
+score: 6, boxes 3 0 9 0 15 0 - 6 - 0 0 26 250, upper 27, total 309
+roll: 46656
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 5, now 01101
+roll: 66666
+score: 13, boxes 3 0 9 0 15 0 - 6 - 0 0 26 350, upper 27, total 409
+roll: 33544
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+roll: 33533
+score: 7, boxes 3 0 9 0 15 0 17 6 - 0 0 26 350, upper 27, total 426
+roll: 51212
+keep: 2, now 01000
+keep: 4, now 01010
+roll: 61416
+score: 9, boxes 3 0 9 0 15 0 17 6 0 0 0 26 350, upper 27, total 426
+
+[game 2]
+roll: 11114
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+roll: 11111
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 50, upper 0, total 50
+roll: 33334
+score: 3, boxes - - 12 - - - - - - - - - 50, upper 12, total 62
+roll: 34331
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+roll: 33333
+keep: 2, now 11110
+keep: 5, now 11111
+score: 13, boxes - - 12 - - - - - - - - - 150, upper 12, total 162
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - 12 - - - - - - - - - 250, upper 12, total 262
+roll: 25222
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+keep: 5, now 10111
+roll: 22222
+keep: 2, now 11111
+score: 13, boxes - - 12 - - - - - - - - - 350, upper 12, total 362
+roll: 22422
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+keep: 5, now 11011
+roll: 22222
+score: 2, boxes - 10 12 - - - - - - - - - 350, upper 22, total 372
+roll: 55556
+score: 5, boxes - 10 12 - 20 - - - - - - - 350, upper 42, total 392
+roll: 22212
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 5, now 11101
+roll: 22222
+score: 8, boxes - 10 12 - 20 - - 10 - - - - 350, upper 42, total 402
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 6, boxes - 10 12 - 20 0 - 10 - - - - 350, upper 42, total 402
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 4, boxes - 10 12 20 20 0 - 10 - - - - 350, upper 62, total 422
+roll: 55525
+score: 10, boxes - 10 12 20 20 0 - 10 - 0 - - 350, upper 62, total 422
+roll: 11631
+score: 1, boxes 3 10 12 20 20 0 - 10 - 0 - - 350, upper 65, total 425
+roll: 26666
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+keep: 5, now 01111
+roll: 66666
+score: 12, boxes 3 10 12 20 20 0 - 10 - 0 - 30 350, upper 65, total 455
+roll: 55655
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+keep: 5, now 11011
+roll: 55555
+score: 7, boxes 3 10 12 20 20 0 25 10 - 0 - 30 350, upper 65, total 480
+roll: 11141
+score: 11, boxes 3 10 12 20 20 0 25 10 - 0 0 30 350, upper 65, total 480
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 9, boxes 3 10 12 20 20 0 25 10 0 0 0 30 350, upper 65, total 515
+
+[game 3]
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 50, upper 0, total 50
+roll: 55555
+score: 13, boxes - - - - - - - - - - - - 150, upper 0, total 150
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 250, upper 0, total 250
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 350, upper 0, total 350
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 6, boxes - - - - - 30 - - - - - - 350, upper 30, total 380
+roll: 22222
+score: 2, boxes - 10 - - - 30 - - - - - - 350, upper 40, total 390
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 4, boxes - 10 - 0 - 30 - - - - - - 350, upper 40, total 390
+roll: 33333
+score: 3, boxes - 10 15 0 - 30 - - - - - - 350, upper 55, total 405
+roll: 55555
+score: 5, boxes - 10 15 0 25 30 - - - - - - 350, upper 80, total 430
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 1, boxes 5 10 15 0 25 30 - - - - - - 350, upper 85, total 435
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 10, boxes 5 10 15 0 25 30 - - - 0 - - 350, upper 85, total 435
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 9, boxes 5 10 15 0 25 30 - - 0 0 - - 350, upper 85, total 435
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 12, boxes 5 10 15 0 25 30 - - 0 0 - 10 350, upper 85, total 445
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 7, boxes 5 10 15 0 25 30 5 - 0 0 - 10 350, upper 85, total 450
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 8, boxes 5 10 15 0 25 30 5 15 0 0 - 10 350, upper 85, total 465
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 11, boxes 5 10 15 0 25 30 5 15 0 0 0 10 350, upper 85, total 500
+
+[game 4]
+roll: 41116
+score: 8, boxes - - - - - - - 0 - - - - -, upper 0, total 0
+roll: 62521
+keep: 2, now 01000
+keep: 4, now 01010
+roll: 12526
+roll: 62423
+score: 2, boxes - 4 - - - - - 0 - - - - -, upper 4, total 4
+roll: 52423
+score: 10, boxes - 4 - - - - - 0 - 30 - - -, upper 4, total 34
+roll: 11465
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 5, now 11001
+roll: 11125
+score: 6, boxes - 4 - - - 0 - 0 - 30 - - -, upper 4, total 34
+roll: 62516
+score: 12, boxes - 4 - - - 0 - 0 - 30 - 20 -, upper 4, total 54
+roll: 62542
+score: 7, boxes - 4 - - - 0 0 0 - 30 - 20 -, upper 4, total 54
+roll: 35265
+score: 1, boxes 0 4 - - - 0 0 0 - 30 - 20 -, upper 4, total 54
+roll: 44463
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+roll: 44431
+score: 11, boxes 0 4 - - - 0 0 0 - 30 0 20 -, upper 4, total 54
+roll: 23462
+score: 4, boxes 0 4 - 4 - 0 0 0 - 30 0 20 -, upper 8, total 58
+roll: 34554
+keep: 2, now 01000
+keep: 5, now 01001
+roll: 34534
+keep: 1, now 11001
+keep: 2, now 10001
+keep: 4, now 10011
+keep: 5, now 10010
+roll: 35436
+score: 3, boxes 0 4 6 4 - 0 0 0 - 30 0 20 -, upper 14, total 64
+roll: 15326
+keep: 1, now 10000
+roll: 15354
+keep: 1, now 00000
+keep: 2, now 01000
+keep: 4, now 01010
+roll: 35254
+score: 9, boxes 0 4 6 4 - 0 0 0 0 30 0 20 -, upper 14, total 64
+roll: 12522
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+keep: 5, now 11011
+roll: 12222
+score: 13, boxes 0 4 6 4 - 0 0 0 0 30 0 20 0, upper 14, total 64
+roll: 36211
+keep: 4, now 00010
+keep: 5, now 00011
+roll: 25311
+score: 5, boxes 0 4 6 4 5 0 0 0 0 30 0 20 0, upper 19, total 69
+
+[game 5]
+roll: 11154
+score: 1, boxes 3 - - - - - - - - - - - -, upper 3, total 3
+roll: 11131
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 5, now 11101
+roll: 11131
+score: 13, boxes 3 - - - - - - - - - - - 0, upper 3, total 3
+roll: 45153
+keep: 2, now 01000
+keep: 4, now 01010
+roll: 55156
+score: 5, boxes 3 - - - 15 - - - - - - - 0, upper 18, total 18
+roll: 51531
+keep: 1, now 10000
+keep: 3, now 10100
+roll: 53533
+keep: 1, now 00100
+keep: 2, now 01100
+keep: 3, now 01000
+keep: 4, now 01010
+keep: 5, now 01011
+roll: 13633
+score: 12, boxes 3 - - - 15 - - - - - - 16 0, upper 18, total 34
+roll: 43341
+score: 8, boxes 3 - - - 15 - - 0 - - - 16 0, upper 18, total 34
+roll: 66665
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+roll: 66663
+score: 6, boxes 3 - - - 15 24 - 0 - - - 16 0, upper 42, total 58
+roll: 45444
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+keep: 5, now 10111
+roll: 44444
+keep: 2, now 11111
+score: 13, boxes 3 - - - 15 24 - 0 - - - 16 100, upper 42, total 158
+roll: 61666
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+keep: 5, now 10111
+roll: 63666
+score: 2, boxes 3 0 - - 15 24 - 0 - - - 16 100, upper 42, total 158
+roll: 22251
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+roll: 22232
+keep: 5, now 11101
+roll: 22222
+score: 13, boxes 3 0 - - 15 24 - 0 - - - 16 200, upper 42, total 258
+roll: 61153
+keep: 2, now 01000
+keep: 3, now 01100
+roll: 11121
+score: 10, boxes 3 0 - - 15 24 - 0 - 0 - 16 200, upper 42, total 258
+roll: 62546
+score: 3, boxes 3 0 0 - 15 24 - 0 - 0 - 16 200, upper 42, total 258
+roll: 14342
+score: 9, boxes 3 0 0 - 15 24 - 0 0 0 - 16 200, upper 42, total 258
+roll: 62212
+score: 4, boxes 3 0 0 0 15 24 - 0 0 0 - 16 200, upper 42, total 258
+roll: 13333
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+keep: 5, now 01111
+roll: 13333
+roll: 33333
+score: 13, boxes 3 0 0 0 15 24 - 0 0 0 - 16 300, upper 42, total 358
+roll: 55535
+score: 11, boxes 3 0 0 0 15 24 - 0 0 0 0 16 300, upper 42, total 358
+roll: 42354
+keep: 1, now 10000
+keep: 5, now 10001
+roll: 41244
+keep: 4, now 10011
+roll: 44444
+score: 7, boxes 3 0 0 0 15 24 20 0 0 0 0 16 300, upper 42, total 378
+
+[game 6]
+roll: 11113
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+roll: 11111
+score: 13, boxes - - - - - - - - - - - - 50, upper 0, total 50
+roll: 12221
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+roll: 22222
+score: 13, boxes - - - - - - - - - - - - 150, upper 0, total 150
+roll: 66564
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+roll: 66666
+keep: 3, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 250, upper 0, total 250
+roll: 33331
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+roll: 33333
+score: 13, boxes - - - - - - - - - - - - 350, upper 0, total 350
+roll: 66466
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+keep: 5, now 11011
+roll: 66366
+roll: 66166
+score: 6, boxes - - - - - 24 - - - - - - 350, upper 24, total 374
+roll: 14116
+score: 1, boxes 3 - - - - 24 - - - - - - 350, upper 27, total 377
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 2, boxes 3 10 - - - 24 - - - - - - 350, upper 37, total 387
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 5, boxes 3 10 - - 25 24 - - - - - - 350, upper 62, total 412
+roll: 66362
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+roll: 66666
+keep: 3, now 11110
+keep: 5, now 11111
+score: 12, boxes 3 10 - - 25 24 - - - - - 30 350, upper 62, total 442
+roll: 22521
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+roll: 22622
+score: 3, boxes 3 10 0 - 25 24 - - - - - 30 350, upper 62, total 442
+roll: 43453
+keep: 1, now 10000
+keep: 3, now 10100
+roll: 43432
+score: 8, boxes 3 10 0 - 25 24 - 0 - - - 30 350, upper 62, total 442
+roll: 25555
+score: 11, boxes 3 10 0 - 25 24 - 0 - - 0 30 350, upper 62, total 442
+roll: 33533
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 4, boxes 3 10 0 0 25 24 - 0 - - 0 30 350, upper 62, total 442
+roll: 11111
+score: 7, boxes 3 10 0 0 25 24 5 0 - - 0 30 350, upper 62, total 447
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 9, boxes 3 10 0 0 25 24 5 0 0 - 0 30 350, upper 62, total 447
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 10, boxes 3 10 0 0 25 24 5 0 0 0 0 30 350, upper 62, total 447
+
+[game 7]
+roll: 44444
+score: 13, boxes - - - - - - - - - - - - 50, upper 0, total 50
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 150, upper 0, total 150
+roll: 22222
+score: 13, boxes - - - - - - - - - - - - 250, upper 0, total 250
+roll: 33333
+score: 13, boxes - - - - - - - - - - - - 350, upper 0, total 350
+roll: 33333
+score: 3, boxes - - 15 - - - - - - - - - 350, upper 15, total 365
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 4, boxes - - 15 20 - - - - - - - - 350, upper 35, total 385
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 5, boxes - - 15 20 0 - - - - - - - 350, upper 35, total 385
+roll: 22222
+score: 2, boxes - 10 15 20 0 - - - - - - - 350, upper 45, total 395
+roll: 22222
+score: 7, boxes - 10 15 20 0 - 10 - - - - - 350, upper 45, total 405
+roll: 55555
+score: 11, boxes - 10 15 20 0 - 10 - - - 0 - 350, upper 45, total 405
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 6, boxes - 10 15 20 0 0 10 - - - 0 - 350, upper 45, total 405
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 12, boxes - 10 15 20 0 0 10 - - - 0 15 350, upper 45, total 420
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 8, boxes - 10 15 20 0 0 10 20 - - 0 15 350, upper 45, total 440
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 1, boxes 0 10 15 20 0 0 10 20 - - 0 15 350, upper 45, total 440
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 9, boxes 0 10 15 20 0 0 10 20 0 - 0 15 350, upper 45, total 440
+roll: 66666
+score: 10, boxes 0 10 15 20 0 0 10 20 0 0 0 15 350, upper 45, total 440
+
+[game 8]
+roll: 16616
+score: 9, boxes - - - - - - - - 25 - - - -, upper 0, total 25
+roll: 53151
+score: 4, boxes - - - 0 - - - - 25 - - - -, upper 0, total 25
+roll: 34624
+keep: 2, now 01000
+keep: 5, now 01001
+roll: 14254
+roll: 14244
+score: 12, boxes - - - 0 - - - - 25 - - 15 -, upper 0, total 40
+roll: 32331
+score: 5, boxes - - - 0 0 - - - 25 - - 15 -, upper 0, total 40
+roll: 11614
+score: 2, boxes - 0 - 0 0 - - - 25 - - 15 -, upper 0, total 40
+roll: 36435
+keep: 1, now 10000
+keep: 4, now 10010
+roll: 32136
+roll: 33135
+score: 6, boxes - 0 - 0 0 0 - - 25 - - 15 -, upper 0, total 40
+roll: 12552
+keep: 2, now 01000
+keep: 5, now 01001
+roll: 22622
+keep: 1, now 11001
+keep: 4, now 11011
+roll: 22622
+score: 8, boxes - 0 - 0 0 0 - 14 25 - - 15 -, upper 0, total 54
+roll: 54633
+keep: 4, now 00010
+keep: 5, now 00011
+roll: 41233
+score: 11, boxes - 0 - 0 0 0 - 14 25 - 0 15 -, upper 0, total 54
+roll: 36462
+keep: 2, now 01000
+keep: 4, now 01010
+roll: 36361
+keep: 1, now 11010
+keep: 2, now 10010
+keep: 3, now 10110
+keep: 4, now 10100
+roll: 34325
+score: 10, boxes - 0 - 0 0 0 - 14 25 30 0 15 -, upper 0, total 84
+roll: 44153
+keep: 1, now 10000
+keep: 2, now 11000
+roll: 44215
+score: 3, boxes - 0 0 0 0 0 - 14 25 30 0 15 -, upper 0, total 84
+roll: 41444
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+keep: 5, now 10111
+roll: 45444
+keep: 2, now 11111
+score: 1, boxes 0 0 0 0 0 0 - 14 25 30 0 15 -, upper 0, total 84
+roll: 54261
+score: 7, boxes 0 0 0 0 0 0 0 14 25 30 0 15 -, upper 0, total 84
+roll: 54152
+score: 13, boxes 0 0 0 0 0 0 0 14 25 30 0 15 0, upper 0, total 84
+
+[game 9]
+roll: 64251
+score: 8, boxes - - - - - - - 0 - - - - -, upper 0, total 0
+roll: 56255
+score: 5, boxes - - - - 15 - - 0 - - - - -, upper 15, total 15
+roll: 34444
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+keep: 5, now 01111
+roll: 44444
+score: 13, boxes - - - - 15 - - 0 - - - - 50, upper 15, total 65
+roll: 55235
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 5, now 11001
+roll: 55555
+keep: 3, now 11101
+keep: 4, now 11111
+score: 13, boxes - - - - 15 - - 0 - - - - 150, upper 15, total 165
+roll: 25565
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 5, now 01101
+roll: 45525
+score: 11, boxes - - - - 15 - - 0 - - 0 - 150, upper 15, total 165
+roll: 12612
+score: 3, boxes - - 0 - 15 - - 0 - - 0 - 150, upper 15, total 165
+roll: 56126
+keep: 2, now 01000
+keep: 5, now 01001
+roll: 46666
+score: 10, boxes - - 0 - 15 - - 0 - 0 0 - 150, upper 15, total 165
+roll: 61111
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+keep: 5, now 01111
+roll: 11111
+keep: 1, now 11111
+keep: 2, now 10111
+roll: 13111
+score: 1, boxes 4 - 0 - 15 - - 0 - 0 0 - 150, upper 19, total 169
+roll: 13615
+score: 2, boxes 4 0 0 - 15 - - 0 - 0 0 - 150, upper 19, total 169
+roll: 11331
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 5, now 11001
+roll: 11651
+roll: 11111
+score: 13, boxes 4 0 0 - 15 - - 0 - 0 0 - 250, upper 19, total 269
+roll: 33355
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+roll: 33352
+score: 4, boxes 4 0 0 0 15 - - 0 - 0 0 - 250, upper 19, total 269
+roll: 31152
+keep: 2, now 01000
+keep: 3, now 01100
+roll: 61113
+keep: 4, now 01110
+roll: 21116
+score: 12, boxes 4 0 0 0 15 - - 0 - 0 0 11 250, upper 19, total 280
+roll: 54353
+keep: 1, now 10000
+keep: 4, now 10010
+roll: 51355
+keep: 5, now 10011
+roll: 52355
+score: 7, boxes 4 0 0 0 15 - 20 0 - 0 0 11 250, upper 19, total 300
+roll: 66666
+score: 13, boxes 4 0 0 0 15 - 20 0 - 0 0 11 350, upper 19, total 400
+roll: 11115
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+roll: 11115
+score: 6, boxes 4 0 0 0 15 0 20 0 - 0 0 11 350, upper 19, total 400
+roll: 65442
+keep: 3, now 00100
+keep: 4, now 00110
+roll: 62445
+roll: 33442
+score: 9, boxes 4 0 0 0 15 0 20 0 0 0 0 11 350, upper 19, total 400
+
+[game 10]
+roll: 44444
+score: 13, boxes - - - - - - - - - - - - 50, upper 0, total 50
+roll: 34333
+score: 3, boxes - - 12 - - - - - - - - - 50, upper 12, total 62
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - 12 - - - - - - - - - 150, upper 12, total 162
+roll: 43444
+score: 4, boxes - - 12 16 - - - - - - - - 150, upper 28, total 178
+roll: 41121
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 5, now 01101
+roll: 31111
+keep: 4, now 01111
+roll: 11111
+score: 13, boxes - - 12 16 - - - - - - - - 250, upper 28, total 278
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - 12 16 - - - - - - - - 350, upper 28, total 378
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 8, boxes - - 12 16 - - - 15 - - - - 350, upper 28, total 393
+roll: 54222
+keep: 3, now 00100
+keep: 4, now 00110
+keep: 5, now 00111
+roll: 22222
+score: 2, boxes - 10 12 16 - - - 15 - - - - 350, upper 38, total 403
+roll: 11112
+score: 1, boxes 4 10 12 16 - - - 15 - - - - 350, upper 42, total 407
+roll: 23332
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+roll: 33333
+keep: 1, now 11110
+keep: 5, now 11111
+score: 5, boxes 4 10 12 16 0 - - 15 - - - - 350, upper 42, total 407
+roll: 43433
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+keep: 5, now 01111
+roll: 33433
+keep: 1, now 11111
+keep: 3, now 11011
+roll: 33333
+score: 12, boxes 4 10 12 16 0 - - 15 - - - 15 350, upper 42, total 422
+roll: 66653
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+roll: 66662
+keep: 4, now 11110
+roll: 66666
+score: 6, boxes 4 10 12 16 0 30 - 15 - - - 15 350, upper 72, total 452
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 9, boxes 4 10 12 16 0 30 - 15 0 - - 15 350, upper 72, total 452
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 10, boxes 4 10 12 16 0 30 - 15 0 0 - 15 350, upper 72, total 452
+roll: 44444
+score: 7, boxes 4 10 12 16 0 30 20 15 0 0 - 15 350, upper 72, total 472
+roll: 22252
+score: 11, boxes 4 10 12 16 0 30 20 15 0 0 0 15 350, upper 72, total 507
+
+[game 11]
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 50, upper 0, total 50
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 150, upper 0, total 150
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 250, upper 0, total 250
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 350, upper 0, total 350
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 3, boxes - - 15 - - - - - - - - - 350, upper 15, total 365
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 1, boxes 5 - 15 - - - - - - - - - 350, upper 20, total 370
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 5, boxes 5 - 15 - 25 - - - - - - - 350, upper 45, total 395
+roll: 55555
+score: 12, boxes 5 - 15 - 25 - - - - - - 25 350, upper 45, total 420
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 2, boxes 5 10 15 - 25 - - - - - - 25 350, upper 55, total 430
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 4, boxes 5 10 15 0 25 - - - - - - 25 350, upper 55, total 430
+roll: 66666
+score: 6, boxes 5 10 15 0 25 30 - - - - - 25 350, upper 85, total 460
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 8, boxes 5 10 15 0 25 30 - 20 - - - 25 350, upper 85, total 480
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 7, boxes 5 10 15 0 25 30 20 20 - - - 25 350, upper 85, total 500
+roll: 44444
+score: 10, boxes 5 10 15 0 25 30 20 20 - 0 - 25 350, upper 85, total 500
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 9, boxes 5 10 15 0 25 30 20 20 0 0 - 25 350, upper 85, total 500
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 11, boxes 5 10 15 0 25 30 20 20 0 0 0 25 350, upper 85, total 535
+
+[game 12]
+roll: 22645
+score: 4, boxes - - - 4 - - - - - - - - -, upper 4, total 4
+roll: 44443
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+roll: 44445
+score: 5, boxes - - - 4 5 - - - - - - - -, upper 9, total 9
+roll: 51463
+score: 6, boxes - - - 4 5 6 - - - - - - -, upper 15, total 15
+roll: 66254
+keep: 1, now 10000
+keep: 2, now 11000
+roll: 66422
+score: 11, boxes - - - 4 5 6 - - - - 0 - -, upper 15, total 15
+roll: 26231
+keep: 1, now 10000
+keep: 3, now 10100
+roll: 22251
+keep: 2, now 11100
+keep: 3, now 11000
+roll: 22315
+score: 12, boxes - - - 4 5 6 - - - - 0 13 -, upper 15, total 28
+roll: 63664
+score: 10, boxes - - - 4 5 6 - - - 0 0 13 -, upper 15, total 28
+roll: 24336
+keep: 3, now 00100
+keep: 4, now 00110
+roll: 41332
+score: 1, boxes 1 - - 4 5 6 - - - 0 0 13 -, upper 16, total 29
+roll: 42444
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+keep: 5, now 10111
+roll: 44444
+score: 13, boxes 1 - - 4 5 6 - - - 0 0 13 50, upper 16, total 79
+roll: 23161
+keep: 3, now 00100
+keep: 5, now 00101
+roll: 54141
+keep: 2, now 01101
+keep: 3, now 01001
+keep: 4, now 01011
+keep: 5, now 01010
+roll: 34543
+score: 8, boxes 1 - - 4 5 6 - 0 - 0 0 13 50, upper 16, total 79
+roll: 56155
+keep: 1, now 10000
+keep: 4, now 10010
+keep: 5, now 10011
+roll: 55455
+score: 7, boxes 1 - - 4 5 6 24 0 - 0 0 13 50, upper 16, total 103
+roll: 21124
+keep: 1, now 10000
+keep: 4, now 10010
+roll: 24421
+score: 9, boxes 1 - - 4 5 6 24 0 0 0 0 13 50, upper 16, total 103
+roll: 15452
+keep: 2, now 01000
+keep: 4, now 01010
+roll: 15655
+keep: 5, now 01011
+roll: 25655
+score: 3, boxes 1 - 0 4 5 6 24 0 0 0 0 13 50, upper 16, total 103
+roll: 26121
+keep: 1, now 10000
+keep: 4, now 10010
+roll: 25421
+roll: 21421
+score: 2, boxes 1 4 0 4 5 6 24 0 0 0 0 13 50, upper 20, total 107
+
+[game 13]
+roll: 13334
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+keep: 5, now 01111
+roll: 33334
+score: 3, boxes - - 12 - - - - - - - - - -, upper 12, total 12
+roll: 66355
+score: 1, boxes 0 - 12 - - - - - - - - - -, upper 12, total 12
+roll: 61666
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+keep: 5, now 10111
+roll: 63666
+roll: 64666
+score: 6, boxes 0 - 12 - - 24 - - - - - - -, upper 36, total 36
+roll: 56222
+score: 7, boxes 0 - 12 - - 24 17 - - - - - -, upper 36, total 53
+roll: 53321
+score: 4, boxes 0 - 12 0 - 24 17 - - - - - -, upper 36, total 53
+roll: 21412
+score: 11, boxes 0 - 12 0 - 24 17 - - - 0 - -, upper 36, total 53
+roll: 62531
+keep: 1, now 10000
+roll: 61333
+score: 10, boxes 0 - 12 0 - 24 17 - - 0 0 - -, upper 36, total 53
+roll: 11161
+score: 2, boxes 0 0 12 0 - 24 17 - - 0 0 - -, upper 36, total 53
+roll: 26522
+score: 12, boxes 0 0 12 0 - 24 17 - - 0 0 17 -, upper 36, total 70
+roll: 22166
+keep: 1, now 10000
+keep: 2, now 11000
+roll: 22636
+roll: 22523
+score: 13, boxes 0 0 12 0 - 24 17 - - 0 0 17 0, upper 36, total 70
+roll: 36333
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+keep: 5, now 10111
+roll: 33333
+keep: 2, now 11111
+score: 13, boxes 0 0 12 0 - 24 17 - - 0 0 17 100, upper 36, total 170
+roll: 11444
+keep: 3, now 00100
+keep: 4, now 00110
+keep: 5, now 00111
+roll: 44444
+keep: 1, now 10111
+keep: 2, now 11111
+score: 13, boxes 0 0 12 0 - 24 17 - - 0 0 17 200, upper 36, total 270
+roll: 53335
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+roll: 33333
+keep: 1, now 11110
+keep: 5, now 11111
+score: 13, boxes 0 0 12 0 - 24 17 - - 0 0 17 300, upper 36, total 370
+roll: 56645
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 5, now 10101
+roll: 53655
+keep: 3, now 10001
+keep: 4, now 10011
+roll: 53155
+score: 5, boxes 0 0 12 0 15 24 17 - - 0 0 17 300, upper 51, total 385
+roll: 53114
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+roll: 13113
+keep: 1, now 11110
+keep: 2, now 10110
+roll: 11111
+score: 8, boxes 0 0 12 0 15 24 17 5 - 0 0 17 300, upper 51, total 390
+roll: 33341
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+roll: 33333
+score: 9, boxes 0 0 12 0 15 24 17 5 0 0 0 17 300, upper 51, total 390
+
+[game 14]
+roll: 33336
+score: 3, boxes - - 12 - - - - - - - - - -, upper 12, total 12
+roll: 11111
+score: 13, boxes - - 12 - - - - - - - - - 50, upper 12, total 62
+roll: 55565
+score: 5, boxes - - 12 - 20 - - - - - - - 50, upper 32, total 82
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - 12 - 20 - - - - - - - 150, upper 32, total 182
+roll: 35555
+score: 8, boxes - - 12 - 20 - - 23 - - - - 150, upper 32, total 205
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - 12 - 20 - - 23 - - - - 250, upper 32, total 305
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - 12 - 20 - - 23 - - - - 350, upper 32, total 405
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 6, boxes - - 12 - 20 30 - 23 - - - - 350, upper 62, total 435
+roll: 55555
+score: 9, boxes - - 12 - 20 30 - 23 0 - - - 350, upper 62, total 435
+roll: 32222
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+keep: 5, now 01111
+roll: 62222
+score: 1, boxes 0 - 12 - 20 30 - 23 0 - - - 350, upper 62, total 435
+roll: 26522
+score: 2, boxes 0 6 12 - 20 30 - 23 0 - - - 350, upper 68, total 441
+roll: 11131
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 5, now 11101
+roll: 11111
+keep: 4, now 11111
+score: 7, boxes 0 6 12 - 20 30 5 23 0 - - - 350, upper 68, total 446
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 10, boxes 0 6 12 - 20 30 5 23 0 0 - - 350, upper 68, total 446
+roll: 52222
+score: 11, boxes 0 6 12 - 20 30 5 23 0 0 0 - 350, upper 68, total 446
+roll: 15525
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 5, now 01101
+roll: 65555
+score: 4, boxes 0 6 12 0 20 30 5 23 0 0 0 - 350, upper 68, total 446
+roll: 23333
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 4, now 01110
+keep: 5, now 01111
+roll: 33333
+keep: 1, now 11111
+score: 12, boxes 0 6 12 0 20 30 5 23 0 0 0 15 350, upper 68, total 496
+
+[game 15]
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 50, upper 0, total 50
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 150, upper 0, total 150
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 250, upper 0, total 250
+roll: 55555
+score: 13, boxes - - - - - - - - - - - - 350, upper 0, total 350
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 3, boxes - - 15 - - - - - - - - - 350, upper 15, total 365
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 2, boxes - 10 15 - - - - - - - - - 350, upper 25, total 375
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 5, boxes - 10 15 - 0 - - - - - - - 350, upper 25, total 375
+roll: 44444
+score: 4, boxes - 10 15 20 0 - - - - - - - 350, upper 45, total 395
+roll: 44444
+score: 10, boxes - 10 15 20 0 - - - - 0 - - 350, upper 45, total 395
+roll: 66666
+score: 6, boxes - 10 15 20 0 30 - - - 0 - - 350, upper 75, total 425
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 1, boxes 0 10 15 20 0 30 - - - 0 - - 350, upper 75, total 425
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 12, boxes 0 10 15 20 0 30 - - - 0 - 5 350, upper 75, total 430
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 8, boxes 0 10 15 20 0 30 - 20 - 0 - 5 350, upper 75, total 450
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 9, boxes 0 10 15 20 0 30 - 20 0 0 - 5 350, upper 75, total 450
+roll: 22222
+score: 11, boxes 0 10 15 20 0 30 - 20 0 0 0 5 350, upper 75, total 450
+roll: 66666
+score: 7, boxes 0 10 15 20 0 30 30 20 0 0 0 5 350, upper 75, total 515
+
+[game 16]
+roll: 34663
+score: 11, boxes - - - - - - - - - - 0 - -, upper 0, total 0
+roll: 56553
+score: 3, boxes - - 3 - - - - - - - 0 - -, upper 3, total 3
+roll: 13353
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 5, now 01101
+roll: 53323
+roll: 13353
+score: 8, boxes - - 3 - - - - 0 - - 0 - -, upper 3, total 3
+roll: 45361
+keep: 1, now 10000
+roll: 43145
+score: 13, boxes - - 3 - - - - 0 - - 0 - 0, upper 3, total 3
+roll: 45356
+score: 10, boxes - - 3 - - - - 0 - 30 0 - 0, upper 3, total 33
+roll: 43656
+keep: 3, now 00100
+keep: 5, now 00101
+roll: 14666
+keep: 4, now 00111
+roll: 15666
+score: 7, boxes - - 3 - - - 24 0 - 30 0 - 0, upper 3, total 57
+roll: 55211
+keep: 1, now 10000
+keep: 2, now 11000
+roll: 55334
+score: 12, boxes - - 3 - - - 24 0 - 30 0 20 0, upper 3, total 77
+roll: 62555
+score: 4, boxes - - 3 0 - - 24 0 - 30 0 20 0, upper 3, total 77
+roll: 41633
+score: 2, boxes - 0 3 0 - - 24 0 - 30 0 20 0, upper 3, total 77
+roll: 24522
+score: 6, boxes - 0 3 0 - 0 24 0 - 30 0 20 0, upper 3, total 77
+roll: 33611
+keep: 1, now 10000
+keep: 2, now 11000
+roll: 33626
+keep: 4, now 11010
+roll: 33322
+score: 1, boxes 0 0 3 0 - 0 24 0 - 30 0 20 0, upper 3, total 77
+roll: 61363
+keep: 1, now 10000
+keep: 4, now 10010
+roll: 66266
+score: 5, boxes 0 0 3 0 0 0 24 0 - 30 0 20 0, upper 3, total 77
+roll: 23515
+score: 9, boxes 0 0 3 0 0 0 24 0 0 30 0 20 0, upper 3, total 77
+
+[game 17]
+roll: 31622
+keep: 4, now 00010
+keep: 5, now 00011
+roll: 22522
+score: 2, boxes - 8 - - - - - - - - - - -, upper 8, total 8
+roll: 33533
+score: 3, boxes - 8 12 - - - - - - - - - -, upper 20, total 20
+roll: 51353
+score: 6, boxes - 8 12 - - 0 - - - - - - -, upper 20, total 20
+roll: 26222
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+keep: 5, now 10111
+roll: 21222
+keep: 3, now 10011
+roll: 23222
+score: 10, boxes - 8 12 - - 0 - - - 0 - - -, upper 20, total 20
+roll: 41111
+score: 8, boxes - 8 12 - - 0 - 8 - 0 - - -, upper 20, total 28
+roll: 33514
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 5, now 11001
+roll: 33524
+score: 5, boxes - 8 12 - 5 0 - 8 - 0 - - -, upper 25, total 33
+roll: 35523
+score: 1, boxes 0 8 12 - 5 0 - 8 - 0 - - -, upper 25, total 33
+roll: 41414
+score: 4, boxes 0 8 12 12 5 0 - 8 - 0 - - -, upper 37, total 45
+roll: 22242
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 5, now 11101
+roll: 22262
+roll: 22242
+score: 12, boxes 0 8 12 12 5 0 - 8 - 0 - 12 -, upper 37, total 57
+roll: 61466
+keep: 1, now 10000
+keep: 4, now 10010
+keep: 5, now 10011
+roll: 66566
+score: 11, boxes 0 8 12 12 5 0 - 8 - 0 0 12 -, upper 37, total 57
+roll: 33145
+score: 9, boxes 0 8 12 12 5 0 - 8 0 0 0 12 -, upper 37, total 57
+roll: 64666
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+keep: 5, now 10111
+roll: 62666
+score: 7, boxes 0 8 12 12 5 0 26 8 0 0 0 12 -, upper 37, total 83
+roll: 62223
+score: 13, boxes 0 8 12 12 5 0 26 8 0 0 0 12 0, upper 37, total 83
+
+[game 18]
+roll: 36222
+score: 2, boxes - 6 - - - - - - - - - - -, upper 6, total 6
+roll: 42616
+keep: 3, now 00100
+keep: 5, now 00101
+roll: 66666
+score: 13, boxes - 6 - - - - - - - - - - 50, upper 6, total 56
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - 6 - - - - - - - - - - 150, upper 6, total 156
+roll: 66266
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+keep: 5, now 11011
+roll: 66666
+score: 13, boxes - 6 - - - - - - - - - - 250, upper 6, total 256
+roll: 44344
+score: 4, boxes - 6 - 16 - - - - - - - - 250, upper 22, total 272
+roll: 22222
+score: 13, boxes - 6 - 16 - - - - - - - - 350, upper 22, total 372
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 1, boxes 5 6 - 16 - - - - - - - - 350, upper 27, total 377
+roll: 51555
+score: 5, boxes 5 6 - 16 20 - - - - - - - 350, upper 47, total 397
+roll: 36333
+keep: 1, now 10000
+keep: 3, now 10100
+keep: 4, now 10110
+keep: 5, now 10111
+roll: 33333
+score: 3, boxes 5 6 15 16 20 - - - - - - - 350, upper 62, total 412
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 6, boxes 5 6 15 16 20 30 - - - - - - 350, upper 92, total 442
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 12, boxes 5 6 15 16 20 30 - - - - - 10 350, upper 92, total 452
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 7, boxes 5 6 15 16 20 30 30 - - - - 10 350, upper 92, total 482
+roll: 61466
+keep: 1, now 10000
+keep: 4, now 10010
+keep: 5, now 10011
+roll: 66666
+keep: 2, now 11011
+keep: 3, now 11111
+score: 10, boxes 5 6 15 16 20 30 30 - - 0 - 10 350, upper 92, total 482
+roll: 22221
+score: 11, boxes 5 6 15 16 20 30 30 - - 0 0 10 350, upper 92, total 482
+roll: 32223
+score: 9, boxes 5 6 15 16 20 30 30 - 25 0 0 10 350, upper 92, total 507
+roll: 55555
+score: 8, boxes 5 6 15 16 20 30 30 25 25 0 0 10 350, upper 92, total 567
+
+[game 19]
+roll: 22222
+score: 13, boxes - - - - - - - - - - - - 50, upper 0, total 50
+roll: 55555
+score: 13, boxes - - - - - - - - - - - - 150, upper 0, total 150
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 250, upper 0, total 250
+roll: 55555
+score: 13, boxes - - - - - - - - - - - - 350, upper 0, total 350
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 1, boxes 5 - - - - - - - - - - - 350, upper 5, total 355
+roll: 22222
+score: 2, boxes 5 10 - - - - - - - - - - 350, upper 15, total 365
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 6, boxes 5 10 - - - 30 - - - - - - 350, upper 45, total 395
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 5, boxes 5 10 - - 25 30 - - - - - - 350, upper 70, total 420
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 4, boxes 5 10 - 20 25 30 - - - - - - 350, upper 90, total 440
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 7, boxes 5 10 - 20 25 30 25 - - - - - 350, upper 90, total 465
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 3, boxes 5 10 0 20 25 30 25 - - - - - 350, upper 90, total 465
+roll: 22222
+score: 9, boxes 5 10 0 20 25 30 25 - 0 - - - 350, upper 90, total 465
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 12, boxes 5 10 0 20 25 30 25 - 0 - - 20 350, upper 90, total 485
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 10, boxes 5 10 0 20 25 30 25 - 0 0 - 20 350, upper 90, total 485
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 8, boxes 5 10 0 20 25 30 25 25 0 0 - 20 350, upper 90, total 510
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 11, boxes 5 10 0 20 25 30 25 25 0 0 0 20 350, upper 90, total 545
+
+[game 20]
+roll: 22342
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 5, now 11001
+roll: 22142
+score: 4, boxes - - - 4 - - - - - - - - -, upper 4, total 4
+roll: 31131
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 5, now 01101
+roll: 21131
+keep: 5, now 01100
+roll: 11163
+score: 13, boxes - - - 4 - - - - - - - - 0, upper 4, total 4
+roll: 61536
+keep: 1, now 10000
+keep: 5, now 10001
+roll: 62156
+roll: 62646
+score: 3, boxes - - 0 4 - - - - - - - - 0, upper 4, total 4
+roll: 33424
+keep: 1, now 10000
+keep: 2, now 11000
+roll: 33346
+score: 12, boxes - - 0 4 - - - - - - - 19 0, upper 4, total 23
+roll: 24636
+keep: 3, now 00100
+keep: 5, now 00101
+roll: 55626
+keep: 1, now 10101
+keep: 2, now 11101
+keep: 3, now 11001
+keep: 5, now 11000
+roll: 55436
+score: 11, boxes - - 0 4 - - - - - - 0 19 0, upper 4, total 23
+roll: 52562
+keep: 1, now 10000
+keep: 3, now 10100
+roll: 52535
+keep: 5, now 10101
+roll: 56555
+score: 10, boxes - - 0 4 - - - - - 0 0 19 0, upper 4, total 23
+roll: 33234
+score: 1, boxes 0 - 0 4 - - - - - 0 0 19 0, upper 4, total 23
+roll: 61215
+keep: 2, now 01000
+keep: 4, now 01010
+roll: 11413
+keep: 1, now 11010
+roll: 11112
+score: 8, boxes 0 - 0 4 - - - 6 - 0 0 19 0, upper 4, total 29
+roll: 61166
+score: 7, boxes 0 - 0 4 - - 20 6 - 0 0 19 0, upper 4, total 49
+roll: 63162
+score: 5, boxes 0 - 0 4 0 - 20 6 - 0 0 19 0, upper 4, total 49
+roll: 24411
+keep: 2, now 01000
+keep: 3, now 01100
+roll: 54445
+score: 6, boxes 0 - 0 4 0 0 20 6 - 0 0 19 0, upper 4, total 49
+roll: 24113
+keep: 3, now 00100
+keep: 4, now 00110
+roll: 66114
+score: 2, boxes 0 0 0 4 0 0 20 6 - 0 0 19 0, upper 4, total 49
+roll: 31226
+keep: 3, now 00100
+keep: 4, now 00110
+roll: 45223
+score: 9, boxes 0 0 0 4 0 0 20 6 0 0 0 19 0, upper 4, total 49
+
+[game 21]
+roll: 46254
+score: 5, boxes - - - - 5 - - - - - - - -, upper 5, total 5
+roll: 24253
+score: 1, boxes 0 - - - 5 - - - - - - - -, upper 5, total 5
+roll: 41233
+score: 2, boxes 0 2 - - 5 - - - - - - - -, upper 7, total 7
+roll: 11222
+score: 12, boxes 0 2 - - 5 - - - - - - 8 -, upper 7, total 15
+roll: 22162
+score: 3, boxes 0 2 0 - 5 - - - - - - 8 -, upper 7, total 15
+roll: 25443
+score: 6, boxes 0 2 0 - 5 0 - - - - - 8 -, upper 7, total 15
+roll: 22622
+score: 13, boxes 0 2 0 - 5 0 - - - - - 8 0, upper 7, total 15
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes 0 2 0 - 5 0 - - - - - 8 100, upper 7, total 115
+roll: 22426
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+roll: 22422
+score: 4, boxes 0 2 0 4 5 0 - - - - - 8 100, upper 11, total 119
+roll: 44613
+keep: 1, now 10000
+keep: 2, now 11000
+roll: 44511
+roll: 44114
+score: 10, boxes 0 2 0 4 5 0 - - - 0 - 8 100, upper 11, total 119
+roll: 22222
+score: 13, boxes 0 2 0 4 5 0 - - - 0 - 8 200, upper 11, total 219
+roll: 24133
+score: 7, boxes 0 2 0 4 5 0 0 - - 0 - 8 200, upper 11, total 219
+roll: 31635
+keep: 1, now 10000
+keep: 4, now 10010
+roll: 35635
+roll: 35135
+score: 11, boxes 0 2 0 4 5 0 0 - - 0 0 8 200, upper 11, total 219
+roll: 44464
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 5, now 11101
+roll: 44434
+roll: 44444
+score: 13, boxes 0 2 0 4 5 0 0 - - 0 0 8 300, upper 11, total 319
+roll: 62452
+keep: 2, now 01000
+keep: 3, now 01100
+keep: 5, now 01101
+roll: 22422
+keep: 1, now 11101
+keep: 3, now 11001
+keep: 4, now 11011
+roll: 22122
+score: 8, boxes 0 2 0 4 5 0 0 9 - 0 0 8 300, upper 11, total 328
+roll: 55651
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+roll: 55656
+score: 9, boxes 0 2 0 4 5 0 0 9 25 0 0 8 300, upper 11, total 353
+
+[game 22]
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 50, upper 0, total 50
+roll: 66363
+score: 6, boxes - - - - - 18 - - - - - - 50, upper 18, total 68
+roll: 33323
+score: 3, boxes - - 12 - - 18 - - - - - - 50, upper 30, total 80
+roll: 11122
+score: 1, boxes 3 - 12 - - 18 - - - - - - 50, upper 33, total 83
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes 3 - 12 - - 18 - - - - - - 150, upper 33, total 183
+roll: 22222
+score: 13, boxes 3 - 12 - - 18 - - - - - - 250, upper 33, total 283
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes 3 - 12 - - 18 - - - - - - 350, upper 33, total 383
+roll: 55555
+score: 5, boxes 3 - 12 - 25 18 - - - - - - 350, upper 58, total 408
+roll: 53333
+score: 7, boxes 3 - 12 - 25 18 17 - - - - - 350, upper 58, total 425
+roll: 33331
+score: 2, boxes 3 0 12 - 25 18 17 - - - - - 350, upper 58, total 425
+roll: 55555
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 12, boxes 3 0 12 - 25 18 17 - - - - 25 350, upper 58, total 450
+roll: 22226
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+roll: 22222
+score: 10, boxes 3 0 12 - 25 18 17 - - 0 - 25 350, upper 58, total 450
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 11, boxes 3 0 12 - 25 18 17 - - 0 0 25 350, upper 58, total 450
+roll: 33633
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 4, now 11010
+keep: 5, now 11011
+roll: 33333
+score: 9, boxes 3 0 12 - 25 18 17 - 0 0 0 25 350, upper 58, total 450
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 4, boxes 3 0 12 20 25 18 17 - 0 0 0 25 350, upper 78, total 470
+roll: 44444
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 8, boxes 3 0 12 20 25 18 17 20 0 0 0 25 350, upper 78, total 525
+
+[game 23]
+roll: 66666
+score: 13, boxes - - - - - - - - - - - - 50, upper 0, total 50
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 150, upper 0, total 150
+roll: 55555
+score: 13, boxes - - - - - - - - - - - - 250, upper 0, total 250
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 13, boxes - - - - - - - - - - - - 350, upper 0, total 350
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 2, boxes - 10 - - - - - - - - - - 350, upper 10, total 360
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 6, boxes - 10 - - - 30 - - - - - - 350, upper 40, total 390
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 8, boxes - 10 - - - 30 - 30 - - - - 350, upper 40, total 420
+roll: 33333
+score: 3, boxes - 10 15 - - 30 - 30 - - - - 350, upper 55, total 435
+roll: 33333
+score: 9, boxes - 10 15 - - 30 - 30 0 - - - 350, upper 55, total 435
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 4, boxes - 10 15 0 - 30 - 30 0 - - - 350, upper 55, total 435
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 1, boxes 5 10 15 0 - 30 - 30 0 - - - 350, upper 60, total 440
+roll: 11111
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 5, boxes 5 10 15 0 0 30 - 30 0 - - - 350, upper 60, total 440
+roll: 33333
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 7, boxes 5 10 15 0 0 30 15 30 0 - - - 350, upper 60, total 455
+roll: 22222
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 10, boxes 5 10 15 0 0 30 15 30 0 0 - - 350, upper 60, total 455
+roll: 11111
+score: 12, boxes 5 10 15 0 0 30 15 30 0 0 - 5 350, upper 60, total 460
+roll: 66666
+keep: 1, now 10000
+keep: 2, now 11000
+keep: 3, now 11100
+keep: 4, now 11110
+keep: 5, now 11111
+score: 11, boxes 5 10 15 0 0 30 15 30 0 0 0 5 350, upper 60, total 460
+
+[game 24]
+roll: 11134
+score: 1, boxes 3 - - - - - - - - - - - -, upper 3, total 3
+roll: 22234
+score: 2, boxes 3 6 - - - - - - - - - - -, upper 9, total 9
+roll: 33312
+score: 3, boxes 3 6 9 - - - - - - - - - -, upper 18, total 18
+roll: 44412
+score: 4, boxes 3 6 9 12 - - - - - - - - -, upper 30, total 30
+roll: 55512
+score: 5, boxes 3 6 9 12 15 - - - - - - - -, upper 45, total 45
+roll: 66612
+score: 6, boxes 3 6 9 12 15 18 - - - - - - -, upper 63, total 63
+roll: 12346
+score: 7, boxes 3 6 9 12 15 18 0 - - - - - -, upper 63, total 63
+roll: 12346
+score: 8, boxes 3 6 9 12 15 18 0 0 - - - - -, upper 63, total 63
+roll: 12346
+score: 9, boxes 3 6 9 12 15 18 0 0 0 - - - -, upper 63, total 63
+roll: 12346
+score: 10, boxes 3 6 9 12 15 18 0 0 0 30 - - -, upper 63, total 93
+roll: 12346
+score: 11, boxes 3 6 9 12 15 18 0 0 0 30 0 - -, upper 63, total 93
+roll: 12346
+score: 12, boxes 3 6 9 12 15 18 0 0 0 30 0 16 -, upper 63, total 109
+roll: 12346
+score: 13, boxes 3 6 9 12 15 18 0 0 0 30 0 16 0, upper 63, total 144

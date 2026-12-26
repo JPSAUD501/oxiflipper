@@ -3,7 +3,7 @@
 //! The 125 kHz area from the first key to the file that stays and the blank that is written, with the real worker over a
 //! pretend coil. The card, the clock and the SD card are pretend ones, and all else is what runs on the device.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
@@ -90,8 +90,8 @@ impl World {
         }));
         let mut tasks = Tasks::new();
         tasks.add(async move {
-            let mut storage = Storage::new(room.pretend.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.pretend.clock).await
+            let storage = RefCell::new(Storage::new(room.pretend.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.pretend.clock).await
         });
         tasks.add(work(room));
         let mut world = Self { room, tasks, going: None, jobs: 0, card: None, fed: false };

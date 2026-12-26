@@ -1,0 +1,57 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/en-US.kl\ninterface: 0\nble_bonding: true\nble_pairing: 2\nble_name: \nble_mac: 00 00 00 00 00 00\nusb_manuf: \nusb_product: \nusb_vid: 0\nusb_pid: 0\n"
+
+[all is changed]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+
+[no options]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 1\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/en-US.kl\ninterface: 0\nble_bonding: true\nble_pairing: 2\nble_name: \nble_mac: 00 00 00 00 00 00\nusb_manuf: \nusb_product: \nusb_vid: 0\nusb_pid: 0\n"
+
+[too high]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 2\nble_bonding: false\nble_pairing: 3\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 0\nble_bonding: false\nble_pairing: 2\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+
+[the other way to pair]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 0\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 0\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+
+[no value of its kind]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: x 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: many\nusb_pid: 50475\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: 00 00 00 00 00 00\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 0\nusb_pid: 50475\n"
+
+[an address with more bytes]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6 07\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+
+[names that are too long]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: A keyboard with a long name\nble_mac: 01 02 03 04 05 C6\nusb_manuf: A maker with a name of more than 31 letters\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: A keyboard with a l\nble_mac: 01 02 03 04 05 C6\nusb_manuf: A maker with a name of more tha\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+
+[empty names]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: \nble_mac: 01 02 03 04 05 C6\nusb_manuf: \nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: \nble_mac: 01 02 03 04 05 C6\nusb_manuf: \nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+
+[the same option twice]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\nble_name: Another\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+
+[an option that is not there]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\ncolor: 3\nusb_vid: 1133\nusb_pid: 50475\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+
+[another order]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nusb_pid: 50475\nusb_vid: 1133\nusb_product: Keyboard 104\nusb_manuf: Acme\nble_mac: 01 02 03 04 05 C6\nble_name: Teclado da sala\nble_pairing: 1\nble_bonding: false\ninterface: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 0\nble_bonding: false\nble_pairing: 2\nble_name: Teclado da sala\nble_mac: 00 00 00 00 00 00\nusb_manuf: Acme\nusb_product: \nusb_vid: 1133\nusb_pid: 0\n"
+
+[another kind]
+file: "Filetype: Flipper BadUSB Options File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/en-US.kl\ninterface: 0\nble_bonding: true\nble_pairing: 2\nble_name: \nble_mac: 00 00 00 00 00 00\nusb_manuf: \nusb_product: \nusb_vid: 0\nusb_pid: 0\n"
+
+[a newer version]
+file: "Filetype: Flipper BadUSB Settings File\nVersion: 2\nlayout: /ext/badusb/assets/layouts/pt-BR.kl\ninterface: 1\nble_bonding: false\nble_pairing: 1\nble_name: Teclado da sala\nble_mac: 01 02 03 04 05 C6\nusb_manuf: Acme\nusb_product: Keyboard 104\nusb_vid: 1133\nusb_pid: 50475\n"
+saved: "Filetype: Flipper BadUSB Settings File\nVersion: 1\nlayout: /ext/badusb/assets/layouts/en-US.kl\ninterface: 0\nble_bonding: true\nble_pairing: 2\nble_name: \nble_mac: 00 00 00 00 00 00\nusb_manuf: \nusb_product: \nusb_vid: 0\nusb_pid: 0\n"

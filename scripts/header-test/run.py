@@ -396,7 +396,8 @@ def five_volts(trial: Console) -> None:
     trial.emu("usb", "plug")
     trial.expect("five on", "FromCable")
     trial.emu("usb", "unplug")
-    time.sleep(1)
+    # Nothing tells the firmware, which asks the charger every two seconds.
+    time.sleep(2.5)
     trial.expect("five", "FromBattery")
     trial.expect("five off", "Off")
 
@@ -421,13 +422,17 @@ def who_has_a_port(trial: Console) -> None:
     trial.expect("hear PC0 up", "High")
     trial.judge("somebody else has its pins now", trial.part("LPUART1"), r".* off \(nothing has opened it\)")
     trial.judge("the module hears nobody", module.communicate(timeout=60)[0][-90:], r".*nothing came from the Flipper.*")
-    trial.expect("listen usart", "listens")
-    trial.expect("log on", "logs")
-    trial.expect("leave 4", "bye")
-    trial.judge("the log goes out", trial.usart.until(b"log\r\n").decode(errors="replace")[-19:], "a line of the log\r\n")
-    trial.judge("while a module may call", trial.pin("PB7"), r".*input, pull-up, interrupt when it falls.*")
-    trial.judge("we are back", trial.usart.until(b"ready\n", 30).decode(errors="replace")[-6:], "ready\n")
+    for place, pin in [("usart", r".*input, pull-up, interrupt when it falls.*"), ("nowhere", r".*analog.*")]:
+        trial.expect(f"listen {place}", "listens")
+        trial.expect("log on", "logs")
+        trial.expect("leave 4", "bye")
+        for what in ["a line of the log", "a line while nobody talks"]:
+            said = trial.usart.until(what.encode() + b"\r\n").decode(errors="replace")
+            trial.judge("the log goes out", said[-len(what) - 2 :], f"{what}\r\n")
+        trial.judge(f"while we listen {place}", trial.pin("PB7"), pin)
+        trial.judge("we are back", trial.usart.until(b"ready\n", 30).decode(errors="replace")[-6:], "ready\n")
     trial.expect("log off", "logs")
+    trial.expect("listen usart", "listens")
 
 
 def halfway(trial: Console, rounds: int) -> None:
