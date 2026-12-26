@@ -33,10 +33,14 @@ pub(crate) const SAVE: Both = Both("Save", "Salvar");
 pub(crate) const MORE: Both = Both("More", "Mais");
 
 pub(crate) const COPY: Both = Both("Copy", "Copiar");
+pub(crate) const COPY_NUMBER: Both = Both("Copy number", "Copiar número");
 pub(crate) const COPY_MEMORY: Both = Both("Copy memory", "Copiar dados");
 pub(crate) const MEMORY: Both = Both("Memory", "Dados");
+pub(crate) const SEE_MEMORY: Both = Both("See memory", "Ver dados");
+pub(crate) const NEXT_KEY: Both = Both("Next key", "Próxima chave");
 pub(crate) const AGAIN: Both = Both("Read again", "Ler de novo");
 pub(crate) const NUMBER: Both = Both("Number", "Número");
+pub(crate) const CHANGE_NUMBER: Both = Both("Edit number", "Mudar número");
 pub(crate) const RENAME: Both = Both("Rename", "Renomear");
 pub(crate) const FAVORITE: Both = Both("Favorite", "Favorito");
 pub(crate) const MOVE_TO: Both = Both("Move to", "Levar para");

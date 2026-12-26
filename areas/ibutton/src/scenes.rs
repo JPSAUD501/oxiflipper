@@ -98,6 +98,7 @@ fn found(give: Give<'_>) {
     give("cyfral", new(Key::Cyfral(Cyfral([0x3A, 0x7C])), Screen::Found { selected: 0 }));
     give("", new(ds1996(), Screen::Menu { selected: 0 }));
     give("cyfral", new(Key::Cyfral(Cyfral([0x3A, 0x7C])), Screen::Menu { selected: 0 }));
+    give("one-of-two", Ibutton { place: (1, 2), ..new(ds1996(), Screen::Menu { selected: 0 }) });
 
     give("", saved(GATE, ds1990(), Screen::Opening { then: Then::Ready }));
     give("", saved(GATE, ds1990(), Screen::Ready));

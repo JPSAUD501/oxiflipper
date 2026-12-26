@@ -277,6 +277,8 @@ enum Does {
     Delete,
 }
 
+/// The next key comes first: nothing else says how to see it.
+const OF_SEVERAL: &[Does] = &[Does::Again, Does::Copy, Does::CopyMemory, Does::Memory, Does::Details];
 const OF_NEW: &[Does] = &[Does::Copy, Does::CopyMemory, Does::Memory, Does::Details, Does::Again];
 const OF_SAVED: &[Does] = &[
     Does::Copy,
@@ -388,7 +390,11 @@ impl Ibutton {
     fn menu(&self) -> impl Iterator<Item = Does> + Clone + use<> {
         let can_be_copied = self.subject.as_ref().is_some_and(Subject::can_be_copied);
         let (has_memory, is_typed) = (self.memory() > 0, self.began == Began::Add);
-        let all = if self.path().is_some() { OF_SAVED } else { OF_NEW };
+        let all = match self.path() {
+            Some(_) => OF_SAVED,
+            None if self.place.1 > 1 => OF_SEVERAL,
+            None => OF_NEW,
+        };
         all.iter().copied().filter(move |does| match does {
             Does::Copy => can_be_copied,
             Does::CopyMemory | Does::Memory => has_memory,

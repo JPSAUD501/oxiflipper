@@ -17,13 +17,16 @@ use crate::{
 };
 
 impl Does {
-    const fn words(self) -> Both {
+    /// With a memory there are two things to copy, and each says which. Of several keys on the pins there is a next one.
+    const fn words(self, has_memory: bool, is_one_of_several: bool) -> Both {
         match self {
+            Self::Copy if has_memory => w::COPY_NUMBER,
             Self::Copy => w::COPY,
             Self::CopyMemory => w::COPY_MEMORY,
-            Self::Number => w::NUMBER,
-            Self::Memory => w::MEMORY,
+            Self::Number => w::CHANGE_NUMBER,
+            Self::Memory => w::SEE_MEMORY,
             Self::Details => common::DETAILS,
+            Self::Again if is_one_of_several => w::NEXT_KEY,
             Self::Again => w::AGAIN,
             Self::Rename => w::RENAME,
             Self::Favorite => w::FAVORITE,
@@ -160,7 +163,8 @@ impl Ibutton {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let Some(does) = self.menu().nth(at) else { return };
                     let words = if does == Does::Favorite { common::CHANGE } else { common::OPEN };
-                    let row = Row::new(sight.say(does.words()), Action::press(sight.say(words)));
+                    let own = does.words(self.memory() > 0, self.place.1 > 1);
+                    let row = Row::new(sight.say(own), Action::press(sight.say(words)));
                     give(if does == Does::Favorite { row.detail(Detail::Switch(is_favorite())) } else { row });
                 };
                 let count = self.menu().count();
