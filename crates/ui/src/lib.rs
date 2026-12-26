@@ -12,6 +12,7 @@ mod area;
 mod arrows;
 mod beside;
 mod condition;
+mod decimal;
 mod dolphin;
 mod favorites;
 mod fingers;
@@ -38,6 +39,7 @@ pub use area::{
 pub use arrows::{Arrow, Arrows, AtHome};
 pub use beside::{Beside, Goes, Marks};
 pub use condition::{Condition, Date, Half, Programs};
+pub use decimal::Decimal;
 pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use favorites::{Edit, Favorites, Target};
 pub use guests::{Arrival, Guest, Rank, Reply, Yes};
