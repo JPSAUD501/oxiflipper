@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Action, Axis, Content, Icon, Key, Line, Message, Name, Pad, Picture, Progress, Side, View};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_subghz as subghz;
+use oxiflipper_subghz::{self as subghz, Protocol};
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
 
 use crate::{About, CounterStep, Kind, Module, Options, Problem, Screen, Sent, Subghz, Why, words};
@@ -157,22 +157,31 @@ impl Subghz {
     fn button_words(&self, button: u8, sight: &Sight<'_, Options>) -> Line {
         const UP: Both = Both("Up", "Subir");
         const DOWN: Both = Both("Down", "Descer");
+        const ARM: Both = Both("Arm", "Armar");
+        const DISARM: Both = Both("Disarm", "Desarmar");
+        const RING: Both = Both("Ring", "Tocar");
+        const ALARM: Both = Both("Alarm", "Alarme");
         let code = match self.facts().map(|opened| &opened.kind) {
             Some(Kind::Code { code, .. }) => Some(code),
             _ => None,
         };
         let maker = code.and_then(|code| code.maker().name);
         let maker = maker.as_ref().map_or("", |name| name.as_str());
-        let known = match (code.map(subghz::Code::protocol), button) {
-            (Some(subghz::Protocol::SomfyTelis), 1) => Some(common::STOP),
-            (Some(subghz::Protocol::SomfyTelis), 2) => Some(UP),
-            (Some(subghz::Protocol::SomfyTelis), 4) => Some(DOWN),
-            (Some(subghz::Protocol::SomfyTelis), 8) | (Some(subghz::Protocol::FaacSlh), 0x10) => Some(words::TEACH),
-            (Some(subghz::Protocol::KeeLoq), 0xF) if matches!(maker, "Aprimatic" | "BFT" | "Dea_Mio") => {
-                Some(words::TEACH)
-            }
+        let known = code.and_then(|code| match (code.protocol(), button) {
+            (Protocol::SomfyTelis, 0x1) | (Protocol::Princeton, 0xF3) => Some(common::STOP),
+            (Protocol::SomfyTelis, 0x2) | (Protocol::Princeton, 0x30) => Some(UP),
+            (Protocol::SomfyTelis, 0x4) | (Protocol::Princeton, 0xFC) => Some(DOWN),
+            (Protocol::SomfyTelis, 0x8) | (Protocol::FaacSlh, 0x10) => Some(words::TEACH),
+            (Protocol::KeeLoq, 0xF) if matches!(maker, "Aprimatic" | "BFT" | "Dea_Mio") => Some(words::TEACH),
+            (Protocol::GangQi, 0xD) | (Protocol::Hollarm, 0x2) => Some(ARM),
+            (Protocol::GangQi, 0xE) | (Protocol::Hollarm, 0x1) => Some(DISARM),
+            (Protocol::GangQi, 0x7) | (Protocol::Hollarm, 0x8) => Some(RING),
+            (Protocol::GangQi, 0xB) | (Protocol::Hollarm, 0x4) => Some(ALARM),
+            (Protocol::Hay21, 0x5A) => Some(Both("On/Off", "Ligar")),
+            (Protocol::Hay21, 0xC3) => Some(Both("Mode", "Modo")),
+            (Protocol::Hay21, 0x88) => Some(Both("Hold", "Manter")),
             _ => None,
-        };
+        });
         match known {
             Some(words) => Line::of(sight.say(words)),
             None => Line::from_format(format_args!("{} {button:X}", sight.say(BUTTON))),
