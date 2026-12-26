@@ -1,0 +1,53 @@
+{
+  "name": "app.status",
+  "description": "Says which app is open.",
+  "effect": "READS",
+  "isPlanned": true,
+  "tool": "home_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "LOADING",
+          "RUNNING",
+          "PAUSED",
+          "ASKING"
+        ],
+        "description": "NONE: None is open. PAUSED: It still has the memory. ASKING: It waits for the person to allow what `asks_for` says. Only a key of the device does that."
+      },
+      "id": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "name": {
+        "type": "string",
+        "maxLength": 40
+      },
+      "since_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "asks_for": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "Such as \"keyboard\"."
+      }
+    },
+    "required": [
+      "state",
+      "id",
+      "name",
+      "since_ms",
+      "asks_for"
+    ]
+  }
+}

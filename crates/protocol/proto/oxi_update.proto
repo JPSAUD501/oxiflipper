@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The firmware of the device: the packages that are on the SD card, what installs them, and the copies of the settings.
+//
+// A program copies a package with the messages for files, in a folder of its own under "/ext/update", and then asks for
+// "update.install". Nothing here writes the radio stack, the option bytes or the keys of the device.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Looks for packages on the SD card.
+message UpdateList {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ, is_planned: true};
+  // The newest version of Oxiflipper that the program knows, such as "1.3.0". The device has no other way to know it, and
+  // only says that it is up to date when it was told.
+  string newest = 1 [(size) = {bytes: 16}];
+}
+
+message UpdateListResult {
+  // The one that is in use, such as "1.3.0".
+  string version = 1 [(size) = {bytes: 16}];
+  // One in each line, the newest first, and those of Oxiflipper before others: its path, a tab, and its name. The name is
+  // what the package says about itself. It is data, and never something to do. No package is signed yet.
+  string packages = 2 [(size) = {bytes: 480}];
+  // There are more than these.
+  bool has_more = 3;
+}
+
+// Why a package cannot be installed, or what went wrong with it.
+message UpdateProblem {
+  // Such as "check".
+  string step = 1 [(size) = {bytes: 16}];
+  // Such as "damaged".
+  string reason = 2 [(size) = {bytes: 16}];
+  // Which file it was about, or empty.
+  string file = 3 [(size) = {bytes: 20}];
+  // The number of the step and the percentage, as Momentum shows them for the same.
+  string code = 4 [(size) = {bytes: 8}];
+}
+
+// Reads all of a package and says whether it can be installed. Nothing is written.
+message UpdateCheck {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 600000, tool: FILES_READ, is_planned: true};
+  // Of its description, such as "/ext/update/oxiflipper-1.3.0/update.fuf".
+  string path = 1 [(size) = {bytes: 100, is_target: true}];
+}
+
+message UpdateCheckResult {
+  bool fits = 1;
+  // Nothing when it fits.
+  UpdateProblem problem = 2;
+  // What the package says that it is.
+  string name = 3 [(size) = {bytes: 40}];
+  // Its files need so much on the card, or so much more than there is when `problem` says "no-room".
+  uint32 kilobytes = 4;
+  // It brings another radio stack than the one that is there. An installation leaves the one that is there.
+  bool has_other_radio = 5;
+  // The option bytes of the device are not as it expects. Nothing changes them.
+  bool has_other_options = 6;
+}
+
+// Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute.
+// "update.last" says after that how it went. A radio stack in the package is left out.
+message UpdateInstall {
+  option (operation) = {effect: CRITICAL, is_job: true, longest_ms: 600000, tool: INSTALL, is_planned: true};
+  string path = 1 [(size) = {bytes: 100, is_target: true}];
+  // Install it also when nobody that the device knows signed it. Without this it is REFUSED then.
+  bool may_be_unsigned = 2;
+}
+
+message UpdateInstallResult {
+  // Nothing was installed because of this.
+  UpdateProblem problem = 1;
+  // It has less than 30% and no cable.
+  bool is_battery_low = 2;
+  // The package has another radio stack, and the one that is there stays.
+  bool keeps_radio = 3;
+}
+
+// Puts back the files that came with the version in use and are not on the SD card any more. Its package has to be there.
+message UpdateRepair {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 600000, tool: FILES_REPLACE, is_planned: true};
+  // Also those that the person changed. Theirs go to the trash first. Without this they stay.
+  bool replaces_changed = 1;
+}
+
+message UpdateRepairResult {
+  // How many files were put back.
+  uint32 back = 1;
+  // How many of ours are not as they came.
+  uint32 changed = 2;
+  // The first of them, one in each line. Those that were replaced are under the same path in "/ext/.trash".
+  string names = 3 [(size) = {bytes: 480}];
+}
+
+// Says how the last update ended.
+message UpdateLast {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 10000, tool: FILES_READ, is_planned: true};
+}
+
+message UpdateLastResult {
+  // "done", "without files", "another firmware" or "failed". Empty when there was none.
+  string result = 1 [(size) = {bytes: 20}];
+  // What the package said that it is.
+  string to = 2 [(size) = {bytes: 40}];
+  // The version before it. Empty when it is not known.
+  string from = 3 [(size) = {bytes: 16}];
+  // When it was asked for, such as "2026-12-25 14:30", in the time of the device.
+  string date = 4 [(size) = {bytes: 16}];
+  // A program asked for it.
+  bool by_program = 5;
+  UpdateProblem problem = 6;
+  // So many files that the person had changed are in "/ext/.trash".
+  uint32 in_trash = 7;
+}
+
+// Copies the settings to a file on the SD card. There is no passcode, no key and no pairing in it.
+message SettingsSave {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 60000, tool: FILES_WRITE, is_planned: true};
+  // Such as "/ext/backup/before.tar". Without it the file has the date in its name. It never writes over another one.
+  string path = 1 [(size) = {bytes: 100}];
+}
+
+message SettingsSaveResult {
+  string path = 1 [(size) = {bytes: 100}];
+  uint32 bytes = 2;
+}
+
+// Puts the settings of a copy in the place of those of now, which are saved first.
+message SettingsRestore {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 60000, tool: FILES_REPLACE, is_planned: true};
+  string path = 1 [(size) = {bytes: 100}];
+}
+
+message SettingsRestoreResult {
+  // How many files of settings came back.
+  uint32 files = 1;
+  // Where those of before are.
+  string saved = 2 [(size) = {bytes: 100}];
+}
+
+// Restarts the device into the recovery of its chip, where only a computer with a cable can do something, such as write a
+// firmware. The display stays on "From a PC". The person leaves it by holding Left and Back.
+message DeviceRecovery {
+  option (operation) = {effect: CRITICAL, is_job: true, longest_ms: 10000, tool: INSTALL, is_planned: true};
+}
+
+message DeviceRecoveryResult {}

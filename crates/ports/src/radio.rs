@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use crate::{Ear, Emitter};
+
+/// A radio under 1 GHz, inside the device or on a module outside. It listens or it sends, on one frequency at a time.
+///
+/// None of its functions waits for longer than it takes to write its registers and to see whether it locked, which is far
+/// less than a frame.
+pub trait Radio {
+    /// Goes to a frequency, asks the chip whether it got there, and says which radio it is. It neither listens nor sends
+    /// yet.
+    fn tune(&mut self, to: &Tuning<'_>) -> Result<Used, Untuned>;
+
+    /// Whether the device may send there. Only the radio knows its region, and it asks itself again when it sends.
+    fn may_send(&self, hertz: u32, limits: Limits) -> Result<(), Barred>;
+
+    /// None when nobody told the device where it is.
+    fn region(&self) -> Option<Region>;
+
+    /// What hears the pulses on the frequency that it was tuned to, and what says meanwhile how loud it is there.
+    fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter);
+
+    /// What sends pulses on that frequency. Its carrier is the frequency, for the whole of each wave.
+    fn emitter(&mut self) -> &mut dyn Emitter;
+}
+
+pub trait Meter {
+    /// In tenths of a dBm. It only means something while the radio listens.
+    fn strength(&mut self) -> i16;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Tuning<'a> {
+    pub hertz: u32,
+    /// Registers of the CC1101 and their values, as a `.sub` file has them: pairs, two zeros, and the power table.
+    pub registers: &'a [u8],
+    pub from: Antenna,
+    /// The person hears on the speaker what the radio hears.
+    pub has_sound: bool,
+}
+
+/// Which radio to use.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Antenna {
+    /// The one outside when it answers, and the one inside when not.
+    Automatic,
+    Inside,
+    /// Never the one inside in its place.
+    Outside,
+}
+
+/// The radio that answered.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Used {
+    Inside,
+    Outside,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Untuned {
+    /// The module outside was asked for and does not answer.
+    NoModule,
+    /// It did not lock, or did not answer at all.
+    NoRadio,
+    /// No radio of this kind reaches it.
+    OutOfReach,
+}
+
+/// How far the person let the device send.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Limits {
+    /// Where its region allows it.
+    #[default]
+    Region,
+    /// In the three usual bands.
+    Beyond,
+    /// Wherever it can be tuned.
+    Wider,
+}
+
+/// Where a country lets the device send.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Region {
+    /// Two letters.
+    pub country: [u8; 2],
+    pub bands: [Option<Band>; Region::BANDS],
+}
+
+impl Region {
+    /// The countries in Momentum's own list have at most four.
+    pub const BANDS: usize = 6;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Band {
+    /// In hertz, as the next one.
+    pub from: u32,
+    pub to: u32,
+    /// In dBm.
+    pub power: u8,
+    /// How much of the time, in percent.
+    pub duty: u8,
+}
+
+/// Why it may not send.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Barred {
+    /// The region does not allow it there.
+    Region,
+    /// It is outside of the three usual bands.
+    Usual,
+    /// Nobody told the device where it is.
+    NoRegion,
+    OutOfReach,
+    /// The region allows only so much of an hour. In so many minutes there is some again.
+    TimeUp {
+        minutes: u8,
+    },
+}

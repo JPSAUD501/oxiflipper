@@ -1,0 +1,46 @@
+{
+  "name": "menu.remove",
+  "description": "Takes a row out of the menu. What it opened stays.",
+  "effect": "CHANGES",
+  "isPlanned": true,
+  "tool": "home_change",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "revision"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "id": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Where it was, to put it back."
+      }
+    },
+    "required": [
+      "revision",
+      "id"
+    ]
+  }
+}

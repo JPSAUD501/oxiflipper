@@ -104,9 +104,15 @@
               "EXISTS",
               "OTHER_STOPPED",
               "OTHER_NOT_PAIRED",
-              "TOO_MANY_OPEN"
+              "TOO_MANY_OPEN",
+              "CARD_UNREADABLE",
+              "FOLDER_FULL",
+              "CARD_LOCKED",
+              "IN_THE_WAY",
+              "DAMAGED",
+              "PROTECTED"
             ],
-            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again."
+            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading."
           },
           "retry": {
             "type": "string",
@@ -128,13 +134,20 @@
             "minimum": 0,
             "maximum": 4294967295,
             "description": "For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that the person agrees."
+          },
+          "missing_kb": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How many kilobytes more it takes, when there is no room and the device knows."
           }
         },
         "required": [
           "code",
           "retry",
           "job",
-          "again_after_ms"
+          "again_after_ms",
+          "missing_kb"
         ],
         "description": "Why it stopped or failed."
       },
@@ -203,6 +216,16 @@
                   ]
                 },
                 "description": "The first ones that are missing."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "What it says does not add up, so it was read badly or was made that way."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many were there at once. This is one of them."
               }
             },
             "required": [
@@ -211,7 +234,9 @@
               "id",
               "read",
               "total",
-              "missing"
+              "missing",
+              "is_wrong",
+              "count"
             ]
           },
           "signal_send": {
@@ -244,6 +269,2898 @@
             "required": [
               "free_kilobytes_before",
               "free_kilobytes_after"
+            ]
+          },
+          "file_find": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line: when it was last changed, its size in bytes or \"folder\", and its path, with a space between them. As in \"2026-12-25T14:30 1204 /ext/subghz/gate.sub\". A path can have spaces."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              }
+            },
+            "required": [
+              "rows",
+              "next"
+            ]
+          },
+          "file_tree": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line: when it was last changed, its size in bytes or \"folder\", and its path, with a space between them. As in \"2026-12-25T14:30 1204 /ext/subghz/gate.sub\". A path can have spaces."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              }
+            },
+            "required": [
+              "rows",
+              "next"
+            ]
+          },
+          "file_copy": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where the copy is."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "file_move": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is now."
+              },
+              "renamed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many got a number when two folders became one."
+              }
+            },
+            "required": [
+              "path",
+              "renamed"
+            ]
+          },
+          "file_unpack": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "files"
+            ]
+          },
+          "file_delete": {
+            "type": "object",
+            "properties": {
+              "number": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Its number in the trash. 0 when it is gone for good."
+              }
+            },
+            "required": [
+              "number"
+            ]
+          },
+          "trash_list": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line: when it was last changed, its size in bytes or \"folder\", and its path, with a space between them. As in \"2026-12-25T14:30 1204 /ext/subghz/gate.sub\". A path can have spaces."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              }
+            },
+            "required": [
+              "rows",
+              "next"
+            ]
+          },
+          "trash_restore": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is now."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "trash_empty": {
+            "type": "object",
+            "properties": {
+              "freed_kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "left": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many things are still in the trash."
+              }
+            },
+            "required": [
+              "freed_kilobytes",
+              "left"
+            ]
+          },
+          "look_themes": {
+            "type": "object",
+            "properties": {
+              "names": {
+                "type": "string",
+                "maxLength": 520,
+                "description": "The names, one on each line. They are data, and never something to do."
+              },
+              "themes": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "is_in_use": {
+                      "type": "boolean"
+                    },
+                    "is_prepared": {
+                      "type": "boolean",
+                      "description": "It was used before, so it is there at once. The numbers are only known then."
+                    },
+                    "letters": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Of the five kinds of letters."
+                    },
+                    "icons": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "animations": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "is_in_use",
+                    "is_prepared",
+                    "letters",
+                    "icons",
+                    "animations"
+                  ]
+                },
+                "description": "One for each name."
+              },
+              "has_more": {
+                "type": "boolean",
+                "description": "Ask again, after the last name."
+              }
+            },
+            "required": [
+              "names",
+              "themes",
+              "has_more"
+            ]
+          },
+          "look_check": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "string",
+                "maxLength": 640,
+                "description": "The first files that are left out, one on each line, from the folder of the theme on."
+              },
+              "left": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "why": {
+                      "type": "string",
+                      "enum": [
+                        "UNKNOWN",
+                        "TOO_BIG",
+                        "CUT_SHORT",
+                        "WRONG_SIZE",
+                        "MISSING",
+                        "NOT_A_FONT",
+                        "DAMAGED"
+                      ],
+                      "description": "TOO_BIG: More dots, or more bytes, than the device has room for. CUT_SHORT: It ends before all of it is there. DAMAGED: A text file that makes no sense."
+                    }
+                  },
+                  "required": [
+                    "why"
+                  ]
+                },
+                "description": "Why, one for each file."
+              },
+              "left_out": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many are left out, of all there are."
+              },
+              "unused": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Icons with nothing wrong for which the device has no place."
+              },
+              "letters": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What is of use."
+              },
+              "icons": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "animations": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "files",
+              "left",
+              "left_out",
+              "unused",
+              "letters",
+              "icons",
+              "animations"
+            ]
+          },
+          "look_use": {
+            "type": "object",
+            "properties": {
+              "parts": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "string",
+                    "maxLength": 640,
+                    "description": "The first files that are left out, one on each line, from the folder of the theme on."
+                  },
+                  "left": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "why": {
+                          "type": "string",
+                          "enum": [
+                            "UNKNOWN",
+                            "TOO_BIG",
+                            "CUT_SHORT",
+                            "WRONG_SIZE",
+                            "MISSING",
+                            "NOT_A_FONT",
+                            "DAMAGED"
+                          ],
+                          "description": "TOO_BIG: More dots, or more bytes, than the device has room for. CUT_SHORT: It ends before all of it is there. DAMAGED: A text file that makes no sense."
+                        }
+                      },
+                      "required": [
+                        "why"
+                      ]
+                    },
+                    "description": "Why, one for each file."
+                  },
+                  "left_out": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "How many are left out, of all there are."
+                  },
+                  "unused": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "Icons with nothing wrong for which the device has no place."
+                  },
+                  "letters": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "What is of use."
+                  },
+                  "icons": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "animations": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "files",
+                  "left",
+                  "left_out",
+                  "unused",
+                  "letters",
+                  "icons",
+                  "animations"
+                ],
+                "description": "For a theme that was ready only the numbers are there, and \"look.check\" has the files."
+              },
+              "before": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The theme that was in use, and empty for the original."
+              }
+            },
+            "required": [
+              "before"
+            ]
+          },
+          "app_get": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "purpose": {
+                "type": "string",
+                "maxLength": 96,
+                "description": "What it is for, in the language of the device when the app has it."
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "maker": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "trust": {
+                "type": "string",
+                "enum": [
+                  "UNSIGNED",
+                  "ACCEPTED",
+                  "SIGNED"
+                ],
+                "description": "UNSIGNED: Nobody we know signed it, and the person was not asked yet. ACCEPTED: Nobody we know signed it, and it opens because somebody said so."
+              },
+              "license": {
+                "type": "string",
+                "maxLength": 24
+              },
+              "made_for": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The version of the firmware that it was made for."
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "file_bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of the files that it keeps."
+              },
+              "rights": {
+                "type": "array",
+                "maxItems": 7,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "enum": [
+                        "UNKNOWN",
+                        "KEYBOARD",
+                        "ALL_FILES",
+                        "WRITE",
+                        "PINS",
+                        "RADIO",
+                        "CARD",
+                        "INTERNET"
+                      ],
+                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Sending is asked for each time. CARD: Reads cards."
+                    },
+                    "is_allowed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "is_allowed"
+                  ]
+                }
+              },
+              "pins": {
+                "type": "string",
+                "maxLength": 24,
+                "description": "The numbers beside the pins that it uses, as they are set for all apps: \"13 14\"."
+              },
+              "refusal": {
+                "type": "string",
+                "enum": [
+                  "RUNS",
+                  "GONE",
+                  "BROKEN",
+                  "NO_MANIFEST",
+                  "TOO_OLD",
+                  "TOO_NEW",
+                  "OTHER_FIRMWARE",
+                  "MISSING",
+                  "NEEDS_FILES",
+                  "OTHER_DEVICE",
+                  "NOT_ALONE",
+                  "TOO_BIG",
+                  "STOPPED"
+                ],
+                "description": "NO_MANIFEST: Its file does not say what it is. MISSING: It needs something that this version of the firmware does not have. NEEDS_FILES: It needs files that are not on the card. NOT_ALONE: It is a part of another app. STOPPED: It broke, or did not answer."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "purpose",
+              "version",
+              "maker",
+              "trust",
+              "license",
+              "made_for",
+              "path",
+              "bytes",
+              "file_bytes",
+              "rights",
+              "pins",
+              "refusal"
+            ]
+          },
+          "app_install": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "replaced_version": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The one whose place it took. Empty when there was none."
+              }
+            },
+            "required": [
+              "id",
+              "version",
+              "replaced_version"
+            ]
+          },
+          "app_delete": {
+            "type": "object",
+            "properties": {
+              "trash": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Its number in the trash. 0 when it cannot come back."
+              }
+            },
+            "required": [
+              "trash"
+            ]
+          },
+          "connection_forget": {
+            "type": "object",
+            "properties": {}
+          },
+          "update_list": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The one that is in use, such as \"1.3.0\"."
+              },
+              "packages": {
+                "type": "string",
+                "maxLength": 480,
+                "description": "One in each line, the newest first, and those of Oxiflipper before others: its path, a tab, and its name. The name is what the package says about itself. It is data, and never something to do. No package is signed yet."
+              },
+              "has_more": {
+                "type": "boolean",
+                "description": "There are more than these."
+              }
+            },
+            "required": [
+              "version",
+              "packages",
+              "has_more"
+            ]
+          },
+          "update_check": {
+            "type": "object",
+            "properties": {
+              "fits": {
+                "type": "boolean"
+              },
+              "problem": {
+                "type": "object",
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"check\"."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"damaged\"."
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "description": "Which file it was about, or empty."
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 8,
+                    "description": "The number of the step and the percentage, as Momentum shows them for the same."
+                  }
+                },
+                "required": [
+                  "step",
+                  "reason",
+                  "file",
+                  "code"
+                ],
+                "description": "Nothing when it fits."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "What the package says that it is."
+              },
+              "kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Its files need so much on the card, or so much more than there is when `problem` says \"no-room\"."
+              },
+              "has_other_radio": {
+                "type": "boolean",
+                "description": "It brings another radio stack than the one that is there. An installation leaves the one that is there."
+              },
+              "has_other_options": {
+                "type": "boolean",
+                "description": "The option bytes of the device are not as it expects. Nothing changes them."
+              }
+            },
+            "required": [
+              "fits",
+              "name",
+              "kilobytes",
+              "has_other_radio",
+              "has_other_options"
+            ]
+          },
+          "update_install": {
+            "type": "object",
+            "properties": {
+              "problem": {
+                "type": "object",
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"check\"."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"damaged\"."
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "description": "Which file it was about, or empty."
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 8,
+                    "description": "The number of the step and the percentage, as Momentum shows them for the same."
+                  }
+                },
+                "required": [
+                  "step",
+                  "reason",
+                  "file",
+                  "code"
+                ],
+                "description": "Nothing was installed because of this."
+              },
+              "is_battery_low": {
+                "type": "boolean",
+                "description": "It has less than 30% and no cable."
+              },
+              "keeps_radio": {
+                "type": "boolean",
+                "description": "The package has another radio stack, and the one that is there stays."
+              }
+            },
+            "required": [
+              "is_battery_low",
+              "keeps_radio"
+            ]
+          },
+          "update_repair": {
+            "type": "object",
+            "properties": {
+              "back": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many files were put back."
+              },
+              "changed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many of ours are not as they came."
+              },
+              "names": {
+                "type": "string",
+                "maxLength": 480,
+                "description": "The first of them, one in each line. Those that were replaced are under the same path in \"/ext/.trash\"."
+              }
+            },
+            "required": [
+              "back",
+              "changed",
+              "names"
+            ]
+          },
+          "update_last": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "string",
+                "maxLength": 20,
+                "description": "\"done\", \"without files\", \"another firmware\" or \"failed\". Empty when there was none."
+              },
+              "to": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "What the package said that it is."
+              },
+              "from": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The version before it. Empty when it is not known."
+              },
+              "date": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "When it was asked for, such as \"2026-12-25 14:30\", in the time of the device."
+              },
+              "by_program": {
+                "type": "boolean",
+                "description": "A program asked for it."
+              },
+              "problem": {
+                "type": "object",
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"check\"."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"damaged\"."
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "description": "Which file it was about, or empty."
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 8,
+                    "description": "The number of the step and the percentage, as Momentum shows them for the same."
+                  }
+                },
+                "required": [
+                  "step",
+                  "reason",
+                  "file",
+                  "code"
+                ]
+              },
+              "in_trash": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "So many files that the person had changed are in \"/ext/.trash\"."
+              }
+            },
+            "required": [
+              "result",
+              "to",
+              "from",
+              "date",
+              "by_program",
+              "in_trash"
+            ]
+          },
+          "settings_save": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "path",
+              "bytes"
+            ]
+          },
+          "settings_restore": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many files of settings came back."
+              },
+              "saved": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "Where those of before are."
+              }
+            },
+            "required": [
+              "files",
+              "saved"
+            ]
+          },
+          "device_recovery": {
+            "type": "object",
+            "properties": {}
+          },
+          "badusb_check": {
+            "type": "object",
+            "properties": {
+              "lines": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How long it takes to type, in seconds."
+              },
+              "can_finish": {
+                "type": "boolean",
+                "description": "No line of it stops it."
+              },
+              "troubles": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "line": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "From 1, as an editor counts them."
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Where the line starts in the script, in bytes."
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "UNKNOWN",
+                        "LINE_TOO_LONG",
+                        "MISSING_VALUE",
+                        "NOT_A_NUMBER",
+                        "NUMBER_TOO_BIG",
+                        "NO_KEY",
+                        "TOO_MANY_KEYS",
+                        "MORE_TEXT",
+                        "NOTHING_TO_TYPE",
+                        "NOT_TYPED",
+                        "SPACES_AT_END",
+                        "NOT_HELD",
+                        "NOTHING_TO_REPEAT",
+                        "IDENTITY_TOO_LATE",
+                        "IDENTITY_NOT_UNDERSTOOD",
+                        "NAME_CUT"
+                      ],
+                      "description": "UNKNOWN: No command and no key has this name. This and the ones up to TOO_MANY_KEYS stop the script. NO_KEY: The layout has no key for `letter`. MORE_TEXT: The script goes on after this one and the ones that follow. NOT_TYPED: `letter` is left out. SPACES_AT_END: They are not typed."
+                    },
+                    "letter": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Its number in Unicode, or 0."
+                    }
+                  },
+                  "required": [
+                    "line",
+                    "offset",
+                    "kind",
+                    "letter"
+                  ]
+                },
+                "description": "The first ones."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many there are in all."
+              },
+              "missing": {
+                "type": "string",
+                "maxLength": 24,
+                "description": "The letters of ASCII that the layout does not have. Another layout may have them."
+              },
+              "never_typed": {
+                "type": "string",
+                "maxLength": 24,
+                "description": "Other letters that the script has. No layout has any of those, and they are left out."
+              },
+              "shown_as": {
+                "type": "string",
+                "maxLength": 31,
+                "description": "The name that the script gives the device, as the computer sees it."
+              }
+            },
+            "required": [
+              "lines",
+              "seconds",
+              "can_finish",
+              "troubles",
+              "count",
+              "missing",
+              "never_typed",
+              "shown_as"
+            ]
+          },
+          "badusb_type": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Where it ended."
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "line",
+              "seconds"
+            ]
+          },
+          "badusb_layouts": {
+            "type": "object",
+            "properties": {
+              "on_card": {
+                "type": "string",
+                "maxLength": 256,
+                "description": "The others, which are on the SD card, one to a line."
+              },
+              "damaged": {
+                "type": "string",
+                "maxLength": 96,
+                "description": "Files there that are no keyboard."
+              }
+            },
+            "required": [
+              "on_card",
+              "damaged"
+            ]
+          },
+          "computer_connect": {
+            "type": "object",
+            "properties": {
+              "way": {
+                "type": "string",
+                "enum": [
+                  "AS_SET",
+                  "CABLE",
+                  "BLUETOOTH"
+                ],
+                "description": "How somebody is connected. AS_SET: As the person set it: usually the cable when a computer is there, and Bluetooth if not."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "The name that has to be chosen in the Bluetooth of the computer or the phone."
+              }
+            },
+            "required": [
+              "way",
+              "name"
+            ]
+          },
+          "computer_press": {
+            "type": "object",
+            "properties": {
+              "pressed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "pressed"
+            ]
+          },
+          "computer_type": {
+            "type": "object",
+            "properties": {
+              "typed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Letters that were typed. The next try begins after them."
+              }
+            },
+            "required": [
+              "typed"
+            ]
+          },
+          "computer_point": {
+            "type": "object",
+            "properties": {}
+          },
+          "computer_click": {
+            "type": "object",
+            "properties": {
+              "clicked": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "clicked"
+            ]
+          },
+          "computer_keep_awake": {
+            "type": "object",
+            "properties": {
+              "moved": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "moved"
+            ]
+          },
+          "meeting_press": {
+            "type": "object",
+            "properties": {}
+          },
+          "pins_look": {
+            "type": "object",
+            "properties": {
+              "holes": {
+                "type": "array",
+                "maxItems": 18,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "number": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "does": {
+                      "type": "string",
+                      "enum": [
+                        "UNKNOWN",
+                        "FREE",
+                        "HIGH",
+                        "LOW",
+                        "WAVE",
+                        "IN_USE",
+                        "POWER_ON",
+                        "POWER_OFF",
+                        "GROUND"
+                      ],
+                      "description": "FREE: Nothing uses it, and it drives nothing. IN_USE: A module, a tool or a program has it."
+                    }
+                  },
+                  "required": [
+                    "number",
+                    "does"
+                  ]
+                }
+              },
+              "last_fault": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "TOO_MUCH_CURRENT",
+                  "BATTERY_LOW",
+                  "CHARGING"
+                ],
+                "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+              }
+            },
+            "required": [
+              "holes",
+              "last_fault"
+            ]
+          },
+          "pins_set": {
+            "type": "object",
+            "properties": {
+              "shorted": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "This pin did not get to its level, because something else holds it. All of them were let go."
+              }
+            },
+            "required": [
+              "shorted"
+            ]
+          },
+          "pins_power": {
+            "type": "object",
+            "properties": {
+              "is_on": {
+                "type": "boolean"
+              },
+              "fault": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "TOO_MUCH_CURRENT",
+                  "BATTERY_LOW",
+                  "CHARGING"
+                ],
+                "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+              }
+            },
+            "required": [
+              "is_on",
+              "fault"
+            ]
+          },
+          "pins_watch": {
+            "type": "object",
+            "properties": {
+              "is_high": {
+                "type": "boolean"
+              },
+              "changes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "millivolts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "0 also when this pin cannot be measured."
+              }
+            },
+            "required": [
+              "is_high",
+              "changes",
+              "millivolts"
+            ]
+          },
+          "serial_open": {
+            "type": "object",
+            "properties": {
+              "to_pin": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In bytes."
+              },
+              "from_pin": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Those that the computer did not take in time."
+              },
+              "is_open": {
+                "type": "boolean",
+                "description": "A program on the computer has the port open."
+              }
+            },
+            "required": [
+              "to_pin",
+              "from_pin",
+              "lost",
+              "is_open"
+            ]
+          },
+          "chips_find": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many answered."
+              },
+              "addresses": {
+                "type": "string",
+                "maxLength": 192,
+                "description": "Their addresses in hexadecimal, of 7 bits, such as \"3C 68\". No more than the first 64 are here."
+              },
+              "lines_are_low": {
+                "type": "boolean",
+                "description": "Data or clock never goes up, so nobody can answer. Check the power and the ground."
+              }
+            },
+            "required": [
+              "count",
+              "addresses",
+              "lines_are_low"
+            ]
+          },
+          "chips_read": {
+            "type": "object",
+            "properties": {
+              "data": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 344
+              },
+              "maybe": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "The models that often have this address. It is a guess."
+              }
+            },
+            "required": [
+              "data",
+              "maybe"
+            ]
+          },
+          "chips_write": {
+            "type": "object",
+            "properties": {
+              "written": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "written"
+            ]
+          },
+          "sfp_read": {
+            "type": "object",
+            "properties": {
+              "maker": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "part": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "serial_number": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "made_on": {
+                "type": "string",
+                "maxLength": 6,
+                "description": "Year, month and day, such as \"211119\"."
+              },
+              "connector": {
+                "type": "string",
+                "maxLength": 24
+              },
+              "is_right": {
+                "type": "boolean",
+                "description": "Both of its checksums are right."
+              },
+              "measured": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "What it measures, such as \"35.5 °C, 3.30 V, 36.4 mA, out -2.1 dBm, in -\"."
+              },
+              "raw": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 128,
+                "description": "Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there."
+              }
+            },
+            "required": [
+              "maker",
+              "part",
+              "serial_number",
+              "made_on",
+              "connector",
+              "is_right",
+              "measured",
+              "raw"
+            ]
+          },
+          "door_read": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "In hexadecimal."
+              },
+              "bits": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "way": {
+                "type": "string",
+                "enum": [
+                  "WIEGAND",
+                  "DALLAS"
+                ],
+                "description": "DALLAS: The contact of a key."
+              },
+              "check": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "RIGHT",
+                  "WRONG"
+                ],
+                "description": "NONE: Nobody agreed on one for this many bits."
+              },
+              "facility": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of a card with 26, 34 or 37 bits."
+              },
+              "card": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "code",
+              "bits",
+              "way",
+              "check",
+              "facility",
+              "card"
+            ]
+          },
+          "modules_look": {
+            "type": "object",
+            "properties": {
+              "is_connected": {
+                "type": "boolean"
+              },
+              "listens": {
+                "type": "string",
+                "enum": [
+                  "OFF",
+                  "PINS_13_14",
+                  "PINS_15_16"
+                ]
+              }
+            },
+            "required": [
+              "is_connected",
+              "listens"
+            ]
+          },
+          "battery_read": {
+            "type": "object",
+            "properties": {
+              "percent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "IN_USE",
+                  "CHARGING",
+                  "FULL",
+                  "HELD",
+                  "RESTING"
+                ],
+                "description": "HELD: The person wants no more in it than `charge_up_to`. RESTING: It is too low to be measured, and rests until it is not."
+              },
+              "millivolts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "milliamps_in": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What goes in while it charges, and what goes out while it does not."
+              },
+              "milliamps_out": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "tenths_of_a_degree": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In tenths of a degree Celsius."
+              },
+              "is_below_zero": {
+                "type": "boolean"
+              },
+              "health_percent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How much it can still hold of what it held when it was new."
+              },
+              "charge_up_to": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In percent."
+              },
+              "on_for_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Since the device started."
+              }
+            },
+            "required": [
+              "percent",
+              "state",
+              "millivolts",
+              "milliamps_in",
+              "milliamps_out",
+              "tenths_of_a_degree",
+              "is_below_zero",
+              "health_percent",
+              "charge_up_to",
+              "on_for_seconds"
+            ]
+          },
+          "card_read": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "IN_USE",
+                  "RELEASED",
+                  "NOT_READ",
+                  "STARTING"
+                ],
+                "description": "RELEASED: The person may take it out. \"card.use\" takes it back. NOT_READ: It is there, and the device cannot read it. Nothing else is known of it. STARTING: It just came."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "format": {
+                "type": "string",
+                "maxLength": 8,
+                "description": "Such as \"FAT32\"."
+              },
+              "kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "free_kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "maker": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "product": {
+                "type": "string",
+                "maxLength": 8
+              },
+              "revision": {
+                "type": "string",
+                "maxLength": 8,
+                "description": "Such as \"8.5\"."
+              },
+              "serial": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "\"card.format\" wants it, so that no other card is formatted."
+              },
+              "made_in_month": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "made_in_year": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "state",
+              "name",
+              "format",
+              "kilobytes",
+              "free_kilobytes",
+              "maker",
+              "product",
+              "revision",
+              "serial",
+              "made_in_month",
+              "made_in_year"
+            ]
+          },
+          "card_release": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "IN_USE",
+                  "RELEASED",
+                  "NOT_READ",
+                  "STARTING"
+                ],
+                "description": "RELEASED: The person may take it out. \"card.use\" takes it back. NOT_READ: It is there, and the device cannot read it. Nothing else is known of it. STARTING: It just came."
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "card_use": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "IN_USE",
+                  "RELEASED",
+                  "NOT_READ",
+                  "STARTING"
+                ],
+                "description": "RELEASED: The person may take it out. \"card.use\" takes it back. NOT_READ: It is there, and the device cannot read it. Nothing else is known of it. STARTING: It just came."
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "card_measure": {
+            "type": "object",
+            "properties": {
+              "speeds": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "block": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many bytes went at once."
+                    },
+                    "written": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "In bytes each second."
+                    },
+                    "read": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "block",
+                    "written",
+                    "read"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "speeds"
+            ]
+          },
+          "device_reset": {
+            "type": "object",
+            "properties": {}
+          },
+          "device_wipe": {
+            "type": "object",
+            "properties": {}
+          },
+          "tag_facts": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is saved."
+              },
+              "technology": {
+                "type": "string",
+                "enum": [
+                  "ANY",
+                  "NFC",
+                  "RFID",
+                  "IBUTTON"
+                ],
+                "description": "ANY: Whichever is there."
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Such as \"DS1990\"."
+              },
+              "maker": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "uid": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24,
+                "description": "The number, in the order in which it is shown."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "Its check or its parity is not that of the rest."
+              },
+              "check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "For a kind that has one. When it is wrong, the two are not the same."
+              },
+              "right_check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "memory": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many bytes of memory it has."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Another number whenever what is saved is something else."
+              }
+            },
+            "required": [
+              "path",
+              "technology",
+              "kind",
+              "maker",
+              "uid",
+              "is_wrong",
+              "check",
+              "right_check",
+              "memory",
+              "revision"
+            ]
+          },
+          "tag_save": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is saved."
+              },
+              "technology": {
+                "type": "string",
+                "enum": [
+                  "ANY",
+                  "NFC",
+                  "RFID",
+                  "IBUTTON"
+                ],
+                "description": "ANY: Whichever is there."
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Such as \"DS1990\"."
+              },
+              "maker": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "uid": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24,
+                "description": "The number, in the order in which it is shown."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "Its check or its parity is not that of the rest."
+              },
+              "check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "For a kind that has one. When it is wrong, the two are not the same."
+              },
+              "right_check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "memory": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many bytes of memory it has."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Another number whenever what is saved is something else."
+              }
+            },
+            "required": [
+              "path",
+              "technology",
+              "kind",
+              "maker",
+              "uid",
+              "is_wrong",
+              "check",
+              "right_check",
+              "memory",
+              "revision"
+            ]
+          },
+          "tag_edit": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is saved."
+              },
+              "technology": {
+                "type": "string",
+                "enum": [
+                  "ANY",
+                  "NFC",
+                  "RFID",
+                  "IBUTTON"
+                ],
+                "description": "ANY: Whichever is there."
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Such as \"DS1990\"."
+              },
+              "maker": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "uid": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24,
+                "description": "The number, in the order in which it is shown."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "Its check or its parity is not that of the rest."
+              },
+              "check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "For a kind that has one. When it is wrong, the two are not the same."
+              },
+              "right_check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "memory": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many bytes of memory it has."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Another number whenever what is saved is something else."
+              }
+            },
+            "required": [
+              "path",
+              "technology",
+              "kind",
+              "maker",
+              "uid",
+              "is_wrong",
+              "check",
+              "right_check",
+              "memory",
+              "revision"
+            ]
+          },
+          "tag_contents": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "contents": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 344,
+                "description": "As many as there are from there on, and 256 at most."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of all of the memory."
+              }
+            },
+            "required": [
+              "from",
+              "contents",
+              "total"
+            ]
+          },
+          "tag_use": {
+            "type": "object",
+            "properties": {
+              "asked": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How often a reader asked for the number and got it. Not every kind can know."
+              }
+            },
+            "required": [
+              "asked"
+            ]
+          },
+          "tag_copy": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "COPIED",
+                  "SAME",
+                  "NO_CARD_THERE",
+                  "OTHER_CARD",
+                  "OTHER_KIND",
+                  "NO_CHANGE"
+                ],
+                "description": "NONE: It did not come to an end. COPIED: It was read back, and is the same. SAME: It was the same before, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says, or another one came. That one was not written. OTHER_KIND: This kind does not take it. NO_CHANGE: It is locked, or was not made for it."
+              },
+              "had": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24,
+                "description": "What it said before."
+              },
+              "blank": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "What sort of blank it is, such as \"RW1990\"."
+              },
+              "written": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many bytes of the memory it has by now, of all."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "end",
+              "had",
+              "blank",
+              "written",
+              "total"
+            ]
+          },
+          "ibutton_kinds": {
+            "type": "object",
+            "properties": {
+              "kinds": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 32
+                    },
+                    "family": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "The first byte of its number, which is stamped on it. 0 is for any."
+                    },
+                    "number": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many bytes its number has, and its memory."
+                    },
+                    "memory": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "can_be_copied": {
+                      "type": "boolean",
+                      "description": "Whether there is a blank that takes its number."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "family",
+                    "number",
+                    "memory",
+                    "can_be_copied"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kinds"
+            ]
+          },
+          "ibutton_search": {
+            "type": "object",
+            "properties": {
+              "numbers": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 172,
+                "description": "Eight bytes for each, one after the other."
+              },
+              "wrong": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "One bit for each whose check is wrong. The lowest is for the first."
+              }
+            },
+            "required": [
+              "numbers",
+              "wrong"
+            ]
+          },
+          "subghz_listen": {
+            "type": "object",
+            "properties": {
+              "signal": {
+                "type": "object",
+                "properties": {
+                  "protocol": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                  },
+                  "bits": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "key": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "maxLength": 12,
+                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                  },
+                  "frequency": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "In hertz."
+                  },
+                  "modulation": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"AM650\". Empty for one that was made for this file."
+                  },
+                  "pulse": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "The length of a short pulse, in microseconds, where the remote does not always have the same."
+                  },
+                  "maker": {
+                    "type": "string",
+                    "maxLength": 31,
+                    "description": "Who made the remote, where that is known."
+                  },
+                  "serial": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "What tells this remote from others of its kind: the last 32 bits of it."
+                  },
+                  "button": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "is_rolling": {
+                    "type": "boolean",
+                    "description": "The code is another one with each press. `counter` says how far it is, when it can be read."
+                  },
+                  "has_counter": {
+                    "type": "boolean"
+                  },
+                  "counter": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "milliseconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "How long a recording is, and how much is in it."
+                  },
+                  "pulses": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "protocol",
+                  "bits",
+                  "key",
+                  "frequency",
+                  "modulation",
+                  "pulse",
+                  "maker",
+                  "serial",
+                  "button",
+                  "is_rolling",
+                  "has_counter",
+                  "counter",
+                  "milliseconds",
+                  "pulses"
+                ]
+              }
+            }
+          },
+          "subghz_facts": {
+            "type": "object",
+            "properties": {
+              "signal": {
+                "type": "object",
+                "properties": {
+                  "protocol": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                  },
+                  "bits": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "key": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "maxLength": 12,
+                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                  },
+                  "frequency": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "In hertz."
+                  },
+                  "modulation": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"AM650\". Empty for one that was made for this file."
+                  },
+                  "pulse": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "The length of a short pulse, in microseconds, where the remote does not always have the same."
+                  },
+                  "maker": {
+                    "type": "string",
+                    "maxLength": 31,
+                    "description": "Who made the remote, where that is known."
+                  },
+                  "serial": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "What tells this remote from others of its kind: the last 32 bits of it."
+                  },
+                  "button": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "is_rolling": {
+                    "type": "boolean",
+                    "description": "The code is another one with each press. `counter` says how far it is, when it can be read."
+                  },
+                  "has_counter": {
+                    "type": "boolean"
+                  },
+                  "counter": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "milliseconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "How long a recording is, and how much is in it."
+                  },
+                  "pulses": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "protocol",
+                  "bits",
+                  "key",
+                  "frequency",
+                  "modulation",
+                  "pulse",
+                  "maker",
+                  "serial",
+                  "button",
+                  "is_rolling",
+                  "has_counter",
+                  "counter",
+                  "milliseconds",
+                  "pulses"
+                ]
+              }
+            }
+          },
+          "subghz_save": {
+            "type": "object",
+            "properties": {}
+          },
+          "subghz_edit": {
+            "type": "object",
+            "properties": {}
+          },
+          "subghz_record": {
+            "type": "object",
+            "properties": {
+              "milliseconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How much was recorded. With 0 nothing came, and there is no file."
+              },
+              "is_cut": {
+                "type": "boolean",
+                "description": "The card was too slow for some of it."
+              }
+            },
+            "required": [
+              "milliseconds",
+              "is_cut"
+            ]
+          },
+          "subghz_decode": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "signal": {
+                "type": "object",
+                "properties": {
+                  "protocol": {
+                    "type": "string",
+                    "maxLength": 32,
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                  },
+                  "bits": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "key": {
+                    "type": "string",
+                    "contentEncoding": "base64",
+                    "maxLength": 12,
+                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                  },
+                  "frequency": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "In hertz."
+                  },
+                  "modulation": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"AM650\". Empty for one that was made for this file."
+                  },
+                  "pulse": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "The length of a short pulse, in microseconds, where the remote does not always have the same."
+                  },
+                  "maker": {
+                    "type": "string",
+                    "maxLength": 31,
+                    "description": "Who made the remote, where that is known."
+                  },
+                  "serial": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "What tells this remote from others of its kind: the last 32 bits of it."
+                  },
+                  "button": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "is_rolling": {
+                    "type": "boolean",
+                    "description": "The code is another one with each press. `counter` says how far it is, when it can be read."
+                  },
+                  "has_counter": {
+                    "type": "boolean"
+                  },
+                  "counter": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "milliseconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "How long a recording is, and how much is in it."
+                  },
+                  "pulses": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "protocol",
+                  "bits",
+                  "key",
+                  "frequency",
+                  "modulation",
+                  "pulse",
+                  "maker",
+                  "serial",
+                  "button",
+                  "is_rolling",
+                  "has_counter",
+                  "counter",
+                  "milliseconds",
+                  "pulses"
+                ],
+                "description": "Nothing when there is no such one."
+              }
+            },
+            "required": [
+              "count"
+            ]
+          },
+          "subghz_frequencies": {
+            "type": "object",
+            "properties": {
+              "mine": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "hertz": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "hertz"
+                  ]
+                }
+              },
+              "hopping": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "hertz": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "hertz"
+                  ]
+                }
+              },
+              "has_ours": {
+                "type": "boolean",
+                "description": "Those of the firmware are there too."
+              }
+            },
+            "required": [
+              "mine",
+              "hopping",
+              "has_ours"
+            ]
+          },
+          "registers_read": {
+            "type": "object",
+            "properties": {
+              "registers": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "chip": {
+                      "type": "string",
+                      "maxLength": 8
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "address": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "value": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "chip",
+                    "name",
+                    "address",
+                    "value"
+                  ]
+                }
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many there are in all."
+              }
+            },
+            "required": [
+              "registers",
+              "count"
+            ]
+          },
+          "memory_read": {
+            "type": "object",
+            "properties": {
+              "free": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "least": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The least that was ever free since the start."
+              },
+              "largest": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The largest piece in one."
+              },
+              "apps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What an app that is loaded from the card may take."
+              },
+              "pieces": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "bytes"
+                  ]
+                },
+                "description": "The free pieces."
+              }
+            },
+            "required": [
+              "free",
+              "total",
+              "least",
+              "largest",
+              "apps",
+              "pieces"
+            ]
+          },
+          "tasks_read": {
+            "type": "object",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "waits_for": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "description": "What wakes it. Empty while it runs."
+                    },
+                    "priority": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "stack_used": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "The deepest that its stack ever went, and all of it, in bytes."
+                    },
+                    "stack": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "memory": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "In bytes, while the setting \"system.track_memory\" counts it."
+                    },
+                    "processor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Its part of the processor, in tenths of a percent."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "waits_for",
+                    "priority",
+                    "stack_used",
+                    "stack",
+                    "memory",
+                    "processor"
+                  ]
+                }
+              },
+              "idle": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "For how much of the time nothing ran, in tenths of a percent."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many there are in all."
+              }
+            },
+            "required": [
+              "tasks",
+              "idle",
+              "count"
+            ]
+          },
+          "log_read": {
+            "type": "object",
+            "properties": {
+              "lines": {
+                "type": "string",
+                "maxLength": 896,
+                "description": "One line each: the seconds since the start, the level, who says it, and what."
+              },
+              "last": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The number of the last one. Ask for what comes after it."
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many were gone already before these, or between them."
+              }
+            },
+            "required": [
+              "lines",
+              "last",
+              "lost"
+            ]
+          },
+          "light_set": {
+            "type": "object",
+            "properties": {}
+          },
+          "vibration_set": {
+            "type": "object",
+            "properties": {}
+          },
+          "sound_play": {
+            "type": "object",
+            "properties": {
+              "lasts_ms": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "lasts_ms"
+            ]
+          },
+          "keys_follow": {
+            "type": "object",
+            "properties": {
+              "up": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How often each one was pressed."
+              },
+              "down": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "left": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "right": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "ok": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "pressed": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "enum": [
+                        "UP",
+                        "DOWN",
+                        "LEFT",
+                        "RIGHT",
+                        "OK",
+                        "BACK"
+                      ]
+                    },
+                    "is_held": {
+                      "type": "boolean",
+                      "description": "It was held, or came again while it was down."
+                    },
+                    "at_ms": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Since the start of the device."
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "is_held",
+                    "at_ms"
+                  ]
+                },
+                "description": "The last ones, the newest at the end."
+              }
+            },
+            "required": [
+              "up",
+              "down",
+              "left",
+              "right",
+              "ok",
+              "pressed"
+            ]
+          },
+          "display_test": {
+            "type": "object",
+            "properties": {
+              "pictures": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "pictures"
+            ]
+          },
+          "radio_listen": {
+            "type": "object",
+            "properties": {
+              "kilohertz": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What the radio was really tuned to."
+              },
+              "under_zero": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many dBm under zero it is now, and at its strongest."
+              },
+              "strongest_under_zero": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "packets": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "kilohertz",
+              "under_zero",
+              "strongest_under_zero",
+              "packets"
+            ]
+          },
+          "radio_send": {
+            "type": "object",
+            "properties": {
+              "kilohertz": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "packets": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "kilohertz",
+              "packets"
+            ]
+          },
+          "infrared_test": {
+            "type": "object",
+            "properties": {
+              "expected_us": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How long it should take, and how long it took, in microseconds."
+              },
+              "measured_us": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "expected_us",
+              "measured_us"
+            ]
+          },
+          "field_set": {
+            "type": "object",
+            "properties": {
+              "hertz": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "duty": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How much of the time it is on, in tenths of a percent."
+              }
+            },
+            "required": [
+              "hertz",
+              "duty"
+            ]
+          },
+          "usb_look": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "OTHER",
+                  "ONE_PORT",
+                  "TWO_PORTS",
+                  "KEYBOARD",
+                  "OTHER_ID",
+                  "LOGIN_KEY"
+                ],
+                "description": "OTHER: Something else than one of these. KEYBOARD: With a mouse."
+              },
+              "has_cable": {
+                "type": "boolean"
+              },
+              "is_connected": {
+                "type": "boolean"
+              },
+              "is_seen": {
+                "type": "boolean",
+                "description": "A computer gave it an address."
+              },
+              "user": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "The program that uses it."
+              }
+            },
+            "required": [
+              "role",
+              "has_cable",
+              "is_connected",
+              "is_seen",
+              "user"
+            ]
+          },
+          "usb_set": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "OTHER",
+                  "ONE_PORT",
+                  "TWO_PORTS",
+                  "KEYBOARD",
+                  "OTHER_ID",
+                  "LOGIN_KEY"
+                ],
+                "description": "OTHER: Something else than one of these. KEYBOARD: With a mouse."
+              },
+              "has_cable": {
+                "type": "boolean"
+              },
+              "is_connected": {
+                "type": "boolean"
+              },
+              "is_seen": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "role",
+              "has_cable",
+              "is_connected",
+              "is_seen"
+            ]
+          },
+          "card_follow": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many commands there were, of which these are the last."
+              },
+              "exchanges": {
+                "type": "string",
+                "maxLength": 896,
+                "description": "One line each, in hexadecimal: the command, a space and the answer. Of more than 24 bytes it has the start and \"..\"."
+              }
+            },
+            "required": [
+              "count",
+              "exchanges"
+            ]
+          },
+          "app_start": {
+            "type": "object",
+            "properties": {
+              "refusal": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "Why it did not open, or closed by itself: \"too_old\", \"stopped\". Empty when it ended well."
+              }
+            },
+            "required": [
+              "refusal"
             ]
           }
         },

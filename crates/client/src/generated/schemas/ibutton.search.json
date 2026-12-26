@@ -1,0 +1,41 @@
+{
+  "name": "ibutton.search",
+  "description": "Lists the contact keys that are on the pins, all at once.",
+  "effect": "LISTENS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For how long to look. 0 is once."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "numbers": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 172,
+        "description": "Eight bytes for each, one after the other."
+      },
+      "wrong": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "One bit for each whose check is wrong. The lowest is for the first."
+      }
+    },
+    "required": [
+      "numbers",
+      "wrong"
+    ]
+  }
+}

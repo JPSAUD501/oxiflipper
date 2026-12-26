@@ -1,9 +1,69 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Canvas, View,
+    Battery, Canvas, Content, Gauge, Mark, Status, View,
     system::{Lock, Passcode, Prompt},
 };
+
+use crate::{
+    arrows::AtHome,
+    beside::{Goes, Marks},
+    condition::Condition,
+    sdcard::SdCard,
+    settings::Settings,
+};
+
+/// What a screen can say of the device, besides its settings.
+#[derive(Clone, Copy)]
+pub struct Known<'a> {
+    /// There is none while nobody knows how the device is.
+    pub condition: Option<&'a Condition>,
+    /// There is none while nobody said how it is.
+    pub card: Option<SdCard>,
+    /// What goes on beside the screen that is shown.
+    pub goes: Goes,
+    pub home: &'a AtHome,
+}
+
+impl<'a> Known<'a> {
+    /// The marks of a screen that is not the lock.
+    pub fn marks(&self, settings: &Settings) -> Marks {
+        self.marks_with(settings, false, false)
+    }
+
+    pub(crate) fn marks_with(&self, settings: &Settings, is_locked: bool, is_waiting: bool) -> Marks {
+        // Whoever holds it has to know that a cable can use it, whatever the line is to show.
+        let is_open = is_locked && (settings.lock.usb || settings.lock.bluetooth);
+        let marks = Marks::default()
+            .add(is_waiting.then_some(Mark::Waiting))
+            .add(is_open.then_some(Mark::OpenWhileLocked))
+            .goes(self.goes);
+        if !settings.line.marks {
+            return marks;
+        }
+        let card = match self.card {
+            Some(SdCard::Missing | SdCard::Bad(_)) => Some(Mark::NoCard),
+            Some(SdCard::Reading) => Some(Mark::Reading),
+            None | Some(SdCard::Ready { .. }) => None,
+        };
+        let is_connected = self.condition.is_some_and(|condition| condition.is_connected);
+        marks
+            .add(is_locked.then_some(Mark::Locked))
+            .add(card)
+            .add((settings.sound == Some(false)).then_some(Mark::Silent))
+            .add(is_connected.then_some(Mark::Connected))
+    }
+
+    /// The line at the top, with these marks. While nobody knows the time and the battery it has nothing else in it, and
+    /// without marks either there is no line.
+    pub fn status<'m>(&self, settings: &Settings, marks: &'m Marks) -> Option<Status<'m>>
+    where
+        'a: 'm,
+    {
+        let known = self.condition.map(|condition| condition.status(settings, marks));
+        known.or_else(|| only(marks))
+    }
+}
 
 /// One screen, as a value. The display draws it and a program reads it, so both are told the same.
 #[derive(Clone, Copy)]
@@ -25,11 +85,16 @@ pub(crate) trait Eye {
 pub struct Shown<'a> {
     eye: &'a mut dyn Eye,
     area: &'static str,
+    known: Known<'a>,
 }
 
 impl<'a> Shown<'a> {
-    pub(crate) fn to(eye: &'a mut dyn Eye) -> Self {
-        Self { eye, area: "" }
+    pub(crate) fn to(eye: &'a mut dyn Eye, known: Known<'a>) -> Self {
+        Self { eye, area: "", known }
+    }
+
+    pub const fn known(&self) -> Known<'a> {
+        self.known
     }
 
     pub fn view(&mut self, name: &'static str, view: &View<'_>) {
@@ -40,22 +105,54 @@ impl<'a> Shown<'a> {
         self.eye.see(self.area, name, Seen::Prompt(prompt));
     }
 
+    /// How many steps were given, and never which ones. Only for a screen that is
+    /// [`is_only_for_person`](crate::Nature::is_only_for_person).
+    pub fn passcode(&mut self, name: &'static str, passcode: &Passcode<'_>) {
+        self.eye.see(self.area, name, Seen::Passcode(passcode));
+    }
+
     /// For a screen of this area. The registry gives it.
     pub fn of(&mut self, area: &'static str) -> Shown<'_> {
-        Shown { eye: self.eye, area }
+        Shown { eye: self.eye, area, known: self.known }
     }
 }
 
 /// It draws what it sees.
-pub(crate) struct Painter<'c, 'f>(pub &'c mut Canvas<'f>);
+pub(crate) struct Painter<'c, 'f> {
+    pub canvas: &'c mut Canvas<'f>,
+    /// What goes on beside a screen is on it, too, without the screen having to say so.
+    pub marks: Marks,
+}
+
+/// A line with nothing in it but the marks.
+fn only(marks: &Marks) -> Option<Status<'_>> {
+    let battery = Battery { gauge: Gauge::Hidden, ..Battery::default() };
+    let marks = marks.all();
+    (!marks.is_empty()).then(|| Status { marks, battery, ..Status::default() })
+}
+
+impl Painter<'_, '_> {
+    fn view(&mut self, view: &View<'_>) {
+        let Some(status) = only(&self.marks).filter(|_| view.status.is_none()) else {
+            return view.draw(self.canvas);
+        };
+        // Where there is no title there is no line to put them in.
+        if view.title.text().is_empty() || matches!(view.content, Content::Drawing(_)) {
+            view.draw(self.canvas);
+            status.draw_over(self.canvas);
+        } else {
+            View { status: Some(status), ..*view }.draw(self.canvas);
+        }
+    }
+}
 
 impl Eye for Painter<'_, '_> {
     fn see(&mut self, _: &'static str, _: &'static str, seen: Seen<'_>) {
         match seen {
-            Seen::View(view) => view.draw(self.0),
-            Seen::Prompt(prompt) => prompt.draw(self.0),
-            Seen::Lock(lock) => lock.draw(self.0),
-            Seen::Passcode(passcode) => passcode.draw(self.0),
+            Seen::View(view) => self.view(view),
+            Seen::Prompt(prompt) => prompt.draw(self.canvas),
+            Seen::Lock(lock) => lock.draw(self.canvas),
+            Seen::Passcode(passcode) => passcode.draw(self.canvas),
         }
     }
 }
