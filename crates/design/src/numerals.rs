@@ -392,7 +392,7 @@ impl Canvas<'_> {
 
     /// The same for digits that are alone in the middle of a place, which has this much room for wider ones.
     pub(crate) fn write_numerals_within(&mut self, text: &str, x: i32, y: i32, room: i32) {
-        if self.theme.is_some() {
+        if self.fits_in_theme(text.chars(), Face::Numerals, i32::MAX) {
             let own = numerals_width(text);
             let room = Room { x: x + own / 2, align: Align::Center, top: y, own, most: room.max(own) };
             if self.write_in_theme(text.chars(), Face::Numerals, room) {

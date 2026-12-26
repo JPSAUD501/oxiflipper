@@ -185,8 +185,10 @@ impl<'f> Canvas<'f> {
         self.theme?.alphabet(face)
     }
 
-    /// Whether the theme has all letters of a line, and they have room.
+    /// Whether the theme has all letters of a line, and they have room. What cannot be in sight has none, however large its
+    /// place is, so a text that goes far beyond the display is not measured to its end.
     pub(crate) fn fits_in_theme(&self, text: impl Iterator<Item = char>, face: Face, most: i32) -> bool {
+        let most = most.min(self.columns_in_sight().len() as i32);
         self.alphabet(face).is_some_and(|letters| letters.width(text, most).is_some())
     }
 
@@ -245,7 +247,7 @@ impl<'f> Canvas<'f> {
     pub(crate) fn write_as(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight, face: Face) {
         /// What is beside a text leaves it more air than this.
         const SPARE: i32 = 1;
-        if self.theme.is_some() {
+        if self.fits_in_theme(text.chars(), face, i32::MAX) {
             let own = weight.width(text);
             let room = Room { x, align, top: y - ABOVE, own, most: own + SPARE };
             if self.write_in_theme(text.chars(), face, room) {

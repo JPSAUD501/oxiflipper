@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Counts what each kind of screen takes to draw, with what a person mostly finds in it and with the hardest texts that
-//! we know, in every way to hold the device. scripts/pictures-test/run.py runs it in the emulator.
+//! we know, in every way to hold the device, in our letters and in those of a theme. scripts/pictures-test/run.py runs it in the emulator.
 
 #![no_std]
 #![no_main]
 
-use core::hint::black_box;
+use core::{cell::UnsafeCell, hint::black_box};
 
 use cortex_m::{asm, peripheral::DWT};
 use defmt_rtt as _;
-use oxiflipper_design::{Alphabet, Canvas, Fact, Frame, Keyboard, Moment, Reached, Scroll, Text, Turn, Typewriter};
+use oxiflipper_design::{
+    Alphabet, Canvas, Fact, Frame, Icon, Keyboard, Moment, Reached, Scroll, Text, Turn, Typewriter, Weight,
+    theme::{self, Face, Theme},
+};
 use panic_probe as _;
 
 #[path = "../src/clock.rs"]
@@ -79,7 +82,13 @@ const ORDINARY_PAGE: &str = "REM Opens a page\nDELAY 500\nGUI r\nDELAY 200\nSTRI
 struct Longest {
     beats: u32,
     with: (usize, usize, usize),
+    /// Its place in [`Themes`], after ours.
+    theme: usize,
 }
+
+/// The most that a theme can ask for: every letter takes as much room as ours, so all of them are written, and has all of its
+/// dots. In the second one a letter is missing that comes late in a text, so what was measured is written in ours.
+struct Themes([Theme<'static>; 2]);
 
 struct Keys {
     keyboard: Keyboard,
@@ -87,18 +96,27 @@ struct Keys {
 }
 
 impl Longest {
-    fn count(&mut self, draw: Draw, keys: &Keys, with: (usize, usize, usize), words: [&str; 4], facts: &[Fact<'_>]) {
-        for (turn, age) in Turn::ALL.into_iter().flat_map(|turn| [0, 1_000, u32::MAX].map(|age| (turn, age))) {
+    fn count(
+        &mut self,
+        draw: Draw,
+        (keys, themes): (&Keys, &Themes),
+        with: (usize, usize, usize),
+        words: [&str; 4],
+        facts: &[Fact<'_>],
+    ) {
+        let turns = Turn::ALL.into_iter().flat_map(|turn| [0, 1_000, u32::MAX].map(|age| (turn, age)));
+        for ((turn, age), theme) in turns.flat_map(|turn| (0..=themes.0.len()).map(move |theme| (turn, theme))) {
+            let worn = theme.checked_sub(1).map(|theme| &themes.0[theme]);
             let scroll = &scroll(with.2);
             let given = Given { words, facts, scroll, keyboard: &keys.keyboard, typewriter: &keys.typewriter };
             let mut frame = Frame::new();
             let moment = Moment { now: age, age, ..Moment::default() };
             let before = DWT::cycle_count();
-            draw(&mut Canvas::new(black_box(&mut frame), turn, moment), &given);
+            draw(&mut Canvas::new(black_box(&mut frame), turn, moment).in_theme(worn), &given);
             let beats = DWT::cycle_count().wrapping_sub(before);
             black_box(&frame);
             if beats > self.beats {
-                *self = Self { beats, with };
+                *self = Self { beats, with, theme };
             }
         }
     }
@@ -116,11 +134,13 @@ fn main() -> ! {
         typewriter: Typewriter::new("ç", |_| true),
         keyboard: defmt::unwrap!(Keyboard::new(Alphabet::Name, 64).with_text("Garage")),
     };
+    let themes = &Themes(["", "z"].map(theme_without));
+    let given = (keys, themes);
     for (name, draw) in KINDS {
         let is_read = name.starts_with("page") || name.starts_with("details");
         let mut ordinary = Longest::default();
         let words = if name.starts_with("page") { ["demo.txt", ORDINARY_PAGE, "", ""] } else { ORDINARY };
-        ordinary.count(*draw, keys, (0, 0, 0), words, ORDINARY_FACTS);
+        ordinary.count(*draw, given, (0, 0, 0), words, ORDINARY_FACTS);
 
         let mut hardest = Longest::default();
         for (part, at) in PARTS.iter().zip(0..) {
@@ -134,12 +154,12 @@ fn main() -> ! {
                     5 => (["a"; 4], &facts[1..]),
                     _ => (["a"; 4], &facts[..1]),
                 };
-                hardest.count(*draw, keys, (at, place, way), words, facts);
+                hardest.count(*draw, given, (at, place, way), words, facts);
             }
         }
-        let Longest { beats, with: (at, place, way) } = hardest;
+        let Longest { beats, with: (at, place, way), theme } = hardest;
         let told = Text::<56>::from_format(format_args!(
-            "{name}: {}, {} us ({at} {place} {way})",
+            "{name}: {}, {} us ({at} {place} {way} {theme})",
             ordinary.beats / 64,
             beats / 64
         ));
@@ -152,6 +172,40 @@ fn main() -> ! {
         asm::wfi();
     }
 }
+
+fn theme_without(letter: &str) -> Theme<'static> {
+    const ICONS: usize = Icon::ALL.len() * Theme::ICON;
+    // It is made once for each of the two, and they stay.
+    static ROOMS: [Room; 2] = [const { Room(UnsafeCell::new([[0; _]; _])) }; 2];
+    static ICON_DOTS: [u8; ICONS] = [0xFF; ICONS];
+    let room = &ROOMS[usize::from(!letter.is_empty())];
+    // SAFETY: nothing else runs, and `main` asks once for each.
+    let rooms = unsafe { &mut *room.0.get() };
+    let faces = [(Face::Regular, Weight::Regular), (Face::Bold, Weight::Bold), (Face::Numerals, Weight::Bold)];
+    faces.into_iter().zip(rooms).fold(Theme::new(u64::MAX, &ICON_DOTS), |theme, ((face, weight), bytes)| {
+        let dark = u16::to_le_bytes((1 << (face.foot() + 1)) - 1);
+        bytes[..2].copy_from_slice(&dark);
+        let mut end = 0;
+        for code in 0..theme::Alphabet::CODES {
+            let own = char::from(theme::Alphabet::FIRST + code as u8);
+            let both = Text::<8>::from_format(format_args!("{own}{own}"));
+            let one = Text::<4>::from_format(format_args!("{own}"));
+            let width = (weight.width(both.as_str()) - weight.width(one.as_str())) as usize;
+            if one.as_str() != letter {
+                let columns = &mut bytes[theme::Alphabet::HEAD + 2 * end..][..2 * width.min(theme::Alphabet::WIDEST)];
+                columns.as_chunks_mut().0.iter_mut().for_each(|column| *column = dark);
+                end += columns.len() / 2;
+            }
+            bytes[2 * code + 4..][..2].copy_from_slice(&(end as u16).to_le_bytes());
+        }
+        theme.with(face, defmt::unwrap!(theme::Alphabet::of(bytes)))
+    })
+}
+
+struct Room(UnsafeCell<[[u8; 4 * 1024]; 3]>);
+
+// SAFETY: this program has one thread and no interrupts.
+unsafe impl Sync for Room {}
 
 /// Where all of a text is: in one of the four places for words, in all four, in many facts, or in one.
 const PLACES: usize = 7;
