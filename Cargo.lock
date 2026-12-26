@@ -2083,6 +2083,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-modules",
+ "oxiflipper-packages",
  "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
@@ -3163,6 +3164,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]

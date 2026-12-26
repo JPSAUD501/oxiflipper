@@ -3,6 +3,7 @@
 //! The packages that are on the card, as the screens need them.
 
 use oxiflipper_design::Text;
+use oxiflipper_ui::Language;
 use oxiflipper_update::Reason;
 
 /// Where a file is on the card, from its root: "update/oxiflipper-1.3.0/update.fuf". It is as long as a program can name
@@ -15,17 +16,27 @@ pub struct Package {
     pub place: Place,
     /// As a person knows it: "Oxiflipper 1.3.0". It is the name of its folder when it does not say it.
     pub name: Text<40>,
-    pub has_news: bool,
-    /// Both radio stacks, when it brings another one than the one that is there.
-    pub radios: Option<Radios>,
+    /// A language that it says what is new in, in a file beside the description.
+    pub news: Option<Language>,
+    pub radio: RadioStack,
+    /// It expects other option bytes than those of the chip. Nothing here writes them, so they stay as they are.
+    pub has_other_options: bool,
     /// What is wrong with its description, or that it is for another model.
     pub wrong: Option<Reason>,
 }
 
+/// What becomes of the radio stack. Nothing here writes one, so the one that is there stays, whichever it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Radios {
-    pub there: [u8; 6],
-    pub brings: [u8; 6],
+pub enum RadioStack {
+    /// The package has none, or the one that is there.
+    AsItIs,
+    /// The package has another one, and the rest of it goes without. A firmware that knows neither starts all the same,
+    /// and only has no Bluetooth (**Read** in upstream's `furi_hal_bt.c`, which writes that to its log and goes on).
+    Stays {
+        /// None when the second core did not say it.
+        there: Option<[u8; 6]>,
+        brings: [u8; 6],
+    },
 }
 
 /// The number of a version of ours.

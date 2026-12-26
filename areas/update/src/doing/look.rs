@@ -7,40 +7,34 @@ use core::ops::ControlFlow;
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_files::Place as Start;
+use oxiflipper_packages::{
+    self as packages, OnCard, Place, Settings, Walk, beside, described, is_file, news_in, news_of, pictures, told, untold,
+};
 use oxiflipper_packs::{PictureReader, Size, Slides};
 use oxiflipper_ports::Stop;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_rescue::DESCRIPTION;
 use oxiflipper_storage::{Error, Info, Place as InFolder};
 use oxiflipper_ui::{Ending, Language, card_code};
-use oxiflipper_update::{Files as _, LAST, Part, Problem, Reason, Step};
-use oxiflipper_updating::ASKED;
+use oxiflipper_update::{Files as _, LAST};
 
-use super::{Asker, OnCard, Ports, Walk, beside, described, is_file, news_of, save, until};
-use crate::{
-    packages::{Place, called, news_in},
-    work::{Asked, Found, Last, Outcome, ROWS, Work},
-};
+use super::{Asker, Ports, save, until};
+use crate::work::{Found, ROWS, Work};
 
 pub async fn look(work: &Work, ports: Ports<'_>, asker: Asker<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
     until(work, asker, stop, || begin(work, ports, tell)).await.map_or_else(|ending| ending, |()| Ending::Done)
 }
 
 async fn begin(work: &Work, ports: Ports<'_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
-    let card = &mut OnCard::new(ports.card, Some(tell));
+    let card = &mut OnCard::new(ports.card, None);
     match work {
         Work::Look => find(card, ports, tell).await?,
         Work::Describe { place } => {
-            let (package, _) = described(card, place, ports).await.map_err(card_code)?;
+            let (package, _) = described(card, place, ports.machine.chip()).await.map_err(card_code)?;
             tell.fact(Found::Package(package)).await;
         }
         Work::News { place, language } => news(card, place, *language, tell).await?,
-        Work::Last => {
-            if let Some(last) = last(card, ports).await? {
-                tell.fact(Found::Last(last)).await;
-            }
-        }
-        Work::Picture { at } => picture(card, *at, ports, tell).await?,
+        Work::Last { is_new } => last(card, *is_new, tell).await.map_err(card_code)?,
+        Work::Picture { at } => picture(card, *at, tell).await?,
         Work::Backups => backups(card, tell).await?,
         Work::Save { to } => {
             let (place, bytes) = save(card, to.as_ref(), ports).await?;
@@ -58,7 +52,9 @@ async fn find(card: &mut OnCard<'_, '_>, ports: Ports<'_>, tell: &Tell<'_, Found
     let mut walk = Walk::START;
     while let Some(place) = walk.next(card).await.map_err(card_code)? {
         let found = match place {
-            Some(place) => Found::Package(described(card, &place, ports).await.map_err(card_code)?.0),
+            Some(place) => {
+                Found::Package(described(card, &place, ports.machine.chip()).await.map_err(card_code)?.0)
+            }
             None => Found::Unnamed,
         };
         tell.fact(found).await;
@@ -96,78 +92,21 @@ async fn news(
     }
 }
 
-/// How the last update ended, or nothing when there was none.
-async fn last(card: &mut OnCard<'_, '_>, ports: Ports<'_>) -> Result<Option<Last>, ProblemCode> {
-    let mut last = Last::default();
-    let (mut step, mut reason, mut part, mut percent) = (None, None, None, 0);
-    let is_there = fields(card, LAST, &mut |key, value| match key {
-        "Package" => last.name = called(value),
-        "Folder" => last.folder = Text::of(value.trim_end_matches('/')),
-        "Result" => last.result = Outcome::named(value),
-        "Step" => step = Step::named(value),
-        "Reason" => reason = Reason::named(value),
-        "File" => part = Part::named(value),
-        "Percent" => percent = value.parse().unwrap_or(0),
-        "In the trash" => last.thrown = value.parse().unwrap_or(0),
-        _ => {}
-    })
-    .await?;
-    if !is_there {
-        return Ok(None);
+/// How the last update ended. With `is_new` the person sees it now for the first time, and then no start brings it again.
+async fn last(card: &mut OnCard<'_, '_>, is_new: bool, tell: &Tell<'_, Found>) -> Result<(), Error> {
+    if is_new {
+        // An update that never began leaves nothing else that says so. What went wrong with the settings is there by now.
+        untold(card, Settings::Kept).await?;
     }
-    last.problem = step.zip(reason).map(|(step, reason)| Problem { step, reason, part, percent });
-    let (mut asked, mut folder) = (Asked::default(), Text::<64>::default());
-    let is_there = fields(card, ASKED, &mut |key, value| match key {
-        "Folder" => folder = Text::of(value),
-        "From" => asked.from = Text::of(value),
-        "Date" => asked.date = Text::of(value),
-        "By" => asked.by_program = value == "program",
-        _ => {}
-    })
-    .await?;
-    // The recovery can have installed another one since.
-    last.asked = (is_there && folder.as_str() == last.folder.as_str()).then_some(asked);
-    last.has_pictures = pictures(card, &last, ports).await?.is_some();
-    if let Some(place) = package_of(&last)
-        && news_of(card, &place).await.map_err(card_code)?.is_some()
-    {
-        last.news = Some(place);
+    if let Some(last) = packages::last(card).await? {
+        tell.fact(Found::Last(last)).await;
     }
-    Ok(Some(last))
+    if is_new { told(card).await } else { Ok(()) }
 }
 
-fn package_of(last: &Last) -> Option<Place> {
-    let place: Text<200> = Text::from_format(format_args!("{}/{DESCRIPTION}", last.folder.as_str()));
-    Place::whole(place.as_str())
-}
-
-/// The file with the pictures that a package brings, when it brings some. It can have others for whoever did not have
-/// Oxiflipper before, and that is when nobody asked for the update here.
-async fn pictures(card: &mut OnCard<'_, '_>, last: &Last, ports: Ports<'_>) -> Result<Option<Text<200>>, ProblemCode> {
-    let Some(place) = package_of(last) else { return Ok(None) };
-    let name = match described(card, &place, ports).await {
-        Ok((_, Some(description))) if !description.pictures.is_empty() => description.pictures,
-        Ok(_) | Err(Error::NotFound) => return Ok(None),
-        Err(error) => return Err(card_code(error)),
-    };
-    let first = last.asked.is_none().then_some("firstboot.bin");
-    for name in [first, Some(&*name)].into_iter().flatten() {
-        let path = beside(&place, name);
-        if is_file(card, path.as_str()).await.map_err(card_code)? {
-            return Ok(Some(path));
-        }
-    }
-    Ok(None)
-}
-
-async fn picture(
-    card: &mut OnCard<'_, '_>,
-    number: u8,
-    ports: Ports<'_>,
-    tell: &Tell<'_, Found>,
-) -> Result<(), ProblemCode> {
-    let last = last(card, ports).await?.ok_or(ProblemCode::NotFound)?;
-    let path = pictures(card, &last, ports).await?.ok_or(ProblemCode::NotFound)?;
+async fn picture(card: &mut OnCard<'_, '_>, number: u8, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    let last = packages::last(card).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
+    let path = pictures(card, &last).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
     let mut file = card.open(path.as_str()).await.map_err(card_code)?;
     let mut start = [0; Slides::BYTES];
     card.read(&mut file, 0, &mut start).await.map_err(card_code)?;
@@ -202,22 +141,6 @@ async fn picture(
         tell.fact(Found::Rows(piece)).await;
     }
     Ok(())
-}
-
-/// Gives each field of a small text, and says whether there is such a file.
-async fn fields(card: &mut OnCard<'_, '_>, name: &str, each: &mut dyn FnMut(&str, &str)) -> Result<bool, ProblemCode> {
-    let mut file = match card.open(name).await {
-        Err(Error::NotFound) => return Ok(false),
-        file => file.map_err(card_code)?,
-    };
-    let flow = card.files.read_text(&mut file, Start::START, |part| {
-        if let Some(field) = part.field.filter(|_| part.is_first) {
-            each(field.key, field.value.beginning().trim());
-        }
-        ControlFlow::<()>::Continue(())
-    });
-    let _ = flow.await.map_err(card_code)?;
-    Ok(true)
 }
 
 async fn backups(card: &mut OnCard<'_, '_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {

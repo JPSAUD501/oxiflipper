@@ -4,8 +4,9 @@ use oxiflipper_design::Text;
 use oxiflipper_rescue::DESCRIPTION;
 use oxiflipper_storage::Error;
 use oxiflipper_update::{Files as _, LAST, Part, Problem, Reason, Step};
+use oxiflipper_updating::ASKED;
 
-use crate::{ASKED, OnCard, Place, beside, called, look::has_news};
+use crate::{OnCard, Place, beside, called, describe, is_file, news_of};
 
 /// Neither of the two texts is longer, in bytes.
 pub(crate) const LONGEST: usize = 512;
@@ -22,6 +23,8 @@ pub struct Last {
     pub thrown: u32,
     /// The package, when it is still there and says what is new.
     pub news: Option<Place>,
+    /// It has pictures to show once the update is over.
+    pub has_pictures: bool,
     /// Only when it was asked for here.
     pub asked: Option<Asked>,
 }
@@ -95,16 +98,42 @@ pub async fn last(card: &mut OnCard<'_, '_>) -> Result<Option<Last>, Error> {
         _ => {}
     })
     .await?;
-    let place =
-        Place::whole(beside(&Text::from_format(format_args!("{}/", last.folder.as_str())), DESCRIPTION).as_str());
-    if let Some(place) = place
-        && has_news(card, &place).await?
+    // The recovery can have installed another one since.
+    last.asked = (is_there && folder.as_str() == last.folder.as_str()).then_some(asked);
+    last.has_pictures = pictures(card, &last).await?.is_some();
+    if let Some(place) = last.package()
+        && news_of(card, &place).await?.is_some()
     {
         last.news = Some(place);
     }
-    // The recovery can have installed another one since.
-    last.asked = (is_there && folder.as_str() == last.folder.as_str()).then_some(asked);
     Ok(Some(last))
+}
+
+impl Last {
+    /// The description of the package that it was about, whether that is still there or not.
+    fn package(&self) -> Option<Place> {
+        let place = Text::<200>::from_format(format_args!("{}/{DESCRIPTION}", self.folder.as_str()));
+        Place::whole(place.as_str())
+    }
+}
+
+/// The file with the pictures that a package brings, when it brings some. It can have others for whoever did not have
+/// Oxiflipper before, and that is when nobody asked for the update here.
+pub async fn pictures(card: &mut OnCard<'_, '_>, last: &Last) -> Result<Option<Text<200>>, Error> {
+    let Some(place) = last.package() else { return Ok(None) };
+    let name = match describe(card, &place).await {
+        Ok(Ok(description)) if !description.pictures.is_empty() => description.pictures,
+        Ok(_) | Err(Error::NotFound | Error::NotAFolder | Error::BadName) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let first = last.asked.is_none().then_some("firstboot.bin");
+    for name in [first, Some(&*name)].into_iter().flatten() {
+        let path = beside(&place, name);
+        if is_file(card, path.as_str()).await? {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
 }
 
 /// What the parts were put back for, and what went wrong, if anything did. It is nothing after an update.

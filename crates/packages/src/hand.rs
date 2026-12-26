@@ -6,7 +6,9 @@ use oxiflipper_rescue::POINTER;
 use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_update::Files as _;
 
-use crate::{ASKED, OnCard, Place, VERSION, path};
+use oxiflipper_updating::{ASKED, Reader};
+
+use crate::{OnCard, Place, VERSION, path};
 
 /// With less than this many percent and no cable the power could end in the middle.
 const ENOUGH: u8 = 30;
@@ -42,6 +44,8 @@ pub fn is_too_low(charge: Charge) -> bool {
 pub struct Word<'a> {
     pub date: Stamp,
     pub by_program: bool,
+    /// How the person reads, for the updater, which cannot ask.
+    pub reader: Reader,
     /// The screen that the person was on their way to when the parts were not there, or "parts" when it was none. It is
     /// nothing for an update.
     pub wants: Option<&'a str>,
@@ -55,7 +59,8 @@ pub async fn leave_word(card: &mut OnCard<'_, '_>, place: &Place, word: Word<'_>
     let (before, wants) = word.wants.map_or(("", ""), |wants| ("\nFor: ", wants));
     let asked = Text::<320>::from_format(format_args!(
         "Filetype: Oxiflipper asked for an update\nVersion: 1\nFolder: {folder}\nFrom: {VERSION}\n\
-         Date: {year:04}-{month:02}-{day:02} {hour:02}:{minute:02}\nBy: {by}{before}{wants}\n"
+         Date: {year:04}-{month:02}-{day:02} {hour:02}:{minute:02}\nBy: {by}{before}{wants}\n{}",
+        word.reader.lines().as_str()
     ));
     // An update that nobody can say more about is still an update.
     let _ = save(card, ASKED, asked.as_str()).await;

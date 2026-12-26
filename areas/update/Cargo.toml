@@ -12,6 +12,7 @@ oxiflipper-app.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-modules.workspace = true
+oxiflipper-packages.workspace = true
 oxiflipper-packs = { path = "../../crates/packs" }
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true

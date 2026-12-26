@@ -3,12 +3,11 @@
 //! What the screens want done, and what comes of it.
 
 use oxiflipper_design::Text;
+use oxiflipper_packages::{Against, Agreed, Last, Package, Place};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Problem, Repaired};
 use oxiflipper_updating::Reader;
-
-use crate::packages::{Package, Place};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Work {
@@ -22,11 +21,11 @@ pub enum Work {
     Check { place: Place },
     /// Reads all of a package, and restarts the device to install it. Until [`Found::Installing`] it can be stopped, and
     /// nothing has changed.
-    Install { place: Place, may_be_unsigned: bool, reader: Reader },
+    Install { place: Place, agreed: Agreed, reader: Reader },
     /// Reads what is new in a package.
     News { place: Place, language: Language },
-    /// Reads how the last update ended.
-    Last,
+    /// Reads how the last update ended. One that is new is told now, and the next start does not bring it again.
+    Last { is_new: bool },
     /// Reads a picture of those that the last package brought, counted from 0.
     Picture { at: u8 },
     /// Finds the copies of the settings.
@@ -58,7 +57,8 @@ impl oxiflipper_ui::Work for Work {
             | Self::Describe { .. }
             | Self::Check { .. }
             | Self::News { .. }
-            | Self::Last
+            // That the person knows it is a note of ours, and changes nothing of theirs.
+            | Self::Last { .. }
             | Self::Picture { .. }
             | Self::Backups => Effect::Reads,
             Self::Save { .. } | Self::Repair { replaces: false } => Effect::Changes,
@@ -76,7 +76,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Check { .. } => "update.check",
             Self::Install { .. } => "update.install",
             Self::News { .. } => "update.news",
-            Self::Last => "update.last",
+            Self::Last { .. } => "update.last",
             Self::Picture { .. } => "update.picture",
             Self::Backups => "settings.list",
             Self::Save { .. } => "settings.save",
@@ -99,10 +99,10 @@ pub enum Found {
     Fits {
         kilobytes: u32,
     },
-    /// The package cannot be installed. Nothing has changed.
-    Refused(Problem),
-    /// There is too little power to begin.
-    BatteryIsLow,
+    /// All that speaks against installing it. Nothing has changed.
+    Against(Against),
+    /// The word for the updater did not get to the card. Nothing has changed.
+    NotBegun(Problem),
     /// From here on it goes on by itself, over a restart.
     Installing,
     /// The next piece of a text.
@@ -133,58 +133,3 @@ pub enum Found {
 
 /// So many bytes of a picture come at once.
 pub const ROWS: usize = 256;
-
-/// How the last update ended.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct Last {
-    /// None for a word that this version does not know.
-    pub result: Option<Outcome>,
-    pub problem: Option<Problem>,
-    pub name: Text<40>,
-    pub folder: Text<64>,
-    /// So many files that the person had changed are in the trash.
-    pub thrown: u32,
-    /// The package, when it is still there and says what is new.
-    pub news: Option<Place>,
-    /// It has pictures to show once the update is over.
-    pub has_pictures: bool,
-    /// Only when it was asked for here.
-    pub asked: Option<Asked>,
-}
-
-/// What is written down as an update is asked for, because nobody knows it after the restart.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
-pub struct Asked {
-    pub from: Text<16>,
-    /// "2026-12-25 14:30".
-    pub date: Text<16>,
-    pub by_program: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Outcome {
-    Done,
-    /// The firmware is there, and its files for the card are not.
-    WithoutFiles,
-    /// Another firmware is there, or was until now.
-    AnotherFirmware,
-    Failed,
-}
-
-impl Outcome {
-    const ALL: [Self; 4] = [Self::Done, Self::WithoutFiles, Self::AnotherFirmware, Self::Failed];
-
-    /// As the updater writes it.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Done => "done",
-            Self::WithoutFiles => "without files",
-            Self::AnotherFirmware => "another firmware",
-            Self::Failed => "failed",
-        }
-    }
-
-    pub fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|outcome| outcome.name() == name)
-    }
-}

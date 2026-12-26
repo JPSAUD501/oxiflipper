@@ -114,8 +114,7 @@ pub(crate) async fn remove<F: Files>(files: &mut F, path: &str) -> Result<(), Re
 /// Puts the settings of a copy in the place of the ones that are there, and gives how many files that were. The copy is
 /// read to its end first, so one that is damaged changes nothing. Settings that it does not have stay.
 pub async fn restore_settings<F: Files>(files: &mut F, from: &str, work: &mut Workspace) -> Result<u32, Reason> {
-    let mut look = Restore { writes: false, file: None, count: 0 };
-    read_archive(files, from, work, &mut look).await?;
+    check_settings(files, from, work).await?;
     match files.make_folder(SETTINGS).await {
         Ok(()) | Err(Error::Exists) => {}
         Err(error) => return Err(Reason::writing(error)),
@@ -123,6 +122,13 @@ pub async fn restore_settings<F: Files>(files: &mut F, from: &str, work: &mut Wo
     let mut restore = Restore { writes: true, file: None, count: 0 };
     read_archive(files, from, work, &mut restore).await?;
     Ok(restore.count)
+}
+
+/// Reads a copy to its end, writes nothing, and gives how many files it has.
+pub async fn check_settings<F: Files>(files: &mut F, from: &str, work: &mut Workspace) -> Result<u32, Reason> {
+    let mut look = Restore { writes: false, file: None, count: 0 };
+    read_archive(files, from, work, &mut look).await?;
+    Ok(look.count)
 }
 
 struct Restore {

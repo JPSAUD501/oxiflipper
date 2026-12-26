@@ -5,17 +5,14 @@
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_modules::HEADER;
+use oxiflipper_packages::{OnCard, Place, VERSION, Walk, beside, described, version};
 use oxiflipper_ports::Stop;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, card_code};
-use oxiflipper_update::{Files as _, Reason, Trash, Workspace, repair_files};
+use oxiflipper_update::{Files as _, Trash, Workspace, repair_files};
 
-use super::{Asker, OnCard, Ports, Walk, beside, code_of, described, until};
-use crate::{
-    VERSION,
-    packages::{Place, version},
-    work::{Found, Work},
-};
+use super::{Asker, Ports, code_of, until};
+use crate::work::{Found, Work};
 
 pub async fn repair(
     work: &Work,
@@ -38,13 +35,14 @@ async fn begin(
     space: &mut Workspace,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let card = &mut OnCard::new(ports.card, Some(tell));
+    let told = |done, total| tell.progress(done, total);
+    let card = &mut OnCard::new(ports.card, Some(&told));
     let mut trash = Trash::new(asker.is_program.then_some(""), Some(ports.clock.date()));
     let mut walk = Walk::START;
     let archive = loop {
         let place = walk.next(card).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
         let Some(place) = place else { continue };
-        let (package, description) = described(card, &place, ports).await.map_err(card_code)?;
+        let (package, description) = described(card, &place, ports.machine.chip()).await.map_err(card_code)?;
         if package.wrong.is_none()
             && package.version().is_some()
             && package.version() == version(VERSION)
@@ -73,10 +71,7 @@ async fn begin(
     };
     let repaired =
         repair_files(card, archive.as_str(), ports.parts, replaces.then_some(&mut trash), space, &mut changed).await;
-    let repaired = repaired.map_err(|problem| match problem.reason {
-        Reason::Damaged | Reason::NotWhole => ProblemCode::Invalid,
-        reason => code_of(reason),
-    })?;
+    let repaired = repaired.map_err(|problem| code_of(problem.reason))?;
     for name in &mut names {
         let Some(name) = name.take() else { break };
         tell.fact(Found::Changed(name)).await;

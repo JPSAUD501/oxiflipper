@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 
 use common::{Boot, Chip as Flash, Cut, Flipper, ours, package, package_of_another, theirs};
 use oxiflipper_packages::{
-    Agreed, Last, OnCard, Outcome, Place, Ports, RadioStack, Stayed, Weighed, Yes, hand_over, told, untold, weigh,
+    Agreed, Last, OnCard, Outcome, Place, Ports, RadioStack, Settings, Stayed, Weighed, Yes, hand_over, told, untold, weigh,
 };
 use oxiflipper_ports::{
     Charge, Desk, Permit, Slot,
@@ -22,6 +22,7 @@ use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_rescue::{PAGE, POINTER, Page};
 use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_update::{LAST, Part, Problem, Reason, Step, Workspace};
+use oxiflipper_updating::Reader;
 
 /// It ends when it is told to install, and nothing else here asks it for anything.
 #[derive(Default)]
@@ -107,14 +108,14 @@ impl Room {
 
     /// None when the device ended.
     fn hand_over(&self, weighed: &Weighed, agreed: Agreed) -> Option<Stayed> {
-        self.run(async |ports| hand_over(ports, weighed, Yes { permit: &Given, agreed, by_program: false }).await)
+        self.run(async |ports| hand_over(ports, weighed, Yes { permit: &Given, agreed, by_program: false, reader: Reader::default() }).await)
     }
 
     /// What the person is told at a start, who then knows it.
     fn start(&self) -> Option<Last> {
         self.run(async |ports| {
             let card = &mut OnCard::new(ports.card, None);
-            let last = untold(card).await.expect("a card that is read");
+            let last = untold(card, Settings::Kept).await.expect("a card that is read");
             told(card).await.expect("a card that is written");
             last
         })
@@ -172,7 +173,7 @@ fn all_that_speaks_against_a_package_is_known_before_anything_is_written() {
 
     // The rest of a package with another radio stack is as good as any.
     let weighed = room.weigh(&room.put("with radio", &with_radio));
-    assert_eq!(weighed.radio, RadioStack::Stays { there: Some(THERE), brings: [1, 13, 3, 0, 0, 3] });
+    assert_eq!(weighed.package.radio, RadioStack::Stays { there: Some(THERE), brings: [1, 13, 3, 0, 0, 3] });
     assert!(!weighed.against.stops(UNSIGNED));
 
     // Three things at once: other option bytes, a low battery and no room.

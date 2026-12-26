@@ -10,6 +10,7 @@ use oxiflipper_ports::{
 use oxiflipper_rescue::{LARGEST_UPDATER, Marked, PACKAGES, POINTER, Program, SPARE};
 use oxiflipper_storage::Error;
 use oxiflipper_update::{Checked, Device, Files as _, Part, Problem, Reason, Step, Workspace, check, check_files};
+use oxiflipper_updating::Reader;
 
 use crate::{
     OnCard, Package, Place, Ports, Walk, Word, beside, describe, described,
@@ -22,20 +23,6 @@ use crate::{
 pub enum Parts {
     /// All of it is in its image, so it needs nothing of the card.
     InTheFlash,
-}
-
-/// What becomes of the radio stack. Nothing here writes one, so the one that is there stays, whichever it is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RadioStack {
-    /// The package has none, or the one that is there.
-    AsItIs,
-    /// The package has another one, and the rest of it goes without. A firmware that knows neither starts all the same,
-    /// and only has no Bluetooth (**Read** in upstream's `furi_hal_bt.c`, which writes that to its log and goes on).
-    Stays {
-        /// None when the second core did not say it.
-        there: Option<[u8; 6]>,
-        brings: [u8; 6],
-    },
 }
 
 /// What speaks against a package. More than one thing can.
@@ -80,7 +67,6 @@ pub struct Weighed {
     pub package: Package,
     /// What its files need on the card. Another firmware puts them there by itself, and looks for the room then.
     pub kilobytes: u32,
-    pub radio: RadioStack,
     pub parts: Parts,
     pub against: Against,
 }
@@ -95,17 +81,12 @@ pub async fn weigh(
 ) -> Result<Weighed, Error> {
     let chip = ports.machine.chip();
     let (package, description) = described(card, place, chip).await?;
-    let mut radio = RadioStack::AsItIs;
     if let Some(description) = description {
         let mut total = 0;
         for name in [&description.loader, &description.firmware, &description.radio.file, &description.resources] {
             total += card.stat(beside(place, name).as_str()).await.map_or(0, |info| info.size);
         }
         card.count_to(total);
-        let brings = description.radio.version;
-        if !description.radio.file.is_empty() && chip.radio != Some(brings) {
-            radio = RadioStack::Stays { there: chip.radio, brings };
-        }
     }
     let (checked, mut problem) = match read(card, place, chip, work).await {
         Ok(checked) => (Some(checked), None),
@@ -138,7 +119,7 @@ pub async fn weigh(
         has_other_options: checked.is_some_and(|checked| checked.has_other_options),
         is_unsigned: true,
     };
-    Ok(Weighed { package, kilobytes: kilobytes(needs), radio, parts: Parts::InTheFlash, against })
+    Ok(Weighed { package, kilobytes: kilobytes(needs), parts: Parts::InTheFlash, against })
 }
 
 /// First what goes into the flash, and then what the archive has for the card.
@@ -213,6 +194,7 @@ pub struct Yes<'p> {
     pub permit: &'p dyn Permit,
     pub agreed: Agreed,
     pub by_program: bool,
+    pub reader: Reader,
 }
 
 /// Why the device is still here. Nothing has changed, and no update waits.
@@ -239,7 +221,7 @@ pub async fn hand_over(ports: Ports<'_>, weighed: &Weighed, yes: Yes<'_>) -> Sta
     }
     ports.clock.sleep(LAST_PICTURE).await;
     let card = &mut OnCard::new(ports.card, None);
-    let word = Word { date: ports.clock.date(), by_program: yes.by_program, wants: None };
+    let word = Word { date: ports.clock.date(), by_program: yes.by_program, reader: yes.reader, wants: None };
     let stayed = match leave_word(card, &weighed.package.place, word).await {
         Err(error) => Stayed::Card(error),
         Ok(()) => match Whole::new(ports.machine).install(yes.permit).await {

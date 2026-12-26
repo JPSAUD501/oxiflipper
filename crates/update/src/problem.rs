@@ -23,6 +23,8 @@ pub enum Step {
     Clean,
     /// Put in the new files.
     Files,
+    /// Find the settings of before again. The new firmware does that, and not the updater.
+    Restore,
 }
 
 /// Why it did not work.
@@ -80,7 +82,7 @@ impl Step {
     /// The one with this name.
     pub fn named(name: &str) -> Option<Self> {
         use Step::*;
-        [Package, Check, Save, Bluetooth, Options, Write, Compare, Clean, Files]
+        [Package, Check, Save, Bluetooth, Options, Write, Compare, Clean, Files, Restore]
             .into_iter()
             .find(|step| step.name() == name)
     }
@@ -97,6 +99,7 @@ impl Step {
             Self::Compare => "compare",
             Self::Clean => "clean",
             Self::Files => "files",
+            Self::Restore => "restore",
         }
     }
 }
@@ -209,6 +212,7 @@ impl Problem {
             (Step::Write, _) => 10,
             (Step::Compare, _) => 11,
             (Step::Clean, _) => 13,
+            (Step::Restore, _) => 12,
             (Step::Files, _) => 15,
         };
         let percent = match (step, self.reason, self.part) {

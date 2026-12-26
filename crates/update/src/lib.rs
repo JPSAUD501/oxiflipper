@@ -43,7 +43,7 @@ pub use list::{LIST, Line, Lines};
 pub use md5::Md5;
 pub use problem::{Part, Problem, Reason, Step};
 pub use run::{End, LAST, has_firmware, run};
-pub use settings::{BACKUP, SETTINGS, restore_settings, save_settings};
+pub use settings::{BACKUP, SETTINGS, check_settings, restore_settings, save_settings};
 pub use tar::{Event, Tar, header};
 pub use trash::Trash;
 pub use unpack::{Damaged, Desk, Unpacker, Workspace};
