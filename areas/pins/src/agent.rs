@@ -62,7 +62,7 @@ pub(crate) fn open(request: &Request<'_>, options: &Options) -> Result<(Current,
         Request::PinsSet(set) => (Current::Control(Control::driving(drives(set)?)), lasts(set.for_ms)),
         Request::PinsPower(power) => (Current::Home(Home::turning(power.is_on)), Until::Stopped),
         Request::PinsWatch(PinsWatch { pin, pull, for_ms }) => {
-            let pin = Pin::numbered(*pin).ok_or(ProblemCode::Invalid)?;
+            let pin = numbered(*pin).ok_or(ProblemCode::Invalid)?;
             let pull = match pull {
                 PinsWatchPull::None => Pull::None,
                 PinsWatchPull::Up => Pull::Up,
@@ -94,17 +94,22 @@ pub(crate) fn open(request: &Request<'_>, options: &Options) -> Result<(Current,
     })
 }
 
+/// One that is free for anybody. The others can break the device.
+fn numbered(number: u32) -> Option<Pin> {
+    Pin::numbered(number).filter(|pin| !pin.is_reserved())
+}
+
 /// Pins by their numbers. Each is there once.
 fn pins(numbers: &str) -> Option<PinSet> {
     numbers.split_ascii_whitespace().try_fold(0, |pins, number| {
-        let pin = Pin::numbered(number.parse().ok()?)?.bit();
+        let pin = numbered(number.parse().ok()?)?.bit();
         (pins & pin == 0).then_some(pins | pin)
     })
 }
 
 fn drives(set: &PinsSet<'_>) -> Result<Drive, ProblemCode> {
-    let numbered = |numbers| pins(numbers).ok_or(ProblemCode::Invalid);
-    let (high, low) = (numbered(set.high)?, numbered(set.low)?);
+    let pins = |numbers| pins(numbers).ok_or(ProblemCode::Invalid);
+    let (high, low) = (pins(set.high)?, pins(set.low)?);
     let pulse = if set.pulse == 0 { 50 } else { set.pulse };
     let wave = match set.wave {
         0 => None,
