@@ -9,7 +9,9 @@ use core::task::Poll;
 use oxiflipper_app::Tell;
 use oxiflipper_badusb::{self as language, BuiltIn, Check, Doubt, Fault, Layout, Problem, Run, Step, Trouble};
 use oxiflipper_hid::Lamps;
-use oxiflipper_ports::{Clock, Files, Folder, Keyboard, Me, NoneLeft, NotReady, Path, Permit, Random, Stop, Stopped, Typing};
+use oxiflipper_ports::{
+    Clock, Files, Folder, Keyboard, Me, NoneLeft, NotReady, Path, Permit, Random, Stop, Stopped, Typing,
+};
 use oxiflipper_protocol::oxi::{BadusbTrouble, ProblemCode};
 use oxiflipper_storage::{Error, File, Place, Stamp};
 use oxiflipper_ui::card_code;

@@ -2,6 +2,8 @@
 
 //! Updates, the copies of the settings and the repair, with the chip, the battery and the card of the device.
 
+use core::future::pending;
+
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::Tell;
 use oxiflipper_area_update::{Asker, Found, Ports, Work, install, look, recover, repair, restore};
@@ -21,8 +23,8 @@ pub struct Update {
 }
 
 impl Update {
-    /// Does one work to its end. When the device ends meanwhile, it stops as with Back, except for one that would leave the
-    /// settings of two times: the device waits for that.
+    /// Does one work to its end. When the device ends meanwhile, all of it is let go of and nothing is said any more, so that
+    /// the screen stays as it is until then. The device waits for a work that would leave the settings of two times.
     pub async fn work(
         &self,
         work: &Work,
@@ -33,17 +35,18 @@ impl Update {
     ) -> Ending {
         let is_critical = matches!(work, Work::Restore { .. });
         let kind = if is_critical { Kind::Critical } else { Kind::Job };
-        let Some(_working) = ending::begin(kind) else { return Ending::Stopped };
+        let Some(working) = ending::begin(kind) else { return pending().await };
         let ends = async {
             if is_critical {
-                core::future::pending::<()>().await;
+                pending::<()>().await;
             }
             ending::begun().await;
         };
-        match select(ends, self.go(work, asker, card, stop, tell)).await {
-            Either::First(()) => Ending::Stopped,
-            Either::Second(ending) => ending,
-        }
+        let Either::Second(ending) = select(ends, self.go(work, asker, card, stop, tell)).await else {
+            drop(working);
+            return pending().await;
+        };
+        ending
     }
 
     async fn go(&self, work: &Work, asker: Asker<'_>, card: &dyn Card, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
