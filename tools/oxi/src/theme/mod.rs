@@ -16,9 +16,10 @@ use std::{
 };
 
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
-use oxiflipper_area_look::{Summary, Why};
+use oxiflipper_area_look::Why;
 use oxiflipper_client::Error;
 use oxiflipper_packs::is_name;
+use oxiflipper_theme::Summary;
 use serde_json::{Value, json};
 
 /// Where the themes of a Flipper are, and what the folder for new ones is called here.

@@ -270,7 +270,7 @@ async fn person(wardrobe: &'static Wardrobe, store: &'static Store, last: u32, i
         // The key that they chose with. Nothing is erased for two seconds after it.
         store.key_pressed();
         let before = Instant::now();
-        wardrobe.choose(name(choice));
+        wardrobe.choose(&name(choice));
         REPORT.choice.store(choice, Relaxed);
         see(wardrobe).await;
         let took = before.elapsed().as_millis() as u32;

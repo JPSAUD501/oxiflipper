@@ -8,11 +8,11 @@ use embassy_futures::{
 };
 use oxiflipper_design::{Align, Canvas, Frame, Icon, Moment, Text, Turn, Weight, theme::Theme};
 use oxiflipper_ports::{Desk, Files, serve};
-use oxiflipper_pretend::{Device, Pause, run};
-use oxiflipper_storage::Storage;
+use oxiflipper_pretend::{Device, Pause, ThemePages, ThemeShop, run};
+use oxiflipper_storage::{Error, Storage};
 use oxiflipper_theme::{ThemeName, Unused, Wardrobe, move_old};
 
-use support::{Bench, Boxed, Flash, font, prepared};
+use support::{Boxed, font, prepared};
 
 mod support;
 
@@ -26,11 +26,8 @@ fn on_card<T>(device: &Device, work: impl AsyncFnOnce(&Desk) -> T) -> T {
     }
 }
 
-fn fetch(device: &Device, flash: &Flash, wardrobe: &Wardrobe<Flash>) -> Result<(), Unused> {
-    on_card(device, async |desk| {
-        let bench = Bench { desk, flash: flash.clone(), jobs: RefCell::default() };
-        wardrobe.fetch(&bench).await
-    })
+fn fetch(device: &Device, flash: &ThemePages, wardrobe: &Wardrobe<ThemePages>) -> Result<(), Unused> {
+    on_card(device, async |desk| wardrobe.fetch(&ThemeShop::new(desk, flash.clone())).await)
 }
 
 fn name(name: &str) -> ThemeName {
@@ -51,7 +48,7 @@ fn put(device: &Device, theme: &str, file: &[u8]) {
 }
 
 /// What the screens have, as whoever draws them keeps it.
-fn worn(wardrobe: &Wardrobe<Flash>) -> Option<Theme<'static>> {
+fn worn(wardrobe: &Wardrobe<ThemePages>) -> Option<Theme<'static>> {
     let mut worn = None;
     wardrobe.dress(|theme| worn = theme);
     worn
@@ -76,14 +73,15 @@ fn box_of(columns: std::ops::Range<usize>, rows: std::ops::Range<usize>) -> Vec<
 
 #[test]
 fn the_letters_and_icons_of_the_card_are_there_without_it() {
-    let (device, flash) = (Device::new(), Flash::new());
+    let device = Device::new();
+    let flash = device.theme_pages.clone();
     // The better name of the two for one place comes last, and one icon is for nothing here.
     let icons = [("Archive/js_script_10px", 10, 10), ("Archive/Apps_10px", 5, 3), ("Settings/Else", 16, 16)];
     put(&device, "Boxes", &prepared(1, &[("Secondary", boxes(4))], &icons));
 
     let wardrobe = Wardrobe::new(flash.clone(), name(""));
     assert!(worn(&wardrobe).is_none());
-    wardrobe.choose(name("Boxes"));
+    wardrobe.choose(&name("Boxes"));
     assert_eq!(fetch(&device, &flash, &wardrobe), Ok(()));
 
     let restarted = Wardrobe::new(flash.clone(), name("Boxes"));
@@ -111,11 +109,11 @@ fn a_loss_of_power_leaves_ours_and_the_next_start_has_the_theme() {
     put(&device, "Old", &prepared(1, &[("Primary", boxes(6))], &[]));
     put(&device, "New", &prepared(2, &[("Primary", boxes(5)), ("Secondary", boxes(4))], &[("Archive/ir_10px", 9, 9)]));
     for cut in 0.. {
-        let flash = Flash::new();
+        let flash = Device::new().theme_pages;
         assert_eq!(fetch(&device, &flash, &Wardrobe::new(flash.clone(), name("Old"))), Ok(()));
         flash.cut_after(cut);
         let wardrobe = Wardrobe::new(flash.clone(), name("Old"));
-        wardrobe.choose(name("New"));
+        wardrobe.choose(&name("New"));
         let result = fetch(&device, &flash, &wardrobe);
         if !flash.is_gone() {
             assert_eq!(result, Ok(()));
@@ -137,7 +135,7 @@ fn a_loss_of_power_leaves_ours_and_the_next_start_has_the_theme() {
 fn a_file_that_makes_no_sense_is_never_written() {
     let device = Device::new();
     let whole = prepared(7, &[("Primary", boxes(5)), ("Secondary", boxes(4))], &[("Archive/ir_10px", 9, 9)]);
-    let flash = Flash::new();
+    let flash = Device::new().theme_pages;
     let try_with = |file: &[u8]| {
         put(&device, "Cut", file);
         let wardrobe = Wardrobe::new(flash.clone(), name("Cut"));
@@ -159,7 +157,8 @@ fn a_file_that_makes_no_sense_is_never_written() {
 
 #[test]
 fn a_theme_with_too_many_letters_goes_without_the_last_of_them() {
-    let (device, flash) = (Device::new(), Flash::new());
+    let device = Device::new();
+    let flash = device.theme_pages.clone();
     // They are 14 dots wide, so three of these fonts take nearly all there is.
     let all = (b' '..=u8::MAX).map(|code| Boxed { code, width: 13, height: 7, below: 0 }).collect::<Vec<_>>();
     let fonts = ["Keyboard", "Primary", "BigNumbers", "Secondary"].map(|file| (file, font(&all)));
@@ -171,7 +170,8 @@ fn a_theme_with_too_many_letters_goes_without_the_last_of_them() {
 
 #[test]
 fn it_starts_over_after_a_job_and_after_another_choice() {
-    let (device, flash) = (Device::new(), Flash::new());
+    let device = Device::new();
+    let flash = device.theme_pages.clone();
     for (theme, width) in [("A", 4), ("B", 3), ("C", 2)] {
         put(&device, theme, &prepared(width.into(), &[("Secondary", boxes(width))], &[]));
     }
@@ -180,7 +180,7 @@ fn it_starts_over_after_a_job_and_after_another_choice() {
     assert!(worn(&wardrobe).is_some());
     let before = flash.changes();
 
-    wardrobe.choose(name("B"));
+    wardrobe.choose(&name("B"));
     let person = async {
         for _ in 0..1000 {
             Pause::default().await;
@@ -192,42 +192,118 @@ fn it_starts_over_after_a_job_and_after_another_choice() {
             Pause::default().await;
         }
         assert!(worn(&wardrobe).is_none());
-        wardrobe.choose(name("C"));
+        wardrobe.choose(&name("C"));
     };
     let result = on_card(&device, async |desk| {
         let jobs = RefCell::new(VecDeque::from([before + 40]));
-        let bench = Bench { desk, flash: flash.clone(), jobs };
-        let (result, ()) = join(wardrobe.fetch(&bench), person).await;
-        assert!(bench.jobs.borrow().is_empty());
+        let shop = ThemeShop { jobs, ..ThemeShop::new(desk, flash.clone()) };
+        let (result, ()) = join(wardrobe.fetch(&shop), person).await;
+        assert!(shop.jobs.borrow().is_empty());
         result
     });
     assert_eq!(result, Ok(()));
     assert_eq!(write(worn(&wardrobe), "I"), box_of(0..2, 10..17));
+}
 
-    // The one that is there is not written again, but when its files are others it is.
-    let changes = flash.changes();
-    let choose = || {
-        wardrobe.choose(name("C"));
-        let draw = async {
+/// What the screens have, while somebody fetches the themes and somebody draws, for as long as `person` goes on.
+fn lives<T>(device: &Device, wardrobe: &Wardrobe<ThemePages>, person: impl AsyncFnOnce(&dyn Fn() -> usize) -> T) -> T {
+    let on = RefCell::new(worn(wardrobe));
+    // How wide an "I" is on them, and 0 for ours.
+    let width = || on.borrow().map_or(0, |theme| write(Some(theme), "I").len() / 7);
+    on_card(device, async |desk| {
+        let fetches = async {
+            let shop = ThemeShop::new(desk, device.theme_pages.clone());
             loop {
-                wardrobe.news().await;
-                worn(&wardrobe);
+                wardrobe.choice().await;
+                _ = wardrobe.fetch(&shop).await;
             }
         };
-        on_card(&device, async |desk| {
-            let bench = Bench { desk, flash: flash.clone(), jobs: RefCell::default() };
-            match select(wardrobe.fetch(&bench), draw).await {
-                Either::First(result) => result,
-                Either::Second(never) => never,
+        let draws = async {
+            loop {
+                wardrobe.news().await;
+                wardrobe.dress(|theme| _ = on.replace(theme));
             }
+        };
+        match select(person(&width), join::<_, _>(fetches, draws)).await {
+            Either::First(result) => result,
+            Either::Second((never, _)) => never,
+        }
+    })
+}
+
+/// A device that has the theme "A" on, whose letters are 4 dots wide. Those of "B" are 3.
+fn with_two_themes() -> (Device, Wardrobe<ThemePages>) {
+    let device = Device::new();
+    for (theme, width) in [("A", 4), ("B", 3)] {
+        put(&device, theme, &prepared(width.into(), &[("Secondary", boxes(width))], &[]));
+    }
+    let wardrobe = Wardrobe::new(device.theme_pages.clone(), name("A"));
+    assert_eq!(fetch(&device, &device.theme_pages, &wardrobe), Ok(()));
+    (device, wardrobe)
+}
+
+#[test]
+fn a_theme_is_tried_on_and_the_one_before_stays_when_that_fails() {
+    let (device, wardrobe) = with_two_themes();
+    put(&device, "Bad", &prepared(1, &[("Secondary", boxes(2))], &[])[..200]);
+    let written = || device.theme_pages.changes();
+    lives(&device, &wardrobe, async |width| {
+        let before = written();
+        assert_eq!(wardrobe.try_on(&name("Bad")).await.err(), Some(Unused::Damaged));
+        assert_eq!(wardrobe.try_on(&name("Gone")).await.err(), Some(Unused::NotPrepared));
+        assert_eq!((width(), written()), (4, before));
+
+        let trial = wardrobe.try_on(&name("B")).await.expect("nothing is wrong with it");
+        Pause::default().await;
+        assert_eq!(width(), 3);
+        let before = written();
+        // As the settings do it.
+        let choose = async |theme| {
+            let trial = wardrobe.try_on(&name(theme)).await.expect("nothing is wrong with it");
+            wardrobe.choose(&name(theme));
+            trial.is_chosen().await;
+            Pause::default().await;
+        };
+        wardrobe.choose(&name("B"));
+        trial.is_chosen().await;
+        for (theme, wide) in [("B", 3), ("", 0), ("B", 3)] {
+            choose(theme).await;
+            assert_eq!((width(), written()), (wide, before));
+        }
+    });
+    // Its files are others now.
+    put(&device, "B", &prepared(9, &[("Secondary", boxes(1))], &[]));
+    lives(&device, &wardrobe, async |width| {
+        assert!(wardrobe.try_on(&name("B")).await.is_ok());
+        Pause::default().await;
+        assert_eq!(width(), 1);
+        device.card.pull_out();
+        assert_eq!(wardrobe.try_on(&name("A")).await.err(), Some(Unused::Card(Error::Gone)));
+        Pause::default().await;
+        assert_eq!(width(), 1);
+    });
+}
+
+#[test]
+fn a_theme_that_nobody_wants_any_more_gives_its_place_back() {
+    let stops = (0..).step_by(41).take_while(|stop| {
+        let (device, wardrobe) = with_two_themes();
+        let before = device.theme_pages.changes();
+        lives(&device, &wardrobe, async |width| {
+            let person = async {
+                while device.theme_pages.changes() < before + stop {
+                    Pause::default().await;
+                }
+            };
+            let is_there = matches!(select(wardrobe.try_on(&name("B")), person).await, Either::First(Ok(_)));
+            for _ in 0..100_000 {
+                Pause::default().await;
+            }
+            assert_eq!(width(), 4, "it stopped after {stop} changes");
+            !is_there
         })
-    };
-    assert_eq!(choose(), Ok(()));
-    assert_eq!(flash.changes(), changes);
-    assert_eq!(write(worn(&Wardrobe::new(flash.clone(), name("C"))), "I"), box_of(0..2, 10..17));
-    put(&device, "C", &prepared(9, &[("Secondary", boxes(1))], &[]));
-    assert_eq!(choose(), Ok(()));
-    assert_eq!(write(worn(&Wardrobe::new(flash.clone(), name("C"))), "I"), box_of(0..1, 10..17));
+    });
+    assert!(stops.count() > 3, "it was never stopped halfway");
 }
 
 #[test]

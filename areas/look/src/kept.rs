@@ -6,8 +6,9 @@ use core::fmt::Write as _;
 
 use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::{LookCheckResult, LookCheckResultLeft, LookThemesResult, LookThemesResultTheme};
+use oxiflipper_theme::{Summary, ThemeName};
 
-use crate::{Found, Summary, ThemeName, Why};
+use crate::{Found, Why};
 
 /// The themes on the card, in the order of the alphabet.
 pub struct Themes {

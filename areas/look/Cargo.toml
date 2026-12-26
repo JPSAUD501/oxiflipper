@@ -11,10 +11,11 @@ publish.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
-oxiflipper-packs = { path = "../../crates/packs" }
+oxiflipper-packs.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-storage.workspace = true
+oxiflipper-theme.workspace = true
 oxiflipper-trash.workspace = true
 oxiflipper-ui.workspace = true
 

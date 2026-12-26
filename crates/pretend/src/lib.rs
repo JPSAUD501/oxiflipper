@@ -32,6 +32,7 @@ mod keyboard;
 mod machine;
 mod radio;
 mod tasks;
+mod theme;
 mod things;
 
 pub use air::{Ear, Emitter, Play};
@@ -44,6 +45,7 @@ pub use keyboard::Keyboard;
 pub use machine::Machine;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
+pub use theme::{ThemePages, ThemeShop};
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Store};
 
 /// All the parts of a device, with a card that has a file system and no files.
@@ -65,6 +67,7 @@ pub struct Device {
     pub beacons: Beacons,
     pub header: Header,
     pub backlight: Backlight,
+    pub theme_pages: ThemePages,
 }
 
 impl Device {
@@ -86,6 +89,7 @@ impl Device {
             beacons: Beacons::new(),
             header: Header::default(),
             backlight: Backlight::new(),
+            theme_pages: ThemePages::new(),
             clock,
         }
     }

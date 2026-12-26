@@ -213,11 +213,13 @@ impl Store {
         }
     }
 
-    /// Until nothing goes on whose time counts, and no key was pressed for a while. It is for the one other who writes
-    /// the flash, and erases pages of their own.
-    pub async fn still(&self) {
+    /// Until nothing goes on whose time counts, and no key was pressed for a while. When somebody waits for what comes
+    /// after it, `is_awaited`, the keys do not matter. It is for the one other who writes the flash, and erases pages of
+    /// their own.
+    pub async fn still(&self, is_awaited: bool) {
         loop {
-            let quiet = self.last_key.get().map_or(Instant::MIN, |key| key + Duration::from_millis(kept::QUIET));
+            let last_key = self.last_key.get().filter(|_| !is_awaited);
+            let quiet = last_key.map_or(Instant::MIN, |key| key + Duration::from_millis(kept::QUIET));
             if self.timed.get() > 0 {
                 self.let_go.wait().await;
             } else if Instant::now() < quiet {

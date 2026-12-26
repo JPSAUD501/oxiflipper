@@ -30,6 +30,7 @@ oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../../crates/pretend" }
 oxiflipper-protocol.workspace = true
 oxiflipper-storage.workspace = true
+oxiflipper-theme.workspace = true
 oxiflipper-ui.workspace = true
 p224 = { version = "0.13.2", default-features = false, features = ["arithmetic"] }
 png = "0.18.1"

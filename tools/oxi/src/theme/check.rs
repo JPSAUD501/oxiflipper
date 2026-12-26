@@ -9,13 +9,14 @@ use std::{
 };
 
 use oxiflipper_app::{Job, Needs, News, Runner};
-use oxiflipper_area_look::{self as look, Bench, Found, Summary, Tools, Work};
+use oxiflipper_area_look::{self as look, Bench, Found, Tools, Work};
 use oxiflipper_design::Text;
 use oxiflipper_packs::PACKS;
 use oxiflipper_ports::{Desk, Files, Path, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_storage::{Error, Storage};
+use oxiflipper_theme::{Summary, ThemeName, Wardrobe};
 
 use super::{Content, LeftOut};
 
@@ -43,7 +44,8 @@ pub fn check(name: &str, content: &Content) -> Result<(Summary, Vec<LeftOut>), S
             }
             let (running, work) = jobs.next().await;
             let (tell, mut bench) = (running.tell(), Box::new(Bench::new()));
-            let tools = Tools { files: &mut files, bench: &mut bench, backlight: &device.backlight };
+            let wardrobe = &Wardrobe::new(device.theme_pages.clone(), ThemeName::default());
+            let tools = Tools { files: &mut files, bench: &mut bench, backlight: &device.backlight, wardrobe };
             let looked = running.run(&device.clock, || look::work(&work, None, tools, &tell)).await;
             looked.and_then(Result::ok).ok_or_else(|| "its files cannot be read".to_owned())
         };
@@ -59,7 +61,7 @@ pub fn check(name: &str, content: &Content) -> Result<(Summary, Vec<LeftOut>), S
                     left_out.push(LeftOut { file: file.as_str().to_owned(), why: why.into() });
                 }
                 News::Fact(Found::Ready(all)) => summary = all,
-                News::Fact(Found::Theme { .. }) | News::Progress(_) | News::Ended(_) => {}
+                News::Fact(Found::Theme { .. } | Found::Worn) | News::Progress(_) | News::Ended(_) => {}
             }
         }
         if !goes_on {

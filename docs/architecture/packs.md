@@ -29,14 +29,15 @@ What is written here was **read** in Momentum and compared with its own code on 
 
 A pack has hundreds of files, and a start may read none of them. So its letters and icons go through two places:
 
-1. **One file in the folder of the pack,** `.oxi.theme`. Whoever offers the packs to the person makes it when they choose one, with everything in it checked. [`prepared.rs`](../../crates/theme/src/prepared.rs) says how it lies there.
+1. **One file in the folder of the pack,** `.oxi.theme`. [`prepare.rs`](../../areas/look/src/prepare.rs) makes it when the person chooses one, with everything in it checked, and again when a file of the pack changed. [`prepared.rs`](../../crates/theme/src/prepared.rs) says how it lies there, for the one who writes it and for the one who reads it.
 2. **The 20 KB of the flash that are for a theme.** What a screen can use goes there, as letters and icons that are drawn from where they are. So they take no memory, and are there before a card is read and without one. [`worn.rs`](../../crates/theme/src/worn.rs) says how they lie there.
 
 [`Wardrobe`](../../crates/theme/src/wardrobe.rs) decides what the screens have:
 
 - **The name that the person chose is in the settings, and the flash only has what it looks like.** When the two do not agree, the screens have ours until the card with the chosen one is there. A card with other packs changes nothing.
+- **A theme is tried on before it is chosen.** The settings get its name once the screens have it. Until its file was checked whole, the one of before stays on the screens. With Back, a damaged file or a card that is pulled out, the one of before counts again. There is room for one theme only, so when the new one was already being written, the one of before comes from the card once more, and the screens have ours until then.
 - **Whole, or ours.** The first piece has the sum of all the others and is written last. So after a loss of power, and with a bit that changed, everything is ours, and the theme comes from the card again.
-- **It writes only when the flash does not have the theme that was chosen,** which is after a choice, after another firmware took the pages, or after an update whose icons are others. An erase stops the processor for some 22 ms. So it waits until no key was pressed for two seconds and nothing goes on whose time counts, and starts again when that begins in the middle. Until it is there, the screens have ours.
+- **It writes only when the flash does not have the theme that was chosen,** which is after a choice, after another firmware took the pages, or after an update whose icons are others. An erase stops the processor for some 22 ms. So it waits until nothing goes on whose time counts, and starts again when that begins in the middle. A theme that comes back with a card also waits until no key was pressed for two seconds. One that the person just chose does not: they wait for it, and a key is held for longer than an erase.
 - **A pack that has too many letters goes without some of its faces.** Those of the keys and of the battery go first, and the letters of lists last. The three of WatchDogs and its icons take 4.5 KB.
 
 [`theme-test`](../../scripts/theme-test/run.py) takes the power away while a theme is written, in the emulator.
@@ -64,7 +65,7 @@ A pack comes from anywhere. What is wrong hides nothing else, and always has an 
 | Name of an animation | 64 bytes | that entry is left out |
 | Entry of the list with a wrong or a missing line | | that entry is left out |
 | Any other number | 255, or 65,535 seconds | as large as it can be |
-| Letters | the memory that there is | whoever reads the file decides. All of it is checked once, and no letter can be wrong after that |
+| Letters | 3,584 bytes for each file, 20 KB of the flash for all, and at least one letter as high as a row of ours | that file is left out. All of it is checked once, and no letter can be wrong after that |
 
 Momentum wants the lines of both text files in one order, and drops the rest of the list at the first that is not. We take them in any order.
 
@@ -94,11 +95,11 @@ What of Momentum has a place here, and what does not. The names are in [`pieces.
 | `Fonts/Secondary` | the regular letters |
 | `Fonts/BigNumbers` | the numerals |
 | `Fonts/Keyboard`, `Fonts/BatteryPercent` | the letters on the keys of the keyboard, and the number of the battery. Without them, `Secondary` is there too |
-| 17 icons of up to 10 by 10 dots | 14 of our 46 icons |
-| the other 255 icons, and the 15 that move | nothing |
+| 18 icons of up to 10 by 10 dots | 16 of our 56 icons |
+| the other 254 icons, and the 15 that move | nothing |
 | `Anims` | the animations of the home screen |
 
-- **Our other 42 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack of Momentum they stay ours, next to those that changed. A pack made for us has them in `Icons/Oxi`, by the names in `pieces.rs`: `Icons/Oxi/Gate.bmx`. Any of our icons can be there, and wins over the one of Momentum for the same thing.
+- **Our other 40 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack of Momentum they stay ours, next to those that changed. A pack made for us has them in `Icons/Oxi`, by the names in `pieces.rs`: `Icons/Oxi/Gate.bmx`. Any of our icons can be there, and wins over the one of Momentum for the same thing.
 - **Ours are 9 by 9 dots, and most of Momentum's lists have 10 by 10.** Of a larger one stays the part with the most dark dots, and a smaller one is in the middle.
 - **Most of Momentum's icons are pictures for one screen of its own,** such as the 96 for its infrared panels, the pictures next to a question and the 14 dot icons of its main menu. Our screens are laid out in another way, so these have nowhere to go today. A main menu, a passport or a lock that has a place for a picture of a pack needs one more kind of place in `pieces.rs`, which only knows our small `Icon`s.
 - **The letters stand on the same row as ours.** Those of a pack can be higher than a row of ours. One that is does not count, and what is written with it is in ours. What decides that for a whole text is in [Interface](../design/interface.md#themes).
