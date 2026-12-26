@@ -38,10 +38,12 @@ core::arch::global_asm!(
     ".popsection",
 );
 
+type Files = Storage<Card<Slot>>;
+
 #[entry]
 fn main() -> ! {
     static mut WORK: Workspace = Workspace::new();
-    static mut FILES: MaybeUninit<Storage<Card<Slot>>> = MaybeUninit::uninit();
+    static mut FILES: MaybeUninit<Files> = MaybeUninit::uninit();
 
     clock::run_at_64();
     // Another firmware can have started this without it.
@@ -52,7 +54,7 @@ fn main() -> ! {
     kept::take_mode();
     Keys::listen();
     open_slot();
-    let files = FILES.write(Storage::new(Card::new(Slot)));
+    let files = new_files(FILES);
     let mut chip = Chip::take();
     let device = Device { target: 7, end: chip.end(), options: options(), radio: None };
     let light = RefCell::new(Light::start());
@@ -86,6 +88,12 @@ fn main() -> ! {
             }
         }
     }
+}
+
+/// Apart, so that what is moved from the stack is not on it any more when the work begins.
+#[inline(never)]
+fn new_files(place: &'static mut MaybeUninit<Files>) -> &'static mut Files {
+    place.write(Storage::new(Card::new(Slot)))
 }
 
 /// There is no firmware now, so this stays, and goes on when the card comes back or when the person presses OK.
