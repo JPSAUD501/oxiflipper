@@ -364,7 +364,12 @@ impl IconEdit {
         Ask::Browse { title: words.open, ends, empty: words.none_here, top: "/ext", at: Some(at) }
     }
 
-    fn ask_file_name(&self, format: Format, frames: Frames, words: &'static Words) -> Change {
+    /// What the keyboard opens with.
+    fn name_to_ask(&self, with: &mut With<'_>) -> Line {
+        if self.is_named { self.name.clone() } else { with.new_name(self.name.as_str()) }
+    }
+
+    fn ask_file_name(&self, format: Format, frames: Frames, with: &mut With<'_>) -> Change {
         let ends = match (format, frames) {
             (Format::Png, Frames::All) => "",
             (Format::Xbm, Frames::All) => "_0.xbm",
@@ -374,12 +379,12 @@ impl IconEdit {
         // Its files are looked for beside this one.
         let own = Line::from_format(format_args!("{}{}{ends}", self.place.as_str(), self.name.as_str()));
         let own = (!self.place.as_str().is_empty()).then_some(own);
-        Change::Ask(Ask::Name { title: words.name, ends, name: self.name.clone(), own })
+        Change::Ask(Ask::Name { title: WORDS.of(with.language).name, ends, name: self.name_to_ask(with), own })
     }
 
     fn save(&mut self, format: Format, frames: Frames, is_sure: bool, with: &mut With<'_>) -> Change {
         if !self.is_named {
-            return self.ask_file_name(format, frames, WORDS.of(with.language));
+            return self.ask_file_name(format, frames, with);
         }
         let mut own = self.own;
         let target = self.target(format, frames);
@@ -476,7 +481,7 @@ impl IconEdit {
                 let own = self
                     .is_named
                     .then(|| Line::from_format(format_args!("{}{}", self.place.as_str(), self.name.as_str())));
-                Change::Ask(Ask::Name { title: words.name, ends: "", name: self.name.clone(), own })
+                Change::Ask(Ask::Name { title: words.name, ends: "", name: self.name_to_ask(with), own })
             }
             Do::Read(page) => self.go_to(Screen::Help { page, scroll: Scroll::default() }),
         }
@@ -628,7 +633,7 @@ impl IconEdit {
     fn answer_replace(&mut self, format: Format, frames: Frames, selected: usize, with: &mut With<'_>) -> Change {
         match selected {
             0 => self.return_to(Screen::Formats { way: Way::Save, frames }),
-            1 => self.ask_file_name(format, frames, WORDS.of(with.language)),
+            1 => self.ask_file_name(format, frames, with),
             _ => self.save(format, frames, true, with),
         }
     }
