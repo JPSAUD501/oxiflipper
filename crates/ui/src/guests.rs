@@ -5,6 +5,8 @@
 //! comes, with what it is about and who asked. No room of an area is needed for it, so there is always place for one. The
 //! rules of which one is seen, and when, are here and in the shell, and no area has any of them.
 
+use core::fmt::Write as _;
+
 use oxiflipper_design::{Content, Icon, Key, Message, Name, Picture, Scroll, Signal, Text, Touch, View, step};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 
@@ -134,6 +136,26 @@ impl Arrival {
 
     pub fn with(self, number: u32) -> Self {
         Self { number, ..self }
+    }
+
+    /// The most settings that one question can be about, which is as many as a person reads before they answer.
+    pub const MOST_SETTINGS: usize = 8;
+
+    /// Adds a setting to what this asks about, by its whole name and with the value that it would get. There is a line for
+    /// each, "lock.usb on", and its number counts them. Without room for all of the line it is as it was, and says so.
+    pub fn add_setting(&mut self, name: &str, value: &str) -> bool {
+        let mut thing = self.thing.clone();
+        let is_one_line = !value.contains('\n');
+        if self.number as usize == Self::MOST_SETTINGS || !is_one_line || writeln!(thing, "{name} {value}").is_err() {
+            return false;
+        }
+        (self.thing, self.number) = (thing, self.number + 1);
+        true
+    }
+
+    /// Those that were added, each with its name and its value.
+    pub fn settings(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.thing.as_str().lines().filter_map(|line| line.split_once(' '))
     }
 
     pub fn guest(&self) -> &'static dyn Guest {

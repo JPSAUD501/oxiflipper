@@ -2333,6 +2333,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-old-settings",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",

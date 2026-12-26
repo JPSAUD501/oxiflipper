@@ -12,7 +12,7 @@ use oxiflipper_design::Text;
 use oxiflipper_files::Reader;
 use oxiflipper_ports::Store;
 use oxiflipper_ui::{
-    App, Settings, Shell,
+    App, Arrival, Settings, Shell,
     options::{Kind, LONGEST, Listed, Setting},
 };
 
@@ -260,7 +260,8 @@ pub fn bring_back<A: App>(shell: &mut Shell<A>, record: Record<'_>) {
 const MOST: usize = 512;
 
 /// The most bytes that all settings of the device and of these areas can take, with each changed to its longest value.
-/// It does not compile when two names have one number. `own` are the other names that are kept with them.
+/// It does not compile when two names have one number, or when a question to the person has no room for a setting that only
+/// they may change. `own` are the other names that are kept with them.
 pub const fn longest<O: Listed>(own: &[&str]) -> usize {
     let mut numbers = [0; MOST];
     let mut count = 0;
@@ -277,8 +278,10 @@ pub const fn longest<O: Listed>(own: &[&str]) -> usize {
             let (name, settings) = (groups[of][group].name, groups[of][group].settings);
             let mut at = 0;
             while at < settings.len() {
-                let Setting { key, kind, .. } = settings[at];
+                let Setting { key, kind, is_only_for_person, .. } = settings[at];
                 assert!(name.len() + 1 + key.len() <= NAME, "a name is too long");
+                let line = name.len() + key.len() + longest_value(kind) + ". \n".len();
+                assert!(!is_only_for_person || line <= Arrival::LONGEST, "no question has room for it");
                 numbers[count] = Number::of_setting(name, key).0;
                 longest += HEAD + longest_value(kind);
                 (count, at) = (count + 1, at + 1);

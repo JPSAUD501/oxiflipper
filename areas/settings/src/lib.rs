@@ -31,7 +31,7 @@ mod show;
 mod unkept;
 mod work;
 
-pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, asks, not_saved, wiped};
+pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, not_saved, wiped};
 
 use agent::Wanted;
 pub use agent::answer;
@@ -39,9 +39,9 @@ use hand::{Hand, Next, Of};
 pub use news::{Changed, News};
 use passcode::{After, Asking, Given};
 pub use ringer::Ringer;
-pub use unkept::UNKEPT;
 use rows::{ABOUT, BATTERY, DELETE_ALL, FORMAT, Item, NAME, Note, Page, RESET, SPEED, Seen, TURN_OFF};
 use say::short;
+pub use unkept::UNKEPT;
 pub use work::{Found, Topic, Work, run};
 
 type Around<'a, 'b> = oxiflipper_ui::Around<'a, 'b, NoOptions>;

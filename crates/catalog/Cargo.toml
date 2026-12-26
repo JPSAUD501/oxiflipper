@@ -52,6 +52,7 @@ oxiflipper-hash.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-old-settings.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../pretend" }
 oxiflipper-protocol.workspace = true

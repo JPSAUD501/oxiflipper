@@ -49,14 +49,13 @@ CHOSEN = {
     "speaker.volume: 70",
     "files.order: by_name",
     "files.path: whole",
-    # Only the person may say yes to these.
-    "asks: lock.usb on",
-    "asks: lock.erase_after_ten on",
 }
+# Only the person may say yes to the rest, and nobody asked them for any yet.
+ASKS = "asks: 0"
 
 
 # The names of what a card can bring, and of the choices in it. The store has only their numbers.
-NAMES = [line.split(": ")[0] for line in CHOSEN] + ["old_settings", "remote_file", "computer.name", "display.light"]
+NAMES = [line.split(": ")[0] for line in CHOSEN] + ["asks", "old_settings", "remote_file", "computer.name", "display.light"]
 CHOICES = ["by_name", "folders_first", "none", "folder", "short", "whole"]
 
 
@@ -188,7 +187,7 @@ def walk(firmware: Path, folder: Path) -> None:
     try:
         device.connect()
         remote = "computer.name: Sofa remote"
-        report = device.until("took the settings over", lambda report: is_done(report) and has(*CHOSEN, remote)(report))
+        report = device.until("took the settings over", lambda report: is_done(report) and has(*CHOSEN, ASKS, remote)(report))
         if report.region != 5:
             raise Bad(f"The region is another one: {report}")
         time.sleep(1)
@@ -197,7 +196,7 @@ def walk(firmware: Path, folder: Path) -> None:
             raise Bad("The damaged file is not beside its place.")
         print(f"  first: {len(report.lines)} lines after {report.millis} ms", flush=True)
 
-        # The card was in a Flipper with Momentum meanwhile.
+        # The card was in a Flipper with Momentum meanwhile. Its old settings are others, which have nothing to ask.
         card.put(REMOTE, recorded("remote", "the longest", "saved"))
         card.put(".int/.momentum_settings.txt", b"dark_mode: false\n")
         device.card(True)
@@ -230,7 +229,7 @@ def pulled(firmware: Path, folder: Path, count: int) -> None:
             report = device.report()
             halfway += report is not None and not is_done(report)
             device.card(True)
-            device.until("took them over", lambda report: is_done(report) and has(*CHOSEN)(report))
+            device.until("took them over", lambda report: is_done(report) and has(*CHOSEN, ASKS)(report))
         finally:
             device.close()
     print(f"  pulled: {count} times, {halfway} of them halfway", flush=True)
