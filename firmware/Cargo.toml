@@ -29,6 +29,8 @@ embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
+oxiflipper-app.workspace = true
+oxiflipper-area-diagnostics = { path = "../areas/diagnostics" }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
@@ -45,6 +47,7 @@ oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-sandbox.workspace = true
 oxiflipper-second-core.workspace = true

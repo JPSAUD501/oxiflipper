@@ -16,7 +16,7 @@ use embassy_sync::{
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_expansion::{End, Host, Order, Port as ModulePort, PortUse, Power};
 use oxiflipper_header::{Line, Unfit};
-use oxiflipper_ports::{Connected, ModuleEnd, Taken};
+use oxiflipper_ports::{Connected, Holder, ModuleEnd, Taken};
 use oxiflipper_services::{
     Text,
     log::{LONGEST, Read, Reader},
@@ -26,7 +26,7 @@ use super::{
     Header, Loose,
     edges::{self, Edges},
     five_volts::Feed,
-    owner::{Ask, Loan, Parts, Wish},
+    owner::{self, Ask, Loan, Parts, Wish},
     serial::{Came, Closed, Port, Which},
 };
 use crate::{
@@ -88,6 +88,14 @@ impl Ask {
 /// The module that is there.
 pub fn connected() -> Option<Connected> {
     PLUGGED.lock(|now| now.module.map(|(_, module)| module))
+}
+
+/// Who has the pins where the log has to go, when it is not the log. A module that is there has no name.
+pub fn log_user() -> Option<Holder> {
+    let (port, _) = SETTINGS.lock(|all| all.get().log)?;
+    let user = owner::user(port.parts())?;
+    let has_module = PLUGGED.lock(|now| now.module.is_some_and(|(place, _)| place == port));
+    (has_module || user.as_str() != MODULE).then_some(user)
 }
 
 /// Why the last one is not there any more.

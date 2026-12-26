@@ -32,6 +32,7 @@ mod remote;
 mod sender;
 mod settings;
 mod strength;
+mod trial;
 
 pub use bin_raw::{BinRaw, BinRawFinder, BinRawSender};
 pub use code::{Code, Extra, Maker, Name, Pace};
@@ -49,3 +50,4 @@ pub use remote::{Key, New, Press, Refused, Remote, Sending, Step};
 pub use sender::Sender;
 pub use settings::{Settings, SettingsReader, is_frequency};
 pub use strength::{Gate, Hopper, Strength};
+pub use trial::{TrialCounter, TrialSignal};

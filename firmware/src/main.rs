@@ -12,7 +12,6 @@ use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals};
 #[expect(dead_code, reason = "no module and no app is opened yet")]
 mod arena;
 mod bench;
-#[expect(dead_code, reason = "no screen and no setting for it yet")]
 mod bluetooth;
 mod board;
 mod bus;
@@ -31,6 +30,8 @@ mod header;
 mod held;
 mod interface;
 mod interrupts;
+#[expect(dead_code, reason = "no task runs the jobs yet")]
+mod jobs;
 mod keys;
 mod light;
 mod log;

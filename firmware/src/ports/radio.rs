@@ -34,7 +34,7 @@ pub struct Law<'b> {
 }
 
 impl<'b> Law<'b> {
-    fn rules(&self, limits: Limits) -> Rules<'b> {
+    pub fn rules(&self, limits: Limits) -> Rules<'b> {
         match limits {
             Limits::Region => Rules { range: Range::Usual, place: Place::of(self.region) },
             Limits::Beyond => Rules { range: Range::Usual, place: Place::Ignored },

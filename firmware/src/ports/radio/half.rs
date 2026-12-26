@@ -32,6 +32,9 @@ pub trait Side {
     /// Has the chip listen where it was tuned to.
     fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter);
 
+    /// The ear and the meter of the last [`listen`](Self::listen), which goes on.
+    fn hearing(&mut self) -> (&mut dyn Ear, &mut dyn Meter);
+
     /// It asks the law again at each start.
     fn emitter(&mut self, limits: Limits) -> &mut dyn Emitter;
 
@@ -174,6 +177,10 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
             // The meter says so.
             defmt::warn!("the chip does not listen: {}", defmt::Debug2Format(&trouble));
         }
+        self.hearing()
+    }
+
+    fn hearing(&mut self) -> (&mut dyn Ear, &mut dyn Meter) {
         (&mut self.wire, &mut self.signals)
     }
 

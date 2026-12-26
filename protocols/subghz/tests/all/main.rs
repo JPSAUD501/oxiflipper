@@ -7,3 +7,4 @@ mod listening;
 mod recordings;
 mod settings;
 mod support;
+mod trial;
