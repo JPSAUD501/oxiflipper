@@ -31,7 +31,7 @@ macro_rules! calls {
 }
 
 mod apps {
-    use oxiflipper_device::{apps::{Apps, NotOpened, Shelf}};
+    use oxiflipper_device::apps::{Apps, NotOpened, Shelf};
 
     use super::Chip;
 
@@ -47,7 +47,7 @@ mod apps {
 }
 
 mod bluetooth {
-    use oxiflipper_device::{bluetooth::{Bluetooth, Test, Version}};
+    use oxiflipper_device::bluetooth::{Bluetooth, Test, Version};
 
     use super::Chip;
 
@@ -63,7 +63,7 @@ mod bluetooth {
 }
 
 mod buzzer {
-    use oxiflipper_device::{Still, buzzer::{Buzzer}};
+    use oxiflipper_device::{Still, buzzer::Buzzer};
 
     use super::Chip;
 
@@ -76,7 +76,7 @@ mod buzzer {
 }
 
 mod contacts {
-    use oxiflipper_device::{contacts::{Contacts, Key, NotWritten}};
+    use oxiflipper_device::contacts::{Contacts, Key, NotWritten};
 
     use super::Chip;
 
@@ -95,7 +95,7 @@ mod contacts {
 }
 
 mod infrared {
-    use oxiflipper_device::{infrared::{Decoded, Infrared, Message, NoRemote, NotDecoded, Protocol, Signal}};
+    use oxiflipper_device::infrared::{Decoded, Infrared, Message, NoRemote, NotDecoded, Protocol, Signal};
 
     use super::Chip;
 
@@ -123,7 +123,10 @@ mod infrared {
 }
 
 mod nfc {
-    use oxiflipper_device::{Moment, nfc::{Answer, CardTrouble, Kind, Nfc, NotLoaded, Place, Ultralight, Work}};
+    use oxiflipper_device::{
+        Moment,
+        nfc::{Answer, CardTrouble, Kind, Nfc, NotLoaded, Place, Ultralight, Work},
+    };
 
     use super::Chip;
 
@@ -147,7 +150,7 @@ mod nfc {
 }
 
 mod pins {
-    use oxiflipper_device::{pins::{Pin, PinMode, Pins}};
+    use oxiflipper_device::pins::{Pin, PinMode, Pins};
 
     use super::Chip;
 
@@ -165,7 +168,7 @@ mod pins {
 }
 
 mod rfid {
-    use oxiflipper_device::{rfid::{NotRaw, Pulse, RawHead, Rfid, Tag, TagKind, Trouble, Wave, Written}};
+    use oxiflipper_device::rfid::{NotRaw, Pulse, RawHead, Rfid, Tag, TagKind, Trouble, Wave, Written};
 
     use super::Chip;
 
@@ -189,7 +192,7 @@ mod rfid {
 }
 
 mod scripts {
-    use oxiflipper_device::{scripts::{Said, Scripts}};
+    use oxiflipper_device::scripts::{Said, Scripts};
 
     use super::Chip;
 
@@ -203,7 +206,7 @@ mod scripts {
 }
 
 mod secrets {
-    use oxiflipper_device::{secrets::{NewKey, NotStored, Secrets}};
+    use oxiflipper_device::secrets::{NewKey, NotStored, Secrets};
 
     use super::Chip;
 
@@ -220,7 +223,9 @@ mod secrets {
 }
 
 mod subghz {
-    use oxiflipper_device::{subghz::{Decoded, FileTrouble, Keys, Listening, Loaded, NotEncrypted, Plain, Pulse, Radio, SimpleKey, SubGhz}};
+    use oxiflipper_device::subghz::{
+        Decoded, FileTrouble, Keys, Listening, Loaded, NotEncrypted, Plain, Pulse, Radio, SimpleKey, SubGhz,
+    };
 
     use super::Chip;
 
@@ -253,7 +258,7 @@ mod subghz {
 }
 
 mod updates {
-    use oxiflipper_device::{updates::{Updates, Work}};
+    use oxiflipper_device::updates::{Updates, Work};
 
     use super::Chip;
 

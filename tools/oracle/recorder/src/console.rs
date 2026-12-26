@@ -361,7 +361,7 @@ const AREAS: Typed = &[
             "\x03",
         ],
     ),
-    ("the 1-Wire bus", &["onewire search\r"]),
+    ("the 1-Wire bus", &["onewire search\r", "onewire\r"]),
     (
         "keys for the contacts",
         &[
@@ -393,6 +393,21 @@ const AREAS: Typed = &[
             "rfid read indala\r",
             "\x03",
             "rfid read x\r",
+        ],
+    ),
+    (
+        "other names for the same",
+        &[
+            "rfid read psk\r",
+            "\x03",
+            "rfid raw_read normal /ext/a.raw\r",
+            "\x03",
+            "rfid raw_read indala /ext/a.raw\r",
+            "\x03",
+            "rfid raw_read ask \"/ext/a b.raw\"\r",
+            "\x03",
+            "ikey emulate Dallas 0111223344556693\r",
+            "\x03",
         ],
     ),
     (
@@ -495,6 +510,7 @@ const AREAS: Typed = &[
         &[
             "ir decode\r",
             "ir decode /ext/none.ir\r",
+            "ir decode \"/ext/no one.ir\"\r",
             "ir decode /ext/keep.txt\r",
             "storage write_chunk /ext/a.ir 563\r",
             SIGNALS,

@@ -6,9 +6,10 @@
 //! with [`DeviceCommands`] and [`FileCommands`], and in the messages that every Flipper knows, with [`Messages`].
 //!
 //! It knows no hardware. The firmware opens two doors: [`Device`] for what the device is and does, and [`Card`] for the
-//! files. Each area of the device that has commands of its own, such as [`rfid`] or [`subghz`], is a module with one more
-//! door and the commands that go through it. Only values pass there: no crate of an area is known here. Every call does a short piece, of a file or of a list, so several programs are served in turns and each can be
-//! stopped. A call can also be dropped where it waits, and nothing is left half done on the card.
+//! files. Each area of the device that has commands of its own, such as [`rfid`] or [`subghz`], is a module with one
+//! more door and the commands that go through it. Only values pass there: no crate of an area is known here. Every call
+//! does a short piece, of a file or of a list, so several programs are served in turns and each can be stopped. A call
+//! can also be dropped where it waits, and nothing is left half done on the card.
 //!
 //! A session is a shell with both commands, the messages, and the largest future that one of them waits in. Over the
 //! driver of the card that is less than 10 KB on the chip, without the link. It stays so because a future borrows what

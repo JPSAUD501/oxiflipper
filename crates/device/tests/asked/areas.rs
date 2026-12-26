@@ -2,7 +2,7 @@
 
 //! What no dialog with Momentum can show: where it is not as careful as ours, or has other words.
 
-use oxiflipper_device::secrets::NotStored;
+use oxiflipper_device::{Still, secrets::NotStored};
 
 use crate::{
     commands::{Terminal, empty_card},
@@ -83,6 +83,21 @@ fn a_key_is_stored_only_after_a_yes_on_the_device() {
 }
 
 #[test]
+fn a_quiet_device_says_why_it_stays_quiet() {
+    for (still, says) in [
+        (Still::Silent, ["Flipper is in stealth mode.", "Flipper is in stealth mode."]),
+        (Still::TurnedOff, ["Sound is disabled in settings.", "Vibro is disabled in settings."]),
+    ] {
+        let mut terminal = Terminal::ready(empty_card(), Fake { still: Some(still), ..Fake::default() });
+        for (line, says) in ["buzzer freq 440", "vibro 1"].into_iter().zip(says) {
+            let seen = terminal.says(line);
+            assert!(seen.starts_with(says), "{line}: {seen}");
+        }
+        assert!(terminal.world.did.borrow().is_empty());
+    }
+}
+
+#[test]
 fn a_script_says_what_it_prints_and_where_it_broke() {
     let mut terminal = terminal();
     terminal.files.save("good.js", b"one\ntwo");
@@ -94,7 +109,14 @@ fn a_script_says_what_it_prints_and_where_it_broke() {
         first("bad") + "---- ERROR ----\r\nno such thing\r\nTrace:\r\nat line 3\r\n"
     );
     assert_eq!(terminal.says("js /ext/none.js"), "Can not open file /ext/none.js\r\n");
-    assert_eq!(*terminal.world.did.borrow(), ["the script ends", "the script ends"]);
+    assert_eq!(terminal.says("js"), "Usage:\r\njs <path>\r\n");
+    assert_eq!(terminal.world.did.take(), ["the script ends", "the script ends"]);
+
+    terminal.files.save("long.js", b"?");
+    terminal.send(b"js /ext/long.js\r");
+    assert_eq!(terminal.wait(5_000), b"");
+    terminal.send(b"\x03");
+    assert_eq!(terminal.world.did.take(), ["the script ends"]);
 }
 
 #[test]

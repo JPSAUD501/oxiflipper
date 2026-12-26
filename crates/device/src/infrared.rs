@@ -43,7 +43,8 @@ pub trait Infrared {
     /// Starts to send one of them.
     async fn send_one(&mut self, remote: &str, signal: &str, number: u32);
 
-    /// Opens a file with signals, to find the protocol of each that is only pulses, and the file where they go then.
+    /// Opens a file with signals, to find the protocol of each that is only pulses, and the file where they go then. It can
+    /// be one remote or one for many devices, and the new file is of the same kind.
     async fn decode(&mut self, from: &str, to: Option<&str>) -> Result<(), NotDecoded>;
     /// The next thing that it finds there, with a name in `into`.
     async fn decoded(&mut self, into: &mut [u8]) -> Decoded;

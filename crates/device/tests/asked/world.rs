@@ -41,6 +41,8 @@ pub struct World {
     /// In milliseconds, as the terminal has it.
     pub now: Rc<Cell<u64>>,
     pub is_debug: Rc<Cell<bool>>,
+    still: Option<Still>,
+    still: Option<Still>,
     /// Something of it goes out, through the air or the contacts.
     pub sends: Rc<Cell<bool>>,
     /// What the person says when they are asked about a key.
@@ -66,6 +68,8 @@ impl World {
             files: files.clone(),
             now: Rc::new(Cell::new(100)),
             is_debug: device.is_debug.clone(),
+            still: device.still,
+            still: device.still,
             sends: Rc::default(),
             answer: Rc::default(),
             running: Rc::default(),
@@ -210,7 +214,7 @@ pub struct Speaker(World);
 
 impl Buzzer for Speaker {
     fn still(&self) -> Option<Still> {
-        None
+        self.0.still
     }
 
     fn sound(&mut self, frequency: Option<u32>) {
@@ -1124,6 +1128,10 @@ impl Scripts for Engine {
     async fn run(&mut self, path: &str) -> bool {
         let Some(text) = self.world.read(path) else { return false };
         self.says.clear();
+        // A question, and nobody answers it.
+        if text == b"?" {
+            return true;
+        }
         for line in String::from_utf8(text).expect("text").lines() {
             match line.strip_prefix('!') {
                 None => {

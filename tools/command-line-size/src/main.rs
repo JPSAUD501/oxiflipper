@@ -33,15 +33,15 @@ use core::{
 use oxiflipper_console::{Greeting, Shell, Trust, Work};
 #[cfg(feature = "messages")]
 use oxiflipper_device::Messages;
-use oxiflipper_device::{
-    Card, Device, End, Facts, Light, LogLevel, Memory, Moment, Power, PowerDebug, Rail, Setting, Still, Task, Unpacked,
-};
 #[cfg(feature = "shell")]
 use oxiflipper_device::{
     AboutCommands, DeviceCommands, FileCommands, apps::AppCommands, bluetooth::BluetoothCommands,
     buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands, nfc::NfcCommands, pins::PinCommands,
     rfid::RfidCommands, scripts::ScriptCommands, secrets::SecretCommands, subghz::SubGhzCommands,
     updates::UpdateCommands,
+};
+use oxiflipper_device::{
+    Card, Device, End, Facts, Light, LogLevel, Memory, Moment, Power, PowerDebug, Rail, Setting, Still, Task, Unpacked,
 };
 #[cfg(feature = "messages")]
 use oxiflipper_link::Asked;
