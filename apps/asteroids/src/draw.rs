@@ -95,7 +95,7 @@ const fn picture(kind: Kind) -> &'static Drawing<'static> {
 /// `picked` is what the ship has just got.
 pub fn draw(game: &Game, picked: Option<Kind>, words: &Words, canvas: &mut Canvas<'_>) {
     // The number comes before all that flies over it.
-    canvas.write(count(game.score).as_str(), 1, 1, Align::Left, Weight::Regular);
+    canvas.write(number(game.score).as_str(), 1, 1, Align::Left, Weight::Regular);
     for at in 1..=i32::from(game.spare) {
         canvas.draw(&SPARE, canvas.width() - 6 * at, 1);
     }
@@ -132,7 +132,7 @@ fn draw_name(name: &str, ship: i32, canvas: &mut Canvas<'_>) {
     canvas.write(name, middle, y, Align::Center, Weight::Regular);
 }
 
-pub fn count(score: u32) -> Line {
+pub fn number(score: u32) -> Line {
     Line::from_format(format_args!("{score}"))
 }
 

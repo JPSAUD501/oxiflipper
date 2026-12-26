@@ -10,12 +10,15 @@ mod files;
 mod game;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step};
+use oxiflipper_design::{
+    Action, Canvas, Content, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step, within,
+};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, AtEnd, Both, Card, Change, GameOver, Group, Language, License, NotSaved, Origin, Scene, Step, Trouble,
+    With,
 };
 
-use draw::{count, draw};
+use draw::{draw, number};
 use files::{forget_game, keep_best, read_best, read_game, save_game};
 use game::{Done, Field, Game};
 use words::{WORDS, Words};
@@ -32,22 +35,15 @@ pub struct RootsOfLife {
 enum State {
     Playing,
     /// It is over, and the person looks at what has grown.
-    Grown(Stop),
+    Grown(GameOver),
     Stopped(Menu),
     Reading(Menu, Scroll),
 }
 
 #[derive(Clone, Copy)]
-struct Menu {
-    of: Stop,
-    selected: usize,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Stop {
-    Paused,
-    Over,
-    NewBest,
+enum Menu {
+    Paused { selected: usize },
+    Over(GameOver),
 }
 
 #[derive(Clone, Copy)]
@@ -69,15 +65,24 @@ const fn field(turn: Turn) -> Field {
 }
 
 impl RootsOfLife {
-    /// The rows of the list, when it is not playing.
-    fn entries(&self, of: Stop) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = (of == Stop::Paused).then_some(Entry::GoOn);
-        let not_saved = self.trouble.map(Entry::NotSaved);
-        go_on.into_iter().chain([Entry::NewGame, Entry::Score, Entry::Best, Entry::HowToPlay]).chain(not_saved)
+    /// The rows of the list, when it is not playing. Once it is over, what there is beside another game.
+    fn entries(&self, menu: Menu) -> impl Iterator<Item = Entry> + use<> {
+        let rows: &[Entry] = match menu {
+            Menu::Paused { .. } => &[Entry::GoOn, Entry::NewGame, Entry::Score, Entry::Best, Entry::HowToPlay],
+            Menu::Over(_) => &[Entry::HowToPlay],
+        };
+        rows.iter().copied().chain(self.trouble.map(Entry::NotSaved))
     }
 
-    fn stop(&mut self, of: Stop) -> Change {
-        self.state = State::Stopped(Menu { of, selected: 0 });
+    fn open(&mut self, menu: Menu) -> Change {
+        self.state = State::Stopped(menu);
+        Change::Opened
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.keep(with);
+        self.game = Game::new(field(with.turn), with.random);
+        self.state = State::Playing;
         Change::Opened
     }
 
@@ -101,33 +106,36 @@ impl RootsOfLife {
                 let before = self.best;
                 self.keep(with);
                 forget_game(with.files);
-                let is_best = self.best > before && self.best == self.game.score();
-                self.state = State::Grown(if is_best { Stop::NewBest } else { Stop::Over });
-                Change::Says(if is_best { Signal::Done } else { Signal::Failed })
+                // The card that is in now may have more than the one from before.
+                let score = self.game.score();
+                let ending = GameOver::scored(score, if self.best > score { self.best } else { before });
+                self.state = State::Grown(ending);
+                Change::Says(if ending.is_record() { Signal::Done } else { Signal::Failed })
             }
         }
     }
 
-    fn show_list(&self, Menu { of, selected }: Menu, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+    fn show_menu(&self, menu: Menu, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let score = self.game.score();
-        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries(of).nth(at) {
+        let count = self.entries(menu).count();
+        let (title, selected) = match menu {
+            Menu::Paused { selected } => (words.paused, selected),
+            Menu::Over(ending) => match ending.more(count) {
+                Some(selected) => (GameOver::more_title(language), selected),
+                None => return ending.show("Roots of Life", count, self.trouble.map(NotSaved::Card), language, show),
+            },
+        };
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries(menu).nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
-            Some(Entry::Score) => show(Row::fact(words.score, count(score).as_str())),
-            Some(Entry::Best) => show(Row::fact(words.best, count(self.best.max(score)).as_str())),
+            Some(Entry::Score) => show(Row::fact(words.score, number(score).as_str())),
+            Some(Entry::Best) => show(Row::fact(words.best, number(self.best.max(score)).as_str())),
             Some(Entry::HowToPlay) => show(Row::of(Action::press(words.how_to_play))),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
-        let title = match of {
-            Stop::Paused => words.paused,
-            Stop::Over => words.over,
-            Stop::NewBest => words.new_best,
-        };
-        let list = List { count: self.entries(of).count(), selected, row: &row, empty: None };
+        let list = List { count, selected, row: &row, empty: None };
         show(&View::new(title, Content::List(list)));
     }
 
@@ -166,6 +174,11 @@ impl App for RootsOfLife {
         Scene { name: "the last swap is gone", card: GAME, steps: &[CORNER, CORNER, CORNER, OK] },
         Scene { name: "what has grown", card: GAME, steps: &[CORNER, CORNER, CORNER, OK, OK] },
         Scene { name: "over", card: GAME, steps: &[CORNER, CORNER, CORNER, OK, OK, OK] },
+        Scene {
+            name: "what else there is then",
+            card: GAME,
+            steps: &[CORNER, CORNER, CORNER, OK, OK, OK, Step::Press(Key::Down)],
+        },
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
@@ -183,7 +196,7 @@ impl App for RootsOfLife {
         let is_over = match &self.state {
             State::Playing => false,
             State::Grown(_) => true,
-            State::Stopped(menu) => return self.show_list(*menu, language, show),
+            State::Stopped(menu) => return self.show_menu(*menu, language, show),
             State::Reading(_, scroll) => {
                 let page = Page::new(words.rules, scroll);
                 return show(&View::new(words.how_to_play, Content::Page(page)));
@@ -194,7 +207,7 @@ impl App for RootsOfLife {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        let menu = match &mut self.state {
+        let mut menu = match &mut self.state {
             State::Playing => {
                 return match touch {
                     // One that stays down would throw all the swaps away.
@@ -203,9 +216,9 @@ impl App for RootsOfLife {
                     _ => Change::Stay,
                 };
             }
-            State::Grown(of) => {
-                let of = *of;
-                return if matches!(touch, Touch::Press(_)) { self.stop(of) } else { Change::Stay };
+            State::Grown(ending) => {
+                let end = Menu::Over(*ending);
+                return if matches!(touch, Touch::Press(_)) { self.open(end) } else { Change::Stay };
             }
             State::Reading(_, scroll) => {
                 scroll.touch(touch);
@@ -213,21 +226,34 @@ impl App for RootsOfLife {
             }
             State::Stopped(menu) => *menu,
         };
-        if !is_ok {
-            let selected = step(menu.selected, self.entries(menu.of).count(), touch);
-            self.state = State::Stopped(Menu { selected, ..menu });
-            return Change::Moved;
-        }
-        match self.entries(menu.of).nth(menu.selected) {
+        let count = self.entries(menu).count();
+        let at = match &mut menu {
+            Menu::Paused { selected } if !is_ok => {
+                *selected = step(*selected, count, touch);
+                self.state = State::Stopped(menu);
+                return Change::Moved;
+            }
+            Menu::Paused { selected } => within(*selected, count),
+            Menu::Over(ending) => {
+                let end = ending.touch(touch, is_ok, count);
+                self.state = State::Stopped(menu);
+                match end {
+                    AtEnd::NewGame => return self.new_game(with),
+                    AtEnd::Row(at) => at,
+                    AtEnd::Aside(_) => return Change::Stay,
+                    AtEnd::Screen(change) => return change,
+                }
+            }
+        };
+        match self.entries(menu).nth(at) {
             Some(Entry::GoOn) => {
                 self.state = State::Playing;
                 Change::Opened
             }
-            Some(Entry::NewGame) => {
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
                 self.keep(with);
-                self.game = Game::new(field(with.turn), with.random);
-                self.state = State::Playing;
-                Change::Opened
+                NotSaved::tried_again(self.trouble.is_none())
             }
             Some(Entry::HowToPlay) => {
                 self.state = State::Reading(menu, Scroll::default());
@@ -244,21 +270,25 @@ impl App for RootsOfLife {
 
     /// The first one stops the game, and the next one closes the app.
     fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
-        match self.state {
-            State::Playing => Some(self.stop(Stop::Paused)),
-            State::Grown(of) => Some(self.stop(of)),
+        match &mut self.state {
+            State::Playing => Some(self.open(Menu::Paused { selected: 0 })),
+            State::Grown(ending) => {
+                let end = Menu::Over(*ending);
+                Some(self.open(end))
+            }
             State::Reading(menu, _) => {
-                self.state = State::Stopped(menu);
+                self.state = State::Stopped(*menu);
                 Some(Change::Returned)
             }
-            State::Stopped(_) => None,
+            State::Stopped(Menu::Over(ending)) => ending.back(),
+            State::Stopped(Menu::Paused { .. }) => None,
         }
     }
 
     fn pause(&mut self, _with: &mut With<'_>) {
         match self.state {
-            State::Playing => _ = self.stop(Stop::Paused),
-            State::Grown(of) => _ = self.stop(of),
+            State::Playing => _ = self.open(Menu::Paused { selected: 0 }),
+            State::Grown(ending) => _ = self.open(Menu::Over(ending)),
             State::Stopped(_) | State::Reading(..) => {}
         }
     }
@@ -269,7 +299,7 @@ impl App for RootsOfLife {
         let is_over = match &self.state {
             State::Playing => false,
             State::Grown(_) => true,
-            State::Stopped(menu) | State::Reading(menu, _) => menu.of != Stop::Paused,
+            State::Stopped(menu) | State::Reading(menu, _) => matches!(menu, Menu::Over(_)),
         };
         if !is_over {
             // There is nobody left to tell when the card does not take it.

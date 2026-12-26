@@ -10,16 +10,17 @@ mod game;
 mod save;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Deed, Fault, Group, Language, License, OldFile, Origin, Scene, Step, Trouble, With,
+    About, App, AtEnd, Both, Card, Change, Deed, GameOver, Group, Language, License, NotSaved, OldFile, Origin, Scene,
+    Step, Trouble, With,
 };
 
 use draw::{draw, number};
 use game::{Game, Way, is_over};
 use words::WORDS;
 
-/// How long the last board is there before the list covers it, in milliseconds.
+/// How long the last board is there before the end covers it, in milliseconds.
 const READ: u32 = 1_000;
 /// The card is written once the person stops, and not after each of many quick moves.
 const STILL: u32 = 2_000;
@@ -30,12 +31,19 @@ pub struct Game2048 {
     kept: Game,
     /// The place of the tile that came last.
     newest: Option<usize>,
-    /// The list is over the board, with this row selected.
-    menu: Option<usize>,
+    /// The best that there was to beat. A game that had beaten it when the app opened does not know it, and that is 0.
+    before: u32,
+    /// What is over the board.
+    sheet: Option<Sheet>,
     /// When to save, or when to say that the game is over.
     next: Option<u32>,
     /// Why the card does not have it.
     trouble: Option<Trouble>,
+}
+
+enum Sheet {
+    Paused { selected: usize },
+    Over(GameOver),
 }
 
 #[derive(Clone, Copy)]
@@ -78,42 +86,35 @@ impl Game2048 {
         Change::Moved
     }
 
-    fn open_menu(&mut self, with: &mut With<'_>) -> Change {
+    fn stop(&mut self, with: &mut With<'_>) -> Change {
         self.next = None;
         self.keep(with);
-        self.menu = Some(0);
+        self.sheet = Some(if is_over(&self.game.tiles) {
+            let Game { score, best, .. } = self.game;
+            Sheet::Over(GameOver::scored(score, if best > score { best } else { self.before }))
+        } else {
+            Sheet::Paused { selected: 0 }
+        });
         Change::Opened
     }
 
-    /// The rows of the list.
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        let (game, newest) = Game::new(self.game.best, with.random);
+        (self.game, self.newest, self.before, self.sheet) = (game, Some(newest), self.game.best, None);
+        self.keep(with);
+        Change::Opened
+    }
+
+    /// The rows of the list. Once it is over, what there is beside another game.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = (!is_over(&self.game.tiles)).then_some(Entry::GoOn);
-        go_on
-            .into_iter()
-            .chain([Entry::NewGame, Entry::Score, Entry::Best, Entry::Moves])
-            .chain(self.trouble.map(Entry::NotSaved))
+        let rows: &[Entry] = match self.sheet {
+            Some(Sheet::Over(_)) => &[Entry::Moves],
+            _ => &[Entry::GoOn, Entry::NewGame, Entry::Score, Entry::Best, Entry::Moves],
+        };
+        rows.iter().copied().chain(self.trouble.map(Entry::NotSaved))
     }
 
-    fn touch_menu(&mut self, at: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        match self.entries().nth(at) {
-            Some(Entry::GoOn) if is_ok => {
-                self.menu = None;
-                Change::Returned
-            }
-            Some(Entry::NewGame) if is_ok => {
-                let (game, newest) = Game::new(self.game.best, with.random);
-                (self.game, self.newest, self.menu) = (game, Some(newest), None);
-                self.keep(with);
-                Change::Opened
-            }
-            _ => {
-                self.menu = Some(step(at, self.entries().count(), touch));
-                Change::Moved
-            }
-        }
-    }
-
-    fn show_menu(&self, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+    fn show_list(&self, title: &str, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let game = &self.game;
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
@@ -122,15 +123,8 @@ impl Game2048 {
             Some(Entry::Score) => show(Row::fact(words.score, number(game.score).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, number(game.best).as_str())),
             Some(Entry::Moves) => show(Row::fact(words.moves, number(game.moves).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
-        };
-        let title = match is_over(&game.tiles) {
-            false => words.paused,
-            true if game.score == game.best => words.new_best,
-            true => words.over,
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
         show(&View::new(title, Content::List(list)));
@@ -180,37 +174,75 @@ impl App for Game2048 {
             }
         };
         let next = is_over(&game.tiles).then_some(with.now.wrapping_add(READ));
-        Self { kept: game.clone(), game, newest, menu: None, next, trouble: None }
+        let before = if game.best > game.score { game.best } else { 0 };
+        Self { kept: game.clone(), game, newest, before, sheet: None, next, trouble: None }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
-        if let Some(selected) = self.menu {
-            return self.show_menu(selected, language, show);
-        }
         let words = WORDS.of(language);
+        match &self.sheet {
+            Some(Sheet::Paused { selected }) => return self.show_list(words.paused, *selected, language, show),
+            Some(Sheet::Over(ending)) => {
+                let rows = self.entries().count();
+                return match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show("2048", rows, self.trouble.map(NotSaved::Card), language, show),
+                };
+            }
+            None => {}
+        }
         let title = Line::from_format(format_args!("2048, {}: {}", words.score, self.game.score));
         let picture = |canvas: &mut Canvas<'_>| draw(&self.game, self.newest, words, canvas);
         show(&View::new(title.as_str(), Content::Drawing(&picture)));
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        if let Some(at) = self.menu {
-            return self.touch_menu(at, touch, is_ok, with);
-        }
-        // One press is one move, because a finger that stays there a little longer would lose the game.
-        match touch {
-            Touch::Press(Key::Left) => self.go(Way::Left, with),
-            Touch::Press(Key::Right) => self.go(Way::Right, with),
-            Touch::Press(Key::Up) => self.go(Way::Up, with),
-            Touch::Press(Key::Down) => self.go(Way::Down, with),
-            Touch::Press(Key::Ok) => self.open_menu(with),
+        let count = self.entries().count();
+        let at = match &mut self.sheet {
+            None => {
+                // One press is one move, because a finger that stays there a little longer would lose the game.
+                return match touch {
+                    Touch::Press(Key::Left) => self.go(Way::Left, with),
+                    Touch::Press(Key::Right) => self.go(Way::Right, with),
+                    Touch::Press(Key::Up) => self.go(Way::Up, with),
+                    Touch::Press(Key::Down) => self.go(Way::Down, with),
+                    Touch::Press(Key::Ok) => self.stop(with),
+                    _ => Change::Stay,
+                };
+            }
+            Some(Sheet::Paused { selected }) if !is_ok => {
+                *selected = step(*selected, count, touch);
+                return Change::Moved;
+            }
+            Some(Sheet::Paused { selected }) => within(*selected, count),
+            Some(Sheet::Over(ending)) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
+        };
+        match self.entries().nth(at) {
+            Some(Entry::GoOn) => {
+                self.sheet = None;
+                Change::Returned
+            }
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
+            }
             _ => Change::Stay,
         }
     }
 
-    /// The first one opens the list, and the next one closes the app.
+    /// The first one stops the game, and the next one closes the app.
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
-        self.menu.is_none().then(|| self.open_menu(with))
+        match &mut self.sheet {
+            None => Some(self.stop(with)),
+            Some(Sheet::Paused { .. }) => None,
+            Some(Sheet::Over(ending)) => ending.back(),
+        }
     }
 
     fn wakes(&self) -> Option<u32> {
@@ -219,7 +251,7 @@ impl App for Game2048 {
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
         if is_over(&self.game.tiles) {
-            return self.open_menu(with);
+            return self.stop(with);
         }
         self.next = None;
         self.keep(with);

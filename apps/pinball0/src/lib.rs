@@ -20,11 +20,11 @@ mod words;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Question, Row, Scroll, Touch,
-    View, step,
+    View, step, within,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Change, Fault, Files, Glow, Group, Language, Origin, Rgb, Scene, Trouble, With,
-    file_named, name_of,
+    About, Answer, App, Ask, AtEnd, Both, Change, Files, GameOver, Glow, Group, Language, NotSaved, Origin, Rgb, Scene,
+    Trouble, With, file_named, name_of,
 };
 
 use game::{Event, Game, Phase, TURN};
@@ -82,9 +82,7 @@ enum Screen {
     Paused {
         selected: usize,
     },
-    Over {
-        selected: usize,
-    },
+    Over(GameOver),
     /// Whether the game that is paused may go for this one.
     Ending {
         selected: usize,
@@ -176,13 +174,17 @@ impl Pinball0 {
     }
 
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let first = match self.screen {
-            Screen::Paused { .. } => [Entry::GoOn, Entry::NewGame],
-            _ => [Entry::NewGame, Entry::OtherTable],
+        // Once it is over, what there is beside another game.
+        let rows: &[Entry] = match self.screen {
+            Screen::Over(_) => &[Entry::OtherTable],
+            _ => &[Entry::GoOn, Entry::NewGame, Entry::Points, Entry::Best, Entry::Balls],
         };
-        let balls = matches!(self.screen, Screen::Paused { .. }).then_some(Entry::Balls);
-        let not_saved = self.trouble.map(Entry::NotSaved);
-        first.into_iter().chain([Entry::Points, Entry::Best]).chain(balls).chain(not_saved)
+        rows.iter().copied().chain(self.trouble.map(Entry::NotSaved))
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.keep(with);
+        self.start(with)
     }
 
     fn open_screen(&mut self, screen: Screen) -> Change {
@@ -373,20 +375,27 @@ impl Pinball0 {
     fn touch_list(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let count = self.entries().count();
         let at = match &mut self.screen {
-            Screen::Paused { selected } | Screen::Over { selected } if !is_ok => {
+            Screen::Paused { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            Screen::Paused { selected } | Screen::Over { selected } => *selected,
+            Screen::Paused { selected } => within(*selected, count),
+            Screen::Over(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
             _ => return Change::Stay,
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => self.go_on(with),
-            Some(Entry::NewGame) => {
-                self.keep(with);
-                self.start(with)
-            }
+            Some(Entry::NewGame) => self.new_game(with),
             Some(Entry::OtherTable) => self.open_menu(),
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
+            }
             _ => Change::Stay,
         }
     }
@@ -410,7 +419,11 @@ impl Pinball0 {
             1 => |all, before| all.light = !before.light,
             2 => |all, before| all.vibration = !before.vibration,
             3 => |all, before| all.tests = !before.tests,
-            _ => return Change::Stay,
+            // The row that says why they are not saved.
+            _ => |all, before| {
+                (all.sound, all.light) = (before.sound, before.light);
+                (all.vibration, all.tests) = (before.vibration, before.tests);
+            },
         };
         // What else is in the file stays, also when the card came after the app opened.
         let saved = settings::read(with.files).and_then(|mut all| {
@@ -425,8 +438,9 @@ impl Pinball0 {
                 changes(&mut self.settings, &before);
             }
         }
-        self.screen = Screen::Settings { selected: at, trouble: saved.err() };
-        Change::Moved
+        let trouble = saved.err();
+        self.screen = Screen::Settings { selected: within(at, settings_rows(trouble)), trouble };
+        if at < settings_rows(None) { Change::Moved } else { NotSaved::tried_again(trouble.is_none()) }
     }
 
     fn show_menu(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -450,15 +464,13 @@ impl Pinball0 {
         let words = WORDS.of(language);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
-            // Who still plays when the game ends does not begin another one.
+            // It takes the place of the one that is there.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
             Some(Entry::OtherTable) => show(Row::of(Action::press(words.other_table))),
             Some(Entry::Points) => show(Row::fact(words.points, count(self.game.score).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, count(self.best.max(self.game.score)).as_str())),
             Some(Entry::Balls) => show(Row::fact(words.balls, count(self.game.lives.max(0) as u32).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -479,7 +491,7 @@ impl Pinball0 {
             (1, _) => show(Row::new(words.light, change).detail(Detail::Switch(self.settings.light))),
             (2, _) => show(Row::new(words.vibration, change).detail(Detail::Switch(self.settings.vibration))),
             (3, _) => show(Row::new(words.test_mode, change).detail(Detail::Switch(self.settings.tests))),
-            (_, Some(trouble)) => show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading)),
+            (_, Some(trouble)) => show(NotSaved::Card(trouble).row(language)),
             _ => {}
         };
         let list = List { count: settings_rows(trouble), selected, row: &row, empty: None };
@@ -573,9 +585,13 @@ impl App for Pinball0 {
                 show(&View::new(self.title(language, words).as_str(), Content::Drawing(&picture)));
             }
             Screen::Paused { selected } => self.show_list(words.paused, *selected, language, show),
-            Screen::Over { selected } => {
-                let is_best = self.game.score > self.best;
-                self.show_list(if is_best { words.new_best } else { words.over }, *selected, language, show);
+            Screen::Over(ending) => {
+                let rows = self.entries().count();
+                let (title, not_saved) = (Name(self.chosen.name(language)), self.trouble.map(NotSaved::Card));
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show(title, rows, not_saved, language, show),
+                }
             }
             Screen::Ending { selected, .. } => {
                 let answers = [Action::press(words.keep), Action::press(words.end)];
@@ -599,7 +615,7 @@ impl App for Pinball0 {
         match &mut self.screen {
             Screen::Menu => self.touch_menu(touch, is_ok, with),
             Screen::Playing => self.play(touch, with),
-            Screen::Paused { .. } | Screen::Over { .. } => self.touch_list(touch, is_ok, with),
+            Screen::Paused { .. } | Screen::Over(_) => self.touch_list(touch, is_ok, with),
             Screen::Ending { selected, .. } if !is_ok => {
                 *selected = step(*selected, 2, touch);
                 Change::Moved
@@ -631,6 +647,11 @@ impl App for Pinball0 {
     }
 
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
+        if let Screen::Over(ending) = &mut self.screen
+            && let Some(change) = ending.back()
+        {
+            return Some(change);
+        }
         match self.screen {
             Screen::Menu => None,
             Screen::Playing => {
@@ -683,7 +704,7 @@ impl App for Pinball0 {
             return Change::Progress;
         }
         self.keep(with);
-        self.open_screen(Screen::Over { selected: 0 })
+        self.open_screen(Screen::Over(GameOver::scored(self.game.score, self.best)))
     }
 
     fn pause(&mut self, with: &mut With<'_>) {

@@ -10,11 +10,14 @@ mod game;
 mod saved;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Touch, View, step};
-use oxiflipper_kit::{
-    About, App, Both, Card, Change, Group, Language, License, Origin, Random, Scene, Step, Trouble, With,
+use oxiflipper_design::{
+    Action, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Touch, View, step, within,
 };
-use oxiflipper_table::{GAME, Keeper, NotSaved};
+use oxiflipper_kit::{
+    About, App, AtEnd, Both, Card, Change, GameOver, Group, Language, License, NotSaved, Origin, Random, Scene, Step,
+    Trouble, With,
+};
+use oxiflipper_table::{GAME, Keeper};
 
 use game::{BOXES, DICE, GOAL, Game, ROLLS};
 use words::{WORDS, Words};
@@ -44,10 +47,15 @@ struct Tumble {
 
 enum Screen {
     Dice,
-    Points { selected: usize },
-    Paused { selected: usize },
-    Over { selected: usize, is_best: bool },
-    Rules(Scroll),
+    Points {
+        selected: usize,
+    },
+    Paused {
+        selected: usize,
+    },
+    Over(GameOver),
+    /// They come from the pause, or from the end of a game.
+    Rules(Scroll, Option<GameOver>),
 }
 
 #[derive(Clone, Copy)]
@@ -113,7 +121,10 @@ impl Yatzee {
         if self.game.is_over() {
             let before = self.best;
             self.keep_best(with);
-            self.screen = Screen::Over { selected: 0, is_best: self.best > before && self.best == self.game.total() };
+            // The card that is in now may have more than the one from before.
+            let total = self.game.total();
+            let before = if self.best > total { self.best } else { before };
+            self.screen = Screen::Over(GameOver::scored(total.into(), before.into()));
         }
         self.keep(with);
         Change::Opened
@@ -139,16 +150,23 @@ impl Yatzee {
     }
 
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let is_over = self.game.is_over();
-        let not_saved = self.trouble.map(NotSaved::Card).or(self.keeper.not_saved()).map(Entry::NotSaved);
-        let first = if is_over { None } else { Some(Entry::GoOn) };
-        let bonus = is_over.then_some(Entry::Bonus);
-        let start = first.into_iter().chain([Entry::NewGame, Entry::Total]).chain(bonus);
-        start.chain([Entry::Best, Entry::Rules]).chain(not_saved)
+        // Once it is over, what there is beside another game.
+        let rows: &[Entry] = if self.game.is_over() {
+            &[Entry::Bonus, Entry::Rules]
+        } else {
+            &[Entry::GoOn, Entry::NewGame, Entry::Total, Entry::Best, Entry::Rules]
+        };
+        rows.iter().copied().chain(self.not_saved().map(Entry::NotSaved))
     }
 
-    fn list(&self) -> Screen {
-        if self.game.is_over() { Screen::Over { selected: 0, is_best: false } } else { Screen::Paused { selected: 0 } }
+    fn not_saved(&self) -> Option<NotSaved> {
+        self.trouble.map(NotSaved::Card).or(self.keeper.not_saved())
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        (self.game, self.die, self.screen) = (Game::NEW, 0, Screen::Dice);
+        self.keep(with);
+        Change::Opened
     }
 
     fn touch_dice(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
@@ -173,20 +191,21 @@ impl Yatzee {
         }
     }
 
-    fn touch_list(&mut self, selected: usize, with: &mut With<'_>) -> Change {
+    fn touch_row(&mut self, selected: usize, with: &mut With<'_>) -> Change {
         match self.entries().nth(selected) {
             Some(Entry::GoOn) => {
                 self.screen = Screen::Dice;
                 Change::Returned
             }
-            Some(Entry::NewGame) => {
-                (self.game, self.die, self.screen) = (Game::NEW, 0, Screen::Dice);
-                self.keep(with);
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::Rules) => {
+                let end = if let Screen::Over(ending) = self.screen { Some(ending) } else { None };
+                self.screen = Screen::Rules(Scroll::default(), end);
                 Change::Opened
             }
-            Some(Entry::Rules) => {
-                self.screen = Screen::Rules(Scroll::default());
-                Change::Opened
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.not_saved().is_none())
             }
             _ => Change::Stay,
         }
@@ -274,7 +293,8 @@ impl App for Yatzee {
         Scene { name: "back", card: MIDDLE, steps: &[BACK] },
         Scene { name: "the rules", card: MIDDLE, steps: &[BACK, UP, OK] },
         Scene { name: "over, with a new best", card: LAST, steps: &[OK, WAIT, OK] },
-        Scene { name: "over, with the card pulled out", card: LAST, steps: &[Step::PullCard, OK, WAIT, OK, WAIT, UP] },
+        Scene { name: "over, with the card pulled out", card: LAST, steps: &[Step::PullCard, OK, WAIT, OK] },
+        Scene { name: "what else there is then", card: LAST, steps: &[Step::PullCard, OK, WAIT, OK, DOWN, DOWN, DOWN] },
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
@@ -299,10 +319,14 @@ impl App for Yatzee {
             }
             Screen::Points { selected } => self.show_points(*selected, words, show),
             Screen::Paused { selected } => self.show_list(around.paused, *selected, language, show),
-            Screen::Over { selected, is_best } => {
-                self.show_list(if *is_best { around.new_best } else { around.over }, *selected, language, show);
+            Screen::Over(ending) => {
+                let rows = self.entries().count();
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show("Yatzee", rows, self.not_saved(), language, show),
+                }
             }
-            Screen::Rules(scroll) => show(&View::new(words.rules, Content::Page(Page::new(words.text, scroll)))),
+            Screen::Rules(scroll, _) => show(&View::new(words.rules, Content::Page(Page::new(words.text, scroll)))),
         }
     }
 
@@ -314,19 +338,25 @@ impl App for Yatzee {
                 let at = *selected;
                 if at < BOXES { self.score(at, with) } else { Change::Stay }
             }
-            Screen::Paused { selected } | Screen::Over { selected, .. } if is_ok => {
-                let at = *selected;
-                self.touch_list(at, with)
+            Screen::Paused { selected } if is_ok => {
+                let at = within(*selected, count);
+                self.touch_row(at, with)
             }
+            Screen::Over(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => self.new_game(with),
+                AtEnd::Row(at) => self.touch_row(at, with),
+                AtEnd::Aside(_) => Change::Stay,
+                AtEnd::Screen(change) => change,
+            },
             Screen::Points { selected } => {
                 *selected = step(*selected, BOXES + 2, touch);
                 Change::Moved
             }
-            Screen::Paused { selected } | Screen::Over { selected, .. } => {
+            Screen::Paused { selected } => {
                 *selected = step(*selected, count, touch);
                 Change::Moved
             }
-            Screen::Rules(scroll) => {
+            Screen::Rules(scroll, _) => {
                 scroll.touch(touch);
                 Change::Stay
             }
@@ -335,7 +365,7 @@ impl App for Yatzee {
 
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
         self.tumble = None;
-        match self.screen {
+        match &mut self.screen {
             Screen::Dice => {
                 self.keep(with);
                 self.screen = Screen::Paused { selected: 0 };
@@ -345,11 +375,12 @@ impl App for Yatzee {
                 self.screen = Screen::Dice;
                 Some(Change::Returned)
             }
-            Screen::Rules(_) => {
-                self.screen = self.list();
+            Screen::Rules(_, end) => {
+                self.screen = end.map_or(Screen::Paused { selected: 0 }, Screen::Over);
                 Some(Change::Returned)
             }
-            Screen::Paused { .. } | Screen::Over { .. } => None,
+            Screen::Over(ending) => ending.back(),
+            Screen::Paused { .. } => None,
         }
     }
 

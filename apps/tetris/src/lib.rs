@@ -10,9 +10,10 @@ mod draw;
 mod game;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Deed, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, AtEnd, Both, Card, Change, Deed, GameOver, Group, Language, License, NotSaved, Origin, Scene, Step,
+    Trouble, With,
 };
 
 use draw::{count, draw};
@@ -40,7 +41,7 @@ pub struct Tetris {
 enum State {
     Playing,
     Paused { selected: usize },
-    Over { selected: usize, is_best: bool },
+    Over(GameOver),
 }
 
 #[derive(Clone, Copy)]
@@ -53,11 +54,19 @@ enum Entry {
 }
 
 impl Tetris {
-    /// The rows of the list, when it is not playing.
+    /// The rows of the list in a pause, and of what else there is at the end.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
-        let not_saved = self.trouble.map(Entry::NotSaved);
-        go_on.into_iter().chain([Entry::NewGame, Entry::Lines, Entry::Best]).chain(not_saved)
+        let paused: &[Entry] = match self.state {
+            State::Over(_) => &[],
+            _ => &[Entry::GoOn, Entry::NewGame, Entry::Lines, Entry::Best],
+        };
+        paused.iter().copied().chain(self.trouble.map(Entry::NotSaved))
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.keep(with);
+        (self.game, self.is_begun) = (Game::new(with.random), false);
+        self.go_on(with)
     }
 
     fn go_on(&mut self, with: &With<'_>) -> Change {
@@ -82,7 +91,9 @@ impl Tetris {
         if fell == Fell::Over {
             let before = self.best;
             self.keep(with);
-            self.state = State::Over { selected: 0, is_best: self.best > before && self.best == self.game.lines };
+            // The card that is in now may have more than the one from before.
+            let before = if self.best > self.game.lines { self.best } else { before };
+            self.state = State::Over(GameOver::scored(self.game.lines.into(), before.into()));
         }
         fell
     }
@@ -126,9 +137,7 @@ impl Tetris {
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
             Some(Entry::Lines) => show(Row::fact(words.lines, count(self.game.lines).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, count(self.best.max(self.game.lines)).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -193,8 +202,12 @@ impl App for Tetris {
                 show(&View::new(self.title(words).as_str(), Content::Drawing(&picture)));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Over { selected, is_best } => {
-                self.show_list(if is_best { words.new_best } else { words.over }, selected, language, show);
+            State::Over(ending) => {
+                let rows = self.entries().count();
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show(words.lines, rows, self.trouble.map(NotSaved::Card), language, show),
+                }
             }
         }
     }
@@ -203,18 +216,24 @@ impl App for Tetris {
         let count = self.entries().count();
         let at = match &mut self.state {
             State::Playing => return self.play(touch, with),
-            State::Paused { selected } | State::Over { selected, .. } if !is_ok => {
+            State::Paused { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Over { selected, .. } => *selected,
+            State::Paused { selected } => within(*selected, count),
+            State::Over(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => self.go_on(with),
-            Some(Entry::NewGame) => {
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
                 self.keep(with);
-                (self.game, self.is_begun) = (Game::new(with.random), false);
-                self.go_on(with)
+                NotSaved::tried_again(self.trouble.is_none())
             }
             _ => Change::Stay,
         }
@@ -226,10 +245,14 @@ impl App for Tetris {
 
     /// The first one stops the game, and the next one closes the app.
     fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
-        matches!(self.state, State::Playing).then(|| {
-            self.state = State::Paused { selected: 0 };
-            Change::Opened
-        })
+        match &mut self.state {
+            State::Playing => {
+                self.state = State::Paused { selected: 0 };
+                Some(Change::Opened)
+            }
+            State::Over(ending) => ending.back(),
+            State::Paused { .. } => None,
+        }
     }
 
     fn wakes(&self) -> Option<u32> {
@@ -265,7 +288,7 @@ const GAME: &[Step] = &[
     DROP, LEFT, TURN, DROP, RIGHT, RIGHT, DROP, TURN, TURN, TURN, DROP, LEFT, TURN,
 ];
 const LOST: &[Step] = &[DROP; 10];
-/// One row goes away, the game ends, and the last row of the list says why nothing was saved.
+/// One row goes away, and the end says why that is not saved.
 const ONE_ROW: &[Step] = &[
     LEFT, LEFT, LEFT, LEFT, LEFT, DROP, LEFT, DROP, RIGHT, RIGHT, DROP, DROP, LEFT, DROP, LEFT, LEFT, LEFT, LEFT, LEFT,
     DROP, LEFT, TURN, DROP, RIGHT, RIGHT, DROP, TURN, TURN, TURN, DROP, RIGHT, TURN, DROP, LEFT, LEFT, LEFT, LEFT,

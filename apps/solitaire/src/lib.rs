@@ -14,9 +14,10 @@ mod tunes;
 mod words;
 
 use oxiflipper_cards::{Card, Deck};
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, Turn, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, Turn, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Change, Deed, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, AtEnd, Both, Change, Deed, GameOver, Group, Language, License, NotSaved, Origin, Scene, Step, Trouble,
+    With,
 };
 
 use board::{Board, Flight};
@@ -50,6 +51,8 @@ pub struct Solitaire {
     is_begun: bool,
     /// In seconds, as far as this app knows.
     best: Option<u32>,
+    /// The same without this game.
+    before: Option<u32>,
     /// Why the game or the best is not on the card.
     trouble: Option<Trouble>,
     falling: Falling,
@@ -75,9 +78,7 @@ enum State {
     Paused {
         selected: usize,
     },
-    Solved {
-        selected: usize,
-    },
+    Solved(GameOver),
 }
 
 #[derive(Clone, Copy)]
@@ -92,15 +93,22 @@ enum Entry {
 impl Solitaire {
     /// The rows of the list, when it is not playing.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
-        let best = self.best.map(|_| Entry::Best);
-        let not_saved = self.trouble.map(Entry::NotSaved);
-        go_on.into_iter().chain([Entry::NewGame, Entry::Time]).chain(best).chain(not_saved)
+        // The end has said all that there is, beside another game.
+        let (paused, best): (&[Entry], _) = match self.state {
+            State::Solved(_) => (&[], None),
+            _ => (&[Entry::GoOn, Entry::NewGame, Entry::Time], self.best),
+        };
+        paused.iter().copied().chain(best.map(|_| Entry::Best)).chain(self.trouble.map(Entry::NotSaved))
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.keep(with);
+        self.begin(with)
     }
 
     fn begin(&mut self, with: &mut With<'_>) -> Change {
         self.table = Table::deal(Deck::new(with.random));
-        (self.played, self.is_begun, self.held) = (0, false, None);
+        (self.played, self.is_begun, self.held, self.before) = (0, false, None, self.best);
         (self.state, self.moved) = (State::Dealing { since: with.now }, with.now);
         Change::Opened
     }
@@ -111,15 +119,18 @@ impl Solitaire {
         Change::Opened
     }
 
-    /// Whatever goes on is done, and the list is there. A card on its way is home, and it may be the last one.
+    /// Whatever goes on is done. A card on its way is home, and it may be the last one.
     fn stop(&mut self, now: u32) {
         self.stop_clock(now);
         if let State::Finishing { card, home, .. } = self.state {
             self.table.homes[home] = Some(card);
         }
         if self.is_playing() {
-            self.state =
-                if self.table.is_solved() { State::Solved { selected: 0 } } else { State::Paused { selected: 0 } };
+            self.state = if self.table.is_solved() {
+                State::Solved(GameOver::solved(self.time(), self.before))
+            } else {
+                State::Paused { selected: 0 }
+            };
         }
     }
 
@@ -145,7 +156,13 @@ impl Solitaire {
         }
         let game = (!is_over).then_some((&self.table, time));
         match saved::keep(with.files, self.best, game) {
-            Ok(best) => (self.best, self.trouble) = (best, None),
+            Ok(best) => {
+                (self.best, self.trouble) = (best, None);
+                // The card may know of a better one.
+                if !is_over || best < Some(time) {
+                    self.before = best;
+                }
+            }
             Err(trouble) => self.trouble = Some(trouble),
         }
     }
@@ -207,9 +224,7 @@ impl Solitaire {
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
             Some(Entry::Time) => show(Row::fact(words.time, clock(self.time()).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, clock(self.best.unwrap_or(0)).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -279,12 +294,13 @@ impl App for Solitaire {
             held: None,
             is_begun: false,
             best: None,
+            before: None,
             trouble: None,
             falling: Falling::NOTHING,
         };
         // With no card there is still a game. It is only said when there is something to keep.
         let saved = saved::read(with.files).unwrap_or_default();
-        app.best = saved.best;
+        (app.best, app.before) = (saved.best, saved.best);
         match saved.game {
             Some((table, time)) => (app.table, app.played) = (table, time.saturating_mul(1000)),
             None => _ = app.begin(with),
@@ -309,9 +325,12 @@ impl App for Solitaire {
             }
             State::Falling { .. } => show(&View::new(words.solved, Content::Drawing(&falling))),
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Solved { selected } => {
-                let is_best = self.best == Some(self.time());
-                self.show_list(if is_best { words.best_time } else { words.solved }, selected, language, show);
+            State::Solved(ending) => {
+                let rows = self.entries().count();
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show(words.title, rows, self.trouble.map(NotSaved::Card), language, show),
+                }
             }
         }
     }
@@ -339,31 +358,41 @@ impl App for Solitaire {
                 return self.solve(with);
             }
             State::Dealing { .. } | State::Falling { .. } | State::Finishing { .. } => return Change::Stay,
-            State::Paused { selected } | State::Solved { selected } if !is_ok => {
+            State::Paused { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Solved { selected } => *selected,
+            State::Paused { selected } => within(*selected, count),
+            State::Solved(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => {
                 self.is_begun = true;
                 self.go_on(with)
             }
-            Some(Entry::NewGame) => {
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
                 self.keep(with);
-                self.begin(with)
+                NotSaved::tried_again(self.trouble.is_none())
             }
             _ => Change::Stay,
         }
     }
 
     fn is_playing(&self) -> bool {
-        !matches!(self.state, State::Paused { .. } | State::Solved { .. })
+        !matches!(self.state, State::Paused { .. } | State::Solved(_))
     }
 
     /// The first one stops the game, and the next one closes the app.
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
+        if let State::Solved(ending) = &mut self.state {
+            return ending.back();
+        }
         self.is_playing().then(|| {
             self.pause(with);
             Change::Opened
