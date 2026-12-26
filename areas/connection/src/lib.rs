@@ -17,7 +17,9 @@ use oxiflipper_ui::{
 };
 
 mod asked;
+mod book;
 mod guests;
+pub mod kept;
 mod links;
 mod program;
 mod radio;
@@ -28,6 +30,7 @@ mod work;
 mod worker;
 
 use asked::{Forget, InUse};
+pub use book::Book;
 pub use guests::{Acting, Coming};
 use links::{Goal, Links, Origin};
 pub use program::{list, question};
