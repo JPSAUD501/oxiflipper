@@ -3353,6 +3353,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-release"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-bundle",
+ "oxiflipper-hash",
+ "oxiflipper-oxi",
+ "oxiflipper-rescue",
+ "serde_json",
+]
+
+[[package]]
 name = "oxiflipper-rescue"
 version = "0.1.0"
 dependencies = [

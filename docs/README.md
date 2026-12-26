@@ -2,6 +2,7 @@
 
 Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what to read before each area.
 
+- [Installing](install.md): for the person with the Flipper. How to install it, how to go back, and what does not work yet. Each release has that last part in its notes, so a change that makes something work takes it out there.
 - [Parity](product/parity.md): what there is to build, and when it counts as done. [Its ledger](product/parity/README.md) has every single thing, one per line.
 - [Architecture](architecture/overview.md): the crates, the boundary between them, and the decisions behind it.
 - [Areas](architecture/areas.md): how to add a thing that a person uses the device for, with its screens.

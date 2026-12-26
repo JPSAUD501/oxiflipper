@@ -80,7 +80,11 @@ fn main() -> Result<()> {
         resources: Some(resources),
         news,
         pictures,
-        time: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+        // `cargo release` gives the date of the commit, so that the same one always makes the same package.
+        time: match env::var("SOURCE_DATE_EPOCH") {
+            Ok(time) => time.parse()?,
+            Err(_) => SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+        },
     };
     let folder = root.join(format!("target/bundle/oxiflipper-{version}"));
     if folder.exists() {

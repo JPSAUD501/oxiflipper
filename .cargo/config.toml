@@ -83,6 +83,7 @@ apps = "run --quiet --package oxiflipper-pack --bin apps --"
 crash = "run --quiet --package oxiflipper-crash --"
 budget = "run --quiet --package oxiflipper-budget --"
 bundle = "run --quiet --package oxiflipper-bundle --"
+release = "run --quiet --package oxiflipper-release --"
 
 [target.thumbv7em-none-eabihf]
 rustflags = [

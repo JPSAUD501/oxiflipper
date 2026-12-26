@@ -62,8 +62,10 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
 /// Of each app, for a test that has no card.
 fn packages(folder: &Path) -> Result<String, Box<dyn Error>> {
     let mut files = String::new();
-    for file in fs::read_dir(folder)? {
-        let path = file?.path();
+    // The order of a folder is not the same on every computer.
+    let mut paths = fs::read_dir(folder)?.map(|file| Ok(file?.path())).collect::<Result<Vec<_>, std::io::Error>>()?;
+    paths.sort();
+    for path in paths {
         if let (Some("oxi"), Some(name)) = (path.extension().and_then(|end| end.to_str()), path.file_stem()) {
             println!("cargo::rerun-if-changed={}", path.display());
             write!(files, "({name:?}, include_bytes!({path:?})),")?;
