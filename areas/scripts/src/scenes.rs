@@ -191,7 +191,8 @@ fn views(give: &mut dyn FnMut(&'static str, Scripts)) {
     let rows = |title: &str, of, all: &[(&str, &str)], icon| {
         let mut view = view(title, Shown::List(of, all.len() as u32));
         for (at, (name, value)) in all.iter().enumerate() {
-            let row = ListRow { name: Text::of(name), value: Text::of(value), at: 0, values: 3, icon };
+            let is_apart = of == ListOf::Buttons && at == 2;
+            let row = ListRow { name: Text::of(name), value: Text::of(value), at: 0, values: 3, icon, is_apart };
             view.take(Found::Row(at as u32, row));
         }
         new(view)
@@ -206,12 +207,13 @@ fn views(give: &mut dyn FnMut(&'static str, Scripts)) {
     give("", rows("Lamp", ListOf::Buttons, &[("On", ""), ("Off", ""), ("Brighter", ""), ("Darker", "")], None));
     give("", rows("Colors", ListOf::Values, &names, None));
 
-    let text = |starts: &str, least| {
+    let text = |starts: &str, least, clears| {
         let starts = Line::of(starts);
-        view("Name of the lamp", Shown::Text { starts, least, most: 32, clears: false, is_free: true })
+        view("Name of the lamp", Shown::Text { starts, least, most: 32, clears, is_free: true })
     };
-    give("", new(text("Kitchen", 1)));
-    give("empty", new(text("", 4)));
+    give("", new(text("Kitchen", 1, false)));
+    give("first-letter-clears", new(text("Kitchen", 1, true)));
+    give("empty", new(text("", 4, false)));
     let mut starts = [0; work::BYTES];
     starts[..4].copy_from_slice(&[0x04, 0xa1, 0xb2, 0xc3]);
     give("", new(view("Address", Shown::Bytes { starts, count: 4 })));

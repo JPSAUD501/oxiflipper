@@ -85,6 +85,8 @@ pub struct Row<'a> {
     /// What a held OK does: see [`Self::held`].
     pub held: Option<Action<'a>>,
     pub detail: Detail<'a>,
+    /// A line is over it: see [`Self::apart`].
+    is_apart: bool,
     /// The name is the action itself, so only the mark goes beside it.
     is_action: bool,
     /// Nothing else on the screen says what OK does with it.
@@ -111,7 +113,7 @@ impl<'a> Row<'a> {
     pub fn fact(name: impl Into<Label<'a>>, value: impl Into<Label<'a>>) -> Self {
         let detail = Detail::Text(value.into());
         let (name, action, icon, picture, held) = (name.into(), None, None, None, None);
-        Self { name, action, icon, picture, held, detail, is_action: false, is_alone: false }
+        Self { name, action, icon, picture, held, detail, is_apart: false, is_action: false, is_alone: false }
     }
 
     /// Something to do, such as "Lock", and not a thing to do something with.
@@ -126,6 +128,11 @@ impl<'a> Row<'a> {
     /// Whether it is [`Row::of`] an action.
     pub const fn is_action(&self) -> bool {
         self.is_action
+    }
+
+    /// It is the first one of another group than the row before it, and a line says so.
+    pub const fn apart(self) -> Self {
+        Self { is_apart: true, ..self }
     }
 
     pub const fn icon(self, icon: Icon) -> Self {
@@ -245,6 +252,9 @@ impl<'a> Row<'a> {
         }
         let detail = (!is_under).then(|| self.detail_beside(portrait, is_selected));
         if !is_selected {
+            if self.is_apart {
+                canvas.rule(0);
+            }
             if let Some(detail) = detail {
                 detail.draw(canvas, false, None, false);
             }

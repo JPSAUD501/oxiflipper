@@ -298,8 +298,9 @@ pub enum Screen {
     List(ListOf, u32),
     Text {
         starts: Line,
-        least: u8,
-        most: u8,
+        /// In letters. The most is never less than what it starts with.
+        least: u16,
+        most: u16,
         /// The first letter takes the place of what is there.
         clears: bool,
         /// Also what no name of a file takes.
@@ -345,6 +346,8 @@ pub struct ListRow {
     pub at: u32,
     pub values: u32,
     pub icon: Option<Small>,
+    /// A line is between it and the row before, which is a button of another kind.
+    pub is_apart: bool,
 }
 
 /// A picture beside a row.
