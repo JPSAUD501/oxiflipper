@@ -9,7 +9,7 @@ use oxiflipper_protocol::oxi::{
     TagContentsResult, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagFactsResult, TagReadResult, TagReadTechnology,
     TagUseResult,
 };
-use oxiflipper_ui::Area as _;
+use oxiflipper_ui::{Area as _, Wrong};
 
 use crate::{
     Began, By, Edit, End, Filling, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW, Which,
@@ -113,19 +113,19 @@ static KINDS: [IbuttonKindsResultKind<'static>; Protocol::ALL.len()] = {
 };
 
 /// The key that a program says, by its kind and its number.
-fn said(kind: &str, number: &[u8], as_typed: bool) -> Result<Key, ProblemCode> {
+fn said(kind: &str, number: &[u8], as_typed: bool) -> Result<Key, Wrong> {
     let kind = kind_of(kind, number).ok_or(ProblemCode::Unsupported)?;
-    make(kind, number, as_typed).ok_or(ProblemCode::Invalid)
+    make(kind, number, as_typed).ok_or(Wrong::value("uid"))
 }
 
-fn path(path: &str) -> Result<Line, ProblemCode> {
-    let path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
+fn path(path: &str) -> Result<Line, Wrong> {
+    let path = Line::whole(path).ok_or(Wrong::too_long("path"))?;
     // What it is a file of says another area.
-    if Ibutton::CARD.opens(path.as_str()) { Ok(path) } else { Err(ProblemCode::Unsupported) }
+    if Ibutton::CARD.opens(path.as_str()) { Ok(path) } else { Err(ProblemCode::Unsupported.into()) }
 }
 
 /// A saved key by its path, or one that is nowhere by what it is.
-fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, ProblemCode> {
+fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, Wrong> {
     match at {
         // Whoever sends it or writes it somewhere has what they said.
         "" => said(kind, number, true).map(|key| Subject::New(New::Bare(key))),
@@ -134,7 +134,7 @@ fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, ProblemCode> 
 }
 
 impl Ibutton {
-    pub(crate) fn asked(request: &Request<'_>) -> Result<Self, ProblemCode> {
+    pub(crate) fn asked(request: &Request<'_>) -> Result<Self, Wrong> {
         let of = |subject, screen| Self { subject: Some(subject), ..Self::new(Began::File, screen) };
         let area = match request {
             Request::TagRead(request) if request.technology == TagReadTechnology::Ibutton => {
@@ -154,15 +154,16 @@ impl Ibutton {
             }
             Request::TagEdit(request) => {
                 let edit = match (request.uid, request.contents) {
-                    ([], []) => return Err(ProblemCode::Invalid),
+                    ([], []) => return Err(Wrong::value("uid")),
                     ([], contents) => {
-                        Edit::Memory { at: request.from, piece: Piece::new(contents).ok_or(ProblemCode::Invalid)? }
+                        Edit::Memory { at: request.from, piece: Piece::new(contents).ok_or(Wrong::value("contents"))? }
                     }
                     (number, []) => {
-                        let bytes = Piece::new(number).ok_or(ProblemCode::Invalid)?;
+                        let bytes = Piece::new(number).ok_or(Wrong::value("uid"))?;
                         Edit::Number { bytes, as_typed: request.as_typed }
                     }
-                    _ => return Err(ProblemCode::Invalid),
+                    // One thing at a time.
+                    _ => return Err(Wrong::value("contents")),
                 };
                 let subject = Subject::Saved { path: path(request.path)?, key: None, revision: request.revision };
                 of(subject, Self::keeping(Keep::Edit { edit, line: None }))
@@ -179,16 +180,16 @@ impl Ibutton {
             Request::TagCopy(request) => {
                 let over = match request.over {
                     [] => None,
-                    over => Some(rom_of(over).ok_or(ProblemCode::Invalid)?),
+                    over => Some(rom_of(over).ok_or(Wrong::value("over"))?),
                 };
                 let subject = subject(request.path, request.kind, request.uid)?;
                 let screen = match (request.part, subject.key()) {
                     (TagCopyPart::Number, Some(Key::Cyfral(_) | Key::Metakom(_))) => {
-                        return Err(ProblemCode::Unsupported);
+                        return Err(ProblemCode::Unsupported.into());
                     }
                     (TagCopyPart::Number, _) => Screen::Copying,
                     // Nobody said what is in it.
-                    (TagCopyPart::Memory, Some(_)) => return Err(ProblemCode::Invalid),
+                    (TagCopyPart::Memory, Some(_)) => return Err(Wrong::value("path")),
                     (TagCopyPart::Memory, None) => Screen::Filling { done: 0, total: 0, is: Filling::Going },
                 };
                 Self { copied: Copied::over(over), ..of(subject, screen) }
@@ -197,7 +198,7 @@ impl Ibutton {
             Request::IbuttonSearch(request) => {
                 Self::new(Began::Pins, Screen::Search { selected: 0, going: Some(Some(request.seconds)) })
             }
-            _ => return Err(ProblemCode::Unsupported),
+            _ => return Err(ProblemCode::Unsupported.into()),
         };
         Ok(Self { asked: request.operation(), ..area })
     }

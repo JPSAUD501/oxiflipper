@@ -9,7 +9,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{Code, Extra, Maker, Pace, Protocol, Radio as Tuned, Secret, Selection};
-use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
+use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, Wrong, options::Value as _, words::common};
 
 use crate::{
     Counter, Hertz, How, Kind, List, ListEdit, Modulation, Of, Opened, Options, Place, Problem, Repeats, Screen,
@@ -58,9 +58,9 @@ pub(crate) enum Asked {
 }
 
 impl Subghz {
-    pub(crate) fn begin_asked(request: &Request<'_>, options: &Options) -> Result<Self, ProblemCode> {
+    pub(crate) fn begin_asked(request: &Request<'_>, options: &Options) -> Result<Self, Wrong> {
         let new = |asked, path| {
-            let path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
+            let path = Line::whole(path).ok_or(Wrong::too_long("path"))?;
             Ok(Self { path, ..Self::new(Place::new(Screen::Asked(asked)), options) })
         };
         match request {
@@ -92,7 +92,7 @@ impl Subghz {
             Request::SubghzRecord(request) => {
                 let seconds = request.seconds;
                 if !(1..=LONGEST).contains(&seconds) {
-                    return Err(ProblemCode::Invalid);
+                    return Err(Wrong::value("seconds"));
                 }
                 let mut area = new(Asked::Record { seconds }, request.path)?;
                 area.tune(request.frequency, request.modulation)?;
@@ -102,28 +102,28 @@ impl Subghz {
             Request::SubghzEdit(request) => new(Asked::Edit { counter: request.counter }, request.path),
             Request::SubghzFrequencies(request) => {
                 let list = if request.is_for_hopping { List::Hopping } else { List::Mine };
-                let hertz = |hertz| Hertz::new(hertz).map(Hertz::get).ok_or(ProblemCode::Invalid);
+                let hertz = |hertz| Hertz::new(hertz).map(Hertz::get).ok_or(Wrong::value("add"));
                 let edit = match (request.add, request.remove) {
                     (0, 0) => None,
                     (add, 0) => Some(ListEdit::Add(list, hertz(add)?)),
                     (0, remove) => Some(ListEdit::Remove(list, remove)),
-                    _ => return Err(ProblemCode::Invalid),
+                    _ => return Err(Wrong::value("remove")),
                 };
                 new(Asked::Frequencies(edit), "")
             }
-            _ => Err(ProblemCode::Unsupported),
+            _ => Err(ProblemCode::Unsupported.into()),
         }
     }
 
     /// Sets the radio for this one time, and leaves the settings of the person as they are.
-    fn tune(&mut self, frequency: u32, modulation: &str) -> Result<(), ProblemCode> {
+    fn tune(&mut self, frequency: u32, modulation: &str) -> Result<(), Wrong> {
         let mut setting = self.radio.listening.setting;
         if frequency != 0 {
-            setting.frequency = Hertz::new(frequency).ok_or(ProblemCode::Invalid)?.get();
+            setting.frequency = Hertz::new(frequency).ok_or(Wrong::value("frequency"))?.get();
             self.radio.listening.hop = None;
         }
         if !modulation.is_empty() {
-            setting.modulation = Modulation::read(modulation).ok_or(ProblemCode::Invalid)?;
+            setting.modulation = Modulation::read(modulation).ok_or(Wrong::value("modulation"))?;
         }
         (self.radio.listening.setting, self.radio.recording.setting) = (setting, setting);
         Ok(())
@@ -286,15 +286,15 @@ impl Subghz {
 }
 
 /// The remote that a program describes, as something that is open.
-fn described(asked: &SubghzSave<'_>) -> Result<Opened, ProblemCode> {
+fn described(asked: &SubghzSave<'_>) -> Result<Opened, Wrong> {
     let protocol =
         Protocol::named(asked.protocol).filter(|protocol| protocol.can_be_saved()).ok_or(ProblemCode::Unsupported)?;
-    let bits = u16::try_from(asked.bits).map_err(|_| ProblemCode::Invalid)?;
+    let bits = u16::try_from(asked.bits).map_err(|_| Wrong::value("bits"))?;
     let key = asked.key.iter().fold(0, |key, byte| key << 8 | u64::from(*byte));
     let extra = match protocol {
         Protocol::Princeton | Protocol::Smc5326 | Protocol::HoltekHt12x | Protocol::Legrand => {
             if asked.pulse == 0 {
-                return Err(ProblemCode::Invalid);
+                return Err(Wrong::value("pulse"));
             }
             Extra::Pace(Pace { pulse: asked.pulse, guard: None })
         }
@@ -305,15 +305,19 @@ fn described(asked: &SubghzSave<'_>) -> Result<Opened, ProblemCode> {
         | Protocol::AlutechAt4n
         | Protocol::KingGatesStylo4k
         | Protocol::SomfyKeytis
-        | Protocol::HormannBiSecur => return Err(ProblemCode::Unsupported),
-        Protocol::NiceFlorS if bits == 72 => return Err(ProblemCode::Unsupported),
+        | Protocol::HormannBiSecur => return Err(ProblemCode::Unsupported.into()),
+        Protocol::NiceFlorS if bits == 72 => return Err(ProblemCode::Unsupported.into()),
         _ => Extra::None,
     };
-    let code = Code::new(protocol, bits, key).ok_or(ProblemCode::Invalid)?.with(extra);
-    let frequency = Hertz::new(asked.frequency).ok_or(ProblemCode::Invalid)?.get();
+    let code = Code::new(protocol, bits, key).ok_or_else(|| {
+        // Every kind has a key of nothing but zeros, when so many bits are right.
+        Wrong::value(if Code::new(protocol, bits, 0).is_none() { "bits" } else { "key" })
+    });
+    let code = code?.with(extra);
+    let frequency = Hertz::new(asked.frequency).ok_or(Wrong::value("frequency"))?.get();
     let modulation = match asked.modulation {
         "" => Modulation::Am650,
-        name => Modulation::read(name).ok_or(ProblemCode::Invalid)?,
+        name => Modulation::read(name).ok_or(Wrong::value("modulation"))?,
     };
     let radio = Tuned { frequency, preset: modulation.preset(), position: None };
     Ok(Opened { radio, kind: Kind::Code { code, secret: Secret::None, mode: 0 }, when: Stamp::EARLIEST })

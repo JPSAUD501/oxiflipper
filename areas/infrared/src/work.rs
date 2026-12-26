@@ -8,7 +8,7 @@ use oxiflipper_infrared::Message;
 use oxiflipper_ports::Fault;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::Carrier;
-use oxiflipper_ui::{Both, Choice};
+use oxiflipper_ui::{Both, Choice, Wrong};
 
 use crate::{
     Heard,
@@ -176,13 +176,13 @@ impl Lengths {
     const ROOM: usize = 420;
 
     /// Numbers with a space between.
-    pub fn read(text: &str) -> Result<Self, ProblemCode> {
+    pub fn read(text: &str, field: &'static str) -> Result<Self, Wrong> {
         let mut all = Self { bytes: [0; Self::ROOM], end: 0 };
         for word in text.split_ascii_whitespace() {
             let length = word.parse().ok().filter(|length| (1..=Self::LONGEST).contains(length));
-            all.push(length.ok_or(ProblemCode::Invalid)?).ok_or(ProblemCode::TooLong)?;
+            all.push(length.ok_or(Wrong::value(field))?).ok_or(Wrong::too_long(field))?;
         }
-        if all.end == 0 { Err(ProblemCode::Invalid) } else { Ok(all) }
+        if all.end == 0 { Err(Wrong::value(field)) } else { Ok(all) }
     }
 
     /// In microseconds. What comes after a longer silence is another signal.

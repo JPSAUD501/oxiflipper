@@ -17,7 +17,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, CardTrouble, Change, Deed, Ending, Entry, Errand, Kinds, Nature, Pick, Returned,
-    Route, Says, Shown, Sight, Spot, Step, Title, To, Told,
+    Route, Says, Shown, Sight, Spot, Step, Title, To, Told, Wrong as BadAsk,
 };
 
 mod chosen;
@@ -918,10 +918,10 @@ impl Area for Badusb {
         self.paused().is_some() && !matches!(self.screen, Screen::Stopped | Screen::Done | Screen::Lost(_))
     }
 
-    fn does(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Option<Result<Work, ProblemCode>> {
+    fn does(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Option<Result<Work, ProblemCode>> {
         let Request::BadusbAssign(BadusbAssign { path, layout }) = request else { return None };
         let path = Line::whole(path).filter(|path| is_script(path.as_str())).ok_or(ProblemCode::NotFound);
-        let layout = LayoutName::whole(layout).ok_or(ProblemCode::Invalid);
+        let layout = LayoutName::whole(layout).ok_or_else(|| around.refuses(BadAsk::value("layout")));
         Some(path.and_then(|path| Ok(Work::Assign { path, layout: layout? })))
     }
 
@@ -933,25 +933,27 @@ impl Area for Badusb {
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let layout = |name| LayoutName::whole(name).ok_or(ProblemCode::Invalid);
+        let layout = |name| LayoutName::whole(name).ok_or(BadAsk::value("layout"));
         let what = |path: &str, text: &str| match path {
-            "" => Line::whole(text).map(What::Text).ok_or(ProblemCode::TooLong),
-            path if is_script(path) => Line::whole(path).map(What::File).ok_or(ProblemCode::NotFound),
-            _ => Err(ProblemCode::NotFound),
+            "" => Line::whole(text).map(What::Text).ok_or(BadAsk::too_long("text")),
+            path if is_script(path) => Line::whole(path).map(What::File).ok_or(ProblemCode::NotFound.into()),
+            _ => Err(ProblemCode::NotFound.into()),
         };
         match request {
             Request::BadusbCheck(request) => {
-                let what = what(request.path, request.text)?;
-                let keys = Keys { by_hand: layout(request.layout)?, ..usual(around.options) };
+                let what = what(request.path, request.text).map_err(|wrong| around.refuses(wrong))?;
+                let layout = layout(request.layout).map_err(|wrong| around.refuses(wrong))?;
+                let keys = Keys { by_hand: layout, ..usual(around.options) };
                 Ok(Self::new(Screen::Opening, Script::new(what, keys)))
             }
             // There is nothing to type, or two things.
             Request::BadusbType(request) if request.text.is_empty() == request.path.is_empty() => {
-                Err(ProblemCode::Invalid)
+                Err(around.refuses(BadAsk::value("text")))
             }
             Request::BadusbType(request) => {
-                let what = what(request.path, request.text)?;
-                let keys = Keys { by_hand: layout(request.layout)?, ..usual(around.options) };
+                let what = what(request.path, request.text).map_err(|wrong| around.refuses(wrong))?;
+                let layout = layout(request.layout).map_err(|wrong| around.refuses(wrong))?;
+                let keys = Keys { by_hand: layout, ..usual(around.options) };
                 let script = Script { is_asked: true, ..Script::new(what.clone(), keys.clone()) };
                 let mut area = Self::new(Screen::Running, script);
                 area.start(Order {

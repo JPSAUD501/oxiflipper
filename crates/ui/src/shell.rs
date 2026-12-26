@@ -12,11 +12,14 @@ use oxiflipper_design::{
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
-use oxiflipper_protocol::{Detail as Why, KeptDetail, oxi::Effect};
+use oxiflipper_protocol::{
+    KeptDetail,
+    oxi::{Effect, ProblemCode},
+};
 
 use crate::{
     app::{App, Change, Device, End, Says, Wish},
-    area::Spot,
+    area::{Spot, Wrong},
     arrows::AtHome,
     beside::{Beside, Marks},
     condition::Condition,
@@ -455,9 +458,15 @@ impl<A: App> Shell<A> {
     }
 
     /// More about why the last thing that a program asked for did not begin, or its work failed, than the code says. The link
-    /// tells it to the program with the problem, so whoever joins them asks at once, as for [`Shell::found`].
-    pub fn detail(&self) -> Option<Why<'_>> {
-        self.detail.get()
+    /// tells it to the program with the problem, so whoever joins them takes it at once, as with [`Shell::found`]. The next
+    /// problem does not get it again.
+    pub fn take_detail(&mut self) -> KeptDetail {
+        core::mem::take(&mut self.detail)
+    }
+
+    /// Why something that is answered at once is not done, for [`Shell::take_detail`] to say more about.
+    pub fn refuses(&mut self, wrong: Wrong) -> ProblemCode {
+        self.with(|_, device| device.refuses(wrong))
     }
 
     /// Whether there is nothing left to show, so that the power can go.

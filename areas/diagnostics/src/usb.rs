@@ -8,8 +8,8 @@ use oxiflipper_design::{
     step,
 };
 use oxiflipper_ports::bench::{Holder, Look, Plug, Role};
-use oxiflipper_protocol::oxi::{CardFollowResult, JobFound, ProblemCode, UsbLookResult, UsbRole, UsbSet, UsbSetResult};
-use oxiflipper_ui::{Around, Both, Change, Nature, Route, Shown, Sight, words::common};
+use oxiflipper_protocol::oxi::{CardFollowResult, JobFound, UsbLookResult, UsbRole, UsbSet, UsbSetResult};
+use oxiflipper_ui::{Around, Both, Change, Nature, Route, Shown, Sight, Wrong, words::common};
 
 use crate::{
     Give, Options, Place, Screen, What,
@@ -59,9 +59,9 @@ impl Usb {
         Self { selected: row.min(Self::ROWS - 1), look: None, plug: None, has_set: false, taken: None }
     }
 
-    pub fn asked(asked: &UsbSet) -> Result<Self, ProblemCode> {
+    pub fn asked(asked: &UsbSet) -> Result<Self, Wrong> {
         let role = match asked.role {
-            UsbRole::Other => return Err(ProblemCode::Invalid),
+            UsbRole::Other => return Err(Wrong::value("role")),
             UsbRole::OnePort => Role::OnePort,
             UsbRole::TwoPorts => Role::TwoPorts,
             UsbRole::Keyboard => Role::Keyboard,

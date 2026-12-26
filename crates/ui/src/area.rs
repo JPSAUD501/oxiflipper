@@ -302,7 +302,7 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
 
     /// The work cannot save under a name that something has, and in the same folder nothing has this one. A program that
     /// asked for it gets that with [`ProblemCode::Exists`], where the person has a screen that offers it. It is said by the
-    /// end of the work: see [`Shell::detail`](crate::Shell::detail).
+    /// end of the work: see [`Shell::take_detail`](crate::Shell::take_detail).
     pub fn is_free(&mut self, name: &str) {
         self.device.explain(Detail::FreeName(name));
     }
@@ -314,10 +314,7 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
 
     /// Why what a program asked for does not begin, for [`Area::ask`] and [`Area::does`] to give.
     pub fn refuses(&mut self, wrong: Wrong) -> ProblemCode {
-        if let Some(detail) = wrong.detail {
-            self.device.explain(detail);
-        }
-        wrong.code
+        self.device.refuses(wrong)
     }
 
     /// The areas that the menu shows, in its order.
@@ -329,14 +326,19 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
 /// What is wrong with what a program asked for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Wrong {
-    code: ProblemCode,
-    detail: Option<Detail<'static>>,
+    pub(crate) code: ProblemCode,
+    pub(crate) detail: Option<Detail<'static>>,
 }
 
 impl Wrong {
     /// This value makes no sense. It has the name that its field has in the definitions: "frequency_hz".
     pub const fn value(name: &'static str) -> Self {
         Self { code: ProblemCode::Invalid, detail: Some(Detail::WrongValue(name)) }
+    }
+
+    /// There is no room for this value.
+    pub const fn too_long(name: &'static str) -> Self {
+        Self { code: ProblemCode::TooLong, ..Self::value(name) }
     }
 
     /// The person turned the sound off. Nobody refused the program, and another setting would let it.

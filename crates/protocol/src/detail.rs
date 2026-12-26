@@ -87,6 +87,15 @@ impl<'a> Problem<'a> {
     #[must_use]
     pub fn with(self, detail: Option<Detail<'a>>) -> Self {
         let Some(detail) = detail else { return self };
+        // The work may have failed for another reason since.
+        let fits = match detail {
+            Detail::FreeName(_) => self.code == ProblemCode::Exists,
+            Detail::HeldBy(_) => self.code == ProblemCode::Busy,
+            Detail::WrongValue(_) | Detail::SoundOff | Detail::VibrationOff => true,
+        };
+        if !fits {
+            return self;
+        }
         let (about, subject) = detail.parts();
         // Trying again changes no setting.
         let is_off = matches!(detail, Detail::SoundOff | Detail::VibrationOff);

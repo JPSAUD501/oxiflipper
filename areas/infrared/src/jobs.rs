@@ -1328,6 +1328,14 @@ async fn change<'f>(
         }
         Edit::Rename { name, .. } => {
             if is_taken(files, path, at, name.as_str()).await? {
+                let mut free = numbered(name, 2);
+                for number in 3.. {
+                    if !is_taken(files, path, at, free.as_str()).await? {
+                        break;
+                    }
+                    free = numbered(name, number);
+                }
+                tell.fact(Found::Free(free)).await;
                 return Err(Reason::Taken.into());
             }
             Change::Rename { at, name: name.as_str() }
@@ -1382,10 +1390,11 @@ async fn insert<'f>(
         if !is_taken(files, path, usize::MAX, free.as_str()).await? {
             break;
         }
-        if !is_numbered {
-            return Err(Reason::Taken.into());
-        }
         free = numbered(name, number);
+    }
+    if !is_numbered && free != *name {
+        tell.fact(Found::Free(free)).await;
+        return Err(Reason::Taken.into());
     }
     let signal = given(signal, held).ok_or(Reason::Gone)?;
     let editor = scan(files, &mut file, Change::Insert { at, name: free.as_str(), signal }).await?;

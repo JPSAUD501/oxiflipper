@@ -9,7 +9,7 @@ use oxiflipper_protocol::{
 };
 
 use crate::{
-    area::Spot,
+    area::{Spot, Wrong},
     arrows::AtHome,
     beside::{Beside, Goes},
     condition::Condition,
@@ -46,6 +46,13 @@ impl Device<'_> {
 
     pub(crate) fn explain(&mut self, detail: Detail<'_>) {
         *self.detail = KeptDetail::new(detail);
+    }
+
+    pub(crate) fn refuses(&mut self, wrong: Wrong) -> ProblemCode {
+        if let Some(detail) = wrong.detail {
+            self.explain(detail);
+        }
+        wrong.code
     }
 }
 

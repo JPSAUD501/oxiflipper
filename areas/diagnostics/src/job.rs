@@ -315,7 +315,10 @@ async fn look(
         }
         What::Usb(plug) => {
             let mut cable = Until { port: ports.cable, rest: Cable::rest };
-            cable.set(*plug).map_err(code)?;
+            if let Err(refused) = cable.set(*plug) {
+                tell.fact(Found::Cable(cable.look())).await;
+                return Err(code(refused));
+            }
             loop {
                 tell.fact(Found::Cable(cable.look())).await;
                 if !time.goes_on(SOON).await {

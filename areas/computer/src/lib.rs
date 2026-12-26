@@ -565,7 +565,7 @@ impl Area for Computer {
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let acting = Acting::new(request, around.options)?;
+        let acting = Acting::new(request, around.options).map_err(|wrong| around.refuses(wrong))?;
         Ok(Self { is_from_list: false, ..Self::new(Screen::Acting(acting)) })
     }
 

@@ -8,7 +8,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::{PEER_NAME, Which};
 use oxiflipper_protocol::oxi::{ConnectionForget, JobFound, ProblemCode};
-use oxiflipper_ui::{Answer, Both, Change, End, Ending, Language, Nature, Says, Shown, words::common};
+use oxiflipper_ui::{Answer, Both, Change, End, Ending, Language, Nature, Says, Shown, Wrong, words::common};
 
 use crate::{
     Next, Work,
@@ -124,13 +124,13 @@ pub(crate) struct Forget {
 }
 
 impl Forget {
-    pub fn new(request: &ConnectionForget<'_>) -> Result<Self, ProblemCode> {
+    pub fn new(request: &ConnectionForget<'_>) -> Result<Self, Wrong> {
         let which = match request {
             ConnectionForget { all: true, .. } => Which::All,
-            ConnectionForget { thing: 0, .. } => return Err(ProblemCode::Invalid),
+            ConnectionForget { thing: 0, .. } => return Err(Wrong::value("thing")),
             ConnectionForget { thing, .. } => Which::One(*thing),
         };
-        Ok(Self { which, name: Text::whole(request.name).ok_or(ProblemCode::Invalid)?, is_done: None })
+        Ok(Self { which, name: Text::whole(request.name).ok_or(Wrong::value("name"))?, is_done: None })
     }
 
     pub fn nature(&self) -> Nature {

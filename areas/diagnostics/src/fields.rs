@@ -7,8 +7,8 @@ use oxiflipper_design::{
     Action, Content, Fact, Icon, Key, Message, Name, Picture, Progress, Signal, Text, Touch, Value, View,
 };
 use oxiflipper_ports::bench::Field;
-use oxiflipper_protocol::oxi::{FieldSet, FieldSetResult, JobFound, ProblemCode};
-use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight};
+use oxiflipper_protocol::oxi::{FieldSet, FieldSetResult, JobFound};
+use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Wrong};
 
 use crate::{
     Give, Options, Place, Screen, What,
@@ -78,12 +78,15 @@ impl Rfid {
         Self { period: 511, pulse: 255, on: None, pressed: None }
     }
 
-    pub fn asked(asked: &FieldSet, now: u32, lasts: u32) -> Result<Self, ProblemCode> {
-        let number = |number: u32| u16::try_from(number).map_err(|_| ProblemCode::Invalid);
-        let period = if asked.period == 0 { 511 } else { number(asked.period)? };
-        let pulse = if asked.pulse == 0 { period / 2 } else { number(asked.pulse)? };
-        if !Self::PERIODS.contains(&period) || pulse > period {
-            return Err(ProblemCode::Invalid);
+    pub fn asked(asked: &FieldSet, now: u32, lasts: u32) -> Result<Self, Wrong> {
+        let number = |field, number: u32| u16::try_from(number).map_err(|_| Wrong::value(field));
+        let period = if asked.period == 0 { 511 } else { number("period", asked.period)? };
+        let pulse = if asked.pulse == 0 { period / 2 } else { number("pulse", asked.pulse)? };
+        if !Self::PERIODS.contains(&period) {
+            return Err(Wrong::value("period"));
+        }
+        if pulse > period {
+            return Err(Wrong::value("pulse"));
         }
         Ok(Self { period, pulse, on: Some(On::since(now, lasts)), pressed: None })
     }
