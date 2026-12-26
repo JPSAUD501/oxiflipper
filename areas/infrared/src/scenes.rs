@@ -12,7 +12,7 @@ use crate::{
     ASSETS, Gave, Infrared, Looks, Reason, Trouble,
     button::{Button, Kind},
     keys::{Called, Heard, Keys, Learned, Mark, Names, Slot, State},
-    screen::{Asked, Goal, Heading, Layer, Naming, Screen, Sent, Source, Used, Wanted, Write},
+    screen::{Again, Asked, Goal, Heading, Layer, Naming, Screen, Sent, Source, Used, Wanted, Write},
     words,
     work::{Given, How},
 };
@@ -301,21 +301,25 @@ fn problems(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("", saved(problem(words(words::DOES_NOT_OPEN), Reason::NotInfrared, Some(1), None), &[]));
     for (name, heading, reason, line) in [
         ("newer", words(words::DOES_NOT_OPEN), Reason::Newer, Some(2)),
-        ("gone", words(words::NOT_SENT), Reason::Gone, None),
+        ("gone", words(words::NOT_FOUND), Reason::Gone, None),
         ("late", words(words::NOT_SENT), Reason::Late, None),
         ("pin", words(words::NOT_SENT), Reason::PinInUse, None),
         ("power", words(words::NO_POWER), Reason::NoPower(Fault::Charging), None),
-        ("not-heard", words(words::NOT_READ), Reason::Unsaid, None),
-        ("taken", words(words::NOTHING_CHANGED), Reason::Taken, None),
-        ("changed", words(words::NOTHING_CHANGED), Reason::Changed, None),
+        ("not-heard", words(words::NOT_LISTENING), Reason::NoEar, None),
+        ("changed", words(words::NOT_SAVED), Reason::Changed, None),
         ("damaged", Heading::Damaged(11), Reason::Damaged, Some(152)),
         ("not-sendable", Heading::Damaged(11), Reason::NotSendable, Some(152)),
         ("long", Heading::Damaged(11), Reason::TooLong, Some(152)),
     ] {
         give(name, saved(problem(heading, reason, line, None), of_tv));
     }
-    let again = Some((Write::New(Source::Learned), Line::of("TV")));
-    give("not-saved", saved(problem(words(words::NOT_SAVED), Reason::Unsaid, None, again), of_tv));
+    for (name, heading, reason, again) in [
+        ("late-pad", words::NOT_SENT, Reason::Late, Again::Send { key: Key::Up, at: 1 }),
+        ("taken", words::IN_USE, Reason::Taken, Again::Name(Naming::Key(0), Line::of("Mute"))),
+        ("not-saved", words::NOT_SAVED, Reason::Unsaid, Again::Save(Write::New(Source::Learned), Line::of("TV"))),
+    ] {
+        give(name, saved(problem(words(heading), reason, None, Some(again)), of_tv));
+    }
     let missing = problem(words(words::LIBRARY_MISSING), Reason::Gone, None, None);
     let path = Line::from_format(format_args!("{ASSETS}tv.ir"));
     give("library", Infrared { path, ..saved(missing, &[]) });

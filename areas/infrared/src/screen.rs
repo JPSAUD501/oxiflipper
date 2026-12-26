@@ -157,8 +157,8 @@ pub enum Screen {
         heading: Heading,
         trouble: Trouble,
         before: Goal,
-        /// What did not work, to do it again.
-        again: Option<(Write, Line)>,
+        /// What OK does about it.
+        again: Option<Again>,
     },
     /// All that is known of a problem in a file.
     Why {
@@ -194,8 +194,21 @@ pub enum Asked {
 #[derive(Clone, Stays)]
 pub enum Heading {
     Words(Words),
-    /// The number of the button that cannot be sent, from 0.
+    /// The number of the button that cannot be sent, from 0. OK learns it again.
     Damaged(usize),
+}
+
+/// What did not work, to do it again.
+#[derive(Clone, Stays)]
+pub enum Again {
+    Save(Write, Line),
+    /// The button of a remote that a key sends once.
+    Send {
+        key: Key,
+        at: usize,
+    },
+    /// This name is taken, so the person types another.
+    Name(Naming, Line),
 }
 
 /// A screen to go to, with nothing on it that would be lost.

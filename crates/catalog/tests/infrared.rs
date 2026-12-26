@@ -947,7 +947,7 @@ fn a_program_changes_only_the_remote_that_it_read() {
     let before = port.world.file(ON_CARD);
     port.ask_for(&delete("Mute", first)).expect("nothing goes on");
     port.wait(500);
-    assert!(port.read().contains("The file is another by now"), "{}", port.read());
+    assert!(port.read().contains("The file changed on the card"), "{}", port.read());
     assert_eq!(port.world.file(ON_CARD), before);
 }
 

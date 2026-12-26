@@ -455,6 +455,8 @@ pub enum Reason {
     PinInUse,
     /// The 5 V of the module did not start.
     NoPower(Fault),
+    /// The receiver did not start, or stopped.
+    NoEar,
     /// Nobody said why.
     Unsaid,
 }
@@ -462,7 +464,7 @@ pub enum Reason {
 impl Reason {
     pub const fn code(self) -> ProblemCode {
         match self {
-            Self::Late | Self::NoPower(_) | Self::Unsaid => ProblemCode::Failed,
+            Self::Late | Self::NoPower(_) | Self::NoEar | Self::Unsaid => ProblemCode::Failed,
             Self::NotInfrared | Self::Newer => ProblemCode::Unsupported,
             Self::Damaged | Self::NotSendable | Self::TooLong => ProblemCode::Damaged,
             Self::Gone => ProblemCode::NotFound,

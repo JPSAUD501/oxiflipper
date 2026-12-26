@@ -150,6 +150,12 @@ pub const STOPPED: Both = Both("Stopped", "Parou");
 pub const NOTHING_SENT: Both = Both("Nothing was sent", "Nada foi enviado");
 pub const NOT_SENT: Both = Both("Not sent", "Não enviou");
 pub const NOT_READ: Both = Both("Not read", "Não leu");
+pub const NOT_FOUND: Both = Both("Not found", "Não achei");
+pub const NOT_LISTENING: Both = Both("The receiver did not start", "O receptor não ligou");
+/// After something was learned and could not be saved.
+pub const STILL_HERE: Both = Both("It is all still here", "Está tudo aqui ainda");
+pub const LEARN_AGAIN: Both = Both("Learn it again", "Aprenda de novo");
+pub const CHOOSE_ANOTHER: Both = Both("Choose another", "Escolha outro");
 pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
 
 /// A sentence with something in the place of its star.
@@ -175,10 +181,10 @@ impl Reason {
             Self::Damaged => DAMAGED,
             Self::NotSendable => Both("No remote sends this", "Nenhum controle envia isso"),
             Self::TooLong => Both("More than 1024 timings", "Mais de 1024 tempos"),
-            Self::Gone => Both("It is not there any more", "Não está mais lá"),
+            Self::Gone => Both("It was moved or deleted", "Foi movido ou apagado"),
             Self::Taken => IN_USE,
             Self::Unsaid => Both("", ""),
-            Self::Changed => Both("The file is another by now", "O arquivo já é outro"),
+            Self::Changed => Both("The file changed on the card", "O arquivo mudou no cartão"),
             Self::PinInUse => Both("Pin 2 is in use", "O pino 2 está em uso"),
             Self::NoPower(Fault::TooMuchCurrent) => {
                 Both("The module asks for too much. Unplug it", "O módulo puxa demais. Desligue-o")
@@ -187,7 +193,8 @@ impl Reason {
             Self::NoPower(Fault::Charging) => {
                 Both("USB is charging. Unplug the cable", "O USB está carregando. Tire o cabo")
             }
-            Self::Late => Both("The device was too busy", "O aparelho não deu conta"),
+            Self::Late => Both("Try again", "Tente de novo"),
+            Self::NoEar => Both("Turn the Flipper off and on", "Desligue e ligue o Flipper"),
         }
     }
 }

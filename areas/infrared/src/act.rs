@@ -12,8 +12,8 @@ use crate::{
     button::{Button, Climate, Kind, Mode},
     keys::{Heard, Keys, Learned, Mark, Names, Purpose, Slot, State},
     screen::{
-        Asked, Does, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library, Naming, ROOT, SECOND,
-        Screen, Sent, Source, Used, VERTICAL, Write,
+        Again, Asked, Does, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library, Naming, Pressed,
+        ROOT, SECOND, Screen, Sent, Source, Used, VERTICAL, Write,
     },
     words,
     work::{Edit, How, What, Work},
@@ -546,18 +546,44 @@ impl Infrared {
 
     /// An arrow on a screen that every part has.
     pub fn arrow_any(&mut self, touch: Touch) -> Step {
-        if let Screen::Why { scroll, .. } = &mut self.screen {
-            scroll.touch(touch);
+        match &mut self.screen {
+            Screen::Why { scroll, .. } => scroll.touch(touch),
+            Screen::Problem { heading: Heading::Damaged(_), .. } if touch == Touch::Press(Key::Down) => {
+                return self.tells_why();
+            }
+            _ => {}
         }
         Change::Stay.into()
+    }
+
+    fn tells_why(&mut self) -> Step {
+        let Screen::Problem { trouble, before, .. } = self.screen else { return Change::Stay.into() };
+        self.opened(Screen::Why { trouble, before, scroll: Scroll::default() })
     }
 
     /// OK on a screen that every part has.
     pub fn ok_any(&mut self) -> Step {
         match &self.screen {
-            Screen::Problem { again: Some((write, name)), .. } => {
+            Screen::Problem { again: Some(Again::Save(write, name)), .. } => {
                 let screen = Screen::Writing(*write, name.clone());
                 self.opened(screen)
+            }
+            Screen::Problem { again: Some(Again::Send { key, at }), before, .. } => {
+                let (key, at, before) = (*key, *at, *before);
+                self.go(before);
+                self.sends_again(key, at)
+            }
+            Screen::Problem { again: Some(Again::Name(what, name)), .. } => {
+                let keyboard = match what {
+                    Naming::Remote(_) => Self::keyboard(name.as_str()),
+                    Naming::New(_) | Naming::Key(_) => Self::keyboard_for(name).unwrap_or_else(Self::no_name),
+                };
+                let what = *what;
+                self.opened(Screen::Typing { what, keyboard })
+            }
+            Screen::Problem { heading: Heading::Damaged(at), .. } => {
+                let at = *at;
+                self.teach(|names| Learned::again(names, at))
             }
             // Nothing is sent by that alone: the next key does it.
             Screen::Problem { trouble: Trouble { reason: Reason::PinInUse, .. }, before, .. } => {
@@ -565,15 +591,21 @@ impl Infrared {
                 self.takes_over = true;
                 self.go(before)
             }
-            Screen::Problem { trouble, before, .. } => {
-                let (trouble, before) = (*trouble, *before);
-                if self.is_library_missing() {
-                    return self.back();
-                }
-                self.opened(Screen::Why { trouble, before, scroll: Scroll::default() })
-            }
+            Screen::Problem { .. } if self.is_library_missing() => self.back(),
+            Screen::Problem { trouble: Trouble { line: Some(_), .. }, .. } => self.tells_why(),
             _ => Change::Stay.into(),
         }
+    }
+
+    /// One whole command, as the arrow gave before it. What OK sends for as long as it is down goes out once.
+    fn sends_again(&mut self, key: Key, at: usize) -> Step {
+        match &mut self.screen {
+            Screen::Pad { pressed, .. } => *pressed = Some(Pressed { key, at, is_held: false }),
+            Screen::Climate { at: now, pressed } => (*now, *pressed) = (at, Some(key)),
+            _ => return Change::Returned.into(),
+        }
+        self.used.button = Some(at);
+        Change::Sent.into()
     }
 
     /// OK on what was learned.
@@ -755,7 +787,7 @@ impl Infrared {
 
     /// A work did not come to its end. The person goes back to where nothing is lost.
     pub fn fail(&mut self, work: &Work, code: ProblemCode) -> Step {
-        let trouble = self.trouble.take().unwrap_or(Reason::of(code).into());
+        let mut trouble = self.trouble.take().unwrap_or(Reason::of(code).into());
         if let Screen::Root { waits: None, .. } = self.screen {
             self.nothing_waits();
             return Change::Moved.into();
@@ -777,7 +809,15 @@ impl Infrared {
             }
             Screen::Opening { .. } => (words::DOES_NOT_OPEN, self.from),
             Screen::Learn { sent: Sent::Now, .. } => (words::NOT_SENT, Goal::Learn),
-            Screen::Learn { .. } => (words::NOT_READ, if self.keys.count() > 0 { Goal::Learned } else { self.from }),
+            Screen::Learn { .. } => {
+                let before = if self.keys.count() > 0 { Goal::Learned } else { self.from };
+                if (trouble.reason, code) == (Reason::Unsaid, ProblemCode::Failed) {
+                    trouble = Reason::NoEar.into();
+                    (words::NOT_LISTENING, before)
+                } else {
+                    (words::NOT_READ, before)
+                }
+            }
             Screen::Names { source, .. } => (words::NOT_SAVED, Self::made_of(*source)),
             Screen::Writing(write, name) => {
                 let heading = match write {
@@ -785,9 +825,18 @@ impl Infrared {
                     Write::Delete { .. } => words::NOT_DELETED,
                     Write::Rename { .. } | Write::Move { .. } | Write::Carrier { .. } => words::NOTHING_CHANGED,
                 };
-                // Of what is known now it would go wrong again.
-                let is_unsaid = trouble.reason == Reason::Unsaid;
-                let (before, again) = (self.before(*write), is_unsaid.then(|| (*write, name.clone())));
+                let naming = match *write {
+                    Write::New(source) => Some(Naming::Remote(source)),
+                    Write::Rename { at } => Some(Naming::Key(at)),
+                    _ => None,
+                };
+                let (heading, again) = match (trouble.reason, naming) {
+                    (Reason::Unsaid, _) => (heading, Some(Again::Save(*write, name.clone()))),
+                    (Reason::Taken, Some(what)) => (words::IN_USE, Some(Again::Name(what, name.clone()))),
+                    // Of what is known now it would go wrong again.
+                    _ => (heading, None),
+                };
+                let before = self.before(*write);
                 return self.opened(Screen::Problem {
                     heading: Heading::Words(heading.into()),
                     trouble,
@@ -808,6 +857,7 @@ impl Infrared {
             Screen::Asked(Asked::List { .. } | Asked::Libraries { .. }) => (words::NOT_READ, Goal::Leave),
             Screen::Asked(Asked::Edit(_)) => match self.keys {
                 Keys::Asked(Edit::Insert { .. }) => (words::NOT_SAVED, Goal::Leave),
+                _ if trouble.reason == Reason::Changed => (words::NOT_SAVED, Goal::Leave),
                 _ => (words::NOTHING_CHANGED, Goal::Leave),
             },
             _ => return Change::Stay.into(),
@@ -818,9 +868,21 @@ impl Infrared {
             _ => None,
         };
         let is_broken = matches!(trouble.reason, Reason::Damaged | Reason::NotSendable | Reason::TooLong);
-        let words = if let Reason::NoPower(_) = trouble.reason { words::NO_POWER } else { words };
+        let words = match trouble.reason {
+            Reason::NoPower(_) => words::NO_POWER,
+            Reason::Gone if self.library().is_none() => words::NOT_FOUND,
+            _ => words,
+        };
         let heading = at.filter(|_| is_broken).map_or(Heading::Words(words.into()), Heading::Damaged);
-        self.opened(Screen::Problem { heading, trouble, before, again: None })
+        // What goes out for as long as OK is down is not begun from here: nobody would hold it.
+        let again = match (&self.screen, trouble.reason) {
+            (Screen::Pad { pressed: Some(Pressed { key, at, .. }), .. }, Reason::Late) => {
+                Some(Again::Send { key: *key, at: *at })
+            }
+            (Screen::Climate { at, pressed: Some(key) }, Reason::Late) => Some(Again::Send { key: *key, at: *at }),
+            _ => None,
+        };
+        self.opened(Screen::Problem { heading, trouble, before, again })
     }
 }
 
