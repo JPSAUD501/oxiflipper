@@ -23,6 +23,7 @@ const DATA: &str = "Data Content";
 const SECURITY: &str = "Security Status";
 /// Only in our files. It has the numbers of the blocks whose zeros are none.
 const MISSING: &str = "Blocks not read";
+/// Only in our files, for a tag of which this was lost.
 
 const KEYS: [&str; 10] = [DSFID, AFI, IC, LOCK_DSFID, LOCK_AFI, COUNT, SIZE, DATA, SECURITY, MISSING];
 
