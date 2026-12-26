@@ -21,6 +21,7 @@ mod clock;
 mod ear;
 mod emitter;
 pub mod log;
+pub mod machine;
 mod person;
 mod random;
 mod settings;

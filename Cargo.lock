@@ -3546,6 +3546,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-whole"
+version = "0.1.0"
+dependencies = [
+ "embassy-sync",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+]
+
+[[package]]
 name = "oxiflipper-yapinvaders"
 version = "0.1.0"
 dependencies = [
