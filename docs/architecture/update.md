@@ -103,7 +103,7 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 - `updater.bin`, which any firmware for the Flipper can start.
 - `firmware.dfu`, with the resident part, an empty journal and the firmware in one piece. A computer that writes it to a device with no way on brings everything back.
 - `update.fuf`, which describes the others.
-- `resources.tar.gz`, the files for the card, with `--files FOLDER`.
+- `resources.tar.gz`, the files for the card, with `--files FOLDER`. [`assets/card`](../../assets/card) has the ones that are ours, as they lie on it.
 
 `cargo firmware` still makes a program for the start of the flash, which a debug probe can write and which has no recovery. A package has no signature yet, so it says that it is whole and not who made it.
 

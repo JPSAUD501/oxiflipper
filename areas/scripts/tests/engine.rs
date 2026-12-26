@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Engine, Ports};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Engine, Ports, Say};
 use oxiflipper_area_scripts::{
     Act, END, Fits, Found, ListOf, ListRow, Made as Screen, Press, Refusal, Run, Said, Side, Sort, Use, Uses, Work,
     Wrong,
@@ -25,9 +25,11 @@ struct Room {
     desks: [Desk; 2],
     /// How the last job ended.
     ending: Cell<Option<Ending>>,
+    language: Cell<Language>,
     /// Something else needs the memory of a script that is paused, and how that went.
     wants_memory: Cell<bool>,
     put_away: Cell<Option<Result<(), ProblemCode>>>,
+    console: Console,
 }
 
 /// Where the files of the engine are on the card.
@@ -42,8 +44,16 @@ async fn works(room: &Room) {
         let (running, work) = room.jobs.next().await;
         let (stop, tell, changes) = (running.stop(), running.tell(), running.changes());
         let files = Files::new(&room.desks[0]);
-        let mut ports =
-            Ports { files, clock, battery, random, name: "Oxi", language: Language::English, library: LIBRARY };
+        let mut ports = Ports {
+            files,
+            clock,
+            battery,
+            random,
+            name: "Oxi",
+            language: room.language.get(),
+            library: LIBRARY,
+            console: &room.console,
+        };
         if room.wants_memory.take() {
             room.put_away.set(Some(engine.put_away(&mut ports.files).await));
             assert!(room.put_away.get() != Some(Ok(())) || !engine.holds());
@@ -235,8 +245,10 @@ fn room() -> Room {
         jobs: Runner::new(),
         desks: [Desk::new(), Desk::new()],
         ending: Cell::new(None),
+        language: Cell::new(Language::English),
         wants_memory: Cell::new(false),
         put_away: Cell::new(None),
+        console: Console::default(),
     }
 }
 
@@ -606,4 +618,78 @@ fn a_program_hears_where_a_file_makes_no_sense_and_nothing_of_it_runs() {
     stage.begin(true);
     stage.pause();
     assert_eq!(check(&mut stage), (false, true, 0, String::new()));
+}
+
+/// One that comes with the device, in this language.
+fn shipped<'r>(room: &'r Room, name: &str, language: Language) -> Stage<'r> {
+    let path = format!("{}/../../assets/card/apps/Scripts/Examples/{name}", env!("CARGO_MANIFEST_DIR"));
+    let on_card = format!("apps/Scripts/Examples/{name}");
+    room.language.set(language);
+    let mut stage = Stage::new(room, &[(&on_card, &std::fs::read(path).expect("it is there"))]);
+    stage.run.path = Line::of(&format!("/ext/{on_card}"));
+    stage
+}
+
+#[test]
+fn the_examples_that_come_with_it_work_in_both_languages() {
+    let room = room();
+    let mut hello = shipped(&room, "Hello.js", Language::Portuguese);
+    let (text, wrong) = hello.ends();
+    assert_eq!(wrong, None);
+    assert!(text.starts_with("Oi! Eu sou Oxi\n") && text.ends_with("3\n2\n1\nIsso é tudo"), "{text}");
+
+    let mut dice = shipped(&room, "Dice.js", Language::English);
+    dice.begin(true);
+    assert_eq!((dice.shows().0, dice.text().0.as_str()), ("Dice", "Press OK to throw it"));
+    dice.act(Act::Answer(Side::Center));
+    let side = dice.text().0;
+    assert!(["1", "2", "3", "4", "5", "6"].contains(&side.as_str()), "{side}");
+    dice.act(Act::Before);
+    assert!(dice.found.contains(&Found::Ended { line: 0, has_printed: false }));
+
+    let mut bill = shipped(&room, "Split the bill.js", Language::Portuguese);
+    bill.begin(true);
+    assert_eq!(bill.shows().0, "A conta");
+    bill.act(Act::Number(100));
+    bill.act(Act::Number(3));
+    assert_eq!((bill.shows().0, bill.text().0.as_str()), ("Cada um paga", "33.34"));
+    bill.act(Act::Answer(Side::Center));
+
+    let mut egg = shipped(&room, "Egg timer.ts", Language::English);
+    egg.run.look = 0;
+    egg.begin(true);
+    assert_eq!(egg.rows().iter().map(|row| row.name.as_str()).collect::<Vec<_>>(), ["Soft", "Creamy", "Hard"]);
+    egg.act(Act::Row(0, Press::Tap));
+    egg.wait(1000 * 60 * 3 + 10_000);
+    assert!(egg.text().0.starts_with("2:"), "{}", egg.text().0);
+    egg.wait(1000 * 60 * 3);
+    assert_eq!((egg.shows().0, egg.text().0.as_str()), ("It is ready", "0:00"));
+    egg.act(Act::Answer(Side::Center));
+    assert!(egg.found.contains(&Found::Ended { line: 0, has_printed: false }));
+}
+
+#[test]
+fn a_command_line_gets_all_that_is_printed_however_slowly_it_reads() {
+    let room = room();
+    // It is many times what there is memory for.
+    let mut stage = Stage::new(&room, &[(ON_CARD, b"for (let a = 0; a < 3000; a++) print('line', a);\nlamp();")]);
+    room.console.open();
+    stage.begin(true);
+    let (mut text, mut last) = (String::new(), Vec::new());
+    for _ in 0..200_000 {
+        let mut into = [0; 80];
+        match room.console.said(&mut into) {
+            Some(Say::Text(count)) => text += str::from_utf8(&into[..count]).expect("it is text"),
+            Some(Say::LineEnd) => text += "\n",
+            Some(Say::Error(count) | Say::Trace(count)) => {
+                last.push(String::from_utf8_lossy(&into[..count]).into_owned())
+            }
+            Some(Say::Done) => panic!("it did not go well"),
+            None if last.len() == 2 => break,
+            None => stage.wait(5),
+        }
+    }
+    let all: String = (0..3000).map(|at| format!("line {at}\n")).collect();
+    assert!(text == all, "{} of {}", text.len(), all.len());
+    assert_eq!(last, ["Nothing is called lamp", "at x.js:2"]);
 }

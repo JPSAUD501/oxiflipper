@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_home as home;
-use oxiflipper_area_scripts::engine::{AtHand, Engine, Ports};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Engine, Ports};
 use oxiflipper_area_scripts::{Found as InScript, Work as OfScript};
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{Key, Turn};
@@ -43,6 +43,7 @@ struct Room {
     jobs: Runner<OfScript, InScript, 2>,
     desks: [Desk; 2],
     ending: Cell<Option<Ending>>,
+    console: Console,
 }
 
 /// The task of the device that has the scripts.
@@ -54,7 +55,16 @@ async fn works(room: &Room) {
         let (running, work) = room.jobs.next().await;
         let (stop, tell, changes) = (running.stop(), running.tell(), running.changes());
         let (files, language) = (Files::new(&room.desks[0]), Language::English);
-        let mut ports = Ports { files, clock, battery, random, name: "Oxi", language, library: "/ext/.int/script" };
+        let mut ports = Ports {
+            files,
+            clock,
+            battery,
+            random,
+            name: "Oxi",
+            language,
+            library: "/ext/.int/script",
+            console: &room.console,
+        };
         let ending = running.run(clock, || engine.work(work, &mut ports, || changes.take(), stop, &tell)).await;
         room.ending.set(ending);
     }
@@ -191,7 +201,13 @@ impl<'r> Device<'r> {
 }
 
 fn room() -> Room {
-    Room { hardware: Hardware::new(), jobs: Runner::new(), desks: [Desk::new(), Desk::new()], ending: Cell::new(None) }
+    Room {
+        hardware: Hardware::new(),
+        jobs: Runner::new(),
+        desks: [Desk::new(), Desk::new()],
+        ending: Cell::new(None),
+        console: Console::default(),
+    }
 }
 
 #[test]

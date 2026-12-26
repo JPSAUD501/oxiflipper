@@ -35,6 +35,7 @@ use texts::{Long, Printed, part, tell_part};
 
 mod away;
 mod card;
+mod console;
 mod drawing;
 mod gui;
 mod host;
@@ -43,6 +44,7 @@ mod machine;
 mod texts;
 
 pub(crate) use card::uses_of;
+pub use console::{Console, Say};
 pub use machine::{AtHand, Machine};
 
 /// What the jobs ask of the device.
@@ -56,11 +58,16 @@ pub struct Ports<'p> {
     pub language: oxiflipper_ui::Language,
     /// The folder of the card with the files of the engine that are scripts themselves: see [`Part`](oxiflipper_script::Part).
     pub library: &'p str,
+    /// Where a command line reads what a script prints.
+    pub console: &'p Console,
 }
 
 /// How often what a script prints is told, and how often a screen of it is. In milliseconds.
 const PRINTS: u64 = 100;
 const CHANGES: u64 = 50;
+
+/// How often it looks whether a command line has room for more.
+const READS: u64 = 5;
 
 /// Reading a file that takes longer than this says how far it is.
 const PATIENCE: u64 = 300;
@@ -191,7 +198,12 @@ impl<'p, M: Machine> Engine<'p, M> {
                 }
                 Ok(Ending::Done)
             }
-            Work::Run(run) => return self.run(run, ports, changes, stop, tell).await,
+            Work::Run(run) => {
+                let console = ports.console;
+                let ending = self.run(run, ports, changes, stop, tell).await;
+                console.is_over(ending);
+                return ending;
+            }
             Work::Try { line, uses, .. } => return self.try_line(line, uses, ports, stop, tell).await,
         };
         result.unwrap_or(Ending::Stopped)
@@ -418,6 +430,7 @@ impl<'p, M: Machine> Engine<'p, M> {
                     }
                 }
             }
+            let console = ports.console;
             let came = machine.run(classes, async |script| {
                 if let Err(fault) = life.takes_up(script) {
                     script.end(fault);
@@ -463,6 +476,9 @@ impl<'p, M: Machine> Engine<'p, M> {
                         },
                         Step::Busy | Step::Rest(_) => {}
                     }
+                    while !console.takes(printed) && stop.is_wanted() {
+                        rest(clock, stop, Some(clock.now() + READS), || false).await;
+                    }
                     let is_busy = !matches!(step, Step::Rest(_));
                     let later = seen.tell(script, life, printed, now, is_busy, tell).await;
                     let Step::Rest(next) = step else {
@@ -493,14 +509,23 @@ impl<'p, M: Machine> Engine<'p, M> {
             tell_part(tell, printed, part(printed, END), printed.count()).await;
         }
         let Some(wrong) = over else { return Ending::Done };
+        while !ports.console.takes(printed) && stop.is_wanted() {
+            rest(clock, stop, Some(clock.now() + READS), || false).await;
+        }
         let has_printed = printed.count() > 0;
         if let Some(one) = life.unsaid {
             self.learned = Some((life.path.clone(), life.said.with(one)));
         }
         self.end(&mut ports.files).await;
         match wrong {
-            Some(wrong) => tell.fact(Found::Wrong(wrong)).await,
-            None => tell.fact(Found::Ended { line: 0, has_printed }).await,
+            Some(wrong) => {
+                ports.console.is_wrong(&wrong);
+                tell.fact(Found::Wrong(wrong)).await;
+            }
+            None => {
+                ports.console.is_done();
+                tell.fact(Found::Ended { line: 0, has_printed }).await;
+            }
         }
         Ending::Done
     }
