@@ -160,6 +160,12 @@ struct Waiting {
 }
 
 #[derive(Clone, Copy)]
+enum GoesOn {
+    Recording,
+    Listening,
+}
+
+#[derive(Clone, Copy)]
 struct Radio {
     /// To record and to repeat are set in the same way.
     listening: Listening,
@@ -493,6 +499,23 @@ impl Subghz {
         self.way.back().any(|place| place.screen == Screen::Record)
     }
 
+    /// On this screen or under it, whenever the screen does not need the radio for something else.
+    fn goes_on(&self) -> Option<GoesOn> {
+        match self.screen() {
+            // What it shows is not disturbed by the same remote, and the radio is free to look again.
+            Screen::Analyzer { .. } | Screen::Others | Screen::FinderOptions => None,
+            _ if self.has_record() => Some(GoesOn::Recording),
+            _ if self.is_listening() => Some(GoesOn::Listening),
+            _ => None,
+        }
+    }
+
+    /// It waits for the GPS, and hears the remotes meanwhile.
+    fn listens(&self) -> Signal {
+        let is_without_place = self.radio.listening.gps.is_some() && self.here().is_none();
+        if is_without_place { Signal::Waiting } else { Signal::Working }
+    }
+
     fn send(&self, about: About, key: oxiflipper_subghz::Key) -> Option<Work> {
         // A recording goes out whole.
         let is_whole = self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }));
@@ -687,17 +710,10 @@ impl Area for Subghz {
         let says = match (place.sent, place.screen) {
             (Sent::Now(_), _) if self.is_sending_recording() => Says::Signal(Signal::Sending),
             (Sent::Now(_), _) => Says::SendingWhileHeld,
-            // It waits for the GPS, and hears the remotes meanwhile.
-            (_, Screen::Listen { is_on: true }) if self.radio.listening.gps.is_some() && self.here().is_none() => {
-                Says::Signal(Signal::Waiting)
+            (_, Screen::Listen { is_on: true }) => Says::Signal(self.listens()),
+            (_, Screen::Decode { is_on: true } | Screen::Record | Screen::Analyzer { is_on: true }) => {
+                Says::Signal(Signal::Working)
             }
-            (
-                _,
-                Screen::Listen { is_on: true }
-                | Screen::Decode { is_on: true }
-                | Screen::Record
-                | Screen::Analyzer { is_on: true },
-            ) => Says::Signal(Signal::Working),
             (Sent::Nothing, Screen::Teach(stage)) if stage.hears() => Says::Signal(Signal::Working),
             (_, Screen::Teach(stage)) if stage.hears() => Says::Signal(Signal::Done),
             // Also while it waits, because it sends without another key.
@@ -725,7 +741,11 @@ impl Area for Subghz {
             Screen::Asked(_) | Screen::Decode { is_on: true } | Screen::Repeater { is_on: true }
         ) || self.is_sending_recording()
             || matches!((place.sent, place.screen), (Sent::Nothing, Screen::Teach(stage)) if stage.hears());
-        Nature { says, end, is_awaited, ..Nature::STILL }
+        let beneath = self.goes_on().map(|goes_on| match goes_on {
+            GoesOn::Recording => Signal::Working,
+            GoesOn::Listening => self.listens(),
+        });
+        Nature { says, end, is_awaited, beneath, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -903,12 +923,9 @@ impl Area for Subghz {
             let about = self.about().filter(|_| self.facts().is_none() || self.is_old)?;
             Some(Work::Open { what: self.what(about)? })
         };
-        let goes_on = || match place.screen {
-            // What it shows is not disturbed by the same remote, and the radio is free to look again.
-            Screen::Analyzer { .. } | Screen::Others | Screen::FinderOptions => None,
-            _ if self.has_record() => Some(Work::Record(self.recording())),
-            _ if self.is_listening() => Some(Work::Listen(self.radio.listening)),
-            _ => None,
+        let goes_on = || match self.goes_on()? {
+            GoesOn::Recording => Some(Work::Record(self.recording())),
+            GoesOn::Listening => Some(Work::Listen(self.radio.listening)),
         };
         let watch = || {
             let watching = match place.screen {

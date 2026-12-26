@@ -9,7 +9,7 @@ use oxiflipper_area_subghz::{
     Found, Heard, How, Kind, Model, Modulation, Numbers, Opened, Sending, Strongest, What, Work,
 };
 use oxiflipper_catalog::{self as catalog, System};
-use oxiflipper_design::{Key, Line, Turn};
+use oxiflipper_design::{Color, Key, Line, Turn};
 use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, ScreenContent, SignalSend, SubghzCreate, SubghzEdit, SubghzKinds,
@@ -19,7 +19,7 @@ use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
     Code, Extra, Learning, MakerKey, Name, New, Owner, Pace, Preset, Protocol, Radio, Remote, Secret, Strength,
 };
-use oxiflipper_ui::{By, Ending, Language, Order, Told, Work as _};
+use oxiflipper_ui::{By, Ending, Language, Order, Told, Work as _, settings::LockAfter};
 
 mod device;
 
@@ -265,6 +265,29 @@ fn what_was_heard_stays_until_the_person_leaves() {
     port.press_for(Key::Ok, 50);
     assert_eq!(port.device.screen(), "subghz.listen");
     assert!(port.rows() > 2 && port.air.going.is_none(), "both are there, and nothing listens");
+}
+
+#[test]
+fn the_light_says_that_it_listens_under_what_was_opened_from_there() {
+    let mut port = Port::open("subghz.listen", None);
+    port.device.shell.settings.lock.after = LockAfter::Seconds10;
+    port.find(heard(0, 0x3F01));
+    port.wait(1_000);
+    port.press_for(Key::Ok, 50);
+    assert_eq!((port.device.screen().as_str(), port.device.shell.light()), ("subghz.found", Some(Color::Green)));
+    let mut has_light = |port: &mut Port| {
+        (0..150).any(|_| {
+            port.wait(10);
+            port.device.shell.light() == Some(Color::Blue)
+        })
+    };
+    port.wait(1_000);
+    assert!(has_light(&mut port), "that it was found is said once");
+    port.wait(20_000);
+    assert!(has_light(&mut port) && !port.device.shell.is_locked() && port.air.going.is_some());
+    port.press_for(Key::Back, 50);
+    assert_eq!(port.device.screen(), "subghz.listen");
+    assert!(port.air.going.is_some(), "Back is the way back, and does not end it");
 }
 
 #[test]
