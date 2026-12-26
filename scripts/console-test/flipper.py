@@ -19,7 +19,7 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts/emulator"), str(ROOT / "scripts/usb-test")]
 import boot  # noqa: E402
-from computer import Computer  # noqa: E402
+from computer import Computer, Refused  # noqa: E402, F401
 
 MARK = b"oxi link test  1"
 MESSAGES = ROOT / "crates/protocol/tests/old_messages.txt"
