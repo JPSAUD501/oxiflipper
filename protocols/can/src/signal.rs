@@ -99,15 +99,20 @@ impl Bits {
 }
 
 impl Signal {
-    /// The value in this message, or none when it is another message or too short for the signal.
-    pub fn read(&self, message: &Message) -> Option<Amount> {
-        if message.id != self.id {
-            return None;
-        }
-        let raw = self.bits.take(message)?;
+    /// The number in this message, or none when it is another message or too short for the signal.
+    pub fn raw(&self, message: &Message) -> Option<u64> {
+        if message.id == self.id { self.bits.take(message) } else { None }
+    }
+
+    /// What such a number says.
+    pub fn amount(&self, raw: u64) -> Amount {
         let is_negative = self.is_signed && raw >> (self.bits.length - 1) == 1;
         let whole = i128::from(raw) - if is_negative { 1 << self.bits.length } else { 0 };
-        Some(Amount::new(whole, self.factor, self.offset))
+        Amount::new(whole, self.factor, self.offset)
+    }
+
+    pub fn read(&self, message: &Message) -> Option<Amount> {
+        self.raw(message).map(|raw| self.amount(raw))
     }
 
     pub fn has_range(&self) -> bool {
