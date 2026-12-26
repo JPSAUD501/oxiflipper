@@ -75,6 +75,8 @@ pub struct Kept<'b> {
 
 struct Now<'b> {
     lent: Lent,
+    /// What the job took of the header, to say who has it after.
+    parts: Parts,
     told: [Told; EVERY],
     does: [Does<'b>; EVERY],
     /// Until then a level that is not there yet says nothing.
@@ -91,8 +93,8 @@ enum Lent {
     Nothing,
     Comes(Wish),
     Here(Loan),
-    /// Somebody else has them now.
-    TakenAway,
+    /// Somebody else has them now, or had them when this noticed.
+    TakenAway(Taken),
 }
 
 enum Line7 {
@@ -183,6 +185,7 @@ impl<'b> Kept<'b> {
     pub fn new(by: &str, brings: Option<Brings<'b>>) -> Self {
         let now = Now {
             lent: Lent::Nothing,
+            parts: Parts::NOTHING,
             told: [Told::Nothing; EVERY],
             does: [const { Does::Nothing }; EVERY],
             settled_at: Instant::MIN,
@@ -216,7 +219,7 @@ impl<'b> Now<'b> {
     fn look(&mut self, kept: &Kept<'b>) {
         let waker = self.keeper.as_ref();
         match &mut self.lent {
-            Lent::Nothing | Lent::TakenAway => return,
+            Lent::Nothing | Lent::TakenAway(_) => return,
             Lent::Comes(wish) => match wish.look(waker) {
                 Poll::Pending => return,
                 Poll::Ready(Err(_)) => return self.lose(),
@@ -265,7 +268,8 @@ impl<'b> Now<'b> {
     /// Somebody else has the pins from here on.
     fn lose(&mut self) {
         self.let_go();
-        self.lent = Lent::TakenAway;
+        let by = owner::user(self.parts).unwrap_or_default();
+        self.lent = Lent::TakenAway(Taken { by, is_cable: false });
     }
 
     fn let_go(&mut self) {
@@ -411,7 +415,7 @@ impl Pins for &Kept<'_> {
         let wish = ask.lend()?;
         let keeper = {
             let mut now = self.now.borrow_mut();
-            now.lent = Lent::Comes(wish);
+            (now.lent, now.parts) = (Lent::Comes(wish), parts);
             now.keeper.clone()
         };
         self.with(|_| {});
@@ -438,8 +442,6 @@ impl Pins for &Kept<'_> {
                 _ => None,
             });
             match (told, &now.lent) {
-                // It is not at the level that it was told, because somebody else has it.
-                (Some(told), Lent::TakenAway) => !told,
                 (Some(told), Lent::Comes(_)) => told,
                 (Some(told), _) if Instant::now() < now.settled_at => told,
                 _ => edges::is_high(wired(pin)),
@@ -489,6 +491,10 @@ impl Pins for &Kept<'_> {
             let steps = ready!(converter.poll_channel(cx, channel));
             Poll::Ready(Some(Scale::Wide.millivolts(steps) / 10))
         })
+    }
+
+    fn lost(&self) -> Option<Taken> {
+        self.with(|now| if let Lent::TakenAway(taken) = &now.lent { Some(taken.clone()) } else { None })
     }
 
     fn rest(&mut self) {

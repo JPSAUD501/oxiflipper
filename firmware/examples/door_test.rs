@@ -16,7 +16,7 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal}
 use embassy_time::{Duration, Instant, Timer, with_deadline, with_timeout};
 use heapless::Vec;
 use oxiflipper_header::{Bits, Pin, Unread};
-use oxiflipper_ports::{AtDoor, DoorCode};
+use oxiflipper_ports::{AtDoor, DoorCode, DoorNews, Holder, Taken};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
@@ -219,12 +219,20 @@ const LOST: Duration = Duration::from_millis(500);
 /// run.py holds the same one there.
 const KEY: DoorCode = DoorCode { value: 0x01A1_B2C3_D4E5_F68F, bits: 64, is_key: true };
 
+async fn code(door: &mut AtDoor<'_>) -> DoorCode {
+    loop {
+        if let DoorNews::Code(code) = door.news().await {
+            return code;
+        }
+    }
+}
+
 /// Plays it, and gives all that came until long after.
 async fn hear(door: &mut AtDoor<'_>, order: Order) -> Vec<DoorCode, 32> {
     let mut heard = Vec::new();
     ORDER.signal(order);
     let end = Instant::now() + Duration::from_millis(600);
-    while let Ok(code) = with_deadline(end, door.code()).await {
+    while let Ok(code) = with_deadline(end, code(door)).await {
         _ = heard.push(code);
     }
     heard
@@ -271,15 +279,18 @@ async fn try_all(shared: &'static Shared) {
 
         // The script gives the key once this runs.
         let end = Instant::now() + Duration::from_secs(20);
-        let key = with_deadline(end, door.code()).await.ok();
+        let key = with_deadline(end, code(&mut door)).await.ok();
         found.is("a key on the contact", key == Some(KEY));
 
         {
             let other = defmt::unwrap!(Ask::new("other", Parts::pin(Pin::A4)).taking_over(true).lend().ok());
-            found.is("nothing comes once somebody takes a wire", with_timeout(LOST, door.code()).await.is_err());
+            let news = with_timeout(LOST, door.news()).await;
+            let who = Taken { by: Holder::of("other"), is_cable: false };
+            found.is("it says who takes a wire", news == Ok(DoorNews::Taken(who)));
+            found.is("and nothing comes after that", with_timeout(LOST, door.news()).await.is_err());
             found.is("and it lets go", with_timeout(LOST, other).await.is_ok_and(|loan| loan.is_ok()));
         }
-        found.is("it is back when that one is gone", with_timeout(LOST, door.code()).await == Ok(KEY));
+        found.is("it is back when that one is gone", with_timeout(LOST, code(&mut door)).await == Ok(KEY));
 
         let orders = [
             ("26 bits, 1 ms apart", card(0x216_611E, 26, 1_000), None, 8),

@@ -26,6 +26,7 @@ mod air;
 mod card;
 mod clock;
 mod disk;
+mod header;
 mod tasks;
 mod things;
 
@@ -33,6 +34,7 @@ pub use air::{Ear, Emitter, Play};
 pub use card::Card;
 pub use clock::Clock;
 pub use disk::Disk;
+pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Battery, Person, Random, Said, Store};
 
@@ -48,6 +50,7 @@ pub struct Device {
     pub person: Person,
     pub battery: Battery,
     pub disk: Disk,
+    pub header: Header,
 }
 
 impl Device {
@@ -62,6 +65,7 @@ impl Device {
             person: Person::new(),
             battery: Battery::new(),
             disk: Disk::new(),
+            header: Header::default(),
             clock,
         }
     }

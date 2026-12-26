@@ -6,12 +6,12 @@ use core::{
 };
 
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
-use oxiflipper_header::{State, Why};
+use oxiflipper_header::State;
 use oxiflipper_ports::{Fault, Power, Supply};
 use oxiflipper_services::log::Level;
 
 use crate::{
-    header::five_volts::{self, Feed},
+    header::five_volts::{self, Feed, fault},
     log,
     shared::{self, Shared},
     turns::Turn,
@@ -61,19 +61,11 @@ impl Given {
     }
 }
 
-/// The charger that does not do it is the one that cannot, whatever it is busy with.
-const fn fault(why: Why) -> Fault {
-    match why {
-        Why::TooMuchCurrent => Fault::TooMuchCurrent,
-        Why::BatteryLow => Fault::BatteryLow,
-        Why::Charger => Fault::Charging,
-    }
-}
-
 impl Power for Given {
     fn supply(&self) -> Supply {
         self.stop_waiting();
         match five_volts::supply() {
+            State::Off if five_volts::is_coming() => Supply::Comes,
             State::Off => Supply::Off,
             State::FromCable | State::FromBattery => Supply::On,
             State::Failed(why) => Supply::Failed(fault(why)),
@@ -114,14 +106,21 @@ impl Power for Given {
         Poll::Ready(five_volts::millivolts().map(|millivolts| millivolts / 10))
     }
 
-    /// A module that is there keeps them on, because it may live from them.
-    fn set_low_rail(&mut self, is_on: bool) {
+    /// Who needs them has the turn with them. So has the card for a moment, while it is the one that turns them off.
+    fn needs_low_rail(&self) -> bool {
+        self.stop_waiting();
+        LOW_RAIL.lock(|rail| rail.borrow().is_none()) && self.shared.supply.try_take().is_none()
+    }
+
+    fn set_low_rail(&mut self, is_on: bool) -> bool {
         self.stop_waiting();
         LOW_RAIL.lock(|rail| {
             let rail = &mut *rail.borrow_mut();
             if is_on {
                 *rail = None;
-            } else if rail.is_none() {
+                return true;
+            }
+            if rail.is_none() {
                 match self.shared.supply.try_take() {
                     Some(mut supply) => {
                         supply.0.set_low();
@@ -131,7 +130,8 @@ impl Power for Given {
                     None => log::say!(Level::Warning, "header", "somebody needs the 3.3 V, so they stay on"),
                 }
             }
-        });
+            rail.is_some()
+        })
     }
 }
 
