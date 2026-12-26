@@ -18,7 +18,7 @@ mod speaker;
 
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
-    App, Card, Clock, DateTime, Deed, Hours, Language, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
+    App, Card, Clock, DateTime, Deed, Hours, Language, Led, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
 };
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
@@ -72,6 +72,22 @@ impl<A: App> Stage<A> {
     /// Opens it with a file that the person chose elsewhere.
     pub fn with_file(slot: Slot, file: &str, language: Language, turn: Turn) -> Self {
         Self::start(slot, Body::default(), Some(file), language, turn)
+    }
+
+    /// The person types a line for the app in the terminal while it is not open. The device opens it for that, and closes it
+    /// when the answer is whole. An app that has none after a minute is still open.
+    pub fn answer(slot: Slot, line: &str) -> Self {
+        let mut stage = Self::new(slot, Language::English, Turn::Landscape);
+        assert!(stage.news(News::Command(line)), "the app has no command");
+        let is_done = |stage: &Self| stage.done().iter().any(|done| done.act == Act::IsDone);
+        let end = stage.now.wrapping_add(60_000);
+        while !is_done(&stage) && stage.now != end {
+            stage.wait(TICK);
+        }
+        if is_done(&stage) {
+            stage.shell.went_on(Host::leave);
+        }
+        stage
     }
 
     /// Goes through a scene, and stays at its end.
@@ -287,12 +303,17 @@ impl<A: App> Stage<A> {
     pub fn news(&mut self, news: News<'_>) -> bool {
         let now = self.now;
         let mut is_heard = false;
-        self.shell.went_on(|host| {
+        let hear = |host: &mut Host<A>| {
             host.world.now = now;
             let (heard, change) = host.hear(news);
             is_heard = heard;
             change
-        });
+        };
+        match news {
+            // What it sends has to begin with a press, and this one never gets to the app of a locked device.
+            News::Led(Led::Press(_) | Led::Tap(_)) => _ = self.shell.press_in_app(hear),
+            _ => self.shell.went_on(hear),
+        }
         is_heard
     }
 
@@ -307,6 +328,20 @@ impl<A: App> Stage<A> {
     /// All that the app did with the hardware, and when.
     pub fn done(&self) -> &[Done] {
         self.shell.app().world.bench.done()
+    }
+
+    /// All that the app printed in the terminal.
+    pub fn printed(&self) -> String {
+        let prints = |done: &Done| if let Act::Prints(text) = &done.act { Some(text.clone()) } else { None };
+        self.done().iter().filter_map(prints).collect()
+    }
+
+    /// The person types this on the computer, with a program that controls the device.
+    pub fn type_on_computer(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.news(News::Typed(letter));
+        }
+        self.wait(TICK);
     }
 
     /// Whether the app has something to do with this part right now.

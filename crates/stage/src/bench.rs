@@ -11,6 +11,8 @@ mod nfc;
 mod pins;
 mod subghz;
 
+mod led;
+
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     ops::RangeInclusive,
@@ -18,8 +20,9 @@ use std::{
 
 use oxiflipper_kit::{
     Ban, BitShape, Bluetooth, By, CardId, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c, Infrared, Lasts,
-    Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right, Rights,
-    Serial, SerialPort, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
+    Leader, Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid,
+    Right, Rights, Serial, SerialPort, Session, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
+    ccid::Status,
     hid::Report,
     infrared::Message,
     rfid,
@@ -71,6 +74,46 @@ pub struct Bench {
     later: Vec<(u32, News<'static>)>,
     now: u32,
     done: Vec<Done>,
+    /// How many bytes one call takes that prints, or that gives bytes to a computer, a phone or the link. None is all.
+    pub room: Option<usize>,
+    /// What the link has to say to the program of [`Session`], for the app to take.
+    pub for_program: VecDeque<u8>,
+    /// The command that the app answers right now.
+    answering: Option<Answering>,
+    /// The smart card that the app is.
+    card: Slot,
+    pub(crate) led: Leads,
+    /// A program holds a button of the app, so no key comes up that ends what it sends.
+    pub(crate) is_held_by_program: bool,
+}
+
+/// Who gets what is typed in the terminal while the app answers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answering {
+    Nobody,
+    App,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Slot {
+    #[default]
+    Empty,
+    HasCard,
+    /// The computer waits for its answer.
+    Waits,
+}
+
+/// The program that leads the app.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Leads {
+    /// The app lets nobody.
+    #[default]
+    Never,
+    /// Nobody does yet.
+    Not,
+    Listens,
+    /// The program waits for the answer to what it wanted.
+    Waits,
 }
 
 /// What a pin is for.
@@ -156,6 +199,22 @@ pub enum Act {
     /// It turned the 5 V off for so many milliseconds.
     RestartsPower(u32),
     Prints(String),
+    /// It takes the keys of the terminal.
+    TakesKeys,
+    /// Its answer in the terminal is whole.
+    IsDone,
+    /// It lets a program control the device, and carries its bytes.
+    Carries,
+    /// It gave this to the link.
+    Feeds(Vec<u8>),
+    /// It put its smart card in the reader, or took it out.
+    PutsCard(bool),
+    /// What the smart card said.
+    CardSays(Vec<u8>, Status),
+    /// What it told the program that leads it: the number and the text of what went wrong.
+    Tells(Result<(), (u32, String)>),
+    /// A message to that program.
+    Gives(Vec<u8>),
 }
 
 /// What an app does with one part.
@@ -201,6 +260,9 @@ enum Does {
     /// The app drives pins.
     Drives,
     Power,
+    SmartCard,
+    /// It carries the remote control.
+    Carries,
 }
 
 /// What a key began.
@@ -248,6 +310,12 @@ impl Default for Bench {
             uses: HashMap::new(),
             news: VecDeque::new(),
             done: Vec::new(),
+            room: None,
+            for_program: VecDeque::new(),
+            answering: None,
+            card: Slot::Empty,
+            led: Leads::Never,
+            is_held_by_program: false,
         }
     }
 }
@@ -268,11 +336,12 @@ impl Bench {
             if with.keeps { Some(Lasts::UntilStopped) } else { sends }
         };
         // What is held goes out alone.
-        self.uses.values().filter_map(of).max_by_key(|lasts| *lasts != Lasts::WhileHeld)
+        let lasts = self.uses.values().filter_map(of).max_by_key(|lasts| *lasts != Lasts::WhileHeld);
+        lasts.map(|lasts| if self.is_held_by_program { Lasts::UntilStopped } else { lasts })
     }
 
     pub(crate) fn next(&mut self) -> Option<News<'static>> {
-        if self.is_locked && !self.news.iter().any(|news| matches!(news, News::Ended(..) | News::Lost(..))) {
+        if self.is_locked && !self.news.iter().any(|news| matches!(news, News::Ended(..) | News::Lost(..) | News::Interrupted)) {
             return None;
         }
         self.news.pop_front()
@@ -281,6 +350,9 @@ impl Bench {
     pub(crate) fn go_on(&mut self, is_locked: bool, now: u32) {
         if is_locked && !self.is_locked {
             self.leave(Leaves::Lock, now);
+            if self.answering.take().is_some() {
+                self.news.push_back(News::Interrupted);
+            }
         }
         (self.is_locked, self.now) = (is_locked, now);
         let (due, later) = std::mem::take(&mut self.later).into_iter().partition(|(then, _)| now >= *then);
@@ -300,13 +372,14 @@ impl Bench {
         };
         for part in self.parts(ends) {
             let begun = self.uses.get(&part).and_then(|with| with.begun);
-            let is_up = how == Leaves::Back && begun.is_some_and(|begun| begun.lasts == Lasts::WhileHeld);
+            let is_up = how == Leaves::Back && !self.is_held_by_program && begun.is_some_and(|begun| begun.lasts == Lasts::WhileHeld);
             self.end(part, now);
             if let Some(with) = self.uses.get_mut(&part) {
                 with.keeps = false;
             }
             self.news.push_back(News::Ended(part, if is_up { Ending::Whole } else { Ending::Stopped }));
         }
+        self.is_held_by_program = false;
     }
 
     /// The app closed.
@@ -357,7 +430,8 @@ impl Bench {
             }
             News::Connected(part, is_there) => {
                 let is_device =
-                    [Does::Controls, Does::Serial, Does::Own, Does::Works].map(|does| self.does(part, does));
+                    [Does::Controls, Does::Serial, Does::Own, Does::Works, Does::SmartCard]
+                        .map(|does| self.does(part, does));
                 let is_device = matches!(part, Part::Usb | Part::Bluetooth) && is_device.contains(&true);
                 if is_device && is_there {
                     self.connected.insert(part);
@@ -392,7 +466,39 @@ impl Bench {
                 self.pins.get(&pin).is_some_and(|with| matches!(with.does, PinDoes::Hears(_))) && !self.is_locked
             }
             News::Samples(_) => self.is_sampling && !self.is_locked,
-            News::Command(_) => hears(Part::Terminal) == Some(Hears::Commands),
+            News::Command(_) => {
+                let is_free = self.answering.is_none() && hears(Part::Terminal) == Some(Hears::Commands);
+                if is_free {
+                    self.answering = Some(Answering::Nobody);
+                }
+                is_free
+            }
+            News::Interrupted => self.answering.take().is_some(),
+            News::Key(_) => self.answering == Some(Answering::App),
+            News::Typed(_) => !self.is_locked,
+            News::Asleep(part, _) => self.connected.contains(&part),
+            News::Room(Part::Terminal, 0) => self.answering.is_some(),
+            News::Room(Part::Session, 0) => self.does(Part::Session, Does::Carries),
+            News::Room(Part::Serial, channel) => self.has_port(channel) && !self.is_locked,
+            News::Room(part, _) => {
+                self.connected.contains(&part) && (self.does(part, Does::Serial) || self.does(part, Does::Own))
+            }
+            News::CardOn => self.connected.contains(&Part::Usb) && self.card != Slot::Empty,
+            News::CardAsked(_) => {
+                let is_free = self.connected.contains(&Part::Usb) && self.card == Slot::HasCard;
+                if is_free {
+                    self.card = Slot::Waits;
+                }
+                is_free
+            }
+            News::Led(_) => {
+                let is_free = matches!(self.led, Leads::Not | Leads::Listens);
+                if is_free {
+                    self.led = Leads::Waits;
+                }
+                is_free
+            }
+            News::Waiting => self.does(Part::Session, Does::Carries) && !self.for_program.is_empty(),
             _ => false,
         }
     }
@@ -426,6 +532,9 @@ impl Bench {
         if part == Part::Serial {
             self.ports.retain(|_, talks| !*talks);
         }
+        if part == Part::Usb {
+            self.card = Slot::Empty;
+        }
         if self.uses.get_mut(&part).and_then(|with| with.begun.take()).is_some() {
             self.log(now, Act::Ends(part));
         }
@@ -445,6 +554,8 @@ impl Bench {
         match part {
             Part::Serial => self.ports.clear(),
             Part::Pins => self.is_sampling = false,
+            Part::Terminal => self.answering = None,
+            Part::Session => self.for_program.clear(),
             _ => {}
         }
     }
@@ -575,6 +686,14 @@ impl Hardware for Tools<'_> {
     }
 
     fn terminal(&mut self) -> &mut dyn Terminal {
+        self
+    }
+
+    fn session(&mut self) -> &mut dyn Session {
+        self
+    }
+
+    fn leader(&mut self) -> &mut dyn Leader {
         self
     }
 }

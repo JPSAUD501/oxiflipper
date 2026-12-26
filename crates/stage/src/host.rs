@@ -8,7 +8,7 @@ use oxiflipper_design::{
     leap, within,
 };
 use oxiflipper_kit::{
-    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, News, OldFile,
+    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, Led, News, OldFile,
     Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With, file_named, name_of,
 };
 use oxiflipper_ui::{
@@ -17,7 +17,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    bench::{Bench, Tools},
+    bench::{Bench, Leads, Tools},
     body::{Body, Hands},
     computer::{Computer, Tick, Work},
     slot::{Reach, Slot, is_name},
@@ -280,6 +280,11 @@ impl<A: App> Host<A> {
     pub fn new(mut world: World, file: Option<&str>) -> Self {
         world.rights = A::RIGHTS;
         world.bench.named = A::RIGHTS;
+        if A::COMMAND.is_some() {
+            assert!(A::RIGHTS.has(Right::Terminal), "a command takes the right");
+            world.bench.answers_commands();
+        }
+        world.bench.led = if A::IS_LED { Leads::Not } else { Leads::Never };
         world.slot.give_to(A::ABOUT.folder);
         if let Some(OldFile { from, to }) = A::OLD_FILE {
             // It refuses a name that is taken. Whatever else goes wrong, the next time is another chance.
@@ -342,7 +347,32 @@ impl<A: App> Host<A> {
         if self.has_left || !self.world.bench.takes(&news, self.world.age()) {
             return (false, Shown::Stay);
         }
-        (true, self.tell(news))
+        if let News::Typed(letter) = news {
+            return self.letter(letter);
+        }
+        let News::Led(led) = news else { return (true, self.tell(news)) };
+        if let Led::Open(file) = led {
+            self.world.chosen = file_named(file, "", None).ok();
+        }
+        self.world.bench.has_key = self.is_on() && matches!(led, Led::Press(_) | Led::Tap(_));
+        self.world.bench.is_held_by_program |= self.world.bench.has_key;
+        let shown = self.tell(news);
+        self.world.bench.has_key = false;
+        if matches!(led, Led::Release | Led::Tap(_)) {
+            self.world.bench.let_go(self.world.age());
+        }
+        (true, shown)
+    }
+
+    /// The person typed this on a computer.
+    fn letter(&mut self, letter: char) -> (bool, Shown) {
+        let now = self.world.now;
+        match &mut self.asking {
+            _ if self.is_covered.get() => (false, Shown::Stay),
+            Some(Asking { way: Way::Keyboard(keyboard, _), .. }) => (keyboard.type_letter(letter, now), Shown::Moved),
+            Some(_) => (false, Shown::Stay),
+            None => (true, self.tell(News::Typed(letter))),
+        }
     }
 
     fn tell(&mut self, news: News<'_>) -> Shown {
@@ -418,7 +448,7 @@ impl<A: App> Host<A> {
         matches!(&self.asking, Some(Asking { way: Way::Keyboard(..), .. }))
     }
 
-    fn leave(&mut self) -> Shown {
+    pub fn leave(&mut self) -> Shown {
         if !self.has_left {
             self.has_left = true;
             (self.asking, self.is_refused) = (None, false);

@@ -2817,13 +2817,16 @@ name = "oxiflipper-kit"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-ccid",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-hid",
  "oxiflipper-infrared",
+ "oxiflipper-protocol",
  "oxiflipper-rfid",
  "oxiflipper-signal",
  "oxiflipper-subghz",
+ "oxiflipper-terminal",
 ]
 
 [[package]]

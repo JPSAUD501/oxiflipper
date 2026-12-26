@@ -3,7 +3,7 @@
 //! An app with one screen, for what is not about screens.
 
 use oxiflipper_design::{Action, Key, Name, Touch, Turn, View};
-use oxiflipper_kit::{App, Card, Change, Language, News, Rights, Scene, With};
+use oxiflipper_kit::{Answer, App, Card, Change, Command, Language, News, Rights, Scene, With};
 use oxiflipper_stage::{Slot, Stage};
 
 use super::common;
@@ -11,6 +11,8 @@ use super::common;
 /// What such an app does. OK, Left and Right say on the picture that they send, and Up and Down do not.
 pub trait Does: Sized {
     const RIGHTS: Rights;
+    const COMMAND: Option<Command> = None;
+    const IS_LED: bool = false;
 
     fn open(with: &mut With<'_>) -> Self;
 
@@ -28,6 +30,14 @@ pub trait Does: Sized {
     }
 
     fn wake(&mut self, _with: &mut With<'_>) {}
+
+    /// What this key asks the person, and then it does nothing else.
+    fn asks(&mut self, _key: Key) -> Option<Change> {
+        None
+    }
+
+    /// The text that the person wrote.
+    fn answered(&mut self, _text: &str) {}
 }
 
 pub struct Plain<D>(pub D);
@@ -36,6 +46,8 @@ impl<D: Does> App for Plain<D> {
     const ABOUT: oxiflipper_kit::About = common::ABOUT;
     const RIGHTS: Rights = D::RIGHTS;
     const SCENES: &'static [Scene] = &[];
+    const COMMAND: Option<Command> = D::COMMAND;
+    const IS_LED: bool = D::IS_LED;
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
         Self(D::open(with))
@@ -52,16 +64,27 @@ impl<D: Does> App for Plain<D> {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        match touch {
-            _ if is_ok => self.0.key(Key::Ok, with),
-            Touch::Press(key) => self.0.key(key, with),
-            _ => {}
+        let key = match touch {
+            _ if is_ok => Key::Ok,
+            Touch::Press(key) => key,
+            _ => return Change::Progress,
+        };
+        if let Some(asks) = self.0.asks(key) {
+            return asks;
         }
+        self.0.key(key, with);
         Change::Progress
     }
 
     fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
         self.0.back().then_some(Change::Returned)
+    }
+
+    fn answered(&mut self, answer: Answer<'_>, _with: &mut With<'_>) -> Change {
+        if let Answer::Text(text) = answer {
+            self.0.answered(text);
+        }
+        Change::Returned
     }
 
     fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {

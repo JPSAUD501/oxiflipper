@@ -4,8 +4,9 @@ use oxiflipper_signal::{Level, Pulse};
 
 use crate::{
     BitShape, Bluetooth, BluetoothRole, ContactKeys, Drive, Family, Frequency, Hardware, I2c, Infrared, KeyRole, Lasts,
-    Layer, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal, Rfid, Role, Sent, Serial, SerialPort,
+    Layer, Leader, Mistake, Nfc, OneWire, Part, Pin, Pins, Power, Pull, Radio, Refusal, Rfid, Role, Sent, Serial, SerialPort, Session,
     SerialSettings, Shift, Spi, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbRole,
+    ccid::Status,
     hid::Report,
     infrared::Signal,
     rfid::{Card, t5577},
@@ -77,6 +78,14 @@ impl Hardware for NoHardware {
     }
 
     fn terminal(&mut self) -> &mut dyn Terminal {
+        self
+    }
+
+    fn session(&mut self) -> &mut dyn Session {
+        self
+    }
+
+    fn leader(&mut self) -> &mut dyn Leader {
         self
     }
 }
@@ -239,6 +248,14 @@ impl Usb for NoHardware {
     fn answer(&mut self, _: Option<&[u8]>) -> Result<(), Refusal> {
         REFUSED
     }
+
+    fn put_card(&mut self, _: bool) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn answer_card(&mut self, _: &[u8], _: Status) -> Result<(), Refusal> {
+        REFUSED
+    }
 }
 
 impl Bluetooth for NoHardware {
@@ -396,15 +413,43 @@ impl Power for NoHardware {
 }
 
 impl Terminal for NoHardware {
-    fn open(&mut self, _: &'static str) -> Result<(), Refusal> {
+    fn open(&mut self, _: &str) -> Result<(), Refusal> {
         REFUSED
     }
 
-    fn print(&mut self, _: &str) -> Result<(), Refusal> {
+    fn print(&mut self, _: &str) -> Result<usize, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn take_keys(&mut self) -> Result<(), Refusal> {
         REFUSED
     }
 
     fn done(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+}
+
+impl Session for NoHardware {
+    fn open(&mut self) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn feed(&mut self, _: &[u8]) -> Result<usize, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+
+    fn take(&mut self, _: &mut [u8]) -> Result<usize, Refusal> {
+        Err(Refusal::NotPossible)
+    }
+}
+
+impl Leader for NoHardware {
+    fn answer(&mut self, _: Result<(), Mistake<'_>>) -> Result<(), Refusal> {
+        REFUSED
+    }
+
+    fn send(&mut self, _: &[u8]) -> Result<(), Refusal> {
         REFUSED
     }
 }

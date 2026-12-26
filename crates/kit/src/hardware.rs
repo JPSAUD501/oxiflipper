@@ -14,6 +14,9 @@ mod subghz;
 mod terminal;
 mod usb;
 
+mod leader;
+mod session;
+
 pub use bluetooth::{Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService};
 pub use buses::{I2c, OnBus, OneWire, Parity, Power, Serial, SerialPort, SerialSettings, Spi, SpiMode, SpiSettings};
 pub use contact_key::{ContactKey, ContactKeys, KeyRole};
@@ -26,7 +29,12 @@ pub use refusal::{Ban, By, Missing, Refusal};
 pub use rfid::Rfid;
 pub use subghz::{Frequency, Radio, Sent, SubGhz, Tuning};
 pub use terminal::Terminal;
-pub use usb::{DiskIdentity, Endpoint, EndpointKind, Request, Usb, UsbClass, UsbInterface, UsbRole, Way};
+pub use usb::{
+    CARD_ANSWER, DiskIdentity, Endpoint, EndpointKind, Request, SmartCard, Usb, UsbClass, UsbInterface, UsbRole, Way,
+};
+
+pub use leader::{Button, Leader, Led, MESSAGE, Mistake};
+pub use session::Session;
 
 use crate::{Right, Rights};
 
@@ -63,6 +71,8 @@ pub trait Hardware {
     fn one_wire(&mut self) -> &mut dyn OneWire;
     fn power(&mut self) -> &mut dyn Power;
     fn terminal(&mut self) -> &mut dyn Terminal;
+    fn session(&mut self) -> &mut dyn Session;
+    fn leader(&mut self) -> &mut dyn Leader;
 }
 
 /// What an app can use. There is one of each, so an app has it or something else does.
@@ -85,6 +95,8 @@ pub enum Part {
     /// The 5 V on pin 1.
     Power,
     Terminal,
+    /// The remote control of the device, which the app carries.
+    Session,
 }
 
 impl Part {
@@ -99,6 +111,7 @@ impl Part {
                 Rights::NONE.with(Right::Pins)
             }
             Self::Terminal => Rights::NONE.with(Right::Terminal),
+            Self::Session => Rights::NONE.with(Right::Remote),
         }
     }
 }

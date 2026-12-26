@@ -3,7 +3,7 @@
 use oxiflipper_design::{Drawing, LONGEST, Line, Signal, Touch, Turn, View};
 
 use crate::{
-    About, Battery, Clock, Device, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke, Through,
+    About, Battery, Clock, Command, Device, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke, Through,
     Typed, Units,
 };
 
@@ -20,6 +20,14 @@ pub trait App: Sized {
     const OLD_FILE: Option<OldFile> = None;
     /// Every screen it has, and each one again when it is empty, too full or went wrong.
     const SCENES: &'static [Scene];
+    /// What a person can type in the terminal for it, with [`Right::Terminal`](crate::Right::Terminal). The line comes as a
+    /// [`News::Command`](crate::News::Command), without the word. When the app is not open, the device opens it for that one
+    /// line, with no screen, and closes it when it is [`done`](crate::Terminal::done) or the person pressed Ctrl+C. There
+    /// nobody presses a key, so nothing begins that takes one.
+    const COMMAND: Option<Command> = None;
+    /// Whether a program that the person paired can open it and lead it: see [`Leader`](crate::Leader). The device refuses
+    /// that for every other app.
+    const IS_LED: bool = false;
 
     /// `file` is one that the person chose elsewhere, to open with this app. Its name starts with `/`.
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self;

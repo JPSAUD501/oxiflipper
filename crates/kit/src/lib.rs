@@ -25,6 +25,8 @@ mod time;
 mod typing;
 mod words;
 
+mod command;
+
 pub use about::{About, Group, License, Origin};
 pub use app::{Answer, App, Ask, Bytes, Change, OldFile, With};
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
@@ -56,3 +58,16 @@ pub use sound::{NOTES, Note, Pitch, RATES, SAMPLES, Sound};
 pub use time::{Clock, DateTime, Hours, Order, Weekday};
 pub use typing::{End, STROKES, Stroke, Through, Typed};
 pub use words::{Both, Language, Units};
+
+pub use command::{Command, Word};
+pub use hardware::{Button, CARD_ANSWER, Leader, Led, MESSAGE, Mistake, Session, SmartCard};
+/// What a smart card says and hears, for [`UsbRole::SmartCard`].
+pub use oxiflipper_ccid as ccid;
+/// Keys, colors and the cursor, for [`Terminal`].
+pub use oxiflipper_terminal as terminal;
+
+/// The bytes of protobuf, for an app that talks to something that speaks it. A message is a type of the app that takes and
+/// gives its fields one by one.
+pub mod protobuf {
+    pub use oxiflipper_protocol::{Broken, Read, Value, Write, Writer, read};
+}
