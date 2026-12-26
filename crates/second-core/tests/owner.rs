@@ -8,7 +8,7 @@ use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Name, Pace, Pairings, P
 use oxiflipper_hid::BluetoothIdentity;
 use oxiflipper_ports::{Desk, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_second_core::{BeaconOf, Book, Me, START, Sheet, Shelf, Table, Taken, Trouble, Use, Wish};
+use oxiflipper_second_core::{BeaconOf, Book, LeftOn, Me, START, Sheet, Shelf, Table, Taken, Trouble, Use, Wish};
 use oxiflipper_storage::Storage;
 
 const FLIPPER: Address = Address([0x80, 0xE1, 0x26, 1, 2, 3]);
@@ -81,6 +81,38 @@ fn the_beacon_for_finding_goes_on_after_that_of_an_app() {
     assert_eq!(table.beacon(), find);
     table.set_closed(true);
     assert_eq!(table.beacon(), None);
+}
+
+#[test]
+fn only_the_beacon_that_the_person_left_on_comes_back() {
+    let store = Device::new().store;
+    let (first, second) = (beacon(1), beacon(2));
+    let mut left_on = LeftOn::read(&store);
+    assert_eq!((left_on.beacon(), left_on.comes_back()), (None, false));
+
+    // A program has it.
+    left_on.set(first);
+    left_on.keep(&store, false).expect("room");
+    assert_eq!(LeftOn::read(&store).beacon(), None);
+
+    // The person keeps it, and later it is another one.
+    left_on.keep(&store, true).expect("room");
+    assert_eq!(LeftOn::read(&store).beacon(), first);
+    left_on.set(second);
+    left_on.keep(&store, true).expect("room");
+    // The device turns off. The switch of the person stays as it is.
+    left_on.set(None);
+    left_on.keep(&store, true).expect("room");
+    let mut left_on = LeftOn::read(&store);
+    assert_eq!((left_on.beacon(), left_on.comes_back()), (second, true));
+
+    // It is off, and that is tried again until there is room to write it.
+    left_on.set(None);
+    store.set_full(true);
+    assert!(left_on.keep(&store, false).is_err() && left_on.comes_back());
+    store.set_full(false);
+    left_on.keep(&store, false).expect("room");
+    assert_eq!(LeftOn::read(&store).beacon(), None);
 }
 
 /// Does something with the shelf of a device that has its card.

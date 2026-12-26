@@ -14,7 +14,7 @@ use core::{
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::select::{Either4, select4};
 use embassy_sync::{
     blocking_mutex::{Mutex, raw::CriticalSectionRawMutex as Raw},
     signal::Signal,
@@ -22,7 +22,7 @@ use embassy_sync::{
 };
 use embassy_time::{Duration, with_timeout};
 use oxiflipper_bluetooth::{Beacon, RootKeys};
-use oxiflipper_ports::LinkTrouble;
+use oxiflipper_ports::{LinkTrouble, Silent};
 use oxiflipper_second_core::{
     About, BeaconOf, Book, Claim, Device, Known as Paired, Me, Role, Roster, Shelf, Table, Taken, Trouble, Use, Wish,
 };
@@ -54,6 +54,8 @@ struct Now {
     /// Whose role it is that is on.
     given: Option<Claim>,
     battery: Option<(u8, u8)>,
+    /// The second core does not send the one that it was told last.
+    is_beacon_refused: bool,
     has_card: bool,
     is_new_card: bool,
     roster: Roster,
@@ -103,6 +105,7 @@ impl Roles {
             table: Table::new(me),
             given: None,
             battery: None,
+            is_beacon_refused: false,
             has_card: false,
             is_new_card: false,
             roster: Roster::new(),
@@ -156,9 +159,22 @@ impl Roles {
         self.change(|now| now.table.set_beacon(of, beacon));
     }
 
-    /// Whether an app has the beacon, and the one for finding waits.
-    pub fn has_app_beacon(&self) -> bool {
-        self.look(|now| now.table.has_app_beacon())
+    /// Why the beacon of this one does not go out, or would not.
+    pub fn silent(&self, of: BeaconOf) -> Option<Silent> {
+        if matches!(self.bluetooth.now(), State::Broken(_)) {
+            return Some(Silent::NoStack);
+        }
+        self.look(|now| match of {
+            BeaconOf::Find if now.table.has_app_beacon() => Some(Silent::InUse),
+            BeaconOf::Find | BeaconOf::App => now.is_beacon_refused.then_some(Silent::CannotDoIt),
+        })
+    }
+
+    /// Ready when [`Roles::silent`] is another than `known`.
+    pub fn poll_silent(&self, cx: &mut Context<'_>, of: BeaconOf, known: Option<Silent>) -> Poll<Option<Silent>> {
+        self.wait(cx);
+        let silent = self.silent(of);
+        if silent == known { Poll::Pending } else { Poll::Ready(silent) }
     }
 
     /// Takes the radio, by the name that a person reads. See [`Table::take`].
@@ -316,6 +332,7 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
             (now.table.beacon(), now.battery, change)
         });
         if beacon != self.beacon {
+            roles.look(|now| now.is_beacon_refused = false);
             self.giver.beacon(beacon).await;
             self.beacon = beacon;
         }
@@ -333,9 +350,11 @@ impl<D: Fn() -> Stamp> Owner<'_, D> {
         }
 
         roles.wake();
-        match select3(roles.asked.wait(), self.giver.changed(), roles.bluetooth.changed()).await {
-            Either3::First(()) | Either3::Second(_) => {}
-            Either3::Third(sheet) => {
+        let bluetooth = roles.bluetooth;
+        match select4(roles.asked.wait(), self.giver.changed(), bluetooth.beacon_refused(), bluetooth.changed()).await {
+            Either4::First(()) | Either4::Second(_) => {}
+            Either4::Third(()) => roles.look(|now| now.is_beacon_refused = true),
+            Either4::Fourth(sheet) => {
                 self.keep(self.on.book().filter(|_| self.on.keeps_devices()), sheet).await;
                 self.wants_list = true;
             }

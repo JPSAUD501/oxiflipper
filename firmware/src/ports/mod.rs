@@ -2,5 +2,6 @@
 
 //! What a job may ask of the device, over the drivers. Each file is one port of `crates/ports`.
 
+pub mod beacons;
 pub mod files;
 pub mod links;

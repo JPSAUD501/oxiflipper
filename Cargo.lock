@@ -2943,6 +2943,7 @@ dependencies = [
 name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-signal",

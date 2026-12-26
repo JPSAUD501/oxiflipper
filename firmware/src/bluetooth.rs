@@ -140,6 +140,7 @@ pub struct Bluetooth {
     pub sleeps: Signal<Raw, bool>,
     pairings_changed: Signal<Raw, ()>,
     devices: Signal<Raw, Devices>,
+    beacon_refused: Signal<Raw, ()>,
     /// What a test found.
     pub count: Signal<Raw, u32>,
     pub strength: Signal<Raw, i16>,
@@ -160,6 +161,7 @@ impl Bluetooth {
             sleeps: Signal::new(),
             pairings_changed: Signal::new(),
             devices: Signal::new(),
+            beacon_refused: Signal::new(),
             count: Signal::new(),
             strength: Signal::new(),
         }
@@ -201,6 +203,11 @@ impl Bluetooth {
                 return known;
             }
         }
+    }
+
+    /// The second core said no to the beacon that it was told last.
+    pub async fn beacon_refused(&self) {
+        self.beacon_refused.wait().await;
     }
 
     /// Bytes from the phone, as soon as there are some. What was not read when the session ends is gone.
@@ -295,6 +302,8 @@ impl Giver {
     /// It stays from one role to the next.
     pub async fn beacon(&mut self, beacon: Option<Beacon>) {
         self.ask(Ask::Beacon(beacon)).await;
+        // What it said of the one before does not count any more.
+        self.bluetooth.beacon_refused.reset();
     }
 
     /// Who is on the sheet. None when the second core does not say.
@@ -546,6 +555,7 @@ fn pass_on(bluetooth: &Bluetooth, news: News<'_>) {
         }
         News::Counted(count) => bluetooth.count.signal(count),
         News::Strength(dbm) => bluetooth.strength.signal(dbm),
+        News::BeaconRefused => bluetooth.beacon_refused.signal(()),
         News::CodeWanted | News::Broken(_) | News::Received(_) => {}
     }
 }
