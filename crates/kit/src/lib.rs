@@ -36,7 +36,7 @@ mod typing;
 mod words;
 
 pub use about::{About, Group, License, Origin};
-pub use app::{Answer, App, Ask, Bytes, Change, MOST_FACTS, OldFile, With};
+pub use app::{Answer, App, Ask, Bytes, Change, MOST_FACTS, OldFile, With, is_closed_known};
 pub use day::is_day;
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom};
 pub use disk::NewDisk;

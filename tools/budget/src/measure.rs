@@ -10,12 +10,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use oxiflipper_pack::{TARGET, Workspace, run};
+use oxiflipper_pack::{
+    TARGET, Workspace,
+    built::{Function, MEMORY, Program},
+    run,
+    stack::{Depth, Stack},
+};
 use oxiflipper_services::record::guard;
 use serde::{Deserialize, Serialize};
-
-use crate::program::{Function, MEMORY, Program};
-use crate::stack::{Depth, Stack};
 
 /// What the core puts on the stack before a handler runs: 26 words with the ones of the FPU, and one to align them.
 const ENTRY: Depth = Depth { bytes: 27 * 4, is_open: false };

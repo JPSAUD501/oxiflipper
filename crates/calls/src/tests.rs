@@ -603,6 +603,13 @@ fn a_card_with_a_name_that_lies_is_none() {
         assert!(Card::read(&with(old, new)).is_err(), "{new:?}");
     }
     assert!(Card::read(&with("Sample", "Simple")).is_ok());
+
+    // An old file may be in the root of the card with a dot in front, and what is the firmware's never is one.
+    let old = "apps/Games/sample.save";
+    assert!(Card::read(&with(old, ".sample.settings.saved")).is_ok());
+    for new in [".mods/apps/allowed.txt", ".modules-of-the-device"] {
+        assert!(Card::read(&with(old, new)).is_err(), "{new:?}");
+    }
 }
 
 /// Looks at all that goes after a request, as the firmware does.

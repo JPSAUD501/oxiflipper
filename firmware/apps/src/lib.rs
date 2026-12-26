@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Makes a program of an app: its first instruction, its stack, and the calls to the firmware. All that needs `unsafe` on
-//! the app's side is here, so an app has none. `firmware` trusts nothing of it.
+//! Makes a program of an app: its first instruction, and the calls to the firmware. All that needs `unsafe` on the app's
+//! side is here, so an app has none. `firmware` trusts nothing of it.
+//!
+//! With `every`, all apps of `crates/apps` are in it. `cargo apps` makes one static library of that and links each app from
+//! there by its own name, so nothing of another app is in a package, and the slow half of the work is done once.
 
 #![no_std]
 #![allow(unsafe_code)]
@@ -25,8 +28,11 @@ pub struct Own<T>(UnsafeCell<MaybeUninit<T>>);
 unsafe impl<T> Sync for Own<T> {}
 
 impl<T> Own<T> {
-    #[expect(clippy::new_without_default, reason = "it is only for a static")]
-    pub const fn new() -> Self {
+    pub const fn new(what: T) -> Self {
+        Self(UnsafeCell::new(MaybeUninit::new(what)))
+    }
+
+    const fn anything() -> Self {
         Self(UnsafeCell::new(MaybeUninit::uninit()))
     }
 
@@ -38,7 +44,7 @@ impl<T> Own<T> {
 /// The firmware finds it right behind the stack.
 #[used]
 #[unsafe(link_section = ".bss.app_desk")]
-static DESK_MEMORY: Own<[u8; DESK]> = Own::new();
+static DESK_MEMORY: Own<[u8; DESK]> = Own::anything();
 
 struct Outside {
     desk: &'static mut [u8; DESK],
@@ -69,11 +75,12 @@ pub fn run<A: App, const ROOM: usize>(
     inside: &'static Own<Inside<A>>,
     room: &'static Own<[u8; ROOM]>,
 ) -> ! {
-    // SAFETY: this is called once, when the program begins, so nobody else has either. The desk has a message, or zeros, and
-    // both are bytes.
-    let (inside, desk) = unsafe { ((*inside.0.get()).write(Inside::new()), (*DESK_MEMORY.0.get()).assume_init_mut()) };
-    // SAFETY: the same holds for the room, which has zeros.
-    let room = unsafe { (*room.0.get()).assume_init_mut() };
+    // SAFETY: this is called once, when the program begins, so nobody else has any of them. Two have a value from the start,
+    // and the desk has a message, or zeros, and both are bytes.
+    let (inside, room, desk) = unsafe {
+        let desk = (*DESK_MEMORY.0.get()).assume_init_mut();
+        ((*inside.0.get()).assume_init_mut(), (*room.0.get()).assume_init_mut(), desk)
+    };
     let mut outside = Outside { desk };
     let mut length = length;
     loop {
@@ -84,8 +91,8 @@ pub fn run<A: App, const ROOM: usize>(
     }
 }
 
-#[doc(hidden)]
-pub fn panic(info: &PanicInfo<'_>) -> ! {
+#[panic_handler]
+fn panic(info: &PanicInfo<'_>) -> ! {
     match info.location() {
         Some(at) => fail(at.file(), Some(at.line())),
         None => fail("", None),
@@ -170,42 +177,56 @@ const fn put<'a>(into: &'a mut [u8], bytes: &[u8]) -> &'a mut [u8] {
     rest
 }
 
-/// Makes a program the app of this type. The number is how much stack it gets, in bytes.
+/// Makes a program of the app of this type. The name is what `cargo apps` calls it until it has read its card, and nothing
+/// else in the library ends with `.app`. How much stack it gets is not said here, because that is counted in what the
+/// compiler made of it.
 #[macro_export]
 macro_rules! app {
-    ($app:ty, stack: $stack:literal) => {
-        #[used]
-        #[unsafe(link_section = ".app_card")]
-        static CARD: $crate::Written = $crate::Written::of::<$app>(env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_AUTHORS"));
+    ($name:ident, $app:ty) => {
+        const _: () = {
+            #[used]
+            #[unsafe(link_section = concat!(".app_card.", stringify!($name)))]
+            static CARD: $crate::Written =
+                $crate::Written::of::<$app>(env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_AUTHORS"));
 
-        #[used]
-        #[unsafe(link_section = ".app_notice")]
-        static NOTICE: [u8; $crate::notice::<$app>().len()] = $crate::bytes($crate::notice::<$app>());
+            #[used]
+            #[unsafe(link_section = concat!(".app_notice.", stringify!($name)))]
+            static NOTICE: [u8; $crate::notice::<$app>().len()] = $crate::bytes($crate::notice::<$app>());
 
-        #[used]
-        #[unsafe(link_section = ".app_files")]
-        static FILES: [u8; $crate::shipped_length::<$app>()] = $crate::shipped::<$app, _>();
+            #[used]
+            #[unsafe(link_section = concat!(".app_files.", stringify!($name)))]
+            static FILES: [u8; $crate::shipped_length::<$app>()] = $crate::shipped::<$app, _>();
 
-        #[used]
-        #[unsafe(link_section = ".bss.app_stack")]
-        static STACK: $crate::Own<[u8; $stack]> = $crate::Own::new();
-
-        #[unsafe(naked)]
-        #[unsafe(no_mangle)]
-        #[unsafe(link_section = ".head")]
-        extern "C" fn app_begins() -> ! {
-            core::arch::naked_asm!("b.w {run}", run = sym run)
-        }
-
-        extern "C" fn run(length: usize) -> ! {
-            static INSIDE: $crate::Own<$crate::Inside<$app>> = $crate::Own::new();
+            static INSIDE: $crate::Own<$crate::Inside<$app>> = $crate::Own::new($crate::Inside::new());
+            #[unsafe(link_section = ".bss.app_room")]
             static ROOM: $crate::Own<[u8; <$app as $crate::App>::ROOM]> = $crate::Own::zeros();
-            $crate::run(length, &INSIDE, &ROOM)
-        }
 
-        #[panic_handler]
-        fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
-            $crate::panic(info)
-        }
+            #[unsafe(naked)]
+            #[unsafe(export_name = concat!(stringify!($name), ".app"))]
+            #[unsafe(link_section = concat!(".head.", stringify!($name)))]
+            extern "C" fn begins() -> ! {
+        core::arch::naked_asm!("b.w {run}", run = sym run)
+            }
+
+            extern "C" fn run(length: usize) -> ! {
+                $crate::run(length, &INSIDE, &ROOM)
+            }
+        };
     };
+}
+
+/// Where the desk is, which is where the stack ends. Only an app that is up to no good needs to know.
+#[doc(hidden)]
+pub fn desk() -> usize {
+    (&raw const DESK_MEMORY).addr()
+}
+
+#[cfg(feature = "every")]
+mod every {
+    macro_rules! programs {
+        ($($name:ident, $app:ty;)+) => {
+            $(crate::app!($name, $app);)+
+        };
+    }
+    oxiflipper_apps::every_app!(programs);
 }

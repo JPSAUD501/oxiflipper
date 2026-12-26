@@ -306,23 +306,24 @@ impl App for GeometryFlip {
         Scene { name: "how to make one", card: LEVELS, steps: &[Step::Press(Key::Up), OK] },
     ];
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
-            level: Level::empty(),
-            name: None,
-            run: Run::new(),
-            state: State::Home,
-            stepped: with.now,
-            is_held: false,
-            tries: 0,
-            best: 0,
-            home: 0,
-            has_no_home: file.is_some(),
-        };
+    const CLOSED: Option<Self> = Some(Self {
+        level: Level::empty(),
+        name: None,
+        run: Run::new(),
+        state: State::Home,
+        stepped: 0,
+        is_held: false,
+        tries: 0,
+        best: 0,
+        home: 0,
+        has_no_home: false,
+    });
+
+    fn begin(&mut self, file: Option<&str>, with: &mut With<'_>) {
+        (self.stepped, self.has_no_home) = (with.now, file.is_some());
         if let Some(file) = file {
-            app.load(file, with);
+            self.load(file, with);
         }
-        app
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {

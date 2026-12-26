@@ -14,7 +14,7 @@ use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
     Answer as Known, App, Ask, BatteryDetails, Block, Bytes, Change, Crypt, Deed, Device, Entry, Fact, Files, Glow,
     Language, LogLevel, MOST_FACTS, Modules, NoKey, NoRandom, Note, Over, Part, Random, Rgb, Right, SAMPLES, STROKES,
-    Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name,
+    Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name, is_closed_known,
 };
 
 use crate::{
@@ -39,7 +39,9 @@ pub struct TooMuch;
 
 /// Runs an [`App`] on its side: from what the firmware called it for to what it says. The app itself knows nothing of it.
 pub struct Inside<A> {
+    /// Also there before it is open, when it is an [`App::CLOSED`].
     app: Option<A>,
+    is_open: bool,
     random: Random,
 }
 
@@ -51,7 +53,7 @@ impl<A: App> Default for Inside<A> {
 
 impl<A: App> Inside<A> {
     pub const fn new() -> Self {
-        Self { app: None, random: Random::new(0) }
+        Self { app: A::CLOSED, is_open: false, random: Random::new(0) }
     }
 
     /// Does what the message on the desk is about, and leaves what the app has to say there. It says how long that is.
@@ -70,6 +72,10 @@ impl<A: App> Inside<A> {
             desk[..length].fill(0);
         }
 
+        // It opens once, and may be asked what a card is before that.
+        if self.is_open == matches!(event, Kept::Open { .. }) && !matches!(event, Kept::Explain) {
+            return Err(TooMuch);
+        }
         let app = &mut self.app;
         if let (Some(app), Some(reached)) = (&*app, reached) {
             app.show(language, &mut |view| {
@@ -104,7 +110,14 @@ impl<A: App> Inside<A> {
         };
         let (app, did) = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
-                (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))
+                self.is_open = true;
+                let file = has_file.then_some(word.as_str());
+                if const { !is_closed_known::<A>() } {
+                    open(app, file, with);
+                } else if let Some(app) = app {
+                    begin(app, file, with);
+                }
+                (app.as_ref().ok_or(TooMuch)?, Some(Change::Opened))
             }
             (Kept::Explain, _) => return Ok(explain::<A>(&word, with, firmware)),
             (_, None) => return Err(TooMuch),
@@ -219,6 +232,17 @@ impl Event<'_> {
             Event::Pulses { part, most } => Kept::Pulses { part, most },
         })
     }
+}
+
+/// Apart from the rest, as all of these are, so that what one of them needs of the stack is not below the others too.
+#[inline(never)]
+fn open<A: App>(place: &mut Option<A>, file: Option<&str>, with: &mut With<'_>) {
+    *place = Some(A::open(file, with));
+}
+
+#[inline(never)]
+fn begin<A: App>(app: &mut A, file: Option<&str>, with: &mut With<'_>) {
+    app.begin(file, with);
 }
 
 /// None when the app is over.

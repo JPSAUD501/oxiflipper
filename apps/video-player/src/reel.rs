@@ -142,20 +142,28 @@ pub struct Reel {
 }
 
 impl Reel {
-    pub fn open(files: &mut dyn Files, name: &str) -> Result<Self, Wrong> {
+    /// Before a video is open.
+    pub const EMPTY: Self = Self {
+        video: Video { frames: 0, width: 0, height: 0, chunk: 1, rate: 1, times: 1, every: 1 },
+        ahead: Ahead::new(0, 0),
+        pictures: [Picture { frame: None, bits: [0; PICTURE] }; WAITING],
+        shown: 0,
+        frame: 0,
+        given: 0,
+        last: 128,
+        heard: None,
+        is_whole: false,
+        trouble: None,
+    };
+
+    /// When it is no video, the one that was open is as it was. [`Reel::go_to`] is what comes next.
+    pub fn open(&mut self, files: &mut dyn Files, name: &str) -> Result<(), Wrong> {
         let video = Video::open(files, name)?;
-        Ok(Self {
-            video,
-            ahead: Ahead::new(video.place(0), video.place(video.frames)),
-            pictures: [Picture { frame: None, bits: [0; PICTURE] }; WAITING],
-            shown: 0,
-            frame: 0,
-            given: 0,
-            last: 128,
-            heard: None,
-            is_whole: false,
-            trouble: None,
-        })
+        self.video = video;
+        self.ahead.open(video.place(0), video.place(video.frames));
+        self.pictures.iter_mut().for_each(|picture| picture.bits.fill(0));
+        (self.last, self.heard, self.trouble) = (128, None, None);
+        Ok(())
     }
 
     pub fn is_playing(&self) -> bool {

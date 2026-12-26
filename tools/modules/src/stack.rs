@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::program::{Function, Program};
+use crate::built::{Function, Program};
 
 /// How much one function takes for itself, and whom it calls.
 #[derive(Default, Debug, PartialEq, Eq)]

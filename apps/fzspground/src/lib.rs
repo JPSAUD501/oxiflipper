@@ -81,10 +81,11 @@ impl Scenery for Playground {
     const CHOICES: &'static [Choice] = Choice::ALL;
     const OTHER: Option<Both<&'static str>> = Some(Both { english: "New planets", portuguese: "Outro mapa" });
 
-    fn open(with: &mut With<'_>) -> Self {
-        let options = Options::read(with.files);
-        let space = Space::new(&options, with.random);
-        Self { options, space }
+    const CLOSED: Self = Self { options: Options::FIRST, space: Space::EMPTY };
+
+    fn open(&mut self, with: &mut With<'_>) {
+        self.options = Options::read(with.files);
+        self.space.place_planets(&self.options, with.random);
     }
 
     fn name(choice: Choice) -> Both<&'static str> {
@@ -105,7 +106,8 @@ impl Scenery for Playground {
 
     fn reset(&mut self, random: &mut Random) {
         self.options = Options::FIRST;
-        self.space = Space::new(&self.options, random);
+        self.space.clear();
+        self.space.place_planets(&self.options, random);
     }
 
     fn other(&mut self, random: &mut Random) {

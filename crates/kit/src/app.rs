@@ -26,8 +26,24 @@ pub trait App: Sized {
     /// The files that come with it, which are not in memory while it runs.
     const FILES: &'static [Shipped] = &[];
 
+    /// What it is before it opens, for an app that keeps more than a few kilobytes, together with [`App::begin`].
+    ///
+    /// Whatever [`App::open`] gives back is on the stack before it is in its place, two or three times over, and that stack
+    /// is a part of the app's memory for as long as it is open. This is in its place from the start.
+    const CLOSED: Option<Self> = None;
+
     /// `file` is one that the person chose elsewhere, to open with this app. Its name starts with `/`.
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self;
+    ///
+    /// An app has this one, or [`App::CLOSED`] and [`App::begin`].
+    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
+        const { assert!(is_closed_known::<Self>(), "an app has `open`, or `CLOSED` and `begin`") };
+        let Some(mut app) = Self::CLOSED else { unreachable!() };
+        app.begin(file, with);
+        app
+    }
+
+    /// Opens the app that [`App::CLOSED`] is, with the file of [`App::open`]. It is called once, before anything else.
+    fn begin(&mut self, _file: Option<&str>, _with: &mut With<'_>) {}
 
     /// Gives what is on the screen to `show`, once. It may be asked at any time, so it changes nothing.
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>));
@@ -143,6 +159,14 @@ pub trait App: Sized {
     /// The app is not open for this. It has at most [`MOST_FACTS`] facts, with about 900 bytes of words together, and what
     /// is more is left out. Only the file is there: every use of the [`Hardware`] is refused.
     fn explain(_file: &str, _with: &mut With<'_>, _tell: &mut dyn FnMut(Fact<'_>)) {}
+}
+
+/// Whether the app has an [`App::CLOSED`].
+pub const fn is_closed_known<A: App>() -> bool {
+    let closed = A::CLOSED;
+    let is_known = closed.is_some();
+    core::mem::forget(closed);
+    is_known
 }
 
 /// How many facts [`App::explain`] can give.

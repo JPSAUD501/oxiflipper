@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Align, Area, Canvas, Content, Drawing, LINE, Line, Message, NUMERAL_HEIGHT, Picture, Progress, ROW, View,
+    Action, Align, Area, Canvas, Content, Drawing, LINE, Line, Message, NUMERAL_HEIGHT, Picture, Progress, View,
     Weight, drawing, numerals_width, wrap,
 };
 
@@ -40,7 +40,6 @@ const PAIR: i32 = 16;
 /// Between the digits and what is over or under them.
 const AIR: i32 = 3;
 
-/// The digits are in the place of what a message has in its middle.
 const NOTHING: Drawing = drawing!(".");
 
 /// What the keys do, for whoever draws all that is over it.
@@ -59,22 +58,9 @@ impl Keys<'_> {
         // The bar of a time that runs would have a glint, and that stands still in a package, where a drawing crosses as the
         // dots of one moment. The digits already say that it goes on.
         let progress = percent.map(Progress::Paused);
+        // What the app draws is in the place of what a message has in its middle.
         let message = Message { picture: Picture::Large(&NOTHING), heading: "", body: "", progress };
-        View { action, back, more, right, ..View::new(title, Content::Message(message)) }.draw(canvas);
-
-        let mut area = canvas.area();
-        if !title.is_empty() {
-            area.take_top(wrap(title, area.width - 4, Weight::Bold).count() as i32 * LINE + 2);
-        }
-        let lines = [action.is_some(), back.is_some(), more.is_some(), right.is_some()];
-        let lines = lines.into_iter().map(i32::from).sum::<i32>();
-        if lines > 0 {
-            area.take_bottom(1 + ROW * if canvas.is_portrait() { lines } else { 1 });
-        }
-        if percent.is_some() {
-            area.take_bottom(ROW - 1);
-        }
-        area
+        View { action, back, more, right, ..View::new(title, Content::Message(message)) }.draw_around(canvas)
     }
 }
 

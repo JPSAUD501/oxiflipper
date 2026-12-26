@@ -246,11 +246,11 @@ impl App for Tasks {
         },
     ];
 
-    fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut new =
-            Self { lists: Lists::default(), kind: Kind::ToDo, selected: 0, screen: Screen::List, asked: None };
-        new.load(with);
-        new
+    const CLOSED: Option<Self> =
+        Some(Self { lists: Lists::EMPTY, kind: Kind::ToDo, selected: 0, screen: Screen::List, asked: None });
+
+    fn begin(&mut self, _file: Option<&str>, with: &mut With<'_>) {
+        self.load(with);
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {

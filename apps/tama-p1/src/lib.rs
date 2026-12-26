@@ -430,29 +430,32 @@ impl App for Tamagotchi {
 
     const SCENES: &'static [Scene] = scenes::ALL;
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
+    const CLOSED: Option<Self> = Some(Self {
+        rom: Rom::EMPTY,
+        toy: Toy::new(0),
+        voice: Voice::new(),
+        screen: Screen::Waiting(Waiting::NoRom),
+        selected: 0,
+        shown: Picture::EMPTY,
+        layout: Layout::Big,
+        turn: Turn::Landscape,
+        down: 0,
+        tapped: None,
+        saved: Saved::NotYet,
+        on_card: (None, Layout::Big),
+        tried: 0,
+        called: None,
+    });
+
+    fn begin(&mut self, file: Option<&str>, with: &mut With<'_>) {
         let layout = save::open_layout(with.files);
-        let mut app = Self {
-            rom: Rom::EMPTY,
-            toy: Toy::new(with.now),
-            voice: Voice::new(),
-            screen: Screen::Waiting(Waiting::NoRom),
-            selected: 0,
-            shown: Picture::EMPTY,
-            layout,
-            turn: with.turn,
-            down: 0,
-            tapped: None,
-            saved: Saved::NotYet,
-            on_card: (None, layout),
-            tried: with.now,
-            called: None,
-        };
+        (self.layout, self.on_card.1) = (layout, layout);
+        (self.turn, self.tried) = (with.turn, with.now);
+        self.toy.go_on_from(with.now);
         match file {
-            Some(file) => app.take_rom(file, with),
-            None => app.start(with),
+            Some(file) => self.take_rom(file, with),
+            None => self.start(with),
         };
-        app
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {

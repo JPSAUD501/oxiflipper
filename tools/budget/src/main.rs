@@ -15,8 +15,6 @@
 
 mod measure;
 mod parts;
-mod program;
-mod stack;
 mod table;
 
 use std::env;
@@ -26,8 +24,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use measure::{Measure, Programs};
+use oxiflipper_pack::number;
 use oxiflipper_rescue::{PAGE, Page};
-use table::number;
 
 /// What happens when the firmware is larger than its limits. The first one that has the skeleton of the platform in it is
 /// not linked yet, and after that this is `Gate::Fails`. Until then the stack is over its limit on paper: the start of

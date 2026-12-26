@@ -499,24 +499,26 @@ impl App for Pinball0 {
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
-            screen: Screen::Menu,
-            settings: settings::read(with.files).unwrap_or(Settings::FIRST),
-            menu: 0,
-            chosen: Table::Ours(0),
-            game: Game::new(),
-            best: 0,
-            kept: 0,
-            trouble: None,
-            next: with.now,
-            touched: with.now,
-            heard: None,
-        };
+    const CLOSED: Option<Self> = Some(Self {
+        screen: Screen::Menu,
+        settings: Settings::FIRST,
+        menu: 0,
+        chosen: Table::Ours(0),
+        game: Game::new(),
+        best: 0,
+        kept: 0,
+        trouble: None,
+        next: 0,
+        touched: 0,
+        heard: None,
+    });
+
+    fn begin(&mut self, file: Option<&str>, with: &mut With<'_>) {
+        self.settings = settings::read(with.files).unwrap_or(Settings::FIRST);
+        (self.next, self.touched) = (with.now, with.now);
         if let Some(file) = file {
-            app.load(Table::Card(line(file)), with);
+            self.load(Table::Card(line(file)), with);
         }
-        app
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
