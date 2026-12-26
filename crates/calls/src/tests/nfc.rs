@@ -120,7 +120,7 @@ fn what_version_1_says_of_cards_stays_as_it_is() {
         let messages: Vec<&[u8]> = messages.iter().map(Vec::as_slice).collect();
         sha256(&messages)[..4].iter().map(|byte| format!("{byte:02x}")).collect::<String>()
     });
-    let known = ["649231ab", "8a663993", "8e319559"];
+    let known = ["0f91a34b", "b1f49bd2", "8e319559"];
     assert_eq!(found, known, "what it asks for and hears, and what comes after a step");
 }
 

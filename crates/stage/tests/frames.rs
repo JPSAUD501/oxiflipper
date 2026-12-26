@@ -22,7 +22,7 @@ const PASSWORD: [u8; 4] = [1, 2, 3, 4];
 #[derive(Default)]
 struct Secrets {
     lite: Option<(Result<(), Trouble>, felica::Trust)>,
-    slix: Option<(Result<(), Trouble>, Option<[u8; 4]>)>,
+    slix: Option<Result<Option<[u8; 4]>, Trouble>>,
     refused: Vec<Refusal>,
 }
 
@@ -42,7 +42,7 @@ impl Secrets {
         let opening = slix::Opening::with(&passwords);
         let mut reader = slix::Reader::looking_for(opening, slix::Reading::new(&mut card, &mut slix));
         while !with.hardware.nfc().run(&mut reader)? {}
-        self.slix = reader.result().map(|result| (result, reader.identity().and_then(|tag| tag.password)));
+        self.slix = reader.result().map(|result| result.map(|()| reader.identity().and_then(|tag| tag.password)));
         Ok(())
     }
 }
@@ -114,7 +114,7 @@ fn a_secret_of_the_person_reads_the_card_that_it_is_for() {
     assert_eq!(stage.app().0.lite, Some((Ok(()), felica::Trust::LoggedIn)));
     stage.change_bench(|bench| bench.near = vec![(Technology::V, Box::new(hidden_slix()))]);
     stage.press(Key::Down);
-    assert_eq!(stage.app().0.slix, Some((Ok(()), Some(PASSWORD))));
+    assert_eq!(stage.app().0.slix, Some(Ok(Some(PASSWORD))));
 }
 
 /// OK reads an ST25TB, some frames each time that it is woken.

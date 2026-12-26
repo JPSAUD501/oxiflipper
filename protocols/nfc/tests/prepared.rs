@@ -37,6 +37,10 @@ fn the_longest_start_that_fits_has_the_answer() {
     assert_eq!(says(&mut card, &[2, 0x20, 1, 5]), Some(odd));
     assert_eq!(card.prepare(&[2, 0x20], Some(&frame(&[7]))), Ok(()));
     assert_eq!(says(&mut card, &[2, 0x20, 1, 5]), Some(frame(&[7])));
+
+    // The end of a frame alone is a question in ISO15693, and the start of one alone is an answer.
+    assert_eq!(card.prepare(&[], Some(&Frame::new())), Ok(()));
+    assert_eq!(says(&mut card, &[]), Some(Frame::new()));
 }
 
 #[test]

@@ -118,7 +118,7 @@ crosses_as!(Request<'a> {
     19 => RandomBytes { most },
     20 => Tell(deed),
     21 => Make { name, size },
-    22 => Nfc(request),
+    40 => Nfc(request),
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });

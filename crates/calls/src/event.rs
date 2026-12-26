@@ -98,8 +98,8 @@ crosses_as!(Event<'a> {
     8 => ClockSet,
     9 => Samples,
     10 => Strokes { from, most },
-    11 => Nfc(news),
-    12 => Explain { file },
+    40 => Nfc(news),
+    41 => Explain { file },
 });
 
 crosses_as!(Answer<'a> {

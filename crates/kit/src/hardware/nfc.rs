@@ -93,6 +93,7 @@ pub trait Nfc {
     /// For [`Role::Frames`]: gets the answer ready for every frame that starts with these bytes. It goes out just as it is,
     /// so the app adds the checksum. It takes the place of the one before for the same start, and with none the card is
     /// silent there again. The longest start that fits counts, and an empty one fits everything.
+    /// For ISO15693 a frame with nothing in it is only the end of one from a reader, and only the start of one from a card.
     ///
     /// Together they have about 1,000 bytes. One that has no room is [`Refusal::NotPossible`].
     fn prepare(&mut self, start: &[u8], answer: Option<&nfc::Frame>) -> Result<(), Refusal>;
