@@ -453,6 +453,7 @@ impl<'m> Memory<'m> {
         self.value(ROOTS + root as usize)
     }
 
+    #[inline(never)]
     pub fn set_root(&mut self, root: Root, value: Value) {
         self.set_word(ROOTS + root as usize, value.to_bits());
     }
@@ -572,6 +573,11 @@ impl<'m> Memory<'m> {
         if let Some(place) = self.words.as_flattened_mut().get_mut(at) {
             *place = byte;
         }
+    }
+
+    /// Writes a new block from its start.
+    pub fn write_block(&mut self, block: u16, bytes: &[u8]) {
+        self.write(self.start(block), bytes);
     }
 
     pub fn write(&mut self, at: usize, bytes: &[u8]) {

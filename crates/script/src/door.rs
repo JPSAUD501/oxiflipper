@@ -458,7 +458,7 @@ impl Values for Machine<'_> {
         self.make(|machine| {
             let buffer = machine.new_buffer(bytes.len())?;
             if let Some(block) = buffer.as_block() {
-                machine.memory.bytes_mut(block).copy_from_slice(bytes);
+                machine.memory.write_block(block, bytes);
             }
             Ok(buffer)
         })

@@ -118,7 +118,7 @@ impl Machine<'_> {
             [byte] => Ok(Value::byte(*byte)),
             _ => {
                 let block = self.memory.allocate(Shape::Text, text.len())?;
-                self.memory.bytes_mut(block).copy_from_slice(text);
+                self.memory.write_block(block, text);
                 Ok(Value::block(block))
             }
         }
@@ -152,7 +152,7 @@ impl Machine<'_> {
                     let to = self.memory.span(block).start + piece.start;
                     self.memory.copy_piece(span.start + piece.start..span.start + piece.end, to);
                 }
-                Some(Place::Fixed(text)) => self.memory.bytes_mut(block).copy_from_slice(text),
+                Some(Place::Fixed(text)) => self.memory.write_block(block, text),
                 None => {}
             }
             self.memory.add_work(piece.len() / COMPARED);
@@ -346,7 +346,7 @@ impl Machine<'_> {
             return Ok(Value::int(whole as i32));
         }
         let block = self.memory.allocate(Shape::Number, 8)?;
-        self.memory.bytes_mut(block).copy_from_slice(&number.to_le_bytes());
+        self.memory.write_block(block, &number.to_le_bytes());
         Ok(Value::block(block))
     }
 
