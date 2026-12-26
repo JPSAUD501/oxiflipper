@@ -529,6 +529,19 @@ impl Play {
         }
     }
 
+    /// A step that ends by itself may take longer than [`Self::SEEN`], and no key counts right after the one that follows
+    /// came.
+    fn settle(&mut self) {
+        const SETTLED: u32 = 400;
+        for _ in 0..10 {
+            let before = self.read();
+            self.wait(SETTLED);
+            if self.read() == before {
+                return;
+            }
+        }
+    }
+
     /// Nobody but the person does anything any more, and no job ends by itself. Only one Back may be for the program.
     fn go_home(&mut self) {
         const MOST: usize = 12;
@@ -536,6 +549,7 @@ impl Play {
         self.wait(Self::SEEN);
         for at in 0..MOST {
             self.finish();
+            self.settle();
             let before = self.read();
             // The device starts again.
             if self.shell.app().nature().says == Says::Critical {

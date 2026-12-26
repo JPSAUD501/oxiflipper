@@ -1010,7 +1010,10 @@ impl Area for Subghz {
             _ => None,
         };
         let look = || {
-            let about = self.about().filter(|_| self.facts().is_none() || self.is_old)?;
+            // A lesson has no time for it, and shows nothing that a sending changes.
+            let is_lesson =
+                matches!(place.screen, Screen::Teach(_) | Screen::Worked(_) | Screen::DidNotWork(_) | Screen::Taught);
+            let about = self.about().filter(|_| self.facts().is_none() || self.is_old && !is_lesson)?;
             Some(Work::Open { what: self.what(about)? })
         };
         let goes_on = || match self.goes_on()? {

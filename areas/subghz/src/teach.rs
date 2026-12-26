@@ -7,8 +7,8 @@ use core::iter::successors;
 use core::num::NonZeroU32;
 
 use oxiflipper_design::{
-    Action, Battery, Content, Found as Choices, Gauge, Icon, Key, Line, List, Message, Name, Picture, Progress, Question, Row, Signal,
-    Status, View,
+    Action, Battery, Content, Found as Choices, Gauge, Icon, Key, Line, List, Message, Name, Picture, Progress,
+    Question, Row, Signal, Status, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, End, Language, Shown, Sight, Step, words::common};
@@ -43,7 +43,7 @@ const DID_IT_WORK: Both = Both("Did it work?", "Funcionou?");
 const YES: Both = Both("Yes", "Sim");
 const TAUGHT: Both = Both("It is taught", "Cadastrado");
 const BE_QUICK: Both = Both("There are only seconds between the steps", "São poucos segundos entre os passos");
-const FROM_THE_START: Both = Both("From the start", "Do começo");
+const FROM_THE_START: Both = Both("Start over", "Do começo");
 
 /// Where the person is in a lesson.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -141,10 +141,11 @@ impl Stage {
         (next < self.lesson.tasks().len()).then_some(stage)
     }
 
-    /// None before the first one.
+    /// None before the first one. A step that ends by itself is no place to go back to: it would lead right here again.
     pub fn before(self) -> Option<Self> {
         let last = Self::at(self.lesson, self.group().0.checked_sub(1)? as u8, self.seed);
-        Some(Self { at: last.group().0 as u8, ..last })
+        let before = Self { at: last.group().0 as u8, ..last };
+        if before.does() == Does::Waits { before.before() } else { Some(before) }
     }
 }
 
@@ -235,7 +236,11 @@ impl Subghz {
 
     /// The seconds are over, or the person does not want to wait for them.
     fn end_wait(&mut self, stage: Stage) -> Step {
-        if stage.does() == Does::Waits { self.go_on(stage) } else { self.go_to_stage(Stage { has_paused: true, ..stage }) }
+        if stage.does() == Does::Waits {
+            self.go_on(stage)
+        } else {
+            self.go_to_stage(Stage { has_paused: true, ..stage })
+        }
     }
 
     /// Right goes on from what was sent. Every other arrow would only be a way to lose the step.
@@ -577,7 +582,8 @@ impl Subghz {
         let task = stage.task();
         let (length, times) = (1000 * u32::from(task.seconds()), u32::from(stage.times()));
         let is_timed = length > 0;
-        let percent = |held: u32| ((u32::from(stage.pressed) * length + held.min(length)) * 100 / (times * length).max(1)) as u8;
+        let percent =
+            |held: u32| ((u32::from(stage.pressed) * length + held.min(length)) * 100 / (times * length).max(1)) as u8;
         let left = stage.times() - stage.pressed;
         let more;
         let (picture, heading, body, progress) = match sent {
