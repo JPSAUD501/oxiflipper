@@ -4,6 +4,7 @@
 //! same definition: what a setting is called, what can be said for it, when it counts, and who may change it.
 
 use oxiflipper_design::Text;
+use oxiflipper_stays::Stays;
 
 use crate::{words::Both, work::By};
 
@@ -48,8 +49,8 @@ pub enum Kind {
         /// From `least` on.
         step: i32,
     },
-    /// At most so many bytes, all of which can be seen.
-    Text { most: usize },
+    /// From `least` to `most` bytes, all of which can be seen.
+    Text { least: usize, most: usize },
     /// "#FF8000".
     Color,
 }
@@ -105,7 +106,7 @@ impl Value for bool {
 }
 
 /// A number from `LEAST` to `MOST`, in steps.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Number<const LEAST: i32, const MOST: i32, const STEP: i32 = 1>(i32);
 
 impl<const LEAST: i32, const MOST: i32, const STEP: i32> Number<LEAST, MOST, STEP> {
@@ -148,7 +149,7 @@ pub const LONGEST: usize = 96;
 impl<const MOST: usize> Value for Text<MOST> {
     const KIND: Kind = {
         assert!(MOST <= LONGEST, "a line of the file has no room for it");
-        Kind::Text { most: MOST }
+        Kind::Text { least: 0, most: MOST }
     };
 
     fn say(&self, give: &mut dyn FnMut(&str)) {
@@ -161,7 +162,7 @@ impl<const MOST: usize> Value for Text<MOST> {
 }
 
 /// A color: red, green and blue.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Rgb(pub [u8; 3]);
 
 impl Value for Rgb {
@@ -235,7 +236,7 @@ macro_rules! groups {
 }
 
 /// For an area without settings.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub struct NoOptions;
 
 impl Options for NoOptions {
@@ -301,6 +302,8 @@ macro_rules! options {
         $($(#[$about:meta])* $seen:vis $field:ident: $kind:ty = $first:expr => $(@$mark:ident)* $words:expr),* $(,)?
     }) => {
         $(#[$note])*
+        #[derive($crate::Stays)]
+        #[stays($crate::Stays)]
         $sight struct $name {
             $($(#[$about])* $seen $field: $kind,)*
         }

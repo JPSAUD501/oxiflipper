@@ -11,7 +11,7 @@ use std::{
 
 use prost_reflect::{EnumDescriptor, FieldDescriptor, Kind, MessageDescriptor, OneofDescriptor};
 
-use crate::definitions::{Definitions, comment, message_of, messages};
+use crate::definitions::{Definitions, choice_in, choice_of, comment, is_optional, message_of, messages};
 
 pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
     let mut device = Device { definitions, heard: HashSet::new(), said: HashSet::new() };
@@ -23,6 +23,7 @@ pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
          //! What travels, as the device sees it.\n//!\n\
          //! Made by `cargo protocol` from `crates/protocol/proto`. Change those files, and not this one.\n\n\
          // A match says each field, also where there is one.\n#![allow(clippy::single_match)]\n\n\
+         use oxiflipper_stays::Stays;\n\n\
          use crate::wire::{Broken, Kept, Nothing, Read, Value, Write, Writer};\n\n",
     );
     for (package, files) in definitions.packages() {
@@ -86,7 +87,7 @@ fn is_on(side: Side, field: &FieldDescriptor) -> bool {
     let only_said = name.ends_with("_response") || matches!(name, "empty" | "desktop_status" | "reply" | "event");
     let on_both =
         matches!(name, "gui_screen_frame" | "gui_send_input_event_request" | "app_data_exchange_request" | "oxi");
-    let has_side = is_split(field.parent_message()) && field.containing_oneof().is_some();
+    let has_side = is_split(field.parent_message()) && choice_of(field).is_some();
     !has_side || on_both || only_said == (side == Side::Said)
 }
 
@@ -145,8 +146,8 @@ impl Device<'_> {
     fn kind(&self, out: &mut String, message: &MessageDescriptor, kinds: Kinds) -> Result<(), Box<dyn Error>> {
         let name = kinds.named(&type_name(message));
         let doc = documentation(&comment(&message.parent_file(), message.path()));
-        let own: Vec<_> = message.fields().filter(|field| field.containing_oneof().is_none()).collect();
-        match message.oneofs().next() {
+        let own: Vec<_> = message.fields().filter(|field| choice_of(field).is_none()).collect();
+        match choice_in(message) {
             Some(choice) if own.is_empty() => self.choice(out, &choice, &name, &doc, kinds),
             _ => self.structure(out, message, &name, &doc, own, kinds),
         }
@@ -161,14 +162,18 @@ impl Device<'_> {
         own: Vec<FieldDescriptor>,
         kinds: Kinds,
     ) -> Result<(), Box<dyn Error>> {
-        let choice = message.oneofs().next();
+        let choice = choice_in(message);
         let life = lifetime(message);
         let choice_type = |oneof: &OneofDescriptor| format!("{name}{}", pascal(oneof.name()));
         if let Some(choice) = &choice {
             self.choice(out, choice, &choice_type(choice), "", kinds)?;
         }
 
-        writeln!(out, "{doc}#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub struct {name}{life} {{")?;
+        writeln!(
+            out,
+            "{doc}#[derive(Clone, Copy, Debug, Default, PartialEq, Eq{})]\npub struct {name}{life} {{",
+            stays(&life)
+        )?;
         for field in &own {
             out.push_str(&documentation(&comment(&message.parent_file(), field.path())));
             writeln!(out, "pub {}: {},", identifier(field.name()), field_type(self.definitions, field))?;
@@ -231,7 +236,11 @@ impl Device<'_> {
         let mut fields: Vec<_> = choice.fields().filter(|field| is_on(side, field)).collect();
         fields.sort_by_key(|field| field.number());
         let life = if fields.iter().any(has_lifetime) { "<'a>" } else { "" };
-        writeln!(out, "{doc}#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum {name}{life} {{")?;
+        writeln!(
+            out,
+            "{doc}#[derive(Clone, Copy, Debug, Default, PartialEq, Eq{})]\npub enum {name}{life} {{",
+            stays(life)
+        )?;
         out.push_str("/// Nothing, or something that this device does not know.\n#[default]\nUnknown,\n");
         for field in &fields {
             let inner = message_of(field)?;
@@ -287,13 +296,13 @@ impl Device<'_> {
         let operations = self.definitions.operations()?;
         let effects = self.definitions.choices("oxi.Effect")?;
         out.push_str("/// The strongest thing that an operation can do, from less to more.\n");
-        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]\npub enum Effect {\n");
+        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Stays)]\npub enum Effect {\n");
         for value in effects.values().filter(|value| value.number() != 0) {
             out.push_str(&documentation(&comment(&effects.parent_file(), value.path())));
             writeln!(out, "{},", pascal(value.name()))?;
         }
         out.push_str("}\n\n/// The name of a [`Request`], without what it carries.\n");
-        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Operation {\n");
+        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq, Stays)]\npub enum Operation {\n");
         for operation in &operations {
             writeln!(out, "{},", pascal(operation.field.name()))?;
         }
@@ -341,10 +350,15 @@ impl Device<'_> {
     }
 }
 
+/// What borrows from the bytes that came goes with them.
+fn stays(life: &str) -> &'static str {
+    if life.is_empty() { ", Stays" } else { "" }
+}
+
 fn enumeration(out: &mut String, kind: &EnumDescriptor) -> fmt::Result {
     let name = enum_name(kind);
     out.push_str(&documentation(&comment(&kind.parent_file(), kind.path())));
-    writeln!(out, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum {name} {{")?;
+    writeln!(out, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]\npub enum {name} {{")?;
     let mut values: Vec<_> = kind.values().collect();
     values.sort_by_key(|value| value.number());
     for value in &values {
@@ -379,6 +393,7 @@ fn field_type(definitions: &Definitions, field: &FieldDescriptor) -> String {
                 (false, false) => format!("Option<{name}>"),
             }
         }
+        _ if is_optional(field) => "Option<u32>".into(),
         _ => "u32".into(),
     }
 }
@@ -402,6 +417,7 @@ fn read_value(definitions: &Definitions, field: &FieldDescriptor) -> String {
         Kind::Enum(_) => "value.try_into()?".into(),
         Kind::Message(message) if is_only_choice(&message) => "value.message()?".into(),
         Kind::Message(_) => "Some(value.message()?)".into(),
+        _ if is_optional(field) => "Some(value.uint32()?)".into(),
         _ => "value.uint32()?".into(),
     }
 }
@@ -431,6 +447,7 @@ fn write_field(definitions: &Definitions, field: &FieldDescriptor) -> String {
             format!("if !matches!(self.{name}, {unknown}::Unknown) {{ to.message({number}, &self.{name}); }}")
         }
         Kind::Message(_) => format!("if let Some(message) = &self.{name} {{ to.message({number}, message); }}"),
+        _ if is_optional(field) => format!("to.optional({number}, self.{name});"),
         _ => format!("to.number({number}, u64::from(self.{name}));"),
     }
 }
@@ -442,7 +459,7 @@ fn is_empty(message: &MessageDescriptor) -> bool {
 
 /// It has a choice and nothing else, so its type is the choice.
 fn is_only_choice(message: &MessageDescriptor) -> bool {
-    message.oneofs().len() == 1 && message.fields().all(|field| field.containing_oneof().is_some())
+    choice_in(message).is_some() && message.fields().all(|field| choice_of(&field).is_some())
 }
 
 fn has_lifetime(field: &FieldDescriptor) -> bool {

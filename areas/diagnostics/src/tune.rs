@@ -4,6 +4,7 @@
 //! played, and a mistake says where it is.
 
 use oxiflipper_design::Text;
+use oxiflipper_ui::Stays;
 
 /// What the device plays by itself: up a scale, and a chord.
 pub const TEST: &str = "Test:d=8,o=5,b=140:c,d,e,f,g,a,b,4c6,p,c,e,g,2c6";
@@ -15,7 +16,7 @@ pub struct Note {
     pub milliseconds: u32,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Mistake {
     /// Where, in letters from 1 on.
     pub at: u32,

@@ -3,6 +3,7 @@
 use core::fmt;
 
 use oxiflipper_nfc::Bytes;
+use oxiflipper_stays::Stays;
 
 use crate::tags::{self, Lengths};
 
@@ -25,7 +26,7 @@ pub const MOST_APPLICATIONS: usize = 6;
 pub const MOST_PAYMENTS: usize = 32;
 
 /// What a card says about itself. What it did not say is not there, and most cards leave something out.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Stays)]
 pub struct Card {
     pub(crate) applications: [Application; MOST_APPLICATIONS],
     /// Which of them the rest is about.
@@ -50,7 +51,7 @@ pub struct Card {
 }
 
 /// One of the things that a card can pay with, such as debit and credit.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, Stays)]
 pub struct Application {
     /// Who made it, and which one it is. Empty is no application.
     pub id: Bytes<16>,
@@ -60,11 +61,11 @@ pub struct Application {
 }
 
 /// Text that comes from the card, or from a file. Whoever shows it says so.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, Stays)]
 pub struct Name(Bytes<{ Name::LONGEST }>);
 
 /// The number that is printed on the card.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq, Stays)]
 pub struct Number(pub(crate) Bytes<10>);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -83,7 +84,7 @@ pub struct Time {
 }
 
 /// A payment that the card remembers. Each card decides what it writes down.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Stays)]
 pub struct Payment {
     pub(crate) bytes: [u8; Payment::SIZE],
     /// Which of them the card gave, one bit for each part.
@@ -133,6 +134,11 @@ impl Card {
     /// The first day on which it is good.
     pub fn effective(&self) -> Option<Date> {
         date(self.effective)
+    }
+
+    /// How it wants to pay: its application interchange profile. None is when it did not say.
+    pub fn profile(&self) -> Option<[u8; 2]> {
+        (self.profile != [0; 2]).then_some(self.profile)
     }
 
     /// Whether the card is in a phone or a watch, as Momentum tells it.

@@ -487,6 +487,8 @@ fn each_did() -> Vec<Vec<u8>> {
         Signal::ByteOut,
         Signal::ByteIn,
         Signal::ByteBroken,
+        Signal::DoneQuietly,
+        Signal::DoneInLight,
     ];
     let others = [Did::Stay, Did::Progress, Did::Moved, Did::Felt, Did::Keys, Did::Opened, Did::Returned, Did::Closed];
     let opens = [true, false].map(|comes_back| Did::Open { file: "/ext/subghz/Casa.sub", comes_back });
@@ -518,7 +520,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["7c8b9fbe", "a0194ae1", "f5df5317", "79fba384", "17a5090f", "0d881fa3", "8e319559"],
+        ["7c8b9fbe", "a0194ae1", "f5df5317", "e5f3ff60", "17a5090f", "0d881fa3", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }

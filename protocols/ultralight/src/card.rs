@@ -3,6 +3,7 @@
 use core::ops::Range;
 
 use oxiflipper_nfc::{Seen, a};
+use oxiflipper_stays::Stays;
 
 use crate::{Counters, Model, Secret};
 
@@ -15,7 +16,7 @@ pub type Page = [u8; 4];
 ///
 /// It is large, because an NTAG I2C is. So whoever has it lends it to the reader, the writer, the file and the emulated tag,
 /// and it is never there twice.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Card {
     pub identity: a::Identity,
     pub(crate) model: Model,

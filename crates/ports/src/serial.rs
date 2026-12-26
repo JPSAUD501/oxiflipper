@@ -2,11 +2,12 @@
 
 use core::future::poll_fn;
 use core::task::{Context, Poll};
+use oxiflipper_stays::Stays;
 
 use crate::{Permit, Pin, Taken};
 
 /// One of the two serial ports of the header.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Uart {
     /// It sends on pin 13 and hears on pin 14.
     First,
@@ -15,7 +16,7 @@ pub enum Uart {
 }
 
 /// How each byte is said.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct ByteFormat {
     /// From 6 to 9.
     pub bits: u8,
@@ -23,14 +24,14 @@ pub struct ByteFormat {
     pub stop: StopBits,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Parity {
     None,
     Even,
     Odd,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum StopBits {
     Half,
     One,
@@ -38,7 +39,7 @@ pub enum StopBits {
     Two,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct SerialLine {
     pub uart: Uart,
     /// In baud, from 100 to 4,000,000.
@@ -68,7 +69,7 @@ pub enum HeardByte {
 }
 
 /// What went wrong on a serial line, where it did.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Broken {
     /// No stop bit where one had to be.
     Frame,
@@ -111,7 +112,7 @@ impl Drop for SerialListening<'_> {
 }
 
 /// How the adapter from serial to USB works.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Bridge {
     pub uart: Uart,
     /// There is none while it is the one that the computer asks for.
@@ -148,7 +149,7 @@ pub enum BridgeNews {
 }
 
 /// In bytes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Passed {
     pub to_pin: u32,
     pub from_pin: u32,
@@ -157,7 +158,7 @@ pub struct Passed {
 }
 
 /// The other end of the adapter.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Computer {
     #[default]
     Unplugged,

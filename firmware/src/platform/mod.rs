@@ -12,6 +12,7 @@ pub mod card;
 #[expect(dead_code, reason = "the shell does not apply the settings yet")]
 pub mod comfort;
 pub mod condition;
+pub mod ending;
 #[expect(dead_code, reason = "nobody lets their screens come yet")]
 pub mod notices;
 #[expect(dead_code, reason = "nobody gives them their work yet")]

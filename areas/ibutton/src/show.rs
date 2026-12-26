@@ -3,15 +3,15 @@
 //! What each screen looks like.
 
 use oxiflipper_design::{
-    Action, Bytes, Commands, Content, Detail, Details, Fact, Icon, Journey, Keyboard, Line, List, Message, Name, Page,
-    Picture, Progress, Reading, Row, Scroll, View, within,
+    Action, Bytes, Commands, Content, Detail, Details, Fact, Icon, Keyboard, Line, List, Message, Name, Page, Picture,
+    Reading, Row, Scroll, View, within,
 };
-use oxiflipper_ibutton::{Dallas, Key, Protocol, Rom};
+use oxiflipper_ibutton::{Dallas, Key, Protocol};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, Choice as _, Shown, Sight, Target, words::common};
 
 use crate::{
-    Began, Does, End, Filling, Ibutton, Keep, Kind, NAMES, Options, Part, Screen, Seen, Subject, Typed, WINDOW, Why,
+    Began, Does, Ibutton, Keep, Kind, NAMES, Options, Screen, Seen, Subject, Typed, WINDOW, Why,
     subject::{bytes_of, rom_of},
     words as w,
 };
@@ -36,8 +36,16 @@ impl Does {
 /// What goes with the names that are proposed.
 const PLACES: [Icon; NAMES] = [Icon::Badge, Icon::Door, Icon::House, Icon::Gate, Icon::Key];
 
-const fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Message<'a> {
+pub(crate) const fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Message<'a> {
     Message { picture, heading, body, progress: None }
+}
+
+pub(crate) const fn warning<'a>(heading: &'a str, body: &'a str) -> Message<'a> {
+    message(Picture::Icon(Icon::Warning), heading, body)
+}
+
+pub(crate) const fn check<'a>(heading: &'a str, body: &'a str) -> Message<'a> {
+    message(Picture::Icon(Icon::Check), heading, body)
 }
 
 /// Why something was not saved, or did not open.
@@ -59,8 +67,6 @@ impl Ibutton {
         let title = self.subject.as_ref().map(Subject::title).unwrap_or_default();
         let title = Name(title.as_str());
         let stop = Some(sight.say(common::STOP));
-        let warning = |heading, body| message(Picture::Icon(Icon::Warning), heading, body);
-        let check = |heading, body| message(Picture::Icon(Icon::Check), heading, body);
         match &self.screen {
             Screen::Read { seen, .. } => {
                 let (heading, body) = match seen {
@@ -185,6 +191,10 @@ impl Ibutton {
             Screen::Opening { .. } => {
                 to.view("opening", &View::new(title, Content::Loading(sight.say(common::OPENING))));
             }
+            Screen::Linked => {
+                let message = message(Picture::Icon(Icon::Key), sight.say(w::CONNECTED), sight.say(w::WAITING));
+                to.view("linked", &View { back: stop, ..View::new(sight.say(w::KEYS), Content::Message(message)) });
+            }
             Screen::Ready => {
                 let picture = Picture::Icon(Icon::Key);
                 let content = Content::Invite(message(picture, sight.say(w::PRESS_OK), sight.say(w::THEN_HOLD)));
@@ -200,53 +210,6 @@ impl Ibutton {
                 to.view("use", &View { back: stop, more, ..View::new(title, Content::Message(message)) });
             }
             Screen::Details { scroll, .. } => self.show_details(to, sight, scroll),
-            Screen::CopyReady { part, there, was_other } => self.show_ready(to, sight, *part, *there, *was_other),
-            Screen::Copying => {
-                let message = Message {
-                    progress: Some(Progress::Unknown),
-                    ..message(Picture::Emitting(Icon::Key), sight.say(w::COPYING), sight.say(w::HOLD_STILL))
-                };
-                to.view("copy", &View { back: stop, ..View::new(title, Content::Message(message)) });
-            }
-            Screen::Filling { done, total, is } => {
-                let part = w::part_of(*done as usize, *total as usize, language);
-                let (heading, body) = match is {
-                    Filling::Going => (w::COPYING, part.as_str()),
-                    Filling::Away => (w::PUT_BACK, part.as_str()),
-                    Filling::Other => (w::ANOTHER_KEY, sight.say(w::PUT_FIRST)),
-                };
-                let journey = Journey { heading: sight.say(heading), body, percent: percent(*done, *total) };
-                to.view("memory", &View { back: stop, ..View::new(title, Content::Journey(journey)) });
-            }
-            Screen::Stopped { done, total } => {
-                let body = w::are_new(*done as usize, *total as usize, language);
-                let message = Message {
-                    progress: Some(Progress::Paused(percent(*done, *total))),
-                    ..warning(sight.say(w::STOPPED), body.as_str())
-                };
-                let action = Some(Action::press(sight.say(w::GO_ON)).commits());
-                to.view("memory.stopped", &View { action, ..View::new(title, Content::Message(message)) });
-            }
-            Screen::Ended { part, end } => {
-                let blank;
-                let (is_done, heading, body) = match (end, part) {
-                    (End::Copied(kind), _) => {
-                        blank = w::blank_is(*kind, language);
-                        (true, w::COPIED, blank.as_str())
-                    }
-                    (End::MemoryCopied, _) => (true, w::MEMORY_COPIED, sight.say(w::NUMBER_STAYED)),
-                    (End::Same, _) => (true, w::SAME, sight.say(w::NOTHING_CHANGED)),
-                    (End::NoChange, Part::Number) => (false, w::NO_CHANGE, sight.say(w::NO_BLANK)),
-                    (End::NoChange, Part::Memory) => (false, w::NO_CHANGE, sight.say(w::LOCKED)),
-                    (End::NoKey, _) => (false, w::NO_KEY, sight.say(w::PRESS_IT)),
-                    (End::Other | End::OtherKind, _) => (false, w::ANOTHER_KEY, sight.say(w::NOTHING_WRITTEN)),
-                };
-                let heading = sight.say(heading);
-                let content = Content::Message(if is_done { check(heading, body) } else { warning(heading, body) });
-                let action = Some(Action::press(sight.say(if is_done { w::ANOTHER } else { common::TRY_AGAIN })));
-                let name = if *part == Part::Number { "copy.over" } else { "memory.over" };
-                to.view(name, &View { action, ..View::new(title, content) });
-            }
             Screen::Data { line, window, .. } => {
                 let Some(window) = window else {
                     return to.view("data", &View::new(title, Content::Loading(sight.say(common::OPENING))));
@@ -267,7 +230,7 @@ impl Ibutton {
             Screen::Bytes { keyboard, of, is_meant } => self.show_bytes(to, sight, keyboard, *of, *is_meant),
             Screen::Broken { why: reason, .. } => {
                 let words = match reason {
-                    Why::File(error) => w::why_broken(*error),
+                    Why::File(error) => w::why_broken(error),
                     Why::Code(ProblemCode::Damaged) => w::DAMAGED,
                     Why::Code(code) => why(*code),
                 };
@@ -276,9 +239,15 @@ impl Ibutton {
                 to.view("broken", &View { action, ..View::new(title, content) });
             }
             Screen::Fault { error, scroll } => {
-                let text = w::fault(*error, language);
+                let text = w::fault(error, language);
                 to.view("fault", &View::new(title, Content::Page(Page::new(text.as_str(), scroll))));
             }
+            // These are in the other part.
+            Screen::CopyReady { .. }
+            | Screen::Copying
+            | Screen::Filling { .. }
+            | Screen::Stopped { .. }
+            | Screen::Ended { .. } => {}
         }
     }
 
@@ -352,34 +321,6 @@ impl Ibutton {
         to.view("details", &View { action, ..View::new(Name(title.as_str()), content) });
     }
 
-    /// What is there to be written over. Without a key that takes it OK does nothing.
-    fn show_ready(
-        &self,
-        to: &mut Shown<'_>,
-        sight: &Sight<'_, Options>,
-        part: Part,
-        there: Option<Rom>,
-        was_other: bool,
-    ) {
-        let title = self.subject.as_ref().map(Subject::title).unwrap_or_default();
-        let language = sight.language();
-        let kind = self.key().map_or("", |key| w::kind_name(key.protocol()));
-        let (heading, body) = match (there, part) {
-            _ if was_other => (Line::of(sight.say(w::ANOTHER_KEY)), w::NOTHING_WRITTEN),
-            (None, Part::Number) => (Line::of(sight.say(w::PUT_OTHER)), w::IT_LOSES_ALL),
-            (None, Part::Memory) => (w::put_other(kind, language), w::MEMORY_GOES),
-            (Some(rom), _) if self.is_own(rom) => (Line::of(sight.say(w::SAME)), w::PUT_THE_OTHER),
-            (Some(rom), _) if !self.is_alike(part, rom) => (w::not_a(kind, language), w::PUT_SAME_TYPE),
-            (Some(rom), Part::Number) => (w::it_is(rom, language), w::IT_LOSES_NUMBER),
-            (Some(rom), Part::Memory) => (w::it_is(rom, language), w::IT_LOSES_MEMORY),
-        };
-        let content = Content::Invite(message(Picture::Icon(Icon::Key), heading.as_str(), sight.say(body)));
-        let target = self.target(part, there, was_other);
-        let action = target.map(|_| Action::press(sight.say(w::COPY)).commits());
-        let name = if part == Part::Number { "copy.ready" } else { "memory.ready" };
-        to.view(name, &View { action, ..View::new(Name(title.as_str()), content) });
-    }
-
     /// The keyboard for bytes. What it says over them is what a person finds out too late anywhere else.
     fn show_bytes(
         &self,
@@ -434,7 +375,7 @@ fn commands<'a>(sight: &Sight<'a, Options>, save: Both) -> Commands<'a> {
     }
 }
 
-fn percent(done: u32, total: u32) -> u8 {
+pub(crate) fn percent(done: u32, total: u32) -> u8 {
     (done.min(total) * 100 / total.max(1)) as u8
 }
 

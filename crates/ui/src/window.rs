@@ -5,7 +5,8 @@
 ///
 /// An area has one in its screen and asks for rows in its `work`, for as long as [`Window::wants`] says from which one
 /// on. Whoever does that work gives [`ROOM`](Self::ROOM) of them, and at the end how many there are in all.
-#[derive(Clone, PartialEq, Eq, Debug)]
+use oxiflipper_stays::Stays;
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Window<T, const ROOM: usize> {
     rows: [Option<T>; ROOM],
     from: u16,

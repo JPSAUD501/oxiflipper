@@ -12,24 +12,26 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_area_computer::{self as computer, Program, Tools};
 use oxiflipper_badusb::Layout;
-use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Fit, HOLD, Key, Text, Turn};
 use oxiflipper_hid::{Buttons, Key as Usage, Lamps, Media, Modifiers, Mouse, Report};
 use oxiflipper_ports::{
-    Stop,
+    Desk, Slot, Stop,
     computer::{Down, Way},
+    serve,
 };
 use oxiflipper_pretend as pretend;
 use oxiflipper_protocol::oxi::{
     ComputerClick, ComputerConnect, ComputerConnectResult, ComputerConnectWay, ComputerKeepAwake, ComputerPoint,
-    ComputerPointButton, ComputerPointThen, ComputerPress, ComputerType, JobFound, MeetingPress, MeetingPressSystem,
-    MeetingPressWhat, ProblemCode, Request, ScreenContent,
+    ComputerPointButton, ComputerPointThen, ComputerPress, ComputerReadResult, ComputerReadResultState, ComputerType,
+    JobFound, MeetingPress, MeetingPressSystem, MeetingPressWhat, ProblemCode, Request, ScreenContent,
 };
-use oxiflipper_ui::{Arrow, By, Choice as _, Ending, Groups as _, Language, Permit, Target, Told};
+use oxiflipper_storage::Storage;
+use oxiflipper_ui::{Arrow, By, Choice as _, Ending, Groups as _, Language, Order, Target, Ticket, Told};
 
 mod device;
 
-use device::Device;
+use device::{Device, System};
 
 /// Whoever runs the work: it asks after every key and every tick, and has one work at a time.
 struct Port {
@@ -41,6 +43,9 @@ struct Port {
 struct World {
     parts: pretend::Device,
     layout: Rc<Layout>,
+    desk: Rc<Desk>,
+    /// Who has the card.
+    storage: Vec<Pin<Box<dyn Future<Output = ()>>>>,
     going: Option<Going>,
     jobs: u32,
     /// How the last work ended.
@@ -55,10 +60,10 @@ struct Going {
 }
 
 impl World {
-    fn begin(&self, number: u32, work: Work, permit: Option<Permit>) -> Going {
+    fn begin(&self, Order { number, work, by, permit, .. }: Order<Work>) -> Going {
         let Work::Computer(work) = work else { panic!("nothing else has any work") };
         let (stop, told) = (Rc::new(Stop::new()), Rc::new(RefCell::new(VecDeque::new())));
-        let (parts, layout) = (self.parts.clone(), self.layout.clone());
+        let (parts, layout, desk) = (self.parts.clone(), self.layout.clone(), self.desk.clone());
         let (stops, tells) = (stop.clone(), told.clone());
         let future = Box::pin(async move {
             let tools = Tools {
@@ -66,6 +71,8 @@ impl World {
                 clock: &parts.clock,
                 random: &parts.random,
                 layout: &layout,
+                card: &*desk,
+                by,
                 stop: &stops,
             };
             computer::work(&work, permit.as_ref(), tools, &|told| tells.borrow_mut().push_back(told)).await
@@ -77,13 +84,16 @@ impl World {
     fn run(&mut self, device: &mut Device) {
         self.parts.clock.set_time(device.now.into());
         loop {
+            for task in &mut self.storage {
+                _ = task.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+            }
             let Some(going) = &mut self.going else {
-                let begin = |_: &Work| {
+                let begin = |_: &Ticket| {
                     self.jobs += 1;
                     Some(self.jobs)
                 };
                 let Some(order) = device.order(begin) else { return };
-                self.going = Some(self.begin(order.number, order.work, order.permit));
+                self.going = Some(self.begin(order));
                 continue;
             };
             if !device.shell.wants(going.number) {
@@ -118,8 +128,28 @@ impl Port {
     fn with(system: System, turn: Turn, language: Language) -> Self {
         let parts = pretend::Device::new();
         parts.computer.set_there(Some(Way::Cable));
-        let world = World { parts, layout: Rc::new(Layout::US), going: None, jobs: 0, ended: None };
+        let (layout, desk) = (Rc::new(Layout::US), Rc::new(Desk::new()));
+        let world = World { parts, layout, desk, storage: Vec::new(), going: None, jobs: 0, ended: None };
         Self { device: Device::new(system, turn, language), world }
+    }
+
+    /// With this file on its card.
+    fn with_file(path: &str, bytes: &[u8]) -> Self {
+        let mut port = Self::new();
+        let pretend::Device { card, clock, .. } = port.world.parts.clone();
+        card.put(path, bytes);
+        let (desk, mounts) = (port.world.desk.clone(), Rc::new(Desk::new()));
+        let slot = mounts.clone();
+        port.world.storage.push(Box::pin(async move {
+            let storage = RefCell::new(Storage::new(card));
+            serve(async || storage.borrow_mut(), &[&desk, &mounts], &clock).await;
+        }));
+        port.wait(10);
+        let mut mount = Box::pin(async move { Slot::new(&*slot).mount().await.map(drop) });
+        while mount.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending() {
+            port.run();
+        }
+        port
     }
 
     /// On this remote, as after a while.
@@ -178,16 +208,38 @@ impl Port {
     /// The link takes what a program asks for, once the work before is over.
     fn ask(&mut self, request: &Request<'_>) -> Result<u32, ProblemCode> {
         let number = self.world.jobs + 1;
-        let order = self.device.shell.ask(number, request, None)?;
+        let order = self.device.ask(number, request, None)?;
         self.world.jobs = number;
+        assert!(order.beside.is_none(), "it has a screen");
         if let Some(before) = &mut self.world.going {
             before.stop.let_go();
             let ended = before.future.as_mut().poll(&mut Context::from_waker(Waker::noop()));
             assert!(ended.is_ready(), "it only listened");
         }
-        self.world.going = Some(self.world.begin(number, order.work, order.permit));
+        self.world.going = Some(self.world.begin(order));
         self.run();
         Ok(number)
+    }
+
+    /// What a program finds without a screen, while whatever goes on goes on.
+    fn read(&mut self) -> (ComputerReadResultState, ComputerConnectWay, bool, String) {
+        self.world.jobs += 1;
+        let number = self.world.jobs;
+        let order = self.device.ask(number, &Request::ComputerRead, None).expect("it only looks");
+        assert!(order.beside.is_some());
+        let mut going = self.world.begin(order);
+        let Poll::Ready(ending) = going.future.as_mut().poll(&mut Context::from_waker(Waker::noop())) else {
+            panic!("it waits for nothing")
+        };
+        for told in going.told.borrow_mut().drain(..).chain([Told::Over(ending)]) {
+            told.of(|found| Some(Found::Computer(found))).map(|told| self.device.shell.tell(number, told));
+        }
+        match self.device.shell.found_by(number) {
+            JobFound::ComputerRead(ComputerReadResult { state, way, num_lock, program, .. }) => {
+                (state, way, num_lock, program.to_owned())
+            }
+            found => panic!("{found:?}"),
+        }
     }
 
     /// The same until it is over.
@@ -459,10 +511,19 @@ fn the_microphone_is_open_only_while_ok_is_down() {
     assert_eq!(port.sent(), [keyboard(NONE, None)]);
     // Up turns it on and leaves it so, and then OK turns it off.
     let microphone = tap(Modifiers::LEFT_CTRL, letter('d'));
+    let shines = |port: &mut Port| {
+        port.wait(1000);
+        (0..20).any(|_| {
+            port.wait(100);
+            port.device.shell.light().is_some()
+        })
+    };
     port.press(&[Key::Up]);
     assert_eq!((port.sent(), port.ok().as_str()), (microphone.clone(), "Mute"));
+    assert!(shines(&mut port), "the light says that it is on");
     port.press(&[Key::Ok]);
     assert_eq!((port.sent(), port.ok().as_str()), (microphone, "Talk"));
+    assert!(!shines(&mut port));
     // It is not as this device took it for.
     port.press(&[Key::Down, Key::Left]);
     assert_eq!((port.sent(), port.ok().as_str()), (vec![], "Mute"));
@@ -481,6 +542,18 @@ fn the_microphone_is_open_only_while_ok_is_down() {
         port.wait(1000);
         assert_eq!((port.sent(), port.down()), (once, Down::default()), "{ends_with:?}");
     }
+}
+
+#[test]
+fn the_picture_says_at_once_that_the_keys_are_for_another_program() {
+    let mut port = Port::on("meeting");
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.shell.change_for_program("computer.program", Some("signal")).ok(), Some(()));
+    port.device.shell.picture();
+    // The remote hears of it with the next thing that its work says.
+    port.world.parts.computer.set_lamps(Lamps { num_lock: true, ..Lamps::default() });
+    port.run();
+    assert!(port.device.shell.picture().is_some());
 }
 
 #[test]
@@ -560,7 +633,10 @@ fn the_pointer_is_on_the_video_before_the_first_swipe() {
 #[test]
 fn what_we_say_while_it_sends_can_be_read() {
     let asks = [
-        (Request::ComputerType(ComputerType { text: "Hello, how are you?", gap_ms: 1000 }), "computer.acting"),
+        (
+            Request::ComputerType(ComputerType { text: "Hello, how are you?", gap_ms: 1000, layout: "" }),
+            "computer.acting",
+        ),
         (Request::ComputerKeepAwake(ComputerKeepAwake::default()), "computer.acting"),
         (Request::ComputerConnect(ComputerConnect { way: ComputerConnectWay::Bluetooth }), "computer.connecting"),
     ];
@@ -581,18 +657,29 @@ fn what_we_say_while_it_sends_can_be_read() {
             assert!(port.ask(request).is_ok());
             check(port, name);
         }
+        let mut port = Port::with(System::default(), turn, language);
+        assert_eq!(port.done(&Request::ComputerConnect(ComputerConnect::default())), Ending::Done);
+        assert!(port.ask(&Request::ComputerLeave).is_ok());
+        check(port, "computer.leaving");
     }
 }
 
 #[test]
 fn a_program_connects_and_the_computer_stays_for_the_next_thing() {
+    use ComputerConnectWay::{AsSet, Bluetooth};
+    use ComputerReadResultState::{Connected, Nothing, Waits};
     let mut port = Port::new();
     port.there(None);
+    let no_program = String::new;
     let copy = Request::ComputerPress(ComputerPress { keys: "CTRL c", hold_ms: 0, times: 2 });
     assert_eq!(port.done(&copy), Ending::Failed(ProblemCode::NotFound));
+    port.wait(6000);
+    assert_eq!(port.read(), (Nothing, AsSet, false, no_program()));
     let number = port.ask(&Request::ComputerConnect(ComputerConnect::default())).expect("nothing goes on");
     port.wait(5000);
     assert!(port.device.screen() == "computer.connecting" && port.device.shell.wants(number));
+    assert_eq!(port.read(), (Waits, Bluetooth, false, no_program()), "and it goes on");
+    port.world.parts.computer.set_lamps(Lamps { num_lock: true, ..Lamps::default() });
     port.there(Some(Way::Bluetooth));
     assert_eq!(port.world.ended, Some((number, Ending::Done)));
     let (way, name) = (ComputerConnectWay::Bluetooth, "Control Abcde");
@@ -602,6 +689,12 @@ fn a_program_connects_and_the_computer_stays_for_the_next_thing() {
     port.wait(30_000);
     let once = tap(Modifiers::LEFT_CTRL, letter('c'));
     assert_eq!((port.done(&copy), port.sent()), (Ending::Done, [once.clone(), once].concat()));
+    assert_eq!(port.read(), (Connected, Bluetooth, true, no_program()));
+
+    // It is over as soon as the program says so, or a minute after the last thing.
+    assert_eq!(port.done(&Request::ComputerLeave), Ending::Done);
+    assert_eq!((port.device.screen().as_str(), port.world.parts.computer.role()), ("home.favorites", None));
+    assert_eq!(port.done(&Request::ComputerConnect(ComputerConnect::default())), Ending::Done);
     port.wait(59_000);
     assert_eq!(port.device.screen(), "computer.connected");
     port.wait(10_000);
@@ -609,16 +702,85 @@ fn a_program_connects_and_the_computer_stays_for_the_next_thing() {
 }
 
 #[test]
+fn the_dolphin_likes_a_remote_once_and_not_each_time_that_the_link_is_back() {
+    let points = |port: &Port| port.device.shell.home.dolphin.progress().map(|(points, _)| points);
+    let before = points(&Port::new()).expect("it is not at its last level");
+    let mut port = Port::of_person("slides");
+    port.there(None);
+    port.wait(1000);
+    port.there(Some(Way::Cable));
+    port.wait(1000);
+    assert_eq!(points(&port), Some(before + 2));
+}
+
+/// Nobody is asked what to close.
+#[test]
+fn the_remote_of_a_person_gets_the_way_and_a_program_takes_it_from_nobody() {
+    use pretend::Other::{GivesWay, Stays};
+    let press = Request::ComputerPress(ComputerPress { keys: "a", hold_ms: 0, times: 1 });
+    let mut port = Port::new();
+    port.world.parts.computer.set_other(Some(GivesWay));
+    assert_eq!(port.done(&press), Ending::Failed(ProblemCode::Busy));
+    assert_eq!(port.read().0, ComputerReadResultState::InUse);
+
+    let port_with = |other| {
+        let mut port = Port::of_person("slides");
+        port.press(&[Key::Back]);
+        port.wait(6000);
+        port.world.parts.computer.set_other(Some(other));
+        port.press(&[Key::Left]);
+        port.wait(1000);
+        port
+    };
+    assert_eq!(port_with(GivesWay).device.screen(), "computer.slides");
+    let mut port = port_with(Stays);
+    assert_eq!(port.device.screen(), "computer.in-use");
+    port.world.parts.computer.set_other(None);
+    port.wait(100);
+    assert_eq!((port.device.screen().as_str(), port.sent()), ("computer.slides", vec![]), "it went on by itself");
+}
+
+#[test]
 fn a_program_types_all_of_a_text_or_nothing() {
     let mut port = Port::new();
     let mut types = |text| {
-        let ending = port.done(&Request::ComputerType(ComputerType { text, gap_ms: 0 }));
+        let ending = port.done(&Request::ComputerType(ComputerType { text, gap_ms: 0, layout: "" }));
         (ending, port.sent())
     };
     let shift = Modifiers::LEFT_SHIFT;
     let typed = [tap(shift, letter('H')), tap(NONE, letter('i')), tap(shift, letter('!'))].concat();
     assert_eq!(types("Hi!"), (Ending::Done, typed));
     assert_eq!(types("maçã"), (Ending::Failed(ProblemCode::Invalid), vec![]));
+}
+
+#[test]
+fn a_program_types_for_another_keyboard_than_the_one_in_the_settings() {
+    // On the card, B is where the American one has A.
+    let mut file = [0; 256];
+    file[2 * usize::from(b'b')] = letter('a').usage();
+    let mut port = Port::with_file("/badusb/assets/layouts/mine.kl", &file);
+    let mut types = |text, layout| {
+        let ending = port.done(&Request::ComputerType(ComputerType { text, gap_ms: 0, layout }));
+        (ending, port.sent())
+    };
+    assert_eq!(types("a", "fr-FR"), (Ending::Done, tap(NONE, letter('q'))));
+    assert_eq!(types("b", "mine"), (Ending::Done, tap(NONE, letter('a'))));
+    assert_eq!(types("b", ""), (Ending::Done, tap(NONE, letter('b'))));
+    for layout in ["nobody", "../demo"] {
+        assert_eq!(types("b", layout), (Ending::Failed(ProblemCode::Invalid), vec![]), "{layout}");
+    }
+}
+
+#[test]
+fn a_program_keeps_a_computer_awake_at_random() {
+    let mut port = Port::new();
+    let awake = ComputerKeepAwake { at_least_ms: 2000, at_most_ms: 4000, for_ms: 600_000, every_ms: 0 };
+    assert!(port.ask(&Request::ComputerKeepAwake(awake)).is_ok());
+    port.wait(610_000);
+    let moves = port.world.parts.computer.take();
+    let waits: BTreeSet<_> = moves.windows(2).map(|two| two[1].at - two[0].at).collect();
+    assert!(waits.len() > 10 && waits.iter().all(|wait| (1990..=4010).contains(wait)), "{waits:?}");
+    assert!(matches!(port.world.ended, Some((_, Ending::Done))));
 }
 
 #[test]
@@ -662,7 +824,8 @@ fn a_program_is_refused_what_is_too_much_or_makes_no_sense() {
         click(1, 0, 0),
         click(1, 1, 1),
         Request::ComputerPoint(ComputerPoint { x: 10_001, ..ComputerPoint::default() }),
-        Request::ComputerKeepAwake(ComputerKeepAwake { every_ms: 99, for_ms: 0 }),
+        Request::ComputerKeepAwake(ComputerKeepAwake { every_ms: 99, ..ComputerKeepAwake::default() }),
+        Request::ComputerKeepAwake(ComputerKeepAwake { at_least_ms: 5000, ..ComputerKeepAwake::default() }),
         // The person did not say yet which program it is.
         Request::MeetingPress(MeetingPress::default()),
     ] {

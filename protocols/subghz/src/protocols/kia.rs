@@ -69,13 +69,9 @@ impl Kind for Kia {
     type Listener = Ears;
     type Frame = ();
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
-        tell(Fact::Serial(key >> 12 & 0x0FFF_FFFF));
+        tell(Fact::serial(key >> 12 & 0x0FFF_FFFF));
         tell(Fact::Button((key >> 8 & 0xF) as u8, None));
         tell(Fact::Counter((key >> 40 & 0xFFFF) as u32));
         // Upstream says that it starts at 8, and with that none of the codes that are known fits: the two of its capture and

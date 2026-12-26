@@ -10,14 +10,14 @@ use oxiflipper_ports::{
     mods::{About, Delete, Installed, Key, Listed, Mods, Refusal, Right, Trouble, Trust, Which},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_ui::{Ending, Told};
+use oxiflipper_ui::{Ending, Needs, Stays, Told};
 
 use crate::{
     Rows,
     groups::{Among, Folder},
 };
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Work {
     /// Which groups have a mod: [`Found::Folder`], and [`Found::Count`] at the end.
     Groups,
@@ -52,7 +52,7 @@ pub enum Work {
     },
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 pub enum What {
     Key(Key),
@@ -60,17 +60,17 @@ pub enum What {
     Path(Line),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum How {
     /// It asks when something is in the way.
     Asking,
-    /// The person said that this one may open, although nobody we know signed it.
+    /// The person said that this one may open, although nobody we know signed it. That page said whether it transmits.
     Trusted,
-    /// The person said that the script that waits may end.
-    EndsScript,
+    /// The page that says that it transmits was open, and OK there is the yes for this time.
+    Told,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the texts in")]
 pub enum Found {
     Folder(Folder),
@@ -88,12 +88,12 @@ pub enum Found {
 }
 
 /// What only the person can answer before a mod opens.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Asks {
     /// Nobody we know signed it.
     ToTrust,
-    /// A script that waits has the memory that it needs.
-    ToEndScript,
+    /// It transmits, and its page says so before it opens.
+    ToTransmit,
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -103,6 +103,18 @@ impl oxiflipper_ui::Work for Work {
             Self::Open { how: How::Asking, .. } => Effect::Reads,
             Self::Open { .. } | Self::Allow { .. } | Self::Install { .. } => Effect::Changes,
             Self::Delete { .. } => Effect::Replaces,
+        }
+    }
+
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Groups
+            | Self::List { .. }
+            | Self::About(_)
+            | Self::Open { .. }
+            | Self::Allow { .. }
+            | Self::Install { .. }
+            | Self::Delete { .. } => Needs::NOTHING,
         }
     }
 
@@ -210,7 +222,7 @@ async fn open(
     tell: &mut dyn FnMut(Told<Found>),
 ) -> Result<Option<Asks>, Trouble> {
     let about = mods.about(what.which()).await?;
-    let (key, trust, refused) = (about.key.clone(), about.trust, about.refused);
+    let (key, trust, transmits, refused) = (about.key.clone(), about.trust, about.transmits, about.refused);
     tell(Told::Found(Found::About(about)));
     if let Some(refusal) = refused {
         return Err(Trouble::Refused(refusal));
@@ -218,11 +230,10 @@ async fn open(
     match how {
         How::Trusted => mods.trust(&key).await?,
         How::Asking if trust == Trust::Unknown => return Ok(Some(Asks::ToTrust)),
-        How::Asking => {}
-        How::EndsScript => mods.end_script().await?,
+        How::Asking if transmits => return Ok(Some(Asks::ToTransmit)),
+        How::Asking | How::Told => {}
     }
     match mods.open(&key).await {
-        Err(Trouble::ScriptWaits) => Ok(Some(Asks::ToEndScript)),
         Err(Trouble::Unsigned) => Ok(Some(Asks::ToTrust)),
         ended => ended.map(|()| None),
     }
@@ -233,7 +244,7 @@ fn code(trouble: Trouble) -> ProblemCode {
     match trouble {
         Trouble::NoCard => ProblemCode::NoCard,
         Trouble::NotFound | Trouble::Refused(Refusal::Gone) => ProblemCode::NotFound,
-        Trouble::Busy | Trouble::ScriptWaits => ProblemCode::Busy,
+        Trouble::Busy => ProblemCode::Busy,
         Trouble::Refused(Refusal::Damaged | Refusal::Untold) => ProblemCode::Invalid,
         Trouble::Refused(_) | Trouble::Unsigned => ProblemCode::Unsupported,
         Trouble::Full => ProblemCode::Full,

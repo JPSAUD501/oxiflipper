@@ -73,7 +73,7 @@ The updater notes in the journal that the firmware is not whole, writes page aft
 - **Reading such a page can stop the core** with an error that cannot be masked. Both programs listen for it and take the page as unread.
 - **A package with files alone** notes that they come next, so a cut goes on there as well. When they cannot be put in at all, the firmware starts without them, because it is whole.
 
-**A new firmware is on trial.** It says after 5 s that it works, in a word beside the clock ([`trial.rs`](../../firmware/src/trial.rs)). One that was started three times and never said so leads to the recovery. The word does not need power to be safe: without a battery the trial begins again.
+**A new firmware is on trial.** It says that it works 5 s after its first picture, in a word beside the clock ([`trial.rs`](../../firmware/src/trial.rs)). The [store](#the-store) was opened by then. A missing or broken card does not count against it. One that was started three times and never said so leads to the recovery. The word does not need power to be safe: without a battery the trial begins again.
 
 ## Files
 
@@ -117,7 +117,7 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 - `updater.bin`, which any firmware for the Flipper can start.
 - `firmware.dfu`, with the resident part, an empty journal and the firmware in one piece. A computer that writes it to a device with no way on brings everything back.
 - `update.fuf`, which describes the others.
-- `resources.tar.gz`, the files for the card, with `--files FOLDER`.
+- `resources.tar.gz`, the files for the card: what is in [`assets/card`](../../assets/card), such as the examples of scripts, and with `--files FOLDER` also what is in there. `cargo libraries` puts the universal remotes and an example of a remote in `target/card`, so `cargo bundle --files target/card` has them.
 
 `cargo firmware` still makes a program for the start of the flash, which a debug probe can write and which has no recovery. A package has no signature yet, so it says that it is whole and not who made it.
 

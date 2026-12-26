@@ -5,6 +5,7 @@
 use core::future::poll_fn;
 use core::ops::ControlFlow;
 use core::task::{Context, Poll};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::Text;
 
@@ -29,7 +30,6 @@ pub enum Ask<'a> {
     Trust(&'a Key),
     Allow { key: &'a Key, right: Right, is_allowed: bool },
     Open(&'a Key),
-    EndScript,
     Install { from: &'a str, folder: &'a str, is_unsigned: bool, progress: &'a mut dyn FnMut(u32, u32) },
     Delete { key: &'a Key, how: Delete, permit: &'a dyn Permit, progress: &'a mut dyn FnMut(u32, u32) },
 }
@@ -45,7 +45,7 @@ pub enum Answer {
 }
 
 /// What a thing in the list is known by. It is the same when the list changes.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Key {
     /// The id that is in its file.
     Mod(Text<32>),
@@ -75,7 +75,7 @@ pub type Dots = [u8; 18];
 /// The longest name of a mod has 30 letters.
 pub type ModName = Text<40>;
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Listed {
     pub key: Key,
     pub name: ModName,
@@ -86,7 +86,7 @@ pub struct Listed {
     pub refused: Option<Refusal>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct About {
     pub key: Key,
     pub name: ModName,
@@ -102,6 +102,9 @@ pub struct About {
     pub file_bytes: Option<u32>,
     pub rights: Rights,
     pub wiring: Wiring,
+    /// Its file says that it sends: by radio, by infrared, over Bluetooth, or as a card in front of a reader. One whose
+    /// file does not say so is let send nothing.
+    pub transmits: bool,
     /// The version of Oxiflipper that it is for, and the one that is here.
     pub made_for: Text<16>,
     pub here: Text<16>,
@@ -111,7 +114,7 @@ pub struct About {
     pub refused: Option<Refusal>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Trust {
     /// Somebody we know signed it.
     Checked,
@@ -120,9 +123,9 @@ pub enum Trust {
     Unknown,
 }
 
-/// What a mod may do for good, in the order in which a person reads them. Sending is none of them: it is asked for each
-/// time.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// What a mod may do for good, in the order in which a person reads them. Sending is none of them: that is
+/// [`About::transmits`], which its page says each time before it opens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Right {
     Keyboard,
     AllFiles,
@@ -139,7 +142,7 @@ impl Right {
 }
 
 /// What the person said to each right. One that was never asked for has no answer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Rights([Option<bool>; Right::ALL.len()]);
 
 impl Rights {
@@ -158,14 +161,14 @@ impl Rights {
 }
 
 /// The pins that a mod uses, as they are set for all mods.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Wiring {
     pub bus: Option<Bus>,
     /// By the numbers beside them on the device. 0 is none.
     pub pins: [u8; 6],
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Bus {
     Serial,
     Spi,
@@ -173,7 +176,7 @@ pub enum Bus {
 }
 
 /// Why a mod does not run, or does not go on.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Refusal {
     Gone,
     Damaged,
@@ -200,8 +203,6 @@ pub enum Trouble {
     NotFound,
     /// Another mod is open.
     Busy,
-    /// A script that waits has the memory that it needs.
-    ScriptWaits,
     Refused(Refusal),
     /// Nobody we know signed it, and nobody said that it may be so.
     Unsigned,
@@ -209,7 +210,7 @@ pub enum Trouble {
     Failed,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Installed {
     pub id: Text<32>,
     pub version: Text<16>,
@@ -217,7 +218,7 @@ pub struct Installed {
     pub replaced: Option<Text<16>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Delete {
     pub is_for_good: bool,
     /// Its folder in `apps_data` stays.
@@ -289,14 +290,10 @@ impl<'p> Mods<'p> {
         self.ask(Ask::Allow { key, right, is_allowed }).await.map(drop)
     }
 
-    /// Opens it, and is over when it closed. While it is open it has the display.
+    /// Opens it, and is over when it closed. While it is open it has the display. Whoever has the mods makes the room that
+    /// it needs, and asks nobody what to close for it. What does not fit with all else away is [`Refusal::TooBig`].
     pub async fn open(&mut self, key: &Key) -> Result<(), Trouble> {
         self.ask(Ask::Open(key)).await.map(drop)
-    }
-
-    /// Ends the script that waits, as the person would there.
-    pub async fn end_script(&mut self) -> Result<(), Trouble> {
-        self.ask(Ask::EndScript).await.map(drop)
     }
 
     /// Puts a file that is on the card in this folder of `apps`. All of it is checked before the one with the same id

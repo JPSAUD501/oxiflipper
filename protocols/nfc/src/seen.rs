@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 use core::ops::Range;
 
 /// Which parts of a card were read: its pages, blocks or sectors. It has room for 32 of them in each word.
 ///
 /// A read that was cut short, or a card that keeps something to itself, leaves holes. They are part of the result, and
 /// whoever shows it can say what was read and what is missing.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Seen<const WORDS: usize> {
     words: [u32; WORDS],
     total: u16,

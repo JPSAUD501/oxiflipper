@@ -3,6 +3,8 @@
 //! Whose each thing is that goes on, and the one way in which a program loses all of it. Nobody works it out from who
 //! acted last: a command and a job have it with them, and what goes on by itself has it with the area where it does.
 
+use oxiflipper_protocol::oxi::ProblemCode;
+
 use super::{App, Change, DEEPEST, End, Says, Shell};
 use crate::work::{By, Place, is_same, needs_permit};
 
@@ -75,13 +77,26 @@ impl<A: App> Shell<A> {
             {
                 given.by = by;
             }
+            // It may still wait for the job before it.
+            if let Some(pending) = &mut self.pending
+                && !pending.is_command
+                && !needs_permit(&pending.work)
+            {
+                pending.by = by;
+            }
         }
     }
 
     /// Whether a program is doing something for the person, or just did. The picture says so, and Back stops it.
     pub(super) fn is_acting(&self) -> bool {
+        self.typed.is_some() || self.is_acting_here()
+    }
+
+    /// The same for the screens, without the command line on the cable, which uses none of them.
+    fn is_acting_here(&self) -> bool {
         self.acted.is_some()
             || self.is_beside_acting()
+            || self.opens_for_program()
             || self.pending.as_ref().is_some_and(|pending| pending.by == By::Agent)
             || !self.is_covered() && self.asker() == Some(By::Agent) && self.goes_on_by_itself()
             || self
@@ -100,19 +115,20 @@ impl<A: App> Shell<A> {
         if !self.is_covered() && self.app.nature().says == Says::Critical && self.pending.is_none() {
             return false;
         }
-        let (was_acting, before) = (self.is_acting(), self.before());
+        let (was_acting, was_here, before) = (self.is_acting(), self.is_acting_here(), self.before());
         if was_acting {
             (self.refused, self.acted, self.is_stale) = (Some(self.now), None, true);
             // The program may have changed the screen just now, and the person already answers that.
             self.fingers.guards.listen();
         }
+        self.typed = None;
         self.take_from_program();
         // What a touch began ends here, and so does what the person does on the screen that the program used: whoever hits
         // Back wants that. What came from under what is over now goes on.
         let is_same = self.app.place() == before.place && self.app.work() == before.work;
         // An app with a screen of its own sends without a work.
         let is_at_it = before.work.is_some() || self.app.nature().is_sending();
-        if was_acting && is_same && is_at_it && !self.is_covered() {
+        if was_here && is_same && is_at_it && !self.is_covered() {
             self.answered = None;
             self.stop_here();
         }
@@ -127,6 +143,9 @@ impl<A: App> Shell<A> {
     pub(super) fn take_from_program(&mut self) {
         self.pending = None;
         self.take_sides_from_program();
+        if self.opens_for_program() {
+            self.gives_up(ProblemCode::StoppedByPerson);
+        }
         self.askers.forget_program();
         if let Some(given) = self.given.as_mut().filter(|given| given.by == By::Agent) {
             given.is_wanted = false;
@@ -154,6 +173,8 @@ impl<A: App> Shell<A> {
             has_ended = true;
         }
         self.with(A::home);
+        // It begins anew there, as when the device starts: what reads its rows comes from no program.
+        self.askers.set(self.app.place(), By::Person);
         true
     }
 }

@@ -19,6 +19,8 @@
 //   100 `problem`      200 scripts          300 signals
 //       and `job`                           320 diagnostics
 //                                           340 home
+//                                           380 infrared
+//                                           420 what only NFC has
 syntax = "proto3";
 package oxi;
 
@@ -32,8 +34,10 @@ import "oxi_device.proto";
 import "oxi_files.proto";
 import "oxi_find.proto";
 import "oxi_home.proto";
+import "oxi_infrared.proto";
 import "oxi_login.proto";
 import "oxi_look.proto";
+import "oxi_nfc.proto";
 import "oxi_options.proto";
 import "oxi_pins.proto";
 import "oxi_screen.proto";
@@ -105,6 +109,8 @@ message Request {
     BadusbCheck badusb_check = 180;
     BadusbType badusb_type = 181;
     BadusbLayouts badusb_layouts = 182;
+    BadusbAssign badusb_assign = 183;
+    BadusbShuffle badusb_shuffle = 184;
     ComputerConnect computer_connect = 220;
     ComputerPress computer_press = 221;
     ComputerType computer_type = 222;
@@ -112,6 +118,8 @@ message Request {
     ComputerClick computer_click = 224;
     ComputerKeepAwake computer_keep_awake = 225;
     MeetingPress meeting_press = 226;
+    ComputerRead computer_read = 227;
+    ComputerLeave computer_leave = 228;
     PinsLook pins_look = 240;
     PinsSet pins_set = 241;
     PinsPower pins_power = 242;
@@ -123,6 +131,8 @@ message Request {
     SfpRead sfp_read = 248;
     DoorRead door_read = 249;
     ModulesLook modules_look = 250;
+    SerialWrite serial_write = 251;
+    SerialRead serial_read = 252;
     SettingsList settings_list = 260;
     SettingsGet settings_get = 261;
     SettingsSet settings_set = 262;
@@ -146,6 +156,11 @@ message Request {
     TagCopy tag_copy = 285;
     IbuttonKinds ibutton_kinds = 286;
     IbuttonSearch ibutton_search = 287;
+    RfidKinds rfid_kinds = 288;
+    RfidUnlock rfid_unlock = 289;
+    RfidRecord rfid_record = 290;
+    RfidSend rfid_send = 291;
+    RfidAnalyze rfid_analyze = 292;
     SubghzListen subghz_listen = 300;
     SubghzFacts subghz_facts = 301;
     SubghzSave subghz_save = 302;
@@ -153,6 +168,16 @@ message Request {
     SubghzRecord subghz_record = 304;
     SubghzDecode subghz_decode = 305;
     SubghzFrequencies subghz_frequencies = 306;
+    SubghzFind subghz_find = 310;
+    SubghzRepeat subghz_repeat = 311;
+    SubghzStatus subghz_status = 312;
+    SubghzKinds subghz_kinds = 313;
+    SubghzCreate subghz_create = 314;
+    SubghzSteps subghz_steps = 315;
+    SubghzRegion subghz_region = 316;
+    SubghzEncrypt subghz_encrypt = 317;
+    SubghzKeep subghz_keep = 318;
+    SubghzSend subghz_send = 319;
     RegistersRead registers_read = 320;
     MemoryRead memory_read = 321;
     TasksRead tasks_read = 322;
@@ -198,6 +223,23 @@ message Request {
     CrashList crash_list = 366;
     CrashRead crash_read = 367;
     CrashDelete crash_delete = 368;
+    InfraredFacts infrared_facts = 380;
+    InfraredSend infrared_send = 381;
+    InfraredTry infrared_try = 382;
+    InfraredListen infrared_listen = 383;
+    InfraredSave infrared_save = 384;
+    InfraredEdit infrared_edit = 385;
+    InfraredLibraries infrared_libraries = 386;
+    NfcUndo nfc_undo = 420;
+    NfcKinds nfc_kinds = 421;
+    NfcEdit nfc_edit = 422;
+    NfcLog nfc_log = 423;
+    NfcOpen nfc_open = 424;
+    NfcListen nfc_listen = 425;
+    NfcScan nfc_scan = 426;
+    NfcSend nfc_send = 427;
+    PageRead page_read = 428;
+    PageWrite page_write = 429;
   }
 }
 
@@ -260,6 +302,7 @@ message Reply {
     CrashListResult crash_list = 366;
     CrashReadResult crash_read = 367;
     CrashDeleteResult crash_delete = 368;
+    NfcLogResult nfc_log = 423;
 
     Problem problem = 100;
     Job job = 101;
@@ -327,6 +370,8 @@ message Problem {
     DAMAGED = 26;
     // The file says that it is only for reading.
     PROTECTED = 27;
+    // A setting of the person keeps the device silent. Only they change it.
+    SILENT = 28;
   }
   enum Retry {
     // Asking again brings the same answer.
@@ -460,6 +505,8 @@ message Job {
       BadusbCheckResult badusb_check = 180;
       BadusbTypeResult badusb_type = 181;
       BadusbLayoutsResult badusb_layouts = 182;
+      BadusbAssignResult badusb_assign = 183;
+      BadusbShuffleResult badusb_shuffle = 184;
       ComputerConnectResult computer_connect = 220;
       ComputerPressResult computer_press = 221;
       ComputerTypeResult computer_type = 222;
@@ -467,6 +514,8 @@ message Job {
       ComputerClickResult computer_click = 224;
       ComputerKeepAwakeResult computer_keep_awake = 225;
       MeetingPressResult meeting_press = 226;
+      ComputerReadResult computer_read = 227;
+      ComputerLeaveResult computer_leave = 228;
       PinsLookResult pins_look = 240;
       PinsSetResult pins_set = 241;
       PinsPowerResult pins_power = 242;
@@ -478,6 +527,8 @@ message Job {
       SfpReadResult sfp_read = 248;
       DoorReadResult door_read = 249;
       ModulesLookResult modules_look = 250;
+      SerialWriteResult serial_write = 251;
+      SerialReadResult serial_read = 252;
       BatteryReadResult battery_read = 268;
       CardReadResult card_read = 269;
       CardReleaseResult card_release = 270;
@@ -493,6 +544,11 @@ message Job {
       TagCopyResult tag_copy = 285;
       IbuttonKindsResult ibutton_kinds = 286;
       IbuttonSearchResult ibutton_search = 287;
+      RfidKindsResult rfid_kinds = 288;
+      RfidUnlockResult rfid_unlock = 289;
+      RfidRecordResult rfid_record = 290;
+      RfidSendResult rfid_send = 291;
+      RfidAnalyzeResult rfid_analyze = 292;
       SubghzListenResult subghz_listen = 300;
       SubghzFactsResult subghz_facts = 301;
       SubghzSaveResult subghz_save = 302;
@@ -500,6 +556,16 @@ message Job {
       SubghzRecordResult subghz_record = 304;
       SubghzDecodeResult subghz_decode = 305;
       SubghzFrequenciesResult subghz_frequencies = 306;
+      SubghzFindResult subghz_find = 310;
+      SubghzRepeatResult subghz_repeat = 311;
+      SubghzStatusResult subghz_status = 312;
+      SubghzKindsResult subghz_kinds = 313;
+      SubghzCreateResult subghz_create = 314;
+      SubghzStepsResult subghz_steps = 315;
+      SubghzRegionResult subghz_region = 316;
+      SubghzEncryptResult subghz_encrypt = 317;
+      SubghzKeepResult subghz_keep = 318;
+      SubghzSendResult subghz_send = 319;
       RegistersReadResult registers_read = 320;
       MemoryReadResult memory_read = 321;
       TasksReadResult tasks_read = 322;
@@ -517,6 +583,22 @@ message Job {
       UsbSetResult usb_set = 334;
       CardFollowResult card_follow = 335;
       AppStartResult app_start = 355;
+      InfraredSignals infrared_facts = 380;
+      InfraredSendResult infrared_send = 381;
+      InfraredTryResult infrared_try = 382;
+      InfraredSignals infrared_listen = 383;
+      InfraredSaveResult infrared_save = 384;
+      InfraredSignals infrared_edit = 385;
+      InfraredLibrariesResult infrared_libraries = 386;
+      TagFactsResult nfc_undo = 420;
+      NfcKindsResult nfc_kinds = 421;
+      TagFactsResult nfc_edit = 422;
+      NfcOpenResult nfc_open = 424;
+      NfcListenResult nfc_listen = 425;
+      NfcScanResult nfc_scan = 426;
+      NfcSendResult nfc_send = 427;
+      PageResult page_read = 428;
+      PageResult page_write = 429;
     }
   }
 

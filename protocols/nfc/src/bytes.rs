@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 use core::ops::Deref;
 
 /// Bytes that are put together one after the other, in memory of a fixed size.
 ///
 /// What does not fit is left out, and [`is_cut`](Self::is_cut) says so from then on. Whoever sends or keeps the bytes
 /// looks at it once, so that nothing is ever sent by halves.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Stays)]
 pub struct Bytes<const ROOM: usize> {
     bytes: [u8; ROOM],
     length: u16,

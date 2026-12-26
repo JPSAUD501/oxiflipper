@@ -226,6 +226,7 @@ impl ports::Pins for Pins {
 pub struct Power {
     /// 5 V, and what is wrong with it.
     supply: Rc<Cell<(Supply, Option<Fault>)>>,
+    turns: Rc<Cell<u32>>,
     is_low_rail_off: Rc<Cell<bool>>,
 }
 
@@ -246,6 +247,11 @@ impl Power {
     pub fn is_on(&self) -> bool {
         self.supply.get().0 == Supply::On
     }
+
+    /// How often it was turned on.
+    pub fn turns(&self) -> u32 {
+        self.turns.get()
+    }
 }
 
 impl ports::Power for Power {
@@ -256,6 +262,7 @@ impl ports::Power for Power {
     fn poll_on(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Fault>> {
         let (_, fault) = self.supply.get();
         self.supply.set((fault.map_or(Supply::On, Supply::Failed), fault));
+        self.turns.set(self.turns.get() + 1);
         Poll::Ready(fault.map_or(Ok(()), Err))
     }
 

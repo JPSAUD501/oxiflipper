@@ -38,13 +38,17 @@ impl Mods {
                 let thing = Line::from_format(format_args!("{} {version}", self.name.as_str()));
                 let answers = &[Action::press(sight.say(NO)), Action::press(sight.say(common::OPEN))];
                 let thing = Name(thing.as_str().trim_end());
-                let question = Question { icon: Icon::Warning, thing, words: "", by: "", answers, selected: *selected };
+                // One page says both, and its yes is for both.
+                let transmits = self.known.as_ref().is_some_and(|known| known.about.transmits);
+                let words = if transmits { sight.say(TRANSMITS) } else { "" };
+                let question = Question { icon: Icon::Warning, thing, words, by: "", answers, selected: *selected };
                 to.view("unknown", &View::new(sight.say(TRUST), Content::Question(question)));
             }
-            Screen::Paused { .. } => {
-                let message = message(Icon::Keyboard, PAUSED, HAS_TO_END, sight);
-                let action = Some(Action::press(sight.say(END_IT)).commits());
-                to.view("paused", &View { action, ..View::new(name, message) });
+            Screen::Transmits { .. } => {
+                let message = message(Icon::Radio, TRANSMITS, ON_A_KEY, sight);
+                // OK here is the yes for all that it sends until it closes.
+                let action = Some(Action::press(sight.say(common::OPEN)).commits());
+                to.view("transmits", &View { action, ..View::new(name, message) });
             }
             Screen::Problem { refusal, .. } => {
                 let (heading, body, remedy) = problem(*refusal);
@@ -72,12 +76,24 @@ impl Mods {
                 });
             }
             Screen::NotDone { heading, why, .. } => {
-                let content = message(Icon::Warning, *heading, *why, sight);
+                let (heading, body) = (heading.of(sight.language()), why.of(sight.language()));
+                let content =
+                    Content::Message(Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None });
                 to.view("not-done", &View::new(self.title(sight), content));
             }
             Screen::Item { selected } => self.show_item(*selected, to, sight),
             Screen::Details { scroll, .. } => self.show_details(scroll, to, sight),
             Screen::Rights { selected, change } => self.show_rights(*selected, *change, to, sight),
+            Screen::Delete { selected, fits_trash } => {
+                let whole = self.known.as_ref().map(|known| known.whole(sight.language())).unwrap_or_default();
+                let [keep, trash, delete] =
+                    [common::KEEP, TO_TRASH, DELETE].map(|words| Action::press(sight.say(words)));
+                let (three, two) = ([keep, trash, delete], [keep, delete]);
+                let (title, answers) = if *fits_trash { (DELETE_IT, &three[..]) } else { (FOR_GOOD, &two[..]) };
+                let thing = Name(whole.as_str());
+                let question = Question { icon: Icon::Trash, thing, words: "", by: "", answers, selected: *selected };
+                to.view("delete", &View::new(sight.say(title), Content::Question(question)));
+            }
             Screen::Installing { path, percent, .. } => {
                 let file = path.as_str().rsplit('/').next().unwrap_or_default();
                 to.view("installing", &working(file, INSTALLING, *percent, sight));
@@ -93,7 +109,7 @@ impl Mods {
                 };
                 to.view("deleting", &working(id, DELETING, *percent, sight));
             }
-            Screen::Deleted(number) => {
+            Screen::Deleted { number, .. } => {
                 let heading = if number.is_some() { IN_THE_TRASH } else { DELETED };
                 let content = message(Icon::Check, heading, Both("", ""), sight);
                 to.view("deleted", &View::new(sight.say(MODS), content));

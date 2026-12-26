@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_subghz::Key;
+use oxiflipper_design::Action;
+use oxiflipper_ports::codes::Key;
+use oxiflipper_ui::Stays;
 
-use crate::{Asked, Counter, List, ListEdit};
+use crate::{
+    Asked, Brand, Counter, List, ListEdit, Model, Part, Stage,
+    lessons::{Course, Lesson},
+};
 
 /// The screens from the first one that opened to the one that the person sees. Back goes one of them back.
+#[derive(Stays)]
 pub(crate) struct Way {
     places: [Place; Way::MOST],
     /// At least one.
@@ -12,7 +18,7 @@ pub(crate) struct Way {
 }
 
 /// A screen, and how the person left it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Stays)]
 pub(crate) struct Place {
     pub screen: Screen,
     /// Which row is selected, where it has any.
@@ -20,15 +26,24 @@ pub(crate) struct Place {
     pub sent: Sent,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Sent {
     Nothing,
+    /// The key is down.
     Now(Key),
+    /// The key is up, and a recording goes on to its end.
+    ToItsEnd,
     Done,
 }
 
+impl Sent {
+    pub(crate) const fn is_going(self) -> bool {
+        matches!(self, Self::Now(_) | Self::ToItsEnd)
+    }
+}
+
 /// What a screen is about.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum About {
     /// The signal that was chosen in a list.
     Heard,
@@ -36,10 +51,12 @@ pub(crate) enum About {
     File,
     /// The recording that has no name yet.
     Draft,
+    /// The remote that is being made. There is nothing to read about it.
+    New,
 }
 
 /// What a frequency is chosen for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum For {
     Listening,
     /// Where a new listening begins.
@@ -47,7 +64,17 @@ pub(crate) enum For {
     List(List),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+impl For {
+    /// A touch that takes a frequency for this. The file of the person changes with it, unless it is to listen there.
+    pub fn taken_by(self, action: Action<'_>) -> Action<'_> {
+        match self {
+            Self::Listening => action,
+            Self::Begin | Self::List(_) => action.commits(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Screen {
     Signals,
     Listen {
@@ -60,6 +87,21 @@ pub(crate) enum Screen {
     TypeName(About),
     Saving(About),
     Saved,
+
+    /// The makers of new remotes, and the kinds that one of them has.
+    Makers,
+    Kinds(Brand),
+    /// What this maker needs is not on the card.
+    NoKeys,
+    Numbers,
+    TypeNumber(Part),
+    /// It is saved, and its receiver does not know it yet.
+    Made(Model),
+    /// What the person has, of what the receiver learns a remote with.
+    Teaches(Course),
+    /// The old remote may be lost with this way.
+    TeachWarning(Lesson),
+    Teach(Stage),
 
     /// A gate, or a recording: its file says which.
     Gate,
@@ -86,6 +128,24 @@ pub(crate) enum Screen {
     },
 
     Folder,
+
+    /// Looks for a frequency, or shows the one that was found.
+    Analyzer {
+        is_on: bool,
+    },
+    /// The frequencies that were found before.
+    Others,
+    FinderOptions,
+
+    Repeater {
+        is_on: bool,
+    },
+    RepeaterOptions,
+    /// What the repeater sent again.
+    Repeated,
+
+    /// Where it was heard, and where the device is.
+    Position(About),
 
     Options,
     Ignore,
@@ -117,8 +177,13 @@ impl Screen {
     pub(crate) const fn about(self) -> Option<About> {
         match self {
             Self::Found | Self::Removed => Some(About::Heard),
-            Self::Names(about) | Self::TypeName(about) | Self::Details(about) | Self::Edit(about) => Some(about),
+            Self::Names(about)
+            | Self::TypeName(about)
+            | Self::Details(about)
+            | Self::Edit(about)
+            | Self::Position(about) => Some(about),
             Self::Gate
+            | Self::Teach(_)
             | Self::Buttons
             | Self::Counter
             | Self::Moves
@@ -126,6 +191,7 @@ impl Screen {
             | Self::TypeCounter
             | Self::FarAhead => Some(About::File),
             Self::Recorded | Self::More => Some(About::Draft),
+            Self::Numbers | Self::TypeNumber(_) | Self::NoKeys => Some(About::New),
             _ => None,
         }
     }
@@ -181,6 +247,11 @@ impl Way {
 
     pub const fn replace(&mut self, screen: Screen) {
         *self.top_mut() = Place::new(screen);
+    }
+
+    /// Whether nothing is under the one that the person sees.
+    pub const fn is_first(&self) -> bool {
+        self.count == 1
     }
 
     /// Whether there is one to go back to.

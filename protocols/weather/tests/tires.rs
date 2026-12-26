@@ -3,10 +3,10 @@
 //! What a radio heard of a real tire sensor, with what rtl_433 says that it means, and the same signals and files in
 //! the decoder that Momentum has in its firmware (`subghz/tires`).
 
+use oxiflipper_codes::{Preset, Radio};
 use oxiflipper_files::{Error, Fault, Writer, parts};
 use oxiflipper_golden::Case;
 use oxiflipper_signal::{Decoder, Level, Pulse};
-use oxiflipper_subghz::{Preset, Radio};
 use oxiflipper_weather::{Heard, Saved, SavedReader, Tire, TireReceiver};
 
 const RADIO: Radio = Radio { frequency: 433_920_000, preset: Preset::Am650, position: None };

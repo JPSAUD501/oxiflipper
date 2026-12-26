@@ -2,6 +2,7 @@
 
 //! Pages against what was sent, and against what the app of Momentum heard and wrote.
 
+use oxiflipper_codes::{Debounce, Preset, Settings};
 use oxiflipper_files::{Error, Fault, Line, Writer, parts};
 use oxiflipper_golden::{Case, Golden, unquote};
 use oxiflipper_pocsag::{
@@ -9,7 +10,6 @@ use oxiflipper_pocsag::{
     Speed,
 };
 use oxiflipper_signal::{Decoder, Level, Pulse};
-use oxiflipper_subghz::{Debounce, Preset, Settings};
 
 fn golden() -> Golden {
     oxiflipper_golden::open("apps/pocsag")

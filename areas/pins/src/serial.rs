@@ -3,7 +3,7 @@
 //! The adapter from a serial port to USB: what goes through is on the same screen as what can be changed.
 
 use oxiflipper_design::{Action, Content, Detail, Line, List, Name, Row, Signal, Text, Touch, View, leap};
-use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     baud::{self, Typing},
@@ -38,6 +38,7 @@ const ONLY_ONE: Both =
     Both("Only one. The command line waits until you leave", "Só uma. A linha de comando espera você sair");
 const TWO: Both = Both("Two. The computer sees COM or ttyACM 1", "Duas. No PC é COM ou ttyACM 1");
 
+#[derive(Stays)]
 pub(crate) struct Serial {
     selected: usize,
     how: Bridge,

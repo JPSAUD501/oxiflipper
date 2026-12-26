@@ -4,8 +4,8 @@ use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::pairs::{End, Heard, Pairs, Reading, Span};
 use super::{Kind, Listener};
+use crate::Lock;
 use crate::keeloq::{decrypt, encrypt};
-use crate::owner::Lock;
 use crate::sender::Find;
 use crate::{Code, Extra, Fact, Learning, MakerKey, Owner, Protocol, Refused, Remote, Secret};
 
@@ -135,13 +135,9 @@ impl Kind for KingGatesStylo4k {
     /// The two parts of the code.
     type Frame = [u64; 2];
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         if let Some(remote) = Self::remote(code, secret) {
-            tell(Fact::Serial(remote.serial));
+            tell(Fact::serial(remote.serial));
             tell(Fact::Button(remote.button, None));
             remote.counter.map(Fact::Counter).into_iter().for_each(tell);
         }

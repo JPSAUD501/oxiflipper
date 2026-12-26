@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::cell::Cell;
+use oxiflipper_stays::Stays;
 
 use crate::{
+    Text,
     action::{Aside, ROW},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
@@ -71,6 +73,7 @@ impl Value<'_> {
         self.facts.iter().map(|fact| fact.height_as(Packing::Airy, width)).sum()
     }
 
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         self.draw_parts(canvas);
         // Left and Right cannot change two things at once.
@@ -234,28 +237,29 @@ impl Fact<'_> {
 
 /// A number typed digit by digit: a frequency, a time, a temperature. Left and Right go to a place, and Up and Down
 /// change what is there.
-#[derive(Clone)]
-pub struct Dial<'a> {
+#[derive(Clone, Stays)]
+pub struct Dial {
     text: Line,
-    words: &'a [&'a str],
+    /// What comes after the digits.
+    words: Option<[Text<4>; 2]>,
     word: usize,
     /// The place in the text that changes, or its end for the words.
     at: usize,
 }
 
-impl<'a> Dial<'a> {
+impl Dial {
     /// Anything in the text that is not a digit stays as it is, but for a "+" or a "-" at its start: that is a place
     /// too, and Up and Down go from one to the other. So a number that is never under zero comes without one.
     pub fn new(text: &str) -> Self {
         let text = Line::of(text);
-        let dial = Self { text, words: &[], word: 0, at: 0 };
+        let dial = Self { text, words: None, word: 0, at: 0 };
         let at = dial.places().find(|at| dial.is_digit(*at)).unwrap_or(0);
         Self { at, ..dial }
     }
 
     /// One of these comes after the digits, as the last place: "AM" or "PM".
-    pub fn with_words(self, words: &'a [&'a str], selected: usize) -> Self {
-        Self { words, word: selected.min(words.len().saturating_sub(1)), ..self }
+    pub fn with_words(self, words: &[&str; 2], selected: usize) -> Self {
+        Self { words: Some(words.map(Text::of)), word: selected.min(1), ..self }
     }
 
     /// With the arrows at this place, for a dial that is somewhere else: see [`Self::at`]. None when nothing changes there.
@@ -279,16 +283,21 @@ impl<'a> Dial<'a> {
         self.word
     }
 
-    pub const fn words(&self) -> &'a [&'a str] {
-        self.words
+    /// All that can be there.
+    pub fn words(&self) -> Option<[&str; 2]> {
+        self.words.as_ref().map(|words| words.each_ref().map(Text::as_str))
     }
 
-    pub fn word(&self) -> &'a str {
-        self.words.get(self.word).copied().unwrap_or("")
+    pub fn word(&self) -> &str {
+        self.words.as_ref().map_or("", |words| words[self.word].as_str())
     }
 
     fn is_digit(&self, at: usize) -> bool {
         self.text.as_bytes().get(at).is_some_and(u8::is_ascii_digit)
+    }
+
+    const fn has_words(&self) -> bool {
+        self.words.is_some()
     }
 
     fn has_sign(&self) -> bool {
@@ -300,7 +309,7 @@ impl<'a> Dial<'a> {
         let end = self.text.as_bytes().len();
         (0..=end).filter(move |at| match *at {
             0 if self.has_sign() => true,
-            at if at == end => !self.words.is_empty(),
+            at if at == end => self.has_words(),
             at => self.is_digit(at),
         })
     }
@@ -315,8 +324,7 @@ impl<'a> Dial<'a> {
                 self.at = next.unwrap_or(self.at);
             }
             Key::Up | Key::Down if self.at == self.text().len() => {
-                let count = self.words.len().max(1);
-                self.word = (self.word + if key == Key::Up { count - 1 } else { 1 }) % count;
+                self.word = usize::from(self.has_words() && self.word == 0);
             }
             Key::Up | Key::Down => {
                 let next = match self.text().as_bytes().get(self.at) {
@@ -350,10 +358,10 @@ impl<'a> Dial<'a> {
 
     fn draw(&self, canvas: &mut Canvas<'_>, unit: &str, note: &str) {
         let (text, mut area) = (self.text(), canvas.area());
-        let has_words = !self.words.is_empty();
-        let (unit, weight) = if has_words { (self.word(), Weight::Bold) } else { (unit, Weight::Regular) };
+        let (unit, weight) = if self.has_words() { (self.word(), Weight::Bold) } else { (unit, Weight::Regular) };
         // The words keep their place as they change.
-        let wide = self.words.iter().map(|word| weight.width(word)).max().unwrap_or(weight.width(unit));
+        let wide =
+            self.words.iter().flatten().map(|word| weight.width(word.as_str())).max().unwrap_or(weight.width(unit));
         let digits = Digits::for_room(text, area.width - 2);
         let (place, beside) = if canvas.is_portrait() {
             let place = area.take_top(60).center(digits.width(text), digits.height());
@@ -414,7 +422,7 @@ impl Digits {
 /// A [`Dial`] on a screen.
 #[derive(Clone, Copy)]
 pub struct Dialing<'a> {
-    pub dial: &'a Dial<'a>,
+    pub dial: &'a Dial,
     /// Nothing where the dial has words of its own, which take its place.
     pub unit: &'a str,
     /// What may be typed, "0 to 100", or why this number cannot be used. The screen offers no action until it can.
@@ -422,8 +430,9 @@ pub struct Dialing<'a> {
 }
 
 impl Dialing<'_> {
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
-        if !self.unit.is_empty() && !self.dial.words.is_empty() {
+        if !self.unit.is_empty() && self.dial.has_words() {
             canvas.worsen(Fit::Broken);
         }
         self.dial.draw(canvas, self.unit, self.note);
@@ -447,7 +456,7 @@ pub(crate) trait Lines {
 
 /// How far into a text the person is. It is a place in the text and not a number of lines, because the lines are others
 /// when the device is turned.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, Stays)]
 pub struct Scroll {
     /// Where the first line in sight starts.
     at: Cell<Place>,
@@ -745,6 +754,7 @@ impl<'a> Details<'a> {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_exact: bool) {
         let (width, height) = (canvas.width() - 3, canvas.height());
         let lines = Known { facts: self.facts, width, is_exact };
@@ -811,6 +821,7 @@ pub struct Marks {
 }
 
 impl Graph<'_> {
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let mut area = canvas.area();
         let number = if canvas.is_portrait() { area.take_top(36) } else { area.take_left(62) };

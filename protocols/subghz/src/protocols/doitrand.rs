@@ -36,10 +36,6 @@ impl Kind for Doitrand {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 37
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
         tell(Fact::Button((key >> 18) as u8 & 3, None));

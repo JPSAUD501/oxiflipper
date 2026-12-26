@@ -7,7 +7,8 @@ use oxiflipper_design::{
     Action, Axis, Content, Detail, Dial, Dialing, Graph, Icon, Key, List, Name, Pad, Picture, Row, Side, Signal, Text,
     Touch, View, step,
 };
-use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_protocol::oxi::PinsWatchResultStay;
+use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     header::{label, letters},
@@ -42,8 +43,11 @@ const RANGE: Both = Both("From 1 to 200000", "De 1 a 200000");
 const MEASURES: usize = 24;
 /// In hundredths of a volt, from where on the end of the scale is all that can be said.
 const END: u16 = 325;
+/// How many times between two changes a program gets.
+const STAYS: usize = 64;
 pub(crate) const HERTZ: core::ops::RangeInclusive<u32> = 1..=200_000;
 
+#[derive(Stays)]
 pub(crate) struct Control {
     at: At,
     page: Page,
@@ -56,18 +60,24 @@ pub(crate) struct Control {
     /// A pin that is held by something else. The work is about to end because of it.
     shorted: Option<Pin>,
     last: Option<Reading>,
+    /// Whether a program wants to know when the level changes.
+    times: bool,
+    /// How long the pin stayed at each level before the last changes, the oldest first.
+    stays: [PinsWatchResultStay; STAYS],
+    stays_count: usize,
     /// The person came from the list of all pins.
     pub from_header: bool,
 }
 
 /// The pins that the keys act on.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum At {
     One(Pin),
     All,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
+#[derive(Stays)]
 enum Page {
     Pad,
     Shorted(Pin),
@@ -75,9 +85,10 @@ enum Page {
     Level { selected: usize, pull: Pull, reading: Option<Reading>, cleared: u32 },
     Voltage(Voltage),
     Wave { selected: usize },
-    Frequency(Dial<'static>),
+    Frequency(Dial),
 }
 
+#[derive(Stays)]
 struct Voltage {
     pull: Pull,
     now: Option<u16>,
@@ -112,15 +123,17 @@ impl At {
         at.and_then(|at| Pin::ALL.get(at)).map_or(Self::All, |pin| Self::One(*pin))
     }
 
-    /// The one before or after it, and all of them between the last pin and the first.
-    fn turned(self, by: isize) -> (Self, Last) {
+    /// The one before or after it, and all of them between the last pin and the first. One that the device uses itself is
+    /// beside no other.
+    fn turned(self, by: isize) -> Option<(Self, Last)> {
         let all = <Last as oxiflipper_ui::Choice>::ALL;
         let now = match self {
+            Self::One(pin) if pin.is_reserved() => return None,
             Self::One(pin) => pin as usize,
             Self::All => Pin::ALL.len(),
         };
         let last = all.get(turned_around(now, by, all.len())).copied().unwrap_or(Last::A7);
-        (Self::of(last), last)
+        Some((Self::of(last), last))
     }
 
     fn bits(self) -> PinSet {
@@ -187,6 +200,9 @@ impl Control {
             pulse: 50,
             shorted: None,
             last: None,
+            times: false,
+            stays: [PinsWatchResultStay::default(); STAYS],
+            stays_count: 0,
             from_header: false,
         }
     }
@@ -194,7 +210,7 @@ impl Control {
     /// As a program asked for it. The pins that it named are all under the keys.
     pub fn driving(drives: Drive) -> Self {
         let named = |pin: &Pin| (drives.high | drives.low) & pin.bit() != 0;
-        let mut pins = Pin::ALL.into_iter().filter(named);
+        let mut pins = Pin::ALL.into_iter().chain(Pin::RESERVED).filter(named);
         let at = match (drives.wave, pins.next(), pins.next()) {
             (Some(wave), ..) => At::One(wave.pin),
             (None, Some(pin), None) => At::One(pin),
@@ -209,8 +225,9 @@ impl Control {
     }
 
     /// The same, for one that is only read.
-    pub fn watching(Input { pin, pull }: Input) -> Self {
-        Self::on(At::One(pin), Page::Level { selected: 0, pull, reading: None, cleared: 0 })
+    pub fn watching(Input { pin, pull, times }: Input) -> Self {
+        let page = Page::Level { selected: 0, pull, reading: None, cleared: 0 };
+        Self { times, ..Self::on(At::One(pin), page) }
     }
 
     /// The pin that did not get to its level.
@@ -224,6 +241,22 @@ impl Control {
     /// What the pin that is only read said last.
     pub const fn reading(&self) -> Option<Reading> {
         self.last
+    }
+
+    /// How long it stayed at each level.
+    pub fn stays(&self) -> &[PinsWatchResultStay] {
+        self.stays.get(..self.stays_count).unwrap_or(&self.stays)
+    }
+
+    fn stayed(&mut self, us: u32) {
+        if self.stays_count == STAYS {
+            self.stays.rotate_left(1);
+            self.stays_count -= 1;
+        }
+        if let Some(place) = self.stays.get_mut(self.stays_count) {
+            *place = PinsWatchResultStay { us };
+            self.stays_count += 1;
+        }
     }
 
     /// The hole of the pin, for the list where it came from.
@@ -268,7 +301,7 @@ impl Control {
     }
 
     fn title(&self, sight: &Sight<'_, Options>) -> Text<16> {
-        self.at.pin().map_or(Text::of(sight.say(ALL_PINS)), |pin| label(pin.number()))
+        self.at.pin().map_or(Text::of(sight.say(ALL_PINS)), |pin| label(pin.number(), sight))
     }
 
     /// The rows of the page behind Down.
@@ -290,9 +323,9 @@ impl Control {
 
     fn show_pad(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>, title: &str) {
         let is_driving = self.drives.is_driving();
-        let near = |by| match self.at.turned(by).0 {
-            At::One(pin) => letters(pin.number()),
-            At::All => sight.say(ALL),
+        let near = |by| {
+            let (at, _) = self.at.turned(by)?;
+            Some(Side::shows(at.pin().map_or(sight.say(ALL), |pin| letters(pin.number()))))
         };
         let up = if self.is_in_use() { LET_GO } else { STAY_HIGH };
         let more = sight.say(MORE);
@@ -300,7 +333,7 @@ impl Control {
         let center = if self.is_high() { words::LOW } else { words::HIGH };
         let pad = Pad {
             vertical: Axis::Pair(Some(Side::once(sight.say(up))), Some(down)),
-            horizontal: Axis::Pair(Some(Side::shows(near(-1))), Some(Side::shows(near(1)))),
+            horizontal: Axis::Pair(near(-1), near(1)),
             center: Action::at_once(sight.say(center)).sends(),
             pressed: self.is_held.then_some(Key::Ok),
         };
@@ -417,7 +450,9 @@ impl Control {
                 Change::Opened.into()
             }
             Touch::Press(key @ (Key::Left | Key::Right)) | Touch::Repeat(key @ (Key::Left | Key::Right)) => {
-                (self.at, around.options.pin) = self.at.turned(if key == Key::Left { -1 } else { 1 });
+                let turned = self.at.turned(if key == Key::Left { -1 } else { 1 });
+                let Some((at, last)) = turned else { return Change::Stay.into() };
+                (self.at, around.options.pin) = (at, last);
                 // What stays high goes on, and only what the keys are about is another one.
                 if is_driving { Change::Stay } else { Change::Keys }.into()
             }
@@ -549,7 +584,7 @@ impl Tool for Control {
         match &self.page {
             Page::Pad => self.show_pad(to, sight, title),
             Page::Shorted(pin) => {
-                let title = label(pin.number());
+                let title = label(pin.number(), sight);
                 let content = message(Picture::Icon(Icon::Warning), sight.say(SHORTED), sight.say(WAS_LET_GO));
                 let action = Some(Action::press(sight.say(GOT_IT)));
                 to.view("pin.shorted", &View { action, ..View::new(Name(title.as_str()), content) });
@@ -626,7 +661,7 @@ impl Tool for Control {
     }
 
     fn does(&self) -> Option<Does> {
-        let input = |pull| self.at.pin().map(|pin| Input { pin, pull });
+        let input = |pull| self.at.pin().map(|pin| Input { pin, pull, times: self.times });
         let reads = match &self.page {
             Page::Level { pull, .. } | Page::Voltage(Voltage { pull, .. }) => input(*pull),
             _ => None,
@@ -639,6 +674,7 @@ impl Tool for Control {
         if let Page::Level { cleared, .. } = &mut self.page {
             *cleared = 0;
         }
+        self.stays_count = 0;
     }
 
     fn heard(&mut self, _: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
@@ -654,6 +690,10 @@ impl Tool for Control {
         match (told, &mut self.page) {
             (Told::Found(Found::Shorted(pin)), _) => {
                 self.shorted = Some(pin);
+                Change::Stay.into()
+            }
+            (Told::Found(Found::Stays(stays)), _) => {
+                stays.all().iter().for_each(|us| self.stayed(*us));
                 Change::Stay.into()
             }
             (Told::Found(Found::Level(now)), Page::Level { reading, .. }) => {
@@ -690,6 +730,8 @@ impl Control {
 
         give("", on(two, Page::Pad));
         give("all", on(At::All, Page::Pad));
+        give("reserved", on(At::One(Pin::B8), Page::Pad));
+        give("driven", Self { drives: Drive { high: Pin::A7.bit(), ..Drive::default() }, ..on(two, Page::Pad) });
         give("", on(five, Page::Shorted(Pin::B3)));
         give("", on(two, Page::More { selected: 0 }));
         give("all", on(At::All, Page::More { selected: 2 }));

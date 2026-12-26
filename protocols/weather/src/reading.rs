@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 use crate::check::sum_of_digits;
 use crate::{Battery, Sensor, Temperature, Wind};
 
 /// What a weather sensor said once. A value that its message does not have is `None`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Reading {
     pub sensor: Sensor,
     /// How many bits the message had.
@@ -27,7 +29,7 @@ pub struct Reading {
 }
 
 /// The digits after the ones that every model has, the first one highest, and then two that have the sum.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct More {
     /// How many bits come before the sum.
     pub bits: u8,
@@ -362,6 +364,36 @@ impl Reading {
                 }
             }
         }
+    }
+
+    /// The part of this that its message does not have, as one number, for whoever keeps many readings in little room.
+    /// [`Reading::again`] takes it with the message.
+    pub fn beside(&self) -> u64 {
+        match self.sensor {
+            Sensor::EmosE601x => self.id.into(),
+            Sensor::Oregon2 | Sensor::Oregon3 => self.more.map_or(0, |more| u64::from(more.bits) << 56 | more.data),
+            Sensor::LacrosseTx => {
+                let temperature = self.temperature.map_or(0, |temperature| 1 << 32 | u64::from(temperature.to_bits()));
+                self.humidity.map_or(0, |percent| (1 << 8 | u64::from(percent)) << 40) | temperature
+            }
+            _ => 0,
+        }
+    }
+
+    /// The reading that this message came from, with what [`Reading::beside`] said of it.
+    pub fn again(sensor: Sensor, bits: u8, data: u64, beside: u64) -> Self {
+        let more = More { bits: (beside >> 56) as u8, data: beside & ((1 << 56) - 1) };
+        let is_oregon = matches!(sensor, Sensor::Oregon2 | Sensor::Oregon3);
+        let mut reading = Self::of(sensor, bits, data, (is_oregon && beside != 0).then_some(more));
+        match sensor {
+            Sensor::EmosE601x => reading.id = beside as u32,
+            Sensor::LacrosseTx => {
+                reading.temperature = (beside >> 32 & 1 != 0).then(|| Temperature::from_bits(beside as u32));
+                reading.humidity = (beside >> 48 & 1 != 0).then_some((beside >> 40) as u8);
+            }
+            _ => {}
+        }
+        reading
     }
 
     /// The wind, if the sensor has a gauge for it. An E6018 has none and says the same as an E6016 in a calm from the

@@ -4,11 +4,11 @@
 
 use oxiflipper_design::Line;
 use oxiflipper_protocol::oxi::{OnTaken, ProblemCode};
-use oxiflipper_ui::Both;
+use oxiflipper_ui::{Both, Stays};
 
 use crate::work::{Parts, Work};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Task {
     Copy,
     Move {
@@ -26,6 +26,7 @@ pub enum Task {
     Empty,
 }
 
+#[derive(Stays)]
 pub struct Job {
     pub task: Task,
     /// Where it goes. Nothing for what goes away.
@@ -42,6 +43,7 @@ pub struct Job {
 }
 
 /// Where the thing is once the job is over. Until then the job is known by where it was.
+#[derive(Stays)]
 pub struct Now {
     pub path: Line,
     pub is_folder: bool,
@@ -49,7 +51,7 @@ pub struct Now {
     pub favorite: Option<u32>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum State {
     /// The total is 0 until it was counted.
     Going {
@@ -164,11 +166,12 @@ impl Job {
         Self { task, to, on_taken, favorite: None, state, number: 0, bytes: 0, now: None }
     }
 
-    pub fn work(&self, path: &Line, parts: Parts) -> Option<Work> {
+    pub fn work(&self, path: &Line, parts: &Parts) -> Option<Work> {
         if !matches!(self.state, State::Going { .. }) {
             return None;
         }
         let (path, to, on_taken) = (path.clone(), self.to.clone(), self.on_taken);
+        let parts = parts.clone();
         Some(match self.task {
             Task::Copy => Work::Copy { from: path, to, parts, on_taken },
             Task::Move { merges } => Work::Move { from: path, to, parts, on_taken, merges },

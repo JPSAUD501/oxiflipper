@@ -91,7 +91,7 @@
                 "CARD",
                 "INTERNET"
               ],
-              "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Sending is asked for each time. CARD: Reads cards."
+              "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Whether it sends is in `transmits`. CARD: Reads cards."
             },
             "is_allowed": {
               "type": "boolean"
@@ -126,6 +126,10 @@
           "STOPPED"
         ],
         "description": "NO_MANIFEST: Its file does not say what it is. MISSING: It needs something that this version of the firmware does not have. NEEDS_FILES: It needs files that are not on the card. NOT_ALONE: It is a part of another app. STOPPED: It broke, or did not answer."
+      },
+      "transmits": {
+        "type": "boolean",
+        "description": "It sends: by radio, by infrared, over Bluetooth, or as a card. The display says so each time before it opens, and it sends only on a key that is pressed in it."
       }
     },
     "required": [
@@ -142,7 +146,8 @@
       "file_bytes",
       "rights",
       "pins",
-      "refusal"
+      "refusal",
+      "transmits"
     ]
   }
 }

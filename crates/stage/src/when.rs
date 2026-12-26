@@ -7,7 +7,7 @@ const HALVES: [&str; 2] = ["AM", "PM"];
 
 /// A day, or a time of the day, that is set digit by digit as the person writes it.
 pub struct When {
-    dial: Dial<'static>,
+    dial: Dial,
     kind: Kind,
 }
 
@@ -44,11 +44,15 @@ impl When {
     /// With this in its place, written as the dial has it: "25/12/2026", "14:32" or "02:32 PM".
     pub fn with_text(&self, text: &str) -> Self {
         let (digits, half) = text.split_once(' ').unwrap_or((text, ""));
-        let dial = Dial::new(digits).with_words(self.dial.words(), usize::from(half == HALVES[1]));
+        let dial = Dial::new(digits);
+        let dial = match self.dial.words() {
+            Some(words) => dial.with_words(&words, usize::from(half == HALVES[1])),
+            None => dial,
+        };
         Self { dial, kind: self.kind }
     }
 
-    pub const fn dial(&self) -> &Dial<'static> {
+    pub const fn dial(&self) -> &Dial {
         &self.dial
     }
 

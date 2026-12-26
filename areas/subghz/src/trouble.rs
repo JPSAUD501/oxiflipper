@@ -5,9 +5,9 @@
 use oxiflipper_design::{Action, Content, Icon, Line, Message, Name, Page, Picture, View};
 use oxiflipper_ports::Barred;
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Step, Title, words::common};
+use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Stays, Step, Title, Words, words::common};
 
-use crate::{About, Fault, Lists, Options, Place, Screen, Subghz, What, Wrong, words};
+use crate::{About, Fault, FromCard, Lists, Options, Place, Screen, Sheet, Subghz, What, Wrong, words};
 
 const ONLY_LISTENING: Both = Both("Only listening here", "Aqui só dá para ouvir");
 const NOT_IN_REGION: Both = Both("Not allowed in your region", "Proibido na sua região");
@@ -17,38 +17,43 @@ const CHOOSE_IT: Both = Both("Choose it to send", "Escolha para enviar");
 const CANNOT_REACH: Both = Both("This radio cannot reach it", "Este rádio não alcança");
 const TIME_IS_UP: Both = Both("Time is up", "Tempo esgotado");
 const NOT_A_RADIO_FILE: Both = Both("Not a radio file", "Não é arquivo de rádio");
+const NOT_A_REMOTE: Both = Both("It is not a remote", "Não é um controle");
 const NEWER: Both = Both("Made by a newer version", "De uma versão mais nova");
 const MISSING: Both = Both("missing", "faltando");
 const WRONG: Both = Both("not right", "errado");
 const LINE: Both = Both("Line", "Linha");
+const NO_MODULATION: Both = Both("Its modulation is gone", "A modulação não existe");
 const NOT_YET: Both = Both("Not in this version yet", "Ainda não nesta versão");
 
 /// Why a work failed, when the code alone does not say it.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Why {
     Barred(Barred),
     NoModule,
     NoRadio,
+    NoModulation,
     Fault(Fault),
 }
 
 /// Something that did not work, in words.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug, Stays)]
 pub(crate) struct Problem {
-    heading: Both,
-    why: Both,
+    heading: Words,
+    why: Words,
     /// The screen whose work OK does again.
     again: Option<Screen>,
 }
 
 impl Problem {
-    pub const NOTHING: Self = Self::new(words::NOTHING, words::NOTHING);
-
-    pub const fn new(heading: Both, why: Both) -> Self {
-        Self { heading, why, again: None }
+    pub fn nothing() -> Self {
+        Self::new(words::NOTHING, words::NOTHING)
     }
 
-    pub const fn again(self, screen: Screen) -> Self {
+    pub fn new(heading: Both, why: Both) -> Self {
+        Self { heading: heading.into(), why: why.into(), again: None }
+    }
+
+    pub fn again(self, screen: Screen) -> Self {
         Self { again: Some(screen), ..self }
     }
 
@@ -56,6 +61,7 @@ impl Problem {
     pub fn radio(why: Option<&Why>) -> Self {
         match why {
             Some(Why::NoModule) => Self::new(words::DID_NOT_START, words::NO_MODULE),
+            Some(Why::NoModulation) => Self::new(words::DID_NOT_START, NO_MODULATION),
             Some(Why::Barred(Barred::OutOfReach)) => Self::new(words::OUT_OF_REACH, CANNOT_REACH),
             _ => Self::new(words::DID_NOT_START, words::OFF_AND_ON),
         }
@@ -66,12 +72,24 @@ impl Problem {
         match why {
             Some(Why::NoModule) => Self::new(words::NOT_SENT, words::NO_MODULE),
             Some(Why::NoRadio) => Self::new(words::NOT_SENT, words::DID_NOT_START),
+            // Such as a weather sensor.
+            Some(Why::Fault(Fault { wrong: Wrong::OtherFile, .. })) => Self::new(words::NOT_SENT, NOT_A_REMOTE),
             _ if code == ProblemCode::Unsupported => Self::new(words::NOT_SENT, words::NO_KEYS),
+            None if code == ProblemCode::Invalid => Self::new(words::NOT_SENT, words::NUMBERS_WRONG),
             _ => Self::file(words::NOT_SENT, code),
         }
     }
 
-    /// Something about a file. What is about the card itself, [`Subghz::card`] says.
+    /// No remote can be as a program wants it.
+    pub fn making(heading: Both, why: Option<&Why>, code: ProblemCode) -> Self {
+        match (why, code) {
+            (None, ProblemCode::Invalid) => Self::new(heading, words::NUMBERS_WRONG),
+            (None, ProblemCode::Unsupported) => Self::new(heading, words::NO_KEYS),
+            _ => Self::file(heading, code),
+        }
+    }
+
+    /// Something about a file. What is about the card itself, [`Subghz::card_trouble`] says.
     pub fn file(heading: Both, code: ProblemCode) -> Self {
         let why = match code {
             ProblemCode::NotFound => words::GONE,
@@ -128,7 +146,8 @@ impl Subghz {
                 Wrong::Missing => words::DAMAGED,
                 Wrong::Unknown => words::UNKNOWN_TYPE,
                 Wrong::Value => words::NUMBERS_WRONG,
-            };
+            }
+            .into();
         }
         self.way.replace(Screen::Broken);
         Change::Opened.into()
@@ -137,15 +156,23 @@ impl Subghz {
     /// Nobody does the work that this screen still wants. It has to want something else now.
     pub(crate) fn give_up(&mut self) -> Step {
         match self.screen() {
-            Screen::Folder if !self.folder.is_read => self.folder.is_read = true,
-            Screen::Names(_) if self.naming.taken.is_none() => self.naming.taken = Some(0),
-            Screen::Region | Screen::Bands if self.region.is_none() => self.region = Some(None),
+            Screen::Signals => self.waiting.is_read = true,
+            Screen::Listen { .. } => {
+                self.from_card = FromCard::No;
+                return self.leave();
+            }
+            Screen::Folder if self.sheet.folder().is_none() => self.end_list(),
+            Screen::Names(About::New) if !self.has_numbers() => return self.leave(),
+            Screen::Names(_) if self.taken().is_none() => self.set_taken(0),
+            Screen::Region | Screen::Bands if self.sheet.region().is_none() => self.sheet = Sheet::NO_REGION,
             Screen::Lists | Screen::Own(_) | Screen::Frequency(_) | Screen::AllFrequencies(_)
-                if self.lists.is_none() =>
+                if self.sheet.lists().is_none() =>
             {
-                self.lists = Some(Lists::NONE);
+                self.sheet.set_lists(Lists::NONE);
             }
             _ if self.is_old && self.facts().is_some() => self.is_old = false,
+            // The screens under this one about the same thing would want to read it too.
+            _ if self.about().is_some() => return self.leave_thing(),
             _ => return self.leave(),
         }
         Change::Returned.into()
@@ -199,6 +226,7 @@ impl Subghz {
             let page = Page::new(text.as_str(), &self.scroll);
             return to.view("fault", &View::new(Name(title.as_str()), Content::Page(page)));
         }
+        let language = sight.language();
         let minutes;
         let (name, icon, heading, why, action) = match screen {
             Screen::Refused => {
@@ -214,19 +242,19 @@ impl Subghz {
                     _ => (ONLY_LISTENING, sight.say(NOT_IN_REGION)),
                 };
                 let region = self.can_change_region().then(|| Action::press(sight.say(words::REGION)));
-                ("refused", Icon::Info, heading, why, region)
+                ("refused", Icon::Info, sight.say(heading), why, region)
             }
             Screen::Broken => {
                 let has_place = matches!(self.why, Some(Why::Fault(_)));
                 let details = has_place.then(|| Action::press(sight.say(common::DETAILS)));
-                ("broken", Icon::Warning, self.problem.heading, sight.say(self.problem.why), details)
+                ("broken", Icon::Warning, self.problem.heading.of(language), self.problem.why.of(language), details)
             }
             _ => {
                 let again = self.problem.again.map(|_| Action::press(sight.say(common::TRY_AGAIN)).commits());
-                ("problem", Icon::Warning, self.problem.heading, sight.say(self.problem.why), again)
+                ("problem", Icon::Warning, self.problem.heading.of(language), self.problem.why.of(language), again)
             }
         };
-        let message = Message { picture: Picture::Icon(icon), heading: sight.say(heading), body: why, progress: None };
+        let message = Message { picture: Picture::Icon(icon), heading, body: why, progress: None };
         let view = match &title {
             Some(title) => View::new(Name(title.as_str()), Content::Message(message)),
             None => View::new(sight.say(words::SIGNALS), Content::Message(message)),

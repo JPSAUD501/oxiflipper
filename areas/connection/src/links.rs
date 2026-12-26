@@ -8,7 +8,8 @@ use oxiflipper_design::{
 use oxiflipper_ports::{LinkWay, PEER_NAME, PeerKind, Stack, Which};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Both, Change, Choice, Ending, Language, Nature, Says, Settings, Shown, Spot, settings::ByCable, words::common,
+    Both, Change, Choice, Ending, Language, Nature, Says, Settings, Shown, Spot, Stays, settings::ByCable,
+    words::common,
 };
 
 use crate::{
@@ -34,6 +35,7 @@ const IT_DID: Both = Both("What it did", "O que fez");
 /// Eight programs, as many phones as the second core keeps, and what is on the cable.
 const MOST: usize = 41;
 
+#[derive(Stays)]
 pub(crate) struct Links {
     things: [Option<Thing>; MOST],
     stack: Option<Stack>,
@@ -42,6 +44,7 @@ pub(crate) struct Links {
     is_alone: bool,
 }
 
+#[derive(Stays)]
 enum Page {
     /// Whoever is let in is on the way here.
     Opening(Goal),
@@ -65,7 +68,7 @@ enum Page {
 }
 
 /// Where to be once the things are here.
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 pub(crate) enum Goal {
     Row(usize),
     ByCable,
@@ -77,6 +80,7 @@ pub(crate) enum Goal {
 }
 
 /// Where another screen of this area goes back to.
+#[derive(Stays)]
 pub(crate) struct Origin {
     pub goal: Goal,
     pub is_alone: bool,
@@ -90,6 +94,12 @@ enum Kind {
     ByCable,
     TheyDid,
     ForgetAll,
+}
+
+/// What the person looks at, wherever it is in the list by now.
+enum On {
+    Thing(u32),
+    Row(Kind),
 }
 
 /// The rows of one of them.
@@ -190,36 +200,86 @@ impl Links {
 
     pub fn work(&self) -> Option<Work> {
         match self.page {
-            Page::Opening(_) => Some(Work::Look),
+            Page::Opening(_) | Page::List { .. } | Page::Thing { .. } | Page::Forget { .. } => Some(Work::Look),
             Page::Forgetting { at: None } => Some(Work::Forget(Which::All)),
             Page::Forgetting { at: Some(at) } => self.thing(at).map(|thing| Work::Forget(Which::One(thing.id))),
-            _ => None,
         }
     }
 
-    pub fn begins(&mut self, work: &Work) {
-        if *work == Work::Look {
-            self.things.fill(None);
-        }
-    }
-
-    pub fn heard(&mut self, found: Found) {
+    pub fn heard(&mut self, found: Found) -> Change {
+        let on = self.on();
         match found {
             Found::Stack(stack) => self.stack = Some(stack),
-            Found::Thing(thing) => {
-                if let Some(place) = self.things.iter_mut().find(|place| place.is_none()) {
-                    *place = Some(thing);
+            Found::Thing { at, thing } => self.put(at, thing),
+            Found::Things(count) => {
+                self.things.iter_mut().skip(count).for_each(|place| *place = None);
+                if matches!(self.page, Page::Opening(_)) {
+                    self.arrive();
+                    return Change::Opened;
                 }
             }
             Found::Count(_) | Found::Did(_) => {}
         }
+        on.map_or(Change::Stay, |on| self.stay_on(on))
+    }
+
+    /// The rest moves on by one, and it leaves the place that it had.
+    fn put(&mut self, at: usize, thing: Thing) {
+        let is_it = |place: &Option<Thing>| place.as_ref().is_none_or(|had| had.id == thing.id);
+        let from = self.things.iter().position(is_it).unwrap_or(MOST - 1);
+        if at < MOST {
+            self.things[from] = Some(thing);
+            if from > at {
+                self.things[at..=from].rotate_right(1);
+            } else {
+                self.things[from..=at].rotate_left(1);
+            }
+        }
+    }
+
+    fn on(&self) -> Option<On> {
+        let kind = match self.page {
+            Page::List { selected, .. } => self.kind(within(selected, self.rows())),
+            Page::Thing { at, .. } | Page::Forget { at: Some(at), .. } => Kind::Thing(at),
+            Page::Forget { at: None, .. } => Kind::ForgetAll,
+            Page::Opening(_) | Page::Forgetting { .. } => return None,
+        };
+        Some(match kind {
+            Kind::Thing(at) => On::Thing(self.thing(at)?.id),
+            kind => On::Row(kind),
+        })
+    }
+
+    /// The person stays on what they were on. When that is gone, they are on what took its place in the list.
+    fn stay_on(&mut self, on: On) -> Change {
+        let now = match on {
+            On::Thing(id) => self.things.iter().flatten().position(|thing| thing.id == id).map(Kind::Thing),
+            On::Row(Kind::ForgetAll) if self.count() == 0 && matches!(self.page, Page::Forget { .. }) => None,
+            // The first one came, or the last one left.
+            On::Row(Kind::NoneYet) if self.count() > 0 => Some(Kind::Thing(0)),
+            On::Row(kind) => Some(kind),
+        };
+        let row = now.map(|kind| self.row(kind));
+        let last = self.count().max(1);
+        match (&mut self.page, now) {
+            (Page::List { selected, .. }, _) => *selected = row.unwrap_or((*selected).min(last)),
+            (Page::Thing { at, .. } | Page::Forget { at: Some(at), .. }, Some(Kind::Thing(now))) => *at = now,
+            (Page::Thing { at, .. } | Page::Forget { at: Some(at), .. }, _) => {
+                self.is_alone = false;
+                self.page = Page::List { selected: (*at + 1).min(last), said: None };
+                return Change::Returned;
+            }
+            (Page::Forget { at: None, .. }, None) => {
+                self.page = Page::List { selected: self.row(Kind::NoneYet), said: None };
+                return Change::Returned;
+            }
+            _ => {}
+        }
+        Change::Stay
     }
 
     pub fn over(&mut self, ending: Ending) -> Change {
-        let Page::Forgetting { at } = self.page else {
-            self.arrive();
-            return Change::Opened;
-        };
+        let Page::Forgetting { at } = self.page else { return Change::Stay };
         self.is_alone = false;
         // One that is not there any more is what the person wanted.
         let is_gone = matches!(ending, Ending::Done | Ending::Failed(ProblemCode::NotFound));
@@ -244,15 +304,15 @@ impl Links {
 
     pub fn stop(&mut self) -> Next {
         match self.page {
-            Page::Opening(_) => return Next::Leaves,
             // The person did not wait for the end of it, so nobody knows who is still there.
             Page::Forgetting { at } => {
                 self.is_alone = false;
                 self.page = Page::Opening(Goal::Row(at.map_or(0, |at| at + 1)));
+                Next::Here(Change::Returned)
             }
-            _ => {}
+            // Whoever looks for them gave up, and a list that does not change any more would say what is not so.
+            _ => Next::Leaves,
         }
-        Next::Here(Change::Returned)
     }
 
     pub fn touch(&mut self, touch: Touch, is_ok: bool, is_back: bool, settings: &mut Settings) -> Next {
@@ -463,7 +523,7 @@ impl Links {
         let with = |count: usize, page| {
             let mut links =
                 Self { page, stack: Some(stack), ..Self::at(Origin { goal: Goal::ByCable, is_alone: false }) };
-            all.iter().take(count).for_each(|thing| links.heard(Found::Thing(thing.clone())));
+            all.iter().take(count).enumerate().for_each(|(at, thing)| links.put(at, thing.clone()));
             links
         };
         let list = |selected| Page::List { selected, said: None };
@@ -475,7 +535,7 @@ impl Links {
             let mut links = with(5, list(38));
             for id in 6..=MOST as u32 {
                 let name = Text::<PEER_NAME>::from_format(format_args!("Phone {id:04X}"));
-                links.heard(Found::Thing(thing(id, name.as_str(), PeerKind::Unknown, LinkWay::Bluetooth, false)));
+                links.put(id as usize - 1, thing(id, name.as_str(), PeerKind::Unknown, LinkWay::Bluetooth, false));
             }
             links
         });

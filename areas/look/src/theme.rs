@@ -8,12 +8,13 @@
 
 use oxiflipper_packs::Flaw;
 use oxiflipper_protocol::oxi::LookCheckResultWhy;
+use oxiflipper_ui::Stays;
 
 /// The prepared file, in the folder of the theme. Its name keeps it out of the lists of a person.
 pub const PREPARED: &str = ".oxi.theme";
 
 /// Why a file of a theme is left out.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Why {
     /// It has more dots, or more bytes, than there is room for.
     TooBig,
@@ -50,7 +51,7 @@ impl From<Why> for LookCheckResultWhy {
 }
 
 /// How much of a theme is of use here.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Summary {
     pub letters: u8,
     pub icons: u8,

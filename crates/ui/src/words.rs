@@ -3,9 +3,10 @@
 //! What a person reads. A sentence is there in every language or it does not compile, and one that nothing shows is a
 //! warning, because each is a constant of its own.
 
-use oxiflipper_design::Turn;
+use oxiflipper_design::{Text, Turn};
+use oxiflipper_stays::Stays;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Language {
     English,
     Portuguese,
@@ -33,6 +34,28 @@ impl Both {
         match language {
             Language::English => self.0,
             Language::Portuguese => self.1,
+        }
+    }
+}
+
+/// [`Both`], with the letters themselves, for what is kept: the words of an area are gone with its code. Where an area
+/// knows of only a few causes, it keeps which one it is, which is smaller.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+pub struct Words([Text<80>; 2]);
+
+impl From<Both> for Words {
+    fn from(Both(english, portuguese): Both) -> Self {
+        let words = Self([Text::of(english), Text::of(portuguese)]);
+        debug_assert!(words.0[0].as_str() == english && words.0[1].as_str() == portuguese, "it is too long to keep");
+        words
+    }
+}
+
+impl Words {
+    pub fn of(&self, language: Language) -> &str {
+        match language {
+            Language::English => self.0[0].as_str(),
+            Language::Portuguese => self.0[1].as_str(),
         }
     }
 }
@@ -117,9 +140,20 @@ pub(crate) const ONE_WRONG: Both = Both("1 wrong. Try again", "1 erro. Tente de 
 pub(crate) const LAST_TRY: Both = Both("Last try, then it deletes everything", "Última chance antes de apagar tudo");
 /// Followed by how many seconds are left.
 pub(crate) const WRONG_WAIT: Both = Both("Wrong. Wait", "Errado. Espere");
+/// That it was wrong could not be written down. Followed by how many seconds are left.
+pub(crate) const NOT_COUNTED: Both = Both("Memory failed. Wait", "Memória falhou. Espere");
 pub(crate) const LOCKED: Both = Both("Locked", "Bloqueado");
 pub(crate) const ERASING: Both = Both("Deleting all", "Apagando tudo");
 pub(crate) const TEN_WRONG: Both = Both("Ten wrong passcodes", "Dez códigos errados");
+pub(crate) const NOT_ERASED: Both = Both("It did not finish", "Não terminou");
+pub(crate) const STAYS_LOCKED: Both = Both("It stays locked until all is deleted", "Fica bloqueado até apagar tudo");
+pub(crate) const ERASED: Both = Both("All deleted", "Tudo apagado");
+pub(crate) const CARD_STAYED: Both = Both("Not all of it", "Não foi tudo");
+pub(crate) const CARD_IS_READABLE: Both = Both(
+    "Ten wrong passcodes. Some of the card may be readable",
+    "Dez códigos errados. Ainda dá para ler algo do cartão",
+);
+pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
 pub(crate) const IS_OFF: Both = Both("It is off", "Está desligado");
 pub(crate) const UNPLUG: Both = Both("Unplug the cable. Any key turns it on", "Tire o cabo. Uma tecla liga de novo");
 pub(crate) const REMOVE_PASSCODE: Both = Both("Remove passcode?", "Tirar o código?");

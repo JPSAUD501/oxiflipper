@@ -9,6 +9,9 @@ use super::harness::{Tested, find};
 
 /// The only fact of its kind, if there is one.
 macro_rules! any {
+    (Serial in $facts:expr) => {
+        find($facts, |fact| if let Fact::Serial(serial) = *fact { Some(serial.get()) } else { None })
+    };
     ($fact:ident in $facts:expr) => {
         find($facts, |fact| if let Fact::$fact(value) = *fact { Some(value) } else { None })
     };

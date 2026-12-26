@@ -184,6 +184,16 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **The cycle counter goes on while the core sleeps** only because [`clock.rs`](../../firmware/src/clock.rs) leaves the debugger's clocks on in sleep. A key of 1-Wire and the search for a reader of RFID measure with it. Whoever turns that off to save power has to give them another clock.
 - **The 5 V of the header are not turned on here.** Infrared modules and some keys need them, and the services own that switch.
 
+## Proving a 125 kHz card without changing it
+
+A blank never says whether it took a write, so a copy is judged by reading the card back. Two other questions are asked in a way that changes nothing, so the screen says only what is true. The reads are in [`protocols/rfid`](../../protocols/rfid), and a pretend chip in [`crates/pretend`](../../crates/pretend) answers them from these same facts.
+
+- **A locked T5577 keeps sending its number.** The password gates writing, not reading, unless the answer-on-request bit is also set (**Read** in the ATA5577C data sheet, DS70005357B, section 5). So hearing the number after a password proves nothing: the card said it before, too.
+- **The direct read of block 0 is the proof.** It is six bits (`1 0` and the three address bits, with the password bit at zero). A chip with no password answers with that block alone, again and again; one with a password treats a command that carries none as wrong and goes back to sending its card (**Read**, sections 4.11.2 and 5). No write has so few bits, so the question can never change a card. Unlock sends it after each password and opens the card only when it is answered; a card that answers it before anything was tried already has no password. **Never** read with a password to prove anything: those thirty-eight bits are a write for a chip that has none (**Read**, table 5-1).
+- **Nothing proves a locked T5577 from a card no write reaches.** Both stay silent to the direct read. So a copy that does not take says "locked, or not made for it", and claims a password only for the chip below.
+- **An EM4305 says whether a write needs a login.** The read of word 4, its configuration word, comes back with an acknowledged preamble (`00001010`) and the word's parities, and the write-login bit says whether a word is taken only after a login (**Read** in the EM4205/4305 data sheet, version 6.0, "Word 4" and "Read Word Command"). A reply that passes the preamble and every parity is the chip's, not noise. Where it says a login is needed, the copy says the blank is locked.
+- **The reply comes once, right after the question, in the chip's own encoding** (**Read**, "Commands"). The field is held on from the question into the listening so it is not missed, and a phase-coded card is read back in the weaker field that it needs, while the write itself always goes out at 125 kHz. How long a chip stays busy after a command before it answers is **Assumed** from the field-on times the data sheets give, not measured on a device.
+
 ## Interrupts
 
 Each one is bound in the file of its driver, also when what it drives takes turns, such as the serial ports. Only the ones that more than one driver needs are in [`interrupts.rs`](../../firmware/src/interrupts.rs), because each can only be bound once: those of the bench, of SPI2 and of the lines that the keys are on.
@@ -301,7 +311,7 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 ## What outlives a restart
 
-**Twenty registers that are kept with the date** hold what upstream keeps there, in its layout: [`kept.rs`](../../crates/services/src/kept.rs) reads the hand, the hours, silence, the log and the light sleep, and writes only how to start. So the person finds these settings in either firmware. We never leave a value in the register where upstream keeps the address of its last message, because it would show whatever is there.
+**Twenty registers that are kept with the date** hold what upstream keeps there, in its layout: [`kept.rs`](../../crates/services/src/kept.rs) reads the hand, the hours, silence, the log and the light sleep, and [`Mode`](../../crates/rescue/src/boot.rs) writes how to start. So the person finds these settings in either firmware. Upstream uses the first eight. The seventeenth counts the starts of [a new firmware](update.md#a-cut-at-any-moment), and the eighteenth says [how an erase went](../../crates/whole/src/wiped.rs). We never leave a value in the register where upstream keeps the address of its last message, because it would show whatever is there.
 
 **What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start tells it once. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
 
@@ -336,7 +346,7 @@ The first is the one to take. The times of the two are instructions counted in a
 - **OK is the chip's boot pin.** It reads high when pressed, and the other five read low. Held during a reset, it starts ST's bootloader instead of the firmware.
 - **There are two displays,** ERC and MGG. They need different contrast settings, and the one-time memory says which one a device has. One that does not say has the ERC.
 - **RFID and NFC share a pin.** `PA2` is the RFID pull and also the interrupt of the NFC chip, so only one can be active. While nobody has it, it is high, and `PB13` is low. That is how upstream leaves them at the start and after RFID, and it says that this pulls the antenna down from both sides. After NFC upstream leaves `PA2` open instead.
-- **Two pins send when they are high:** `PB9` (infrared) and `PB13` (RFID). They are held low from the start and whenever nobody uses them.
+- **Two pins send when they are high:** `PB9` (infrared) and `PB13` (RFID). They are held low from the start and whenever nobody uses them, also while the device is off with a cable in. For the time around a reset, when no program holds them, PWR has pulls of its own, which stay on (**Read** in upstream's `furi_hal_resources.c`). [`restart.rs`](../../firmware/src/restart.rs) turns them on for these two, the motor and the speaker. Upstream leaves out the one of RFID.
 - **The backlight is not a pin.** It is a channel of the LP5562, over I2C. Without it the display still works, but dark.
 - **Some people put three LEDs of any color in its place** (SK6805), with the pin of the motor, `PA8`, as their only wire (**Read** in upstream). So the pin takes turns, and such a Flipper does not vibrate. [`strip.rs`](../../firmware/src/strip.rs) sends to them with upstream's times and with the interrupts off for one pulse at a time, where upstream has them off for all 100 µs. Nothing is sent before the person says that the LEDs are there.
 
@@ -346,7 +356,7 @@ What the emulator cannot say about the services, with what goes wrong if we are 
 
 1. **The way back from Stop 2.** The emulator only waits there. If a clock does not come back, the device hangs with its display on, and the watchdog restarts it every eight seconds. Measure the current too: a second core that keeps the chip awake costs battery and shows nothing.
 2. **The watchdog of the chip,** which the emulator does not have: plant a loop with the interrupts off.
-3. **Turning off, and back on with Back, with a cable and with the alarm.** Then look whether the date went on.
+3. **Turning off, and back on with Back, with a cable and with the alarm.** Then look whether the date went on. With a cable in, look at the infrared light through a camera: it has to be dark, also through a restart.
 4. **The date from Momentum to here and back.**
 5. **The 5 V,** with nothing on the header, with a load, and with a cable that comes and goes.
 6. **Whether a radio chip goes on through a reset of the processor,** and whether the start then stops it: plant a crash while the NFC field is on, and while the CC1101 listens, and look at what each chip says it does before the stop and after.
@@ -357,7 +367,7 @@ What the emulator cannot say about the services, with what goes wrong if we are 
 These come from upstream's `documentation/KeyCombo.md`:
 
 - **Reset:** hold Left and Back for a couple of seconds.
-- **ST's bootloader:** `restart(Boot::Bootloader)` goes there once. Or hold OK while the device resets. It is in ROM, so it works with any firmware, or with none, as long as the option bytes are intact. From there a computer can install a firmware over USB.
+- **ST's bootloader:** `restart(Mode::Rom)` goes there once. Or hold OK while the device resets. It is in ROM, so it works with any firmware, or with none, as long as the option bytes are intact. From there a computer can install a firmware over USB.
 - **Left at boot** opens a friendlier way, which is part of the firmware. In upstream's it is ST's bootloader with a picture. In ours it is [the recovery](update.md#the-recovery), which also installs from the card, and Left again is ST's bootloader. It is only there when `cargo bundle` made what was installed.
 
 This is why the option bytes are never written. They are what makes the OK key work.

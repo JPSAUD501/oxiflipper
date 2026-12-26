@@ -12,12 +12,14 @@
 use oxiflipper_design::{Icon, Key, Line, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, Entry, Errand, Nature, NoOptions, Returned, Shown, Sight, Spot, Step, To,
-    Told,
+    Area, Around, At, Card, Change, Entry, Nature, NoOptions, Returned, Shown, Sight, Spot, Stays, Step, To, Told,
 };
 
 mod asked;
+mod book;
+mod deeds;
 mod guests;
+pub mod kept;
 mod links;
 mod program;
 mod radio;
@@ -27,7 +29,8 @@ mod words;
 mod work;
 mod worker;
 
-use asked::{Forget, InUse};
+use asked::Forget;
+pub use book::Book;
 pub use guests::{Acting, Coming};
 use links::{Goal, Links, Origin};
 pub use program::{list, question};
@@ -39,14 +42,21 @@ pub use worker::work;
 
 const NAME: &str = "connection";
 
+#[derive(Stays)]
 pub struct Connection(Screen);
 
+impl Default for Connection {
+    fn default() -> Self {
+        Self(Radio::new().into())
+    }
+}
+
 #[allow(clippy::large_enum_variant, reason = "there is no heap, and an area has the room of its largest screen")]
+#[derive(Stays)]
 enum Screen {
     Links(Links),
     Record(Record),
     Radio(Radio),
-    InUse(InUse),
     Forget(Forget),
 }
 
@@ -58,7 +68,6 @@ enum Next {
     /// To the one that it came from.
     Returns(Screen),
     Leaves,
-    Gives(Answer),
 }
 
 impl From<Links> for Screen {
@@ -84,7 +93,6 @@ impl Connection {
         let (screen, change) = match next {
             Next::Here(change) => return change.into(),
             Next::Leaves => return Step::Leave,
-            Next::Gives(answer) => return Step::Give(answer),
             Next::Opens(screen) => (screen, Change::Opened),
             Next::Returns(screen) => (screen, Change::Returned),
         };
@@ -110,18 +118,18 @@ impl Area for Connection {
     type Held = ();
 
     /// "connection.thing" is about the one with this name, and without a name about the computer on the cable.
-    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         let list = |goal, is_alone| Links::at(Origin { goal, is_alone }).into();
         let thing = |name| Some(Goal::Thing { name: Text::whole(name)?, selected: 0 });
-        Some(Self(match to {
+        self.0 = match to {
             To::Screen(At { entry: "", about: "", row }) => list(Goal::Row(row.unwrap_or(0)), false),
             To::Screen(At { entry: "", about, .. }) => list(thing(about)?, false),
             To::Screen(At { entry: "thing", about, .. }) => list(thing(about)?, true),
             To::Screen(At { entry: "record", about, .. }) => Record::new(Text::whole(about)?, None).into(),
             To::Screen(At { entry: "radio", .. }) => Radio::new().into(),
-            To::Errand(Errand::TakeOver(who)) => Screen::InUse(InUse::new(who.clone())),
             To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(_) => return None,
-        }))
+        };
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -129,7 +137,6 @@ impl Area for Connection {
             Screen::Links(links) => links.nature(),
             Screen::Record(_) => Nature::STILL,
             Screen::Radio(radio) => radio.nature(),
-            Screen::InUse(in_use) => in_use.nature(),
             Screen::Forget(forget) => forget.nature(),
         }
     }
@@ -139,7 +146,6 @@ impl Area for Connection {
             Screen::Links(links) => links.show(to, sight.settings),
             Screen::Record(record) => record.show(to, sight.language()),
             Screen::Radio(radio) => radio.show(to, sight.language()),
-            Screen::InUse(in_use) => in_use.show(to, sight.language()),
             Screen::Forget(forget) => forget.show(to, sight.language()),
         }
     }
@@ -154,7 +160,6 @@ impl Area for Connection {
             Screen::Links(links) => links.touch(touch, is_ok, is_back, around.change_device()),
             Screen::Record(record) => record.touch(touch, is_ok, is_back),
             Screen::Radio(radio) => radio.touch(touch, is_back),
-            Screen::InUse(in_use) => in_use.touch(touch, is_ok, is_back),
             Screen::Forget(_) if is_back => Next::Leaves,
             Screen::Forget(_) => Next::Here(Change::Stay),
         };
@@ -171,7 +176,7 @@ impl Area for Connection {
                 let next = links.stop();
                 self.follow(next)
             }
-            Screen::InUse(_) | Screen::Forget(_) | Screen::Radio(_) => Step::Leave,
+            Screen::Forget(_) | Screen::Radio(_) => Step::Leave,
             // Whoever looks for the rows gave up before all of them were there.
             Screen::Record(record) => {
                 let next = record.leave();
@@ -185,29 +190,22 @@ impl Area for Connection {
             Screen::Links(links) => links.work(),
             Screen::Record(record) => record.work(),
             Screen::Radio(radio) => radio.work(),
-            Screen::InUse(in_use) => in_use.work(),
             Screen::Forget(forget) => forget.work(),
         }
     }
 
     fn begins(&mut self, work: &Work) {
-        match (&mut self.0, work) {
-            (Screen::Links(links), work) => links.begins(work),
-            (Screen::Record(record), Work::Record { first, .. }) => record.begins(*first),
-            _ => {}
+        if let (Screen::Record(record), Work::Record { first, .. }) = (&mut self.0, work) {
+            record.begins(*first);
         }
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, NoOptions>) -> Step {
         let next = match (&mut self.0, work, told) {
-            (Screen::Links(links), _, Told::Found(found)) => {
-                links.heard(found);
-                Next::Here(Change::Stay)
-            }
+            (Screen::Links(links), _, Told::Found(found)) => Next::Here(links.heard(found)),
             (Screen::Links(links), _, Told::Over(ending)) => Next::Here(links.over(ending)),
             (Screen::Record(record), _, Told::Found(found)) => Next::Here(record.heard(found)),
             (Screen::Radio(radio), _, Told::Found(Found::Stack(stack))) => Next::Here(radio.heard(stack)),
-            (Screen::InUse(in_use), _, Told::Over(ending)) => in_use.over(ending),
             (Screen::Forget(forget), _, Told::Over(ending)) => forget.over(ending),
             _ => Next::Here(Change::Stay),
         };
@@ -225,7 +223,7 @@ impl Area for Connection {
                 record.of().map(|name| Spot::new("connection.record").about(Line::of(name.as_str())))
             }
             Screen::Radio(_) => Some(Spot::new("connection.radio")),
-            Screen::InUse(_) | Screen::Forget(_) => None,
+            Screen::Forget(_) => None,
         }
     }
 
@@ -233,11 +231,10 @@ impl Area for Connection {
         false
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
-        match request {
-            Request::ConnectionForget(request) => Ok(Self(Screen::Forget(Forget::new(request)?))),
-            _ => Err(ProblemCode::Unsupported),
-        }
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
+        let Request::ConnectionForget(request) = request else { return Err(ProblemCode::Unsupported) };
+        self.0 = Screen::Forget(Forget::new(request)?);
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -248,7 +245,6 @@ impl Area for Connection {
         Links::scenes(&mut |words, links| give(words, Self(Screen::Links(links))));
         Record::scenes(&mut |words, record| give(words, Self(Screen::Record(record))));
         Radio::scenes(&mut |words, radio| give(words, Self(Screen::Radio(radio))));
-        InUse::scenes(&mut |words, in_use| give(words, Self(Screen::InUse(in_use))));
         Forget::scenes(&mut |words, forget| give(words, Self(Screen::Forget(forget))));
     }
 }

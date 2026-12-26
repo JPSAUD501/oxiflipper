@@ -6,5 +6,6 @@ mod areas;
 mod beside;
 mod guests;
 mod keys;
+mod parts;
 mod settings;
 mod stand_in;

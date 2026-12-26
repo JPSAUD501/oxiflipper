@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, KeysFollowResult, KeysFollowResultKey, KeysFollowResultPressed, SoundPlayResult,
 };
 use oxiflipper_ui::{
-    Answer, Around, Both, Change, Errand, Kinds, Nature, Pick, Returned, Route, Settings, Shown, Sight, Title,
+    Answer, Around, Both, Change, Errand, Kinds, Nature, Pick, Returned, Route, Settings, Shown, Sight, Stays, Title,
     words::common,
 };
 
@@ -19,7 +19,7 @@ use crate::{
     page::{MOVED, Page, STAY, Then, at_work, decimal, fill, icon, turned},
     start::LinkList,
     tune::Mistake,
-    work::{Found, Lamp, Melody},
+    work::{Found, Lamp, Melody, Strokes},
 };
 
 pub(crate) const DEVICE: Both = Both("Device", "Aparelho");
@@ -49,6 +49,7 @@ pub(crate) fn is_silent(settings: &Settings) -> bool {
 }
 
 /// Counts each key.
+#[derive(Stays)]
 pub(crate) struct Keys {
     counts: [u32; 5],
     pressed: [KeysFollowResultPressed; Self::KEPT],
@@ -57,6 +58,7 @@ pub(crate) struct Keys {
     last: Option<Key>,
     /// A program waits for them.
     is_followed: bool,
+    strokes: Strokes,
 }
 
 impl Keys {
@@ -64,7 +66,7 @@ impl Keys {
 
     pub fn new() -> Self {
         let pressed = [KeysFollowResultPressed::default(); Self::KEPT];
-        Self { counts: [0; 5], pressed, kept: 0, last: None, is_followed: false }
+        Self { counts: [0; 5], pressed, kept: 0, last: None, is_followed: false, strokes: Strokes::default() }
     }
 
     pub fn followed() -> Self {
@@ -125,6 +127,7 @@ impl Page for Keys {
     }
 
     fn touch(&mut self, touch: Touch, _: bool, around: &mut Around<'_, '_, Options>) -> Then {
+        self.strokes.push(touch);
         let (key, is_held) = match touch {
             Touch::Press(Key::Back) => {
                 (self.counts, self.last) = ([0; 5], None);
@@ -152,12 +155,13 @@ impl Page for Keys {
     }
 
     fn stop(&mut self) -> Change {
-        self.is_followed = false;
+        // Those from before are in the log, and what comes after is for whoever writes it from now on.
+        (self.is_followed, self.strokes) = (false, Strokes::default());
         Change::Keys
     }
 
     fn what(&self) -> Option<What> {
-        self.is_followed.then_some(What::Keys)
+        Some(What::Keys(self.strokes))
     }
 
     fn told(&self) -> JobFound<'_> {
@@ -187,7 +191,7 @@ const LAMPS: [(Both, Lamp); 10] = [
     (Both("Blink blue", "Pisca azul"), blinks(0, 0, 255)),
 ];
 
-const TURNS: [Lamp; LAMPS.len() + 1] = {
+pub(crate) const TURNS: [Lamp; LAMPS.len() + 1] = {
     let mut turns = [Lamp::Off; LAMPS.len() + 1];
     let mut at = 0;
     while at < LAMPS.len() {
@@ -198,6 +202,7 @@ const TURNS: [Lamp; LAMPS.len() + 1] = {
 };
 
 /// Its light is the test itself, so nothing of the shell may be in it: the screen says nothing, and takes Back itself.
+#[derive(Stays)]
 pub(crate) struct Light {
     selected: usize,
     on: Option<usize>,
@@ -219,7 +224,7 @@ impl Light {
 
     fn lamp(row: usize) -> Lamp {
         match row.checked_sub(1) {
-            None => Lamp::Turns(&TURNS),
+            None => Lamp::Turns,
             Some(at) => LAMPS.get(at).map_or(Lamp::Off, |(_, lamp)| *lamp),
         }
     }
@@ -274,6 +279,7 @@ impl Page for Light {
     }
 }
 
+#[derive(Stays)]
 pub(crate) struct Vibration {
     pub is_on: bool,
 }
@@ -330,6 +336,7 @@ const TONES: [u16; 21] = [
     10_000,
 ];
 
+#[derive(Stays)]
 pub(crate) struct Sound {
     selected: usize,
     tone: usize,
@@ -425,7 +432,7 @@ impl Page for Sound {
             (2, _) if is_ok => {
                 // It plays as soon as the person is back with it.
                 (self.playing, self.volume) = (None, Self::how_loud(around.settings()));
-                let title = Title::Ours(Both("Which tune", "Qual música"));
+                let title = Title::Ours(Both("Which tune", "Qual música").into());
                 let files = Kinds::new(&[".txt", ".rtttl"]).unwrap_or_default();
                 let pick = Pick { title, files, takes_folder: false, folder: Line::of("/ext") };
                 return Then::Go(Route::Errand(Errand::Pick(pick)));
@@ -453,7 +460,7 @@ impl Page for Sound {
 
     fn found(&mut self, found: Found, _: &mut Around<'_, '_, Options>) -> Change {
         let Found::Mistake(mistake) = found else { return Change::Stay };
-        let name = match self.playing.take() {
+        let name = match &self.playing {
             Some(Melody::File(path)) => Text::of(path.as_str().rsplit('/').next().unwrap_or_default()),
             _ => Text::of("RTTTL"),
         };
@@ -468,8 +475,9 @@ impl Page for Sound {
 
     fn over(&mut self, ending: oxiflipper_ui::Ending) -> Change {
         self.playing = None;
-        // The person hears that it is over, and only what failed has more to say.
-        if matches!(ending, oxiflipper_ui::Ending::Failed(_)) { Change::Stay } else { Change::Keys }
+        // The person hears that it is over, and only what failed has more to say, unless the mistake is on the screen.
+        let is_told = self.mistake.is_some() || !matches!(ending, oxiflipper_ui::Ending::Failed(_));
+        if is_told { Change::Keys } else { Change::Stay }
     }
 
     fn returned(&mut self, with: Returned<'_>) -> Change {
@@ -480,7 +488,9 @@ impl Page for Sound {
     }
 
     fn told(&self) -> JobFound<'_> {
-        JobFound::SoundPlay(SoundPlayResult { lasts_ms: self.done })
+        let (wrong_at, wrong) =
+            self.mistake.as_ref().map_or((0, ""), |(_, mistake)| (mistake.at, mistake.letters.as_str()));
+        JobFound::SoundPlay(SoundPlayResult { lasts_ms: self.done, wrong_at, wrong })
     }
 
     fn row(&self) -> Option<usize> {
@@ -489,6 +499,7 @@ impl Page for Sound {
 }
 
 /// How the battery is, as a phrase.
+#[derive(Stays)]
 pub(crate) struct Battery {
     power: Option<Power>,
 }
@@ -507,7 +518,8 @@ impl Battery {
 impl Page for Battery {
     fn nature(&self) -> Nature {
         // The display stays lit, so a battery can be watched to its end.
-        Nature { is_awaited: true, ..Nature::STILL }
+        // It says how much is left itself.
+        Nature { is_awaited: true, keeps_notices: true, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

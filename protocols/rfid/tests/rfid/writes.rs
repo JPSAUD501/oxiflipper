@@ -64,6 +64,25 @@ fn a_t5577_is_written_with_every_kind_of_password() {
     assert_eq!(write(OLD, None), blocks(&golden, &opened));
 }
 
+/// A line of the person's password list is read as upstream would want it, and a line that is none is skipped.
+#[test]
+fn a_line_of_the_password_list_is_a_password_or_nothing() {
+    use oxiflipper_rfid::t5577::{BadLine, password_in};
+
+    assert_eq!(password_in("51243648"), Ok(Some(0x5124_3648)));
+    assert_eq!(password_in("0x51243648"), Ok(Some(0x5124_3648)));
+    assert_eq!(password_in("51 24 36 48"), Ok(Some(0x5124_3648)));
+    assert_eq!(password_in("  \tFFFFFFFF  "), Ok(Some(0xFFFF_FFFF)));
+    assert_eq!(password_in("\u{feff}00000000"), Ok(Some(0)));
+    // An empty line and a comment are nothing, not a bad line.
+    assert_eq!(password_in(""), Ok(None));
+    assert_eq!(password_in("# the gate"), Ok(None));
+    // Too few digits, too many, and a letter that is not hex.
+    assert_eq!(password_in("512436"), Err(BadLine));
+    assert_eq!(password_in("5124364812"), Err(BadLine));
+    assert_eq!(password_in("5124364Z"), Err(BadLine));
+}
+
 /// A T5577 as its data sheet has it: a write has as many bits as the password bit of block 0 asks for, and the password is
 /// what block 7 has.
 #[derive(Clone)]
@@ -139,7 +158,18 @@ fn an_em4305_is_written() {
         expected.extend(&word[1..]);
     }
     let image = card(CARD).em4305().expect("the chip sends it");
-    assert_eq!(field(image.write()), pack_pulses(&expected));
+    assert_eq!(field(image.write(None)), pack_pulses(&expected));
+}
+
+/// A card that asks for a password before it takes a word gets a login command first, with that password.
+#[test]
+fn an_em4305_is_written_after_a_login() {
+    let image = card(CARD).em4305().expect("the chip sends it");
+    let plain: Vec<Pulse> = image.write(None).collect();
+    let logged_in: Vec<Pulse> = image.write(Some(0x1234_5678)).collect();
+    // The login is one command more, so the write is longer, and it holds the field steady at the end either way.
+    assert!(logged_in.len() > plain.len(), "a login goes out first");
+    assert_eq!(logged_in.last(), plain.last());
 }
 
 #[test]

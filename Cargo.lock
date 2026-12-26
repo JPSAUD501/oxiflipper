@@ -1809,6 +1809,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -1940,10 +1941,12 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-badusb",
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-hid",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 
@@ -1963,8 +1966,10 @@ dependencies = [
 name = "oxiflipper-area-connection"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-storage",
  "oxiflipper-ui",
@@ -2043,11 +2048,14 @@ dependencies = [
 name = "oxiflipper-area-infrared"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-infrared",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -2093,6 +2101,32 @@ dependencies = [
 name = "oxiflipper-area-nfc"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-desfire",
+ "oxiflipper-design",
+ "oxiflipper-emv",
+ "oxiflipper-felica",
+ "oxiflipper-files",
+ "oxiflipper-iso15693",
+ "oxiflipper-known-cards",
+ "oxiflipper-ndef",
+ "oxiflipper-nfc",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
+ "oxiflipper-storage",
+ "oxiflipper-tags",
+ "oxiflipper-type4",
+ "oxiflipper-ui",
+ "oxiflipper-ultralight",
+]
+
+[[package]]
+name = "oxiflipper-area-parts"
+version = "0.1.0"
+dependencies = [
  "oxiflipper-ui",
 ]
 
@@ -2112,6 +2146,16 @@ dependencies = [
 name = "oxiflipper-area-rfid"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-rfid",
+ "oxiflipper-rfid-words",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-tags",
  "oxiflipper-ui",
 ]
 
@@ -2140,11 +2184,11 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-gps",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
- "oxiflipper-subghz",
  "oxiflipper-ui",
 ]
 
@@ -2203,6 +2247,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-oracle",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -2237,6 +2282,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-parts",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2381,6 +2427,7 @@ dependencies = [
  "oxiflipper-area-look",
  "oxiflipper-area-mods",
  "oxiflipper-area-nfc",
+ "oxiflipper-area-parts",
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-scripts",
@@ -2399,17 +2446,23 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-known-cards",
+ "oxiflipper-libraries",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-rescue",
+ "oxiflipper-rfid",
  "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-u2f",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
  "oxiflipper-update",
+ "oxiflipper-weather",
  "p256",
 ]
 
@@ -2486,6 +2539,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-codes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-signal",
+ "oxiflipper-stays",
+]
+
+[[package]]
 name = "oxiflipper-color-guess"
 version = "0.1.0"
 dependencies = [
@@ -2532,6 +2594,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2540,6 +2603,7 @@ name = "oxiflipper-design"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -2591,6 +2655,15 @@ name = "oxiflipper-e0c6s46"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-ears"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-pocsag",
+ "oxiflipper-signal",
+ "oxiflipper-weather",
+]
+
+[[package]]
 name = "oxiflipper-edges"
 version = "0.1.0"
 dependencies = [
@@ -2619,6 +2692,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2658,6 +2732,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2666,6 +2741,7 @@ name = "oxiflipper-files"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2677,6 +2753,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hash",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -2706,6 +2783,7 @@ dependencies = [
  "oxiflipper-counter",
  "oxiflipper-desfire",
  "oxiflipper-design",
+ "oxiflipper-ears",
  "oxiflipper-edges",
  "oxiflipper-expansion",
  "oxiflipper-felica",
@@ -2740,6 +2818,7 @@ dependencies = [
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-usb",
+ "oxiflipper-whole",
  "panic-probe",
 ]
 
@@ -2962,6 +3041,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3022,6 +3102,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-oracle",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -3035,6 +3116,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-oracle",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -3084,6 +3166,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-oracle",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -3095,6 +3178,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3172,7 +3256,16 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-nfc",
  "oxiflipper-st25tb",
+ "oxiflipper-stays",
  "oxiflipper-ultralight",
+]
+
+[[package]]
+name = "oxiflipper-libraries"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-infrared",
 ]
 
 [[package]]
@@ -3304,6 +3397,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3344,6 +3438,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-operations"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-area-ibutton",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-rfid",
+ "oxiflipper-area-subghz",
+ "oxiflipper-catalog",
+ "oxiflipper-cc1101",
+ "oxiflipper-console",
+ "oxiflipper-design",
+ "oxiflipper-device",
+ "oxiflipper-ears",
+ "oxiflipper-golden",
+ "oxiflipper-ibutton",
+ "oxiflipper-infrared",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-rfid",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-tags",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-oracle"
 version = "0.1.0"
 dependencies = [
@@ -3362,12 +3485,16 @@ dependencies = [
  "gethostname",
  "getrandom",
  "md-5",
+ "oxiflipper-area-connection",
  "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",
  "oxiflipper-findmy",
  "oxiflipper-link",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
  "p224",
  "png",
@@ -3452,10 +3579,11 @@ dependencies = [
 name = "oxiflipper-pocsag"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
- "oxiflipper-subghz",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -3474,14 +3602,19 @@ name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-codes",
  "oxiflipper-design",
+ "oxiflipper-ears",
  "oxiflipper-edges",
  "oxiflipper-files",
  "oxiflipper-hid",
  "oxiflipper-nfc",
+ "oxiflipper-pocsag",
  "oxiflipper-services",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "oxiflipper-storage",
+ "oxiflipper-weather",
 ]
 
 [[package]]
@@ -3494,17 +3627,22 @@ dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-client",
  "oxiflipper-design",
+ "oxiflipper-ears",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-link",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-rfid",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-ui",
+ "oxiflipper-weather",
  "prost",
  "serde_json",
 ]
@@ -3523,6 +3661,9 @@ dependencies = [
 [[package]]
 name = "oxiflipper-protocol"
 version = "0.1.0"
+dependencies = [
+ "oxiflipper-stays",
+]
 
 [[package]]
 name = "oxiflipper-protocol-gen"
@@ -3618,6 +3759,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3735,6 +3877,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-pretend",
+ "oxiflipper-stays",
  "oxiflipper-storage",
  "oxiflipper-ui",
 ]
@@ -3744,6 +3887,7 @@ name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3767,6 +3911,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-gallery",
  "oxiflipper-kit",
+ "oxiflipper-pretend",
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
@@ -3790,6 +3935,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-iso15693",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3855,6 +4001,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3876,8 +4023,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-stays"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-stays-derive",
+]
+
+[[package]]
+name = "oxiflipper-stays-derive"
+version = "0.1.0"
+
+[[package]]
 name = "oxiflipper-storage"
 version = "0.1.0"
+dependencies = [
+ "oxiflipper-stays",
+]
 
 [[package]]
 name = "oxiflipper-sub-analyzer"
@@ -3896,6 +4057,7 @@ dependencies = [
 name = "oxiflipper-subghz"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
@@ -3940,6 +4102,16 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-kit",
+]
+
+[[package]]
+name = "oxiflipper-tags"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -4068,6 +4240,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-pretend",
+ "oxiflipper-stays",
  "oxiflipper-storage",
 ]
 
@@ -4105,6 +4278,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -4117,6 +4291,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hash",
+ "oxiflipper-stays",
  "p256",
  "proptest",
  "sha2",
@@ -4133,10 +4308,13 @@ dependencies = [
 name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-stays",
  "oxiflipper-storage",
 ]
 
@@ -4147,6 +4325,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -4171,6 +4350,7 @@ dependencies = [
  "oxiflipper-hash",
  "oxiflipper-pretend",
  "oxiflipper-rescue",
+ "oxiflipper-stays",
  "oxiflipper-storage",
  "proptest",
 ]
@@ -4251,10 +4431,20 @@ dependencies = [
 name = "oxiflipper-weather"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
- "oxiflipper-subghz",
+ "oxiflipper-stays",
+]
+
+[[package]]
+name = "oxiflipper-whole"
+version = "0.1.0"
+dependencies = [
+ "embassy-sync",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
 ]
 
 [[package]]

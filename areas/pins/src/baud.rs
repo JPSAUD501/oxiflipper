@@ -3,7 +3,7 @@
 //! How fast a serial line is: one of those that everybody uses, or any other that the person types.
 
 use oxiflipper_design::{Action, Content, Dial, Dialing, Key, Name, Text, Touch, View};
-use oxiflipper_ui::{Both, Shown, Sight, words::common};
+use oxiflipper_ui::{Both, Shown, Sight, Stays, words::common};
 
 use crate::{
     options::{Options, SPEEDS, Speed, around},
@@ -13,7 +13,8 @@ use crate::{
 
 const RANGE: Both = Both("From 100 to 4000000", "De 100 a 4000000");
 
-pub(crate) struct Typing(Dial<'static>);
+#[derive(Stays)]
+pub(crate) struct Typing(Dial);
 
 impl Typing {
     pub fn new(speed: Speed) -> Self {

@@ -12,8 +12,8 @@ oxiflipper_ui::areas! {
     first home: Home = oxiflipper_area_home::Home;
     infrared: Infrared = oxiflipper_area_infrared::Infrared, begun;
     subghz: Subghz = oxiflipper_area_subghz::Subghz, begun;
-    nfc: Nfc = oxiflipper_area_nfc::Nfc;
-    rfid: Rfid = oxiflipper_area_rfid::Rfid;
+    nfc: Nfc = oxiflipper_area_nfc::Nfc, begun;
+    rfid: Rfid = oxiflipper_area_rfid::Rfid, begun;
     ibutton: Ibutton = oxiflipper_area_ibutton::Ibutton, begun;
     files: Files = oxiflipper_area_files::Files, begun;
     badusb: Badusb = oxiflipper_area_badusb::Badusb, begun;
@@ -27,6 +27,7 @@ oxiflipper_ui::areas! {
     connection: Connection = oxiflipper_area_connection::Connection, begun;
     agents: Agents = oxiflipper_area_agents::Agents;
     update: Update = oxiflipper_area_update::Update, begun;
+    parts: Parts = oxiflipper_area_parts::Parts;
     settings: Settings = oxiflipper_area_settings::Settings;
     diagnostics: Diagnostics = oxiflipper_area_diagnostics::Diagnostics, begun;
 }

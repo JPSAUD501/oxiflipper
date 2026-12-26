@@ -25,7 +25,7 @@ use core::fmt::{self, Display, Formatter};
 
 use oxiflipper_rfid::{Card, Clock, Facts, HidProx, NexwatchKind, Numbers, RadioKey, RadioKeyLength, Temperature};
 
-/// The same in both languages.
+/// The same in both languages. As a name of a fact it has to fit over its value on a display that is held upright.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Words {
     pub english: &'static str,
@@ -77,14 +77,14 @@ pub const BITS: Words = words("Bits", "Bits");
 pub const DATA: Words = words("Data", "Dados");
 /// Ten digits, as many cards have it on them.
 pub const PRINTED: Words = words("Printed", "Impresso");
-/// Eight digits, as others have it.
-pub const PRINTED_SHORT: Words = words("Printed, short", "Impresso, curto");
+/// As others have it on them.
+pub const PRINTED_SHORT: Words = words("8 digits", "8 dígitos");
 /// How long a bit takes, in waves of the field.
-pub const WAVES: Words = words("Waves per bit", "Ondas por bit");
+pub const WAVES: Words = words("Waves/bit", "Ondas/bit");
 pub const ENDING: Words = words("Ending", "Final");
 /// What is the same in every card of the kind.
 pub const MARK: Words = words("Mark", "Marca");
-pub const INTERNAL: Words = words("Internal number", "Número interno");
+pub const INTERNAL: Words = words("Internal", "Interno");
 pub const KIND: Words = words("Type", "Tipo");
 pub const MODE: Words = words("Mode", "Modo");
 pub const KEY: Words = words("Key", "Chave");
@@ -92,11 +92,12 @@ pub const PROFILE: Words = words("Profile", "Perfil");
 pub const YEAR: Words = words("Year", "Ano");
 pub const ANIMAL: Words = words("Animal", "Animal");
 pub const TEMPERATURE: Words = words("Temperature", "Temperatura");
-pub const REPLACED: Words = words("Times replaced", "Vezes trocado");
+/// How many times.
+pub const REPLACED: Words = words("Replaced", "Trocado");
 pub const MORE_DATA: Words = words("More data", "Mais dados");
-pub const ADVANCED: Words = words("Advanced chip", "Chip avançado");
+pub const ADVANCED: Words = words("Advanced", "Avançado");
 /// The bits that each country uses as it wants.
-pub const OF_THE_COUNTRY: Words = words("Country's own", "Próprio do país");
+pub const OF_THE_COUNTRY: Words = words("Country bits", "Bits do país");
 pub const RESERVED: Words = words("Reserved", "Reservado");
 pub const PARITY: Words = words("Parity", "Paridade");
 pub const CHECKSUM: Words = words("Checksum", "Soma");

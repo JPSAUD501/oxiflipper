@@ -26,7 +26,7 @@ fn newer() -> Package {
 }
 
 fn on(screen: Screen) -> Update {
-    Update { here: HERE, has_looked: true, ..Update::new(screen, true) }
+    Update { here: Text::of(HERE), has_looked: true, ..Update::new(screen, true) }
 }
 
 fn with(package: Package, screen: Screen) -> Update {

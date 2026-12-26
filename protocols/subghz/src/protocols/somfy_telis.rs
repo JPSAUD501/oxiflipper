@@ -134,10 +134,6 @@ impl Kind for SomfyTelis {
     type Listener = Ears;
     type Frame = u64;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let plain = open(code.key());
         let Remote { serial, button, counter } = numbers(plain, button(plain));
@@ -153,7 +149,7 @@ impl Kind for SomfyTelis {
             0xA => Some(Action::Wind),
             _ => None,
         };
-        tell(Fact::Serial(serial));
+        tell(Fact::serial(serial));
         tell(Fact::Button(button, action));
         counter.map(Fact::Counter).into_iter().for_each(tell);
     }
@@ -176,7 +172,7 @@ impl Kind for SomfyTelis {
     }
 
     fn blank(bits: u16) -> Option<Code> {
-        Self::fits(bits).then(|| Code::heard(Protocol::SomfyTelis, bits, close(0xA7 << 48)))
+        Code::new(Protocol::SomfyTelis, bits, close(0xA7 << 48))
     }
 
     fn frame(code: &Code, _secret: &Secret) -> Result<u64, Refused> {

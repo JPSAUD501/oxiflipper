@@ -3,11 +3,11 @@
 //! What holds for all protocols, whatever comes in.
 
 use oxiflipper_signal::{Level, Pulse};
-use oxiflipper_subghz::{Code, Extra, Key, Maker, Pace, Press, Protocol, Step};
+use oxiflipper_subghz::{Code, Extra, Fact, Key, Maker, Pace, Press, Protocol, Step};
 use proptest::prelude::*;
 
 use super::harness;
-use crate::support::hear;
+use crate::support::{codes, hear, press};
 
 fn any_extra() -> impl Strategy<Value = Extra> {
     prop_oneof![
@@ -37,13 +37,15 @@ proptest! {
     #[test]
     fn no_code_is_too_strange(code in any_code(), step in any::<i32>(), mode in 0_u32..10) {
         let (code, secret) = harness::secret(&code);
-        code.facts(&secret, |_| {});
+        let mut facts = 0;
+        codes().facts(&code, &secret, &mut |_| facts += 1);
+        prop_assert!(facts <= Fact::MOST);
         for key in [Key::Ok, Key::Up, Key::Down, Key::Left, Key::Right] {
             for step in [Step::By(step), Step::AroundZero] {
-                if let Ok(sending) = code.press(&Press { key, step, mode }, &secret) {
+                if let Ok(sending) = press(&code, &Press { key, step, mode }, &secret) {
                     // It ends, and what is left can be sent again.
-                    prop_assert!(sending.sender.take(100_000).count() < 100_000);
-                    prop_assert!(sending.kept.press(&Press::of(Key::Ok), &secret).is_ok());
+                    prop_assert!(sending.said.take(100_000).count() < 100_000);
+                    prop_assert!(press(&sending.kept, &Press::of(Key::Ok), &secret).is_ok());
                 }
             }
         }

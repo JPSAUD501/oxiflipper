@@ -6,8 +6,9 @@ use oxiflipper_design::Text;
 use oxiflipper_ports::User;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_u2f::{Question, Site};
+use oxiflipper_ui::{Needs, Stays};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Work {
     /// Is the key on the cable, for as long as it is wanted. It looks for the cable, the card and the key first, and says
     /// with [`Found::Open`] when all of them are there. A signature is only made with a yes to the question that it told:
@@ -31,6 +32,12 @@ impl oxiflipper_ui::Work for Work {
         }
     }
 
+    fn needs(&self) -> Needs {
+        match self {
+            Self::Serve { .. } | Self::Make { .. } => Needs::NOTHING,
+        }
+    }
+
     fn name(&self) -> &'static str {
         match self {
             Self::Serve { .. } => "login.serve",
@@ -39,7 +46,7 @@ impl oxiflipper_ui::Work for Work {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the name in")]
 pub enum Found {
     /// The cable is in use, by what the person knows under this name. The work is over.
@@ -72,7 +79,7 @@ pub enum Found {
 }
 
 /// Why there is no key to use.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Broken {
     Damaged,
     /// Another device closed it, and it works there.
@@ -84,7 +91,7 @@ pub enum Broken {
 }
 
 /// Which certificate a new key gets.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Certificate {
     Own,
     Card {

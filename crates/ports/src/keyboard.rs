@@ -2,6 +2,7 @@
 
 use core::future::poll_fn;
 use core::task::{Context, Poll};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Address, Lamps, Name, Pairing, Report, UsbIdentity};
@@ -35,7 +36,7 @@ pub trait Keyboard {
 }
 
 /// Who the device says it is while it types.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Me {
     Cable(UsbIdentity),
     Bluetooth {

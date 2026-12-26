@@ -522,7 +522,7 @@ fn marks(canvas: &mut Canvas<'_>) {
     }
 }
 
-fn dialing(canvas: &mut Canvas<'_>, title: &str, dial: &Dial<'_>, unit: &str, note: &str, save: &str) {
+fn dialing(canvas: &mut Canvas<'_>, title: &str, dial: &Dial, unit: &str, note: &str, save: &str) {
     let action = Some(Action::press(save));
     View { action, ..View::new(title, Content::Dial(Dialing { dial, unit, note })) }.draw(canvas);
 }

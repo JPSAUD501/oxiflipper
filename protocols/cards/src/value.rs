@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 use core::fmt;
 
 /// An amount in the smallest unit of its currency.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Money {
     pub amount: i32,
     pub currency: Currency,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Currency {
     AustralianDollar,
     Euro,
@@ -50,18 +52,21 @@ impl Currency {
 }
 
 /// The number that is printed on a card, in the groups in which it is printed.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Number {
     digits: [u8; Self::MOST],
-    groups: &'static [u8],
+    /// How many digits each has. Those after the last one have none.
+    groups: [u8; Self::GROUPS],
 }
 
 impl Number {
     pub const MOST: usize = 20;
+    const GROUPS: usize = 6;
 
     /// The last digits of a number, as many as there are in the groups.
     pub(crate) fn new(mut number: u64, groups: &'static [u8]) -> Self {
-        let count = groups.iter().map(|group| usize::from(*group)).sum::<usize>();
+        let groups = Self::groups(groups);
+        let count = groups.into_iter().map(usize::from).sum::<usize>();
         let mut digits = [0; Self::MOST];
         for digit in digits[..count].iter_mut().rev() {
             *digit = (number % 10) as u8;
@@ -76,11 +81,15 @@ impl Number {
         for (at, digit) in digits.iter_mut().take(bytes.len() * 2).enumerate() {
             *digit = bytes[at / 2] >> (if at % 2 == 0 { 4 } else { 0 }) & 0x0F;
         }
-        digits.iter().all(|digit| *digit < 10).then_some(Self { digits, groups })
+        digits.iter().all(|digit| *digit < 10).then_some(Self { digits, groups: Self::groups(groups) })
+    }
+
+    fn groups(groups: &'static [u8]) -> [u8; Self::GROUPS] {
+        core::array::from_fn(|at| groups.get(at).copied().unwrap_or(0))
     }
 
     pub fn digits(&self) -> &[u8] {
-        &self.digits[..self.groups.iter().map(|group| usize::from(*group)).sum()]
+        &self.digits[..self.groups.into_iter().map(usize::from).sum()]
     }
 
     /// Without spaces, for whoever wants to look it up.
@@ -98,11 +107,11 @@ impl Number {
 impl fmt::Display for Number {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut left = self.digits();
-        for (at, group) in self.groups.iter().enumerate() {
+        for (at, group) in self.groups.into_iter().filter(|group| *group > 0).enumerate() {
             if at > 0 {
                 out.write_str(" ")?;
             }
-            let (now, rest) = left.split_at(usize::from(*group));
+            let (now, rest) = left.split_at(group.into());
             now.iter().try_for_each(|digit| write!(out, "{digit}"))?;
             left = rest;
         }

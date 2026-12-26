@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_hash::sha256;
+use oxiflipper_stays::Stays;
 
 use crate::message::Hash;
 
@@ -63,11 +64,26 @@ const SITES: &[(&str, &str)] = &[
     ("webauthn.me", "webauthn.me"),
 ];
 
+/// One of the sites that a person knows. One domain has several names, and is the first of its places in the list.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub struct Known(u8);
+
+impl Known {
+    /// The one with this domain.
+    pub fn new(domain: &str) -> Option<Self> {
+        SITES.iter().position(|(_, known)| *known == domain).map(|at| Self(at as u8))
+    }
+
+    /// The domain that a person knows it by.
+    pub fn domain(self) -> &'static str {
+        SITES.get(usize::from(self.0)).map_or("", |(_, known)| known)
+    }
+}
+
 /// Who a key is for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Site {
-    /// A web site, by the domain that a person knows it by.
-    Web(&'static str),
+    Web(Known),
     /// Some computer that is reached with SSH. The key does not learn which.
     Ssh,
     /// The hash of something that is not known here. The same site always has the same one.
@@ -81,8 +97,8 @@ impl Site {
         if is("ssh:") {
             return Self::Ssh;
         }
-        let found = SITES.iter().find(|(name, _)| is(name));
-        found.map_or(Self::Unknown(*application), |(_, known)| Self::Web(known))
+        let found = SITES.iter().find(|(name, _)| is(name)).and_then(|(_, domain)| Known::new(domain));
+        found.map_or(Self::Unknown(*application), Self::Web)
     }
 }
 

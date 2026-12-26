@@ -3,11 +3,13 @@
 //! The part of a script that the person is reading. The rest stays on the card.
 
 /// How much of it is in memory.
+use oxiflipper_ui::Stays;
 pub const SIZE: usize = 1024;
 
 /// When less than this is left around the first line in sight, the next part is read. It is more than a page.
 const NEAR: usize = 256;
 
+#[derive(Stays)]
 pub struct Part {
     bytes: [u8; SIZE],
     /// Where the memory starts in the file.
@@ -78,6 +80,12 @@ impl Part {
     pub fn text(&self) -> &str {
         let there = self.bytes.get(self.start..self.end).unwrap_or_default();
         there.utf8_chunks().next().map_or("", |chunk| chunk.valid())
+    }
+
+    /// The line that starts at this place of the file, or as much of it as is there.
+    pub fn line(&self, at: usize) -> &str {
+        let rest = at.checked_sub(self.before()).and_then(|at| self.text().get(at..));
+        rest.and_then(|rest| rest.lines().next()).unwrap_or_default()
     }
 
     /// Where the text starts in the file.

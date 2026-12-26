@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{Ear, Emitter};
+use oxiflipper_stays::Stays;
 
 /// A radio under 1 GHz, inside the device or on a module outside. It listens or it sends, on one frequency at a time.
 ///
@@ -20,13 +21,17 @@ pub trait Radio {
     /// What hears the pulses on the frequency that it was tuned to, and what says meanwhile how loud it is there.
     fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter);
 
+    /// Whether a radio outside answers now. It gives the module power for as long as somebody asks.
+    fn has_module(&mut self) -> bool;
+
     /// What sends pulses on that frequency. Its carrier is the frequency, for the whole of each wave.
     fn emitter(&mut self) -> &mut dyn Emitter;
 }
 
 pub trait Meter {
-    /// In tenths of a dBm. It only means something while the radio listens.
-    fn strength(&mut self) -> i16;
+    /// In tenths of a dBm. It only means something while the radio listens, and there is none once the module outside
+    /// does not answer any more.
+    fn strength(&mut self) -> Option<i16>;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -40,7 +45,7 @@ pub struct Tuning<'a> {
 }
 
 /// Which radio to use.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Antenna {
     /// The one outside when it answers, and the one inside when not.
     Automatic,
@@ -67,7 +72,7 @@ pub enum Untuned {
 }
 
 /// How far the person let the device send.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Limits {
     /// Where its region allows it.
     #[default]
@@ -79,7 +84,7 @@ pub enum Limits {
 }
 
 /// Where a country lets the device send.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Region {
     /// Two letters.
     pub country: [u8; 2],
@@ -91,7 +96,7 @@ impl Region {
     pub const BANDS: usize = 6;
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Band {
     /// In hertz, as the next one.
     pub from: u32,
@@ -103,7 +108,7 @@ pub struct Band {
 }
 
 /// Why it may not send.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Barred {
     /// The region does not allow it there.
     Region,

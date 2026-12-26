@@ -6,3 +6,4 @@
 #include <stdbool.h>
 
 bool furi_hal_bt_is_alive(void);
+float furi_hal_bt_get_rssi(void);

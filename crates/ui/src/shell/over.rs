@@ -9,6 +9,7 @@ use super::{Call, Does, Scene, Shell};
 use crate::{
     app::{App, Change, Nature, Says},
     area::Spot,
+    guards::key_of,
     guests::{Arrival, Next, Rank, Reply},
     settings::ModsSend,
     shown::{Eye, Shown},
@@ -108,7 +109,7 @@ impl<A: App> Shell<A> {
                     !self.is_covered() && !is_down && !is_busy && nature.says != Says::Asking
                 }
             }
-            && (rank != Rank::Notice || !self.is_acting());
+            && (rank != Rank::Notice || !self.is_acting() && !nature.keeps_notices);
         if may_come {
             return self.let_in(number);
         }
@@ -133,6 +134,7 @@ impl<A: App> Shell<A> {
             self.follow(change);
         }
         (self.allowed, self.pending) = (None, None);
+        self.takes_leave_from_what_opens();
         self.guests.open(number, self.now);
         self.lit = Some(self.now);
         self.follow(Change::Opened);
@@ -150,6 +152,7 @@ impl<A: App> Shell<A> {
             Next::Opens(spot) => match self.with(|app, device| app.go(&spot, device)) {
                 Ok(change) => {
                     self.guests.opened();
+                    self.awaits(by, does, key_of(touch), false);
                     self.asked(by, &before, change);
                     self.follow_touch(change, does.sends);
                     self.begin(does, false, false, by);
@@ -186,7 +189,7 @@ impl<A: App> Shell<A> {
     pub(super) fn stop_here(&mut self) {
         let change = self.with(A::stop);
         if self.guests.is_on() {
-            self.has_news |= change != Change::Stay;
+            self.has_news |= self.end_what_nobody_asks_for() || change != Change::Stay;
         } else {
             self.follow(change);
         }
@@ -194,7 +197,7 @@ impl<A: App> Shell<A> {
 
     /// What a work says goes to its screen, and the one that is over it stays.
     pub(super) fn go_on_behind(&mut self, change: Change) {
-        self.has_news |= change.is_new();
+        self.has_news |= self.end_what_nobody_asks_for() || change.is_new();
         if self.app.nature().is_sending() && !self.is_let() {
             self.with(A::stop);
         }
@@ -259,6 +262,8 @@ impl<A: App> Shell<A> {
     pub(super) fn turn_off(&mut self) {
         if self.has.turn_off {
             self.quiet();
+            // Whatever has no screen is not of the one that was there, so only this ends it.
+            self.take_sides_from_program();
             self.scene = Some((Scene::Off, self.now));
         }
     }
@@ -272,6 +277,7 @@ impl<A: App> Shell<A> {
                 // What came behind the panel is still there on the way back.
                 self.is_unseen = false;
                 self.uncover();
+                self.awaits(by, Does::default(), Key::Ok, false);
                 self.asked(by, &before, change);
                 self.follow(change);
             }

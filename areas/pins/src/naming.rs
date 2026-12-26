@@ -7,7 +7,9 @@ use oxiflipper_design::{
     step,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Both, CardTrouble, Change, End, Ending, Nature, Says, Shown, Sight, Title, Told, words::common};
+use oxiflipper_ui::{
+    Both, CardTrouble, Change, End, Ending, Nature, Says, Shown, Sight, Stays, Title, Told, words::common,
+};
 
 use crate::{
     modules::commands,
@@ -25,12 +27,14 @@ const SAVED: Both = Both("Saved", "Salvo");
 const IN_FILES: Both = Both("It is in Files, pins", "Está em Arquivos, pins");
 const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 
+#[derive(Stays)]
 pub(crate) struct Naming {
     keep: Keep,
     name: Line,
     state: State,
 }
 
+#[derive(Stays)]
 enum State {
     /// The name may have another file. The person typed it when there is a keyboard.
     Finding(Option<Keyboard>),

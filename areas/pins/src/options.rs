@@ -2,7 +2,7 @@
 
 use oxiflipper_ports as ports;
 use oxiflipper_ui::{
-    Both, Choice, options,
+    Both, Choice, Stays, options,
     options::{Number, Rgb},
 };
 
@@ -17,7 +17,7 @@ pub(crate) const fn same(words: &'static str) -> Both {
 macro_rules! choices {
     ($($(#[$note:meta])* enum $name:ident { $($(#[$about:meta])* $one:ident = $key:literal $words:expr,)+ })+) => {$(
         $(#[$note])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
         pub enum $name { $($(#[$about])* $one,)+ }
 
         impl Choice for $name {

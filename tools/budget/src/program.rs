@@ -68,6 +68,11 @@ impl Program {
         let arena = place("_arena_start").zip(place("_arena_end")).map(|(start, end)| start..end);
         Ok(Self { flash: flash(&file), free, arena, functions, largest_future, handlers })
     }
+
+    pub fn name_of(&self, address: u64) -> String {
+        let found = self.functions.binary_search_by_key(&address, |function| function.address);
+        found.map_or_else(|_| format!("{address:#010x}"), |at| self.functions[at].name.clone())
+    }
 }
 
 fn flash(file: &object::File<'_>) -> u64 {

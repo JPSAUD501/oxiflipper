@@ -2,6 +2,8 @@
 
 use core::ops::{Deref, DerefMut};
 
+use oxiflipper_stays::Stays;
+
 use crate::lite::{Block, LiteBlock, Permissions};
 use crate::records::{self, LONGEST, Record, System};
 use crate::{Identity, Kind};
@@ -19,7 +21,7 @@ pub(crate) const MOST_SYSTEMS: usize = 16;
 ///
 /// Of a Standard, each service takes 3 bytes, each area 7, each system 1 and each block 20. A card of Japanese trains with
 /// 40 services and 100 blocks fits in 2300 bytes. What does not fit counts as not read.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Card<M: ?Sized = [u8]> {
     pub identity: Identity,
     pub(crate) kind: Kind,

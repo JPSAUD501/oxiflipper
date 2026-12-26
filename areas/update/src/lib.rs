@@ -16,7 +16,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Language, Nature, NoOptions, Says, SdCard,
-    Shown, Sight, Spot, Step, To, Told,
+    Shown, Sight, Spot, Stays, Step, To, Told,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
 
@@ -35,6 +35,7 @@ pub use work::{Asked, Found, Last, Outcome, Work};
 /// The one that is in use.
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[derive(Stays)]
 pub struct Update {
     screen: Screen,
     /// It began at the first screen, which has all the others under it. If not, Back leaves from where it began.
@@ -56,7 +57,7 @@ pub struct Update {
     /// The newest version there is, when a program that knows it said so.
     newest: Option<Version>,
     /// The version in use.
-    here: &'static str,
+    here: Text<16>,
     /// What a program asked for, for the answer.
     asked: Option<Operation>,
     /// The text of that answer.
@@ -64,6 +65,7 @@ pub struct Update {
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the texts in")]
+#[derive(Stays)]
 enum Screen {
     Look {
         for_versions: bool,
@@ -171,7 +173,7 @@ enum Screen {
 }
 
 /// What a work found, as far as nothing else keeps it.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum End {
     Refused(Problem),
     BatteryIsLow,
@@ -181,7 +183,7 @@ enum End {
 }
 
 /// The screen that a [`Screen::Problem`] says more about.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Before {
     Refused,
     Stopped,
@@ -190,7 +192,7 @@ enum Before {
 }
 
 /// The screen that a [`Screen::News`] was opened from.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum BeforeNews {
     More,
     Package,
@@ -198,7 +200,7 @@ enum BeforeNews {
 }
 
 /// What went wrong, with the code that Momentum has for it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Stays)]
 struct Trouble {
     problem: Problem,
     code: Text<8>,
@@ -233,7 +235,7 @@ const NEWS: usize = 1024;
 type Names = [Option<Place>; MOST_CHANGED];
 
 /// The newest copies of the settings.
-#[derive(Default)]
+#[derive(Default, Stays)]
 struct Backups {
     names: [Option<Text<40>>; Self::MOST],
     is_cut: bool,
@@ -281,6 +283,12 @@ enum Item {
     Help,
 }
 
+impl Default for Update {
+    fn default() -> Self {
+        Self::new(Screen::Look { for_versions: false }, true)
+    }
+}
+
 impl Update {
     fn new(screen: Screen, is_whole: bool) -> Self {
         Self {
@@ -295,16 +303,15 @@ impl Update {
             last: None,
             end: None,
             newest: None,
-            here: VERSION,
+            here: Text::of(VERSION),
             asked: None,
             said: Text::default(),
         }
     }
 
     /// For a package that is not read yet.
-    fn about(place: Place, screen: Screen) -> Self {
-        let chosen = Package { place, name: Text::default(), has_news: false, radios: None, wrong: None };
-        Self { chosen: Some(chosen), ..Self::new(screen, false) }
+    fn is_about(&mut self, place: Place) {
+        self.chosen = Some(Package { place, name: Text::default(), has_news: false, radios: None, wrong: None });
     }
 
     fn items(&self) -> impl Iterator<Item = Item> {
@@ -322,7 +329,7 @@ impl Update {
         if before == BeforeNews::Done {
             return self.last.as_ref()?.news.as_ref();
         }
-        let here = || packages::version(self.here).and_then(|version| self.packages.of(version));
+        let here = || packages::version(self.here.as_str()).and_then(|version| self.packages.of(version));
         let package = self.chosen.as_ref().or_else(|| here().filter(|_| before == BeforeNews::More))?;
         package.has_news.then_some(&package.place)
     }
@@ -431,7 +438,7 @@ impl Update {
     }
 
     fn choose_newest(&mut self) {
-        let here = packages::version(self.here);
+        let here = packages::version(self.here.as_str());
         self.chosen = self.packages.newest().filter(|package| package.version() > here).cloned();
     }
 
@@ -815,10 +822,14 @@ impl Area for Update {
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-        let screen = match to {
+    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+        self.is_whole = false;
+        self.screen = match to {
             To::Screen(At { entry, .. }) => match entry {
-                "" => return Some(Self::new(Screen::Look { for_versions: false }, true)),
+                "" => {
+                    self.is_whole = true;
+                    Screen::Look { for_versions: false }
+                }
                 "versions" => Screen::Look { for_versions: true },
                 "backup" => Screen::backups(),
                 "repair" => Screen::Repair,
@@ -827,10 +838,13 @@ impl Area for Update {
                 "help" => Screen::Help { scroll: Scroll::default() },
                 _ => return None,
             },
-            To::File(path) => return Some(Self::about(place(path)?, Screen::Describe)),
+            To::File(path) => {
+                self.is_about(place(path)?);
+                Screen::Describe
+            }
             To::Use(_) | To::Errand(_) => return None,
         };
-        Some(Self::new(screen, false))
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -976,29 +990,33 @@ impl Area for Update {
         false
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
         let place = |path| place(path).ok_or(ProblemCode::Invalid);
-        let update = match request {
-            Request::UpdateList(asked) => Self {
-                newest: packages::version(asked.newest),
-                ..Self::new(Screen::Look { for_versions: false }, true)
-            },
-            Request::UpdateCheck(asked) => Self::about(place(asked.path)?, Screen::Check { percent: 0 }),
+        self.is_whole = false;
+        self.screen = match request {
+            Request::UpdateList(asked) => {
+                (self.newest, self.is_whole) = (packages::version(asked.newest), true);
+                Screen::Look { for_versions: false }
+            }
+            Request::UpdateCheck(asked) => {
+                self.is_about(place(asked.path)?);
+                Screen::Check { percent: 0 }
+            }
             Request::UpdateInstall(asked) => {
-                let may_be_unsigned = asked.may_be_unsigned;
-                Self::about(place(asked.path)?, Screen::Copy { percent: 0, may_be_unsigned })
+                self.is_about(place(asked.path)?);
+                Screen::Copy { percent: 0, may_be_unsigned: asked.may_be_unsigned }
             }
-            Request::UpdateRepair(asked) => Self::new(Screen::repairing(asked.replaces_changed), false),
-            Request::UpdateLast => Self::new(Screen::Ending { is_new: false }, false),
+            Request::UpdateRepair(asked) => Screen::repairing(asked.replaces_changed),
+            Request::UpdateLast => Screen::Ending { is_new: false },
             Request::SettingsSave(asked) => {
-                let to = if asked.path.is_empty() { None } else { Some(place(asked.path)?) };
-                Self::new(Screen::Save { to }, false)
+                Screen::Save { to: if asked.path.is_empty() { None } else { Some(place(asked.path)?) } }
             }
-            Request::SettingsRestore(asked) => Self::new(Screen::Restore { from: place(asked.path)? }, false),
-            Request::DeviceRecovery => Self::new(Screen::Computer, false),
+            Request::SettingsRestore(asked) => Screen::Restore { from: place(asked.path)? },
+            Request::DeviceRecovery => Screen::Computer,
             _ => return Err(ProblemCode::Unsupported),
         };
-        Ok(Self { asked: request.operation(), ..update })
+        self.asked = request.operation();
+        Ok(())
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -1010,7 +1028,7 @@ impl Area for Update {
         let problem = trouble.map(|trouble| for_program(&trouble.problem, trouble.code.as_str()));
         match (self.asked, &self.end) {
             (Some(Operation::UpdateList), _) => JobFound::UpdateList(UpdateListResult {
-                version: self.here,
+                version: self.here.as_str(),
                 packages: self.said.as_str(),
                 has_more: self.packages.is_cut,
             }),

@@ -21,7 +21,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, List, find, label};
 use oxiflipper_ui::{
     Area, Around, Arrow, At, Both, Card, CardProblem, CardTrouble, Change, End, Ending, Entry, Language, Mood, Nature,
-    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Step, Target, Title, To, Told, Wish,
+    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Target, Title, To, Told, Wish,
     settings::OpensOn,
     words::{card, common},
 };
@@ -32,7 +32,7 @@ use rows::Rows;
 use start::Start;
 use tabs::Tab;
 
-pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, NO_POWER, Notice, OTHER_VERSION, crash};
+pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, Notice, OTHER_VERSION, crash};
 pub use record::Fact;
 pub use work::{Edge, Found, Shelf, Work, run};
 
@@ -74,6 +74,7 @@ const PASSCODE_PAGE: &str = "settings.lock.passcode";
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const TURN_OFF_PAGE: &str = "settings.battery.off";
 
+#[derive(Stays)]
 pub struct Home {
     screen: Screen,
     tab: Tab,
@@ -81,6 +82,10 @@ pub struct Home {
     selected: [usize; Tab::ALL.len()],
     /// Of the tab that is on.
     rows: Rows,
+    /// Buttons of a remote wait to be saved, as far as anyone knows.
+    has_draft: bool,
+    /// Somebody looked for them since they could have changed.
+    is_draft_known: bool,
     record: Record,
     /// What the person opened from here, until it is known whether it opened.
     led: Option<Target>,
@@ -93,13 +98,14 @@ impl Default for Home {
 }
 
 /// Where a screen was opened, and where Back goes.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Under {
     Tabs,
     Dolphin,
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is one of it, and no heap to put the path in")]
+#[derive(Stays)]
 enum Screen {
     /// The one that the person chose, which is known once the settings are back.
     First,
@@ -144,7 +150,7 @@ enum Screen {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Why {
     TooMany,
     NotHere,
@@ -159,6 +165,8 @@ impl Home {
             tab: Tab::Favorites,
             selected: [0; Tab::ALL.len()],
             rows: Rows::default(),
+            has_draft: false,
+            is_draft_known: false,
             record: Record::default(),
             led: None,
         }
@@ -204,6 +212,14 @@ impl Home {
     }
 
     /// The first screen, once it is known which one that is.
+    /// As if the device had just started, on this screen.
+    fn begin_on(&mut self, screen: Screen) {
+        (self.screen, self.tab, self.selected) = (screen, Tab::Favorites, [0; Tab::ALL.len()]);
+        self.rows = Rows::default();
+        self.record = Record::default();
+        self.led = None;
+    }
+
     fn begin(&mut self, around: &Around<'_, '_, NoOptions>) {
         if matches!(self.screen, Screen::First) {
             match around.settings().home.opens_on {
@@ -434,17 +450,17 @@ impl Area for Home {
         ],
         files: &[],
         operations: &[],
-        guests: &[&BATTERY_LOW, &BATTERY_EMPTY, &CRASH, &NO_POWER, &ALARM, &OTHER_VERSION, &NO_KEYS],
+        guests: &[&BATTERY_LOW, &BATTERY_EMPTY, &CRASH, &ALARM, &OTHER_VERSION, &NO_KEYS],
     };
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;
     type Held = ();
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         let To::Screen(At { entry, row, .. }) = to else { return None };
         let from = Under::Tabs;
-        let mut tab = Tab::Favorites;
+        let (mut tab, mut selected) = (Tab::Favorites, 0);
         let screen = match entry {
             "" => Screen::First,
             "dolphin" => Screen::Dolphin,
@@ -455,17 +471,15 @@ impl Area for Home {
             "start.language" => Screen::Start(Start::again(around)),
             name => {
                 tab = Tab::ALL.into_iter().find(|one| one.name() == name)?;
+                selected = row.unwrap_or(0);
                 Screen::Tabs
             }
         };
-        // Made in one place, because each one more would take its several kilobytes of the stack.
-        let mut home = Self::on(screen);
-        home.tab = tab;
-        if matches!(home.screen, Screen::Tabs) {
-            home.selected[tab as usize] = row.unwrap_or(0);
-        }
-        home.begin(around);
-        Some(home)
+        self.begin_on(screen);
+        self.tab = tab;
+        self.selected[tab as usize] = selected;
+        self.begin(around);
+        Some(())
     }
 
     fn nature(&self) -> Nature {
@@ -579,7 +593,7 @@ impl Area for Home {
                 start::Next::Stays(change) => change.into(),
                 start::Next::Goes(screen) => Step::Go(Route::to(screen)),
                 start::Next::IsOver => {
-                    *self = Self::default();
+                    self.begin_on(Screen::First);
                     self.begin(around);
                     Change::Opened.into()
                 }
@@ -617,6 +631,7 @@ impl Area for Home {
 
     fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, NoOptions>) -> Step {
         self.rows.read_again();
+        self.is_draft_known = false;
         if let Screen::Start(start) = &mut self.screen {
             start.looks_again();
         }
@@ -628,6 +643,7 @@ impl Area for Home {
         match &mut self.screen {
             Screen::Record { is_read, .. } => *is_read = true,
             Screen::Start(start) => start.knows_nothing(true, around),
+            _ if self.tab == Tab::Read => self.is_draft_known = true,
             _ => self.rows.is_over(Some(ProblemCode::Failed)),
         }
         Change::Moved.into()
@@ -635,6 +651,7 @@ impl Area for Home {
 
     fn work(&self) -> Option<Work> {
         match &self.screen {
+            Screen::First | Screen::Tabs if self.tab == Tab::Read => (!self.is_draft_known).then_some(Work::Draft),
             Screen::First | Screen::Tabs => {
                 self.tab.source().and_then(|source| self.rows.work(source, self.selected()))
             }
@@ -672,6 +689,11 @@ impl Area for Home {
                 }
                 Change::Moved.into()
             }
+            Told::Found(Found::Draft(has_draft)) => self.has_draft(has_draft, &|screen| around.has(screen)),
+            Told::Over(_) if *work == Work::Draft => {
+                self.is_draft_known = true;
+                Change::Stay.into()
+            }
             Told::Found(Found::Fact(fact, value)) => {
                 self.record.put(fact, value);
                 Change::Stay.into()
@@ -702,6 +724,7 @@ impl Area for Home {
     fn returned(&mut self, with: Returned<'_>, around: &mut Around<'_, '_, NoOptions>) -> Step {
         self.begin(around);
         self.rows.read_again();
+        self.is_draft_known = false;
         let target = self.led.take();
         match (with, target) {
             (Returned::NotOpened(ProblemCode::TooManyOpen), Some(target)) => self.fail(target, Why::TooMany),

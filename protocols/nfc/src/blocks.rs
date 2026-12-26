@@ -6,6 +6,7 @@
 //! the last block once more, and nobody carries out a command twice. [`Asking`] is the reader and [`Answering`] the card.
 
 use oxiflipper_files::{Data, Error, Fault, Line, Part};
+use oxiflipper_stays::Stays;
 
 use crate::file::{Head, Load, Stored, bytes};
 use crate::frame::LONGEST_FRAME;
@@ -65,7 +66,7 @@ pub(crate) fn wait(code: u8) -> Cycles {
 /// How a card of type A says it talks: the Answer To Select, without the length in front of it.
 ///
 /// One that says nothing at all is a card that is happy with everything as it is.
-#[derive(Clone, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Ats {
     bytes: Bytes<{ Ats::LONGEST }>,
 }
@@ -782,14 +783,14 @@ impl<A: Application> Tag for Answering<A> {
 }
 
 /// A card of type A of which nothing is known but how it talks.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct CardA {
     pub identity: a::Identity,
     pub ats: Ats,
 }
 
 /// A card of type B of which nothing is known but that it takes messages.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct CardB(pub b::Identity);
 
 impl Stored for CardA {

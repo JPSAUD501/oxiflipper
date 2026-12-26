@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_signal::{Carrier, Decoder, Level, Manchester, Pulse, Width};
+use oxiflipper_stays::Stays;
 
 use crate::check::crc8;
 use crate::{Pressure, Temperature};
 
 /// The kinds of tire sensors.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum TireSensor {
     /// Schrader 3013 and 3015 (MRX-GG4), as in cars of KIA and Mercedes-Benz.
     SchraderGg4,
 }
 
 /// What a tire sensor said once.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Tire {
     pub sensor: TireSensor,
     /// The message, the first bit highest.

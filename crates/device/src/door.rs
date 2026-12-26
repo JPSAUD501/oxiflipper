@@ -31,6 +31,27 @@ pub trait Card {
 
     /// A number that another card is not likely to have, out of the hardware's source of chance.
     fn serial(&mut self) -> u32;
+
+    /// Starts to take the files out of an archive and put them into a folder. Both are paths on the card. Says false when
+    /// it is no archive.
+    ///
+    /// The one who opens this door does it, because what is packed takes more memory than a session has.
+    async fn unpack(&mut self, archive: &str, folder: &str) -> bool;
+    /// Does a short piece of that, and says what came out. Its name goes into `name`.
+    async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked;
+    /// What is out stays.
+    async fn stop_unpacking(&mut self);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unpacked {
+    /// Nothing new.
+    More,
+    /// The name is this long.
+    File(usize),
+    Folder(usize),
+    Done,
+    Failed,
 }
 
 /// What the device is, and what it does that has no file. All of it answers at once, except for the chips on a bus.

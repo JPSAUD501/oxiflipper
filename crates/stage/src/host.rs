@@ -79,7 +79,7 @@ enum Way {
     /// The words say why it holds another name than the one that was typed.
     Keyboard(Box<Keyboard>, Refused),
     Files(Folder),
-    Dial(Dial<'static>),
+    Dial(Dial),
     When(When),
     Typing(Work),
 }
@@ -878,7 +878,7 @@ fn weight(signal: Signal) -> u8 {
         Signal::Working | Signal::Waiting | Signal::Sending | Signal::ByteOut | Signal::ByteIn | Signal::ByteBroken => {
             0
         }
-        Signal::Done => 1,
+        Signal::Done | Signal::DoneQuietly | Signal::DoneInLight => 1,
         Signal::Failed => 2,
         Signal::Attention => 3,
         Signal::Alarm => 4,
@@ -908,7 +908,7 @@ fn bytes_of(text: &str) -> Bytes {
 }
 
 /// The digits of the largest numbers can also be of one that is too large.
-fn number_of(dial: &Dial<'_>) -> i64 {
+fn number_of(dial: &Dial) -> i64 {
     dial.text().parse().unwrap_or(i64::MAX)
 }
 

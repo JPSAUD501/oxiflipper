@@ -12,6 +12,9 @@ const LENGTH: u32 = 16 * 1024;
 /// The sizes of the pieces, in bytes.
 pub const SIZES: [usize; 6] = [1, 8, 32, 256, 512, 1024];
 
+/// Room for the largest piece.
+pub type Piece = [u8; SIZES[SIZES.len() - 1]];
+
 /// One measurement of the twelve: each size is written first, and then read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Speed {
@@ -23,6 +26,7 @@ pub struct Speed {
 pub async fn measure<B: Blocks>(
     storage: &mut Storage<B>,
     left: &mut Option<&'static str>,
+    piece: &mut Piece,
     now: &dyn Fn() -> u32,
     each: &mut dyn FnMut(Speed),
 ) -> Result<(), Error> {
@@ -33,7 +37,6 @@ pub async fn measure<B: Blocks>(
         }
     }
     let name = free_name(storage).await?;
-    let mut piece = [0; SIZES[SIZES.len() - 1]];
     for size in SIZES {
         let mut tell = |is_write, micros: u32| {
             let bytes_per_second = u64::from(LENGTH) * 1_000_000 / u64::from(micros.max(1));

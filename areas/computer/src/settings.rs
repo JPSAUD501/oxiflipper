@@ -3,7 +3,7 @@
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Buttons, Name};
 use oxiflipper_ports::computer::{Identity, Role, Way};
-use oxiflipper_ui::{Both, Choice, options, options::Number};
+use oxiflipper_ui::{Both, Choice, Stays, options, options::Number};
 
 use crate::{
     Remote,
@@ -56,8 +56,8 @@ impl Options {
             Awake::Seconds60 => 60_000,
             Awake::Random => {
                 // A program may have set them the other way round.
-                let [one, other] = [self.awake_least, self.awake_most].map(|minutes| minutes.get() as u8);
-                return Every::Minutes(one.min(other), one.max(other));
+                let [one, other] = [self.awake_least, self.awake_most].map(|minutes| minutes.get() as u32 * 60_000);
+                return Every::Between(one.min(other), one.max(other));
             }
         };
         Every::Milliseconds(milliseconds)
@@ -68,7 +68,7 @@ impl Options {
 macro_rules! choice {
     ($(#[$note:meta])* $name:ident { $($(#[$about:meta])* $value:ident $key:literal $words:expr,)+ }) => {
         $(#[$note])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
         pub enum $name {
             $($(#[$about])* $value,)+
         }

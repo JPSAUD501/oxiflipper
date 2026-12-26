@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::fmt;
+use oxiflipper_stays::Stays;
 
 /// The longest text a person can type, in characters.
 pub const LONGEST: usize = 64;
@@ -9,8 +10,11 @@ pub const LONGEST: usize = 64;
 /// that are put together for a screen.
 pub type Line = Text<{ 4 * LONGEST }>;
 
+/// What is only made of numbers, such as "12/64" and "#1A2B".
+pub(crate) type Number = Text<24>;
+
 /// A text that is made while the device runs, in at most this many bytes. What does not fit is left out.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Stays)]
 pub struct Text<const BYTES: usize> {
     bytes: [u8; BYTES],
     length: usize,
@@ -63,6 +67,11 @@ impl<const BYTES: usize> Default for Text<BYTES> {
 }
 
 impl<const BYTES: usize> Text<BYTES> {
+    /// An empty one, for a `const`.
+    pub const fn new() -> Self {
+        Self { bytes: [0; BYTES], length: 0 }
+    }
+
     /// For numbers and names together: `Line::from_format(format_args!("{at}/{of}"))`.
     pub fn from_format(text: fmt::Arguments<'_>) -> Self {
         let mut line = Self::default();

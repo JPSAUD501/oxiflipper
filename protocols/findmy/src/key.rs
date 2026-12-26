@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::fmt::{self, Write};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_bluetooth::Name;
 use oxiflipper_files::{Part, parts};
@@ -10,7 +11,7 @@ use crate::base64::{Base64, decode};
 use crate::{Battery, Tag};
 
 /// The key that a tag of Apple's network shows: the number x of a point of the curve P-224.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct PublicKey(pub [u8; 28]);
 
 /// What the owner needs to read where the tag was. The device does not need it.

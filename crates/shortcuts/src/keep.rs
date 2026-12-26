@@ -3,6 +3,7 @@
 //! The files. Nothing here holds a list in memory while the card works, only where each of its rows is written.
 
 use core::ops::ControlFlow;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::Text;
 use oxiflipper_files::{Data, Line, SAVED_HEADER, Saved, header, saved_header};
@@ -46,7 +47,7 @@ const OWN_MENU: &str = "Menu changed: true";
 const LONGEST: usize = 288;
 
 /// One of the two lists that are kept row by row.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum List {
     Favorites,
     Menu,

@@ -20,12 +20,17 @@ pub async fn work(
     let done = match (work, permit) {
         (Work::Look, _) => {
             links.ask_again();
-            tell(Found::Stack(links.stack())).await;
-            for at in 0.. {
-                let Some(peer) = links.peer(at) else { break };
-                tell(Found::Thing(Thing::new(peer, clock.date()))).await;
+            let mut seen = 0;
+            loop {
+                seen = poll_fn(|cx| links.poll_changed(cx, seen)).await;
+                tell(Found::Stack(links.stack())).await;
+                let mut count = 0;
+                while let Some(peer) = links.peer(count) {
+                    tell(Found::Thing { at: count, thing: Thing::new(peer, clock.date()) }).await;
+                    count += 1;
+                }
+                tell(Found::Things(count)).await;
             }
-            Ok(())
         }
         (Work::Stack, _) => {
             tell(Found::Stack(links.stack())).await;
@@ -45,8 +50,7 @@ pub async fn work(
             Ok(())
         }
         (Work::Forget(which), Some(permit)) => poll_fn(|cx| links.poll_forget(cx, *which, permit)).await,
-        (Work::Free { who }, Some(permit)) => poll_fn(|cx| links.poll_free(cx, who.as_str(), permit)).await,
-        (Work::Forget(_) | Work::Free { .. }, None) => return Ending::Failed(ProblemCode::Refused),
+        (Work::Forget(_), None) => return Ending::Failed(ProblemCode::Refused),
     };
     match done {
         Ok(()) => Ending::Done,

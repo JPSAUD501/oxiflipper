@@ -42,10 +42,6 @@ impl Kind for Linear {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::Switches(Switches::two(BITS as u8, bits::reversed(!code.key() & 0x3FF, BITS.into()) as u16)));
     }

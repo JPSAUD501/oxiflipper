@@ -5,6 +5,7 @@
 //! it.
 
 use oxiflipper_design::{Key, Turn};
+use oxiflipper_stays::Stays;
 
 use crate::{
     lock::{Code, Tries},
@@ -39,7 +40,8 @@ macro_rules! choice {
 macro_rules! choices {
     ($($(#[$note:meta])* $name:ident { $($(#[$about:meta])* $one:ident = $key:literal $words:expr,)* })*) => {$(
         $(#[$note])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug, $crate::Stays)]
+        #[stays($crate::Stays)]
         pub enum $name {
             $($(#[$about])* $one,)*
         }
@@ -240,7 +242,7 @@ options! {
 }
 
 /// How long without a key.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum LockAfter {
     Seconds10,
     Seconds15,
@@ -287,7 +289,7 @@ choice!(LockAfter {
 });
 
 /// How often a mod or a script asks before it sends, after the person started it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum ModsSend {
     EachTime,
     /// The first yes is for all that it sends until it is over, the device locks or Back stops it.
@@ -299,7 +301,7 @@ choice!(ModsSend {
     Once = "once" Both("Ask once", "Pede 1 vez"),
 });
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum ByCable {
     /// Each time that the cable goes in.
     Ask,
@@ -311,7 +313,7 @@ choice!(ByCable {
     Allow = "allow" Both("Allow", "Permitir"),
 });
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Order {
     FoldersFirst,
     ByName,
@@ -322,7 +324,7 @@ choice!(Order {
     ByName = "by_name" Both("By name", "Por nome"),
 });
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum PathShown {
     None,
     Folder,
@@ -338,7 +340,7 @@ choice!(PathShown {
     Whole = "whole" Both("Whole", "Inteiro"),
 });
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum TrackMemory {
     None,
     /// Of the app that is open.
@@ -356,7 +358,7 @@ choice!(TrackMemory {
 });
 
 /// From nothing to everything, each with all before it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum LogLevel {
     Default,
     None,
@@ -377,7 +379,7 @@ choice!(LogLevel {
     Trace = "trace" Both("Trace", "Tudo"),
 });
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum LogPins {
     Main,
     Second,
@@ -390,7 +392,7 @@ choice!(LogPins {
     None = "none" Both("None", "Nenhum"),
 });
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum LogSpeed {
     B9600,
     B38400,
@@ -413,7 +415,7 @@ choice!(LogSpeed {
     B1843200 = "1843200" same("1843200"),
 });
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum LogTime {
     SinceStart,
     Date,

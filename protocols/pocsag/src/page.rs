@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_files::Fault;
+use oxiflipper_stays::Stays;
 
 use crate::word::Content;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 #[repr(u16)]
 pub enum Speed {
     Baud512 = 512,
@@ -13,7 +14,7 @@ pub enum Speed {
 }
 
 /// What the network says that a page is. The standard has four without a meaning, and people call them A to D.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Function {
     /// By custom, digits.
     A,
@@ -35,7 +36,7 @@ pub enum Alphabet {
 }
 
 /// Who is called, and how.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Call {
     pub speed: Speed,
     /// The number of the pager, also called its RIC or cap code. It has 21 bits.

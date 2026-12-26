@@ -8,7 +8,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::bench::Field;
 use oxiflipper_protocol::oxi::{FieldSet, FieldSetResult, JobFound, ProblemCode};
-use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight};
+use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays};
 
 use crate::{
     Give, Options, Place, Screen, What,
@@ -25,7 +25,7 @@ const TURN_OFF: Both = Both("Turn off", "Desligar");
 const LONGEST: u32 = 300_000;
 
 /// Whether a field is on, and until when.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct On {
     ends_at: u32,
     /// From the last change on, in milliseconds.
@@ -61,6 +61,7 @@ fn turn(is_on: bool, sight: &Sight<'_, Options>) -> Option<Action<'static>> {
     Some(if is_on { Action::press(sight.say(TURN_OFF)) } else { Action::press(sight.say(TURN_ON)).sends() })
 }
 
+#[derive(Stays)]
 pub(crate) struct Rfid {
     period: u16,
     pulse: u16,
@@ -184,6 +185,7 @@ impl Page for Rfid {
     }
 }
 
+#[derive(Stays)]
 pub(crate) struct Nfc {
     on: Option<On>,
     total: u32,

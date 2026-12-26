@@ -31,6 +31,17 @@ impl Register<[u32]> {
         self.fresh = self.fresh.saturating_add(1);
     }
 
+    /// The newest bits, up to 64 of them, with the newest one lowest.
+    pub fn last(&self, count: usize) -> Option<u64> {
+        let high = if count > 32 { u64::from(self.get(count, count - 32)) << 32 } else { 0 };
+        (usize::from(self.fresh) >= count).then(|| high | u64::from(self.get(count.min(32), count.min(32))))
+    }
+
+    /// The last 32 bits, when the 32 before them were the same.
+    pub fn again(&self) -> Option<u32> {
+        self.last(64).filter(|bits| bits >> 32 == bits & 0xFFFF_FFFF).map(|bits| bits as u32)
+    }
+
     /// Bits that start this far from the end.
     fn get(&self, back: usize, count: usize) -> u32 {
         let low = back - count;
