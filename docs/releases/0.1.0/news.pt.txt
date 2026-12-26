@@ -1,0 +1,6 @@
+Este é o Oxiflipper!
+É a primeira versão dele. Dá para dar uma volta: a primeira tela, o menu, os ajustes e o "Sobre".
+Ele fala português e inglês, e você também pode usar em pé.
+Seus arquivos estão onde estavam.
+Controles, cartões e o cabo ainda não funcionam. São os próximos.
+Obrigado por chegar tão cedo.

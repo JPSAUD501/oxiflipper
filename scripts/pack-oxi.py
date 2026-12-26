@@ -3,7 +3,7 @@
 """Builds oxi for one kind of computer, and packs it as a person downloads it.
 
     scripts/pack-oxi.py x86_64-unknown-linux-musl
-    scripts/pack-oxi.py x86_64-pc-windows-msvc --tag oxi-v0.1.0
+    scripts/pack-oxi.py x86_64-pc-windows-msvc --tag v0.1.0
 
 The archive has the program, its license and those of all that is inside of it. It goes to `target/oxi-release`, and its
 path is the last line of the output. Nothing is published.
@@ -91,13 +91,13 @@ def pack(files, folder, archive):
 def main():
     arguments = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     arguments.add_argument("target", choices=TARGETS)
-    arguments.add_argument("--tag", help="the tag of the release, which has to name the version of the program")
+    arguments.add_argument("--tag", help="the tag of the release, which has to name the version of oxi and of the firmware")
     given = arguments.parse_args()
 
     packages = packages_inside(given.target)
     version = next(package["version"] for package in packages if package["name"] == PACKAGE)
-    if given.tag is not None and given.tag != f"oxi-v{version}":
-        sys.exit(f"The tag is {given.tag}, and oxi has version {version}. The tag has to be oxi-v{version}.")
+    if given.tag is not None and given.tag != f"v{version}":
+        sys.exit(f"The tag is {given.tag}, and Cargo.toml says that this is {version}. The tag has to be v{version}.")
 
     build = ["cargo", "build", "--locked", "--profile", "oxi", "--package", PACKAGE, "--target", given.target]
     subprocess.run(build, cwd=ROOT, check=True)

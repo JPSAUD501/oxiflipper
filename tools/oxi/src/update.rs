@@ -5,18 +5,21 @@
 
 use std::{
     collections::BTreeMap,
+    ffi::OsStr,
     fs,
+    io::{self, Read as _},
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
 
 use clap::{Arg, ArgMatches, Command, value_parser};
+use flate2::read::MultiGzDecoder;
 use oxiflipper_client::{Device, Done, Error, Greeting, Save, Wait, operations, oxi::problem::Code};
 use oxiflipper_pretend::{Card, run};
 use oxiflipper_rescue::{DESCRIPTION, Page};
 use oxiflipper_storage::Storage;
-use oxiflipper_update::{Device as Chip, Problem, Reason, Workspace};
+use oxiflipper_update::{Damaged, Device as Chip, Event, Problem, Reason, Tar, Workspace};
 use serde_json::{Value, json};
 
 use crate::{
@@ -55,7 +58,7 @@ pub fn commands() -> Vec<Command> {
                 Arg::new("package")
                     .required(true)
                     .value_parser(value_parser!(PathBuf))
-                    .help("The folder of the package, or its update.fuf"),
+                    .help("The .tgz of a release, the folder that it was downloaded to, or that of a package"),
             )
             .hide(is_planned),
     ]
@@ -185,24 +188,25 @@ fn comes_back(device: &impl Fn() -> Result<Device, Error>, before: Option<u32>) 
 
 impl Package {
     fn open(path: &Path) -> Result<Self, Error> {
-        let folder = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
-        let read = || -> std::io::Result<BTreeMap<String, Vec<u8>>> {
-            let mut files = BTreeMap::new();
-            for file in fs::read_dir(if folder.as_os_str().is_empty() { Path::new(".") } else { folder })? {
-                let file = file?;
-                if file.file_type()?.is_file()
-                    && let Ok(name) = file.file_name().into_string()
-                {
-                    files.insert(name, fs::read(file.path())?);
-                }
+        let fails = |why| Error::Here { path: path.into(), why };
+        let is_archive = path.extension().is_some_and(|kind| kind == "tgz" || kind == "tar");
+        let (name, mut files) = if path.is_dir() {
+            match (path.join(DESCRIPTION).is_file(), &*releases(path).map_err(fails)?) {
+                (false, [release]) => unpack(release),
+                (false, [_, _, ..]) => return Err(here(path, "it has more than one release. Say which .tgz it is")),
+                _ => read(path),
             }
-            Ok(files)
-        };
-        let mut files = read().map_err(|why| Error::Here { path: path.into(), why })?;
+        } else if is_archive {
+            unpack(path)
+        } else {
+            let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
+            read(folder.unwrap_or(Path::new(".")))
+        }
+        .map_err(fails)?;
         if !files.contains_key(DESCRIPTION) {
             return Err(here(
                 path,
-                "it is no package. A package is a folder with an update.fuf in it, as `cargo bundle` makes it",
+                "it is no package. A package is the .tgz of a release, or a folder with an update.fuf in it",
             ));
         }
         let checked = check(&files).map_err(|problem| here(path, words(&told(&problem))))?;
@@ -212,10 +216,8 @@ impl Package {
         files.retain(|name, _| {
             name == DESCRIPTION || is_news(name) || needed.iter().any(|needed| needed.eq_ignore_ascii_case(name))
         });
-        let name =
-            folder.canonicalize().ok().and_then(|folder| Some(folder.file_name()?.to_string_lossy().into_owned()));
         let plain = |letter: char| if letter.is_ascii_alphanumeric() || "-_.".contains(letter) { letter } else { '-' };
-        let name: String = name.unwrap_or_default().chars().map(plain).take(LONGEST).collect();
+        let name: String = name.chars().map(plain).take(LONGEST).collect();
         let name = name.trim_matches('.');
         Ok(Self {
             name: package.info.to_string(),
@@ -223,6 +225,60 @@ impl Package {
             files,
         })
     }
+}
+
+/// The packages in the folder where somebody put what they downloaded.
+fn releases(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    let paths = fs::read_dir(folder)?.map(|file| Ok(file?.path())).collect::<io::Result<Vec<_>>>()?;
+    let is_release = |path: &PathBuf| {
+        path.extension() == Some(OsStr::new("tgz"))
+            && path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("oxiflipper-"))
+    };
+    Ok(paths.into_iter().filter(is_release).collect())
+}
+
+/// The name of a folder, and the files in it.
+fn read(folder: &Path) -> io::Result<(String, BTreeMap<String, Vec<u8>>)> {
+    let mut files = BTreeMap::new();
+    for file in fs::read_dir(folder)? {
+        let file = file?;
+        if file.file_type()?.is_file()
+            && let Ok(name) = file.file_name().into_string()
+        {
+            files.insert(name, fs::read(file.path())?);
+        }
+    }
+    let name = folder.canonicalize()?.file_name().map(|name| name.to_string_lossy().into_owned());
+    Ok((name.unwrap_or_default(), files))
+}
+
+/// The same of the folder in an archive.
+fn unpack(archive: &Path) -> io::Result<(String, BTreeMap<String, Vec<u8>>)> {
+    let mut bytes = fs::read(archive)?;
+    if archive.extension() == Some(OsStr::new("tgz")) {
+        let mut plain = Vec::new();
+        MultiGzDecoder::new(&*bytes).read_to_end(&mut plain)?;
+        bytes = plain;
+    }
+    let damaged = |Damaged| io::Error::new(io::ErrorKind::InvalidData, "it is not whole. Download it again");
+    let (mut tar, mut left) = (Tar::new(), &*bytes);
+    let (mut folder, mut files, mut last) = (String::new(), BTreeMap::new(), None);
+    while let Some(event) = tar.next(&mut left).map_err(damaged)? {
+        match event {
+            Event::File(path, _) => {
+                let (inside, name) = path.rsplit_once('/').unwrap_or_default();
+                last = (!name.is_empty()).then(|| (name.to_owned(), Vec::new()));
+                if name == DESCRIPTION {
+                    folder = inside.into();
+                }
+            }
+            Event::Bytes(more) => last.iter_mut().for_each(|(_, content)| content.extend(more)),
+            Event::End => files.extend(last.take()),
+            Event::Folder(_) => {}
+        }
+    }
+    tar.finish().map_err(damaged)?;
+    Ok((folder, files))
 }
 
 /// What the Flipper shows after an update, in each language.

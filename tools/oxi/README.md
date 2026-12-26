@@ -2,7 +2,7 @@
 
 The program for a computer: it finds a Flipper on its cable, asks it, moves files, and serves it to an agent with `oxi mcp`. `oxi --help` has every command, and `oxi simulate` is a Flipper for who has none at hand: the same screens and the same answers, with no radio.
 
-**There is no release yet.** Until the first one, [build it](#build-it). What follows is how a release is installed.
+**There is no release yet.** Until the first one, [build it](#build-it). What follows is how a release is installed. It is the same release as that of [the firmware](../../docs/install.md), with the same version.
 
 ## Install a release
 
@@ -57,4 +57,4 @@ cargo install --locked --path tools/oxi
 
 ## Make a release
 
-The version is the one of the workspace, in `Cargo.toml`. A tag `oxi-v<version>` starts [the workflow](../../.github/workflows/release-oxi.yml). It builds each file with [`scripts/pack-oxi.py`](../../scripts/pack-oxi.py), which runs on your computer too, and leaves them with their sums in a draft. A person reads the draft and publishes it.
+The version is the one of the workspace, in `Cargo.toml`. `oxi` has no tag of its own: `v<version>` makes [one release](../../docs/architecture/update.md#a-release) with it and with the firmware. Each file is built by [`scripts/pack-oxi.py`](../../scripts/pack-oxi.py), which runs on your computer too.

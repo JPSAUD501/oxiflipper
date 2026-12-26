@@ -1,0 +1,6 @@
+Welcome to Oxiflipper!
+This is its first version. You can look around: the first screen, the menu, the settings and "About".
+It speaks English and Portuguese, and you can hold it upright too.
+Your files are where they were.
+Remotes, cards and the cable do not work yet. They come next.
+Thank you for being here so early.

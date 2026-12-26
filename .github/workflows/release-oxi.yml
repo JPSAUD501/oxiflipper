@@ -1,14 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-only
-name: Release oxi
+name: Release files of oxi
 
-# The program for a computer, for who does not build it. A tag such as oxi-v0.1.0 starts this, and nothing else does. It
-# ends in a draft, which nobody sees until a person looks at it and publishes it.
+# Builds the program for a computer, for who does not build it, and leaves it with the run. release.yml calls it for a
+# tag, and everything else is a trial. It publishes nothing.
 on:
-  push:
-    tags: ["oxi-v*"]
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths: ["scripts/pack-oxi.py", ".github/workflows/release-oxi.yml"]
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-oxi-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -27,40 +33,19 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Installs what rust-toolchain.toml names.
       - run: rustup toolchain install
       - run: rustup target add ${{ matrix.target }}
-      - run: python3 scripts/pack-oxi.py ${{ matrix.target }} --tag "$GITHUB_REF_NAME"
+      - run: python3 scripts/pack-oxi.py ${{ matrix.target }} ${TAG:+--tag "$TAG"}
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
       - name: It starts
         run: target/${{ matrix.target }}/oxi/oxi --version
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.target }}
+          name: oxi-${{ matrix.target }}
           path: target/oxi-release/*
           if-no-files-found: error
-
-  draft:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          path: oxi
-          merge-multiple: true
-      - name: Check sums
-        working-directory: oxi
-        run: sha256sum oxi-* | tee SHA256SUMS
-      - name: A draft, for a person to publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PAGE: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/tools/oxi/README.md
-        run: |
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "oxi ${GITHUB_REF_NAME#oxi-v}" \
-            --notes "The program for a computer. How to install it: $PAGE" oxi/oxi-* oxi/SHA256SUMS
