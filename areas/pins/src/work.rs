@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Line, Text};
 pub use oxiflipper_ports::{
-    Bridge, Broken, Computer, Fault, Holder, Passed, Pin, Pull, SerialLine, Supply, Taken, Use,
+    Bridge, Broken, Computer, Fault, Holder, Passed, Pin, PinSet, Pull, SerialLine, Supply, Taken, Use,
 };
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::options::{Rgb, Value};
@@ -82,8 +82,8 @@ pub enum Does {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Drive {
     /// Sets of [`Pin::bit`].
-    pub high: u8,
-    pub low: u8,
+    pub high: PinSet,
+    pub low: PinSet,
     pub wave: Option<Wave>,
     pub reads: Option<Input>,
 }
@@ -94,6 +94,12 @@ pub struct Wave {
     pub hertz: u32,
     /// How much of the time it is high, in percent.
     pub pulse: u8,
+}
+
+/// The pin of a hole, when nothing in the device uses it. To drive one of the others can break the device, and no screen
+/// here warns of that.
+pub(crate) fn free_pin(number: u32) -> Option<Pin> {
+    Pin::numbered(number).filter(|pin| !pin.is_reserved())
 }
 
 /// A pin that is only read.
@@ -235,8 +241,8 @@ pub enum Found {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Look {
     pub supply: Supply,
-    /// From hole 1 to 18.
-    pub uses: [Use; 18],
+    /// By the number of the hole, from 1.
+    pub uses: [Use; Pin::PLACES],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

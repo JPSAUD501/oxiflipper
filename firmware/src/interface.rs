@@ -50,9 +50,11 @@ pub struct Wires {
 #[embassy_executor::task]
 pub async fn run(wires: Wires) {
     let Wires { display, panel, bus, keys } = wires;
+    // Before the display, which waits several times until it is ready: to make this takes longer than any picture, and with
+    // the first one in the same turn all other tasks would wait for both.
+    let shell = shell();
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     let mut keys = Keys::new(keys);
-    let shell = shell();
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     // One that was for an alarm is not for the shell when it comes up either.
     let mut taken = None::<Key>;

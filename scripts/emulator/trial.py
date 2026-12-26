@@ -11,8 +11,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable, Iterator
 from contextlib import suppress
 from pathlib import Path
+from typing import NoReturn
 
 from built import complaint
 
@@ -28,28 +30,54 @@ class NoEmulator(Exception):
     pass
 
 
+def end_when_stopped() -> None:
+    """Has whoever stops this script end it as an error does, so that no emulator is left behind."""
+
+    def stop(number: int, _: object) -> NoReturn:
+        signal.signal(number, signal.SIG_IGN)  # `timeout` sends it twice, and the second would cut the end short.
+        sys.exit(128 + number)
+
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(number) == signal.SIG_DFL:  # `nohup` asks to outlive the terminal.
+            signal.signal(number, stop)
+
+
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
-    `given` are options of its `run`.
+    `given` are options of its `run`. `flash` is what the chip had before, from `off`, and `parts` are options of QEMU.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
 
-    def __init__(self, firmware: Path, emulator: Path, *given: str, counts: bool = True):
+    def __init__(
+        self,
+        firmware: Path,
+        emulator: Path,
+        *given: str,
+        counts: bool = True,
+        flash: bytes | None = None,
+        parts: tuple[str, ...] = (),
+    ):
         if why := complaint(emulator):
             raise NoEmulator(why)
+        end_when_stopped()
         sys.path.insert(0, str(emulator / "scripts"))
         # Short, because the path of a socket has at most 107 bytes.
         self.name = f"trial-{os.getpid()}"
         self.emulator = emulator
         self.device = emulator / "devices" / self.name
         shutil.rmtree(self.device, ignore_errors=True)
+        if flash is not None:
+            self.device.mkdir(parents=True)
+            (self.device / "flash.img").write_bytes(flash)
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
         call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
         if counts:
-            call += ["--", "-icount", "shift=4,sleep=off"]
+            parts = "-icount", "shift=4,sleep=off", *parts
+        if parts:
+            call += ["--", *parts]
         with self.said.open("wb") as output:
             self.process = subprocess.Popen(
                 call, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True
@@ -61,13 +89,19 @@ class Trial:
     def __enter__(self) -> "Trial":
         return self
 
-    def __exit__(self, *_) -> None:
+    def off(self) -> bytes:
+        """At once, as when the battery comes out. It gives what is in the flash then."""
         if self.monitor:
             self.monitor.close()
         # An emulator that hangs does not end when it is asked to.
         with suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGKILL)
         self.process.wait()
+        flash = self.device / "flash.img"
+        return flash.read_bytes() if flash.exists() else b""
+
+    def __exit__(self, *_) -> None:
+        self.off()
         shutil.rmtree(self.device, ignore_errors=True)
         self.scratch.cleanup()
 
@@ -91,6 +125,23 @@ class Trial:
     def fault(self) -> str:
         """What stopped the chip, or nothing. A panic is one too."""
         return json.loads(self.ask("qom-get /machine/soc/armv7m/nvic last-fault"))
+
+    def give(self, part: str, name: str, value: str) -> None:
+        """Sets what a part of the board has around it, such as `subghz` and what is on its air."""
+        # The monitor takes one line of no more than 1023 letters, and a property that can be longer is read from a file.
+        if len(value) > 500 or "\n" in value:
+            file = Path(self.scratch.name) / "given"
+            file.write_text(value)
+            value = f"file:{file}"
+        answer = self.ask(f'qom-set /machine/{part} {name} {value}')
+        if answer:
+            raise NoEmulator(f"{part} {name}: {answer}")
+
+    def look_at(self, part: str, name: str) -> str:
+        return json.loads(self.ask(f"qom-get /machine/{part} {name}"))
+
+    def press(self, key: str = "ret") -> None:
+        self.ask(f"sendkey {key} 60")
 
     def ask(self, line: str) -> str:
         """The emulator itself."""
@@ -125,8 +176,16 @@ def picture(strips: bytes) -> bytes:
     return b"P1 128 64\n" + b"\n".join(bytes(b"01"[dot] for dot in row) for row in dots) + b"\n"
 
 
-def judge(description: str) -> int:
-    """Runs the program that the arguments name, and says each thing that it finds."""
+def tell(what: str, got: object, wanted: object) -> bool:
+    print(f"  ok  {what}: {got}" if got == wanted else f"  BAD {what}: {got}, and not {wanted}", flush=True)
+    return got == wanted
+
+
+def judge(description: str, others: Callable[[Trial], Iterator[tuple[str, object, object] | None]] | None = None) -> int:
+    """Runs the program that the arguments name, and says each thing that it finds.
+
+    `others` plays who else is there, such as a card in the field. It goes on a little each time that the program is looked
+    at. It yields nothing where it has to wait, and what it looked at, what it got and what it wanted where it knows."""
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("firmware", type=Path)
     parser.add_argument("emulator", type=Path)
@@ -136,20 +195,26 @@ def judge(description: str) -> int:
     shown, moved, is_right = 0, time.monotonic(), True
     try:
         with Trial(given.firmware.absolute(), given.emulator.absolute()) as trial:
+            play = others(trial) if others else iter(())
             while time.monotonic() < moved + PATIENCE:
                 time.sleep(0.2)
+                if known := next(play, None):
+                    is_right &= tell(*known)
                 memory = trial.after(MARK)
                 if memory is None:
                     continue
                 is_over, count, pictures = STATE.unpack_from(memory)
                 for at in range(shown, count):
                     what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
-                    is_right &= got == wanted
-                    words = f"{what.rstrip(bytes(1)).decode()}: {got}"
-                    print(f"  ok  {words}" if got == wanted else f"  BAD {words}, and not {wanted}", flush=True)
+                    is_right &= tell(what.rstrip(bytes(1)).decode(), got, wanted)
                 if count > shown:
                     shown, moved = count, time.monotonic()
                 if is_over:
+                    for known in play:
+                        is_right &= tell(*known) if known else True
+                        if time.monotonic() > moved + PATIENCE:
+                            print("The other side did not get to its end.", file=sys.stderr)
+                            return 1
                     break
             else:
                 print("It did not get to its end.", trial.fault(), file=sys.stderr)

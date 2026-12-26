@@ -1,25 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Line, NUMERAL_HEIGHT, Weight, drawing, numerals_width};
+use oxiflipper_design::{Align, Area, Canvas, Ink, Key, Line, NUMERAL_HEIGHT, Weight, numerals_width};
 
 use crate::{
     count::{BALLS, Count, OUTS, STRIKES},
     words::Words,
 };
 
-const LEFT: Drawing = drawing!("..#" ".##" "###" ".##" "..#");
-const RIGHT: Drawing = drawing!("#.." "##." "###" "##." "#..");
-const UP: Drawing = drawing!("..#.." ".###." "#####");
-const DOWN: Drawing = drawing!("#####" ".###." "..#..");
-const DISC: Drawing = drawing!(".###." "#####" "#####" "#####" ".###.");
-const RING: Drawing = drawing!(".###." "#...#" "#...#" "#...#" ".###.");
+/// How far a disc goes from its middle.
+const DISC: i32 = 2;
 /// From one disc to the next.
 const STEP: i32 = 8;
 
 /// One of the three that are counted, with the key that counts it.
 struct Part<'a> {
     name: &'a str,
-    key: &'static Drawing<'static>,
+    key: Key,
     count: u8,
     most: u8,
 }
@@ -27,13 +23,13 @@ struct Part<'a> {
 /// `note` is what the last key ended.
 pub fn draw(count: Count, can_undo: bool, note: &str, words: &Words, canvas: &mut Canvas<'_>) {
     let parts = [
-        Part { name: words.balls, key: &LEFT, count: count.balls, most: BALLS },
-        Part { name: words.strikes, key: &UP, count: count.strikes, most: STRIKES },
-        Part { name: words.outs, key: &RIGHT, count: count.outs, most: OUTS },
+        Part { name: words.balls, key: Key::Left, count: count.balls, most: BALLS },
+        Part { name: words.strikes, key: Key::Up, count: count.strikes, most: STRIKES },
+        Part { name: words.outs, key: Key::Right, count: count.outs, most: OUTS },
     ];
     let (width, height) = (canvas.width(), canvas.height());
-    let undo = can_undo.then_some((&DOWN, words.undo));
-    let batter = (count.balls > 0 || count.strikes > 0).then_some((&DISC, words.next_batter));
+    let undo = can_undo.then_some((Key::Down, words.undo));
+    let batter = (count.balls > 0 || count.strikes > 0).then_some((Key::Ok, words.next_batter));
     if canvas.is_portrait() {
         for (part, y) in parts.iter().zip([2, 31, 60]) {
             draw_row(part, &mut canvas.part(Area::new(2, y, width - 4, 28)));
@@ -77,21 +73,24 @@ fn draw_count(part: &Part<'_>, middle: i32, y: i32, canvas: &mut Canvas<'_>) {
     let width = numerals_width(count.as_str());
     let x = middle - width / 2;
     canvas.write_numerals(count.as_str(), x, y);
-    let key_x = if core::ptr::eq(part.key, &RIGHT) { x + width + 3 } else { x - 3 - part.key.width() };
-    canvas.draw(part.key, key_x, y + (NUMERAL_HEIGHT - part.key.height()) / 2);
+    let mark = part.key.mark();
+    let mark_x = if part.key == Key::Right { x + width + 3 } else { x - 3 - mark.width() };
+    canvas.draw(mark, mark_x, y + (NUMERAL_HEIGHT - mark.height()) / 2);
 }
 
 fn draw_discs(part: &Part<'_>, x: i32, y: i32, canvas: &mut Canvas<'_>) {
     for at in 0..part.most {
-        canvas.draw(if at < part.count { &DISC } else { &RING }, x + i32::from(at) * STEP, y);
+        let draw = if at < part.count { Canvas::disc } else { Canvas::circle };
+        draw(canvas, x + i32::from(at) * STEP + DISC, y + DISC, DISC, Ink::Dark);
     }
 }
 
-fn key_width(key: &Drawing, name: &str) -> i32 {
-    key.width() + 3 + Weight::Regular.width(name)
+fn key_width(key: Key, name: &str) -> i32 {
+    key.mark().width() + 3 + Weight::Regular.width(name)
 }
 
-fn draw_key(key: &Drawing, name: &str, x: i32, y: i32, canvas: &mut Canvas<'_>) {
-    canvas.draw(key, x, y + 3 + (DISC.height() - key.height()) / 2);
-    canvas.write(name, x + key.width() + 3, y + 2, Align::Left, Weight::Regular);
+fn draw_key(key: Key, name: &str, x: i32, y: i32, canvas: &mut Canvas<'_>) {
+    let mark = key.mark();
+    canvas.draw(mark, x, y + 2 + (7 - mark.height()) / 2);
+    canvas.write(name, x + mark.width() + 3, y + 2, Align::Left, Weight::Regular);
 }

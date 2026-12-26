@@ -20,6 +20,21 @@ impl<'a> Key<'a> {
         if is_name && limit <= record::LONGEST_VALUE { Some(Self { name, limit }) } else { None }
     }
 
+    /// What all of these can take together, to compare it with [`Store::room`](crate::Store::room).
+    pub const fn rooms(keys: &[Self]) -> usize {
+        let (mut rooms, mut at) = (0, 0);
+        while at < keys.len() {
+            rooms += keys[at].room();
+            at += 1;
+        }
+        rooms
+    }
+
+    /// The same name, for a value that has this many bytes and no more.
+    pub(crate) const fn up_to(self, limit: usize) -> Self {
+        Self { limit, ..self }
+    }
+
     pub const fn name(&self) -> &'a str {
         self.name
     }

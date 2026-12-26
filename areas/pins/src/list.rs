@@ -10,7 +10,7 @@ use crate::{
     options::Options,
     tool::{Near, Place, Tool, Went, is_back, is_move},
     words,
-    work::{Does, Found, Look, Pin, Supply, Use},
+    work::{Does, Found, Look, Pin, Supply, Use, free_pin},
 };
 
 const WHAT_IT_IS: Both = Both("What it is", "O que é");
@@ -90,7 +90,7 @@ impl Tool for Header {
             return Change::Stay.into();
         }
         if is_ok {
-            if let Some(pin) = Pin::numbered(self.number().into()) {
+            if let Some(pin) = free_pin(self.number().into()) {
                 return Went::Open(Place::Pin(pin));
             }
             self.about = Some(Scroll::default());
@@ -125,7 +125,7 @@ impl Tool for Header {
 
 impl Header {
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        let mut uses = [Use::Free; 18];
+        let mut uses = [Use::Free; Pin::PLACES];
         for (number, now) in [(3, Use::High), (4, Use::Wave), (5, Use::Low), (13, Use::InUse), (14, Use::InUse)] {
             uses[number - 1] = now;
         }
