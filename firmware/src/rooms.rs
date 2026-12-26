@@ -5,7 +5,7 @@
 
 use core::{convert::Infallible, mem::MaybeUninit};
 
-use oxiflipper_ui::{Area, Door, Loads, Memory, PartId, Stays};
+use oxiflipper_ui::{Area, Door, Memory, NotHere, PartId, Stays};
 
 use crate::arena::{Arena, Place};
 
@@ -22,12 +22,12 @@ impl Memory for Rooms {
     type Away<T: Stays> = Infallible;
     type Code<A: Area> = &'static dyn Door<A>;
 
-    fn place<T: Stays + Default>(&mut self) -> Option<Place<'static, T>> {
-        self.0.place(fill)
+    fn place<T: Stays + Default>(&mut self) -> Result<Place<'static, T>, NotHere> {
+        self.0.place(fill).ok_or(NotHere::NoRoom)
     }
 
-    fn code<A: Area>(&mut self, part: PartId) -> Loads<&'static dyn Door<A>> {
-        Loads::Here(A::code(part.part))
+    fn code<A: Area>(&mut self, part: PartId) -> Result<&'static dyn Door<A>, NotHere> {
+        Ok(A::code(part.part))
     }
 
     fn put_away<T: Stays, U: Stays>(
@@ -42,7 +42,7 @@ impl Memory for Rooms {
         &mut self,
         room: Infallible,
         _: Infallible,
-    ) -> Option<(Place<'static, T>, Place<'static, U>)> {
+    ) -> Result<(Place<'static, T>, Place<'static, U>), ((Infallible, Infallible), NotHere)> {
         match room {}
     }
 }

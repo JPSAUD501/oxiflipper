@@ -7,6 +7,5 @@ mod beside;
 mod guests;
 mod keys;
 mod parts;
-mod platform;
 mod settings;
 mod stand_in;

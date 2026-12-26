@@ -184,6 +184,24 @@ fn a_program_needs_the_yes_of_the_person() {
     assert_eq!(ask(&mut device, Some(other)), Err(ProblemCode::Refused), "it was a yes to something else");
 }
 
+/// Nobody is asked twice because the card is slow, and nothing else gets that yes.
+#[test]
+fn a_yes_is_kept_until_the_code_is_there() {
+    let mut device = Device::new();
+    device.memory.takes(300);
+    device.shell.come_for(Operation::CardFormat, "Claude", "SANDISK").expect("nothing is in its way");
+    device.wait(1000);
+    device.press(Key::Down);
+    device.press(Key::Ok);
+    let Some((_, Reply::Yes(yes))) = device.shell.reply(|_| true) else { panic!("it was a yes") };
+    let ask = |device: &mut Device, number, yes| device.shell.ask(number, &FORMATS, yes).map(|_| ());
+    assert_eq!(ask(&mut device, JOB, Some(yes)), Err(ProblemCode::Busy));
+    device.wait(400);
+    assert_eq!(ask(&mut device, JOB + 1, None), Err(ProblemCode::Refused));
+    assert_eq!(ask(&mut device, JOB, None), Ok(()));
+    assert_eq!(screen(&mut device), "script");
+}
+
 #[test]
 fn a_program_cannot_use_what_is_only_for_the_person() {
     let mut device = Device::new();
