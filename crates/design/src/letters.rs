@@ -56,7 +56,8 @@ impl Weight {
             return Some(letter);
         }
         Some(match character {
-            ' ' => &SPACE,
+            // The second one keeps a number beside its unit: no line ends there.
+            ' ' | '\u{a0}' => &SPACE,
             '°' => &DEGREE,
             '·' => &MIDDLE_DOT,
             '•' => &BULLET,
@@ -133,7 +134,7 @@ impl Weight {
 }
 
 const fn is_only_ours(character: char) -> bool {
-    matches!(character, '•' | '…' | '−' | '␣' | '¬')
+    matches!(character, '•' | '…' | '−' | '␣' | '¬' | '\u{a0}')
 }
 
 /// What a person, a file or a radio calls a thing. It can be of any length and in any alphabet. When there is no room
@@ -488,7 +489,7 @@ pub(crate) fn fits(label: Label<'_>, room: i32, lines: i32, weight: Weight) -> b
 }
 
 /// Whether a line this wide ends in the middle of a word.
-fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
+pub(crate) fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
     text.lines().flat_map(|line| line.split_inclusive(BREAKS)).any(|word| weight.width(word.trim_end()) > room)
 }
 

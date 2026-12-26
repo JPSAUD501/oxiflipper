@@ -7,7 +7,7 @@ use crate::{
     canvas::{Area, Canvas},
     frame::{Fit, Ink, WIDTH},
     keys::{Key, Touch},
-    letters::{Align, ExactLine, LINE, Weight, count_lines, exact_value, exact_width_within, shortened, wrap},
+    letters::{Align, ExactLine, LINE, Label, Weight, count_lines, exact_value, exact_width_within, shortened, wrap},
     line::Line,
     list::scroll_bar,
     numerals::{NUMERAL_HEIGHT, numerals_width},
@@ -758,9 +758,20 @@ pub struct Marks {
 }
 
 impl Graph<'_> {
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+    /// `note` is the news about what is recorded. Its place stays when there is none, so nothing jumps.
+    pub(crate) fn draw(&self, note: Option<Label<'_>>, canvas: &mut Canvas<'_>) {
         let mut area = canvas.area();
-        let number = if canvas.is_portrait() { area.take_top(36) } else { area.take_left(62) };
+        let portrait = canvas.is_portrait();
+        let (number, news) = if portrait {
+            (area.take_top(36), note.map(|_| area.take_top(2 * LINE)))
+        } else {
+            let news = note.map(|_| area.take_bottom(LINE).inset(2, 0));
+            (area.take_left(62), news)
+        };
+        if let (Some(note), Some(news)) = (note, news) {
+            let align = if portrait { Align::Center } else { Align::Left };
+            canvas.write_lines(note, news, align, Weight::Regular);
+        }
         let place = number.center(numerals_width(self.number), NUMERAL_HEIGHT + 3 + LINE);
         canvas.write_numerals(self.number, place.x, place.y);
         canvas.write(self.unit, place.x + place.width / 2, place.bottom() - LINE + 1, Align::Center, Weight::Regular);

@@ -7,7 +7,7 @@ use crate::{
     canvas::{Area, Canvas},
     drawing,
     frame::{Fit, Ink},
-    letters::{Align, LINE, Label, Name, Weight, count_lines},
+    letters::{Align, LINE, Label, Name, Weight, count_lines, splits_word},
     list::Row,
     motion::{self, STEP},
     numerals::{NUMERAL_HEIGHT, Size, numerals_width},
@@ -254,7 +254,8 @@ impl Message<'_> {
                 _ if area.height >= 36 => 44,
                 // With a wave on each side.
                 Picture::Emitting(_) | Picture::Receiving(_) => 32,
-                _ => 28,
+                // One that is wider than an icon keeps its air.
+                _ => (width + 4).max(28),
             });
             let room = place.width;
             let left = place.x;
@@ -347,7 +348,7 @@ pub struct Found<'a> {
 impl Question<'_> {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Self { icon, thing, words, by, answers, selected } = *self;
-        let about = About { icon, thing, words, by };
+        let about = About { icon, thing, words, by, note: None };
         draw_choice(canvas, about, answers.len(), selected, &|at| {
             answers.get(at).map(|answer| if at == 0 { *answer } else { answer.commits() })
         });
@@ -355,9 +356,10 @@ impl Question<'_> {
 }
 
 impl Found<'_> {
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+    /// `note` is what is known of the thing, one fact to a line.
+    pub(crate) fn draw(&self, note: Option<&str>, canvas: &mut Canvas<'_>) {
         let Self { icon, thing, actions, selected } = *self;
-        let about = About { icon, thing, words: "", by: "" };
+        let about = About { icon, thing, words: "", by: "", note };
         draw_choice(canvas, about, actions.len(), selected, &|at| actions.get(at).copied());
     }
 }
@@ -368,14 +370,50 @@ struct About<'a> {
     thing: Name<'a>,
     words: &'a str,
     by: &'a str,
+    /// What is only good to know. It may change while a key is down, because nothing is done to it.
+    note: Option<&'a str>,
 }
 
 impl About<'_> {
+    /// Bold, when no word of the thing is torn by that.
+    fn weight(&self, width: i32, lines: i32) -> Weight {
+        let is_torn = splits_word(self.thing.0, width, Weight::Bold);
+        if is_torn { Weight::Regular } else { Label::from(self.thing).weight(width, lines) }
+    }
+
+    /// The thing beside its icon, and on one line under it as many of the facts as there is room for.
+    fn draw_beside(&self, note: &str, canvas: &mut Canvas<'_>) {
+        const AIR: i32 = 4;
+        let mut area = canvas.area();
+        let place = area.take_left(28).center(2 * Icon::SIZE, 2 * Icon::SIZE);
+        canvas.draw_large(self.icon.drawing(), place.x, place.y);
+        area.width -= 2;
+        let thing = Label::from(self.thing);
+        let under = i32::from(!note.is_empty());
+        let most = (area.height / LINE - under).max(1);
+        let weight = self.weight(area.width, most);
+        let lines = thing.lines(area.width, weight).min(most);
+        area.take_top((area.height - (lines + under) * LINE).max(0) / 2);
+        canvas.write_target(thing, area.take_top(lines * LINE), Align::Left, weight);
+        let mut x = area.x;
+        for fact in note.lines() {
+            let wide = Weight::Regular.width(fact);
+            if x + wide > area.right() {
+                break;
+            }
+            canvas.write(fact, x, area.y, Align::Left, Weight::Regular);
+            x += wide + 2 * AIR;
+        }
+    }
+
     fn draw(&self, canvas: &mut Canvas<'_>) {
         // From the mark of a program to its name.
         const BESIDE: i32 = Icon::SIZE + 3;
         canvas.aim_at_name(self.thing.0);
-        if self.words.is_empty() && self.by.is_empty() {
+        if let (Some(note), false) = (self.note, canvas.is_portrait()) {
+            return self.draw_beside(note, canvas);
+        }
+        if self.words.is_empty() && self.by.is_empty() && self.note.is_none() {
             let picture = Picture::Icon(self.icon);
             return Message { picture, heading: "", body: "", progress: None }.draw_about(self.thing.into(), canvas);
         }
@@ -384,7 +422,8 @@ impl About<'_> {
         let portrait = canvas.is_portrait();
         let mut area = canvas.area().inset(Message::edge(portrait), 0);
         let align = if portrait { Align::Center } else { Align::Left };
-        let words = count_lines(self.words, area.width, Weight::Regular);
+        let under = self.note.unwrap_or(self.words);
+        let words = count_lines(under, area.width, Weight::Regular);
         // Who asks may take a second line in portrait, where there is room for it.
         let asker = Label::from(Name(self.by));
         let by = asker.lines(area.width - BESIDE, Weight::Regular);
@@ -392,7 +431,7 @@ impl About<'_> {
         // The sentence has to be whole. A name can go by, so it has the lines that are left.
         let most = (area.height / LINE - words - by).max(1);
         let thing = Label::from(self.thing);
-        let weight = thing.weight(area.width, most);
+        let weight = if self.note.is_some() { self.weight(area.width, most) } else { thing.weight(area.width, most) };
         let lines = thing.lines(area.width, weight).min(most);
         let left = area.height - (lines + words + by) * LINE;
         if portrait && left >= 2 * Icon::SIZE + 8 {
@@ -412,7 +451,7 @@ impl About<'_> {
             canvas.write_target(asker, name, Align::Left, Weight::Regular);
         }
         canvas.write_target(thing, area.take_top(lines * LINE), align, weight);
-        canvas.write_lines(self.words, area, align, Weight::Regular);
+        canvas.write_lines(under, area, align, Weight::Regular);
     }
 }
 

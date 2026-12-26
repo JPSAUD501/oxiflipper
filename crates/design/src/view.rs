@@ -29,6 +29,11 @@ pub struct View<'a> {
     pub tabs: Option<Tabs<'a>>,
     pub status: Option<Status<'a>>,
     pub content: Content<'a>,
+    /// What is good to know about the content and is no part of what OK does, in light letters. Under the thing of a
+    /// [`Content::Found`] it has one fact on each line, the most important first: a display that lies down has room for
+    /// one line of them. With an empty one the thing is all there is to say. Under the number of a [`Content::Graph`]
+    /// it is the last news, and an empty one keeps its place.
+    pub note: Option<Label<'a>>,
     /// What OK does. In a list each row says it, and this one is for while the list is empty.
     pub action: Option<Action<'a>>,
     /// What Back does, when it does more than go back: "Stops sending".
@@ -99,6 +104,7 @@ impl<'a> View<'a> {
             tabs: None,
             status: None,
             content,
+            note: None,
             action: None,
             back: None,
             more: None,
@@ -151,6 +157,10 @@ impl<'a> View<'a> {
             canvas.worsen(Fit::Broken);
         }
 
+        if self.note.is_some() && !matches!(content, Content::Found(_) | Content::Graph(_)) {
+            canvas.worsen(Fit::Broken);
+        }
+
         let part = &mut canvas.part(area);
         let is_target = self.is_guarded();
         match content {
@@ -162,7 +172,7 @@ impl<'a> View<'a> {
             Content::Journey(journey) => journey.draw(part),
             Content::Loading(words) => load(part, words),
             Content::Question(question) => question.draw(part),
-            Content::Found(found) => found.draw(part),
+            Content::Found(found) => found.draw(self.note.map(Label::text), part),
             Content::Pad(pad) => {
                 pad.draw(part);
                 if let (Some(held), false) = (&self.held, portrait) {
@@ -173,7 +183,7 @@ impl<'a> View<'a> {
             Content::Dial(dialing) => dialing.draw(part),
             Content::Details(details) => details.draw(part, is_target),
             Content::Page(page) => page.draw(part, is_target),
-            Content::Graph(graph) => graph.draw(part),
+            Content::Graph(graph) => graph.draw(self.note, part),
             Content::Keyboard { keyboard, words } => {
                 keyboard.draw(part, self.title.text, words);
             }
