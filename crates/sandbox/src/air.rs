@@ -17,6 +17,10 @@ pub trait Air {
     /// for the longest. The name of a file is a whole one here, from the root of the card.
     fn act(&mut self, ask: OnAir<'_>, to: &mut Writer<'_>) -> impl Future<Output = Result<(), Refusal>>;
 
+    /// From now on the app sends one signal after the other with this part, and one key began all of them. So when the
+    /// person ends that between two of them, the app hears [`Ending::Stopped`] too.
+    fn keeps(&mut self, _part: Part) {}
+
     /// Ends all that the app does with this part, also what it listens to. [`Part::Pins`] is the mirror of the radio.
     fn stop(&mut self, part: Part) -> impl Future<Output = ()>;
 }

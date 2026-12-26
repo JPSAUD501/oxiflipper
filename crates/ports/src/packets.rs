@@ -34,6 +34,8 @@ pub struct Packet {
     pub length: usize,
     /// In tenths of a dBm.
     pub strength: i16,
+    /// How well the bits could be told apart, from 0, which is the best, to 127, as the chip counts it.
+    pub quality: u8,
 }
 
 /// The radio does not answer any more, or does not do what it was told.

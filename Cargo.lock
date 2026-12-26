@@ -1685,6 +1685,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-app-air"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-calls",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-infrared",
+ "oxiflipper-kit",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-sandbox",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+]
+
+[[package]]
 name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [

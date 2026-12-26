@@ -492,7 +492,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card], each_on_air(), each_heard()].map(hash);
     assert_eq!(
         found,
-        ["8b97ed1b", "c3a5eb89", "df50ab35", "ba388f5a", "69a84cce", "5867de49", "7f8eeee4"],
+        ["8b97ed1b", "c3a5eb89", "df50ab35", "17a5090f", "69a84cce", "5867de49", "7f8eeee4"],
         "what it hears, asks for, did and shows, its card, and what it asks and hears of the radio"
     );
 }

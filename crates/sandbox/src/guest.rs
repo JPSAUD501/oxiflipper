@@ -329,7 +329,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device, A: Air> Guest<'_, C, F, S, D, A> {
                 self.air.stop(part).await;
                 Ok(())
             }
-            Asks::KeepSending(part) => self.guard.keep_sending(part),
+            Asks::KeepSending(part) => self.guard.keep_sending(part).map(|()| self.air.keeps(part)),
             Asks::OnAir(ask) => self.act(ask, &mut to).await,
         };
         // What does not fit is a mistake of the driver, and the app is not to blame for it.
