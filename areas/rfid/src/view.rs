@@ -10,7 +10,7 @@ use oxiflipper_tags::{
 use oxiflipper_ui::{Area, Both, Shown, Sight, Target, words::common};
 
 use crate::{
-    Home, InHand, Listen, Options, Rfid, folder_of,
+    Home, InHand, Listen, Options, Rfid, Work, folder_of,
     screen::{Place, Screen},
 };
 
@@ -21,8 +21,8 @@ const NEW: Both = Both("New", "Novo");
 const UNLOCK: Both = Both("Unlock", "Destravar");
 const RECORDINGS: Both = Both("Recordings", "Gravações");
 
-const ANYTHING: Both = Both("125 kHz", "125 kHz");
-const MOST_125: Both = Both("Most cards", "A maioria");
+const ANYTHING: Both = Both("Any card", "Qualquer um");
+const MOST_125: Both = Both("EM, HID, FDX", "EM, HID, FDX");
 const INDALA: Both = Both("Indala, Keri", "Indala, Keri");
 
 /// How a reading may listen.
@@ -36,6 +36,22 @@ pub(crate) const DONE: Both = Both("Done", "Pronto");
 pub(crate) const SENDING: Both = Both("Sending", "Enviando");
 pub(crate) const TO_READER: Both = Both("Its back to the reader", "Costas no leitor");
 pub(crate) const WORKING: Both = Both("Working", "Agindo");
+
+/// What a program does with the card, in the words that the person knows from doing it.
+const fn acts(work: &Work) -> (Picture<'static>, Both, Both) {
+    let hears = Picture::Receiving(Icon::Card);
+    match work {
+        Work::Use { .. } => (Picture::Holding(Hold::Reader), Both("On", "Ativo"), TO_READER),
+        Work::Send { .. } => (Picture::Holding(Hold::Reader), SENDING, TO_READER),
+        Work::Listen { .. } => (hears, Both("Reading", "Lendo"), HOLD_STILL),
+        Work::Record { .. } => (hears, Both("Recording", "Gravando"), HOLD_STILL),
+        Work::Copy { .. } => (Picture::Emitting(Icon::Card), Both("Copying", "Copiando"), HOLD_STILL),
+        Work::Unlock { .. } => (Picture::Emitting(Icon::Lock), Both("Trying passwords", "Tentando senhas"), HOLD_STILL),
+        Work::Analyze { .. } => (Picture::Icon(Icon::Eye), Both("Looking", "Procurando"), Both("", "")),
+        Work::Save { .. } | Work::Edit { .. } => (Picture::Icon(Icon::Card), Both("Saving", "Salvando"), Both("", "")),
+        _ => (Picture::Icon(Icon::Card), WORKING, Both("", "")),
+    }
+}
 
 pub(crate) fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Message<'a> {
     Message { picture, heading, body, progress: None }
@@ -86,15 +102,13 @@ pub(crate) fn show_any(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Option
             to.view(area.opens_as(), &View::new(Name(name.as_str()), Content::Loading(sight.say(common::OPENING))));
         }
         Screen::Running { work, done } => {
-            let sending = matches!(work, crate::Work::Use { .. } | crate::Work::Send { .. });
             let content = if *done && area.has_failed() {
                 Content::Message(message(Picture::Icon(Icon::Warning), sight.say(common::FAILED), ""))
             } else if *done {
                 Content::Message(message(Picture::Icon(Icon::Check), sight.say(DONE), ""))
-            } else if sending {
-                Content::Message(message(Picture::Holding(Hold::Reader), sight.say(SENDING), sight.say(TO_READER)))
             } else {
-                Content::Message(message(Picture::Receiving(Icon::Card), sight.say(WORKING), ""))
+                let (picture, heading, body) = acts(work);
+                Content::Message(message(picture, sight.say(heading), sight.say(body)))
             };
             let back = (!*done).then(|| sight.say(common::STOP));
             to.view("running", &View { back, ..View::new(sight.say(Rfid::CARD.title), content) });
