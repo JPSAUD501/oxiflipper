@@ -122,7 +122,7 @@ impl CardTrouble {
     }
 }
 
-const READING: Both = Both("Reading the SD card", "Lendo o cartão SD");
+pub(crate) const READING: Both = Both("Reading the SD card", "Lendo o cartão SD");
 const STEP: Both = Both("What failed", "O que falhou");
 const START: Both = Both("Start", "Início");
 const READ: Both = Both("Read", "Leitura");

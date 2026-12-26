@@ -16,9 +16,9 @@ use crate::{area::Area, door::Door};
 /// Where the open areas are, and where their code comes from. The device has a piece of its memory for both, and reads
 /// parts from the card. A computer has as much as it wants, and all of the code.
 ///
-/// It answers at once. Before it says that there is no room, it lets go of what nobody uses: code that it kept for the
-/// next time. What is in use is given up by the [`System`](crate::System), which knows what the person sees, and then asks
-/// again.
+/// It answers at once, and what has to come from the card or to go there first [waits](NotHere::Waits). Before it says that
+/// there is no room, it lets go of what nobody uses: code that it kept for the next time. What is in use is given up by the
+/// [`System`](crate::System), which knows what the person sees, and then asks again.
 pub trait Memory: Sized + 'static {
     /// It is nobody else's, and the memory is free again when it is dropped.
     type Place<T: Stays>: DerefMut<Target = T> + 'static;
@@ -27,28 +27,31 @@ pub trait Memory: Sized + 'static {
     /// The code stays for as long as this is there.
     type Code<A: Area>: Deref<Target = dyn Door<A>> + 'static;
 
-    /// A place as large as this type, with its empty value made in there. None when there is no room.
-    fn place<T: Stays + Default>(&mut self) -> Option<Self::Place<T>>;
+    /// A place as large as this type, with its empty value made in there.
+    fn place<T: Stays + Default>(&mut self) -> Result<Self::Place<T>, NotHere>;
 
     /// The place of the first screen of the device, which is asked for once, before all others, and has no other answer.
     fn first<T: Stays + Default>(&mut self) -> Self::Place<T>;
 
-    fn code<A: Area>(&mut self, part: PartId) -> Loads<Self::Code<A>>;
+    /// To ask again for what is on its way changes nothing. What came is kept at least until something else is asked for.
+    fn code<A: Area>(&mut self, part: PartId) -> Result<Self::Code<A>, NotHere>;
 
     /// Puts what an area knows, and what its works keep, on the card as it is, byte for byte. [`Stays`] allows for that, for
-    /// as long as this firmware runs. It gives both back when it cannot.
+    /// as long as this firmware runs. It gives both back when it cannot. Whoever wants the room before all of it is written
+    /// waits.
     fn put_away<T: Stays, U: Stays>(
         &mut self,
         room: Self::Place<T>,
         held: Self::Place<U>,
     ) -> Result<BothAway<Self, T, U>, BothHere<Self, T, U>>;
 
-    /// None when the card with it is gone.
+    /// What cannot come now stays where it is, so nothing is lost while the card is out.
+    #[expect(clippy::type_complexity, reason = "it is what it was given, or both of it again and why")]
     fn bring_back<T: Stays, U: Stays>(
         &mut self,
         room: Self::Away<T>,
         held: Self::Away<U>,
-    ) -> Option<BothHere<Self, T, U>>;
+    ) -> Result<BothHere<Self, T, U>, (BothAway<Self, T, U>, NotHere)>;
 }
 
 /// What an area knows, and what its works keep.
@@ -64,13 +67,14 @@ pub struct PartId {
     pub part: u8,
 }
 
-/// What came of asking for code.
-pub enum Loads<C> {
-    Here(C),
-    /// It is on its way from the card. One is loaded at a time: another one that is asked for takes its place. Once it is
-    /// there, or once it is clear that it does not come, [`Shell::arrived`](crate::Shell::arrived) says so.
+/// Why something is not there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NotHere {
+    /// It is on its way. One part is loaded at a time: another one that is asked for takes its place. Once it is there, or
+    /// once it is clear that it does not come, [`Shell::arrived`](crate::Shell::arrived) says so.
     Waits,
     NoRoom,
+    /// It does not come, and why: no card, a part that is not on it, or one that is damaged.
     Not(ProblemCode),
 }
 
@@ -83,7 +87,7 @@ impl<M: Memory> Memory for First<M> {
     type Away<T: Stays> = Infallible;
     type Code<A: Area> = &'static dyn Door<A>;
 
-    fn place<T: Stays + Default>(&mut self) -> Option<M::Place<T>> {
+    fn place<T: Stays + Default>(&mut self) -> Result<M::Place<T>, NotHere> {
         match self.0 {}
     }
 
@@ -91,7 +95,7 @@ impl<M: Memory> Memory for First<M> {
         match self.0 {}
     }
 
-    fn code<A: Area>(&mut self, _: PartId) -> Loads<&'static dyn Door<A>> {
+    fn code<A: Area>(&mut self, _: PartId) -> Result<&'static dyn Door<A>, NotHere> {
         match self.0 {}
     }
 
@@ -103,7 +107,11 @@ impl<M: Memory> Memory for First<M> {
         match self.0 {}
     }
 
-    fn bring_back<T: Stays, U: Stays>(&mut self, _: Infallible, _: Infallible) -> Option<BothHere<Self, T, U>> {
+    fn bring_back<T: Stays, U: Stays>(
+        &mut self,
+        _: Infallible,
+        _: Infallible,
+    ) -> Result<BothHere<Self, T, U>, (BothAway<Self, T, U>, NotHere)> {
         match self.0 {}
     }
 }

@@ -67,7 +67,7 @@ impl Ibutton {
     }
 
     /// To the menu that it came from, which is in the other part.
-    fn leave_copy(&mut self) -> Step {
+    pub(crate) fn leave_copy(&mut self) -> Step {
         // What a program opened has nothing under it.
         if self.asked.is_some() {
             return Step::Leave;
