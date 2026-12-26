@@ -902,7 +902,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3379,6 +3379,7 @@ name = "oxiflipper-sandbox"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
+ "oxiflipper-apps",
  "oxiflipper-calls",
  "oxiflipper-design",
  "oxiflipper-hash",
@@ -3386,7 +3387,10 @@ dependencies = [
  "oxiflipper-modules",
  "oxiflipper-ports",
  "oxiflipper-pretend",
+ "oxiflipper-protocol",
  "oxiflipper-storage",
+ "oxiflipper-trash",
+ "oxiflipper-ui",
  "proptest",
 ]
 
@@ -3780,6 +3784,17 @@ dependencies = [
  "sha1",
  "sha2",
  "zeroize",
+]
+
+[[package]]
+name = "oxiflipper-trash"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
 ]
 
 [[package]]
@@ -4449,7 +4464,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4807,7 +4822,7 @@ dependencies = [
  "fastrand",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

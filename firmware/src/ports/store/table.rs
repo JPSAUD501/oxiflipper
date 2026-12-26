@@ -43,6 +43,8 @@ table! {
     /// The passcode, how many wrong ones there were in a row, how long none is taken yet, and whether the device was
     /// locked.
     LOCK: "lock", version 1, up to 32;
+    /// The random bytes that seal what the person let the mods on the card do.
+    MODS: "mods", version 1, up to 32;
     /// The programs that the person let in: for each of eight its name, its secret and when it was here last.
     PROGRAMS: "programs", version 1, up to 480;
     /// The phones that know the device, as in upstream's `.bt.keys`.
@@ -73,6 +75,7 @@ const _: () = assert!(PHONES.key.limit() + KNOWN.key.limit() + CARD.key.limit() 
 const _: () = assert!(
     SETTINGS.key.limit()
         + LOCK.key.limit()
+        + MODS.key.limit()
         + PROGRAMS.key.limit()
         + CARD.key.limit()
         + BEACON.key.limit()

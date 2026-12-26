@@ -75,7 +75,6 @@ pub fn wish(wish: Wish) {
 }
 
 /// How an app that is on the screen sets both, or a test of them.
-#[allow(dead_code, reason = "only a program has them yet")]
 pub fn lend(guest: Guest) {
     change(|state| state.layers.guest = guest);
 }

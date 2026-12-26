@@ -4,6 +4,8 @@
 //! who may have it, and when.
 
 #[expect(dead_code, reason = "nothing opens an area yet")]
+pub mod app;
+#[expect(dead_code, reason = "nothing opens an area yet")]
 pub mod beacon;
 #[expect(dead_code, reason = "nobody plays the roles yet")]
 pub mod cable;

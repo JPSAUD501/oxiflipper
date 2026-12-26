@@ -80,6 +80,15 @@ pub trait App {
     /// Closes all that is over the first screen, which stays as the person left it. Nothing goes on there.
     fn home(&mut self, device: &mut Device<'_>);
 
+    /// Whether somebody's own program has the screen: a mod, or a script. It goes on behind the quick panel, where the
+    /// person can close it.
+    fn has_mod(&self) -> bool {
+        false
+    }
+
+    /// The person closes it there. It has the time to save, and is over soon whatever it does.
+    fn close_mod(&mut self, _: &mut Device<'_>) {}
+
     /// What the screen that is on wants done, for as long as it does. See [`Shell::order`](crate::Shell::order).
     fn work(&self) -> Option<Self::Work>;
 

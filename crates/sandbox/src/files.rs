@@ -85,22 +85,27 @@ impl<'c> Home<'c> {
         Some(Self { card, folder: home, rights, chosen })
     }
 
+    pub(crate) fn may(&self, right: Right) -> bool {
+        self.rights.has(right)
+    }
+
     /// The person chose this file in a list of the whole card. From now on the app may read this one, and not the one from
     /// before.
     pub fn choose(&mut self, file: &Line) {
         self.chosen = Some(file.clone());
     }
 
-    /// Where a name of the app is on the card. There is none for what it has no right to.
-    fn place<'n>(&self, name: &str, right: Right, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
+    /// Where a name of the app is on the card. There is none for what it has no right to. Without a `right` it is not the
+    /// app that wants to know, but the person who chooses a file.
+    fn place<'n>(&self, name: &str, right: Option<Right>, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
         *whole = Line::default();
         if name.starts_with('/') {
             let rest = name.strip_prefix(TOP).ok_or(Trouble::BadName)?;
             let inner = if rest.is_empty() { rest } else { rest.strip_prefix('/').ok_or(Trouble::BadName)? };
             whole.write_str(inner).map_err(|_| Trouble::BadName)?;
             let path = Folder::CARD.path(whole.as_str()).map_err(trouble)?;
-            let is_own = self.is_own(path.rest());
-            return if is_own || self.rights.has(right) { Ok(path) } else { Err(Trouble::NotAllowed) };
+            let may = right.is_none_or(|right| self.rights.has(right)) || self.is_own(path.rest());
+            return if may { Ok(path) } else { Err(Trouble::NotAllowed) };
         }
         let between = if name.is_empty() { "" } else { "/" };
         // It has to be a path by itself. Behind the folder, one that starts with a `/` would only look like it.
@@ -124,12 +129,12 @@ impl<'c> Home<'c> {
             whole.write_str(path).map_err(|_| Trouble::BadName)?;
             return Folder::CARD.path(whole.as_str()).map_err(trouble);
         }
-        self.place(name, Right::AllFiles, whole)
+        self.place(name, Some(Right::AllFiles), whole)
     }
 
     /// The same for something that is made, changed or taken away. The folder of the app and the card itself are not.
     fn place_to_change<'n>(&self, name: &str, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
-        let path = self.place(name, Right::Write, whole)?;
+        let path = self.place(name, Some(Right::Write), whole)?;
         let is_itself = path.rest().is_empty() || is_same_name(path.rest(), self.folder.as_str());
         if is_itself { Err(Trouble::BadName) } else { Ok(path) }
     }
@@ -159,10 +164,30 @@ impl<'c> Home<'c> {
     }
 }
 
-impl Files for Home<'_> {
-    async fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+impl Home<'_> {
+    /// The same as [`Files::list`], for the person: what they see to choose from does not depend on what the app may do.
+    pub(crate) async fn look(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        self.list_for(folder, None, each).await
+    }
+
+    /// Whether there is something with this name of the app.
+    pub(crate) async fn has(&mut self, name: &str) -> Result<bool, Trouble> {
         let mut whole = Line::default();
-        let place = self.place(folder, Right::AllFiles, &mut whole)?;
+        match self.card.stat(self.place(name, None, &mut whole)?).await {
+            Ok(_) => Ok(true),
+            Err(Error::NotFound) => Ok(false),
+            Err(error) => Err(trouble(error)),
+        }
+    }
+
+    async fn list_for(
+        &mut self,
+        folder: &str,
+        right: Option<Right>,
+        each: &mut dyn FnMut(Entry<'_>) -> bool,
+    ) -> Result<(), Trouble> {
+        let mut whole = Line::default();
+        let place = self.place(folder, right, &mut whole)?;
         let is_home = is_same_name(place.rest(), self.folder.as_str());
         let found = self.card.list(place, Place::START, |listed| {
             let entry = Entry {
@@ -177,6 +202,12 @@ impl Files for Home<'_> {
             Err(Error::NotFound) if is_home => Ok(()),
             found => found.map(drop).map_err(trouble),
         }
+    }
+}
+
+impl Files for Home<'_> {
+    async fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        self.list_for(folder, Some(Right::AllFiles), each).await
     }
 
     async fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {

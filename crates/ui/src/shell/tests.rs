@@ -53,6 +53,8 @@ enum Screen {
     Named,
     /// The same, with something that a press does and that cannot be taken back.
     NamedForGood,
+    /// Somebody's own program.
+    Mod,
 }
 
 impl App for Screen {
@@ -146,6 +148,14 @@ impl App for Screen {
     }
 
     fn home(&mut self, _: &mut Device<'_>) {
+        *self = Self::Home;
+    }
+
+    fn has_mod(&self) -> bool {
+        *self == Self::Mod
+    }
+
+    fn close_mod(&mut self, _: &mut Device<'_>) {
         *self = Self::Home;
     }
 }
@@ -336,6 +346,20 @@ fn the_end_of_a_name_stays_as_long_as_the_rest_of_it() {
     wait(&mut shell, 200);
     // On one line it then rests with both of its ends.
     assert!(shell.draw() != end);
+}
+
+#[test]
+fn a_mod_is_closed_from_the_panel_and_nothing_else_is() {
+    for screen in [Screen::Mod, Screen::Other] {
+        let mut shell = shell(screen);
+        let before = shell.quick().count();
+        hold(&mut shell, Key::Back);
+        // It is the last row on a device that cannot turn itself off.
+        press(&mut shell, Key::Up);
+        press(&mut shell, Key::Ok);
+        let is_closed = !shell.is_covered() && shell.app == Screen::Home;
+        assert_eq!((is_closed, before), if screen == Screen::Mod { (true, 4) } else { (false, 3) }, "{screen:?}");
+    }
 }
 
 #[test]

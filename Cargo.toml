@@ -41,8 +41,8 @@ oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-header = { path = "crates/header" }
-oxiflipper-keypad = { path = "crates/keypad" }
 oxiflipper-kept = { path = "crates/kept" }
+oxiflipper-keypad = { path = "crates/keypad" }
 oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
@@ -71,6 +71,7 @@ oxiflipper-table = { path = "crates/table" }
 oxiflipper-theme = { path = "crates/theme" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
+oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-typist = { path = "crates/typist" }
@@ -144,6 +145,13 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.k256]
+opt-level = "z"
+
+# They wait for the card or for a person, whatever they do.
+[profile.release.package.oxiflipper-sandbox]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-trash]
 opt-level = "z"
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.

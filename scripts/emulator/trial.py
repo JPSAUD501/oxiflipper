@@ -202,6 +202,7 @@ def judge(
     description: str,
     others: Callable[[Trial], Iterator[tuple[str, object, object] | None]] | None = None,
     keys: dict[int, bytes] | None = None,
+    card: Path | None = None,
 ) -> int:
     """Runs the program that the arguments name, and says each thing that it finds.
 
@@ -215,7 +216,7 @@ def judge(
 
     shown, moved, is_right = 0, time.monotonic(), True
     try:
-        with Trial(given.firmware.absolute(), given.emulator.absolute(), keys=keys) as trial:
+        with Trial(given.firmware.absolute(), given.emulator.absolute(), card=card, keys=keys) as trial:
             play = others(trial) if others else iter(())
             while time.monotonic() < moved + PATIENCE:
                 time.sleep(0.2)

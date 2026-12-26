@@ -25,6 +25,7 @@ pub mod keyboard;
 pub mod links;
 pub mod log;
 pub mod machine;
+pub mod mods;
 pub mod modules;
 pub mod near;
 pub mod person;
