@@ -8,7 +8,7 @@ use oxiflipper_ports::mods::{Key, Listed, Right};
 use oxiflipper_ui::{Both, NoOptions, Shown, Sight, words::common};
 
 use crate::{
-    Doing, Mods, Screen,
+    Again, Doing, Mods, Screen,
     groups::{Among, Called},
     known::Known,
     words::*,
@@ -40,7 +40,7 @@ impl Mods {
                 let thing = Name(thing.as_str().trim_end());
                 // One page says both, and its yes is for both.
                 let transmits = self.known.as_ref().is_some_and(|known| known.about.transmits);
-                let words = if transmits { sight.say(TRANSMITS) } else { "" };
+                let words = sight.say(if transmits { NOBODY_KNOWS_AND_SENDS } else { NOBODY_KNOWS });
                 let question = Question { icon: Icon::Warning, thing, words, by: "", answers, selected: *selected };
                 to.view("unknown", &View::new(sight.say(TRUST), Content::Question(question)));
             }
@@ -75,9 +75,19 @@ impl Mods {
                     to.view("problem.details", &View::new(self.title(sight), Content::Details(details)));
                 });
             }
-            Screen::NotDone { heading, why, .. } => {
-                let content = message(Icon::Warning, *heading, *why, sight);
-                to.view("not-done", &View::new(self.title(sight), content));
+            Screen::NotDone { why, again, .. } => {
+                let (heading, body) = not_done(*why);
+                let label = match again {
+                    Again::Nothing => None,
+                    Again::Favorites => Some(FAVORITES),
+                    _ => Some(TRY_AGAIN),
+                };
+                let action = label.map(|label| Action::press(sight.say(label)));
+                // The same as the switch that did not turn.
+                let is_right = matches!(again, Again::Right { .. });
+                let action = action.map(|action| if is_right { action.commits() } else { action });
+                let content = message(Icon::Warning, heading, body, sight);
+                to.view("not-done", &View { action, ..View::new(self.title(sight), content) });
             }
             Screen::Item { selected } => self.show_item(*selected, to, sight),
             Screen::Details { scroll, .. } => self.show_details(scroll, to, sight),
@@ -93,24 +103,29 @@ impl Mods {
                 to.view("delete", &View::new(sight.say(title), Content::Question(question)));
             }
             Screen::Installing { path, percent, .. } => {
+                // Its own name is in the file, and is read when it is there.
                 let file = path.as_str().rsplit('/').next().unwrap_or_default();
-                to.view("installing", &working(file, INSTALLING, *percent, sight));
+                let name = file.rsplit_once('.').map_or(file, |(name, _)| name);
+                to.view("installing", &working(name, INSTALLING, *percent, sight));
             }
             Screen::Installed(installed) => {
+                let name = Name(if self.name.as_str().is_empty() { installed.id.as_str() } else { self.name.as_str() });
+                let action = Some(Action::press(sight.say(common::OPEN)));
                 let content = message(Icon::Check, INSTALLED, Both("", ""), sight);
-                to.view("installed", &View::new(Name(installed.id.as_str()), content));
+                to.view("installed", &View { action, ..View::new(name, content) });
             }
             Screen::Deleting { key, percent, .. } => {
-                let id = match key {
+                let name = match key {
+                    _ if !self.name.as_str().is_empty() => self.name.as_str(),
                     Key::Mod(id) => id.as_str(),
                     Key::Script(path) => path.as_str(),
                 };
-                to.view("deleting", &working(id, DELETING, *percent, sight));
+                to.view("deleting", &working(name, DELETING, *percent, sight));
             }
             Screen::Deleted { number, .. } => {
                 let heading = if number.is_some() { IN_THE_TRASH } else { DELETED };
                 let content = message(Icon::Check, heading, Both("", ""), sight);
-                to.view("deleted", &View::new(sight.say(MODS), content));
+                to.view("deleted", &View::new(self.title(sight), content));
             }
         }
     }
@@ -144,12 +159,12 @@ impl Mods {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let group = at.checked_sub(1).and_then(|at| self.groups.all().nth(at));
             match group {
-                _ if at == 0 => show(Row::new(sight.say(ALL), open).detail(Detail::More)),
+                _ if at == 0 => show(Row::new(sight.say(ALL), open).icon(Icon::Mod).detail(Detail::More)),
                 Some((among, icon)) => match among.called() {
                     Called::Ours(words) => show(Row::new(sight.say(words), open).icon(icon).detail(Detail::More)),
                     Called::Theirs(name) => show(Row::new(Name(name), open).icon(icon).detail(Detail::More)),
                 },
-                None if at == groups + 1 && self.groups.is_cut => show(Row::fact(sight.say(common::NOT_ALL), "")),
+                None if at == groups + 1 && self.groups.is_cut => show(Row::fact(sight.say(USE_FIND), "")),
                 None => show(Row::of(Action::press(sight.say(FIND)))),
             }
         };

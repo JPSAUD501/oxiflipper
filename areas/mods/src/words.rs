@@ -2,7 +2,12 @@
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::mods::{Bus, Refusal, Right, Wiring};
-use oxiflipper_ui::{Both, Language, words::common};
+use oxiflipper_ui::{
+    Both, Language,
+    words::{card, common},
+};
+
+use crate::Why;
 
 pub use common::{ALLOW, DETAILS, NO, OPENING, TRY_AGAIN};
 
@@ -16,8 +21,11 @@ pub const ERASE: Both = Both("Erase", "Apagar");
 pub const EVERYTHING: Both = Both("All", "Tudo");
 
 pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
-pub const COPY_THEM: Both = Both("Copy them to the SD card", "Copie para o cartão SD");
-pub const PUT_BACK: Both = Both("Put back", "Repor");
+pub const COPY_THEM: Both = Both("Copy them to apps on the SD card", "Copie para apps no cartão SD");
+/// Those that come with the device, when they are missing.
+pub const PUT_BACK: Both = Both("Install ours", "Instalar os nossos");
+/// Right over the row that finds.
+pub const USE_FIND: Both = Both("There are more: use Find", "Há mais: use Procurar");
 pub const KEPT_ON_IT: Both = Both("Mods are kept on it", "Os mods ficam nele");
 pub const NOTHING_FOUND: Both = Both("Nothing found", "Nada encontrado");
 pub const SHORTER: Both = Both("Try a shorter word", "Tente uma palavra menor");
@@ -49,14 +57,14 @@ pub const ERROR: Both = Both("Error", "Erro");
 pub const THIS_ONE_HAS: Both = Both("This one has", "Este tem");
 
 pub const TRUST: Both = Both("Trust this one?", "Confiar nele?");
+pub const NOBODY_KNOWS: Both = Both("We do not know who made it", "Não sabemos quem fez");
+pub const NOBODY_KNOWS_AND_SENDS: Both =
+    Both("Maker unknown, and it transmits", "Autor desconhecido, e transmite");
 pub const TRANSMITS: Both = Both("This mod transmits", "Este mod transmite");
 pub const ON_A_KEY: Both = Both("Only on a key that you press", "Só na tecla que você apertar");
 pub const UPDATE: Both = Both("Update", "Atualizar");
 
-pub const NOT_DONE: Both = Both("It did not work", "Não deu certo");
-pub const NOT_HERE: Both = Both("It is not here yet", "Ainda não existe aqui");
-pub const TOO_MANY_FAVORITES: Both = Both("There are 100 already", "Já há 100");
-pub const ONE_IS_OPEN: Both = Both("Another mod is open", "Outro mod está aberto");
+pub const FAVORITES: Both = Both("Favorites", "Favoritos");
 pub const INSTALLING: Both = Both("Installing", "Instalando");
 pub const INSTALLED: Both = Both("Installed", "Instalado");
 pub const DELETING: Both = Both("Deleting", "Apagando");
@@ -64,6 +72,30 @@ pub const DELETED: Both = Both("Deleted", "Apagado");
 pub const IN_THE_TRASH: Both = Both("In the trash", "Na lixeira");
 
 pub const WRITE_TO_IT: Both = Both("Write to it", "Gravar nela");
+
+/// What a problem that is not of the mod says, and what to do about it.
+pub const fn not_done(why: Why) -> (Both, Both) {
+    const NOT_DONE: Both = Both("It did not work", "Não deu certo");
+    match why {
+        Why::Failed => (NOT_DONE, Both("Nothing was changed", "Nada mudou")),
+        Why::NotDeleted => (NOT_DONE, Both("Part of it may still be there", "Uma parte pode ter ficado")),
+        Why::Damaged => (NOT_DONE, Both("The file is damaged", "O arquivo está com defeito")),
+        Why::FavoritesFull => (
+            Both("Favorites are full", "Favoritos cheios"),
+            Both("There is room for 100. Take one out first", "Cabem 100. Tire um antes"),
+        ),
+        Why::Busy => (
+            Both("Another mod is open", "Outro mod está aberto"),
+            Both("Close it, and this one opens", "Feche-o para abrir este"),
+        ),
+        Why::IsOpen => (Both("This mod is open", "Este mod está aberto"), Both("Close it first", "Feche-o antes")),
+        Why::NotHere => {
+            (Both("Not in this version", "Não nesta versão"), Both("It comes in a later one", "Vem em uma próxima"))
+        }
+        Why::TooManyOpen => (NOT_DONE, common::TOO_MANY),
+        Why::NotRead => (card::NOT_READ, card::TRY_ANOTHER),
+    }
+}
 
 /// What it may do, under [`MAY_DO`].
 pub const fn right(right: Right) -> Both {

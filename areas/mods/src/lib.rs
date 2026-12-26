@@ -22,9 +22,8 @@ use oxiflipper_design::{
 use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Refusal, Right};
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, Favorites, Nature,
+    Answer, Area, Around, At, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, Favorites, Nature,
     NoOptions, Returned, Route, Says, Shown, Sight, Spot, Step, To, Told, Window,
-    words::{card, common},
 };
 
 pub use groups::Among;
@@ -101,8 +100,8 @@ enum Screen {
     /// Something that is not about whether the mod runs.
     NotDone {
         under: Under,
-        heading: Both,
-        why: Both,
+        why: Why,
+        again: Again,
     },
     Item {
         selected: usize,
@@ -139,6 +138,46 @@ enum Screen {
         under: Under,
         number: Option<u32>,
     },
+}
+
+/// Why something did not work, when that is not about the mod itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// All is as it was.
+    Failed,
+    /// Nobody knows how much of it went.
+    NotDeleted,
+    /// The file that a program wanted to install.
+    Damaged,
+    FavoritesFull,
+    /// Another one is open.
+    Busy,
+    /// The one to delete is.
+    IsOpen,
+    NotHere,
+    TooManyOpen,
+    NotRead,
+}
+
+/// What OK does about it.
+#[derive(Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
+enum Again {
+    Groups,
+    List,
+    Item,
+    Open(What),
+    Favorite,
+    /// Asks before it deletes, as the first time.
+    Delete,
+    Right {
+        selected: usize,
+        right: Right,
+        is_allowed: bool,
+    },
+    /// It does not do it again: it leads to where a favorite is taken out.
+    Favorites,
+    Nothing,
 }
 
 /// What can be done with a mod, in the order of every thing.
@@ -249,8 +288,43 @@ impl Mods {
         Change::Returned.into()
     }
 
-    fn not_done(&mut self, under: Under, heading: Both, why: Both) -> Step {
-        self.screen = Screen::NotDone { under, heading, why };
+    fn not_done(&mut self, under: Under, why: Why, again: Again) -> Step {
+        self.screen = Screen::NotDone { under, why, again };
+        Change::Opened.into()
+    }
+
+    /// What would do once more what this screen wanted.
+    fn once_more(&self) -> Again {
+        match &self.screen {
+            Screen::Groups => Again::Groups,
+            Screen::List => Again::List,
+            Screen::Opening { what, .. } => Again::Open(what.clone()),
+            Screen::Rights { selected, change: Some((right, is_allowed)) } => {
+                Again::Right { selected: *selected, right: *right, is_allowed: *is_allowed }
+            }
+            Screen::Item { .. } | Screen::Rights { .. } | Screen::Details { is_alone: false, .. } => Again::Item,
+            Screen::Deleting { under: Under::Item, .. } => Again::Delete,
+            _ => Again::Nothing,
+        }
+    }
+
+    fn do_again(&mut self, under: Under, again: Again, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.screen = match again {
+            Again::Groups => Screen::Groups,
+            Again::List => Screen::List,
+            Again::Item => Screen::Item { selected: self.item },
+            Again::Open(what) => Screen::Opening { under, what, how: How::Asking },
+            Again::Favorite => {
+                self.screen = Screen::Item { selected: self.item };
+                return self.do_with(self.item, around);
+            }
+            Again::Delete => Screen::Delete { selected: 0, fits_trash: true },
+            Again::Right { selected, right, is_allowed } => {
+                Screen::Rights { selected, change: Some((right, is_allowed)) }
+            }
+            Again::Favorites => return Step::Go(Route::to("home.edit.favorites")),
+            Again::Nothing => return Change::Stay.into(),
+        };
         Change::Opened.into()
     }
 
@@ -397,8 +471,8 @@ impl Mods {
                 };
                 return match done {
                     Ok(()) => Change::Moved.into(),
-                    Err(ProblemCode::Full) => self.not_done(Under::Item, NOT_DONE, TOO_MANY_FAVORITES),
-                    Err(_) => self.not_done(Under::Item, NOT_DONE, Both("", "")),
+                    Err(ProblemCode::Full) => self.not_done(Under::Item, Why::FavoritesFull, Again::Favorites),
+                    Err(_) => self.not_done(Under::Item, Why::Failed, Again::Favorite),
                 };
             }
             Doing::Move => {
@@ -509,6 +583,7 @@ impl Mods {
                 return Change::Opened.into();
             }
             Found::Installed(installed) => {
+                self.key = Some(Key::Mod(installed.id.clone()));
                 self.screen = Screen::Installed(installed);
                 return Change::Opened.into();
             }
@@ -560,22 +635,21 @@ impl Mods {
         if let Some(trouble) = CardTrouble::of(code) {
             return Step::Card(trouble.saying(KEPT_ON_IT));
         }
-        let under = self.under();
+        let (under, again) = (self.under(), self.once_more());
+        let is_deleting = matches!(self.screen, Screen::Deleting { .. });
         let why = match code {
+            _ if matches!(self.screen, Screen::Groups | Screen::List) => Why::NotRead,
             ProblemCode::NotFound => {
                 self.screen = Screen::Problem { under, refusal: Refusal::Gone };
                 return Change::Opened.into();
             }
-            ProblemCode::Busy => ONE_IS_OPEN,
-            ProblemCode::Invalid => reason(Refusal::Damaged),
-            _ => Both("", ""),
+            ProblemCode::Busy if is_deleting => Why::IsOpen,
+            ProblemCode::Busy => Why::Busy,
+            ProblemCode::Invalid => Why::Damaged,
+            _ if is_deleting => Why::NotDeleted,
+            _ => Why::Failed,
         };
-        match &mut self.screen {
-            Screen::Groups | Screen::List => {
-                self.not_done(Under::Nothing, card::NOT_READ, Both("", ""))
-            }
-            _ => self.not_done(under, NOT_DONE, why),
-        }
+        self.not_done(under, why, again)
     }
 }
 
@@ -623,11 +697,16 @@ impl Area for Mods {
     fn nature(&self) -> Nature {
         let failed = Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL };
         match &self.screen {
+            Screen::NotDone { again: Again::Right { .. }, .. } => Nature { is_only_for_person: true, ..failed },
             Screen::Problem { .. } | Screen::NotDone { .. } => failed,
             Screen::Installing { .. } | Screen::Deleting { .. } => {
                 Nature { says: Says::Signal(Signal::Working), is_awaited: true, ..Nature::STILL }
             }
-            Screen::Installed(_) | Screen::Deleted { .. } => {
+            // It stays for as long as somebody takes to press what is on OK.
+            Screen::Installed(_) => {
+                Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(4000)), ..Nature::STILL }
+            }
+            Screen::Deleted { .. } => {
                 Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(1000)), ..Nature::STILL }
             }
             // What a mod may do is only said with a key of the device.
@@ -686,6 +765,11 @@ impl Area for Mods {
                 let (under, refusal) = (*under, *refusal);
                 self.mend(under, refusal)
             }
+            Screen::NotDone { under, again, .. } => {
+                let (under, again) = (*under, again.clone());
+                self.do_again(under, again, around)
+            }
+            Screen::Installed(_) => self.start(Under::Nothing, How::Asking),
             Screen::Item { selected } => {
                 let selected = *selected;
                 self.do_with(selected, around)
@@ -717,7 +801,10 @@ impl Area for Mods {
                 Change::Returned.into()
             }
             // Whoever looks for it gave up before there was all that this shows.
-            _ => self.not_done(Under::Nothing, card::NOT_READ, Both("", "")),
+            _ => {
+                let again = self.once_more();
+                self.not_done(Under::Nothing, Why::NotRead, again)
+            }
         }
     }
 
@@ -788,13 +875,13 @@ impl Area for Mods {
             }
             Returned::Answer(_) => Change::Returned.into(),
             Returned::NotOpened(code) => {
-                let why = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { NOT_HERE };
+                let why = if code == ProblemCode::TooManyOpen { Why::TooManyOpen } else { Why::NotHere };
                 let under = match self.screen {
                     Screen::Groups => Under::Groups,
                     Screen::List => Under::List,
                     _ => self.under(),
                 };
-                self.not_done(under, NOT_DONE, why)
+                self.not_done(under, why, Again::Nothing)
             }
         }
     }

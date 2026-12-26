@@ -4,15 +4,10 @@
 
 use oxiflipper_design::{Line, Scroll, Text};
 use oxiflipper_ports::mods::{
-    About, Bus, Delete, Dots, Installed, Key, Listed, ModName, Refusal, Right, Rights, Trust, Wiring,
+    About, Bus, Delete, Dots, Installed, Key, Listed, Refusal, Right, Rights, Trust, Wiring,
 };
-use oxiflipper_ui::{Both, words::card};
 
-use crate::{
-    Among, How, Mods, Screen, Under, What,
-    known::Known,
-    words::{NOT_DONE, NOT_HERE, ONE_IS_OPEN, TOO_MANY_FAVORITES},
-};
+use crate::{Again, Among, How, Mods, Screen, Under, What, Why, known::Known};
 
 /// A snake, a clock and a ladder, as their makers would draw them.
 const ICONS: [Dots; 3] = [
@@ -164,16 +159,17 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     give("", at(snake(), Screen::Reason { under, refusal: Refusal::TooNew, scroll: Scroll::default() }));
     let nobody = Mods::new(Screen::Reason { under, refusal: Refusal::Gone, scroll: Scroll::default() });
     give("gone", nobody);
-    let nothing = Both("", "");
-    for (words, heading, why) in [
-        ("", NOT_DONE, nothing),
-        ("busy", NOT_DONE, ONE_IS_OPEN),
-        ("favorites", NOT_DONE, TOO_MANY_FAVORITES),
-        ("planned", NOT_DONE, NOT_HERE),
+    for (words, why, again) in [
+        ("", Why::Failed, Again::Open(What::Key(snake().key))),
+        ("busy", Why::Busy, Again::Open(What::Key(snake().key))),
+        ("favorites", Why::FavoritesFull, Again::Favorites),
+        ("planned", Why::NotHere, Again::Nothing),
+        ("deleting", Why::NotDeleted, Again::Delete),
+        ("open", Why::IsOpen, Again::Delete),
     ] {
-        give(words, at(snake(), Screen::NotDone { under, heading, why }));
+        give(words, at(snake(), Screen::NotDone { under, why, again }));
     }
-    give("card", Mods::new(Screen::NotDone { under, heading: card::NOT_READ, why: nothing }));
+    give("card", Mods::new(Screen::NotDone { under, why: Why::NotRead, again: Again::List }));
 
     give("", at(snake(), Screen::Item { selected: 0 }));
     give("end", at(snake(), Screen::Item { selected: 5 }));
@@ -200,9 +196,10 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
         }),
     );
     let installed = Installed { id: id(), version: Text::of("1.2"), replaced: None };
-    give("", Mods::new(Screen::Installed(installed)));
+    let named = |screen| Mods { name: Text::of("Snake"), ..Mods::new(screen) };
+    give("", named(Screen::Installed(installed)));
     let how = Delete { is_for_good: false, keeps_files: false };
-    give("", Mods::new(Screen::Deleting { under, key: Key::Mod(id()), how, percent: Some(40) }));
-    give("", Mods { name: ModName::default(), ..Mods::new(Screen::Deleted { under, number: Some(7) }) });
-    give("for-good", Mods::new(Screen::Deleted { under, number: None }));
+    give("", named(Screen::Deleting { under, key: Key::Mod(id()), how, percent: Some(40) }));
+    give("", named(Screen::Deleted { under, number: Some(7) }));
+    give("for-good", named(Screen::Deleted { under, number: None }));
 }

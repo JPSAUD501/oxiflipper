@@ -347,7 +347,7 @@ fn only_a_key_of_the_device_changes_what_a_mod_may_do() {
     // The page of the first one, and what it may do.
     port.hold();
     port.press(&[Button::Down, Button::Ok]);
-    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.rights", "Radio"));
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.rights", "Hear the radio"));
     let may = |port: &Port| port.shelf.items.borrow()[0].about.rights.get(Right::Radio);
     let look = port.device.shell.look(0);
     assert_eq!(port.device.shell.choose(look.revision(), 1), Err(ProblemCode::Refused));
