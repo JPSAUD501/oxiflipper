@@ -27,7 +27,7 @@ impl Guest for Unkept {
         let body = Both("The last change is lost at turn off", "A última mudança some ao desligar").of(language);
         let message = Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None };
         let action = Some(Action::press(Both("Close", "Fechar").of(language)).harmless());
-        let title = Both("Device memory", "Memória").of(language);
+        let title = Both("Memory", "Memória").of(language);
         to.view("unkept", &View { action, ..View::new(title, Content::Message(message)) });
     }
 

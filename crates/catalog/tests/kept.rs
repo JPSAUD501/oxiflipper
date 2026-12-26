@@ -53,7 +53,7 @@ fn every_value_of_every_setting_comes_back_and_all_of_them_have_room() {
                 .chain([most])
                 .map(|number| number.to_string())
                 .collect(),
-            Kind::Text { most } => vec!["é".repeat(most / 2), "a".repeat(most), String::new()],
+            Kind::Text { most, .. } => vec!["é".repeat(most / 2), "a".repeat(most), String::new()],
             Kind::Color => vec!["#00FF80".into(), "#FFFFFF".into()],
         };
         kinds.push((format!("{group}.{}", setting.key), values));

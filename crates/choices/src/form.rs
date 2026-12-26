@@ -308,6 +308,6 @@ const fn longest_value(kind: Kind) -> usize {
             let (least, most) = (length_of(least), length_of(most));
             if least > most { least } else { most }
         }
-        Kind::Text { most } => most,
+        Kind::Text { most, .. } => most,
     }
 }
