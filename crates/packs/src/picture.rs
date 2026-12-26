@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::iter;
+
+use oxiflipper_archive::{Token, Tokens};
+
 use crate::Flaw;
 
 /// How many dots a picture has. It is never empty, and never larger than the display.
@@ -55,17 +59,11 @@ enum State {
         length: u8,
     },
     Plain,
-    /// `token` has the last `bits` bits, which do not say anything yet.
     Packed {
         left: u16,
-        token: u16,
-        bits: u8,
+        tokens: Tokens,
     },
 }
-
-// Packed with heatshrink, with a window of 8 bits and a length of 4. The first bit tells one from the other.
-const LITERAL_BITS: u8 = 1 + 8;
-const COPY_BITS: u8 = 1 + 8 + 4;
 
 impl Size {
     /// What a picture of the whole display takes.
@@ -173,26 +171,22 @@ impl<'b> PictureReader<'b> {
             State::Start => State::Header { have: 0, length: 0 },
             State::Header { have: have @ 0..=1, .. } => State::Header { have: have + 1, length: byte },
             State::Header { length, .. } => {
-                State::Packed { left: u16::from_le_bytes([length, byte]), token: 0, bits: 0 }
+                State::Packed { left: u16::from_le_bytes([length, byte]), tokens: Tokens::OF_PICTURES }
             }
             State::Plain => {
                 self.put(byte.reverse_bits());
                 State::Plain
             }
             State::Packed { left: 0, .. } => self.state,
-            State::Packed { left, mut token, mut bits } => {
-                for at in (0..8).rev() {
-                    token = token << 1 | u16::from(byte >> at & 1);
-                    bits += 1;
-                    let is_literal = token >> (bits - 1) == 1;
-                    match (is_literal, bits) {
-                        (true, LITERAL_BITS) => self.put((token as u8).reverse_bits()),
-                        (false, COPY_BITS) => self.copy(usize::from(token >> 4) + 1, (token & 0xF) + 1),
-                        _ => continue,
+            State::Packed { left, mut tokens } => {
+                let mut bytes = iter::once(byte);
+                while let Some(token) = tokens.next(&mut bytes) {
+                    match token {
+                        Token::Byte(dots) => self.put(dots.reverse_bits()),
+                        Token::Copy { back, count } => self.copy(back, count),
                     }
-                    (token, bits) = (0, 0);
                 }
-                State::Packed { left: left - 1, token, bits }
+                State::Packed { left: left - 1, tokens }
             }
         };
     }
@@ -205,7 +199,7 @@ impl<'b> PictureReader<'b> {
     }
 
     /// What comes before the first byte is clear.
-    fn copy(&mut self, back: usize, count: u16) {
+    fn copy(&mut self, back: usize, count: usize) {
         for _ in 0..count {
             self.put(self.filled.checked_sub(back).map_or(0, |from| self.rows[from]));
         }

@@ -10,11 +10,14 @@ pub mod bits;
 mod carrier;
 mod checksum;
 mod code;
+mod every;
 mod manchester;
 mod pulse;
+pub mod varint;
 
 pub use carrier::Carrier;
 pub use checksum::Crc;
 pub use code::{Decoder, Encoder, Repeat, Source};
+pub use every::without_every;
 pub use manchester::{Manchester, OutOfStep, Width};
 pub use pulse::{Level, Pulse};

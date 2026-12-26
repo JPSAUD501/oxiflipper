@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-/// The sum that gzip, DFU files and packages use.
+/// The sum that gzip, PNG and DFU files and our packages use. It only tells an accident, and nobody's intention.
 #[derive(Clone, Copy, Debug)]
-pub struct Crc(u32);
+pub struct Crc32(u32);
 
 const TABLE: [u32; 256] = {
     let mut table = [0; 256];
@@ -20,13 +20,13 @@ const TABLE: [u32; 256] = {
     table
 };
 
-impl Default for Crc {
+impl Default for Crc32 {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Crc {
+impl Crc32 {
     pub const fn new() -> Self {
         Self(u32::MAX)
     }

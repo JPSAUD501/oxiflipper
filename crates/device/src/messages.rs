@@ -2,6 +2,7 @@
 
 use core::{array, ops::ControlFlow};
 
+use oxiflipper_hash::Md5;
 use oxiflipper_link::{Link, NotSaid, Ticket};
 use oxiflipper_protocol::{
     pb::{CommandStatus, HeardMainContent, SaidMainContent},
@@ -13,7 +14,6 @@ use oxiflipper_storage::{Blocks, Error, File, Info, Place, Space, Storage};
 use crate::{
     Card, Device, End, Failure, Moment, Path, Power, PowerDebug,
     facts::{self, Fact, Form, LONGEST_NAME, Paper},
-    md5::Md5,
     part::{self, Part},
     tree::Remove,
 };
@@ -364,14 +364,14 @@ impl Sum {
 
     async fn step<B: Blocks>(&mut self, storage: &mut Storage<B>, room: &mut [u8]) -> Result<(), Failure> {
         let room = &mut room[..PART];
-        let count = storage.read(&mut self.file, self.sum.len(), room).await?;
+        let count = storage.read(&mut self.file, self.sum.count(), room).await?;
         self.sum.add(&room[..count]);
         self.is_done = count == 0;
         Ok(())
     }
 
     fn text(&self) -> [u8; 32] {
-        self.sum.clone().finish()
+        self.sum.clone().letters()
     }
 }
 
