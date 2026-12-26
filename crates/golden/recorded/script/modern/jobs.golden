@@ -1,0 +1,128 @@
+# What Node 24.24.0 does with crates/script/tests/modern/jobs.js, and what QuickJS 2026-06-04 does where it differs.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[then runs after the file]
+node: "file\njob\n"
+
+[jobs run in the order in which they were made]
+node: "1\n2\n3\n4\n"
+
+[the function of a new promise runs at once]
+node: "1\n2\n3\n4\n5\n"
+
+[await gives way once]
+node: "a\nb\nc\n"
+
+[await of a promise and of a value take the same turns]
+node: "value 1\npromise 1\nthen 1\nvalue 2\npromise 2\nthen 2\nthen 3\n"
+
+[return of a promise from then takes more turns]
+node: "1\n2\n3\nlate\n4\n5\n"
+
+[return of a promise from an async function]
+node: "c\n0\nb\n1\na\n2\n3\n4\n"
+
+[resolve with a promise]
+node: "direct\ntwo\nin\nthree\n"
+
+[something that has then]
+node: "file\nasked\nasked\nthenable\nthenable\n"
+
+[a then that throws, and one that answers twice]
+node: "bad then\n1\n"
+
+[errors go down the chain]
+node: "no\nwell\nlast\n"
+
+[an error in then]
+node: "TypeError\n"
+
+[finally gives the value on]
+node: "6\n1\n3\n"
+
+[finally takes turns]
+node: "0\n1\n2\nf\n3\n4\n5\n"
+
+[a promise answers once]
+node: "1\n"
+
+[all]
+node: "empty 0\nfirst\n1,2,3\n"
+
+[allSettled]
+node: "fulfilled 1 undefined\nrejected undefined no\n"
+
+[any and race]
+node: "2\nAggregateError 1\nrace\nlost\n"
+
+[the order of all, race and any]
+node: "0\nall\nrace\nany\nsettled\n1\n2\n3\n4\n"
+
+[withResolvers]
+node: "true\nmade\n"
+
+[then without a function]
+node: "2\n1\n"
+
+[try and await]
+node: "caught\nfinally\nend\n"
+
+[return in try does not wait, and return await does]
+node: "b caught\na not caught\n"
+
+[await in a loop]
+node: "6\n"
+
+[await in the middle of an expression]
+node: "16\n11\n"
+
+[the left side is read before await]
+node: "11\n"
+
+[two async functions take turns]
+node: "a0\nb0\na1\nb1\na2\nend\n"
+
+[await at the top of a file]
+node: "top\n1\n"
+
+[jobs before timers]
+node: "file\njob\nmicrotask\ntimer 0\ntimer 1\njob of timer 1\ntimer 2\n"
+
+[timers in the order of their times]
+node: "a\nb 2\nc\n"
+
+[a timer that is taken back]
+node: "other\n"
+
+[an interval]
+node: "1\n2\n3\n"
+
+[a rejection that is taken later in the same turn]
+node: "taken\n"
+
+[a rejection that nobody takes]
+node: "file\n= RangeError\n"
+
+[an async function that fails and nobody takes it]
+node: "file\n= ReferenceError\n"
+
+[an error at the top after await]
+node: "so far\n= TypeError\n"
+
+[a promise that never comes ends the file]
+node: "end\n"
+
+[async methods, arrows and this]
+node: "2 2 true\n"
+
+[async generators ask in order]
+node: "make 0\nmake 1\n0 false\nmake 2\n1 false\n2 false\nundefined true\n"
+
+[a long chain of async calls]
+node: "50\n"
+
+[arguments of an async function are worked out at once]
+node: "after\ndefault\n"
+
+[microtasks from microtasks come before timers]
+node: "fifth\ntimer\n"

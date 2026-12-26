@@ -1,0 +1,4 @@
+# A line that makes no sense.
+script modules/interactive.js
+event 100 dialog0.input "center"
+event 200 text_input0.input "1 + (2"

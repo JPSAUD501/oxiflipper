@@ -2,6 +2,8 @@
 
 //! What our engine does with a script, against what mJS did with it. `tools/mjs` says how the answers are recorded.
 
+extern crate alloc;
+
 mod shell;
 
 use shell::cases;
@@ -28,6 +30,29 @@ fn every_script_does_what_it_does_on_mjs() {
                 None => {}
             }
         }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+/// Momentum's own examples, in a made-up world that answers from a list, with the memory that a script has on the device.
+#[test]
+fn every_example_does_what_it_does_on_mjs() {
+    let golden = oxiflipper_golden::open("script/sessions");
+    let names: Vec<&str> = golden.cases().iter().map(|case| case.name()).collect();
+    assert_eq!(cases::session_names(), names, "a session was added and not recorded");
+    let mut wrong = String::new();
+    for case in golden.cases() {
+        let name = case.name();
+        let ours = cases::run_session(name, 48 * 1024, 97);
+        let lines: Vec<_> = case.all("line").map(oxiflipper_golden::unquote).collect();
+        let mut meant = cases::meant_in(name).into_iter();
+        for (theirs, ours) in lines.iter().map(|line| String::from_utf8_lossy(line)).zip(ours.lines()) {
+            if theirs != ours && meant.next().as_deref() != Some(ours.trim_end()) {
+                wrong += &format!("{name}\nmJS:  {theirs}\nours: {ours}\n");
+            }
+        }
+        assert_eq!(ours.lines().count(), lines.len(), "{name}\n{ours}");
+        assert_eq!(meant.next(), None, "{name}");
     }
     assert!(wrong.is_empty(), "{wrong}");
 }

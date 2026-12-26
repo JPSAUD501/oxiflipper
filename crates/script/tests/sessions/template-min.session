@@ -1,0 +1,2 @@
+script modules/template.min.js
+event 100 navigation undefined
