@@ -1925,6 +1925,7 @@ dependencies = [
 name = "oxiflipper-badusb"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-oracle",
@@ -2831,6 +2832,15 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-timepiece",
+]
+
+[[package]]
+name = "oxiflipper-old-settings"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
 ]
 
 [[package]]

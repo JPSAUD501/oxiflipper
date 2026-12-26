@@ -1,0 +1,81 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+is: auto_lock_delay_ms 0
+is: auto_lock_with_pin 0
+is: display_clock 0
+is: usb_inhibit_auto_lock 0
+saved: 130C0000000000000000000000000000
+
+[all is changed]
+file: 130C4C000000000060EA000001000100
+is: auto_lock_delay_ms 60000
+is: auto_lock_with_pin 1
+is: display_clock 1
+is: usb_inhibit_auto_lock 0
+saved: 130C4C000000000060EA000001000100
+
+[more bytes than it needs]
+file: 130C4C000000000060EA000001000100AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+is: auto_lock_delay_ms 60000
+is: auto_lock_with_pin 1
+is: display_clock 1
+is: usb_inhibit_auto_lock 0
+saved: 130C4C000000000060EA000001000100
+
+[one byte less]
+file: 130C4C000000000060EA0000010001
+is: auto_lock_delay_ms 0
+is: auto_lock_with_pin 0
+is: display_clock 0
+is: usb_inhibit_auto_lock 0
+saved: 130C0000000000000000000000000000
+
+[half a header]
+file: 130C4C00
+is: auto_lock_delay_ms 0
+is: auto_lock_with_pin 0
+is: display_clock 0
+is: usb_inhibit_auto_lock 0
+saved: 130C0000000000000000000000000000
+
+[empty]
+file: 
+is: auto_lock_delay_ms 0
+is: auto_lock_with_pin 0
+is: display_clock 0
+is: usb_inhibit_auto_lock 0
+saved: 130C0000000000000000000000000000
+
+[another sum]
+file: 130C4D000000000060EA000001000100
+is: auto_lock_delay_ms 0
+is: auto_lock_with_pin 0
+is: display_clock 0
+is: usb_inhibit_auto_lock 0
+saved: 130C0000000000000000000000000000
+
+[another kind]
+file: 120C4C000000000060EA000001000100
+is: auto_lock_delay_ms 0
+is: auto_lock_with_pin 0
+is: display_clock 0
+is: usb_inhibit_auto_lock 0
+saved: 130C0000000000000000000000000000
+
+[a newer version]
+file: 130D4C000000000060EA000001000100
+is: auto_lock_delay_ms 0
+is: auto_lock_with_pin 0
+is: display_clock 0
+is: usb_inhibit_auto_lock 0
+saved: 130C0000000000000000000000000000
+
+[the official firmware]
+file: 170E000000000000000000000000000000000000
+is: auto_lock_delay_ms 0
+is: auto_lock_with_pin 0
+is: display_clock 0
+is: usb_inhibit_auto_lock 0
+saved: 130C0000000000000000000000000000
