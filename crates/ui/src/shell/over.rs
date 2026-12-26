@@ -259,6 +259,8 @@ impl<A: App> Shell<A> {
     pub(super) fn turn_off(&mut self) {
         if self.has.turn_off {
             self.quiet();
+            // Whatever has no screen is not of the one that was there, so only this ends it.
+            self.take_sides_from_program();
             self.scene = Some((Scene::Off, self.now));
         }
     }
