@@ -956,7 +956,7 @@ impl<A: App> Shell<A> {
             |shell: &Self| shell.app.place() == place && shell.app.work().is_some_and(|now| is_same(&work, &now));
         if is_over && !is_mark && !is_another && is_here(self) && self.is_wanted(&work) {
             self.go_on_with(A::stop);
-            debug_assert!(!is_here(self), "its `stop` leaves the work there");
+            debug_assert!(!is_here(self), "its `stop` leaves {} there", work.name());
         }
         is_heard
     }
