@@ -1,0 +1,12 @@
+# From one tab of home to the next: one at a time, many at once, and with the key held.
+wait 600
+press right
+wait 700
+press left
+wait 700
+press down x3
+wait 500
+press right x3
+wait 700
+hold right 900
+wait 700
