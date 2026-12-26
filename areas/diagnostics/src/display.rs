@@ -6,7 +6,7 @@ use oxiflipper_design::{
     Action, Align, Area, Canvas, Content, Detail, Icon, Ink, Key, List, Row, Text, Touch, View, Weight, step,
 };
 use oxiflipper_ports::bench::Panel;
-use oxiflipper_protocol::oxi::{DisplayTest, DisplayTestPattern, DisplayTestResult, JobFound};
+use oxiflipper_protocol::oxi::{DisplayTest, DisplayTestBias, DisplayTestPattern, DisplayTestResult, JobFound};
 use oxiflipper_ui::{Around, Both, Change, Choice as _, End, Nature, Shown, Sight, words::common};
 
 use crate::{
@@ -67,7 +67,7 @@ impl Display {
         Self { stage, pattern, size: 1, is_swapped: false, now, before: now, pictures: 0 }
     }
 
-    /// As a program wants it. There is none for a size that is none.
+    /// As a program wants it. There is none for a number that the display does not have.
     pub fn asked(asked: &DisplayTest, options: &Options) -> Option<Self> {
         let mut display = Self::new(options);
         display.pattern = match asked.pattern {
@@ -82,6 +82,15 @@ impl Display {
         if asked.contrast > 0 {
             let contrast = i32::try_from(asked.contrast).ok().filter(|contrast| *contrast <= 63)?;
             display.now.0 = oxiflipper_ui::options::Number::near(contrast);
+        }
+        if asked.ratio > 0 {
+            let is_there = |ratio: &i32| (30..=65).contains(ratio) && ratio % 5 == 0;
+            display.now.1 = oxiflipper_ui::options::Number::near(i32::try_from(asked.ratio).ok().filter(is_there)?);
+        }
+        match asked.bias {
+            DisplayTestBias::AsItIs => {}
+            DisplayTestBias::Ninth => display.now.2 = Bias::Ninth,
+            DisplayTestBias::Seventh => display.now.2 = Bias::Seventh,
         }
         Some(display)
     }

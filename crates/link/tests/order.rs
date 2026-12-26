@@ -33,7 +33,8 @@ const AREAS: Areas = Areas::NONE
     .with(Area::Apps)
     .with(Area::Screen)
     .with(Area::Tags)
-    .with(Area::Signals);
+    .with(Area::Signals)
+    .with(Area::Diagnostics);
 
 /// An [`Order`] that does not borrow.
 #[derive(Clone, Debug, PartialEq)]
@@ -884,6 +885,50 @@ fn one_job_at_a_time_and_none_forever() {
     assert_eq!(device.ask(id, 5, "signal.send", send_signal()), [Did::Start(2)]);
     device.ask(id, 6, "job.get", json!({ "job": 1 }));
     assert_eq!(device.replies(id)[2].1["problem"]["code"], "TOO_LONG");
+}
+
+/// What takes the cable or the Bluetooth radio would take the way that a program asks on.
+#[test]
+fn a_test_does_not_cut_off_who_asks_for_it_or_another_program() {
+    let usb = |lasts| ("usb.set", json!({ "role": "KEYBOARD", "lasts_ms": lasts }));
+    let radio = |operation, longest| (operation, json!({ "radio": "BLUETOOTH", "longest_ms": longest }));
+    let card = || ("card.follow", json!({ "longest_ms": 1000 }));
+    let subghz = ("radio.listen", json!({ "radio": "SUBGHZ", "kilohertz": 433_920 }));
+    let (cable, phone) = (ActorWay::Usb, ActorWay::Bluetooth);
+    let asked = [
+        (cable, usb(0), Some("INVALID"), Some("BUSY")),
+        // It comes back and reads what was found.
+        (cable, usb(1000), None, Some("BUSY")),
+        (cable, card(), Some("INVALID"), Some("BUSY")),
+        (phone, radio("radio.listen", 0), Some("INVALID"), Some("BUSY")),
+        (phone, radio("radio.listen", 1000), None, Some("BUSY")),
+        (phone, radio("radio.send", 1000), Some("INVALID"), Some("BUSY")),
+        (phone, subghz, None, None),
+    ];
+    for (way, (operation, arguments), itself, while_another) in asked {
+        for has_other in [false, true] {
+            let mut device = Device::new();
+            let paired = device.paired();
+            device.link.close(paired);
+            device.settle();
+            let apart = if way == cable { phone } else { cable };
+            let id = device.link.open(if has_other { apart } else { way }, ASKS).expect("a free place");
+            device.ask(id, 1, "hello", claude());
+            device.received(id);
+            let other = has_other.then(|| device.link.open(way, ASKS).expect("a free place"));
+            let did = device.ask(id, 2, operation, arguments.clone());
+            let problem = if has_other { while_another } else { itself };
+            match problem {
+                Some(code) => assert_eq!((&did[..], &device.replies(id)[0].1["code"]), (&[][..], &json!(code))),
+                None => assert_eq!(did, [Did::Start(1)], "{operation} {arguments} {has_other}"),
+            }
+            // Nobody is there any more.
+            if let Some(other) = other.filter(|_| problem.is_some()) {
+                device.link.close(other);
+                assert_eq!(device.ask(id, 3, operation, arguments.clone()), [Did::Start(1)]);
+            }
+        }
+    }
 }
 
 #[test]
