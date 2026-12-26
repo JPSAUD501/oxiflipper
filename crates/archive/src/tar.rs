@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::str;
-
-use oxiflipper_rescue::Path;
+use core::{ops::Range, str};
 
 use crate::Damaged;
 
 /// The size of everything in an archive is a multiple of this.
-pub(crate) const BLOCK: usize = 512;
+const BLOCK: usize = 512;
+/// The longest name that has a place in an archive: its two parts, and what goes between them.
+const LONGEST: usize = 155 + 1 + 100;
 
 /// What an archive has next. A name is a path inside of the folder where the archive goes, and never one that leads out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -21,11 +21,23 @@ pub enum Event<'a> {
     End,
 }
 
-/// Reads an archive as it comes: files and folders with short names, as Momentum and its tools make them.
+/// An [`Event`] without its name and its bytes.
+pub(crate) enum Found {
+    Folder,
+    File(u64),
+    Bytes,
+    End,
+}
+
+/// Reads an archive that is not packed, as it comes: files and folders with short names, as Momentum and its tools make
+/// them.
 pub struct Tar {
     head: [u8; BLOCK],
     count: usize,
-    name: Path,
+    /// The name of the last file or folder, with [`LONGEST`] letters at most.
+    name: [u8; LONGEST],
+    /// Where in it the name is, without what tools put around it.
+    shown: Range<usize>,
     part: TarPart,
 }
 
@@ -47,24 +59,43 @@ impl Default for Tar {
 
 impl Tar {
     pub const fn new() -> Self {
-        Self { head: [0; BLOCK], count: 0, name: Path::EMPTY, part: TarPart::Head }
+        Self { head: [0; BLOCK], count: 0, name: [0; LONGEST], shown: 0..0, part: TarPart::Head }
     }
 
     /// Takes from the start of `input` what it needs for the next event. When there is none, it took everything.
     pub fn next<'t, 'i: 't>(&'t mut self, input: &mut &'i [u8]) -> Result<Option<Event<'t>>, Damaged> {
+        let bytes = *input;
+        let found = self.step(input)?;
+        let taken = &bytes[..bytes.len() - input.len()];
+        Ok(found.map(|found| self.event(found, taken)))
+    }
+
+    /// The bytes are those that [`step`](Self::step) took for it.
+    pub(crate) fn event<'t>(&'t self, found: Found, bytes: &'t [u8]) -> Event<'t> {
+        // It was a text before it was put there.
+        let name = str::from_utf8(&self.name[self.shown.clone()]).unwrap_or_default();
+        match found {
+            Found::Folder => Event::Folder(name),
+            Found::File(size) => Event::File(name, size),
+            Found::Bytes => Event::Bytes(bytes),
+            Found::End => Event::End,
+        }
+    }
+
+    /// For [`Found::Bytes`] it takes those, and nothing else.
+    pub(crate) fn step(&mut self, input: &mut &[u8]) -> Result<Option<Found>, Damaged> {
         loop {
             match self.part {
                 TarPart::Bytes(0, filling) => {
                     self.part = TarPart::Filling(filling);
-                    return Ok(Some(Event::End));
+                    return Ok(Some(Found::End));
                 }
                 _ if input.is_empty() => return Ok(None),
                 TarPart::Bytes(left, filling) => {
                     let count = usize::try_from(left).unwrap_or(usize::MAX).min(input.len());
-                    let (now, later) = input.split_at(count);
-                    *input = later;
+                    *input = &input[count..];
                     self.part = TarPart::Bytes(left - count as u64, filling);
-                    return Ok(Some(Event::Bytes(now)));
+                    return Ok(Some(Found::Bytes));
                 }
                 TarPart::Filling(left) => {
                     let count = left.min(input.len());
@@ -89,12 +120,9 @@ impl Tar {
                         self.part = TarPart::Over;
                         continue;
                     }
-                    let (name, size) = parse(&self.head)?;
-                    self.name = name;
-                    let Some(size) = size else { return Ok(Some(Event::Folder(&self.name))) };
-                    let filling = size.next_multiple_of(BLOCK as u64) - size;
-                    self.part = TarPart::Bytes(size, filling as usize);
-                    return Ok(Some(Event::File(&self.name, size)));
+                    let Some(size) = self.parse()? else { return Ok(Some(Found::Folder)) };
+                    self.part = TarPart::Bytes(size, filling(size).len());
+                    return Ok(Some(Found::File(size)));
                 }
             }
         }
@@ -104,53 +132,54 @@ impl Tar {
     pub fn finish(&self) -> Result<(), Damaged> {
         if self.part == TarPart::Over { Ok(()) } else { Err(Damaged) }
     }
-}
 
-/// The name and the size, which only a file has.
-fn parse(head: &[u8; BLOCK]) -> Result<(Path, Option<u64>), Damaged> {
-    const PREFIX: usize = 345;
-    let sum: u64 =
-        head.iter().enumerate().map(|(at, byte)| if SUM.contains(&at) { 32 } else { u64::from(*byte) }).sum();
-    if number(&head[SUM])? != sum {
-        return Err(Damaged);
+    /// Keeps the name, and gives the size, which only a file has.
+    fn parse(&mut self) -> Result<Option<u64>, Damaged> {
+        const PREFIX: usize = 345;
+        let head = &self.head;
+        let sum: u64 =
+            head.iter().enumerate().map(|(at, byte)| if SUM.contains(&at) { 32 } else { u64::from(*byte) }).sum();
+        if number(&head[SUM])? != sum {
+            return Err(Damaged);
+        }
+        let part = |from: usize, room: usize| {
+            let bytes = &head[from..from + room];
+            &bytes[..bytes.iter().position(|byte| *byte == 0).unwrap_or(room)]
+        };
+        let prefix = if &head[257..262] == b"ustar" { part(PREFIX, 155) } else { &[] };
+        let mut length = 0;
+        for bytes in [prefix, if prefix.is_empty() { &[][..] } else { b"/" }, part(0, 100)] {
+            self.name[length..length + bytes.len()].copy_from_slice(bytes);
+            length += bytes.len();
+        }
+        let is_folder = match head[156] {
+            0 | b'0' => false,
+            b'5' => true,
+            // A link, or a name in a form that none of the tools uses.
+            _ => return Err(Damaged),
+        };
+        let size = if is_folder { None } else { Some(number(&head[124..136])?) };
+        let name = str::from_utf8(&self.name[..length]).map_err(|_| Damaged)?;
+        self.shown = inside(name, is_folder)?;
+        Ok(size)
     }
-    let text = |bytes: &'_ [u8]| -> Result<usize, Damaged> {
-        let length = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
-        str::from_utf8(&bytes[..length]).map(str::len).map_err(|_| Damaged)
-    };
-    let part = |from: usize, room: usize| {
-        let bytes = &head[from..from + room];
-        text(bytes).and_then(|length| str::from_utf8(&bytes[..length]).map_err(|_| Damaged))
-    };
-    let prefix = if &head[257..262] == b"ustar" { part(PREFIX, 155)? } else { "" };
-    let name = Path::of(&[prefix, if prefix.is_empty() { "" } else { "/" }, part(0, 100)?]).ok_or(Damaged)?;
-    let is_folder = match head[156] {
-        0 | b'0' => false,
-        b'5' => true,
-        // A link, or a name in a form that none of the tools uses.
-        _ => return Err(Damaged),
-    };
-    let size = if is_folder { None } else { Some(number(&head[124..136])?) };
-    Ok((inside(&name, is_folder)?, size))
 }
 
-/// A name without what tools put around it. One that would lead out of the folder, or that no card can have, is an error.
-fn inside(name: &str, is_folder: bool) -> Result<Path, Damaged> {
-    let name = if is_folder && (name == "/" || name == "." || name == "./") {
-        ""
-    } else {
-        name.strip_prefix("./").unwrap_or(name).trim_end_matches('/')
-    };
+/// Where the name is in this one, without what tools put around it. One that would lead out of the folder, or that no
+/// card can have, is an error.
+fn inside(name: &str, is_folder: bool) -> Result<Range<usize>, Damaged> {
+    if is_folder && matches!(name, "/" | "." | "./") {
+        return Ok(0..0);
+    }
+    let start = if name.starts_with("./") { 2 } else { 0 };
+    let name = name[start..].trim_end_matches('/');
     let is_fine = |part: &str| {
         !matches!(part, "" | "." | "..")
             && !part.contains(|letter: char| letter.is_control() || "\"*:<>?\\|".contains(letter))
             && !part.ends_with(['.', ' '])
     };
-    if is_folder && name.is_empty() || name.split('/').all(is_fine) {
-        Path::of(&[name]).ok_or(Damaged)
-    } else {
-        Err(Damaged)
-    }
+    let is_whole = is_folder && name.is_empty() || name.split('/').all(is_fine);
+    if is_whole { Ok(start..start + name.len()) } else { Err(Damaged) }
 }
 
 const SUM: core::ops::Range<usize> = 148..156;
@@ -162,8 +191,11 @@ fn number(bytes: &[u8]) -> Result<u64, Damaged> {
     if text.is_empty() { Ok(0) } else { u64::from_str_radix(text, 8).map_err(|_| Damaged) }
 }
 
-/// What comes in an archive before a file. None when the name does not fit. After the file, zeros fill its last block,
-/// and after the last one come two blocks of them.
+/// What comes in an archive before a file, or in the place of a folder, which has no size. After the file comes its
+/// [`filling`], and after the last one [`END`].
+///
+/// None is a name of more than 100 bytes. There is a place for longer ones, and Momentum does not look there: it would
+/// unpack the file under half of its name (**Read** in its `microtar.c`).
 pub fn header(name: &str, size: Option<u64>) -> Option<[u8; BLOCK]> {
     let mut head = [0; BLOCK];
     let mut put = |at: usize, room: usize, bytes: &[u8]| {
@@ -182,6 +214,15 @@ pub fn header(name: &str, size: Option<u64>) -> Option<[u8; BLOCK]> {
     head[SUM.end - 1] = b' ';
     Some(head)
 }
+
+/// What comes after a file of this size.
+pub const fn filling(size: u64) -> &'static [u8] {
+    let count = size.next_multiple_of(BLOCK as u64) - size;
+    END.split_at(count as usize).0
+}
+
+/// What comes at the end of an archive.
+pub const END: [u8; 2 * BLOCK] = [0; 2 * BLOCK];
 
 fn octal<const ROOM: usize>(mut number: u64) -> Option<[u8; ROOM]> {
     let mut text = [0; ROOM];

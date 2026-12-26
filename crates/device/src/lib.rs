@@ -20,7 +20,6 @@ mod door;
 mod facts;
 mod failure;
 mod files;
-mod md5;
 mod messages;
 mod part;
 mod path;

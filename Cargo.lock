@@ -1740,6 +1740,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-archive"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "oxiflipper-golden",
+ "oxiflipper-hash",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-area-agents"
 version = "0.1.0"
 dependencies = [
@@ -1984,6 +1994,7 @@ version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.9.1",
  "object",
+ "oxiflipper-archive",
  "oxiflipper-rescue",
  "oxiflipper-update",
 ]
@@ -2168,6 +2179,7 @@ dependencies = [
  "oxiflipper-client",
  "oxiflipper-console",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-link",
  "oxiflipper-protocol",
  "oxiflipper-storage",
@@ -2525,6 +2537,7 @@ dependencies = [
 name = "oxiflipper-hash"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-golden",
  "proptest",
  "sha2",
 ]
@@ -2610,8 +2623,10 @@ dependencies = [
 name = "oxiflipper-iconedit"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-kit",
  "oxiflipper-stage",
  "png",
@@ -2856,6 +2871,7 @@ dependencies = [
 name = "oxiflipper-packs"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
@@ -2991,6 +3007,7 @@ dependencies = [
 name = "oxiflipper-recorder"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bundle",
  "oxiflipper-client",
  "oxiflipper-golden",
  "oxiflipper-oracle",
@@ -3004,6 +3021,7 @@ name = "oxiflipper-rescue"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
+ "oxiflipper-hash",
  "oxiflipper-pretend",
  "oxiflipper-storage",
  "proptest",
@@ -3442,9 +3460,10 @@ dependencies = [
 name = "oxiflipper-update"
 version = "0.1.0"
 dependencies = [
- "miniz_oxide 0.9.1",
+ "oxiflipper-archive",
  "oxiflipper-bundle",
  "oxiflipper-files",
+ "oxiflipper-hash",
  "oxiflipper-pretend",
  "oxiflipper-rescue",
  "oxiflipper-storage",
