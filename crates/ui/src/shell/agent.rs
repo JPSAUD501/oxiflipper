@@ -129,6 +129,11 @@ impl<A: App> Shell<A> {
         self.begin_for_program(Effect::Listens, |app, device| app.open(name, file, device))
     }
 
+    /// Presses a button of the app that the program leads. It is the app that knows its buttons, and not the picture.
+    pub fn press_in_app(&mut self, press: impl FnOnce(&mut A) -> Change) -> Result<(), ProblemCode> {
+        self.begin_for_program(Effect::Sends, |app, _| Ok(press(app)))
+    }
+
     /// What the last work gave.
     pub fn found(&self) -> JobFound<'_> {
         self.app.found()

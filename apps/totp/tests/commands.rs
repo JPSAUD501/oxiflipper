@@ -50,6 +50,7 @@ fn with<R>(slot: &mut Slot, now: u32, act: impl FnOnce(&mut With<'_>) -> R) -> R
         sound: &mut Silence,
         device: &mut Still,
         hardware: &mut NoHardware,
+        room: &mut [],
     })
 }
 

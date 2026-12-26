@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-/// A color of a light.
+/// A color of a light: how much of each, from 0 to 255 of the brightness that the person chose.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Rgb {
     pub red: u8,
@@ -17,6 +17,19 @@ impl From<[u8; 3]> for Rgb {
 impl From<Rgb> for [u8; 3] {
     fn from(Rgb { red, green, blue }: Rgb) -> Self {
         [red, green, blue]
+    }
+}
+
+impl Rgb {
+    /// The light is dark, and does not say that the battery charges either.
+    pub const BLACK: Self = Self::new(0, 0, 0);
+    pub const WHITE: Self = Self::new(255, 255, 255);
+    pub const RED: Self = Self::new(255, 0, 0);
+    pub const GREEN: Self = Self::new(0, 255, 0);
+    pub const BLUE: Self = Self::new(0, 0, 255);
+
+    pub const fn new(red: u8, green: u8, blue: u8) -> Self {
+        Self { red, green, blue }
     }
 }
 

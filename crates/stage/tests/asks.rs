@@ -7,7 +7,9 @@ mod common;
 use std::cell::Cell;
 
 use oxiflipper_design::{Fit, Key, Line, Touch, Turn, View};
-use oxiflipper_kit::{About, Answer, App, Ask, Card, Change, Language, OldFile, Rights, Scene, With};
+use oxiflipper_kit::{
+    About, Answer, App, Ask, Card, Change, Clock, Hours, Language, OldFile, Order, Rights, Scene, With,
+};
 use oxiflipper_stage::{Slot, Stage};
 
 type Question = fn() -> Ask;
@@ -15,6 +17,8 @@ type Question = fn() -> Ask;
 thread_local! {
     /// What OK asks.
     static ASK: Cell<Option<Question>> = const { Cell::new(None) };
+    /// The answer that the app does not take.
+    static BAD: Cell<&'static str> = const { Cell::new("") };
 }
 
 struct Form {
@@ -45,7 +49,7 @@ impl App for Form {
     }
 
     fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {
-        self.heard.push(match answer {
+        let heard = match answer {
             Answer::Text(text) => format!("text {text}."),
             Answer::Secret(text) => format!("secret {text}."),
             Answer::Number(number) => number.to_string(),
@@ -54,7 +58,11 @@ impl App for Form {
                 format!("{} {left} {is_read}", file.as_str())
             }
             other => format!("{other:?}"),
-        });
+        };
+        if heard == BAD.get() {
+            return Change::Refused("Only A to Z and 2 to 7");
+        }
+        self.heard.push(heard);
         Change::Returned
     }
 }
@@ -101,9 +109,83 @@ fn a_number_goes_from_one_end_of_an_i32_to_the_other() {
 }
 
 #[test]
+fn an_answer_that_the_app_refuses_is_still_there_to_be_changed() {
+    let secret: Question = || Ask::Secret { title: "Key", longest: 40 };
+    let number: Question = || Ask::Number { title: "Number", least: 0, most: 99, number: 0, unit: "" };
+    let date: Question = || Ask::Date { title: "Day", date: [2026, 12, 25] };
+    // From Save back to the text, and then one letter less.
+    let shorter: &[Key] = &[Key::Up, Key::Up, Key::Up, Key::Ok, Key::Down, Key::Down, Key::Down, Key::Ok];
+    let next: &[Key] = &[Key::Up, Key::Ok];
+    for turn in [Turn::Landscape, Turn::Portrait] {
+        for (ask, typed, bad, keys, good) in [
+            (secret, "abc", "secret abc.", shorter, "secret ab."),
+            (number, "5", "5", next, "15"),
+            (date, "25/12/2026", "Date([2026, 12, 25])", &[Key::Right, Key::Up, Key::Ok], "Date([2026, 12, 26])"),
+        ] {
+            // In portrait the commands are elsewhere, and the letters of a secret are enough to see in one of them.
+            if turn == Turn::Portrait && good.starts_with("secret") {
+                continue;
+            }
+            BAD.set(bad);
+            let mut stage = asked(turn, no_files(), ask);
+            stage.type_text(typed);
+            assert!(stage.app().heard.is_empty() && stage.draw().fit() == Fit::Whole, "{bad}, {turn:?}");
+            keys.iter().for_each(|key| stage.press(*key));
+            assert_eq!(stage.app().heard, [good], "{turn:?}");
+        }
+    }
+    BAD.set("");
+}
+
+#[test]
+fn what_may_be_left_out_is_saved_empty() {
+    let ask: Question = || Ask::Optional { title: "Phone", longest: 20, text: Line::from_format(format_args!("123")) };
+    for turn in [Turn::Landscape, Turn::Portrait] {
+        let mut stage = asked(turn, no_files(), ask);
+        stage.type_text("");
+        assert_eq!(stage.app().heard, ["text ."], "{turn:?}");
+    }
+}
+
+#[test]
+fn a_day_and_a_time_are_set_as_the_person_writes_them() {
+    let date: Question = || Ask::Date { title: "Day", date: [2028, 2, 29] };
+    let time: Question = || Ask::Time { title: "Time", time: [0, 5] };
+    let heard = |ask: Question, change: fn(&mut Clock), typed: &str| {
+        let mut stage = Stage::<Form>::new(no_files(), Language::English, Turn::Portrait);
+        stage.set_clock(change);
+        ASK.set(Some(ask));
+        [Key::Ok, Key::Ok].into_iter().for_each(|key| stage.press(key));
+        stage.press(Key::Ok);
+        stage.type_text(typed);
+        stage.app().heard.clone()
+    };
+    let (leap, five) = ("Date([2028, 2, 29])", "Time([0, 5])");
+    assert_eq!(heard(date, |_| {}, "31/12/1945"), [leap, "Date([1945, 12, 31])"]);
+    assert_eq!(heard(date, |clock| clock.order = Order::MonthDayYear, "12/31/1945"), [leap, "Date([1945, 12, 31])"]);
+    assert_eq!(heard(date, |clock| clock.order = Order::YearMonthDay, "2100/02/28"), [leap, "Date([2100, 2, 28])"]);
+    // There is no such day, so nothing is saved.
+    assert_eq!(heard(date, |_| {}, "29/02/2100"), [leap]);
+    assert_eq!(heard(time, |_| {}, "23:59"), [five, "Time([23, 59])"]);
+    assert_eq!(heard(time, |_| {}, "24:00"), [five]);
+    for midnight in [0, 12] {
+        let half: fn(&mut Clock) = match midnight {
+            0 => |clock| clock.hours = Hours::Half { midnight: 0 },
+            _ => |clock| clock.hours = Hours::Half { midnight: 12 },
+        };
+        assert_eq!(heard(time, half, "12:30 AM"), [five, "Time([0, 30])"]);
+        assert_eq!(heard(time, half, "12:30 PM"), [five, "Time([12, 30])"]);
+        assert_eq!(heard(time, half, "11:30 PM"), [five, "Time([23, 30])"]);
+        assert_eq!(heard(time, half, "13:30 PM"), [five]);
+    }
+}
+
+#[test]
 fn several_files_come_in_the_order_in_which_they_were_chosen() {
     let mut slot = no_files();
-    for name in ["/ext/subghz/A.sub", "/ext/subghz/home/Garage.sub", "/ext/subghz/home/Gate.sub"] {
+    // What comes with the firmware is the first folder, and is not in the list.
+    let ours = "/ext/subghz/assets/Ours.sub";
+    for name in [ours, "/ext/subghz/A.sub", "/ext/subghz/home/Garage.sub", "/ext/subghz/home/Gate.sub"] {
         slot.put(name, name.as_bytes());
     }
     let ask: Question = || {

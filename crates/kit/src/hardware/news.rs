@@ -3,11 +3,12 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::{
-    ContactKey, NfcCard, OnBus, Part, Pin, Refusal, Request, SerialSettings,
+    ContactKey, Flaw, Led, NfcCard, OnBus, Part, Pin, Refusal, Request, SerialSettings, ccid,
     hid::Lamps,
     infrared::Signal,
-    rfid,
-    subghz::{Code, Strength},
+    nfc, rfid,
+    subghz::{Code, Quality, Strength},
+    terminal::Pressed,
 };
 
 /// What came of the hardware that the app uses, for [`App::news`](crate::App::news). An app takes what it asked for, and
@@ -20,7 +21,7 @@ pub enum News<'a> {
     Ended(Part, Ending),
     /// The part itself is gone, and all that the app did with it: the radio on top was pulled out.
     Lost(Part, Refusal),
-    /// How far something is that has an end, from 0 to 100.
+    /// How far something is that has an end, from 0 to 100: a write, or the reading of a card.
     Progress(Part, u8),
     /// A button of a remote. While it stays down the same one comes again and again.
     Infrared(Signal<'a>),
@@ -31,16 +32,16 @@ pub enum News<'a> {
     Silence(Part),
     /// A code from [`Part::SubGhz`], and how loud it was. While a remote is held the same one comes again and again.
     Code(&'a Code, Strength),
-    /// What was in a packet, and how loud it was. One that came damaged is not here.
-    Packet(&'a [u8], Strength),
+    /// What was in a packet, how loud it was, and how well it could be read. One that came damaged is not here.
+    Packet(&'a [u8], Strength, Quality),
     /// A card of 13.56 MHz is there.
     Card(NfcCard),
     /// The card, or the key, is not there any more.
     Gone(Part),
-    /// What a reader asks the card that the device is.
+    /// What a reader asks the card that the device is, in at most [`LONGEST_COMMAND`](crate::LONGEST_COMMAND) bytes.
     Asked(&'a [u8]),
     /// The field of a reader is there, on this many Hz, or it is not any more: [`Part::Nfc`] or [`Part::Rfid`]. It comes
-    /// again when the frequency is another.
+    /// again when the frequency is another. An app that answers a reader hears of it too.
     Field(Part, Option<u32>),
     /// A card of 125 kHz.
     Tag(&'a rfid::Card),
@@ -53,7 +54,7 @@ pub enum News<'a> {
     /// what its channels are.
     Bytes(Part, u8, &'a [u8]),
     /// Some bytes, or pulses, were lost here, or came damaged, on this channel. For a pin that is its number, and for a
-    /// radio 0.
+    /// radio 0. What came damaged on a serial port is a [`News::Flawed`].
     Broken(Part, u8),
     /// After the last bytes nothing came for as long as two of them take, so what came is whole. Only
     /// [`Part::Serial`] says it.
@@ -88,6 +89,69 @@ pub enum News<'a> {
     OnBus(&'a [OnBus]),
     /// What a person typed in the terminal after the name.
     Command(&'a str),
+    /// The last bit of all that the app wrote on this channel is out, and there is room again. Only [`Part::Serial`] says
+    /// it.
+    Sent(Part, u8),
+    /// A byte came damaged on this channel of [`Part::Serial`], and is not among the others. One that was lost is a
+    /// [`News::Broken`].
+    Flawed(u8, Flaw),
+    /// A card of 13.56 MHz of which not all could be read. What was read is kept, and [`Nfc::save`](crate::Nfc::save) puts
+    /// it in a file. With no trouble the reading came to its end, and the card keeps the rest to itself.
+    ReadInPart(NfcCard, Option<nfc::Trouble>),
+    /// A reader chose the card that the device is, and talks to it now. When it is gone, [`News::Field`] says so.
+    Chosen,
+    /// What a reader said to the card of [`Role::Frames`](crate::Role::Frames), just as it came, and after the answer that
+    /// was prepared for it. What sends the card to sleep comes too.
+    Frame(&'a nfc::Frame),
+    /// How one try went to write to a blank, of [`Part::Rfid`] or [`Part::ContactKey`]. The firmware goes on trying, and
+    /// [`News::Ended`] says when it is right.
+    Tried(Part, Try),
+    /// A reader took the number of the key that the device is, for [`Part::ContactKey`]. Whether it lets the person in, it
+    /// keeps to itself.
+    Served(Part),
+    /// A master gave this command to the chip of [`OneWire::be`](crate::OneWire::be), with the bytes that came after it.
+    /// They are fewer than the command takes when the master stopped before.
+    Told(u8, &'a [u8]),
+    /// The answer to the last [`News::Command`] is over before the app was done: the person pressed Ctrl+C, the computer is
+    /// gone, or the device was locked. The app stops what it did for it.
+    Interrupted,
+    /// A key in the terminal, after [`Terminal::take_keys`](crate::Terminal::take_keys).
+    Key(Pressed),
+    /// A letter that a person typed on a computer that controls the device. While a keyboard of the firmware is on the
+    /// screen the letter goes there. Enter, Escape and the arrows are never here: they are the keys of the device. It
+    /// takes no right, and comes only while the app is on the screen.
+    Typed(char),
+    /// Whether the computer at the other end sleeps, from [`Part::Usb`] or [`Part::Bluetooth`]. It is still connected. A
+    /// keyboard that presses something wakes it, when the computer lets it.
+    Asleep(Part, bool),
+    /// There is room again on this channel, after a call that did not take all: [`Part::Usb`], [`Part::Bluetooth`],
+    /// [`Part::Serial`], [`Part::Terminal`] or [`Part::Session`]. The last two have only channel 0.
+    Room(Part, u8),
+    /// The computer turned on the card of [`UsbRole::SmartCard`](crate::UsbRole::SmartCard), or started it over. What was
+    /// open or allowed on it is not any more.
+    CardOn,
+    /// What the computer asks that card, whole. [`Usb::answer_card`](crate::Usb::answer_card) is the answer. The computer
+    /// waits, and asks nothing else until then.
+    CardAsked(ccid::Command<'a>),
+    /// What the program wants that leads the app. [`Leader::answer`](crate::Leader::answer) says how it went.
+    Led(Led<'a>),
+    /// Something for the program is there to [`take`](crate::Session::take).
+    Waiting,
+}
+
+/// What came of one try to write to a blank.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Try {
+    /// Nothing is there that answers.
+    Nothing,
+    /// Something answers, and it is not what it should become. A key with a memory is left as it is then.
+    Other,
+    /// It is there, and does not take it: it may be locked, or no blank.
+    Refused,
+    /// It was taken away before the end, so it has only a part.
+    Part,
+    /// It takes longer than it does with a good blank, so maybe it is held to the wrong place.
+    Slow,
 }
 
 /// Why something is over.

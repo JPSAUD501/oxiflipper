@@ -7,9 +7,8 @@
 #![forbid(unsafe_code)]
 
 mod marks;
-mod name;
 mod sine;
 
 pub use marks::{Foot, beside};
-pub use name::{key_named, name_of_key};
+pub use oxiflipper_kit::{key_named, name_of_key};
 pub use sine::{RATE, Sine, loudness, sine};

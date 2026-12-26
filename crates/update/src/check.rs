@@ -142,7 +142,7 @@ impl Checked {
                 return Err(Reason::NotWhole);
             }
             let number = usize::from(page.number());
-            if let Some(there) = work.memory.window().as_chunks_mut::<PAGE>().0.get_mut(number)
+            if let Some(there) = work.window.as_chunks_mut::<PAGE>().0.get_mut(number)
                 && number < resident
             {
                 *there = work.page;
@@ -151,7 +151,7 @@ impl Checked {
                 return Err(Reason::Damaged);
             }
             if number + 1 == resident {
-                self.is_ours = Program::Resident.is(&work.memory.window()[..Program::RESIDENT]);
+                self.is_ours = Program::Resident.is(&work.window[..Program::RESIDENT]);
                 // Another firmware takes all of the flash. Ours keeps the theme and the store there.
                 if self.is_ours && image.end() > Page::THEME.start {
                     return Err(Reason::Outside);

@@ -169,8 +169,10 @@ impl Folder {
         }
         let ends = &self.ends[..self.count];
         let is_asked_for = ends.is_empty() || ends.iter().any(|end| name_of(entry.name, end.as_str()) != entry.name);
+        // What comes with the firmware is not what the person looks for.
+        let is_ours = entry.is_folder && !ends.is_empty() && is_same_name(entry.name, "assets");
         // A computer hides those with a dot, too.
-        if !entry.name.starts_with('.') && (entry.is_folder || is_asked_for) {
+        if !entry.name.starts_with('.') && !is_ours && (entry.is_folder || is_asked_for) {
             let window = &mut self.windows[1 - self.shown];
             let is_short = self.path.as_str().len() + 1 + entry.name.len() <= size_of_line();
             match Text::whole(entry.name).filter(|_| is_short) {

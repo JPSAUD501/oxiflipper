@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the person answers for an app: a text, a number, a file. The app never sees the keys that they press there.
+//! What the person answers for an app: a text, a number, a day, a file. The app never sees the keys that they press there.
 
 use core::fmt::Write as _;
 
@@ -9,7 +9,7 @@ use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Dial, Dialing, Icon, Key, Keyboard, LONGEST, Line, List, Message,
     Name, Picture, Row, Text, Touch, Turn, Typing, View, within,
 };
-use oxiflipper_kit::{Bytes, Language, name_of};
+use oxiflipper_kit::{Answer, Bytes, Clock, Language, When, name_of};
 use oxiflipper_ui::{Change, Shown};
 
 mod folder;
@@ -25,6 +25,8 @@ pub(crate) struct Asking {
     way: Way,
     /// The person answered, and the app did not hear it yet.
     pub given: Option<Given>,
+    /// Why the app does not take what is there, until the next key.
+    refusal: Option<Text<96>>,
 }
 
 #[expect(clippy::large_enum_variant, reason = "there is one of it, and no heap")]
@@ -39,6 +41,7 @@ enum Way {
         most: i32,
         unit: Text<16>,
     },
+    When(When),
     /// The files are in a [`Folder`] beside this, which is too large to be made anew for each question.
     Files {
         empty: Text<160>,
@@ -76,6 +79,8 @@ pub(crate) enum Given {
     /// It is in the keyboard.
     Typed,
     Number(i32),
+    Date([u16; 3]),
+    Time([u8; 2]),
     /// It is the one that is selected.
     File,
     Several,
@@ -83,7 +88,7 @@ pub(crate) enum Given {
 
 impl Asking {
     /// None is for what is no question to the person.
-    pub fn new(wish: Wish<'_>, folder: &mut Folder) -> Option<Self> {
+    pub fn new(wish: Wish<'_>, folder: &mut Folder, clock: &Clock) -> Option<Self> {
         let keyboard = |alphabet, longest: u16, text: &str, kind| {
             let new = Keyboard::new(alphabet, longest.into());
             // One that is too long to be changed here is typed again.
@@ -124,23 +129,43 @@ impl Asking {
                 folder.open(top, ends.as_slice(), None, most.into());
                 (title, Way::Files { empty: Text::of(empty) })
             }
+            Wish::Optional { title, longest, text } => {
+                let new = Keyboard::new(Alphabet::Name, longest.into()).or_nothing();
+                (title, Way::Keyboard { keyboard: new.clone().with_text(text).unwrap_or(new), kind: Kind::Text })
+            }
+            Wish::Date { title, date } => (title, Way::When(When::date(date, clock.order))),
+            Wish::Time { title, time } => (title, Way::When(When::time(time, clock))),
             Wish::Type { .. } => return None,
         };
-        Some(Self { title: Text::of(title), way, given: None })
+        Some(Self { title: Text::of(title), way, given: None, refusal: None })
     }
 
     pub fn has_files(&self) -> bool {
         matches!(self.way, Way::Files { .. })
     }
 
-    /// What was typed. It is only for the app from here on, so a secret is not kept.
-    pub fn take_typed(&mut self) -> Option<(Line, &Kind)> {
-        let Way::Keyboard { keyboard, kind } = &mut self.way else { return None };
-        let text = Line::of(keyboard.text());
-        if matches!(kind, Kind::Secret) {
-            keyboard.wipe();
+    pub fn typed(&self) -> Option<(Line, &Kind)> {
+        let Way::Keyboard { keyboard, kind } = &self.way else { return None };
+        Some((Line::of(keyboard.text()), kind))
+    }
+
+    /// The app said that this will not do. False is that there is nothing to correct, and then the question is over: the
+    /// person went back, or chose a file.
+    pub fn refuse(&mut self, why: &str) -> bool {
+        if matches!(self.given, None | Some(Given::Nothing | Given::File | Given::Several)) {
+            return false;
         }
-        Some((text, kind))
+        (self.given, self.refusal) = (None, Some(Text::of(why)));
+        match &mut self.way {
+            Way::Keyboard { keyboard, kind } => {
+                keyboard.refuse();
+                if let Kind::Name(naming) = kind {
+                    naming.is_asked = false;
+                }
+            }
+            Way::Dial { .. } | Way::When(_) | Way::Files { .. } => {}
+        }
+        true
     }
 
     /// The name that the card has to say something about.
@@ -158,6 +183,9 @@ impl Asking {
 
     pub fn touch(&mut self, folder: &mut Folder, touch: Touch, is_ok: bool, turn: Turn, now: u32) -> Change {
         let is_back = touch == Touch::Press(Key::Back);
+        if !matches!(touch, Touch::Release(_)) {
+            self.refusal = None;
+        }
         match &mut self.way {
             Way::Keyboard { keyboard, kind } => match (keyboard.touch(touch, is_ok, turn, now), kind) {
                 (Typing::Going, _) => return Change::Moved,
@@ -170,6 +198,16 @@ impl Asking {
                 (_, Ok(number)) if is_ok => self.given = Some(Given::Number(number)),
                 (Touch::Press(key) | Touch::Repeat(key), _) => {
                     dial.press(key);
+                    return Change::Moved;
+                }
+                _ => {}
+            },
+            Way::When(when) => match (touch, when.answer()) {
+                _ if is_back => self.given = Some(Given::Nothing),
+                (_, Some(Answer::Date(date))) if is_ok => self.given = Some(Given::Date(date)),
+                (_, Some(Answer::Time(time))) if is_ok => self.given = Some(Given::Time(time)),
+                (Touch::Press(key) | Touch::Repeat(key), _) => {
+                    when.press(key);
                     return Change::Moved;
                 }
                 _ => {}
@@ -190,9 +228,11 @@ impl Asking {
     pub fn show(&self, folder: &Folder, to: &mut Shown<'_>, language: Language) {
         let words = WORDS.of(language);
         let title = self.title.as_str();
+        let refusal = self.refusal.as_ref().map(Text::as_str);
         match &self.way {
             Way::Keyboard { keyboard, kind } => {
                 let taken = match kind {
+                    _ if refusal.is_some() => refusal.unwrap_or_default(),
                     Kind::Name(Naming { why: Refused::BadName, .. }) => words.bad_name,
                     _ => words.taken,
                 };
@@ -206,15 +246,28 @@ impl Asking {
                     Language::English => Line::from_format(format_args!("From {least} to {most}")),
                     Language::Portuguese => Line::from_format(format_args!("De {least} a {most}")),
                 };
-                let content = Content::Dial(Dialing {
-                    dial,
-                    unit: unit.as_str(),
-                    note: if is_in { "" } else { limits.as_str() },
-                });
-                let action = is_in.then_some(Action::press(words.save));
+                let note = if is_in { refusal.unwrap_or_default() } else { limits.as_str() };
+                let content = Content::Dial(Dialing { dial, unit: unit.as_str(), note });
+                let action = note.is_empty().then_some(Action::press(words.save));
                 to.view("number", &View { action, ..View::new(title, content) });
             }
+            Way::When(when) => {
+                let missing = if when.is_date() { words.no_day } else { words.no_time };
+                let note = if when.answer().is_some() { refusal.unwrap_or_default() } else { missing };
+                let content = Content::Dial(Dialing { dial: when.dial(), unit: "", note });
+                let action = note.is_empty().then_some(Action::press(words.save));
+                to.view("when", &View { action, ..View::new(title, content) });
+            }
             Way::Files { empty } => show_files(folder, title, empty.as_str(), to, language),
+        }
+    }
+}
+
+impl Drop for Asking {
+    /// However it ends, nothing of a secret stays here.
+    fn drop(&mut self) {
+        if let Way::Keyboard { keyboard, kind: Kind::Secret } = &mut self.way {
+            keyboard.wipe();
         }
     }
 }

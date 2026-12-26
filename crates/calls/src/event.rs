@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Reached, Touch, Turn};
-use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, NamedBy, Naming, Order, Typed, Units};
+use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, NamedBy, Naming, Order, Part, Typed, Units};
 
-use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
+use crate::{
+    hardware::Rest,
+    wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole},
+};
 
 /// How long the name of a device can be. All of ours are shorter.
 pub const LONGEST_NAME: usize = 32;
@@ -27,7 +30,7 @@ pub struct Called<'a> {
 }
 
 /// Each is a method of [`App`](oxiflipper_kit::App).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Event<'a> {
     /// The first one, and only once. `random` is where its [`Random`](oxiflipper_kit::Random) starts.
     Open {
@@ -40,14 +43,18 @@ pub enum Event<'a> {
     },
     Back,
     Answered(Answer<'a>),
+    /// What came of the hardware, for [`App::news`](oxiflipper_kit::App::news). It has a [`Told`](crate::Told).
+    News(Rest<'a>),
     Wake,
+    /// Somebody set the clock.
+    ClockSet,
+    /// The card is another one, or there is none.
+    CardChanged,
     Pause,
     /// The language is another one, or the way to hold the device. It only has to show its screen again.
     Look,
     /// The app closes, whatever it says.
     Leave,
-    /// Somebody set the clock.
-    ClockSet,
     /// The speaker needs the next samples. The answer is not a [`Said`](crate::Said), but what
     /// [`read_samples`](crate::read_samples) reads.
     Samples,
@@ -57,6 +64,17 @@ pub enum Event<'a> {
         from: u32,
         most: u8,
     },
+    /// The next pulses of the signal that the app makes with this part, at most so many. The answer is what
+    /// [`read_pulses`](crate::read_pulses) reads.
+    Pulses {
+        part: Part,
+        most: u8,
+    },
+    /// What is on the card in this file. The app is not open, and nothing but the file is there for it. The answer is what
+    /// [`read_facts`](crate::read_facts) reads.
+    Explain {
+        file: &'a str,
+    },
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).
@@ -65,16 +83,18 @@ pub enum Answer<'a> {
     Text(&'a str),
     Name(&'a str),
     File(&'a str),
-    Nothing,
-    Hex(&'a [u8]),
-    Number(i32),
     /// One of several files, and how many come after it. The app may read it while it hears of it, and not later.
     OneOf {
         file: &'a str,
         left: u16,
     },
+    Hex(&'a [u8]),
+    Number(i32),
+    Date([u16; 3]),
+    Time([u8; 2]),
     Secret(&'a str),
     Typed(Typed),
+    Nothing,
 }
 
 crosses_whole!(Called<'a> { now, language, units, name, turn, clock, battery, naming, reached, event });
@@ -84,25 +104,31 @@ crosses_as!(Event<'a> {
     1 => Touch { touch, is_ok },
     2 => Back,
     3 => Answered(answer),
-    4 => Wake,
-    5 => Pause,
-    6 => Look,
-    7 => Leave,
-    8 => ClockSet,
-    9 => Samples,
-    10 => Strokes { from, most },
+    4 => News(news),
+    5 => Wake,
+    6 => ClockSet,
+    7 => CardChanged,
+    8 => Pause,
+    9 => Look,
+    10 => Leave,
+    11 => Samples,
+    12 => Strokes { from, most },
+    13 => Pulses { part, most },
+    14 => Explain { file },
 });
 
 crosses_as!(Answer<'a> {
     0 => Text(text),
     1 => Name(name),
     2 => File(file),
-    3 => Nothing,
+    3 => OneOf { file, left },
     4 => Hex(bytes),
     5 => Number(number),
-    6 => OneOf { file, left },
-    7 => Secret(secret),
-    8 => Typed(typed),
+    6 => Date(date),
+    7 => Time(time),
+    8 => Secret(secret),
+    9 => Typed(typed),
+    10 => Nothing,
 });
 
 crosses_whole!(Typed { end, count, left_out });

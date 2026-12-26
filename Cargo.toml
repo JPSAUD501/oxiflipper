@@ -68,6 +68,7 @@ oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-synth = { path = "crates/synth" }
 oxiflipper-table = { path = "crates/table" }
 oxiflipper-theme = { path = "crates/theme" }
+oxiflipper-terminal = { path = "crates/terminal" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
 oxiflipper-trash = { path = "crates/trash" }

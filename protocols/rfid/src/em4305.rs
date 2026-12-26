@@ -153,6 +153,15 @@ impl Image {
         (image.count > 0).then_some(image)
     }
 
+    /// The words of an image as [`words`](Self::words) gives them, that which says how to send first. None when that one
+    /// does not say how many the others are.
+    pub fn of_words(config: u32, data: &[u32]) -> Option<Self> {
+        let mut image = Self { config, data: [0; DATA], count: data.len() as u8 };
+        image.data.get_mut(..data.len())?.copy_from_slice(data);
+        let is_whole = config >> 14 & 0xF == u32::from(CONFIG + image.count) && image.count > 0;
+        is_whole.then_some(image)
+    }
+
     /// Each word and its place, in the order in which they are written. The one that says how to send is the last.
     pub fn words(&self) -> impl Iterator<Item = (u8, u32)> {
         let data = self.data.into_iter().take(self.count.into());

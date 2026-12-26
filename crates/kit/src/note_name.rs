@@ -2,6 +2,8 @@
 
 use oxiflipper_design::Line;
 
+use crate::Pitch;
+
 const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 /// What a player calls a key of the piano, by its number in MIDI: 61 is "C#4".
@@ -22,4 +24,11 @@ pub fn key_named(name: &str) -> Option<u8> {
     let octave: i32 = octave.parse().ok()?;
     let key = octave.checked_add(1)?.checked_mul(12)?.checked_add(at as i32)?;
     u8::try_from(key).ok().filter(|key| *key < 128)
+}
+
+impl Pitch {
+    /// The one that a player calls this, as [`key_named`] reads it: "A4" is 440 Hz.
+    pub fn named(name: &str) -> Option<Self> {
+        key_named(name).map(Self::key)
+    }
 }

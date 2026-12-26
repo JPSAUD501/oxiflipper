@@ -3,9 +3,11 @@
 use core::{fmt::Write as _, future::Future, ops::ControlFlow};
 
 use oxiflipper_design::{Line, inside, is_same_name};
-use oxiflipper_kit::{DateTime, Entry, Over, Right, Rights, Space, Trouble};
+use oxiflipper_kit::{DateTime, Entry, Over, Right, Rights, Space, Trouble, shipped_name};
 use oxiflipper_ports::{Files as Card, Folder, Path, ROOM};
 use oxiflipper_storage::{Error, File, Place, Stamp};
+
+use crate::shipped::{Shelf, Shipped};
 
 /// The files that an app may have, as it knows them from [`oxiflipper_kit::Files`]. A name that it gives is a text from
 /// anywhere, and whoever has the files decides whether there is something of the app behind it.
@@ -51,6 +53,11 @@ pub trait Files {
     fn make_folder(&mut self, name: &str) -> impl Future<Output = Result<(), Trouble>>;
 
     fn space(&mut self) -> impl Future<Output = Result<Space, Trouble>>;
+    /// Where on the card this is, as a path from its root, for a driver that reads or writes a file by itself. Whoever has
+    /// no such place refuses it. For one that `is_written` the folders are there then.
+    fn place(&mut self, _name: &str, _is_written: bool) -> impl Future<Output = Result<Line, Trouble>> {
+        async { Err(Trouble::NotAllowed) }
+    }
 }
 
 /// What is saved comes from the app, a piece at a time.
@@ -78,6 +85,7 @@ pub struct Home<'c> {
     rights: Rights,
     /// As the app hears of it. It may always read this one.
     chosen: Option<Line>,
+    shipped: Option<Shipped>,
 }
 
 const ALL: &str = "apps_data";
@@ -94,7 +102,29 @@ impl<'c> Home<'c> {
             Some(chosen) => Some(Line::whole(chosen)?),
             None => None,
         };
-        Some(Self { card, folder: home, rights, chosen })
+        Some(Self { card, folder: home, rights, chosen, shipped: None })
+    }
+
+    /// Lets the app read what comes with it. `package` is the file that it was loaded from: `/ext/apps/Tools/totp.oxi`.
+    pub fn with_shipped(self, package: &str, shelf: Shelf) -> Option<Self> {
+        let package = Line::whole(package.strip_prefix(TOP)?.strip_prefix('/')?)?;
+        Some(Self { shipped: Some(Shipped { package, shelf }), ..self })
+    }
+
+    /// The whole path of a file that the app wants to have opened next, as [`Did::Open`](oxiflipper_calls::Did::Open) has
+    /// it: `/ext/apps_data/totp/keys.txt` for `keys.txt`. It is one that the app may read itself, and nobody knows yet
+    /// whether it is there.
+    pub fn whole(&self, file: &str) -> Result<Line, Trouble> {
+        let mut inner = Line::default();
+        let place = self.place_to_read(file, &mut inner)?;
+        let mut whole = Line::default();
+        write!(whole, "{TOP}/{}", place.rest()).map(|()| whole).map_err(|_| Trouble::BadName)
+    }
+
+    /// What comes with the app, and the name there. None is that the name is of something on the card.
+    fn shipped<'n>(&mut self, name: &'n str) -> Option<Result<(&Shipped, &mut Card<'c>, &'n str), Trouble>> {
+        let name = shipped_name(name)?;
+        Some(self.shipped.as_ref().map(|shipped| (shipped, &mut self.card, name)).ok_or(Trouble::Gone))
     }
 
     pub(crate) fn may(&self, right: Right) -> bool {
@@ -109,7 +139,7 @@ impl<'c> Home<'c> {
 
     /// Where a name of the app is on the card. There is none for what it has no right to. Without a `right` it is not the
     /// app that wants to know, but the person who chooses a file.
-    fn place<'n>(&self, name: &str, right: Option<Right>, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
+    fn path<'n>(&self, name: &str, right: Option<Right>, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
         *whole = Line::default();
         if name.starts_with('/') {
             let rest = name.strip_prefix(TOP).ok_or(Trouble::BadName)?;
@@ -139,12 +169,15 @@ impl<'c> Home<'c> {
             whole.write_str(path).map_err(|_| Trouble::BadName)?;
             return Folder::CARD.path(whole.as_str()).map_err(trouble);
         }
-        self.place(name, Some(Right::AllFiles), whole)
+        self.path(name, Some(Right::AllFiles), whole)
     }
 
     /// The same for something that is made, changed or taken away. The folder of the app and the card itself are not.
     fn place_to_change<'n>(&self, name: &str, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
-        let path = self.place(name, Some(Right::Write), whole)?;
+        if shipped_name(name).is_some() {
+            return Err(Trouble::Protected);
+        }
+        let path = self.path(name, Some(Right::Write), whole)?;
         let is_itself = path.rest().is_empty() || is_same_name(path.rest(), self.folder.as_str());
         if is_itself { Err(Trouble::BadName) } else { Ok(path) }
     }
@@ -188,19 +221,14 @@ impl<'c> Home<'c> {
 
 impl Home<'_> {
     /// The same as [`Files::list`], for the person: what they see to choose from does not depend on what the app may do.
-    pub(crate) async fn look(
-        &mut self,
-        folder: &str,
-        from: u32,
-        each: &mut dyn FnMut(Entry<'_>) -> bool,
-    ) -> Result<(), Trouble> {
-        self.list_for(folder, None, from, each).await
+    pub(crate) async fn look(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        self.list_for(folder, None, 0, each).await
     }
 
     /// Whether there is something with this name of the app.
     pub(crate) async fn has(&mut self, name: &str) -> Result<bool, Trouble> {
         let mut whole = Line::default();
-        match self.card.stat(self.place(name, None, &mut whole)?).await {
+        match self.card.stat(self.path(name, None, &mut whole)?).await {
             Ok(_) => Ok(true),
             Err(Error::NotFound) => Ok(false),
             Err(error) => Err(trouble(error)),
@@ -215,7 +243,7 @@ impl Home<'_> {
         each: &mut dyn FnMut(Entry<'_>) -> bool,
     ) -> Result<(), Trouble> {
         let mut whole = Line::default();
-        let place = self.place(folder, right, &mut whole)?;
+        let place = self.path(folder, right, &mut whole)?;
         let is_home = is_same_name(place.rest(), self.folder.as_str());
         let found = self.card.list(place, Place::at(from), |listed| {
             let entry = Entry {
@@ -237,10 +265,18 @@ impl Home<'_> {
 
 impl Files for Home<'_> {
     async fn list(&mut self, folder: &str, from: u32, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        if let Some(shipped) = self.shipped(folder) {
+            let (shipped, card, folder) = shipped?;
+            return shipped.list(card, folder, from, each).await;
+        }
         self.list_for(folder, Some(Right::AllFiles), from, each).await
     }
 
     async fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {
+        if let Some(shipped) = self.shipped(name) {
+            let (shipped, card, name) = shipped?;
+            return shipped.read(card, name, from, into).await;
+        }
         let mut whole = Line::default();
         let mut file = self.card.open(self.place_to_read(name, &mut whole)?).await.map_err(trouble)?;
         self.card.read(&mut file, from.into(), into).await.map_err(trouble)
@@ -265,6 +301,10 @@ impl Files for Home<'_> {
     }
 
     async fn size(&mut self, name: &str) -> Result<u32, Trouble> {
+        if let Some(shipped) = self.shipped(name) {
+            let (shipped, card, name) = shipped?;
+            return shipped.size(card, name).await;
+        }
         let mut whole = Line::default();
         let info = self.card.stat(self.place_to_read(name, &mut whole)?).await.map_err(trouble)?;
         if info.is_folder { Err(Trouble::BadName) } else { Ok(u32::try_from(info.size).unwrap_or(u32::MAX)) }
@@ -350,7 +390,7 @@ impl Files for Home<'_> {
     async fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
         let mut whole = Line::default();
         // Its own folder may be missing too.
-        let place = self.place(name, Some(Right::Write), &mut whole)?;
+        let place = self.path(name, Some(Right::Write), &mut whole)?;
         if place.rest().is_empty() {
             return Ok(());
         }
@@ -365,6 +405,17 @@ impl Files for Home<'_> {
         let found = self.card.space().await.map_err(trouble)?;
         Ok(Space { total: found.total, free: found.free })
     }
+
+    async fn place(&mut self, name: &str, is_written: bool) -> Result<Line, Trouble> {
+        let mut whole = Line::default();
+        if is_written {
+            let place = self.place_to_change(name, &mut whole)?;
+            self.make_way_to(place).await?;
+        } else {
+            self.place_to_read(name, &mut whole)?;
+        }
+        Ok(whole)
+    }
 }
 
 /// None is what a file gets when nobody knows the time, or a date that no calendar has.
@@ -374,7 +425,7 @@ fn date(stamp: Stamp) -> Option<DateTime> {
     date.filter(|_| stamp != Stamp::EARLIEST)
 }
 
-fn trouble(error: Error) -> Trouble {
+pub(crate) fn trouble(error: Error) -> Trouble {
     match error {
         Error::Gone | Error::Unknown => Trouble::NoCard,
         Error::Full | Error::FolderFull | Error::TooLarge | Error::NoLog => Trouble::Full,

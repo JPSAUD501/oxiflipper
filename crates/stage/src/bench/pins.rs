@@ -1,23 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_kit::{
-    Ban, BitShape, By, Drive, I2c, Lasts, Missing, Nature, News, OneWire, PULSES, Part, Pin, Pins, Power, Pull,
-    Refusal, Right, Serial, SerialPort, SerialSettings, Shift, Spi, SpiSettings,
+    Ban, BitShape, By, Drive, I2C_STEPS, I2c, I2cAddress, I2cStep, Lasts, Missing, Nature, News, ON_BUS, OneWire,
+    PULSES, Parity, Part, Pin, Pins, Power, Pull, Refusal, Right, Serial, SerialPort, SerialSettings, Shift, Spi,
+    SpiSettings, Which, WireChip, WireTalk,
+    ibutton::{Chip, Rom, Speed},
     signal::{Level, Pulse},
 };
 
-use super::{Act, Does, Hears, PinDoes, PinUse, Tools, length};
+use super::{Act, Does, Hears, Open, PinDoes, PinUse, Tools, length};
 
 impl Tools<'_> {
     /// Whether this part can have the pin.
-    fn check_pin(&self, pin: Pin, part: Part) -> Result<(), Refusal> {
+    pub(super) fn check_pin(&self, pin: Pin, part: Part) -> Result<(), Refusal> {
         match self.bench.pins.get(&pin) {
             Some(with) if with.by != part => Err(Refusal::InUse(By::App(with.by))),
             _ => Ok(()),
         }
     }
 
-    fn give(&mut self, pin: Pin, by: Part, does: PinDoes) {
+    pub(super) fn give(&mut self, pin: Pin, by: Part, does: PinDoes) {
         self.bench.pins.insert(pin, PinUse { by, does });
     }
 
@@ -98,7 +100,7 @@ impl Pins for Tools<'_> {
             Some(PinDoes::Watches(pull) | PinDoes::Hears(pull)) => {
                 Ok(outside.unwrap_or(if pull == Pull::Up { Level::High } else { Level::Low }))
             }
-            Some(PinDoes::Bus { .. }) | None => Err(Refusal::NotPossible),
+            Some(PinDoes::Bus { .. } | PinDoes::Mirrors) | None => Err(Refusal::NotPossible),
         }
     }
 
@@ -232,7 +234,49 @@ impl I2c for Tools<'_> {
     }
 
     fn exchange(&mut self, address: u8, write: &[u8], read: &mut [u8]) -> Result<(), Refusal> {
-        self.ask_bus(Part::I2c, &[&[address], write].concat(), read)
+        I2c::steps(self, I2cAddress::Short(address), &mut [I2cStep::Write(write), I2cStep::Read(read)])
+    }
+
+    fn steps(&mut self, address: I2cAddress, steps: &mut [I2cStep<'_>]) -> Result<(), Refusal> {
+        let (mut written, mut read) = (0, 0);
+        for step in &*steps {
+            match step {
+                I2cStep::Write(bytes) => written += bytes.len(),
+                I2cStep::Read(into) => read += into.len(),
+            }
+        }
+        let is_short = written <= ON_BUS && read <= ON_BUS && (1..=I2C_STEPS).contains(&steps.len());
+        if !is_short || !address.is_possible() {
+            return Err(Refusal::NotPossible);
+        }
+        let called = match address {
+            I2cAddress::Short(address) => vec![address],
+            // As it goes over the wires.
+            I2cAddress::Long(address) => vec![0xF0 | (address >> 8 << 1) as u8, address as u8],
+        };
+        // What the chip hears between two answers.
+        let mut said = called.clone();
+        let mut rest = steps.iter_mut().peekable();
+        while let Some(step) = rest.next() {
+            let mut into = match step {
+                I2cStep::Write(bytes) => {
+                    said.extend(*bytes);
+                    if rest.peek().is_none() {
+                        self.ask_bus(Part::I2c, &said, &mut [])?;
+                    }
+                    continue;
+                }
+                I2cStep::Read(into) => vec![into],
+            };
+            while let Some(I2cStep::Read(more)) = rest.next_if(|step| matches!(step, I2cStep::Read(_))) {
+                into.push(more);
+            }
+            let mut answer = vec![0; into.iter().map(|into| into.len()).sum()];
+            self.ask_bus(Part::I2c, &said, &mut answer)?;
+            into.into_iter().flat_map(|into| into.iter_mut()).zip(answer).for_each(|(into, byte)| *into = byte);
+            said.clone_from(&called);
+        }
+        Ok(())
     }
 
     fn overhear(&mut self) -> Result<(), Refusal> {
@@ -282,40 +326,72 @@ impl Tools<'_> {
         self.open_bus(Part::Spi, &pins, Some(does))
     }
 
-    fn open_port(&mut self, port: SerialPort, settings: SerialSettings, talks: bool) -> Result<(), Refusal> {
-        if !(1..=4_000_000).contains(&settings.baud) {
+    fn open_port(&mut self, port: SerialPort, open: Open) -> Result<(), Refusal> {
+        if !open.settings.is_possible(port) {
             return Err(Refusal::NotPossible);
         }
-        let mut pins = port.pins();
-        if settings.is_swapped {
-            pins.reverse();
+        let pins = pins_of(port, open);
+        self.open_bus(Part::Serial, &pins, open.talks.then_some(Does::Drives))?;
+        if let Some(before) = self.bench.ports.insert(port, open) {
+            let before = pins_of(port, before);
+            self.bench.pins.retain(|pin, with| with.by != Part::Serial || pins.contains(pin) || !before.contains(pin));
         }
-        self.open_bus(Part::Serial, if talks { &pins } else { &pins[1..] }, talks.then_some(Does::Drives))?;
-        self.bench.ports.insert(port, talks);
         Ok(())
     }
 }
 
+fn pins_of(port: SerialPort, open: Open) -> Vec<Pin> {
+    let mut pins = port.pins();
+    if open.settings.is_swapped {
+        pins.reverse();
+    }
+    let [talks, hears] = pins;
+    let turns = open.settings.turns.map(|(pin, _)| pin);
+    [open.talks.then_some(talks), open.hears.then_some(hears), turns].into_iter().flatten().collect()
+}
+
 impl Serial for Tools<'_> {
     fn listen(&mut self, port: SerialPort, settings: SerialSettings) -> Result<(), Refusal> {
-        self.open_port(port, settings, false)
+        // Nobody else drives the chip of the line, and the app does not here.
+        let settings = SerialSettings { turns: None, ..settings };
+        self.open_port(port, Open { hears: true, talks: false, settings })
     }
 
     fn open(&mut self, port: SerialPort, settings: SerialSettings) -> Result<(), Refusal> {
-        self.open_port(port, settings, true)
+        self.open_port(port, Open { hears: true, talks: true, settings })
+    }
+
+    fn talk(&mut self, port: SerialPort, settings: SerialSettings) -> Result<(), Refusal> {
+        self.open_port(port, Open { hears: false, talks: true, settings })
     }
 
     fn write(&mut self, port: SerialPort, bytes: &[u8]) -> Result<usize, Refusal> {
-        if self.bench.ports.get(&port) != Some(&true) {
+        let Some(Open { settings, .. }) = self.bench.ports.get(&port).copied().filter(|open| open.talks) else {
             return Err(Refusal::NotAllowed(Ban::Key));
+        };
+        if bytes.is_empty() {
+            return Ok(0);
         }
+        let sent = News::Sent(Part::Serial, port.channel());
+        // It goes after what is still on its way.
+        let last = self.bench.later.iter().position(|(_, news)| *news == sent).map(|at| self.bench.later.remove(at).0);
+        let begins = last.unwrap_or(self.now);
+        // The start, and at least one stop.
+        let bits = 2 + u64::from(settings.data.count()) + u64::from(settings.parity != Parity::None);
+        let time = (bytes.len() as u64 * bits * 1000).div_ceil(settings.baud.into());
+        self.bench.later.push((begins + time as u32, sent));
         self.bench.log(self.now, Act::Sends(Part::Serial, port.channel(), bytes.to_vec()));
         Ok(bytes.len())
     }
 
     fn close(&mut self, port: SerialPort) {
-        self.bench.ports.remove(&port);
-        self.bench.pins.retain(|pin, with| with.by != Part::Serial || !port.pins().contains(pin));
+        let Some(open) = self.bench.ports.remove(&port) else { return };
+        let pins = pins_of(port, open);
+        self.bench.pins.retain(|pin, with| with.by != Part::Serial || !pins.contains(pin));
+        self.bench.forget_sent();
+        if !self.bench.ports.values().any(|open| open.talks) {
+            self.bench.end(Part::Serial, self.now);
+        }
         if self.bench.ports.is_empty() {
             self.bench.drop(Part::Serial, self.now);
         }
@@ -324,10 +400,13 @@ impl Serial for Tools<'_> {
 
 impl OneWire for Tools<'_> {
     fn open(&mut self, pin: Pin) -> Result<(), Refusal> {
-        self.open_bus(Part::OneWire, &[pin], None)
+        self.open_wire(pin, None)
     }
 
     fn exchange(&mut self, write: &[u8], read: &mut [u8]) -> Result<(), Refusal> {
+        if write.len().max(read.len()) > ON_BUS {
+            return Err(Refusal::NotPossible);
+        }
         self.ask_bus(Part::OneWire, write, read)
     }
 
@@ -338,6 +417,68 @@ impl OneWire for Tools<'_> {
         }
         let at = after.and_then(|after| self.bench.chips.iter().position(|chip| *chip == after));
         Ok(self.bench.chips.get(at.map_or(0, |at| at + 1)).copied())
+    }
+
+    fn talk(&mut self, how: WireTalk, write: &[u8], read: &mut [u8]) -> Result<(), Refusal> {
+        if how.pause > WireTalk::LONGEST_PAUSE {
+            return Err(Refusal::NotPossible);
+        }
+        if how != WireTalk::default() {
+            self.bench.log(self.now, Act::TalksOnWire(how));
+        }
+        match self.ask_bus(Part::OneWire, write, read) {
+            Err(Refusal::Missing(Missing::Chip)) if !how.has_reset => Ok(()),
+            done => done,
+        }
+    }
+
+    fn bit(&mut self, bit: bool, speed: Speed) -> Result<bool, Refusal> {
+        self.bench.log(self.now, Act::Bit(bit, speed));
+        let mut seen = [1];
+        match self.ask_bus(Part::OneWire, &[bit.into()], &mut seen) {
+            Ok(()) | Err(Refusal::Missing(Missing::Chip)) => Ok(bit && seen[0] & 1 == 1),
+            Err(refusal) => Err(refusal),
+        }
+    }
+
+    fn next_of(&mut self, which: Which, after: Option<[u8; 8]>) -> Result<Option<[u8; 8]>, Refusal> {
+        let first = OneWire::next(self, None)?;
+        let after = after.filter(|after| self.bench.chips.contains(after));
+        let is_wanted = |chip: &[u8; 8]| match which {
+            Which::All => true,
+            Which::Family(family) => chip[0] == family,
+            Which::Alarmed => self.bench.alarmed.contains(chip),
+        };
+        let rest = self.bench.chips.iter().skip_while(|chip| **chip != after.or(first).unwrap_or_default());
+        Ok(rest.skip(after.is_some().into()).copied().find(is_wanted))
+    }
+
+    fn be(&mut self, pin: Pin, chip: WireChip<'_>) -> Result<(), Refusal> {
+        let WireChip { number, knows_overdrive, commands } = chip;
+        let chip = Chip::new(Rom(number), knows_overdrive, commands).ok_or(Refusal::NotPossible)?;
+        self.open_wire(pin, Some(chip))
+    }
+
+    fn answer(&mut self, code: u8, says: &[u8]) -> Result<(), Refusal> {
+        let chip = self.bench.chip.as_mut().ok_or(Refusal::NotAllowed(Ban::Key))?;
+        if !chip.say(code, says) {
+            return Err(Refusal::NotPossible);
+        }
+        self.bench.log(self.now, Act::AnswersCommand(code, says.to_vec()));
+        Ok(())
+    }
+}
+
+impl Tools<'_> {
+    /// Takes the place of what was on the wire before, once it is known that it can.
+    fn open_wire(&mut self, pin: Pin, chip: Option<Chip>) -> Result<(), Refusal> {
+        let nature = if chip.is_some() { Nature::Serves } else { Nature::Listens };
+        self.check(Part::OneWire, Right::Pins, nature)?;
+        self.check_pin(pin, Part::OneWire)?;
+        self.bench.drop(Part::OneWire, self.now);
+        self.open_bus(Part::OneWire, &[pin], chip.is_some().then_some(Does::Own))?;
+        self.bench.chip = chip;
+        Ok(())
     }
 }
 

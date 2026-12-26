@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_terminal::{Key, Pressed, trim};
+
 use crate::{
-    arguments::trim,
     history::History,
-    keys::Key,
     page::Page,
     table::{Command, List},
 };
@@ -333,7 +333,10 @@ impl Console {
     }
 
     /// True when there is a line to run.
-    pub fn key(&mut self, all: &'static List, key: Key) -> bool {
+    pub fn key(&mut self, all: &'static List, Pressed { key, held }: Pressed) -> bool {
+        // With Alt these mean something else in other command lines, and nothing here.
+        let is_typed = matches!(key, Key::Letter(_) | Key::Enter | Key::Tab | Key::Backspace);
+        let key = if is_typed && held.alt || key == Key::Tab && held.shift { Key::Unknown } else { key };
         if let Some(menu) = self.menu {
             match key {
                 Key::Enter => {
@@ -345,7 +348,7 @@ impl Console {
                     self.close_menu();
                     return false;
                 }
-                Key::Up | Key::Down | Key::Left | Key::Right | Key::Tab => {
+                Key::Up | Key::Down | Key::Left | Key::Right | Key::Tab if !held.ctrl => {
                     self.walk_menu(menu, key);
                     return false;
                 }
@@ -353,15 +356,38 @@ impl Console {
             }
         }
         match key {
-            Key::Letter(letter) => self.insert(letter),
-            Key::Enter => return self.enter(),
-            Key::Stop => {
+            Key::Letter('c') if held.ctrl => {
                 self.forget_line();
                 self.say_text("^C");
                 self.prompt();
             }
+            Key::Letter('l') if held.ctrl => {
+                self.say_text("\x1b[2J\x1b[3J\x1b[1;1H");
+                self.say_prompt();
+                self.say(Piece::Line { from: 0, to: self.length });
+                self.say_column(self.cursor);
+            }
+            // Many terminals send this for Ctrl+Backspace.
+            Key::Letter('w') if held.ctrl => {
+                self.remove(self.word_start(), self.cursor);
+                self.say_column(self.cursor);
+                self.say(Piece::Line { from: self.cursor, to: self.length });
+                self.say_text(TO_LINE_END);
+                self.say_column(self.cursor);
+            }
+            Key::Letter(_) if held.ctrl => {}
+            Key::Letter(letter) => self.insert(letter),
+            Key::Enter => return self.enter(),
             Key::Up => self.look_back(self.back + 1),
             Key::Down if self.back > 0 => self.look_back(self.back - 1),
+            Key::Left if held.ctrl => {
+                self.cursor = self.word_start();
+                self.say_column(self.cursor);
+            }
+            Key::Right if held.ctrl => {
+                self.cursor = self.word_end();
+                self.say_column(self.cursor);
+            }
             Key::Left if self.cursor > 0 => {
                 self.cursor = self.before();
                 self.say_move(1, b'D');
@@ -369,14 +395,6 @@ impl Console {
             Key::Right if self.cursor < self.length => {
                 self.cursor = self.behind();
                 self.say_move(1, b'C');
-            }
-            Key::WordLeft => {
-                self.cursor = self.word_start();
-                self.say_column(self.cursor);
-            }
-            Key::WordRight => {
-                self.cursor = self.word_end();
-                self.say_column(self.cursor);
             }
             Key::Home => {
                 self.cursor = 0;
@@ -396,21 +414,9 @@ impl Console {
                 self.say_rest();
             }
             Key::Backspace | Key::Delete => self.say_text(BELL),
-            Key::EraseWord => {
-                self.remove(self.word_start(), self.cursor);
-                self.say_column(self.cursor);
-                self.say(Piece::Line { from: self.cursor, to: self.length });
-                self.say_text(TO_LINE_END);
-                self.say_column(self.cursor);
-            }
-            Key::Clear => {
-                self.say_text("\x1b[2J\x1b[3J\x1b[1;1H");
-                self.say_prompt();
-                self.say(Piece::Line { from: 0, to: self.length });
-                self.say_column(self.cursor);
-            }
             Key::Tab => self.open_menu(all),
-            Key::Down | Key::Left | Key::Right | Key::Escape | Key::Other => {}
+            Key::Down | Key::Left | Key::Right | Key::Escape => {}
+            Key::Insert | Key::PageUp | Key::PageDown | Key::Function(_) | Key::Unknown => {}
         }
         false
     }

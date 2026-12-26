@@ -106,7 +106,30 @@ fn a_page_that_the_app_hears_is_the_same_here_and_so_is_its_file() {
     }
 }
 
-/// Upstream's own decoder would save it so. An older one did not say the speed, and the app keeps no registers until the
+/// The decoder that Momentum has in its firmware (`subghz/pages`) writes the same fields, and reads ours.
+#[test]
+fn a_file_of_the_firmware_opens_here_and_ours_there() {
+    let firmware = oxiflipper_golden::open("subghz/pages");
+    let app = golden();
+    for case in firmware.cases().iter().filter(|case| case.find("saved").is_some()) {
+        let signal = signals(&app).find(|signal| signal.name() == case.name()).expect("it is the same signal");
+        let [heard] = &hear(&signal.pulses("pulses"))[..] else { panic!("{} is one page", case.name()) };
+        let radio = b"Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 439987500\n\
+            Preset: FuriHalSubGhzPresetOok650Async\n";
+        let theirs = open(&[radio, &case.quoted("file")[..]].concat()).expect("it is a good file");
+        assert_eq!(theirs.page.page().call, heard.page().call, "{}", case.name());
+        assert_eq!(text(&theirs.page.page()), text(&heard.page()), "{}", case.name());
+
+        // Momentum opened the file of the app, and wrote what it had read of it. Where a sender put the end of a line
+        // into that file, ours has a space.
+        if !text(&heard.page()).contains(&b'\n') {
+            let ours = write(PageFile::new(heard.page(), FREQUENCY, &fm95()).lines());
+            assert!(ours.ends_with(&case.quoted("saved")), "{}", case.name());
+        }
+    }
+}
+
+/// An older decoder of upstream did not say the speed, and the app keeps no registers until the
 /// person chose a preset.
 #[test]
 fn an_older_file_and_one_of_upstream_are_opened() {

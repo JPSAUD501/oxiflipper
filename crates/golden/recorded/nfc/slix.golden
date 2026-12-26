@@ -1,0 +1,14 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[SLIX]
+features: eas
+
+[SLIX-L]
+features: privacy destroy eas
+
+[SLIX-S]
+features: read write privacy destroy eas
+
+[SLIX2]
+features: read write privacy destroy eas signature protection info

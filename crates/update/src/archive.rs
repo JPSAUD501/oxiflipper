@@ -20,7 +20,7 @@ pub async fn read_archive<B: Blocks>(
 ) -> Result<(), Reason> {
     let mut file = files.open(path).await.map_err(Reason::reading)?;
     let mut archive = Archive::new(path);
-    let Workspace { memory, input, .. } = work;
+    let Workspace { window, input, .. } = work;
     let mut at = 0;
     loop {
         let count = files.read(&mut file, at, input).await.map_err(Reason::reading)?;
@@ -29,7 +29,7 @@ pub async fn read_archive<B: Blocks>(
         }
         at += count as u64;
         let mut packed = &input[..count];
-        while let Some(event) = archive.next(&mut packed, memory).map_err(|_| Reason::Damaged)? {
+        while let Some(event) = archive.next(&mut packed, window).map_err(|_| Reason::Damaged)? {
             sink.take(files, event).await?;
         }
     }

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Space, Trouble};
+use oxiflipper_kit::{Block, Crypt, Deed, Entry, Fact, Glow, LogLevel, NoKey, Over, Part, Rgb, Space, Trouble};
 
-use crate::device::Beats;
-use crate::sound::Tune;
-use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
+use crate::{
+    device::Beats,
+    hardware::Rest,
+    sound::Tune,
+    wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole},
+};
 
 /// What an app asks for while it works, and waits for. A name is as [`Files`](oxiflipper_kit::Files) has it. A new area
 /// brings a new case, and [`VERSION`](crate::VERSION) goes up with it.
@@ -31,17 +34,6 @@ pub enum Request<'a> {
     Piece(&'a [u8]),
     /// That was all of it.
     Keep,
-    Rename {
-        name: &'a str,
-        to: &'a str,
-    },
-    Delete {
-        name: &'a str,
-    },
-    /// The answer has the size, as a `u32`.
-    Size {
-        name: &'a str,
-    },
     /// Writes over what is there. The answer has how many of the bytes that was, as a `u16`.
     Write {
         name: &'a str,
@@ -53,9 +45,43 @@ pub enum Request<'a> {
         name: &'a str,
         bytes: &'a [u8],
     },
+    /// Puts a part of another file at the end of this one. The answer has how much that was, as a `u16`.
+    AddFrom {
+        name: &'a str,
+        from: &'a str,
+        at: u32,
+        most: u16,
+    },
+    /// Does a part of making a file longer, with zeros, up to this size. The answer has how long it is now, as a `u32`.
+    Lengthen {
+        name: &'a str,
+        size: u32,
+    },
+    /// Takes away what a file has after this size.
+    Shorten {
+        name: &'a str,
+        size: u32,
+    },
     Replace {
         name: &'a str,
         to: &'a str,
+    },
+    Rename {
+        name: &'a str,
+        to: &'a str,
+    },
+    Delete {
+        name: &'a str,
+    },
+    /// The answer has the size, as a `u32`.
+    Size {
+        name: &'a str,
+    },
+    /// The answer has a [`Space`].
+    Space,
+    /// Fine for one that is there.
+    MakeFolder {
+        name: &'a str,
     },
     /// These notes in the place of what is heard now. The answer has how many were taken, as a `u8`.
     Play(Tune<'a>),
@@ -83,32 +109,58 @@ pub enum Request<'a> {
         most: u16,
     },
     Tell(Deed),
-    /// Does a part of making a file longer, with zeros, up to this size. The answer has how long it is now, as a `u32`.
-    Lengthen {
-        name: &'a str,
-        size: u32,
+    /// The answer has a text, or none.
+    Fact(Fact),
+    /// The answer has the [`BatteryDetails`](oxiflipper_kit::BatteryDetails), or none.
+    BatteryDetails,
+    /// The answer has the [`Modules`](oxiflipper_kit::Modules).
+    Modules,
+    /// The answer has the time in microseconds, as a `u32` that goes round.
+    Micros,
+    /// The answer has nothing.
+    Log {
+        level: LogLevel,
+        text: &'a str,
     },
-    /// Fine for one that is there.
-    MakeFolder {
-        name: &'a str,
+    /// The answer has the last level that gets into the log, or none.
+    LogLevel,
+    /// The answer has the key, or [`NoKey`].
+    OwnKey,
+    /// The answer has the blocks after it, or [`NoKey`].
+    UseSlot {
+        slot: u8,
+        crypt: Crypt,
+        start: Block,
+        /// Of whole ones, [`BLOCKS`] at the most.
+        blocks: &'a [u8],
     },
-    /// Takes away what a file has after this size.
-    Shorten {
-        name: &'a str,
-        size: u32,
-    },
-    /// Puts a part of another file at the end of this one. The answer has how much that was, as a `u16`.
-    AddFrom {
-        name: &'a str,
-        from: &'a str,
-        at: u32,
-        most: u16,
-    },
-    /// The answer has a [`Space`].
-    Space,
+    /// Ends all that the app does with this part of the hardware. This one and those after it are answered with
+    /// [`put_answer`](crate::put_answer).
+    Stop(Part),
+    /// See [`Hardware::keep_sending`](oxiflipper_kit::Hardware::keep_sending).
+    KeepSending(Part),
+    /// It has an [`OnAir`](crate::OnAir).
+    OnAir(Rest<'a>),
+    /// It has an [`NfcRequest`](crate::NfcRequest).
+    Nfc(Rest<'a>),
+    /// It has an [`RfidUse`](crate::RfidUse).
+    Rfid(Rest<'a>),
+    /// It has a [`KeyUse`](crate::KeyUse).
+    ContactKey(Rest<'a>),
+    /// It has a [`WireUse`](crate::WireUse).
+    OneWire(Rest<'a>),
+    /// It has a [`Wired`](crate::Wired).
+    Wired(Rest<'a>),
+    /// It has an [`OnBluetooth`](crate::OnBluetooth).
+    Bluetooth(Rest<'a>),
+    /// It has a [`Computer`](crate::Computer).
+    Computer(Rest<'a>),
 }
 
-/// How the answer to each of them starts.
+/// How many blocks one [`Request::UseSlot`] has at the most.
+pub const BLOCKS: usize = 16;
+
+/// How the answer to each of them starts, but for those of the hardware.
 pub type Reply = Result<(), Trouble>;
 
 crosses_as!(Request<'a> {
@@ -117,27 +169,45 @@ crosses_as!(Request<'a> {
     2 => Save { name, over },
     3 => Piece(bytes),
     4 => Keep,
-    5 => Rename { name, to },
-    6 => Delete { name },
-    7 => Size { name },
-    8 => Write { name, at, bytes },
-    9 => Add { name, bytes },
+    5 => Write { name, at, bytes },
+    6 => Add { name, bytes },
+    7 => AddFrom { name, from, at, most },
+    8 => Lengthen { name, size },
+    9 => Shorten { name, size },
     10 => Replace { name, to },
-    11 => Play(tune),
-    12 => PlayNext(tune),
-    13 => Stream { rate },
-    14 => Silence,
-    15 => Light(glow),
-    16 => Blink { color, milliseconds },
-    17 => Vibrate(beats),
-    18 => Backlight(percent),
-    19 => RandomBytes { most },
-    20 => Tell(deed),
-    21 => Lengthen { name, size },
-    22 => MakeFolder { name },
-    23 => Shorten { name, size },
-    24 => AddFrom { name, from, at, most },
-    25 => Space,
+    11 => Rename { name, to },
+    12 => Delete { name },
+    13 => Size { name },
+    14 => Space,
+    15 => MakeFolder { name },
+    16 => Play(tune),
+    17 => PlayNext(tune),
+    18 => Stream { rate },
+    19 => Silence,
+    20 => Light(glow),
+    21 => Blink { color, milliseconds },
+    22 => Vibrate(beats),
+    23 => Backlight(percent),
+    24 => RandomBytes { most },
+    25 => Tell(deed),
+    26 => Fact(fact),
+    27 => BatteryDetails,
+    28 => Modules,
+    29 => Micros,
+    30 => Log { level, text },
+    31 => LogLevel,
+    32 => OwnKey,
+    33 => UseSlot { slot, crypt, start, blocks },
+    34 => Stop(part),
+    35 => KeepSending(part),
+    36 => OnAir(ask),
+    37 => Nfc(ask),
+    38 => Rfid(ask),
+    39 => ContactKey(ask),
+    40 => OneWire(ask),
+    41 => Wired(ask),
+    42 => Bluetooth(ask),
+    43 => Computer(ask),
 });
 
 crosses_whole!(Space { total, free });
@@ -155,6 +225,10 @@ crosses_as!(Trouble {
     7 => NotAllowed,
     8 => InUse,
 });
+
+crosses_as!(Crypt { 0 => Encrypt, 1 => Decrypt });
+
+crosses_as!(NoKey { 0 => Empty, 1 => Silent });
 
 crosses_whole!(Entry<'a> { name, is_folder, size, changed, place });
 

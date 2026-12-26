@@ -74,6 +74,11 @@ pub struct Opening<'a> {
 }
 
 impl<'a> Opening<'a> {
+    /// The folder of its files, which says which one it is.
+    pub fn folder(&self) -> &'a str {
+        self.folder.as_str()
+    }
+
     /// What it takes while it is open.
     pub fn memory(&self) -> Layout {
         self.memory

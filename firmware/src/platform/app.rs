@@ -25,14 +25,15 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_calls::LONGEST_NAME;
 use oxiflipper_design::Turn;
 use oxiflipper_kit::{
-    BEATS, Battery, DateTime, Deed, Device, Glow, Hours, Language, Naming, NoRandom, Order, Rgb, Units, bluetooth::Name,
+    BEATS, Battery, DateTime, Deed, Device, Glow, Hours, Language, LogLevel, Naming, NoRandom, Order, Rgb, Units,
+    bluetooth::Name,
 };
 use oxiflipper_ports::{
     Clock,
     mods::{Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Bell, Counters, Door, Guest, Keeper, Machine, Numbers, Opening, Sorter, Visit, World, apart, run,
+    Bell, Counters, Door, Guest, Keeper, Machine, Numbers, Opening, Slots, Sorter, Visit, World, apart, run,
 };
 use oxiflipper_services::{glow, log::Level};
 
@@ -260,7 +261,7 @@ impl Machine for &'static Host {
                 .ok_or(TOO_BIG)?;
         let Sounds { voice, samples } = &*sounds;
         let body = Body::new(host);
-        let hands = Hands { body: &body, numbers };
+        let hands = Hands { body: &body, numbers, folder: opening.folder() };
         let home = opening.home()?;
         let mut guest =
             Kept::new(host.arena, || Guest::new(cage, home, voice, hands, visit.screen())).ok_or(TOO_BIG)?;
@@ -268,7 +269,8 @@ impl Machine for &'static Host {
         let world = Outside { around: &host.around, voice, body: &body };
         let app = apart(|| run(&mut guest, &visit, &world, None, u32::from_le_bytes(start)));
         match select4(app, voice.run(&host.shared.speaker, samples), body.blink(), body.vibrate()).await {
-            Either4::First(Ok(())) => Ok(()),
+            // Nobody opens yet what the app asks for as it closes.
+            Either4::First(Ok(_)) => Ok(()),
             Either4::First(Err(end)) => {
                 log::say!(Level::Warning, "mods", "one ended by itself: {end:?}");
                 Err(Trouble::Refused(Refusal::Broke))
@@ -444,7 +446,11 @@ struct Hands<'a> {
     body: &'a Body,
     /// None when the chip gave none.
     numbers: Option<Numbers>,
+    /// Who says what it writes in the log.
+    folder: &'a str,
 }
+
+impl Slots for Hands<'_> {}
 
 impl Device for Hands<'_> {
     fn light(&mut self, glow: Option<Glow>) {
@@ -476,5 +482,29 @@ impl Device for Hands<'_> {
 
     fn did(&mut self, deed: Deed) {
         (self.body.did)(deed);
+    }
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        const ALL: [LogLevel; 5] =
+            [LogLevel::Trace, LogLevel::Debug, LogLevel::Info, LogLevel::Warning, LogLevel::Error];
+        ALL.into_iter().find(|most| log::takes(level(*most)))
+    }
+
+    fn log(&mut self, most: LogLevel, text: &str) {
+        log::push(level(most), self.folder, format_args!("{text}"));
+    }
+
+    fn micros(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
+}
+
+fn level(level: LogLevel) -> Level {
+    match level {
+        LogLevel::Error => Level::Error,
+        LogLevel::Warning => Level::Warning,
+        LogLevel::Info => Level::Info,
+        LogLevel::Debug => Level::Debug,
+        LogLevel::Trace => Level::Trace,
     }
 }
