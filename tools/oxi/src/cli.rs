@@ -19,7 +19,7 @@ use oxiflipper_client::{
 use serde_json::{Map, Value, json};
 
 use crate::{
-    mcp,
+    find as finder, mcp,
     picture::Picture,
     simulate::{Act, Clock, Simulator, WORDS},
     text,
@@ -120,11 +120,18 @@ pub fn command() -> Command {
         );
     for group in groups() {
         let of_group = operations().iter().filter(|known| is_generated(known) && group_of(known) == group);
-        let is_planned = of_group.clone().all(|known| known.is_planned);
+        // What this computer does by itself, or out of several operations.
+        let by_hand = match group {
+            "files" => vec![get(), put()],
+            "find" => vec![finder::keys()],
+            _ => Vec::new(),
+        };
+        let is_planned = by_hand.is_empty() && of_group.clone().all(|known| known.is_planned);
         let command = match of_group.clone().next() {
             Some(alone) if !alone.name.contains('.') => command_of(alone, group),
             _ => {
                 let inner = of_group.map(|known| command_of(known, known.name.split('.').nth(1).unwrap_or(known.name)));
+                let inner = inner.chain(by_hand);
                 let names = inner.clone().filter(|command| !command.is_hide_set());
                 let names: Vec<_> = names.map(|command| command.get_name().to_owned()).collect();
                 let mut command = Command::new(group)
@@ -132,9 +139,6 @@ pub fn command() -> Command {
                     .subcommand_required(true)
                     .arg_required_else_help(true)
                     .subcommands(inner);
-                if group == "files" {
-                    command = command.subcommands([get(), put()]);
-                }
                 if group == "screen" {
                     let save = Arg::new("save")
                         .long("save")
@@ -246,7 +250,10 @@ fn command_of(operation: &Operation, name: &'static str) -> Command {
         };
         arg = match (schema["type"].as_str(), schema["enum"].as_array()) {
             (Some("boolean"), _) => arg.action(ArgAction::SetTrue),
-            (Some("integer"), _) => arg.value_parser(value_parser!(u32)),
+            (Some("integer"), _) => {
+                let [least, most] = ["minimum", "maximum"].map(|end| schema[end].as_i64().unwrap_or(0));
+                arg.value_parser(value_parser!(i64).range(least..=most)).allow_negative_numbers(least < 0)
+            }
             (_, Some(choices)) => {
                 let choices = choices.iter().filter_map(Value::as_str).map(as_word);
                 arg.value_parser(PossibleValuesParser::new(choices))
@@ -273,7 +280,7 @@ fn arguments(operation: &Operation, typed: &ArgMatches) -> Value {
     let given = fields.filter_map(|(field, schema)| {
         let value = match (schema["type"].as_str(), schema["enum"].is_array()) {
             (Some("boolean"), _) => json!(typed.get_flag(field)),
-            (Some("integer"), _) => json!(typed.get_one::<u32>(field)?),
+            (Some("integer"), _) => json!(typed.get_one::<i64>(field)?),
             (_, true) => json!(typed.get_one::<String>(field)?.to_uppercase().replace('-', "_")),
             _ => json!(typed.get_one::<String>(field)?),
         };
@@ -296,8 +303,18 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         }
         ("events", _) => {
             for heard in device()?.events(inner.get_one::<u32>("after").copied().unwrap_or(0))? {
-                let heard = event(&heard?);
-                print(&if is_json { heard.to_string() } else { text::event(&heard) });
+                let mut heard = event(&heard?);
+                if !is_json {
+                    print(&text::event(&heard));
+                    continue;
+                }
+                if let Some(job) = heard.get_mut("job") {
+                    with_words(job);
+                }
+                if let Some(stopped) = heard.get_mut("stopped") {
+                    stopped["says"] = json!(text::stopped(stopped));
+                }
+                print(&heard.to_string());
             }
         }
         ("mcp", _) => {
@@ -311,6 +328,10 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         ("udev", _) => print(UDEV.trim_end()),
         ("files", Some(("get", typed))) => copy_here(&device()?, typed, is_json)?,
         ("files", Some(("put", typed))) => copy_there(&device()?, typed, is_json)?,
+        ("find", Some(("keys", typed))) => {
+            let (made, text) = finder::make(typed, device)?;
+            say(&made, is_json, &text);
+        }
         (_, action) => {
             let (name, typed) = match action {
                 Some((action, typed)) => (format!("{group}.{action}"), typed),
@@ -328,10 +349,12 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
 
 fn show(operation: &Operation, done: Done, typed: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
     if let Done::Job(job) = &done {
+        let mut said = oxiflipper_client::job(job);
         if is_json {
-            print(&oxiflipper_client::job(job).to_string());
+            with_words(&mut said);
+            print(&said.to_string());
         } else {
-            print(&text::job(&oxiflipper_client::job(job)));
+            print(&text::job(&said));
         }
         return Ok(ended(job));
     }
@@ -357,6 +380,13 @@ fn show(operation: &Operation, done: Done, typed: &ArgMatches, is_json: bool) ->
         print(&text::value(&said));
     }
     Ok(None)
+}
+
+/// Why a job ended is a code, and a program reads what it means beside it.
+fn with_words(job: &mut Value) {
+    if let Some(why) = text::why(&job["problem"]) {
+        job["problem"]["says"] = json!(why);
+    }
 }
 
 /// A file as it is, so that it can go on to another program.
@@ -503,7 +533,13 @@ fn here(what: &str, why: io::Error) -> Error {
 /// An error, as a program reads it.
 fn problem(error: &Error) -> Value {
     let retry = Retry::as_str_name(&error.retry());
-    json!({ "problem": { "code": error.code(), "retry": retry, "job": error.job(), "says": error.to_string() } })
+    json!({ "problem": {
+        "code": error.code(),
+        "retry": retry,
+        "job": error.job(),
+        "again_after_ms": error.again_after_ms(),
+        "says": error.to_string(),
+    } })
 }
 
 fn hint(code: &str) -> Option<&'static str> {
@@ -543,7 +579,7 @@ mod tests {
             for (field, schema) in operation.input["properties"].as_object().into_iter().flatten() {
                 let is_known = match schema["type"].as_str() {
                     Some("string" | "boolean") => true,
-                    Some("integer") => (&schema["minimum"], &schema["maximum"]) == (&json!(0), &json!(u32::MAX)),
+                    Some("integer") => schema["minimum"].is_i64() && schema["maximum"].is_i64(),
                     _ => false,
                 };
                 assert!(is_known, "teach `command_of` and `arguments` to take {field} of {}: {schema}", operation.name);

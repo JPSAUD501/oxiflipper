@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use oxiflipper_golden::{Case, pack_pulses, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, bytes, files_in, read, words};
 
 pub const CAPTURES: &str = "applications/debug/unit_tests/resources/unit_tests/subghz";
@@ -63,17 +63,17 @@ struct KeeLoq {
 }
 
 #[derive(Deserialize)]
-struct Heard {
-    heard: Vec<Message>,
+pub struct Heard {
+    pub heard: Vec<Message>,
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize)]
-struct Message {
+pub struct Message {
     protocol: String,
     pulse: usize,
     brief: Option<String>,
-    text: String,
-    file: String,
+    pub text: String,
+    pub file: String,
 }
 
 #[derive(Deserialize)]
@@ -91,12 +91,12 @@ struct Opened {
 }
 
 #[derive(Deserialize)]
-struct Encoded {
+pub struct Encoded {
     opened: Opened,
     #[serde(default)]
-    status: i32,
+    pub status: i32,
     #[serde(default)]
-    pulses: Vec<i32>,
+    pub pulses: Vec<i32>,
     #[serde(default)]
     after: String,
     #[serde(default = "yes")]
@@ -108,9 +108,9 @@ fn yes() -> bool {
 }
 
 #[derive(Deserialize)]
-struct Created {
+pub struct Created {
     made: bool,
-    file: String,
+    pub file: String,
 }
 
 #[derive(Deserialize)]
@@ -151,7 +151,9 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
         } else {
             captures.messages.iter().any(|(_, message)| message.protocol == protocol.protocol)
         };
-        if !is_recorded {
+        // These two have files of their own: see subghz_raw.rs.
+        let is_raw = matches!(protocol.protocol.as_str(), "RAW" | "BinRAW");
+        if !is_recorded && !is_raw {
             oracle.note(format!("nothing is recorded of {}", protocol.protocol));
         }
     }
@@ -332,7 +334,7 @@ fn add_message(case: &mut Case, message: &Message) {
 }
 
 /// What comes before is the same in all the files that the recorder asks for.
-fn body(file: &str) -> &str {
+pub fn body(file: &str) -> &str {
     &file[file.find("Protocol: ").expect("every file has a protocol")..]
 }
 
@@ -707,15 +709,15 @@ fn ranges(percents: &[i32]) -> String {
 }
 
 /// A remote says the same again and again. What it sends is `before`, `rounds` times `round`, and `end`.
-struct Signal<'a> {
+pub struct Signal<'a> {
     before: &'a [i32],
-    round: &'a [i32],
-    rounds: usize,
+    pub round: &'a [i32],
+    pub rounds: usize,
     end: &'a [i32],
 }
 
 impl<'a> Signal<'a> {
-    fn of(pulses: &'a [i32]) -> Self {
+    pub fn of(pulses: &'a [i32]) -> Self {
         let count = pulses.len();
         for size in (2..=count / 2).step_by(2) {
             // The last pulse can be shorter, because nothing comes after it.
@@ -741,7 +743,7 @@ impl<'a> Signal<'a> {
     }
 }
 
-fn status(number: i32) -> String {
+pub fn status(number: i32) -> String {
     let name = match number {
         0 => "ok",
         -1 => "error",

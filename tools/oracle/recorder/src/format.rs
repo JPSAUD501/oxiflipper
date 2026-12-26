@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_golden::{Case, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::Book;
-use crate::oracle::Oracle;
 
 #[derive(Deserialize)]
 struct Worked {

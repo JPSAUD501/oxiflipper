@@ -6,6 +6,7 @@
 #include "oracle.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -197,7 +198,12 @@ void put_number(const char* key, int64_t value) {
 
 void put_double(const char* key, double value) {
     start_value(key);
-    fprintf(out, "%.9g", value);
+    // JSON has no word for what is not a number.
+    if(isfinite(value)) {
+        fprintf(out, "%.9g", value);
+    } else {
+        fputs("null", out);
+    }
 }
 
 void put_bool(const char* key, bool value) {
@@ -221,6 +227,14 @@ void put_hex(const char* key, const void* bytes, size_t size) {
         fprintf(out, "%02X", ((const uint8_t*)bytes)[i]);
     }
     fputc('"', out);
+}
+
+void put_words(const char* key, const uint32_t* items, size_t count) {
+    open_list(key);
+    for(size_t i = 0; i < count; i++) {
+        put_number(NULL, items[i]);
+    }
+    close_list();
 }
 
 void put_pulses(const char* key, const Pulses* pulses) {
@@ -371,17 +385,26 @@ static _Noreturn void serve(char* line) {
         {"expansion", answer_expansion},
         {"gps", answer_gps},
         {"bluetooth", answer_bluetooth},
+        {"console", answer_console},
         {"findmy", answer_findmy},
         {"infrared", answer_infrared},
         {"format", answer_format},
         {"lfrfid", answer_lfrfid},
+        {"lfrfid_tools", answer_lfrfid_tools},
         {"subghz", answer_subghz},
         {"subghz-engine", answer_subghz_engine},
         {"nfc", answer_nfc},
         {"nfc-base", answer_nfc_base},
+        {"nfc-ultralight", answer_nfc_ultralight},
+        {"nfc-felica", answer_nfc_felica},
+        {"nfc-cards", answer_nfc_cards},
         {"nfc-chip", answer_nfc_chip},
+        {"ibutton", answer_ibutton},
+        {"nfc-desfire", answer_nfc_desfire},
         {"cc1101", answer_cc1101},
         {"u2f", answer_u2f},
+        {"packs", answer_packs},
+        {"old-settings", answer_old_settings},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);

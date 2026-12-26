@@ -2,7 +2,7 @@
 
 //! The files that upstream reads and writes, against what it answered when it read them.
 
-use oxiflipper_bluetooth::{Address, AddressKind};
+use oxiflipper_bluetooth::{Address, AddressKind, Name};
 use oxiflipper_files::Writer;
 use oxiflipper_findmy::{
     Battery, Contents, KeyFault, KeyFileFault, Network, Pair, PrivateKey, PublicKey, Signal, SignalFault, State, Tag,
@@ -90,6 +90,17 @@ fn a_file_with_a_number_that_nobody_can_choose_keeps_its_tag() {
     let state = State::read(text.as_bytes()).expect("it is of this kind");
     assert_eq!((state.every.get(), state.strength.get()), (5, 6));
     assert!(state.is_on && state.tag.is_some());
+}
+
+/// Upstream has no such line, and leaves out what it does not know.
+#[test]
+fn the_file_with_several_keys_is_not_forgotten() {
+    let state = State { tag: Some(Tag::of_key(&key_of_the_script().1)), ..State::default() };
+    let path = "/ext/apps_data/findmy/bag_ef1dc2bdb12c.keys";
+    let with_keys = State { keys: Some(Name::new(path)), ..state };
+    let text = written(&with_keys);
+    assert_eq!(text, format!("{}Keys file: {path}\n", written(&state)));
+    assert_eq!(State::read(text.as_bytes()).expect("it is of this kind").keys, with_keys.keys);
 }
 
 #[test]

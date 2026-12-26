@@ -1,0 +1,33 @@
+{
+  "name": "infrared.test",
+  "description": "Sends 50 bursts of infrared on pin 2, to be measured there.",
+  "effect": "SENDS",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "expected_us": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How long it should take, and how long it took, in microseconds."
+      },
+      "measured_us": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "expected_us",
+      "measured_us"
+    ]
+  }
+}

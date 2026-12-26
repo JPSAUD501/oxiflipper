@@ -6,18 +6,21 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::{Icon, Label, Line, Name, Text, Touch};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_design::{Icon, Label, Line, Name, Status, Text, Touch};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
     app::{Change, Device, Nature, Wish},
-    beside::{Beside, Goes},
-    favorites::Favorites,
+    arrows::AtHome,
+    beside::{Beside, Marks},
+    condition::Condition,
+    dolphin::Deed,
+    favorites::{Favorites, Target},
     guests::Guest,
     options::{NoOptions, Options},
     sdcard::{CardTrouble, SdCard},
     settings::Settings,
-    shown::Shown,
+    shown::{Known, Shown},
     words::{Both, Language},
     work::{NoWork, Told, Work},
 };
@@ -125,6 +128,8 @@ pub enum To<'a> {
 pub enum Errand {
     /// The person picks a file or a folder: [`Answer::Path`].
     Pick(Pick),
+    /// The person picks one of the mods, or a script among them: [`Answer::Picked`].
+    PickMod,
     /// Asks before it does it, and then says how it went: [`Answer::Trashed`], [`Answer::Deleted`] or
     /// [`Answer::NotDone`]. So the area that wants it has no question and no result of its own.
     Delete(Thing),
@@ -242,6 +247,33 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.favorites
     }
 
+    /// The rows of the main menu, the arrows and the dolphin.
+    pub const fn home(&mut self) -> &mut AtHome {
+        self.device.home
+    }
+
+    /// There is none while nobody knows how the device is.
+    pub const fn condition(&self) -> Option<&Condition> {
+        self.device.condition
+    }
+
+    /// There is none while nobody said how it is.
+    pub const fn card(&self) -> Option<SdCard> {
+        self.device.card
+    }
+
+    /// The person did this, or a program for them. Whoever does it says so once it was done, and not when it begins. What
+    /// it is worth is for the dolphin to know.
+    pub fn did(&mut self, deed: Deed) {
+        let clock = self.device.condition.map_or(0, |condition| condition.clock);
+        self.device.home.dolphin.did(deed, clock);
+    }
+
+    /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
+    }
+
     /// What the device does over every screen, once this touch is over.
     pub const fn asks(&mut self, wish: Wish) {
         self.device.asks(wish);
@@ -275,8 +307,8 @@ pub struct Sight<'a, O> {
     pub options: &'a O,
     pub settings: &'a Settings,
     pub favorites: &'a Favorites,
+    known: Known<'a>,
     cards: &'static [&'static Card],
-    goes: Goes,
 }
 
 impl<'a, O> Sight<'a, O> {
@@ -284,19 +316,48 @@ impl<'a, O> Sight<'a, O> {
         options: &'a O,
         settings: &'a Settings,
         favorites: &'a Favorites,
+        known: Known<'a>,
         cards: &'static [&'static Card],
     ) -> Self {
-        Self { options, settings, favorites, cards, goes: Goes::NONE }
-    }
-
-    #[doc(hidden)]
-    pub const fn beside(self, goes: Goes) -> Self {
-        Self { goes, ..self }
+        Self { options, settings, favorites, known, cards }
     }
 
     /// Whether this goes on now, whoever began it.
     pub const fn is_on(&self, beside: Beside) -> bool {
-        self.goes.is_on(beside)
+        self.known.goes.is_on(beside)
+    }
+
+    /// There is none while nobody knows how the device is.
+    pub const fn condition(&self) -> Option<&'a Condition> {
+        self.known.condition
+    }
+
+    /// There is none while nobody said how it is.
+    pub const fn card(&self) -> Option<SdCard> {
+        self.known.card
+    }
+
+    /// The marks of the line at the top, for [`Sight::status`].
+    pub fn marks(&self) -> Marks {
+        self.known.marks(self.settings)
+    }
+
+    /// The line at the top, for a screen that wants more in it than the marks, which are on all of them.
+    pub fn status<'m>(&self, marks: &'m Marks) -> Option<Status<'m>>
+    where
+        'a: 'm,
+    {
+        self.known.status(self.settings, marks)
+    }
+
+    /// The rows of the main menu, the arrows and the dolphin.
+    pub const fn home(&self) -> &'a AtHome {
+        self.known.home
+    }
+
+    /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
     }
 
     /// In the language of the person.
@@ -312,6 +373,12 @@ impl<'a, O> Sight<'a, O> {
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
     }
+}
+
+pub(crate) fn has(cards: &[&Card], screen: &str) -> bool {
+    let (area, entry) = screen.split_once('.').unwrap_or((screen, ""));
+    let has_entry = |card: &Card| entry.is_empty() || card.entries.iter().any(|one| one.name == entry);
+    cards.iter().any(|card| card.name == area && has_entry(card))
 }
 
 fn menu(cards: &'static [&'static Card]) -> impl Iterator<Item = &'static Card> + Clone {
@@ -367,6 +434,8 @@ pub enum Answer {
     Yes,
     /// Of what they picked, or where the thing is now.
     Path(Line),
+    /// What a favorite, a row of the menu or an arrow leads to.
+    Picked(Target),
     /// It is in the trash, under this number, and can come back.
     Trashed(u32),
     Deleted,
@@ -474,16 +543,16 @@ pub trait Area: Sized {
         Change::Returned.into()
     }
 
-    /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
-    /// There is room for only a few areas. When one more opens, the lowest one that can makes room, and opens again on the
-    /// way back. One that [is unsaved](Area::is_unsaved) never does.
+    /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
+    /// was learned, a card that was read, a text that was typed. Nothing closes the area then but the person.
+    fn is_unsaved(&self) -> bool;
+
+    /// Where to begin this again so that the person finds it as it is now, or nothing when there is no such place. There is
+    /// room for only a few areas. When one more opens, the lowest one that can makes room, and opens again on the way back.
+    /// While something [`is_unsaved`](Self::is_unsaved) nobody asks.
     fn fold(&self) -> Option<Spot> {
         None
     }
-
-    /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
-    /// was learned, a card that was read, a text that was typed. No program closes the area then.
-    fn is_unsaved(&self) -> bool;
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
     /// had gone there.
@@ -507,6 +576,12 @@ pub trait Area: Sized {
     /// because the screen may be gone after that.
     fn found(&self) -> JobFound<'_> {
         JobFound::Unknown
+    }
+
+    /// Answers an operation that only reads what this area knows while it is open, on whatever screen. The
+    /// number is the time now. It says whether there was anything to say.
+    fn answer(&self, _: &Request<'_>, _: u32, _: &mut dyn FnMut(Reply<'_>)) -> bool {
+        false
     }
 
     /// Gives each of its screens with made-up things in it, for the pictures of the documentation and the checks that go

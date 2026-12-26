@@ -1,0 +1,60 @@
+{
+  "name": "badusb.type",
+  "description": "Types on the computer that the Flipper is connected to, as a keyboard. It does it for real, wherever the cursor of the person is.",
+  "effect": "SENDS",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The script itself, such as \"GUI r\\nDELAY 500\\nSTRINGLN notepad\"."
+      },
+      "layout": {
+        "type": "string",
+        "maxLength": 48,
+        "description": "As in \"badusb.check\"."
+      },
+      "by": {
+        "type": "string",
+        "enum": [
+          "USUAL",
+          "CABLE",
+          "BLUETOOTH"
+        ],
+        "description": "USUAL: As in the settings of the person."
+      },
+      "anyway": {
+        "type": "boolean",
+        "description": "A script with a line that stops it is INVALID, and nothing is typed. With this it runs up to that line."
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "line": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Where it ended."
+      },
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "line",
+      "seconds"
+    ]
+  }
+}

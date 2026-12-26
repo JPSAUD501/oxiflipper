@@ -4,11 +4,12 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use oxiflipper_golden::{Case, pack_pulses, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, bytes, files_in, read, words};
 
+const HELD_SIRC: &str = "SIRC20 0x1FFF 0x7F, held";
 const TESTS: &str = "applications/debug/unit_tests/resources/unit_tests/infrared";
 const REMOTES: &str = "applications/main/infrared/resources/infrared/assets";
 
@@ -58,6 +59,7 @@ struct Signal {
     name: String,
     message: Option<Message>,
     frequency: Option<u32>,
+    /// None for one that is not a number.
     duty_cycle: Option<f32>,
     pulses: Option<Vec<i32>>,
 }
@@ -230,6 +232,9 @@ fn decode(oracle: &mut Oracle, protocols: &[Protocol], remotes: &[(String, Signa
         }
     }
     signals.push(("every protocol, one after the other".to_owned(), all));
+    // The longest code of SIRC leaves only 6 ms before it comes again.
+    let held = frames(oracle, "SIRC20", 0x1FFF, 0x7F, 3, 1).concat();
+    signals.push((HELD_SIRC.to_owned(), held));
 
     // Of the raw signals, all that decode to something, and some that do not.
     const UNKNOWN: usize = 40;
@@ -355,6 +360,8 @@ fn files(oracle: &mut Oracle) -> Vec<Case> {
         ("a duty cycle of zero", HEADER.to_owned() + &raw("38000", "0", "100 200 300")),
         ("a duty cycle above one", HEADER.to_owned() + &raw("38000", "33", "100 200 300")),
         ("a duty cycle that is not a number", HEADER.to_owned() + &raw("38000", "x", "100 200 300") + after),
+        ("a duty cycle that is nan", HEADER.to_owned() + &raw("38000", "nan", "100 200 300") + after),
+        ("commas between the timings", HEADER.to_owned() + &raw("38000", "0.330000", "9000, 4500, 560, 560") + after),
         ("a timing of zero", HEADER.to_owned() + &raw("38000", "0.330000", "100 0 300")),
         ("a negative timing", HEADER.to_owned() + &raw("38000", "0.330000", "100 -200 300") + after),
         ("a timing larger than 32 bits", HEADER.to_owned() + &raw("38000", "0.330000", "100 4294967296 300") + after),
@@ -374,9 +381,8 @@ fn files(oracle: &mut Oracle) -> Vec<Case> {
             if let Some(message) = signal.message {
                 // Upstream leaves `repeat` as it finds it in memory when it reads a file.
                 case.add("parsed", format!("{name} {}", Message { repeat: false, ..message }));
-            } else if let (Some(frequency), Some(duty_cycle), Some(pulses)) =
-                (signal.frequency, signal.duty_cycle, signal.pulses)
-            {
+            } else if let (Some(frequency), Some(pulses)) = (signal.frequency, signal.pulses) {
+                let duty_cycle = signal.duty_cycle.unwrap_or(f32::NAN);
                 case.add("raw", format!("{name} {frequency} {duty_cycle}"));
                 case.add("pulses", pack_pulses(&pulses));
             }

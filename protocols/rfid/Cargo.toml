@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-rfid"
+description = "The protocols of 125 kHz cards, the files that keep them, and how they are written to a blank"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-signal.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

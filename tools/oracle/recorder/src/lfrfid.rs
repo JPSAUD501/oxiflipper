@@ -3,9 +3,9 @@
 use std::fmt;
 
 use oxiflipper_golden::{Case, pack_pulses, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, bytes, merge, read, words};
 
 const TESTS: &str = "applications/debug/unit_tests/tests/lfrfid/lfrfid_protocols.c";

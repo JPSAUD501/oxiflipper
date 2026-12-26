@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Key, Line, Turn};
+use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
     Ticket,
@@ -14,8 +14,7 @@ use oxiflipper_link::{
 use oxiflipper_protocol::{
     oxi::{
         ActorWay, JobFound, Problem, ProblemCode, ProblemRetry, Reply, Request, ScreenImageResult,
-        ScreenImageResultTurn, ScriptRunResult, ScriptRunResultEnd, ScriptTryResult, SignalSendResult, StatusResult,
-        TagReadResult, TagReadTechnology,
+        ScreenImageResultTurn, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
     },
     pb::{CommandStatus as Status, HeardMainContent as Heard, SaidMainContent as Said},
     storage::{File, FileType, InfoResponse, ListResponse, Md5sumResponse, ReadResponse, StatResponse},
@@ -60,8 +59,6 @@ pub enum Act {
     No,
     Press(Key),
     Hold(Key),
-    /// The programs that were stopped may go on.
-    LetGoOn,
     /// Takes back every pairing.
     Forget,
     Lock,
@@ -129,8 +126,6 @@ struct Job {
 enum Kind {
     Tag,
     Signal,
-    Script,
-    Try,
 }
 
 /// What an answer carries. The last three are in our words, which have no status and no parts.
@@ -219,7 +214,6 @@ impl Flipper {
                 self.shell.down(key, now);
                 self.held = Some((key, self.now + HELD));
             }
-            Act::LetGoOn => self.link.let_go_on(),
             Act::Forget => {
                 let programs: Vec<Program> =
                     self.link.pairings().iter().flatten().map(|pairing| pairing.program).collect();
@@ -245,7 +239,7 @@ impl Flipper {
 
     fn stops(&mut self) -> bool {
         let acting = self.link.acting();
-        let has_stopped = self.link.stop();
+        let has_stopped = self.link.stop(self.now);
         if let Some(who) = acting.filter(|_| has_stopped) {
             self.notices.push(Notice::Stopped(who.program.as_str().into()));
         }
@@ -303,8 +297,6 @@ impl Flipper {
                 Order::Start { job, asked, .. } => {
                     let (kind, parts) = match asked {
                         Request::SignalSend(asked) => (Kind::Signal, asked.times.max(1)),
-                        Request::ScriptRun(_) => (Kind::Script, PARTS),
-                        Request::ScriptTry(_) => (Kind::Try, 1),
                         _ => (Kind::Tag, PARTS),
                     };
                     let operation = asked.operation().map_or("", |operation| operation.name());
@@ -373,8 +365,6 @@ impl Flipper {
 
     fn end_job(&mut self, end: End) {
         let Some(job) = self.job.take() else { return };
-        let is_whole = job.told == job.parts;
-        let ended = if is_whole { ScriptRunResultEnd::Done } else { ScriptRunResultEnd::Ended };
         let found = match job.kind {
             Kind::Tag => JobFound::TagRead(TagReadResult {
                 technology: TagReadTechnology::Nfc,
@@ -383,10 +373,10 @@ impl Flipper {
                 read: job.told,
                 total: job.parts,
                 missing: &[],
+                is_wrong: false,
+                count: 1,
             }),
             Kind::Signal => JobFound::SignalSend(SignalSendResult { sent: job.told }),
-            Kind::Script => JobFound::ScriptRun(ScriptRunResult { end: ended, line: 0, about: "" }),
-            Kind::Try => JobFound::ScriptTry(ScriptTryResult { end: ended, about: "", printed: "42\n" }),
         };
         self.link.end(job.number, end, found);
         self.notices.push(Notice::Ended { job: job.number });
@@ -413,7 +403,7 @@ fn shell() -> Shell<System> {
     let mut settings = Settings { sound: Some(false), ..Settings::default() };
     settings.lock.after = LockAfter::Never;
     let mut shell = Shell::new(System::default(), settings);
-    shell.condition = Some(Condition { time: Line::from_format(format_args!("12:00")), battery: 87, charging: false });
+    shell.condition = Some(Condition { time: Text::of("12:00"), battery: Some(87), ..Condition::default() });
     shell
 }
 

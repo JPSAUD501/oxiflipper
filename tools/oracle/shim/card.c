@@ -6,7 +6,7 @@
 
 #include "../src/oracle.h"
 
-#define FILES_CAPACITY 64
+#define FILES_CAPACITY 320
 
 typedef struct {
     char* path;
@@ -179,6 +179,27 @@ const char* storage_file_get_error_desc(File* file) {
 bool storage_file_exists(Storage* storage, const char* path) {
     UNUSED(storage);
     return find(path);
+}
+
+int card_state = FSE_OK;
+
+FS_Error storage_sd_status(Storage* storage) {
+    UNUSED(storage);
+    return card_state;
+}
+
+// A folder is there when something is in it.
+FS_Error storage_common_stat(Storage* storage, const char* path, FileInfo* info) {
+    UNUSED(storage);
+    const Entry* entry = find(path);
+    bool is_folder = false;
+    for(size_t i = 0; i < FILES_CAPACITY && !entry && !is_folder; i++) {
+        size_t size = strlen(path);
+        is_folder = entries[i].path && strncmp(entries[i].path, path, size) == 0 && entries[i].path[size] == '/';
+    }
+    if(!entry && !is_folder) return FSE_NOT_EXIST;
+    if(info) *info = (FileInfo){.flags = is_folder ? FSF_DIRECTORY : 0, .size = entry ? entry->size : 0};
+    return FSE_OK;
 }
 
 bool storage_common_exists(Storage* storage, const char* path) {

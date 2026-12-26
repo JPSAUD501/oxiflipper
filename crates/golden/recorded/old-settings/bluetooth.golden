@@ -1,0 +1,46 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[no file]
+is: enabled false
+saved: 190000000000000000
+
+[all is changed]
+file: 190001000000000001
+is: enabled true
+saved: 190001000000000001
+
+[more bytes than it needs]
+file: 190001000000000001AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+is: enabled true
+saved: 190001000000000001
+
+[one byte less]
+file: 1900010000000000
+is: enabled false
+saved: 190000000000000000
+
+[half a header]
+file: 19000100
+is: enabled false
+saved: 190000000000000000
+
+[empty]
+file: 
+is: enabled false
+saved: 190000000000000000
+
+[another sum]
+file: 190000000000000001
+is: enabled false
+saved: 190000000000000000
+
+[another kind]
+file: 180001000000000001
+is: enabled false
+saved: 190000000000000000
+
+[a newer version]
+file: 190101000000000001
+is: enabled false
+saved: 190000000000000000

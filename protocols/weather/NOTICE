@@ -1,0 +1,8 @@
+Weather and tire sensors follow two apps, which come under the GNU General Public License, version 3, as Oxiflipper does:
+
+- Weather Station of SkorP, with sensors by other contributors, from https://github.com/flipperdevices/flipperzero-good-faps
+- TPMS Reader of @wosk, from https://github.com/wosk/flipperzero-tpms
+
+Both learned the codes from rtl_433, https://github.com/merbanan/rtl_433, by Benjamin Larsson, Christian W. Zuckschwerdt
+and its other contributors, under the GNU General Public License, version 2 or later. The wind of two sensors, the unit of
+a tire's pressure and the place of two battery bits come from the comments and the code of rtl_433 itself.

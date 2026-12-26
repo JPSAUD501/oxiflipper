@@ -3,10 +3,10 @@
 //! The driver of the NFC chip: every transfer of the SPI, and every pulse that it plays itself.
 
 use oxiflipper_golden::{Case, pack_pulses};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
 use crate::Book;
-use crate::oracle::Oracle;
 
 #[derive(Deserialize)]
 struct Told {

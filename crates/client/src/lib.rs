@@ -21,10 +21,12 @@ mod device;
 mod door;
 mod errors;
 mod files;
+#[allow(clippy::large_enum_variant, reason = "a computer has the room, and the generator writes them")]
 mod generated;
 mod json;
 mod keys;
 mod shell;
+mod words;
 
 pub use connection::Connection;
 pub use device::{Device, Done, Events, Greeting, Wait};
@@ -34,3 +36,4 @@ pub use files::Save;
 pub use generated::*;
 pub use json::{Operation, Operations, Refused, computed, event, job, operations, request, result};
 pub use keys::{Key, Keys};
+pub use words::said;

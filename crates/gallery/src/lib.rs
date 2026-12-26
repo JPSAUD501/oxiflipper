@@ -8,13 +8,13 @@
 use std::mem::discriminant;
 
 use oxiflipper_design::{
-    Alphabet, Dial, Frame, HOLD, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Turn, Typing, free_name,
+    Alphabet, Dial, Frame, HOLD, Icon, Key, Keyboard, Line, Scroll, Signal, Text, Touch, Turn, Typing, free_name,
     is_same_name, leap, step, within,
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::{
-    App, Change, Code, Condition, Device, End, Favorites, Guest as _, Has, Language, Nature, NoWork, Says, Settings,
-    Shell, Shown, Spot, Work, settings::LockAfter,
+    App, Change, Code, Condition, Date, Device, End, Favorites, Guest as _, Has, Language, Nature, NoWork, Says,
+    Settings, Shell, Shown, Spot, Work, settings::LockAfter,
 };
 
 mod child;
@@ -327,7 +327,7 @@ pub struct Flows {
     keyboard: Keyboard,
     /// A name that was left before it was saved, and what it was to change.
     drafts: Vec<(About, Keyboard)>,
-    dial: Dial,
+    dial: Dial<'static>,
     /// From 0 to 100.
     battery: u8,
     is_charging: bool,
@@ -413,7 +413,14 @@ impl Gallery {
         }
         let mut shell = Shell::new(flows, settings);
         shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
-        shell.condition = Some(Condition { time: line("14:32"), battery: 78, charging: false });
+        shell.condition = Some(Condition {
+            time: Text::of("14:32"),
+            seconds: 8,
+            date: Some(Date { weekday: 5, day: 25, month: 12 }),
+            battery: Some(78),
+            name: Text::of("Tuca"),
+            ..Condition::default()
+        });
         Self { shell, now: 0, late: None }
     }
 
@@ -561,7 +568,7 @@ fn line(text: &str) -> Line {
 }
 
 /// The bands this radio works in.
-fn can_use(dial: &Dial) -> bool {
+fn can_use(dial: &Dial<'_>) -> bool {
     let megahertz = dial.text().split('.').next().and_then(|whole| whole.parse::<u32>().ok()).unwrap_or(0);
     matches!(megahertz, 300..=347 | 387..=463 | 779..=927)
 }
@@ -692,7 +699,7 @@ impl App for Flows {
             screen,
             Screen::Reading { .. } | Screen::Checking | Screen::Running { .. } | Screen::Updating { .. }
         );
-        Nature { says, end, is_awaited, is_only_for_person: false }
+        Nature { says, end, is_awaited, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, settings: &Settings, _: &Favorites) {

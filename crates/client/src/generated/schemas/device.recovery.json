@@ -1,0 +1,17 @@
+{
+  "name": "device.recovery",
+  "description": "Restarts the device into the recovery of its chip, where only a computer with a cable can do something, such as write a firmware. The display stays on \"From a PC\". The person leaves it by holding Left and Back.",
+  "effect": "CRITICAL",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "install",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

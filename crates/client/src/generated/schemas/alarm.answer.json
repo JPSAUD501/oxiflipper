@@ -1,0 +1,35 @@
+{
+  "name": "alarm.answer",
+  "description": "Answers the alarm that rings right now, as a key of the device does.",
+  "effect": "CHANGES",
+  "isPlanned": true,
+  "tool": "settings_change",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "answer": {
+        "type": "string",
+        "enum": [
+          "STOP",
+          "LATER"
+        ],
+        "description": "LATER: It rings again in a few minutes."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "rings_in": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many minutes there are until it rings again. 0 when it does not."
+      }
+    },
+    "required": [
+      "rings_in"
+    ]
+  }
+}

@@ -1,0 +1,239 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[a link]
+message: D1011055046578616D706C652E6F72672F6F7869
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URL\nhttps://example.org/oxi\n"
+
+[a link without a known start]
+message: D10114550068747470733A2F2F6578616D706C652E6F7267
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+
+[a link that starts with a number that nobody knows]
+message: D1010C557F6578616D706C652E6F7267
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URI\nexample.org\n"
+
+[a link with escaped letters]
+message: D1011D55016578616D706C652E6F72672F6125323062256333256139257A7A2532
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URL\nhttp://www.example.org/a b\xC3\xA9%zz%2\n"
+
+[a phone number]
+message: D1010E55052B353531313535353530313030
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Phone\n+551155550100\n"
+
+[a phone number written out]
+message: D10112550074656C3A2B353531313535353530313030
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Phone\n+551155550100\n"
+
+[a mail address]
+message: D1011355066E6F626F6479406578616D706C652E6F7267
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Mail\nnobody@example.org\n"
+
+[a mail address written out]
+message: D1011A55006D61696C746F3A6E6F626F6479406578616D706C652E6F7267
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Mail\nnobody@example.org\n"
+
+[another address]
+message: D10110550067656F3A2D32332E352C2D34362E36
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URI\ngeo:-23.5,-46.6\n"
+
+[a short address]
+message: D1010355006162
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URI\nab\n"
+
+[text]
+message: D1010F5402656E48656C6C6F2C20776F726C64
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Text\nHello, world\n"
+
+[text of a language with a longer name]
+message: D10110540570742D42524F6C612C206D756E646F
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Text\n-BROla, mundo\n"
+
+[text that is not in English]
+message: D10107540270744F6CC3A1
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Text\n\x1B*4F 6C C3 A1 |O l . .\n"
+
+[text in UTF-16]
+message: D101075482656E00480069
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Text\n\x1B*00 48 00 69 |. H . i\n"
+
+[text of two lines]
+message: D1010A5402656E6F6E650A74776F
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Text\none\ntwo\n"
+
+[a Bluetooth address]
+message: D220086170706C69636174696F6E2F766E642E626C7565746F6F74682E65702E6F6F620800010203040506
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: BT MAC\n\x1B*01 02 03 04 |. . . .\n\x1B*05 06       |. .\n"
+
+[a Bluetooth address and a name]
+message: D2200C6170706C69636174696F6E2F766E642E626C7565746F6F74682E65702E6F6F620C0001020304050603096869
+described: no
+
+[a contact]
+message: D20A46746578742F7663617264424547494E3A56434152440D0A56455253494F4E3A332E300D0A4E3A426F64793B4E6F0D0A54454C3A2B353520313120353535352D303130300D0A454E443A56434152440D0A
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Contact\nN:Body;No\r\nTEL:+55 11 5555-0100\r\n"
+
+[a contact with nothing around it]
+message: D20A15746578742F76636172644E3A426F64793B4E6F0A54454C3A35353530313030
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Contact\nN:Body;No\nTEL:5550100\n"
+
+[a contact of the older kind]
+message: D20C46746578742F782D7643617264424547494E3A56434152440D0A56455253494F4E3A332E300D0A4E3A426F64793B4E6F0D0A54454C3A2B353520313120353535352D303130300D0A454E443A56434152440D0A
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Unknown\nMedia Type: text/x-vCard\nPayload: BEGIN:VCARD\r\nVERSION:3.0\r\nN:Body;No\r\nTEL:+55 11 5555-0100\r\nEND:VCARD\r\n"
+
+[a WiFi whose password is too long]
+message: D217616170706C69636174696F6E2F766E642E7766612E777363100E005D1026000101104500036F7869100300020020100F00020008102700416161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+described: no
+
+[a WiFi whose name is not text]
+message: D2172A6170706C69636174696F6E2F766E642E7766612E777363100E0026102600010110450005636166C3A9100300020020100F000200081027000870617373776F7264
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nSSID: \x1B*63 61 66 C3 |c a f .\n\x1B*A9          |.\nAUTH: WPA2 Personal\nPWD: password\n"
+
+[a WiFi without a network]
+message: D217056170706C69636174696F6E2F766E642E7766612E777363104A000110
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nNo data parsed\n"
+
+[another kind of file]
+message: D20A05746578742F706C61696E48656C6C6F
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Unknown\nMedia Type: text/plain\nPayload: Hello\n"
+
+[a file that is not text]
+message: D20908696D6167652F706E6789504E470D0A1A0A
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Unknown\nMedia Type: image/png\nPayload: \x1B*89 50 4E 47 |. P N G\n\x1B*0D 0A 1A 0A |. . . .\n"
+
+[a well-known kind that is not shown]
+message: D102034873130001
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Unknown\nWell-known Type: Hs\nPayload: \x1B*13 00 01    |. . .\n"
+
+[an app of Android]
+message: D40F0F616E64726F69642E636F6D3A706B676F72672E6578616D706C652E617070
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Unsupported\nType name format: \x1B*04          |.\nType: android.com:pkg\nPayload: org.example.app\n"
+
+[an address as a kind]
+message: D3130168747470733A2F2F6578616D706C652E6F726778
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Unsupported\nType name format: \x1B*03          |.\nType: https://example.org\nPayload: x\n"
+
+[an unknown kind]
+message: D500050102030405
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Unsupported\nType name format: \x1B*05          |.\nType: \nPayload: \x1B*01 02 03 04 |. . . .\n\x1B*05          |.\n"
+
+[a kind without a name]
+message: D1000C046578616D706C652E6F7267
+described: no
+
+[the first letter of a smart poster]
+message: D1011453D1011055046578616D706C652E6F72672F6F7869
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: SmartPoster\nContained records below\n\n\x1B*> SP-R1: URL\nhttps://example.org/oxi\n"
+
+[an empty record]
+message: D00000
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Empty\n"
+
+[a record with a name of its own]
+message: D9010C02556964046578616D706C652E6F7267
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+
+[a record with a long length]
+message: C1010000000C55046578616D706C652E6F7267
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+
+[a record in pieces]
+message: F101085402656E48656C6C6F
+described: no
+
+[two records]
+message: 91010C55046578616D706C652E6F726751010D5402656E4F7869666C6970706572
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: URL\nhttps://example.org\n\n\x1B*> M1-R2: Text\nOxiflipper\n"
+
+[two records that both say that they are the first]
+message: D1011055046578616D706C652E6F72672F6F7869D1011055046578616D706C652E6F72672F6F7869
+described: no
+
+[a record that does not say that it is the last]
+message: 9101065504612E6F7267
+described: no
+
+[a record that is cut]
+message: D1011055046578616D70
+described: no
+
+[a smart poster]
+message: D10221537091010C55046578616D706C652E6F726751010D5402656E4F7869666C6970706572
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: SmartPoster\nContained records below\n\n\x1B*> SP-R1: URL\nhttps://example.org\n\n\x1B*> SP-R2: Text\nOxiflipper\n"
+
+[a smart poster with nothing on it]
+message: D102005370
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: Empty\n"
+
+[an open WiFi]
+message: D217286170706C69636174696F6E2F766E642E7766612E777363100E00241026000101104500036F7869100300020001100F000200081027000870617373776F7264
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nSSID: oxi\nAUTH: Open\nPWD: password\n"
+
+[a WiFi with WPA]
+message: D217286170706C69636174696F6E2F766E642E7766612E777363100E00241026000101104500036F7869100300020002100F000200081027000870617373776F7264
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nSSID: oxi\nAUTH: WPA Personal\nPWD: password\n"
+
+[a WiFi with WPA Enterprise]
+message: D217286170706C69636174696F6E2F766E642E7766612E777363100E00241026000101104500036F7869100300020008100F000200081027000870617373776F7264
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nSSID: oxi\nAUTH: WPA Enterprise\nPWD: password\n"
+
+[a WiFi with WPA2 Enterprise]
+message: D217286170706C69636174696F6E2F766E642E7766612E777363100E00241026000101104500036F7869100300020010100F000200081027000870617373776F7264
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nSSID: oxi\nAUTH: WPA2 Enterprise\nPWD: password\n"
+
+[a WiFi with WPA2]
+message: D217286170706C69636174696F6E2F766E642E7766612E777363100E00241026000101104500036F7869100300020020100F000200081027000870617373776F7264
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nSSID: oxi\nAUTH: WPA2 Personal\nPWD: password\n"
+
+[a WiFi with WPA and WPA2]
+message: D217286170706C69636174696F6E2F766E642E7766612E777363100E00241026000101104500036F7869100300020022100F000200081027000870617373776F7264
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nSSID: oxi\nAUTH: WPA/WPA2 Personal\nPWD: password\n"
+
+[a WiFi with something newer]
+message: D217286170706C69636174696F6E2F766E642E7766612E777363100E00241026000101104500036F7869100300020040100F000200081027000870617373776F7264
+ndef_t4t: "\x1B#NDEF Format Data\nProtocol: Type 4 Tag\n\x1B*> M1-R1: WiFi\nSSID: oxi\nAUTH: Unknown\nPWD: password\n"
+
+[a card with a link]
+memory: 0310D1010C55046578616D706C652E6F7267FE
+ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+
+[a card with two messages]
+memory: 0310D1010C55046578616D706C652E6F7267030CD101085402656E48656C6C6FFE
+ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org\n\n\x1B*> M2-R1: Text\nHello\n"
+slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: URL\nhttps://example.org\n\n\x1B*> M2-R1: Text\nHello\n"
+
+[a card that starts with other things]
+memory: 00000103A00C34FD02ABCD0310D1010C55046578616D706C652E6F7267FE
+ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+
+[a card with an empty message]
+memory: 0300FE
+ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1: Empty\n"
+slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1: Empty\n"
+
+[a card with a length of three bytes]
+memory: 03FF0010D1010C55046578616D706C652E6F7267FE
+ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+
+[a card without an end]
+memory: 0310D1010C55046578616D706C652E6F7267
+ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: URL\nhttps://example.org\n"
+
+[a card with something that nobody knows]
+memory: 4201000310D1010C55046578616D706C652E6F7267FE
+ntag: no
+slix: no
+
+[a card with a message over several blocks]
+memory: 0343D1013F5402656E616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161FE
+ntag: "\x1B#NDEF Format Data\nCard: NTAG213\n\x1B*> M1-R1: Text\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: Text\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+
+[a card with a message that is longer than it]
+memory: 03FED101FA5402656E
+ntag: no
+slix: "\x1B#NDEF Format Data\nCard: SLIX\n\x1B*> M1-R1: Text\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00 00 |. . . .\n\x1B*00 00 00    |. . .\n"

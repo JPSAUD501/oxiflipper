@@ -1,0 +1,37 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[a few]
+samples: 4
+heard: 100 -200 300 -400
+line: RAW_Data: 100 -200 300 -400
+
+[it starts low]
+samples: 2
+heard: -100 200 -300
+line: RAW_Data: 200 -300
+
+[short ones]
+samples: 4
+heard: 100 -50 300 -51 500 -49 700 -800
+line: RAW_Data: 100 -51 500 -800
+
+[two of the same level]
+samples: 4
+heard: 100 -200 -300 400 500 -600
+line: RAW_Data: 100 -200 400 -600
+
+[a second and more]
+samples: 4
+heard: 100 -999999 200 -1000000 300 -400
+line: RAW_Data: 100 -999999 200 -400
+
+[nothing]
+samples: 0
+heard: 
+
+[1100 of them]
+samples: 1100
+heard: 1100 pulses of 100, -101, 102 and so on
+is_the_same: true
+pulses_in_a_line: 512 512 76

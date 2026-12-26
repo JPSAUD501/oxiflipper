@@ -80,6 +80,8 @@ impl Permit {
     }
 }
 
+impl oxiflipper_ports::Permit for Permit {}
+
 pub(crate) fn needs_permit(work: &impl Work) -> bool {
     work.effect() > Effect::Listens
 }
@@ -113,6 +115,11 @@ pub struct Place {
 impl Place {
     /// How many there can be at once, with the first screen.
     pub const MOST: usize = 4;
+
+    /// Where it is in a list with one thing for each of them, the first screen first.
+    pub(crate) const fn index(self) -> usize {
+        if self.opening == 0 { 0 } else { self.at + 1 }
+    }
 }
 
 /// What the works of the open areas keep, one room for each area. Whoever does the work has it, because a screen never

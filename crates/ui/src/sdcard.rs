@@ -7,12 +7,13 @@ use oxiflipper_design::{
     Action, Content, Details, Fact, Icon, Key, Line, Message, Picture, Scroll, Signal, Touch, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_storage::Error;
 
 use crate::{
     app::{Change, Nature, Says},
     area::{Card, Errand, Route, Spot, Thing, Title},
     shown::Shown,
-    words::{Both, Language, common},
+    words::{Both, Language, card, common},
 };
 
 /// How the card is, as whoever has it says with [`Shell::sd_card`](crate::Shell::sd_card).
@@ -51,6 +52,23 @@ pub enum CardProblem {
     Blocked,
 }
 
+/// What a work fails with when the card gave this. An area that knows more of it, such as what a name that is taken means
+/// there, says that itself.
+pub const fn card_code(error: Error) -> ProblemCode {
+    match error {
+        Error::Gone => ProblemCode::NoCard,
+        Error::Unknown | Error::Corrupt | Error::Damaged => ProblemCode::CardUnreadable,
+        Error::Full => ProblemCode::Full,
+        Error::FolderFull => ProblemCode::FolderFull,
+        Error::NoLog => ProblemCode::InTheWay,
+        Error::NotFound | Error::NotAFolder | Error::IsAFolder | Error::BadName => ProblemCode::NotFound,
+        Error::Exists => ProblemCode::Exists,
+        Error::Changed => ProblemCode::Changed,
+        Error::Protected => ProblemCode::Protected,
+        Error::NotEmpty | Error::Inside | Error::TooLarge => ProblemCode::Failed,
+    }
+}
+
 /// What an area gives as [`Step::Card`](crate::Step::Card). Its screen comes over that of the area, which is as it was
 /// when it goes: a work that reads begins again, and one that writes waits for a key.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -81,6 +99,11 @@ impl CardTrouble {
         Some(problem.into())
     }
 
+    /// How many bytes more it takes, which a card that is full says.
+    pub fn lacking(self, bytes: u64) -> Self {
+        Self { problem: CardProblem::Full(Some(bytes)), ..self }
+    }
+
     /// What the screen is about, when that is not the area itself.
     pub fn titled(self, title: Title) -> Self {
         Self { title: Some(title), ..self }
@@ -97,30 +120,15 @@ impl CardTrouble {
     }
 }
 
-const TITLE: Both = Both("SD card", "Cartão SD");
-const MISSING: Both = Both("No SD card", "Sem cartão SD");
-const PUT_ONE_IN: Both = Both("Put one in to save things", "Coloque um para salvar");
 const READING: Both = Both("Reading the SD card", "Lendo o cartão SD");
-const NOT_READ: Both = Both("SD card not read", "Cartão SD não lido");
-const TRY_ANOTHER: Both =
-    Both("Take it out and put it in again, or try another", "Tire e coloque de novo, ou tente outro");
-const DETAILS: Both = Both("Details", "Detalhes");
 const STEP: Both = Both("What failed", "O que falhou");
 const START: Both = Both("Start", "Início");
 const READ: Both = Both("Read", "Leitura");
 const FILE_SYSTEM: Both = Both("File system", "Formato");
-const GONE: Both = Both("SD card taken out", "Cartão SD retirado");
-const PUT_BACK: Both = Both("Put it back to go on", "Coloque de volta para continuar");
-const LEAVE: Both = Both("Leave", "Sair");
-const FULL: Both = Both("The SD card is full", "O cartão SD está cheio");
-const DELETE_FIRST: Both = Both("Delete something first", "Apague algo antes");
 const TRASH: Both = Both("Trash", "Lixeira");
 const FILES: Both = Both("Files", "Arquivos");
 const FOLDER_FULL: Both = Both("The folder is full", "A pasta está cheia");
 const DELETE_IN_IT: Both = Both("Delete something in it first", "Apague algo dela antes");
-const LOCKED: Both = Both("The card is locked", "O cartão está travado");
-const ONLY_OPENS: Both = Both("It opens things, and saves nothing", "Ele abre as coisas, mas não salva");
-const TRY_AGAIN: Both = Both("Try again", "Repetir");
 const BLOCKED: Both = Both("A file is in the way", "Um arquivo atrapalha");
 const DELETE_IT: Both = Both("Delete OXIFLIP.LOG to save again", "Apague OXIFLIP.LOG para salvar");
 const DELETE: Both = Both("Delete", "Apagar");
@@ -153,7 +161,7 @@ enum Lead {
 }
 
 /// What came of a key.
-#[allow(clippy::large_enum_variant, reason = "it is followed at once, and there is no heap to put the route in")]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub(crate) enum Next {
     Here(Change),
     /// The person does without the card.
@@ -224,7 +232,7 @@ impl Stand {
         let has_trash = matches!(card, Some(SdCard::Ready { has_trash: true, .. }));
         match self.looks(card) {
             Looks::Missing | Looks::Gone | Looks::Reading => [None, None],
-            Looks::Bad(step) => [page(TITLE, CARD_PAGE), step.map(Lead::Details)],
+            Looks::Bad(step) => [page(card::TITLE, CARD_PAGE), step.map(Lead::Details)],
             Looks::Full(_) => [page(TRASH, TRASH_PAGE).filter(|_| has_trash).or(files), None],
             Looks::FolderFull => [files, None],
             Looks::Locked => [Some(Lead::Again), None],
@@ -244,14 +252,7 @@ impl Stand {
         Nature { says, ..Nature::STILL }
     }
 
-    pub fn show(
-        &self,
-        to: &mut Shown<'_>,
-        area: &Card,
-        card: Option<SdCard>,
-        cards: &[&Card],
-        language: Language,
-    ) {
+    pub fn show(&self, to: &mut Shown<'_>, area: &Card, card: Option<SdCard>, cards: &[&Card], language: Language) {
         let say = |words: Both| words.of(language);
         let to = &mut to.of("sdcard");
         if let Some(step) = self.details {
@@ -262,22 +263,22 @@ impl Stand {
             };
             let facts = &[Fact::new(say(STEP), say(step))];
             let details = Details { facts, scroll: &Scroll::default() };
-            return to.view("details", &View::new(say(TITLE), Content::Details(details)));
+            return to.view("details", &View::new(say(card::TITLE), Content::Details(details)));
         }
         let title = self.trouble.title.as_ref().map_or(say(area.title).into(), |title| title.label(language));
         let needed;
         let (name, heading, body) = match self.looks(card) {
             Looks::Reading => return to.view("reading", &View::new(title, Content::Loading(say(READING)))),
-            Looks::Missing => ("missing", MISSING, say(self.trouble.put_one_in.unwrap_or(PUT_ONE_IN))),
-            Looks::Gone => ("gone", GONE, say(PUT_BACK)),
-            Looks::Bad(_) => ("bad", NOT_READ, say(TRY_ANOTHER)),
-            Looks::Full(None) => ("full", FULL, say(DELETE_FIRST)),
+            Looks::Missing => ("missing", card::MISSING, say(self.trouble.put_one_in.unwrap_or(card::PUT_ONE_IN))),
+            Looks::Gone => ("gone", card::GONE, say(card::PUT_BACK)),
+            Looks::Bad(_) => ("bad", card::NOT_READ, say(card::TRY_ANOTHER)),
+            Looks::Full(None) => ("full", card::FULL, say(card::DELETE_FIRST)),
             Looks::Full(Some(bytes)) => {
                 needed = more_room(bytes, language);
-                ("full", FULL, needed.as_str())
+                ("full", card::FULL, needed.as_str())
             }
             Looks::FolderFull => ("folder-full", FOLDER_FULL, say(DELETE_IN_IT)),
-            Looks::Locked => ("locked", LOCKED, say(ONLY_OPENS)),
+            Looks::Locked => ("locked", card::LOCKED, say(card::ONLY_OPENS)),
             Looks::Blocked => ("blocked", BLOCKED, say(DELETE_IT)),
         };
         let body = self.refused.map_or(body, say);
@@ -285,16 +286,16 @@ impl Stand {
         let [ok, down] = self.leads(card, cards);
         let words = |lead: Lead| match lead {
             Lead::Page(words, _) => words,
-            Lead::Again => TRY_AGAIN,
+            Lead::Again => common::TRY_AGAIN,
             Lead::Delete => DELETE,
-            Lead::Details(_) => DETAILS,
+            Lead::Details(_) => common::DETAILS,
         };
         let action = ok.map(|lead| {
             let action = Action::press(say(words(lead)));
             // To try again is to begin the work that writes.
             if matches!(lead, Lead::Again) { action.commits() } else { action }
         });
-        let back = (name == "gone").then_some(say(LEAVE));
+        let back = (name == "gone").then_some(say(card::LEAVE));
         let more = down.map(|lead| say(words(lead)));
         to.view(name, &View { action, more, back, ..View::new(title, Content::Message(message)) });
     }

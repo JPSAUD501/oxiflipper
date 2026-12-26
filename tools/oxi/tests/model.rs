@@ -4,9 +4,10 @@
 
 mod common;
 
-use std::process::Stdio;
+use std::{process::Stdio, thread};
 
 use common::{Bench, LONG};
+use oxiflipper_client::{Device, Done, Keys, Wait, oxi::problem::Code};
 use oxiflipper_design::Key;
 use oxiflipper_oxi::simulate::{Act, Notice};
 use rmcp::{
@@ -117,7 +118,7 @@ async fn an_agent_sees_the_display_as_an_image() {
 async fn an_agent_hears_how_far_it_is_and_what_came_of_it() {
     let (bench, _) = Bench::paired("model-progress", true);
     let mut agent = Agent::new(&bench).await;
-    let asked = agent.start("listen", json!({})).await;
+    let asked = agent.start("listen", json!({ "operation": "tag.read" })).await;
     block_in_place(|| bench.sees(started));
     bench.flipper.pass(500);
     let first = timeout(LONG, agent.progress.recv()).await.expect("it says so").expect("it is there");
@@ -131,21 +132,40 @@ async fn an_agent_hears_how_far_it_is_and_what_came_of_it() {
 async fn an_agent_that_was_stopped_is_told_not_to_try_again() {
     let (bench, _) = Bench::paired("model-back", true);
     let agent = Agent::new(&bench).await;
-    let asked = agent.start("listen", json!({})).await;
+    let asked = agent.start("listen", json!({ "operation": "tag.read" })).await;
     block_in_place(|| bench.sees(started));
     bench.flipper.act(Act::Press(Key::Back));
     let write = json!({ "operation": "write", "path": "/ext/a.txt", "text": "a" });
     for stopped in [result(asked).await, agent.call("files_write", write).await] {
         assert_eq!(stopped.is_error, Some(true));
-        assert!(words(&stopped).contains("do not try again"), "{}", words(&stopped));
+        assert!(words(&stopped).contains("Do not try again"), "{}", words(&stopped));
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_that_waits_for_another_one_is_not_told_to_stop() {
+    let (bench, _) = Bench::paired("model-other", true);
+    let other = Device::new(bench.flipper.address(), Keys::at(bench.home.join("beta")));
+    block_in_place(|| bench.answer_as("beta", &other, Act::Yes)).expect("the person said yes");
+    let agent = Agent::new(&bench).await;
+    let reads = thread::spawn(move || other.run("tag.read", json!({}), &mut Wait::at_most(LONG)));
+    block_in_place(|| bench.sees(started));
+    let waits = agent.start("wait", json!({ "job": 1 })).await;
+    bench.flipper.act(Act::Press(Key::Back));
+    let waited = words(&result(waits).await);
+    assert!(waited.contains("beta") && !waited.contains("Do not try again"), "{waited}");
+    let write = json!({ "operation": "write", "path": "/ext/a.txt", "text": "a" });
+    assert_eq!(agent.call("files_write", write).await.is_error, Some(false));
+
+    let Ok(Done::Job(read)) = reads.join().expect("it does not panic") else { panic!("it is a job") };
+    assert_eq!(read.problem.expect("it says why").code(), Code::StoppedByPerson);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_that_is_cancelled_stops_what_it_started() {
     let (bench, _) = Bench::paired("model-cancel", true);
     let agent = Agent::new(&bench).await;
-    let asked = agent.start("listen", json!({})).await;
+    let asked = agent.start("listen", json!({ "operation": "tag.read" })).await;
     block_in_place(|| bench.sees(started));
     asked.cancel(None).await.expect("it is sent");
     block_in_place(|| bench.sees(|notice| matches!(notice, Notice::Ended { .. })));

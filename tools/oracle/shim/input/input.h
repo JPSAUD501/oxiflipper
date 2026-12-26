@@ -1,6 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Bad KB, U2F and FindMy include the keys and use nothing of them. The headers of the screens want their names.
+// Bad KB, U2F and FindMy include the keys and use nothing of them. The home screen takes an event apart, so this has what
+// it names. The real one comes with all of the chip.
 #pragma once
 
-typedef struct InputEvent InputEvent;
-typedef struct AsciiEvent AsciiEvent;
+#include <stdint.h>
+
+typedef enum {
+    InputKeyUp,
+    InputKeyDown,
+    InputKeyRight,
+    InputKeyLeft,
+    InputKeyOk,
+    InputKeyBack,
+} InputKey;
+
+typedef enum {
+    InputTypePress,
+    InputTypeRelease,
+    InputTypeShort,
+    InputTypeLong,
+    InputTypeRepeat,
+} InputType;
+
+typedef struct {
+    uint32_t sequence;
+    InputKey key;
+    InputType type;
+} InputEvent;
+
+typedef struct {
+    uint8_t value;
+} AsciiEvent;

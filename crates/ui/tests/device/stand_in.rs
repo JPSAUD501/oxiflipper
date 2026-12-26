@@ -7,11 +7,11 @@ use oxiflipper_design::{
     Action, Axis, Content, HOLD, Icon, Key, Line, List, Message, Name, Pad, Picture, Question, Row, Side, Signal, Text,
     Touch, View, step,
 };
-use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{Effect, JobFound, Operation, ProblemCode, Request, SignalSendResult};
 use oxiflipper_ui::{
-    Answer, Area, Around, Arrival, At, Both, Card, Change, End, Errand, Guest, Language, Nature, NoOptions, NoWork,
-    Rank, Returned, Route, Says, Settings, Shell, Shown, Sight, Spot, Step, Target, Thing, To, Told, Wish, options,
-    words::common,
+    Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, End, Ending, Errand, Guest, Language,
+    Nature, NoOptions, NoWork, Rank, Returned, Route, Says, Settings, Shell, Shown, Sight, Spot, Step, Target, Thing,
+    To, Told, Wish, options, words::common,
 };
 
 oxiflipper_ui::areas! {
@@ -23,6 +23,7 @@ oxiflipper_ui::areas! {
     gate: Gate = super::stand_in::gate::Gate;
     dolphin: Dolphin = super::stand_in::dolphin::Dolphin;
     pointer: Pointer = super::stand_in::pointer::Pointer;
+    radio: Radio = super::stand_in::radio::Radio;
 }
 
 const fn card(name: &'static str) -> Card {
@@ -73,8 +74,9 @@ pub mod front {
 
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                let row = Row::new(Name(["Cards", "Gates", "Remotes", "Gate"][at]), Action::press("Open"));
-                show(if at == HELD { row.held(Action::hold("Send").sends()) } else { row });
+                let last = ["Gate", "Radio"][self.tab];
+                let row = Row::new(Name(["Cards", "Gates", "Remotes", last][at]), Action::press("Open"));
+                show(if at == HELD && self.tab == 0 { row.held(Action::hold("Send").sends()) } else { row });
             };
             let list = List { count: 4, selected: self.row, row: &row, empty: None };
             to.view(["left", "right"][self.tab], &View::new("Front", Content::List(list)));
@@ -82,6 +84,7 @@ pub mod front {
 
         fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
             match touch {
+                _ if is_ok && (self.tab, self.row) == (1, HELD) => return Step::Go(Route::to("radio")),
                 Touch::Hold(Key::Ok) if is_ok && self.row == HELD => {
                     return Step::Go(Route::Use(Line::of("/ext/subghz/Gate.sub")));
                 }
@@ -222,6 +225,7 @@ pub mod things {
                 Returned::Left => Line::of("left"),
                 Returned::Answer(Answer::Yes) => Line::of("free"),
                 Returned::Answer(Answer::Path(path)) => path.clone(),
+                Returned::Answer(Answer::Picked(_)) => Line::of("picked"),
                 Returned::Answer(Answer::Trashed(number)) => Line::from_format(format_args!("trash {number}")),
                 Returned::Answer(Answer::Deleted) => Line::of("deleted"),
                 Returned::Answer(Answer::NotDone(_)) => Line::of("not done"),
@@ -263,7 +267,7 @@ pub mod keeper {
                     thing.name.as_str()
                 }
                 Errand::TakeOver(what) => what.as_str(),
-                Errand::Pick(_) => "",
+                Errand::Pick(_) | Errand::PickMod => "",
             }
         }
     }
@@ -277,7 +281,7 @@ pub mod keeper {
 
         fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
             let To::Errand(errand) = to else { return None };
-            let is_mine = !matches!(errand, Errand::Pick(_));
+            let is_mine = !matches!(errand, Errand::Pick(_) | Errand::PickMod);
             is_mine.then(|| Self { errand: errand.clone(), selected: 0, answer: None })
         }
 
@@ -314,6 +318,12 @@ pub mod keeper {
             if self.selected == 0 {
                 return Step::Leave;
             }
+            // Nobody can delete that from a card that is locked.
+            if let Errand::Delete(thing) = &self.errand
+                && thing.name.as_str() == "OXIFLIP.LOG"
+            {
+                return CardTrouble::of(ProblemCode::CardLocked).map_or(Step::Leave, Step::Card);
+            }
             let other = |path: &str| Answer::Path(Line::of(path));
             self.answer = Some(match &self.errand {
                 Errand::Delete(thing) if thing.path.as_str().starts_with("/ext/infrared") => Answer::Deleted,
@@ -323,7 +333,7 @@ pub mod keeper {
                 Errand::Delete(_) => Answer::Trashed(7),
                 Errand::Name(_) => other("/ext/nfc/Porta.nfc"),
                 Errand::Place(_) => other("/ext/nfc/Trabalho/Casa.nfc"),
-                Errand::TakeOver(_) | Errand::Pick(_) | Errand::Details(_) => Answer::Yes,
+                Errand::TakeOver(_) | Errand::Pick(_) | Errand::PickMod | Errand::Details(_) => Answer::Yes,
             });
             Change::Opened.into()
         }
@@ -396,7 +406,7 @@ pub mod draft {
         }
 
         fn is_unsaved(&self) -> bool {
-            false
+            true
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
@@ -731,6 +741,242 @@ pub mod pointer {
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
             give("", Self::default());
+        }
+    }
+}
+
+/// A radio and what goes with it: two switches of the device, options that it listens on under, a sweep that takes another
+/// speed while it goes, something that is saved, something that is sent, and an operation without a screen.
+pub mod radio {
+    use super::*;
+
+    options! {
+        pub struct Options {
+            /// What the beacon says.
+            pub label: Text<32> = Text::default() => Both("Label", "Etiqueta"),
+        }
+    }
+
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub enum Work {
+        Power,
+        Beacon {
+            label: Text<32>,
+        },
+        Listen,
+        Gps,
+        Sweep {
+            speed: u32,
+        },
+        Save,
+        Send,
+        /// It is asked for by a program, and has no screen.
+        Look,
+    }
+
+    impl oxiflipper_ui::Work for Work {
+        fn effect(&self) -> Effect {
+            match self {
+                Self::Listen | Self::Gps | Self::Sweep { .. } => Effect::Listens,
+                Self::Look => Effect::Reads,
+                Self::Power | Self::Save => Effect::Changes,
+                Self::Beacon { .. } | Self::Send => Effect::Sends,
+            }
+        }
+
+        fn name(&self) -> &'static str {
+            match self {
+                Self::Power => "radio.power",
+                Self::Beacon { .. } => "radio.beacon",
+                Self::Listen => "radio.listen",
+                Self::Gps => "radio.gps",
+                Self::Sweep { .. } => "radio.sweep",
+                Self::Save => "radio.save",
+                Self::Send => "radio.send",
+                Self::Look => "radio.look",
+            }
+        }
+
+        fn becomes(&self, next: &Self) -> bool {
+            matches!((self, next), (Self::Sweep { .. }, Self::Sweep { .. }))
+        }
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Page {
+        Rows(usize),
+        Options,
+        Sweep { speed: u32 },
+        Save,
+        Saved,
+        Send,
+        Sent { count: u32 },
+    }
+
+    pub struct Radio {
+        page: Page,
+        /// How many signals it heard, on whatever page.
+        heard: u32,
+    }
+
+    pub const ROWS: [&str; 6] = ["5 V", "Beacon", "Options", "Sweep", "Save", "Send"];
+
+    impl Radio {
+        const fn new(page: Page) -> Self {
+            Self { page, heard: 0 }
+        }
+
+        fn rows(&mut self) -> Step {
+            self.page = Page::Rows(0);
+            Change::Returned.into()
+        }
+    }
+
+    impl Area for Radio {
+        const CARD: Card = Card { operations: &[Operation::TagRead], ..card("radio") };
+        type Options = Options;
+        type Work = Work;
+        /// How many.
+        type Found = u32;
+        type Held = ();
+
+        fn open(to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<Self> {
+            (to == To::Screen(At::START)).then_some(Self::new(Page::Rows(0)))
+        }
+
+        fn nature(&self) -> Nature {
+            let says = match self.page {
+                Page::Rows(_) | Page::Options | Page::Sent { .. } => Says::Nothing,
+                Page::Sweep { .. } | Page::Save => Says::Signal(Signal::Working),
+                Page::Saved => Says::Signal(Signal::Done),
+                Page::Send => Says::Signal(Signal::Sending),
+            };
+            Nature { says, ..Nature::STILL }
+        }
+
+        fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, Options>) {
+            let count = Line::from_format(format_args!("{}", self.heard));
+            let title = Name(count.as_str());
+            let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                let action = Action::press("Open");
+                show(Row::new(
+                    Name(ROWS[at]),
+                    match at {
+                        0 | 1 | 4 => action.commits(),
+                        5 => action.sends(),
+                        _ => action,
+                    },
+                ));
+            };
+            let (name, body) = match self.page {
+                Page::Rows(selected) => {
+                    let list = List { count: ROWS.len(), selected, row: &row, empty: None };
+                    return to.view("", &View::new(title, Content::List(list)));
+                }
+                Page::Options => ("options", Line::of("Options")),
+                Page::Sweep { speed } => ("sweep", Line::from_format(format_args!("{speed}"))),
+                Page::Save => ("save", Line::of("Saves")),
+                Page::Saved => ("saved", Line::of("Saved")),
+                Page::Send => ("send", Line::of("Sends")),
+                Page::Sent { count } => {
+                    let count = Line::from_format(format_args!("{count}"));
+                    return to.view("sent", &View::new(Name(count.as_str()), message("Sent")));
+                }
+            };
+            to.view(name, &View::new(title, message(body.as_str())));
+        }
+
+        fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+            match &mut self.page {
+                Page::Rows(_) if touch == Touch::Press(Key::Back) => return Step::Leave,
+                _ if touch == Touch::Press(Key::Back) => return self.rows(),
+                Page::Rows(at @ (0 | 1)) if is_ok => {
+                    let beside = [Beside::FiveVolts, Beside::Beacon][*at];
+                    around.turns(beside, !around.is_on(beside));
+                    return Change::Moved.into();
+                }
+                Page::Rows(at) if is_ok => {
+                    self.page = [Page::Options, Page::Sweep { speed: 1 }, Page::Save, Page::Send][*at - 2];
+                    return Change::Opened.into();
+                }
+                Page::Rows(at) => *at = step(*at, ROWS.len(), touch),
+                Page::Sweep { speed } if touch == Touch::Press(Key::Up) => *speed += 1,
+                _ => return Change::Stay.into(),
+            }
+            Change::Moved.into()
+        }
+
+        fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
+            if self.page != Page::Send {
+                return self.rows();
+            }
+            self.page = Page::Sent { count: 0 };
+            Change::Opened.into()
+        }
+
+        fn stopped(&mut self, work: &Work, done: u32, _: &mut Around<'_, '_, Options>) -> Step {
+            if let (Work::Send, Page::Sent { count }) = (work, &mut self.page) {
+                *count = done;
+            }
+            Change::Stay.into()
+        }
+
+        fn work(&self) -> Option<Work> {
+            match self.page {
+                Page::Sweep { speed } => Some(Work::Sweep { speed }),
+                Page::Save => Some(Work::Save),
+                Page::Send => Some(Work::Send),
+                Page::Rows(_) | Page::Options | Page::Saved | Page::Sent { .. } => None,
+            }
+        }
+
+        fn beside(&self, beside: Beside) -> Option<Work> {
+            match (beside, self.page) {
+                (Beside::Listening, Page::Rows(_) | Page::Options) => Some(Work::Listen),
+                (Beside::Gps, _) => Some(Work::Gps),
+                _ => None,
+            }
+        }
+
+        fn lasting(beside: Beside, options: &Options) -> Option<Work> {
+            match beside {
+                Beside::FiveVolts => Some(Work::Power),
+                Beside::Beacon => Some(Work::Beacon { label: options.label.clone() }),
+                _ => None,
+            }
+        }
+
+        fn heard(&mut self, work: &Work, told: Told<u32>, _: &mut Around<'_, '_, Options>) -> Step {
+            match (work, told) {
+                (Work::Listen, Told::Found(count)) => {
+                    self.heard += count;
+                    Change::Stay.into()
+                }
+                (Work::Save, Told::Over(Ending::Done)) => {
+                    self.page = Page::Saved;
+                    Change::Opened.into()
+                }
+                (Work::Save, Told::Over(Ending::Failed(code))) => {
+                    CardTrouble::of(code).map_or(Change::Stay.into(), Step::Card)
+                }
+                _ => Change::Stay.into(),
+            }
+        }
+
+        fn does(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Option<Result<Work, ProblemCode>> {
+            matches!(request, Request::TagRead(_)).then_some(Ok(Work::Look))
+        }
+
+        fn gave(found: &u32) -> JobFound<'_> {
+            JobFound::SignalSend(SignalSendResult { sent: *found })
+        }
+
+        fn is_unsaved(&self) -> bool {
+            self.page == Page::Save
+        }
+
+        fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+            give("", Self::new(Page::Rows(0)));
         }
     }
 }

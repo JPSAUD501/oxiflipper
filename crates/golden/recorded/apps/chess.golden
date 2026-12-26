@@ -1,0 +1,594 @@
+# Positions and games of Momentum's Chess. tools/codes/chess.py says what is in the lines.
+# Made by it, from Momentum-Apps 85b0cdb.
+
+[start]
+fen: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+saved: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+is: normal
+worth: 0
+moves: b1a3 b1c3 g1f3 g1h3 a2a3 a2a4 b2b3 b2b4 c2c3 c2c4 d2d3 d2d4 e2e3 e2e4 f2f3 f2f4 g2g3 g2g4 h2h3 h2h4
+chooses: 1 7 e2e4
+chooses: 1 2026 e2e4
+chooses: 2 7 e2e4
+chooses: 2 2026 e2e4
+chooses: 3 7 e2e4
+chooses: 3 2026 e2e4
+
+[both sides may castle]
+fen: r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1
+saved: r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1
+is: normal
+worth: 14
+moves: a1b1 a1c1 a1d1 e1c1 e1d1 e1f1 e1g1 h1f1 h1g1 a2a3 a2a4 b2b3 d2c1 d2e3 d2f4 d2g5 d2h6 e2d1 e2f1 e2d3 e2c4 e2b5 e2a6 g2g3 g2h3 g2g4 c3b1 c3d1 c3a4 c3b5 f3d3 f3e3 f3g3 f3h3 f3f4 f3g4 f3f5 f3h5 f3f6 d5d6 d5e6 e5d3 e5c4 e5g4 e5c6 e5g6 e5d7 e5f7
+chooses: 1 7 e2a6
+chooses: 1 2026 e2a6
+chooses: 2 7 e2a6
+chooses: 2 2026 e2a6
+chooses: 3 7 e2a6
+chooses: 3 2026 e2a6
+
+[castling through a check]
+fen: r3k2r/8/8/8/8/8/6p1/R3K2R w KQkq - 0 1
+saved: r3k2r/8/8/8/8/8/6p1/R3K2R w KQkq - 0 1
+is: normal
+worth: -268
+moves: a1b1 a1c1 a1d1 a1a2 a1a3 a1a4 a1a5 a1a6 a1a7 a1a8 e1c1 e1d1 e1d2 e1e2 e1f2 h1f1 h1g1 h1h2 h1h3 h1h4 h1h5 h1h6 h1h7 h1h8
+chooses: 1 7 h1h8
+chooses: 1 2026 h1h8
+chooses: 2 7 a1a8
+chooses: 2 2026 a1a8
+chooses: 3 7 a1a8
+chooses: 3 2026 a1a8
+
+[castling out of a check]
+fen: r3k2r/8/8/8/4R3/8/8/R3K2R b KQkq - 0 1
+saved: r3k2r/8/8/8/4R3/8/8/R3K2R b KQkq - 0 1
+is: check
+worth: 1305
+moves: e8d7 e8f7 e8d8 e8f8
+chooses: 1 7 e8d7
+chooses: 1 2026 e8d7
+chooses: 2 7 e8d7
+chooses: 2 2026 e8d7
+chooses: 3 7 e8f7
+chooses: 3 2026 e8f7
+
+[a rook moved]
+fen: r3k2r/8/8/8/8/8/8/R3K2R b Qk - 3 9
+saved: r3k2r/8/8/8/8/8/8/R3K2R b Qk - 3 9
+is: normal
+worth: 0
+moves: a8a1 a8a2 a8a3 a8a4 a8a5 a8a6 a8a7 a8b8 a8c8 a8d8 e8d7 e8e7 e8f7 e8d8 e8f8 e8g8 h8h1 h8h2 h8h3 h8h4 h8h5 h8h6 h8h7 h8f8 h8g8
+chooses: 1 7 h8h1
+chooses: 1 2026 h8h1
+chooses: 2 7 h8h1
+chooses: 2 2026 h8h1
+chooses: 3 7 h8h1
+chooses: 3 2026 h8h1
+
+[in passing]
+fen: rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3
+saved: rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3
+is: normal
+worth: 19
+moves: b1a3 b1c3 d1e2 d1f3 d1g4 d1h5 e1e2 f1e2 f1d3 f1c4 f1b5 f1a6 g1e2 g1f3 g1h3 a2a3 a2a4 b2b3 b2b4 c2c3 c2c4 d2d3 d2d4 f2f3 f2f4 g2g3 g2g4 h2h3 h2h4 e5e6 e5f6
+chooses: 1 7 e5f6
+chooses: 1 2026 e5f6
+chooses: 2 7 d1h5
+chooses: 2 2026 d1h5
+chooses: 3 7 d2d4
+chooses: 3 2026 d2d4
+
+[in passing would open the king]
+fen: 8/8/8/K2pP2r/8/8/8/4k3 w - d6 0 2
+saved: 8/8/8/K2pP2r/8/8/8/4k3 w - d6 0 2
+is: normal
+worth: -1292
+moves: a5a4 a5b4 a5b5 a5a6 a5b6 e5e6
+chooses: 1 7 e5e6
+chooses: 1 2026 e5e6
+chooses: 2 7 e5e6
+chooses: 2 2026 e5e6
+chooses: 3 7 a5b6
+chooses: 3 2026 a5b5
+
+[in passing for black]
+fen: 4k3/8/8/8/3pP3/8/8/4K3 b - e3 0 1
+saved: 4k3/8/8/8/3pP3/8/8/4K3 b - e3 0 1
+is: normal
+worth: -1
+moves: d4d3 d4e3 e8d7 e8e7 e8f7 e8d8 e8f8
+chooses: 1 7 d4e3
+chooses: 1 2026 d4e3
+chooses: 2 7 d4e3
+chooses: 2 2026 d4e3
+chooses: 3 7 d4e3
+chooses: 3 2026 d4e3
+
+[pinned]
+fen: 4k3/8/8/8/4r3/8/4N3/4K3 w - - 0 1
+saved: 4k3/8/8/8/4r3/8/4N3/4K3 w - - 0 1
+is: normal
+worth: -522
+moves: e1d1 e1f1 e1d2 e1f2
+chooses: 1 7 e1f2
+chooses: 1 2026 e1f1
+chooses: 2 7 e1f2
+chooses: 2 2026 e1d2
+chooses: 3 7 e1f2
+chooses: 3 2026 e1f2
+
+[two checks at once]
+fen: 4k3/8/8/8/1b2r3/8/3N4/4K2R w K - 0 1
+saved: 4k3/8/8/8/1b2r3/8/3N4/4K2R w K - 0 1
+is: check
+worth: 81
+moves: e1d1 e1f1 e1f2
+chooses: 1 7 e1d1
+chooses: 1 2026 e1d1
+chooses: 2 7 e1d1
+chooses: 2 2026 e1d1
+chooses: 3 7 e1d1
+chooses: 3 2026 e1d1
+
+[a pawn takes and is a queen]
+fen: 1n2k3/P1P5/8/8/8/8/5p2/4K1N1 w - - 0 1
+saved: 1n2k3/P1P5/8/8/8/8/5p2/4K1N1 w - - 0 1
+is: check
+worth: 583
+moves: e1d1 e1f1 e1d2 e1e2 e1f2
+chooses: 1 7 e1f2
+chooses: 1 2026 e1f2
+chooses: 2 7 e1f2
+chooses: 2 2026 e1f2
+chooses: 3 7 e1f2
+chooses: 3 2026 e1f2
+
+[black gets a queen]
+fen: 4k3/8/8/8/8/8/p4p2/1N1K4 b - - 0 1
+saved: 4k3/8/8/8/8/8/p4p2/1N1K4 b - - 0 1
+is: normal
+worth: 107
+moves: a2a1q a2b1q f2f1q e8d7 e8e7 e8f7 e8d8 e8f8
+chooses: 1 7 a2b1q
+chooses: 1 2026 a2b1q
+chooses: 2 7 f2f1q
+chooses: 2 2026 f2f1q
+chooses: 3 7 f2f1q
+chooses: 3 2026 f2f1q
+
+[a mate of fools]
+fen: rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3
+saved: rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3
+is: mate
+worth: -32600
+moves: 
+
+[mate in one]
+fen: 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1
+saved: 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1
+is: normal
+worth: 1290
+moves: d1a1 d1b1 d1c1 d1e1 d1f1 d1d2 d1d3 d1d4 d1d5 d1d6 d1d7 d1d8 g1f1 g1h1 f2f3 f2f4 g2g3 g2g4 h2h3 h2h4
+chooses: 1 7 d1d8
+chooses: 1 2026 d1d8
+chooses: 2 7 d1d8
+chooses: 2 2026 d1d8
+chooses: 3 7 d1d8
+chooses: 3 2026 d1d8
+
+[mate in two]
+fen: r2qkb1r/pp2nppp/3p4/2pNN1B1/2BnP3/3P4/PPP2PPP/R2bK2R w KQkq - 1 1
+saved: r2qkb1r/pp2nppp/3p4/2pNN1B1/2BnP3/3P4/PPP2PPP/R2bK2R w KQkq - 1 1
+is: normal
+worth: -1824
+moves: a1b1 a1c1 a1d1 e1d1 e1f1 e1g1 e1d2 h1f1 h1g1 a2a3 a2a4 b2b3 b2b4 c2c3 f2f3 f2f4 g2g3 g2g4 h2h3 h2h4 c4b3 c4b5 c4a6 d5c3 d5e3 d5b4 d5f4 d5b6 d5f6 d5c7 d5e7 e5f3 e5g4 e5c6 e5g6 e5d7 e5f7 g5c1 g5d2 g5e3 g5f4 g5h4 g5f6 g5h6 g5e7
+chooses: 1 7 d5f6
+chooses: 1 2026 d5f6
+chooses: 2 7 d5f6
+chooses: 2 2026 d5f6
+chooses: 3 7 d5f6
+chooses: 3 2026 d5f6
+
+[stalemate]
+fen: 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1
+saved: 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1
+is: stalemate
+worth: 0
+moves: 
+
+[only kings]
+fen: 8/8/4k3/8/8/3K4/8/8 w - - 0 1
+saved: 8/8/4k3/8/8/3K4/8/8 w - - 0 1
+is: dead
+worth: 0
+moves: d3c2 d3d2 d3e2 d3c3 d3e3 d3c4 d3d4 d3e4
+
+[a king and a bishop]
+fen: 8/8/4k3/8/8/3K1B2/8/8 b - - 0 1
+saved: 8/8/4k3/8/8/3K1B2/8/8 b - - 0 1
+is: dead
+worth: 0
+moves: e6e5 e6f5 e6d6 e6f6 e6d7 e6e7 e6f7
+
+[bishops of one color]
+fen: 8/8/2b1k3/8/8/3K1B2/8/8 b - - 0 1
+saved: 8/8/2b1k3/8/8/3K1B2/8/8 b - - 0 1
+is: dead
+worth: 0
+moves: c6f3 c6a4 c6e4 c6b5 c6d5 c6b7 c6d7 c6a8 c6e8 e6e5 e6f5 e6d6 e6f6 e6d7 e6e7 e6f7
+
+[bishops of two colors]
+fen: 8/8/3bk3/8/8/3K1B2/8/8 b - - 0 1
+saved: 8/8/3bk3/8/8/3K1B2/8/8 b - - 0 1
+is: normal
+worth: 0
+moves: d6h2 d6a3 d6g3 d6b4 d6f4 d6c5 d6e5 d6c7 d6e7 d6b8 d6f8 e6e5 e6f5 e6f6 e6d7 e6e7 e6f7
+chooses: 1 7 e6e5
+chooses: 1 2026 e6e5
+chooses: 2 7 e6e5
+chooses: 2 2026 e6e5
+chooses: 3 7 e6e5
+chooses: 3 2026 e6e5
+
+[pawns race]
+fen: 8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1
+saved: 8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1
+is: normal
+worth: -14
+moves: e2e3 e2e4 g2g3 g2g4 b4b1 b4b2 b4b3 b4a4 b4c4 b4d4 b4e4 b4f4 a5a4 a5a6
+chooses: 1 7 b4f4
+chooses: 1 2026 b4f4
+chooses: 2 7 b4f4
+chooses: 2 2026 b4f4
+chooses: 3 7 b4f4
+chooses: 3 2026 b4f4
+
+[a queen hangs]
+fen: rnb1kbnr/pppp1ppp/8/4p1q1/3P4/5N2/PPP1PPPP/RNBQKB1R w KQkq - 2 4
+saved: rnb1kbnr/pppp1ppp/8/4p1q1/3P4/5N2/PPP1PPPP/RNBQKB1R w KQkq - 2 4
+is: normal
+worth: 763
+moves: b1d2 b1a3 b1c3 c1d2 c1e3 c1f4 c1g5 d1d2 d1d3 h1g1 a2a3 a2a4 b2b3 b2b4 c2c3 c2c4 e2e3 e2e4 g2g3 g2g4 h2h3 h2h4 f3g1 f3d2 f3h4 f3e5 f3g5 d4d5 d4e5
+chooses: 1 7 c1g5
+chooses: 1 2026 c1g5
+chooses: 2 7 c1g5
+chooses: 2 2026 c1g5
+chooses: 3 7 f3g5
+chooses: 3 2026 f3g5
+
+[by chance 1]
+fen: rnb1kbnr/ppp2p2/4p3/3p3p/P2P3q/R1P2pPB/1P2PK1P/1NBQ2NR b kq - 1 9
+saved: rnb1kbnr/ppp2p2/4p3/3p3p/P2P3q/R1P2pPB/1P2PK1P/1NBQ2NR b kq - 1 9
+is: normal
+worth: -390
+moves: f3e2 h4g3 h4h3 h4d4 h4e4 h4f4 h4g4 h4g5 h4f6 h4e7 h4d8 e6e5 a7a5 a7a6 b7b5 b7b6 c7c5 c7c6 f7f5 f7f6 b8a6 b8c6 b8d7 c8d7 e8d7 e8e7 e8d8 f8a3 f8b4 f8c5 f8d6 f8h6 f8e7 f8g7 g8f6 g8h6 g8e7 h8h6 h8h7
+chooses: 1 7 f8a3
+chooses: 1 2026 f8a3
+chooses: 2 7 f3e2
+chooses: 2 2026 f3e2
+chooses: 3 7 f3e2
+chooses: 3 2026 f3e2
+
+[by chance 2]
+fen: 1nbqkbnr/2p2pp1/r7/pp1p4/2P1p1pP/4PN2/PPQP1PB1/RNB2R1K w k - 0 13
+saved: 1nbqkbnr/2p2pp1/r7/pp1p4/2P1p1pP/4PN2/PPQP1PB1/RNB2R1K w k - 0 13
+is: normal
+worth: -287
+moves: b1a3 b1c3 f1d1 f1e1 f1g1 h1g1 h1h2 a2a3 a2a4 b2b3 b2b4 c2d1 c2b3 c2c3 c2d3 c2a4 c2e4 d2d3 d2d4 g2h3 f3e1 f3g1 f3h2 f3d4 f3e5 f3g5 c4b5 c4c5 c4d5 h4h5
+chooses: 1 7 c4d5
+chooses: 1 2026 c4d5
+chooses: 2 7 c4b5
+chooses: 2 2026 c4b5
+chooses: 3 7 c4b5
+chooses: 3 2026 c4b5
+
+[by chance 3]
+fen: 1n1qk1nr/r4p1p/2pb3B/pP2p1p1/3p2b1/p1NP4/2PKPP1P/1RQ1NBR1 b k - 1 16
+saved: 1n1qk1nr/r4p1p/2pb3B/pP2p1p1/3p2b1/p1NP4/2PKPP1P/1RQ1NBR1 b k - 1 16
+is: normal
+worth: -717
+moves: a3a2 d4c3 g4e2 g4f3 g4h3 g4f5 g4h5 g4e6 g4d7 g4c8 a5a4 e5e4 c6b5 c6c5 d6b4 d6c5 d6c7 d6e7 d6f8 a7a6 a7b7 a7c7 a7d7 a7e7 a7a8 f7f5 f7f6 b8a6 b8d7 d8b6 d8f6 d8c7 d8d7 d8e7 d8c8 e8d7 e8e7 g8f6 g8h6 g8e7
+chooses: 1 7 g8h6
+chooses: 1 2026 g8h6
+chooses: 2 7 g8h6
+chooses: 2 2026 g8h6
+chooses: 3 7 d4c3
+chooses: 3 2026 d4c3
+
+[by chance 4]
+fen: r1bqk1nr/3p3p/npp5/p5PP/2P2pBR/PPB2N2/3N4/b3K3 w kq - 0 20
+saved: r1bqk1nr/3p3p/npp5/p5PP/2P2pBR/PPB2N2/3N4/b3K3 w kq - 0 20
+is: normal
+worth: -3698
+moves: e1d1 e1f1 e1e2 e1f2 d2b1 d2f1 d2e4 a3a4 b3b4 c3a1 c3b2 c3b4 c3d4 c3a5 c3e5 c3f6 c3g7 c3h8 f3g1 f3h2 f3d4 f3e5 c4c5 g4h3 g4f5 g4e6 g4d7 h4h1 h4h2 h4h3 g5g6 h5h6
+chooses: 1 7 c3h8
+chooses: 1 2026 c3h8
+chooses: 2 7 c3a1
+chooses: 2 2026 c3a1
+chooses: 3 7 c3a1
+chooses: 3 2026 c3a1
+
+[by chance 5]
+fen: 3rqb2/p2bpk2/1ppp3P/5P1r/P1n3p1/BPPp3N/3N1KBP/R2R4 b - - 1 23
+saved: 3rqb2/p2bpk2/1ppp3P/5P1r/P1n3p1/BPPp3N/3N1KBP/R2R4 b - - 1 23
+is: normal
+worth: -1926
+moves: c4b2 c4d2 c4a3 c4e3 c4a5 c4e5 g4g3 g4h3 h5h3 h5h4 h5f5 h5g5 h5h6 b6b5 c6c5 d6d5 a7a5 a7a6 d7f5 d7e6 d7c8 e7e5 e7e6 f7f6 f7g8 d8a8 d8b8 d8c8 f8h6 f8g7
+chooses: 1 7 c4a3
+chooses: 1 2026 c4a3
+chooses: 2 7 c4a3
+chooses: 2 2026 c4a3
+chooses: 3 7 c4a3
+chooses: 3 2026 c4a3
+
+[by chance 6]
+fen: b1r1k3/2p1n3/2P4r/p4P1p/Pp2pNp1/bP1P1N2/R1P2P2/2BQKB1q w - - 2 27
+saved: b1r1k3/2p1n3/2P4r/p4P1p/Pp2pNp1/bP1P1N2/R1P2P2/2BQKB1q w - - 2 27
+is: normal
+worth: -286
+moves: c1b2 c1d2 c1a3 c1e3 d1d2 d1e2 e1d2 e1e2 a2a1 a2b2 a2a3 c2c3 c2c4 d3d4 d3e4 f3g1 f3d2 f3h2 f3d4 f3h4 f3e5 f3g5 f4e2 f4g2 f4h3 f4d5 f4h5 f4e6 f4g6 f5f6
+chooses: 1 7 c1a3
+chooses: 1 2026 c1a3
+chooses: 2 7 c1a3
+chooses: 2 2026 c1a3
+chooses: 3 7 c1a3
+chooses: 3 2026 c1a3
+
+[by chance 7]
+fen: 5br1/rbq1kN1p/1pp4n/B3pPN1/2nP2p1/3B2PP/R1Q2P2/5RK1 b - - 0 30
+saved: 5br1/rbq1kN1p/1pp4n/B3pPN1/2nP2p1/3B2PP/R1Q2P2/5RK1 b - - 0 30
+is: normal
+worth: -256
+moves: c4b2 c4d2 c4a3 c4e3 c4a5 c4d6 g4h3 e5d4 e5e4 b6a5 b6b5 c6c5 h6f5 h6f7 a7a5 a7a6 a7a8 b7a6 b7a8 b7c8 c7d6 c7d7 c7b8 c7c8 c7d8 e7f6 e7d7 e7e8 f8g7 g8g5 g8g6 g8g7 g8h8
+chooses: 1 7 a7a5
+chooses: 1 2026 a7a5
+chooses: 2 7 c4a5
+chooses: 2 2026 c4a5
+chooses: 3 7 b6a5
+chooses: 3 2026 b6a5
+
+[by chance 8]
+fen: 1nb1k3/n7/1r1q3p/p1P1prp1/p1Pb1P2/1QBPPB1P/R5K1/8 w - - 0 34
+saved: 1nb1k3/n7/1r1q3p/p1P1prp1/p1Pb1P2/1QBPPB1P/R5K1/8 w - - 0 34
+is: normal
+worth: -1946
+moves: a2a1 a2b2 a2c2 a2d2 a2e2 a2f2 a2a3 a2a4 g2f1 g2g1 g2h1 g2f2 g2h2 g2g3 b3b1 b3d1 b3b2 b3c2 b3a3 b3a4 b3b4 b3b5 b3b6 c3a1 c3e1 c3b2 c3d2 c3b4 c3d4 c3a5 e3d4 e3e4 f3d1 f3e2 f3e4 f3g4 f3d5 f3h5 f3c6 f3b7 f3a8 h3h4 f4e5 f4g5 c5b6 c5c6 c5d6
+chooses: 1 7 c5d6
+chooses: 1 2026 c5d6
+chooses: 2 7 b3b6
+chooses: 2 2026 b3b6
+chooses: 3 7 b3b6
+chooses: 3 2026 b3b6
+
+[by chance 9]
+fen: Q6n/p2rpk2/P1R5/4b3/3pBpqp/N4R1N/P2PK2P/2Q5 b - - 2 37
+saved: Q6n/p2rpk2/P1R5/4b3/3pBpqp/N4R1N/P2PK2P/2Q5 b - - 2 37
+is: normal
+worth: 4126
+moves: d4d3 g4g1 g4g2 g4f3 g4g3 g4h3 g4f5 g4g5 g4h5 g4e6 g4g6 g4g7 g4g8 e5d6 e5f6 e5c7 e5g7 e5b8 d7d5 d7d6 d7b7 d7c7 d7d8 e7e6 f7g7 h8g6
+chooses: 1 7 g4h3
+chooses: 1 2026 g4h3
+chooses: 2 7 g4g2
+chooses: 2 2026 g4g2
+chooses: 3 7 d4d3
+chooses: 3 2026 d4d3
+
+[by chance 10]
+fen: 2bk2nr/2r1b3/7p/P5pP/2NppBP1/2P5/p2N1KB1/4QR2 w - - 0 41
+saved: 2bk2nr/2r1b3/7p/P5pP/2NppBP1/2P5/p2N1KB1/4QR2 w - - 0 41
+is: normal
+worth: 1654
+moves: e1a1 e1b1 e1c1 e1d1 e1e2 e1e3 e1e4 f1g1 f1h1 d2b1 d2b3 d2f3 d2e4 f2g1 f2e2 f2g3 g2h1 g2f3 g2h3 g2e4 c3d4 c4b2 c4a3 c4e3 c4e5 c4b6 c4d6 f4h2 f4e3 f4g3 f4e5 f4g5 f4d6 f4c7 a5a6
+chooses: 1 7 f4c7
+chooses: 1 2026 f4c7
+chooses: 2 7 f4c7
+chooses: 2 2026 f4c7
+chooses: 3 7 f4c7
+chooses: 3 2026 f4c7
+
+[by chance 11]
+fen: 2bQk3/5p2/r4n1B/5P2/R1K1P1r1/1p4p1/1N4B1/6R1 b - - 0 44
+saved: 2bQk3/5p2/r4n1B/5P2/R1K1P1r1/1p4p1/1N4B1/6R1 b - - 0 44
+is: check
+worth: 2260
+moves: e8d8
+chooses: 1 7 e8d8
+chooses: 1 2026 e8d8
+chooses: 2 7 e8d8
+chooses: 2 2026 e8d8
+chooses: 3 7 e8d8
+chooses: 3 2026 e8d8
+
+[by chance 12]
+fen: 1r1qbr2/1P6/p3P1p1/1P2kPPp/2pn4/4P3/5K1n/4B3 w - - 1 48
+saved: 1r1qbr2/1P6/p3P1p1/1P2kPPp/2pn4/4P3/5K1n/4B3 w - - 1 48
+is: normal
+worth: -5818
+moves: e1d2 e1c3 e1b4 e1a5 f2g1 f2g2 f2g3 e3d4 e3e4 b5a6 b5b6 f5f6 e6e7
+chooses: 1 7 e3d4
+chooses: 1 2026 e3d4
+chooses: 2 7 e3d4
+chooses: 2 2026 e3d4
+chooses: 3 7 e3d4
+chooses: 3 2026 e3d4
+
+[by chance 13]
+fen: 8/6r1/5bQk/1Qp5/5Pn1/R5K1/N7/R1q4q b - - 3 51
+saved: 8/6r1/5bQk/1Qp5/5Pn1/R5K1/N7/R1q4q b - - 3 51
+is: check
+worth: -481
+moves: h6g6 g7g6
+chooses: 1 7 h6g6
+chooses: 1 2026 h6g6
+chooses: 2 7 g7g6
+chooses: 2 2026 g7g6
+chooses: 3 7 g7g6
+chooses: 3 2026 g7g6
+
+[by chance 14]
+fen: 3q3r/3n1k2/3P2R1/1rq5/5P2/3bpK2/6B1/q6R w - - 0 55
+saved: 3q3r/3n1k2/3P2R1/1rq5/5P2/3bpK2/6B1/q6R w - - 0 55
+is: normal
+worth: -7154
+moves: h1a1 h1b1 h1c1 h1d1 h1e1 h1f1 h1g1 h1h2 h1h3 h1h4 h1h5 h1h6 h1h7 h1h8 g2f1 g2h3 f3g3 f3g4 f4f5 g6g3 g6g4 g6g5 g6e6 g6f6 g6h6 g6g7 g6g8
+chooses: 1 7 h1a1
+chooses: 1 2026 h1a1
+chooses: 2 7 h1a1
+chooses: 2 2026 h1a1
+chooses: 3 7 h1a1
+chooses: 3 2026 h1a1
+
+[by chance 15]
+fen: 6q1/3k2b1/n3P1KP/p5P1/P7/q7/1q6/R4q2 b - - 0 58
+saved: 6q1/3k2b1/n3P1KP/p5P1/P7/q7/1q6/R4q2 b - - 0 58
+is: check
+worth: -8825
+moves: d7c6 d7d6 d7e6 d7c7 d7e7 d7c8 d7d8 d7e8 g8e6
+chooses: 1 7 g8e6
+chooses: 1 2026 g8e6
+chooses: 2 7 g8e6
+chooses: 2 2026 g8e6
+chooses: 3 7 g8e6
+chooses: 3 2026 g8e6
+
+[by chance 16]
+fen: 2R5/1P3Q2/2P5/3Pk3/8/6p1/6p1/r4nK1 w - - 0 62
+saved: 2R5/1P3Q2/2P5/3Pk3/8/6p1/6p1/r4nK1 w - - 0 62
+is: normal
+worth: 1996
+moves: g1g2 d5d6 c6c7 b7b8q f7f1 f7f2 f7f3 f7f4 f7f5 f7h5 f7e6 f7f6 f7g6 f7c7 f7d7 f7e7 f7g7 f7h7 f7e8 f7f8 f7g8 c8c7 c8a8 c8b8 c8d8 c8e8 c8f8 c8g8 c8h8
+chooses: 1 7 b7b8q
+chooses: 1 2026 b7b8q
+chooses: 2 7 b7b8q
+chooses: 2 2026 b7b8q
+chooses: 3 7 b7b8q
+chooses: 3 2026 b7b8q
+
+[by chance 18]
+fen: 8/1r2bk1N/3q4/5P2/4B3/8/2R5/7K w - - 0 69
+saved: 8/1r2bk1N/3q4/5P2/4B3/8/2R5/7K w - - 0 69
+is: normal
+worth: -1173
+moves: h1g1 h1g2 c2c1 c2a2 c2b2 c2d2 c2e2 c2f2 c2g2 c2h2 c2c3 c2c4 c2c5 c2c6 c2c7 c2c8 e4g2 e4d3 e4f3 e4d5 e4c6 e4b7 f5f6 h7g5 h7f6 h7f8
+chooses: 1 7 e4b7
+chooses: 1 2026 e4b7
+chooses: 2 7 e4b7
+chooses: 2 2026 e4b7
+chooses: 3 7 h7g5
+chooses: 3 2026 h7g5
+
+[by chance 19]
+fen: Q1Q2b2/5k2/2r5/4p1Q1/4B1b1/2R1K3/3p4/6R1 b - - 7 72
+saved: Q1Q2b2/5k2/2r5/4p1Q1/4B1b1/2R1K3/3p4/6R1 b - - 7 72
+is: normal
+worth: 6284
+moves: d2d1q g4d1 g4e2 g4f3 g4h3 g4f5 g4h5 g4e6 g4d7 g4c8 c6c3 c6c4 c6c5 c6a6 c6b6 c6d6 c6e6 c6f6 c6g6 c6h6 c6c7 c6c8 f8a3 f8b4 f8c5 f8d6 f8h6 f8e7 f8g7
+chooses: 1 7 c6c8
+chooses: 1 2026 c6c8
+chooses: 2 7 c6c8
+chooses: 2 2026 c6c8
+chooses: 3 7 c6c8
+chooses: 3 2026 c6c8
+
+[by chance 21]
+fen: 8/5Rq1/8/8/4k1N1/B2q4/K7/1Qqq4 b - - 1 79
+saved: 8/5Rq1/8/8/4k1N1/B2q4/K7/1Qqq4 b - - 1 79
+is: normal
+worth: -4090
+moves: c1b1 c1b2 c1c2 c1d2 c1a3 c1c3 c1e3 c1c4 c1f4 c1c5 c1g5 c1c6 c1h6 c1c7 c1c8 d1e1 d1f1 d1g1 d1h1 d1c2 d1d2 d1e2 d1b3 d1f3 d1a4 d1g4 d3b1 d3c2 e4d4 e4d5 g7a1 g7b2 g7c3 g7d4 g7g4 g7e5 g7g5 g7f6 g7g6 g7h6 g7f7 g7h7 g7f8 g7g8 g7h8
+chooses: 1 7 d3b1
+chooses: 1 2026 c1a3
+chooses: 2 7 d3b1
+chooses: 2 2026 c1a3
+chooses: 3 7 d3b1
+chooses: 3 2026 c1a3
+
+[by chance 22]
+fen: 3n4/5k2/2n5/7p/4K2P/4p3/8/R1q5 w - - 13 83
+saved: 3n4/5k2/2n5/7p/4K2P/4p3/8/R1q5 w - - 13 83
+is: normal
+worth: -2494
+moves: a1b1 a1c1 a1a2 a1a3 a1a4 a1a5 a1a6 a1a7 a1a8 e4d3 e4f3 e4f4 e4d5 e4f5
+chooses: 1 7 a1c1
+chooses: 1 2026 a1c1
+chooses: 2 7 a1c1
+chooses: 2 2026 a1c1
+chooses: 3 7 a1c1
+chooses: 3 2026 a1c1
+
+[by chance 24]
+fen: 7k/q7/1R6/8/6Q1/6RK/8/8 w - - 11 90
+saved: 7k/q7/1R6/8/6Q1/6RK/8/8 w - - 11 90
+is: normal
+worth: 2587
+moves: g3g1 g3g2 g3a3 g3b3 g3c3 g3d3 g3e3 g3f3 h3g2 h3h2 h3h4 g4d1 g4e2 g4f3 g4a4 g4b4 g4c4 g4d4 g4e4 g4f4 g4h4 g4f5 g4g5 g4h5 g4e6 g4g6 g4d7 g4g7 g4c8 g4g8 b6b1 b6b2 b6b3 b6b4 b6b5 b6a6 b6c6 b6d6 b6e6 b6f6 b6g6 b6h6 b6b7 b6b8
+chooses: 1 7 g4g8
+chooses: 1 2026 g4g8
+chooses: 2 7 g4g8
+chooses: 2 2026 g4g8
+chooses: 3 7 g4g8
+chooses: 3 2026 g4g8
+
+[game 1]
+start: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+levels: 1 1
+seed: 1
+played: e2e4 e7e5 d2d4 e5d4 d1d4 d7d5 d4d5 d8d5 e4d5 f7f6 f2f3 g8h6 c1h6 g7h6 b1c3 h8g8 e1c1 g8g2 f1g2 b7b6 f3f4 h6h5 g2e4 f6f5 e4f5 c8f5 g1f3 f8g7 f3d4 f5g4 d1d3 b8d7 b2b3 a7a5 h2h3 g7d4 d3d4 g4f3 h1e1 e8f8 c3e4 d7c5 e4c5 b6c5 d4d3 f3g2 e1e5 h5h4 c2c4 a8b8 d3c3 b8b4 a2a3 b4b8 a3a4 b8b4 f4f5 h7h6 f5f6 f8f7 e5e2 g2h1 e2e1 h1g2 e1e2 g2f1 e2f2 f1c4 c3c4 b4b3 c4c5 b3h3 c5c7 f7e8 c7c4 e8f7 c4c7 f7e8 c7h7 h3h1 c1d2 h1a1 h7h6 a1a4 d2e3 e8f7 h6h7 f7g6 h7g7 g6h5 f2h2 h5h6 g7a7 h6g6 f6f7 a4a3 e3e4 a3a4 e4e5 g6g7 h2h1 g7f8 h1h3 f8g7 h3h2 g7f8 h2h3 f8g7 h3h2 g7f8
+ends: goes on
+
+[game 2]
+start: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+levels: 1 1
+seed: 2
+played: e2e4 e7e5 d2d4 e5d4 d1d4 d7d5 d4d5 d8d5 e4d5 f7f6 f2f3 b7b6 b1c3 g8h6 c1h6 g7h6 e1c1 h8g8 c3e4 g8g2 f1g2 f6f5 e4f6 e8d8 f6h7 d8e8 h7f8 e8f8 g2h3 a7a5 g1e2 c8a6 e2d4 f5f4 d4e6 f8f7 e6c7 a8a7 c7a6 b8a6 d1d4 f7f6 d4f4 f6e5 f4f5 e5d6 c2c3 d6c5 f5e5 a6c7 h1d1 c5d6 f3f4 a7a8 d1d4 a8f8 h3f5 h6h5 a2a4 h5h4 h2h3 f8f6 b2b3 f6f8 c3c4 d6c5 d4d3 c5d6 d3d4 d6c5 d4d3 c5d6 d3c3 f8f7 c3f3 f7f8 f3d3 f8f6 d3d4 d6c5 d4d3 c5d6 d3d4 d6c5 d4d3 c5d6
+ends: repeated
+
+[game 3]
+start: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+levels: 2 1
+seed: 3
+played: e2e4 e7e5 d2d4 e5d4 d1d4 d7d5 e4d5 d8d5 d4d5 f7f6 f2f3 g8h6 d5e4 c8e6 e4e6 f8e7 e6c8 e7d8 c8b7 c7c5 b7a8 e8g8 a8b8 d8a5 b2b4 f8b8 b4a5 g8f8 b1c3 h6f5 c3e4 f5d4 e1d2 b8c8 c1a3 d4e6 f1c4 c8d8 d2c3 f8e7 e4c5 e6c5 a3c5 e7e8 c5a7 h7h6 a7d4 e8e7 g1e2 e7d6 h2h3 d8c8 e2g3 c8e8 g3f5 d6c6 f5g7 e8a8 a5a6 a8f8 h1b1 f6f5 b1b6 c6d7 b6h6 f5f4 d4e5 d7c8 g7e6 f8e8 e5f4 e8g8 a6a7 c8b7 e6c5 b7a8 c4g8 a8a7 h6a6
+ends: white
+
+[game 4]
+start: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+levels: 1 2
+seed: 4
+played: e2e4 e7e5 d2d4 d7d5 d4e5 d5e4 d1d8 e8d8 f2f3 b8c6 f3e4 c6e5 b1c3 d8e8 c3d5 f8d6 g1f3 c7c6 f3e5 d6e5 d5b4 g8f6 b4c6 b7c6 h2h4 f6e4 f1d3 e4g3 d3h7 g3h1 h7e4 c8d7 c1g5 e5b2 a1b1 h1g3 e4c6 d7c6 b1b2 g3f5 c2c4 f5h4 g2g3 h4f3 e1f2 h8h2 f2e3 h2b2 g5f4 b2a2 f4c7 e8d7 c7f4 g7g5 f4g5 f3g5 e3f4 g5f3 c4c5 a2a5 g3g4 a5c5 f4e3 c5c4 e3f2 c4g4 f2e3 f3e5 e3d2 d7d6 d2c3 c6d5 c3d2 g4e4 d2c3 d6c5 c3d2 c5d4 d2c1 a8c8 c1d2 e5f3 d2d1 d5b3
+ends: black
+
+[game 5]
+start: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+levels: 3 2
+seed: 5
+played: e2e4 e7e5 d2d4 d7d5 e4d5 d8d5 c2c3 f7f6 d1a4 b8c6 d4e5 d5e5 c1e3 g8h6 b1d2 h6g4 g1f3 e5d5 f1c4 d5a5 a4a5 c6a5 c4b5 c7c6 b5d3 g4e3 f2e3 h7h6 b2b4 f8b4 c3b4 b7b6 b4a5 b6a5 d3e4 c8d7 f3d4 e8c8 d4c6 d7c6 e4c6 c8c7 c6e4 c7d6 d2c4 d6e6 c4a5 e6e5 e4f3 d8d3 e1e2 d3c3 a5c6 e5e6 c6a7 g7g5 a7b5 c3c2 e2d3 c2f2 d3e4 f6f5 e4d3 e6e5 a2a4 h8d8 d3c3 d8c8 c3d3 c8d8 d3c4 d8c8 c4d3
+ends: goes on
+
+[game 6]
+start: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+levels: 3 3
+seed: 6
+played: e2e4 e7e5 d2d4 d7d5 e4d5 d8d5 d4e5 d5e5 c1e3 e5b2 b1d2 f7f6 a2a4 b2e5 g1f3 e5d5 f1c4 d5h5 c4g8 h8g8 d1e2 a7a5 e2c4 h5f7 c4e4 f8e7 e4h7 a8a6 e1g1 f7d5 c2c4 d5f7 f3d4 e7d6 g2g3 d6e5 f2f4 e5d6 d4b5 a6c6 b5a7 f7e6 d2e4 c6c4 e4d6 c7d6 f1e1 c4e4 a7c8 e4e3 c8d6 e8f8 h7g8 f8g8 e1e3 e6e3 g1h1 e3d4 a1b1 d4d3 b1c1 d3d6 c1b1 d6d3 b1e1 g8f8 e1a1 d3d4 a1a3 d4f2 h2h4 b8d7 a3b3 d7c5 b3a3 c5e4 g3g4 e4g3 a3g3 f2g3 g4g5 g3h4 h1g2 h4f4 g5f6 g7f6 g2g1 f4a4 g1f2 a4d4 f2g3 d4e5 g3g4 e5e4 g4h3 f8e7 h3g3 e7e6 g3h3 b7b6 h3g3 e6d5 g3f2 e4d4 f2f3 f6f5 f3e2 d4e4 e2f2 e4d4
+ends: goes on
+
+[game 7]
+start: 8/8/8/4k3/8/8/4P3/4K2R w K - 0 1
+levels: 2 1
+seed: 7
+played: h1h5 e5d4 e1d2 d4e4 d2c3 e4e3 h5e5 e3f4 c3d4 f4g3 e2e4 g3f4 e5f5 f4g4 d4d5 g4h4 f5e5 h4g4 e5f5 g4g3 d5d4 g3h4 f5d5 h4g4 d5f5 g4h4 f5d5 h4g4 d5f5 g4h4
+ends: repeated
+
+[game 8]
+start: 4k3/8/8/8/8/8/8/3QK3 w - - 0 1
+levels: 3 3
+seed: 8
+played: d1h5 e8e7 h5e5 e7d7 e1f2 d7d8 f2f3 d8d7 f3e4 d7c6 e5e6 c6b5 e6e5 b5c4 e5d6 c4b3 d6d5 b3c3 d5e5 c3c4 e5d5 c4c3 d5e5
+ends: goes on
+
+[game 9]
+start: 4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w - - 0 1
+levels: 2 2
+seed: 9
+played: e2e4 e7e5 f2f3 g7g6 b2b3 d7d6 d2d3 b7b6 e1e2 f7f5 e4f5 g6f5 e2e3 e8f7 h2h3 f7f6 d3d4 a7a5 g2g4 e5d4 e3d4 f5g4 f3g4 f6e6 c2c4 c7c5 d4e4 h7h6 a2a4 e6f6 e4d5 f6e7 d5c6 e7e6 c6b6 e6e5 b6a6 e5d4 a6a5 d4c3 b3b4 c3c4 b4c5 c4c5 h3h4 c5d4 a5b6 d4d5 h4h5 d5e5 b6c6 e5f4 c6d6 f4g4 d6e5 g4h5 a4a5 h5g6 a5a6 h6h5 a6a7 h5h4 a7a8q g6h6 e5f5 h6g7 a8h1 g7g8 h1h4 g8f8 f5e6 f8g7 e6e5 g7f7 h4h7 f7e8 e5e6 e8d8 h7d7
+ends: white

@@ -180,7 +180,8 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
             say_lines([Name(text).into(), words.taken.into()], each);
         }
         Content::Typewriter { typewriter, words } => {
-            say_lines([typewriter.told(words).as_str().into()], each);
+            let told = typewriter.told(words);
+            typewriter.action(&told).into_iter().for_each(|action| each(Said::Ok(action)));
         }
         Content::Drawing(_) => {}
     }
@@ -299,7 +300,7 @@ fn say_pad(pad: &Pad<'_>, window: Window, each: Each<'_>) {
             }
             Axis::Pair(one, other) => {
                 for (at, side) in keys.into_iter().zip([one, other]) {
-                    let words = side.as_ref().map_or("", Side::words);
+                    let words = side.map_or("", Side::words);
                     let press = Action::press(words);
                     key(at, words, side.map(|side| if side.is_command() { press.sends() } else { press }));
                 }

@@ -72,10 +72,10 @@ static void next_values(Words* words, Type type, Values* values) {
             values->hex64[i] = strtoull(next_name(&list), NULL, 16);
             break;
         case Uint32:
-            values->uint32[i] = next_number(&list);
+            values->uint32[i] = next_number_between(&list, 0, UINT32_MAX);
             break;
         case Int32:
-            values->int32[i] = next_number(&list);
+            values->int32[i] = next_number_between(&list, INT32_MIN, INT32_MAX);
             break;
         case Float:
             values->floats[i] = strtof(next_name(&list), NULL);
@@ -92,7 +92,6 @@ static void next_values(Words* words, Type type, Values* values) {
 
 static bool read(FlipperFormat* format, const char* key, Type type, uint16_t count) {
     Values values = {0};
-    if(count > VALUES_CAPACITY) refuse("too many values");
     bool found = false;
     switch(type) {
     case Text: {
@@ -247,7 +246,8 @@ static void take_step(FlipperFormat* format, const char* step, Words* words) {
         close_list();
     } else if(strcmp(step, "write_header") == 0) {
         const char* filetype = next_name(words);
-        put_bool(NULL, flipper_format_write_header_cstr(format, filetype, next_number(words)));
+        uint32_t version = next_number_between(words, 0, UINT32_MAX);
+        put_bool(NULL, flipper_format_write_header_cstr(format, filetype, version));
     } else if(strcmp(step, "write_comment") == 0) {
         put_bool(NULL, flipper_format_write_comment_cstr(format, next_name(words)));
     } else if(strcmp(step, "write_empty_line") == 0) {
@@ -273,7 +273,7 @@ static void take_step(FlipperFormat* format, const char* step, Words* words) {
     } else if(after(step, "read_")) {
         Type type = type_named(after(step, "read_"));
         const char* key = next_name(words);
-        uint16_t count = type == Text ? 1 : next_number(words);
+        uint16_t count = type == Text ? 1 : next_number_between(words, 0, VALUES_CAPACITY);
         if(!read(format, key, type, count)) put_bool(NULL, false);
     } else {
         for(size_t i = 0; i < COUNT_OF(changes); i++) {

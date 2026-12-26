@@ -76,6 +76,10 @@ void furi_log_print_format(FuriLogLevel level, const char* tag, const char* form
     UNUSED(format);
 }
 
+FuriLogLevel furi_log_get_level(void) {
+    return FuriLogLevelNone;
+}
+
 void* oracle_bluetooth(void);
 
 void furi_log_print_raw_format(FuriLogLevel level, const char* format, ...) {
