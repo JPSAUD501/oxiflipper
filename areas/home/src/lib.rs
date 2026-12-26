@@ -72,6 +72,8 @@ const CHOOSE: Both = Both("Choose", "Escolher");
 const ON_THE_CARD: Both = Both("It is on the card. Put it in", "Ele fica no cartão. Coloque-o");
 const SETTINGS: Both = Both("Settings", "Ajustes");
 const HOW_IT_GROWS: Both = Both("How it grows", "Como cresce");
+/// The same beside a key, where upright there is less room.
+const GROWTH: Both = Both("Growth", "Como cresce");
 /// What [`Deed`](oxiflipper_ui::Deed) says that each thing is worth, for who does not want a table.
 const GROWS: Both = Both(
     "Save something: 3 points.\nRead a card or learn a remote: 3.\nUse what you saved: 1 or 2.\nLook around or listen: \
@@ -466,7 +468,7 @@ impl Home {
             progress: percent.filter(|_| !is_out).map(Progress::Known),
         };
         let name = sight.condition().map(|condition| condition.name.as_str()).filter(|name| !name.is_empty());
-        let does = if is_ready { GO_UP } else { HOW_IT_GROWS };
+        let does = if is_ready { GO_UP } else { GROWTH };
         let more = sight.has(DOLPHIN_PAGE).then(|| sight.say(SETTINGS));
         let view = View::new(Name(name.unwrap_or("Oxiflipper")), Content::Message(message));
         to.view("passport", &View { action: Some(Action::press(sight.say(does))), more, ..view });

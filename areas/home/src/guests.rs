@@ -25,7 +25,7 @@ const NOT_KEPT: Both = Both(
 );
 const NO_5_V: Both = Both("The 5 V went off", "O 5 V desligou");
 const UNPLUG: Both = Both("Unplug what is on the pins and try again", "Tire o que está nos pinos e repita");
-const LATER: Both = Both("Snooze 9 min", "Soneca 9 min");
+const LATER: Both = Both("9 min more", "Soneca 9 min");
 const WRONG_VERSION: Both = Both("Wrong version", "Versão errada");
 const OTHER_HARDWARE: Both = Both("For other hardware", "Para outro hardware");
 const INSTALL_THE_OTHER: Both = Both("Install the one for this device", "Instale a deste aparelho");
