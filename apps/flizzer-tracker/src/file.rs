@@ -18,7 +18,6 @@ pub const INSTRUMENT: &str = ".fzi";
 pub const INSTRUMENTS: &str = "instruments/";
 /// The song that was not saved as the app closed. Neither firmware shows it among the songs.
 const KEPT: &str = "unsaved.song";
-const SETTINGS: &str = "settings.cfg";
 
 const SONG_MARK: &[u8; 8] = b"FZT!SONG";
 const INSTRUMENT_MARK: &[u8; 8] = b"FZT!INST";
@@ -293,19 +292,6 @@ pub fn forget_kept(files: &mut dyn Files) -> Result<(), Trouble> {
         Err(Trouble::Gone) => Ok(()),
         done => done,
     }
-}
-
-/// Whether the sound is for a pin, and not for the speaker. Momentum's app has it on the pin until somebody chooses.
-pub fn is_on_pin(files: &mut dyn Files) -> bool {
-    let mut text = [0; 64];
-    let Ok(count) = files.read(SETTINGS, 0, &mut text) else { return false };
-    let words = str::from_utf8(&text[..count]).ok().and_then(|text| text.lines().next()?.split_once('='));
-    words.is_some_and(|(key, value)| key.trim() == "external_audio" && value.trim() == "true")
-}
-
-pub fn save_is_on_pin(files: &mut dyn Files, is_on_pin: bool) -> Result<(), Trouble> {
-    let text = if is_on_pin { "external_audio = true\n" } else { "external_audio = false\n" };
-    save(files, SETTINGS, Over::Itself, text.bytes())
 }
 
 /// The song in these bytes, and the bytes that it is saved as.

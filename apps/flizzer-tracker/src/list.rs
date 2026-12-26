@@ -32,7 +32,6 @@ pub enum Item {
     SaveAs,
     New,
     Example,
-    Output,
     Help,
 
     Release,
@@ -91,7 +90,6 @@ const HOME: &[Item] = &[
     Item::SaveAs,
     Item::New,
     Item::Example,
-    Item::Output,
     Item::Help,
 ];
 const CELL: &[Item] = &[
@@ -399,7 +397,7 @@ impl FlizzerTracker {
             Touch::Repeat(Key::Right) => Some(MANY),
             _ => None,
         };
-        if let Some(change) = by.and_then(|by| self.turn_item(item, by, with)) {
+        if let Some(change) = by.and_then(|by| self.turn_item(item, by)) {
             return change;
         }
         let is_long = matches!(self.place, Place::Order | Place::Instruments | Place::CellEffect | Place::StepEffect);
@@ -409,10 +407,9 @@ impl FlizzerTracker {
     }
 
     /// Left and Right, on a row that they change.
-    fn turn_item(&mut self, item: Item, by: i32, with: &mut With<'_>) -> Option<Change> {
+    fn turn_item(&mut self, item: Item, by: i32) -> Option<Change> {
         let is_held = by.abs() == MANY;
         match item {
-            Item::Output if !is_held => return Some(self.turn_output(with)),
             Item::Hear => self.hears = turned(self.hears, by.signum(), 0).min(HIGHEST),
             Item::Channel(channel) => {
                 let pattern = self.song.at(self.position())[channel];
@@ -470,7 +467,6 @@ impl FlizzerTracker {
             Item::SaveAs => self.ask_song_name(words),
             Item::New => self.replace_song(Doubt::New, with),
             Item::Example => self.replace_song(Doubt::Example, with),
-            Item::Output => self.turn_output(with),
             Item::Help => self.open(Place::Help, 0),
 
             Item::Release => self.set_cell(|step| step.set_note(Note::Release)),
@@ -587,7 +583,7 @@ impl FlizzerTracker {
 
             Item::Param(param) => match self.shown_instrument().and_then(|own| param.number(own)) {
                 Some(number) => self.ask_hex(Wish::Param(param), param.name(with.language), number),
-                None => self.turn_item(item, ONE, with).unwrap_or(Change::Stay),
+                None => self.turn_item(item, ONE).unwrap_or(Change::Stay),
             },
             Item::Step(step) => {
                 self.step = step;
@@ -672,10 +668,6 @@ impl FlizzerTracker {
             Item::SaveAs => show(act(words.save_as).icon(Icon::SdCard)),
             Item::New => show(act(words.new).icon(Icon::Plus)),
             Item::Example => show(act(words.example).icon(Icon::Star)),
-            Item::Output => {
-                let output = if self.is_on_pin { words.pin } else { words.speaker };
-                choice(words.sound, output, show);
-            }
             Item::Help => show(Row::new(words.help, Action::press(words.read)).icon(Icon::Info)),
 
             Item::Release => show(act(words.release)),

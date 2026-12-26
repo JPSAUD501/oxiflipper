@@ -22,7 +22,7 @@ fn bytes(of: &On) -> Vec<u8> {
     file::bytes_of(&of.app().song)
 }
 
-const EXAMPLE: &[Key] = &[Key::Up, Key::Up, Key::Up, Key::Ok];
+const EXAMPLE: &[Key] = &[Key::Up, Key::Up, Key::Ok];
 const OPEN: &[Key] = &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Ok, Key::Ok];
 const SAVE: &[Key] = &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Ok];
 

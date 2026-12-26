@@ -73,7 +73,6 @@ pub struct FlizzerTracker {
     step: usize,
     /// The note that an instrument is heard with.
     hears: u8,
-    is_on_pin: bool,
 
     wakes: Option<u32>,
     /// The position and the row on the display.
@@ -134,7 +133,6 @@ enum Notice {
     File(Fault),
     Saved,
     Kept,
-    NoPin,
     NoRoom,
     OrderFull,
     InstrumentsFull,
@@ -358,16 +356,6 @@ impl FlizzerTracker {
         Change::Returned
     }
 
-    /// The song still comes from the speaker, and that is said.
-    fn turn_output(&mut self, with: &mut With<'_>) -> Change {
-        let is_on_pin = !self.is_on_pin;
-        if let Err(trouble) = file::save_is_on_pin(with.files, is_on_pin) {
-            return self.tell(Notice::File(trouble.into()));
-        }
-        self.is_on_pin = is_on_pin;
-        if is_on_pin { self.tell(Notice::NoPin) } else { Change::Moved }
-    }
-
     fn touch_grid(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
         let by = match touch {
             Touch::Press(_) => 1,
@@ -523,7 +511,6 @@ impl FlizzerTracker {
                     }
                     Notice::Saved => tell(Icon::Check, (words.saved, ""), show),
                     Notice::Kept => tell(Icon::Info, words.kept, show),
-                    Notice::NoPin => tell(Icon::Pins, words.no_pin, show),
                     Notice::NoRoom => tell(Icon::Warning, words.no_room, show),
                     Notice::OrderFull => tell(Icon::Warning, words.order_full, show),
                     Notice::InstrumentsFull => tell(Icon::Warning, words.instruments_full, show),
@@ -621,7 +608,6 @@ impl App for FlizzerTracker {
             group: Group::Wave,
             step: 0,
             hears: MIDDLE,
-            is_on_pin: file::is_on_pin(with.files),
             wakes: None,
             seen: (0, 0),
         };
