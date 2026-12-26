@@ -531,7 +531,7 @@ impl Play {
 
     /// Nobody but the person does anything any more, and no job ends by itself. Only one Back may be for the program.
     fn go_home(&mut self) {
-        const MOST: usize = 12;
+        const MOST: usize = 16;
         self.is_ending = false;
         self.wait(Self::SEEN);
         for at in 0..MOST {
