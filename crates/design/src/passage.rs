@@ -67,34 +67,42 @@ impl Place {
 
     /// Between this one and another.
     fn toward(self, other: Self, gone: i32) -> Self {
-        let on_way = |from: u8, to: u8| i32::from(from) + (i32::from(to) - i32::from(from)) * gone / WHOLE;
-        Self::new(
-            on_way(self.left, other.left),
-            on_way(self.top, other.top),
-            on_way(self.right, other.right),
-            on_way(self.bottom, other.bottom),
-        )
-    }
-
-    /// The part of it next to one side, so many dots deep.
-    fn beside(self, side: Side, deep: i32) -> Self {
-        let Self { left, top, right, bottom } = self;
-        let near = |at: u8, by: i32| (i32::from(at) + by).max(0) as u8;
-        match side {
-            Side::Left => Self { right: near(left, deep).min(right), ..self },
-            Side::Right => Self { left: near(right, -deep).max(left), ..self },
-            Side::Top => Self { bottom: near(top, deep).min(bottom), ..self },
-            Side::Bottom => Self { top: near(bottom, -deep).max(top), ..self },
+        let on_way = |from: u8, to: u8| (i32::from(from) + (i32::from(to) - i32::from(from)) * gone / WHOLE) as u8;
+        Self {
+            left: on_way(self.left, other.left),
+            top: on_way(self.top, other.top),
+            right: on_way(self.right, other.right),
+            bottom: on_way(self.bottom, other.bottom),
         }
     }
 
-    /// The rows of it, as the bits of a column.
-    const fn rows(self) -> u64 {
-        if self.top >= self.bottom { 0 } else { (u64::MAX >> (HEIGHT as u32 - self.height() as u32)) << self.top }
+    /// Nothing but the line along one side.
+    const fn side(self, side: Side) -> Self {
+        match side {
+            Side::Left => Self { right: self.left, ..self },
+            Side::Right => Self { left: self.right, ..self },
+            Side::Top => Self { bottom: self.top, ..self },
+            Side::Bottom => Self { top: self.bottom, ..self },
+        }
     }
 
-    fn columns(self) -> core::ops::Range<usize> {
-        usize::from(self.left)..usize::from(self.right)
+    /// So much less on each side, except where it is already at the side of all of it.
+    fn within(self, all: Self, less: u8) -> Self {
+        let Self { left, top, right, bottom } = self;
+        Self {
+            left: if left > all.left { left + less } else { left },
+            top: if top > all.top { top + less } else { top },
+            right: if right < all.right { right.saturating_sub(less) } else { right },
+            bottom: if bottom < all.bottom { bottom.saturating_sub(less) } else { bottom },
+        }
+    }
+
+    /// The rows of it in this column.
+    fn rows(self, x: usize) -> u64 {
+        if !(self.left..self.right).contains(&(x as u8)) || self.top >= self.bottom {
+            return 0;
+        }
+        (u64::MAX >> (HEIGHT as u32 - self.height() as u32)) << self.top
     }
 }
 
@@ -290,7 +298,7 @@ impl Way {
     }
 
     /// How thick the edge of what moves is.
-    const fn edge(self) -> i32 {
+    const fn edge(self) -> u8 {
         if matches!(self, Self::Shut | Self::Lift) { 6 } else { 1 }
     }
 }
@@ -351,39 +359,73 @@ impl Passage {
         self.stepped = Some(now);
         let (new, gone) = (next.stage(), gone(now.wrapping_sub(self.since), self.way.lasts()));
         let Self { picture, turn, way, from, .. } = self;
-        match *way {
-            Way::Into => {
-                let from = from.unwrap_or(new.body.middle());
-                picture.lay_around(next, new.body);
-                let open = from.toward(new.body, gone);
-                picture.lay(next, open);
-                picture.frame(open, new.body);
-            }
-            Way::Back => {
-                let to = new.origin().unwrap_or(new.body.middle());
-                let left = new.body.toward(to, gone);
-                picture.lay_around(next, left);
-                picture.frame(left, new.body);
-            }
-            Way::Over(from) | Way::Aside(from) => {
-                let place = if matches!(way, Way::Aside(_)) { new.body } else { Place::ALL };
-                picture.lay_around(next, place);
-                picture.cover(next, place, from.side(*turn), gone, way.edge());
-            }
-            Way::Shut => picture.cover(next, Place::ALL, Side::Top.held(*turn), gone, way.edge()),
-            Way::Away(from) => picture.uncover(next, from.side(*turn), gone, way.edge()),
-            Way::Lift => picture.uncover(next, Side::Top.held(*turn), gone, way.edge()),
+        let (turn, way) = (*turn, *way);
+        // What grows or shrinks, in which part of the display, and whether the next picture is in it or around it.
+        let (all, from, to, is_inside) = match way {
+            Way::Into => (new.body, from.unwrap_or(new.body.middle()), new.body, true),
+            Way::Back => (new.body, new.body, new.origin().unwrap_or(new.body.middle()), false),
+            Way::Aside(from) => (new.body, new.body.side(from.side(turn)), new.body, true),
+            Way::Over(from) => (Place::ALL, Place::ALL.side(from.side(turn)), Place::ALL, true),
+            Way::Shut => (Place::ALL, Place::ALL.side(From::Above.side(turn)), Place::ALL, true),
+            Way::Away(to) => (Place::ALL, Place::ALL, Place::ALL.side(to.side(turn)), false),
+            Way::Lift => (Place::ALL, Place::ALL, Place::ALL.side(From::Above.side(turn)), false),
             Way::Change => {
-                picture.lay_where(next, |x| {
-                    let row = |y: usize| if DITHER[y % 4][x % 4] < gone * 16 / WHOLE { 0x1111 << y } else { 0 };
-                    let rows: u64 = (0..4).map(row).sum();
-                    rows * 0x0001_0001_0001_0001
-                });
+                let rows = |x: usize| {
+                    let row = |y: usize| if DITHER[y][x % 4] < gone * 16 / WHOLE { 0x1111 << y } else { 0 };
+                    Rows { next: (0..4).map(row).sum::<u64>() * 0x0001_0001_0001_0001, ..Rows::OLD }
+                };
+                return picture.mix(next, &rows);
             }
-            Way::Turn { is_clockwise } => picture.sweep(next, is_clockwise, gone),
-            Way::Tide => picture.flood(next, *turn, gone, now),
-        }
-        &self.picture
+            Way::Turn { is_clockwise } => {
+                return picture.mix(next, &|x| Rows::behind(BLADE, BLADE, &|y| swept(x as i32, y, gone, is_clockwise)));
+            }
+            Way::Tide => {
+                let most = if turn == Turn::Portrait { WIDTH } else { HEIGHT } as i32;
+                let level = most - (most + 3) * gone / WHOLE;
+                let step = (now / FRAME % WAVES.len() as u32) as usize;
+                let wave = |along: usize| level + WAVES[(along + step) % WAVES.len()];
+                let depth = |x: usize, y: i32| match turn {
+                    Turn::Landscape => y - wave(x),
+                    Turn::LeftHanded => HEIGHT as i32 - 1 - y - wave(x),
+                    Turn::Portrait => x as i32 - wave(y as usize),
+                };
+                return picture.mix(next, &|x| Rows::behind(1, 2, &|y| depth(x, y)));
+            }
+        };
+        let part = from.toward(to, gone);
+        // A line along what moves, and some air on its inside.
+        let (line, air) = (part.within(all, way.edge()), part.within(all, way.edge() + 1));
+        picture.mix(next, &|x| {
+            let [all, part, line, air] = [all, part, line, air].map(|place| place.rows(x));
+            Rows { next: if is_inside { !all | part } else { !part }, dark: part & !line, clear: line & !air }
+        })
+    }
+}
+
+/// What becomes of the rows of one column. Those that nothing is said about stay.
+struct Rows {
+    next: u64,
+    dark: u64,
+    clear: u64,
+}
+
+impl Rows {
+    const OLD: Self = Self { next: 0, dark: 0, clear: 0 };
+
+    /// Something goes over the picture with a line at its front, some air behind that, and then the next picture. `far`
+    /// is how far behind the front a row is.
+    fn behind(line: i32, air: i32, far: &dyn Fn(i32) -> i32) -> Self {
+        (0..HEIGHT as i32).fold(Self::OLD, |mut rows, y| {
+            let far = far(y);
+            let place = match far {
+                ..0 => return rows,
+                _ if far < line => &mut rows.dark,
+                _ if far < line + air => &mut rows.clear,
+                _ => &mut rows.next,
+            };
+            *place |= 1 << y;
+            rows
+        })
     }
 }
 
@@ -397,112 +439,26 @@ fn gone(age: u32, lasts: u32) -> i32 {
 /// In which order the dots of each four by four change.
 const DITHER: [[i32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
-/// The rows of this column that the four blades of a propeller went over, a quarter of a turn each.
-fn swept(x: i32, gone: i32, is_clockwise: bool) -> u64 {
+/// How wide a blade is, as a part of its way.
+const BLADE: i32 = WHOLE / 14;
+
+/// How far behind them the four blades of a propeller left this dot, a quarter of a turn each.
+fn swept(x: i32, y: i32, gone: i32, is_clockwise: bool) -> i32 {
     // From the middle of the display, which is between two dots.
-    let across = 2 * x + 1 - WIDTH as i32;
-    let is_over = |y: i32| {
-        let down = 2 * y + 1 - HEIGHT as i32;
-        let is_first = ((across > 0) == (down > 0)) == is_clockwise;
-        let (along, over) = if is_first { (across, down) } else { (down, across) };
-        // Along a square on its corner, which is near enough to an angle.
-        over.abs() * WHOLE <= gone * (along.abs() + over.abs())
-    };
-    (0..HEIGHT as i32).filter(|y| is_over(*y)).fold(0, |rows, y| rows | 1 << y)
+    let (across, down) = (2 * x + 1 - WIDTH as i32, 2 * y + 1 - HEIGHT as i32);
+    let is_first = ((across > 0) == (down > 0)) == is_clockwise;
+    let over = if is_first { down } else { across }.abs();
+    // Along a square on its corner, which is near enough to an angle.
+    gone - over * WHOLE / (across.abs() + down.abs())
 }
 
 impl Frame {
-    /// Takes these dots of another picture.
-    fn lay_where(&mut self, from: &Self, rows: impl Fn(usize) -> u64) {
+    fn mix(&mut self, next: &Self, rows: &dyn Fn(usize) -> Rows) -> &Self {
         for x in 0..WIDTH {
-            let rows = rows(x);
-            self.set_column(x, self.column(x) & !rows | from.column(x) & rows);
+            let Rows { next: rows, dark, clear } = rows(x);
+            self.set_column(x, (self.column(x) & !rows | next.column(x) & rows) & !clear | dark);
         }
-    }
-
-    fn lay(&mut self, from: &Self, place: Place) {
-        self.lay_where(from, |x| if place.columns().contains(&x) { place.rows() } else { 0 });
-    }
-
-    /// Everything but this place.
-    fn lay_around(&mut self, from: &Self, place: Place) {
-        self.lay_where(from, |x| if place.columns().contains(&x) { !place.rows() } else { u64::MAX });
-    }
-
-    fn ink(&mut self, place: Place, is_dark: bool) {
-        for x in place.columns() {
-            let (now, rows) = (self.column(x), place.rows());
-            self.set_column(x, if is_dark { now | rows } else { now & !rows });
-        }
-    }
-
-    /// A line along the edge of what opens or closes, with some air on its inside. There is none where it already is at
-    /// the edge of all of it.
-    fn frame(&mut self, open: Place, all: Place) {
-        let is_there = |side: Side| match side {
-            Side::Left => open.left > all.left,
-            Side::Right => open.right < all.right,
-            Side::Top => open.top > all.top,
-            Side::Bottom => open.bottom < all.bottom,
-        };
-        for (deep, is_dark) in [(2, false), (1, true)] {
-            for side in [Side::Left, Side::Right, Side::Top, Side::Bottom].into_iter().filter(|side| is_there(*side)) {
-                self.ink(open.beside(side, deep), is_dark);
-            }
-        }
-    }
-
-    /// The next one comes over it from this side, behind an edge.
-    fn cover(&mut self, next: &Self, place: Place, side: Side, gone: i32, edge: i32) {
-        let most = if matches!(side, Side::Left | Side::Right) { place.width() } else { place.height() };
-        let deep = most * gone / WHOLE;
-        let over = place.beside(side, deep);
-        self.lay(next, over);
-        self.ink(over.beside(side.opposite(), edge + 1), false);
-        self.ink(over.beside(side.opposite(), edge), true);
-    }
-
-    /// It goes away to this side, and the next one is under it.
-    fn uncover(&mut self, next: &Self, side: Side, gone: i32, edge: i32) {
-        let most = if matches!(side, Side::Left | Side::Right) { WIDTH } else { HEIGHT } as i32;
-        let left = Place::ALL.beside(side, most * (WHOLE - gone) / WHOLE);
-        self.lay_around(next, left);
-        self.ink(left.beside(side.opposite(), edge + 1), false);
-        self.ink(left.beside(side.opposite(), edge), true);
-    }
-
-    /// The blades leave the next one behind them.
-    fn sweep(&mut self, next: &Self, is_clockwise: bool, gone: i32) {
-        /// How far a blade is ahead of the air behind it, and that of the next picture.
-        const BLADE: i32 = WHOLE / 14;
-        let over = |x: usize, behind: i32| swept(x as i32, gone - behind, is_clockwise);
-        self.lay_where(next, |x| over(x, 2 * BLADE));
-        for x in 0..WIDTH {
-            let (air, behind) = (over(x, BLADE), over(x, 2 * BLADE));
-            self.set_column(x, (self.column(x) | over(x, 0) & !air) & !(air & !behind));
-        }
-    }
-
-    /// The next one is under the water, which rises to the top with a wave of its own.
-    fn flood(&mut self, next: &Self, turn: Turn, gone: i32, now: u32) {
-        let most = if turn == Turn::Portrait { WIDTH } else { HEIGHT } as i32;
-        let level = most - (most + 3) * gone / WHOLE;
-        let wave = |along: i32| level + WAVES[(along + (now / FRAME) as i32).rem_euclid(WAVES.len() as i32) as usize];
-        // The column of rows in which the water is below this line, or on it.
-        let under = |x: usize, deep: i32| -> u64 {
-            let x = x as i32;
-            let from = |row: i32| u64::MAX.checked_shl(row.max(0) as u32).unwrap_or(0);
-            match turn {
-                Turn::Landscape => from(wave(x) + deep),
-                Turn::LeftHanded => !from(HEIGHT as i32 - wave(x) - deep),
-                Turn::Portrait => (0..HEIGHT as i32).filter(|y| x >= wave(*y) + deep).fold(0, |rows, y| rows | 1 << y),
-            }
-        };
-        self.lay_where(next, |x| under(x, 3));
-        for x in 0..WIDTH {
-            let (line, air) = (under(x, 0) & !under(x, 1), under(x, 1) & !under(x, 3));
-            self.set_column(x, self.column(x) & !air | line);
-        }
+        self
     }
 }
 
