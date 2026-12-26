@@ -47,11 +47,13 @@ oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-turns.workspace = true
+oxiflipper-u2f = { path = "../protocols/u2f" }
 oxiflipper-ui.workspace = true
 oxiflipper-usb.workspace = true
 
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
+ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 heapless = "0.9.4"
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-calls.workspace = true
@@ -62,6 +64,7 @@ oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-kit.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
 oxiflipper-tetris = { path = "../apps/tetris" }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 
 [lints]

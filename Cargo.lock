@@ -2309,6 +2309,7 @@ dependencies = [
  "cortex-m-rt",
  "defmt",
  "defmt-rtt",
+ "ecdsa",
  "embassy-executor",
  "embassy-futures",
  "embassy-stm32",
@@ -2346,8 +2347,10 @@ dependencies = [
  "oxiflipper-subghz",
  "oxiflipper-tetris",
  "oxiflipper-turns",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-usb",
+ "p256",
  "panic-probe",
 ]
 
