@@ -1558,6 +1558,8 @@ pub mod oxi {
         /// The numbers beside the pins that it uses, as they are set for all apps: "13 14".
         pub pins: &'a str,
         pub refusal: AppRefusal,
+        /// It sends: by radio, by infrared, over Bluetooth, or as a card. The display says so each time before it opens, and it sends only on a key that is pressed in it.
+        pub transmits: bool,
     }
 
     impl Write for AppGetResult<'_> {
@@ -1578,6 +1580,7 @@ pub mod oxi {
             }
             to.text(13, self.pins, 24);
             to.number(14, self.refusal as u64);
+            to.number(15, u64::from(self.transmits));
         }
     }
 
@@ -1700,7 +1703,7 @@ pub mod oxi {
         /// Changes files that are not its own.
         Write = 3,
         Pins = 4,
-        /// Listens. Sending is asked for each time.
+        /// Listens. Whether it sends is in `transmits`.
         Radio = 5,
         /// Reads cards.
         Card = 6,

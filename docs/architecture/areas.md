@@ -87,10 +87,11 @@ When the quick panel, the lock or something of an agent comes over a screen, wha
 
 ## A keeper
 
-The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart, and it is older than what goes on [beside the screen](#beside-the-screen). So it does not go through there yet: it has no mark in the status line and no row in the quick panel. What the beacon has is a keeper, a value that the device has one of for as long as it is on, and that knows the ports and no screen. The area only turns it on and off, with works that are over at once, and sees how it is with a work that reads for as long as the screen is there.
+The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart. It is a switch [beside the screen](#beside-the-screen), and the work of that switch has a keeper: a value that the device has one of, and that knows the ports and no screen. It says what goes out, for how long, and what is in the file. The shell says whether it is on and whose it is, and the screen of the area reads how it is with a work of its own, for as long as it is there.
 
-- A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on, which is in a file.
-- What an agent turned on is over with its link, with the lock and with Back. To make it last takes a key of the device.
+- A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on, which is in a file: whoever has the keeper asks `was_on` and tells the shell.
+- What an agent turned on is over with its link, with the lock and with Back. To make it last takes a key of the device: the switch, turned by the person as well.
+- A program turns it on and off without a screen, with `find.start` and `find.stop`. They go through `Shell::turn_for_program`, so the mark, the row and Back are the same as for a key.
 - Whoever has the keeper calls it from time to time. It waits for nothing by itself, so a test moves the clock and asks.
 
 ## What a work keeps
@@ -122,7 +123,7 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 `Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does all of them but two: `areas/connection` does `TakeOver`, and `areas/mods` does `PickMod`.
 
-**A mod opens in one place.** The menu, the files, an arrow and a favorite all lead to `areas/mods`: with `Route::File` for a file, and with the spot `mods.open` about its id for one that is on the card. Whether the person trusts it, whether a script has to end first and why it does not run are asked and said there, and nobody else has a screen for that. The work of that screen goes on until the mod closes. The mod has the display meanwhile, and the person comes back to where they opened it.
+**A mod opens in one place.** The menu, the files, an arrow and a favorite all lead to `areas/mods`: with `Route::File` for a file, and with the spot `mods.open` about its id for one that is on the card. Whether the person trusts it, that it transmits and why it does not run are asked and said there, and nobody else has a screen for that. The work of that screen goes on until the mod closes. The mod has the display meanwhile, and the person comes back to where they opened it.
 
 **However deep the person goes, each Back is one step of the same way.** Three areas are open at once over the first screen. When a fourth one opens, the lowest that says where to [`fold`](../../crates/ui/src/area.rs) makes room: a `Spot` stays of it, and it opens again from there on the way back. So a list folds to its folder and its row, and a screen with something that is nowhere else, such as a remote that was learned and not saved, does not fold. Two spots are kept at a time. When the person goes deeper than that, the way back gets shorter from the bottom, by a screen that had nothing to lose. When nothing can fold, the new area does not open, and the one that wanted it says `TOO_MANY`. A program never shortens the way back of the person: it hears `TOO_MANY_OPEN`, which says that it has to go back first.
 

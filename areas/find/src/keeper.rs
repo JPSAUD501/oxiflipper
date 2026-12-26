@@ -5,20 +5,20 @@
 
 use core::{fmt::Write as _, ops::ControlFlow};
 
-use oxiflipper_bluetooth::{Address, Beacon, Name};
+use oxiflipper_bluetooth::{Beacon, Name};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::Writer;
 use oxiflipper_findmy::{Battery, Network, PublicKey, Seconds, Signal, State, Strength, Tag};
 use oxiflipper_ports::{self as ports, Beacons, Card, Clock, Files, Folder, LastingYes, Path, Silent};
 use oxiflipper_protocol::oxi::{
-    FindNetwork, FindSave, FindState, FindStateBattery, FindStateOwner, FindStateSilence, ProblemCode, Reply, Request,
+    FindNetwork, FindState, FindStateBattery, FindStateOwner, FindStateSilence, ProblemCode, Reply, Request,
 };
 use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_ui::{By, Ending, Permit, card_code, options::Number};
 
 use crate::{
     Options,
-    work::{Found, New, Owner, Standing, Work, Wrong, sort, with},
+    work::{Found, New, Owner, Put, Source, Standing, Work, Wrong, sort, with},
 };
 
 const FOLDER: Folder = Folder::new("apps_data/findmy");
@@ -27,8 +27,6 @@ const STATE: &str = "findmy_state.txt";
 const NOT_OURS: &str = "findmy_state.old.txt";
 /// How long each key of several is used.
 const TURN_MINUTES: u8 = 15;
-/// After the person stopped it, a program is refused for so long, in milliseconds.
-const STOPPED_FOR: u64 = 10_000;
 
 /// What of the device it needs.
 #[derive(Clone, Copy)]
@@ -55,7 +53,8 @@ pub struct Keeper<'p> {
     kept: Kept,
     /// The one that was there before, on its way to a file of its own.
     old: Option<Tag>,
-    refuses_until: u64,
+    /// The file that has it now, for the program that put another one in its place.
+    replaced: Line,
 }
 
 /// What the card has of the state.
@@ -80,7 +79,7 @@ impl<'p> Keeper<'p> {
             sent: None,
             kept: Kept::default(),
             old: None,
-            refuses_until: 0,
+            replaced: Line::default(),
         }
     }
 
@@ -93,8 +92,9 @@ impl<'p> Keeper<'p> {
         }
     }
 
-    /// Does one of the works. [`Work::Watch`] has no end, and for that there is [`Watching`]. `who` is the name of the
-    /// program that has the link, for what a program chose on the screen.
+    /// Does one of the works. Two have no end by themselves and give none: [`Work::Watch`], for which there is
+    /// [`Watching`], and [`Work::Beacon`], which is over with [`Keeper::ends`]. That one comes here again whenever the
+    /// shell changes it. `who` is the name of the program that has the link, for what a program chose on the screen.
     pub async fn work(
         &mut self,
         work: &Work,
@@ -108,13 +108,15 @@ impl<'p> Keeper<'p> {
                 let read = self.read(path.as_str()).await.map(tell);
                 return Some(read.map_or_else(Ending::Failed, |()| Ending::Done));
             }
-            (Work::Save(new), Some(permit)) => self.save(new, permit).await.map(drop),
-            (Work::TurnOn, Some(permit)) => self.turn_on(permit, who),
-            (Work::TurnOff, Some(permit)) => {
-                self.turn_off(permit);
-                Ok(())
+            (Work::Beacon { every, strength }, Some(permit)) => {
+                self.pace(*every, *strength);
+                let begun = self.begin(permit, who);
+                tell(Found::Standing(self.standing()));
+                return begun.err().map(Ending::Failed);
             }
-            (Work::Save(_) | Work::TurnOn | Work::TurnOff, None) => Err(ProblemCode::Refused),
+            (Work::Save(new), Some(permit)) => self.save(new, permit).await,
+            (Work::Put(put), Some(permit)) => self.put(put, permit).await,
+            (Work::Save(_) | Work::Put(_) | Work::Beacon { .. }, None) => Err(ProblemCode::Refused),
         };
         tell(Found::Standing(self.standing()));
         Some(done.map_or_else(Ending::Failed, |()| Ending::Done))
@@ -138,25 +140,22 @@ impl<'p> Keeper<'p> {
 
     /// The options, whenever they may be others. They count at once.
     pub fn set(&mut self, options: &Options) {
+        self.kept.is_changed |= options.show_address != self.state.shows_address;
+        self.state.shows_address = options.show_address;
+        self.pace(options.every, options.strength);
+    }
+
+    fn pace(&mut self, every: Number<1, 10>, strength: Number<0, 6>) {
         let number = |number: i32| u32::try_from(number).ok();
-        let state = State {
-            every: number(options.every.get()).and_then(Seconds::new).unwrap_or_default(),
-            strength: number(options.strength.get()).and_then(Strength::new).unwrap_or_default(),
-            shows_address: options.show_address,
-            ..self.state
-        };
-        self.kept.is_changed |= state != self.state;
-        self.state = state;
+        let every = number(every.get()).and_then(Seconds::new).unwrap_or_default();
+        let strength = number(strength.get()).and_then(Strength::new).unwrap_or_default();
+        self.kept.is_changed |= (every, strength) != (self.state.every, self.state.strength);
+        (self.state.every, self.state.strength) = (every, strength);
         self.send();
     }
 
-    /// Turns it on, for the person until somebody turns it off, or for a program until [`Keeper::let_go`]. `who` is the name
-    /// of the program.
-    pub fn turn_on(&mut self, permit: &Permit, who: &str) -> Result<(), ProblemCode> {
-        let is_agent = permit.by() == By::Agent;
-        if is_agent && self.parts.clock.now() < self.refuses_until {
-            return Err(ProblemCode::StoppedByPerson);
-        }
+    /// Whether it can be on for whoever this is. `who` is the name of the program.
+    pub fn can_begin(&self, by: By, who: &str) -> Result<(), ProblemCode> {
         if self.state.tag.is_none() {
             return Err(ProblemCode::Invalid);
         }
@@ -164,47 +163,48 @@ impl<'p> Keeper<'p> {
             return Err(ProblemCode::Failed);
         }
         match &self.on {
-            Some((Owner::Person, _)) => return Ok(()),
-            Some((Owner::Agent(other), _)) if is_agent => {
-                return if other.as_str() == who { Ok(()) } else { Err(ProblemCode::Busy) };
-            }
-            _ => {}
+            Some((Owner::Agent(other), _)) if by == By::Agent && other.as_str() != who => Err(ProblemCode::Busy),
+            _ => Ok(()),
         }
-        let owner = if is_agent { Owner::Agent(Text::of(who)) } else { Owner::Person };
-        self.on = Some((owner, LastingYes::from_permit(permit)));
-        if !is_agent {
+    }
+
+    /// The switch is on: for the person until somebody turns it off, or for a program until it lets go. It is the same
+    /// call when the person makes the one of a program theirs.
+    fn begin(&mut self, permit: &Permit, who: &str) -> Result<(), ProblemCode> {
+        self.can_begin(permit.by(), who)?;
+        let owner = if permit.by() == By::Agent { Owner::Agent(Text::of(who)) } else { Owner::Person };
+        if matches!(self.on, Some((Owner::Person, _))) || self.on.as_ref().is_some_and(|(now, _)| *now == owner) {
+            return Ok(());
+        }
+        if owner == Owner::Person {
             (self.state.is_on, self.kept.is_changed) = (true, true);
         }
+        self.on = Some((owner, LastingYes::from_permit(permit)));
         self.send();
         Ok(())
     }
 
-    /// Turns it off, whoever has it on.
-    pub fn turn_off(&mut self, _: &Permit) {
+    /// Whoever does [`Work::Beacon`] says so when the shell does not want it any more. `comes_back` is
+    /// [`Shell::goes_on`](oxiflipper_ui::Shell::goes_on): while the device turns off the switch of the person is still on,
+    /// and what the card has stays as it is.
+    pub fn ends(&mut self, comes_back: bool) {
         self.on = None;
-        self.kept.is_changed |= self.state.is_on;
-        self.state.is_on = false;
+        if !comes_back {
+            self.kept.is_changed |= self.state.is_on;
+            self.state.is_on = false;
+        }
         self.send();
     }
 
-    /// The link of the program is over, the device locks, or the person took back its pairing. The beacon of the person goes
+    /// The person left it on before the device started. Whoever has the shell tells it with
+    /// [`Shell::was_on`](oxiflipper_ui::Shell::was_on), once the card was read.
+    pub fn was_on(&self) -> bool {
+        self.state.is_on
+    }
+
+    /// Puts another finder tag in the place of the one that is there. Until all of the new one is there, the old one goes
     /// on.
-    pub fn let_go(&mut self) {
-        if matches!(self.on, Some((Owner::Agent(_), _))) {
-            self.on = None;
-            self.send();
-        }
-    }
-
-    /// The person pressed Back while a program had it.
-    pub fn stopped_by_person(&mut self) {
-        self.let_go();
-        self.refuses_until = self.parts.clock.now().saturating_add(STOPPED_FOR);
-    }
-
-    /// Puts another finder tag in the place of the one that is there, and gives the file that has that one now. Until all of
-    /// the new one is there, the old one goes on.
-    pub async fn save(&mut self, new: &New, _: &Permit) -> Result<Option<Line>, ProblemCode> {
+    async fn save(&mut self, new: &New, _: &Permit) -> Result<(), ProblemCode> {
         let before = (self.state, self.keys, self.key, self.old, self.kept);
         let replaced = self.state.tag.filter(|tag| *tag != new.tag());
         let file = match (replaced, self.state.keys) {
@@ -226,7 +226,8 @@ impl<'p> Keeper<'p> {
             // It is written once there is a card.
             Ok(()) | Err(Error::Gone) => {
                 self.send();
-                Ok(file.filter(|_| self.old.is_none()))
+                self.replaced = file.filter(|_| self.old.is_none()).unwrap_or_default();
+                Ok(())
             }
             Err(error) => {
                 (self.state, self.keys, self.key, self.old, self.kept) = before;
@@ -267,35 +268,16 @@ impl<'p> Keeper<'p> {
         })
     }
 
-    /// Answers what a program asks for by name. The permit is there for whatever does more than read, and `who` is the name
-    /// of the program.
-    pub async fn answer(
-        &mut self,
-        request: &Request<'_>,
-        permit: Option<&Permit>,
-        who: &str,
-        give: &mut dyn FnMut(Reply<'_>),
-    ) -> Result<(), ProblemCode> {
-        let mut old = None;
-        match (request, permit) {
-            (Request::FindRead, _) => {}
-            (Request::FindStart, Some(permit)) => self.turn_on(permit, who)?,
-            (Request::FindStop, Some(permit)) => self.turn_off(permit),
-            (Request::FindSave(asked), Some(permit)) => {
-                let new = self.asked_for(asked).await?;
-                old = self.save(&new, permit).await?;
-            }
-            (Request::FindStart | Request::FindStop | Request::FindSave(_), None) => return Err(ProblemCode::Refused),
+    /// What a program that asked for one of these by name hears, once it was done. To save is a work of the area, and
+    /// [`turn`](crate::turn) does the other two.
+    pub fn answer(&self, request: &Request<'_>, give: &mut dyn FnMut(Reply<'_>)) -> Result<(), ProblemCode> {
+        match request {
+            Request::FindRead => self.say("", &mut |state| give(Reply::FindRead(state))),
+            Request::FindStart => self.say("", &mut |state| give(Reply::FindStart(state))),
+            Request::FindStop => self.say("", &mut |state| give(Reply::FindStop(state))),
+            Request::FindSave(_) => self.say(self.replaced.as_str(), &mut |state| give(Reply::FindSave(state))),
             _ => return Err(ProblemCode::Unsupported),
         }
-        self.say(old.as_ref().map_or("", Line::as_str), &mut |state| {
-            give(match request {
-                Request::FindStart => Reply::FindStart(state),
-                Request::FindStop => Reply::FindStop(state),
-                Request::FindSave(_) => Reply::FindSave(state),
-                _ => Reply::FindRead(state),
-            });
-        });
         Ok(())
     }
 
@@ -337,31 +319,20 @@ impl<'p> Keeper<'p> {
         });
     }
 
-    async fn asked_for(&mut self, asked: &FindSave<'_>) -> Result<New, ProblemCode> {
-        let found = match *asked {
-            FindSave { path, address: [], data: [], key: "", .. } if !path.is_empty() => self.read(path).await?,
-            FindSave { path: "", address: [], data: [], key, .. } => {
-                let key = PublicKey::read(key).map_err(|_| ProblemCode::Invalid)?;
-                Found::New(New::Tag(Tag::of_key(&key)))
-            }
-            FindSave { path: "", address, data, key: "", .. } => {
-                let address = Address(address.try_into().map_err(|_| ProblemCode::Invalid)?);
-                sort(Signal::new(address, data).ok_or(ProblemCode::Invalid)?)
-            }
-            _ => return Err(ProblemCode::Invalid),
+    /// Reads what a program wants there, and saves it.
+    async fn put(&mut self, put: &Put, permit: &Permit) -> Result<(), ProblemCode> {
+        let found = match &put.from {
+            Source::File(path) => self.read(path.as_str()).await?,
+            Source::Key(key) => Found::New(New::Tag(Tag::of_key(key))),
+            Source::Signal(signal) => sort(*signal),
         };
-        let network = match asked.network {
-            FindNetwork::NotSaid => None,
-            FindNetwork::Apple => Some(Network::Apple),
-            FindNetwork::Samsung => Some(Network::Samsung),
-            FindNetwork::Tile => Some(Network::Tile),
+        let new = match (found, put.network) {
+            (Found::New(new), _) => new,
+            (Found::Unsure(signal), Some(network)) => with(signal, network).map_err(|_| ProblemCode::Invalid)?,
+            (Found::Wrong(Wrong::DoesNotOpen), _) => return Err(ProblemCode::NotFound),
+            (Found::Unsure(_) | Found::Wrong(_) | Found::Standing(_), _) => return Err(ProblemCode::Invalid),
         };
-        match (found, network) {
-            (Found::New(new), _) => Ok(new),
-            (Found::Unsure(signal), Some(network)) => with(signal, network).map_err(|_| ProblemCode::Invalid),
-            (Found::Wrong(Wrong::DoesNotOpen), _) => Err(ProblemCode::NotFound),
-            (Found::Unsure(_) | Found::Wrong(_) | Found::Standing(_), _) => Err(ProblemCode::Invalid),
-        }
+        self.save(&new, permit).await
     }
 
     fn level(&self) -> Battery {

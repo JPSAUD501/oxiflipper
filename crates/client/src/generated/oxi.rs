@@ -44,6 +44,10 @@ pub struct AppGetResult {
     pub pins: ::prost::alloc::string::String,
     #[prost(enumeration = "AppRefusal", tag = "14")]
     pub refusal: i32,
+    /// It sends: by radio, by infrared, over Bluetooth, or as a card. The display says so each time before it opens, and it
+    /// sends only on a key that is pressed in it.
+    #[prost(bool, tag = "15")]
+    pub transmits: bool,
 }
 /// Nested message and enum types in `AppGetResult`.
 pub mod app_get_result {
@@ -68,7 +72,7 @@ pub mod app_get_result {
             /// Changes files that are not its own.
             Write = 3,
             Pins = 4,
-            /// Listens. Sending is asked for each time.
+            /// Listens. Whether it sends is in `transmits`.
             Radio = 5,
             /// Reads cards.
             Card = 6,

@@ -18,8 +18,8 @@ use oxiflipper_ui::{
     settings::{self, LockAfter},
 };
 
-/// The areas, where a program can also open the scene that is next. No real one has works beside its screen yet, so all of
-/// those are made up: every other place that opens listens, and a key that sends turns a switch as well.
+/// The areas, where a program can also open the scene that is next. What goes on beside the screen is made up: every other
+/// place that opens listens, and an OK that sends turns a switch as well. The real switches are turned, too.
 struct Stage {
     system: System,
     next: Option<System>,
@@ -274,12 +274,21 @@ impl Play {
         all.collect::<Vec<_>>().into_iter().filter(|number| self.shell.wants(*number)).collect()
     }
 
-    /// The key that comes now turns something on or off, when the picture says that it sends.
-    fn turns(&mut self, by: By) {
-        let sends = self.shell.look(0).lend(|screen| screen.ok.is_some_and(|ok| ok.sends));
+    /// The OK that comes now turns something on or off, when the picture says that it sends.
+    fn turns(&mut self) {
         let turn = (self.random.one(&[Beside::FiveVolts, Beside::Beacon]), self.random.below(3) != 0);
+        let sends = self.sends();
         self.turns.set(sends.then_some(turn));
-        self.is_turned |= sends && by == By::Person;
+    }
+
+    fn sends(&mut self) -> bool {
+        self.shell.look(0).lend(|screen| {
+            let of_row = match screen.content {
+                ScreenContent::Rows(rows) => rows.rows.iter().find(|row| row.is_selected).and_then(|row| row.ok),
+                _ => None,
+            };
+            screen.ok.or(of_row).is_some_and(|ok| ok.sends)
+        })
     }
 
     fn is_covered(&mut self) -> bool {
@@ -356,8 +365,10 @@ impl Play {
             going.is_touched |= going.order.permit.is_none();
         }
         let going = self.of_program();
+        // A real switch turns with the arrows as well.
+        self.is_turned |= matches!(key, Key::Ok | Key::Left | Key::Right) && self.sends();
         if key == Key::Ok {
-            self.turns(By::Person);
+            self.turns();
         }
         self.shell.down(key, self.now);
         self.turns.take();
@@ -381,7 +392,7 @@ impl Play {
     /// Any of the things that a program can ask for.
     fn ask(&mut self) {
         let key = self.random.one(&Key::ALL);
-        self.turns(By::Agent);
+        self.turns();
         let done = match self.random.below(9) {
             0 => self.shell.open(SCENE, None),
             1 => self.shell.open(self.random.one(&["infrared.learn", "infrared", "settings", "home.more"]), None),
