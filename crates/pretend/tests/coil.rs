@@ -4,9 +4,12 @@
 //! device is a card for a reader. The cards are real ones of `oxiflipper-rfid`, so a write that carries the wrong gaps
 //! fails here.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use oxiflipper_ports::{self as ports, Blanking, Heard, Late, Loading, Reading};
-use oxiflipper_pretend::{Device, Tasks, Write, run};
-use oxiflipper_rfid::{Card, Demodulation, Protocol, Reader};
+use oxiflipper_pretend::{Device, Em4305, T5577, Tasks, Write, run};
+use oxiflipper_rfid::{Card, Demodulation, Protocol, Reader, em4305, t5577};
 use oxiflipper_signal::Pulse;
 
 /// As the one of the shell: nobody outside here can make one.
@@ -138,6 +141,157 @@ fn the_device_is_a_card_at_the_pace_of_the_reader() {
     assert_eq!(device.coil.loaded(), loaded, "nothing goes out once the reader is gone");
     tasks.drop(task);
     assert!(!device.coil.is_energized(), "the field is let go after it");
+}
+
+/// A blank of one of the two pretend chips, written as the card and then read back from the chip itself (not from pulses
+/// a test feeds). It proves the chip follows the gaps and sends what it was made into.
+fn written_and_read(blank: impl Into<oxiflipper_pretend::Chip>, demod: Demodulation, write_gaps: Vec<Pulse>) -> Option<Card> {
+    let device = Device::new();
+    device.coil.hold(blank);
+    let found = Rc::new(Cell::new(None));
+    let mut tasks = Tasks::new();
+    let coil = device.coil.clone();
+    let ours = found.clone();
+    tasks.add(async move {
+        let mut coil = coil;
+        let permit = Yes;
+        let mut blanking = Blanking::new(&mut coil, &permit, Demodulation::Ask.field());
+        blanking.write(&mut write_gaps.into_iter()).await.expect("not late");
+        let mut reader = Reader::new(demod);
+        let mut into = [Pulse::low(0); 64];
+        while ours.get().is_none() {
+            let heard = blanking.hear(&mut into).await;
+            let mut found = None;
+            decode(heard, &into, &mut reader, &mut found);
+            if found.is_some() {
+                ours.set(found);
+            }
+        }
+    });
+    tasks.run_for(&device.clock, 6000);
+    found.get()
+}
+
+#[test]
+fn a_held_t5577_blank_takes_the_card_and_is_read_back() {
+    let card = a_card();
+    let image = card.t5577().expect("it is a T5577");
+    let gaps: Vec<Pulse> = image.write(None, None).expect("it fits").collect();
+    let read = written_and_read(T5577::blank(), Demodulation::Ask, gaps).expect("the blank was read back");
+    assert_eq!((read.protocol(), read.data()), (Protocol::Em4100, card.data()));
+}
+
+#[test]
+fn a_held_em4305_blank_takes_the_card_and_is_read_back() {
+    let card = a_card();
+    let image = card.em4305().expect("the chip sends it");
+    let gaps: Vec<Pulse> = image.write(None).collect();
+    let read = written_and_read(Em4305::blank(), Demodulation::Ask, gaps).expect("the blank was read back");
+    assert_eq!((read.protocol(), read.data()), (Protocol::Em4100, card.data()));
+}
+
+/// Drives a T5577 question against a held chip, and says whether it answered the direct read: the proof that it has no
+/// password.
+fn answers_direct_read(chip: T5577, open: t5577::Open, gaps: Vec<Pulse>) -> bool {
+    let device = Device::new();
+    device.coil.hold(chip);
+    let answered = Rc::new(Cell::new(false));
+    let mut tasks = Tasks::new();
+    let coil = device.coil.clone();
+    let ours = answered.clone();
+    tasks.add(async move {
+        let mut coil = coil;
+        let permit = Yes;
+        let mut open = open;
+        let mut blanking = Blanking::new(&mut coil, &permit, Demodulation::Ask.field());
+        blanking.write(&mut gaps.into_iter()).await.expect("not late");
+        let mut into = [Pulse::low(0); 64];
+        for _ in 0..200 {
+            let Heard::Pulses(count) = blanking.hear(&mut into).await else { continue };
+            if into[..count].iter().any(|pulse| open.feed(*pulse)) {
+                ours.set(true);
+                break;
+            }
+        }
+    });
+    tasks.run_for(&device.clock, 3000);
+    answered.get()
+}
+
+#[test]
+fn only_a_t5577_without_a_password_answers_the_direct_read() {
+    let card = a_card();
+    let open = || t5577::Open::new(&card).expect("a T5577");
+    let ask: Vec<Pulse> = t5577::ask().collect();
+    let image = card.t5577().expect("a T5577");
+    let mut blocks = [0; 8];
+    blocks[..image.blocks().len()].copy_from_slice(image.blocks());
+    assert!(answers_direct_read(T5577::new(blocks), open(), ask.clone()), "an open chip answers");
+    let locked = T5577::new(blocks).with_password(0x5124_3648);
+    assert!(!answers_direct_read(locked, open(), ask), "a chip with a password does not");
+}
+
+#[test]
+fn an_unlock_opens_a_locked_t5577_and_the_proof_sees_it() {
+    let card = a_card();
+    let image = card.t5577().expect("a T5577");
+    let mut blocks = [0; 8];
+    blocks[..image.blocks().len()].copy_from_slice(image.blocks());
+    let password = 0x5124_3648;
+    let locked = T5577::new(blocks).with_password(password);
+    // The wrong password leaves it shut; the right one opens it, and the direct read that follows is answered.
+    let gaps = |p: u32| t5577::unlock(p).chain(t5577::ask()).collect::<Vec<_>>();
+    assert!(!answers_direct_read(locked.clone(), t5577::Open::unlocked(), gaps(0x1111_1111)), "the wrong one fails");
+    assert!(answers_direct_read(locked, t5577::Open::unlocked(), gaps(password)), "the right one opens it");
+}
+
+#[test]
+fn an_em4305_says_whether_it_wants_a_password_to_be_written() {
+    // A blank that sends the way an EM4100 does, so its answer is read as that card would be.
+    let card = a_card();
+    let config = card.em4305().expect("the chip sends it");
+    let plain: [u32; 16] = base_words(&config);
+    let open = || em4305::Answer::new(&card).expect("the chip sends it");
+    let ask = || em4305::ask().collect::<Vec<_>>();
+    assert_eq!(em4305_locked(Em4305::new(plain), open(), ask()), Some(false), "an open chip says no");
+    let locked = Em4305::new(plain).lock_with(0x0102_0304);
+    assert_eq!(em4305_locked(locked, open(), ask()), Some(true), "a write-login chip says yes");
+}
+
+/// The sixteen words of an EM4305 that sends the way `image` describes, with the card in words 5 on.
+fn base_words(image: &em4305::Image) -> [u32; 16] {
+    let mut words = [0; 16];
+    for (at, word) in image.words() {
+        words[usize::from(at)] = word;
+    }
+    words
+}
+
+/// Asks an EM4305 and says what its configuration word tells about writing, or None if it did not answer.
+fn em4305_locked(chip: Em4305, answer: em4305::Answer, gaps: Vec<Pulse>) -> Option<bool> {
+    let device = Device::new();
+    device.coil.hold(chip);
+    let said = Rc::new(Cell::new(None));
+    let mut tasks = Tasks::new();
+    let coil = device.coil.clone();
+    let ours = said.clone();
+    tasks.add(async move {
+        let mut coil = coil;
+        let permit = Yes;
+        let mut answer = answer;
+        let mut blanking = Blanking::new(&mut coil, &permit, Demodulation::Ask.field());
+        blanking.write(&mut gaps.into_iter()).await.expect("not late");
+        let mut into = [Pulse::low(0); 64];
+        for _ in 0..200 {
+            let Heard::Pulses(count) = blanking.hear(&mut into).await else { continue };
+            if let Some(locked) = into[..count].iter().find_map(|pulse| answer.feed(*pulse)) {
+                ours.set(Some(locked));
+                break;
+            }
+        }
+    });
+    tasks.run_for(&device.clock, 3000);
+    said.get()
 }
 
 #[test]

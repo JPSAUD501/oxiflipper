@@ -25,6 +25,7 @@
 mod air;
 mod cable;
 mod card;
+mod chip;
 mod clock;
 mod coil;
 mod computer;
@@ -38,6 +39,7 @@ mod things;
 pub use air::{Ear, Emitter, Play};
 pub use cable::Cable;
 pub use card::Card;
+pub use chip::{Chip, Em4305, T5577};
 pub use clock::Clock;
 pub use coil::{Coil, Write};
 pub use computer::{Computer, Told};

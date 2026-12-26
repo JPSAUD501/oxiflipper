@@ -8,7 +8,7 @@ use std::task::{Context, Poll};
 use oxiflipper_ports::{self as ports, Clock as _, Heard, Late, WakerSlot};
 use oxiflipper_signal::{Carrier, Pulse};
 
-use crate::Clock;
+use crate::{Chip, Clock};
 
 /// The 125 kHz antenna of a pretend device. A test puts a card in front of it, reads back the gaps that were written,
 /// sees what the device loads as a card, and turns a reader's field on and off.
@@ -16,9 +16,8 @@ use crate::Clock;
 /// What the device writes and loads goes out at the pace of the clock. A card has no clock but the field of a reader, so
 /// without a reader nothing of it goes out and the device waits.
 ///
-/// It keeps no model of a real T5577 or EM4305. What a write turns into is for the test to decode, with the real
-/// protocol, and then to [`present`](Coil::present) for the read-back. So the pretend side knows no protocol, as a
-/// driver does not.
+/// What is in front of it is either pulses that a test [`present`](Coil::present)s, or a [`Chip`] that it
+/// [`hold`](Coil::hold)s there, which follows the gaps that go out and sends in time.
 #[derive(Clone)]
 pub struct Coil(Rc<RefCell<Antenna>>);
 
@@ -27,6 +26,9 @@ struct Antenna {
     mode: Mode,
     /// What a card near the antenna loads into the field, for whoever captures it.
     heard: VecDeque<Waiting>,
+    chip: Option<Chip>,
+    /// What that chip sends, while the device listens.
+    sent: Option<Sent>,
     writes: Vec<(Carrier, Outgoing)>,
     /// What the device loaded the last time that it was a card.
     loaded: Outgoing,
@@ -53,6 +55,29 @@ enum Waiting {
     Lost,
 }
 
+/// The pulses of a chip, one after the other in time.
+struct Sent {
+    pulses: Box<dyn Iterator<Item = Pulse>>,
+    next: Option<Pulse>,
+    /// When the next one is over, in microseconds.
+    ends_at: u64,
+}
+
+impl Sent {
+    fn new(now: u64, mut pulses: Box<dyn Iterator<Item = Pulse>>) -> Self {
+        let next = pulses.next();
+        Self { pulses, ends_at: now + next.map_or(0, |pulse| u64::from(pulse.length())), next }
+    }
+
+    /// The next one, when it is over by now.
+    fn take(&mut self, now: u64) -> Option<Pulse> {
+        let pulse = self.next.filter(|_| self.ends_at <= now)?;
+        self.next = self.pulses.next();
+        self.ends_at += self.next.map_or(0, |pulse| u64::from(pulse.length()));
+        Some(pulse)
+    }
+}
+
 /// One write, from the moment when the field went on for it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Write {
@@ -65,6 +90,8 @@ pub struct Write {
 #[derive(Default)]
 struct Outgoing {
     pulses: Vec<Pulse>,
+    /// How long the first one waited.
+    idle: u64,
     /// How long all of them take.
     given: u64,
     /// How much of that is over.
@@ -80,7 +107,9 @@ impl Outgoing {
 
     /// The time went on until now, and what goes out with it, unless nothing carries it.
     fn pass(&mut self, now: u64, is_carried: bool) {
-        if is_carried {
+        if self.pulses.is_empty() {
+            self.idle += now - self.seen_at;
+        } else if is_carried {
             self.gone += now - self.seen_at;
         }
         self.seen_at = now;
@@ -138,6 +167,8 @@ impl Coil {
             clock,
             mode: Mode::Idle,
             heard: VecDeque::new(),
+            chip: None,
+            sent: None,
             writes: Vec::new(),
             loaded: Outgoing::default(),
             reader: false,
@@ -164,6 +195,29 @@ impl Coil {
     /// Whether it is a card for a reader.
     pub fn is_loading(&self) -> bool {
         self.0.borrow().mode == Mode::Loading
+    }
+
+    /// Puts a blank in front of the antenna, in the place of whatever was there.
+    pub fn hold(&self, chip: impl Into<Chip>) {
+        self.change(Some(chip.into()));
+    }
+
+    /// Takes it away, and gives it as it is now.
+    pub fn take_away(&self) -> Option<Chip> {
+        self.change(None)
+    }
+
+    fn change(&self, chip: Option<Chip>) -> Option<Chip> {
+        let mut antenna = self.0.borrow_mut();
+        let old = std::mem::replace(&mut antenna.chip, chip);
+        antenna.wake_chip();
+        antenna.taker.wake();
+        old
+    }
+
+    /// The blank that is there, as the writes until now have left it.
+    pub fn chip(&self) -> Option<Chip> {
+        self.0.borrow().chip.clone()
     }
 
     /// What a card near the antenna loads into the field, as a steady stream. Nobody hears it unless the device reads.
@@ -235,6 +289,34 @@ impl Antenna {
         self.clock.time() * 1000
     }
 
+    /// The field came on for the chip that is there, or the chip came into the field.
+    fn wake_chip(&mut self) {
+        if let Some(chip) = &mut self.chip {
+            chip.wake();
+        }
+        self.send();
+    }
+
+    /// It is heard from now on, if anybody listens.
+    fn send(&mut self) {
+        let now = self.now();
+        self.sent = match (&self.chip, self.mode) {
+            (Some(chip), Mode::Reading(field)) => Some(Sent::new(now, Box::new(chip.sends().heard_in(field)))),
+            _ => None,
+        };
+    }
+
+    /// The chip follows the write that is over by now. The field goes off after it, or `stays`.
+    fn follow(&mut self, stays: bool) {
+        if let (Mode::Writing(_), Some((_, write)), Some(chip)) = (self.mode, self.writes.last(), &mut self.chip) {
+            let on = |time: u64| Pulse::high(u32::try_from(time).unwrap_or(u32::MAX >> 1));
+            let mut gaps = vec![on(write.idle)];
+            gaps.extend(write.sent());
+            gaps.push(on(write.gone.saturating_sub(write.given)));
+            chip.follow(&gaps, stays);
+        }
+    }
+
     fn outgoing(&mut self) -> Option<&mut Outgoing> {
         match self.mode {
             Mode::Writing(_) => self.writes.last_mut().map(|(_, gaps)| gaps),
@@ -291,12 +373,15 @@ impl Antenna {
         }
         self.mode = Mode::Idle;
         self.heard.clear();
+        self.sent = None;
     }
 }
 
 impl ports::Coil for Coil {
     fn listen(&mut self, field: Carrier) {
-        self.0.borrow_mut().begin(Mode::Reading(field));
+        let mut antenna = self.0.borrow_mut();
+        antenna.begin(Mode::Reading(field));
+        antenna.wake_chip();
     }
 
     fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [Pulse]) -> Poll<Heard> {
@@ -304,7 +389,25 @@ impl ports::Coil for Coil {
         assert!(matches!(antenna.mode, Mode::Reading(_)), "nobody told it to read");
         match antenna.heard.front() {
             None => {
+                let now = antenna.now();
+                let Some(sent) = &mut antenna.sent else {
+                    antenna.taker.register(cx.waker());
+                    return Poll::Pending;
+                };
+                let mut count = 0;
+                for place in into.iter_mut() {
+                    let Some(pulse) = sent.take(now) else { break };
+                    *place = pulse;
+                    count += 1;
+                }
+                if count > 0 {
+                    return Poll::Ready(Heard::Pulses(count));
+                }
+                let next = sent.next.map(|_| sent.ends_at.div_ceil(1000));
                 antenna.taker.register(cx.waker());
+                if let Some(moment) = next {
+                    let _ = antenna.clock.poll_until(cx, moment);
+                }
                 Poll::Pending
             }
             Some(Waiting::Pulse(_)) => {
@@ -327,6 +430,7 @@ impl ports::Coil for Coil {
     fn start_write(&mut self, field: Carrier) {
         let mut antenna = self.0.borrow_mut();
         antenna.begin(Mode::Writing(field));
+        antenna.wake_chip();
         let gaps = Outgoing::new(antenna.now());
         antenna.writes.push((field, gaps));
     }
@@ -348,8 +452,11 @@ impl ports::Coil for Coil {
     fn read_on(&mut self) {
         let mut antenna = self.0.borrow_mut();
         let Mode::Writing(field) = antenna.mode else { panic!("it was not writing") };
+        antenna.pass();
+        antenna.follow(true);
         antenna.end();
         antenna.begin(Mode::Reading(field));
+        antenna.send();
     }
 
     fn start_load(&mut self) {
@@ -374,6 +481,9 @@ impl ports::Coil for Coil {
     }
 
     fn rest(&mut self) {
-        self.0.borrow_mut().end();
+        let mut antenna = self.0.borrow_mut();
+        antenna.pass();
+        antenna.follow(false);
+        antenna.end();
     }
 }

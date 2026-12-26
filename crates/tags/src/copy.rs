@@ -23,6 +23,9 @@ const COPYING: Both = Both("Copying", "Copiando");
 const NO_CHANGE: (Both, Both) =
     (Both("It does not change", "Ele não muda"), Both("It does not change", "Ela não muda"));
 const LOCKED_OR_NOT: Both = Both("Locked, or not made for it", "Tem senha ou não aceita");
+const WRITE_IT_DOWN: Both = Both("Write it down", "Anote a senha");
+const HAS_PASSWORD: Both = Both("It has a password", "Tem senha");
+const TYPE_IF_KNOWN: Both = Both("Type it if you know it", "Digite se souber");
 const NO_BLANK: Both = Both("It may not be a blank", "Talvez não seja gravável");
 const NO_CARD_THERE: Both = Both("No card there", "Nenhum cartão");
 const NO_KEY_THERE: Both = Both("No key there", "Nenhuma chave");
@@ -132,8 +135,16 @@ pub enum Copied {
         chip: &'static str,
         password: Option<u32>,
     },
-    /// There is one, and it stays as it was.
+    /// It was written and locked, but the password could not be kept in the card's file. The person is shown it, to
+    /// write down.
+    WriteDown {
+        chip: &'static str,
+        password: u32,
+    },
+    /// There is one, and it stays as it was. It may be locked, or may be no blank: nothing proved which.
     NoChange,
+    /// There is one, and it would not take the card because it has a password, which was proven by asking it.
+    Locked,
     NoneThere,
     /// It had the same number before.
     Same,
@@ -171,6 +182,11 @@ impl Copying {
                 let heading = if password.is_some() { COPIED_LOCKED } else { either(sort, COPIED) };
                 (Icon::Check, heading, done.as_str())
             }
+            Copied::WriteDown { password, .. } => {
+                done = password_of(password, language);
+                (Icon::Warning, WRITE_IT_DOWN, done.as_str())
+            }
+            Copied::Locked => (Icon::Lock, HAS_PASSWORD, TYPE_IF_KNOWN.of(language)),
             Copied::NoChange => (Icon::Lock, either(sort, NO_CHANGE), sort.say(LOCKED_OR_NOT, NO_BLANK).of(language)),
             Copied::NoneThere => {
                 (Icon::Eye, sort.say(NO_CARD_THERE, NO_KEY_THERE), sort.say(TURN_IT, PRESS_IT).of(language))
@@ -180,12 +196,13 @@ impl Copying {
         };
         let message = Message { picture: Picture::Icon(picture), heading: heading.of(language), body, progress: None };
         let action = match copied {
-            Copied::Done { .. } => Some(either(sort, ANOTHER)),
-            Copied::NoChange | Copied::NoneThere => Some(common::TRY_AGAIN),
+            Copied::Done { .. } | Copied::WriteDown { .. } => Some(either(sort, ANOTHER)),
+            Copied::NoChange | Copied::Locked | Copied::NoneThere => Some(common::TRY_AGAIN),
             Copied::Same | Copied::Never => None,
         };
         let action = action.map(|words| Action::press(words.of(language)));
-        let has_password = copied == Copied::NoChange && sort == Sort::Card;
+        // The person can type a password where the blank may have one.
+        let has_password = matches!(copied, Copied::NoChange | Copied::Locked) && sort == Sort::Card;
         let more = has_password.then(|| PASSWORD.of(language));
         to.view("copy.over", &View { action, more, ..View::new(Name(title), Content::Message(message)) });
     }

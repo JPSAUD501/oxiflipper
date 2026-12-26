@@ -8,6 +8,8 @@
 use oxiflipper_signal::Pulse;
 
 use crate::code::{Line, even_parity};
+use crate::decoder::Bits;
+use crate::register::Register;
 use crate::t5577::PskCarrier;
 use crate::{CYCLE, Card, Protocol};
 
@@ -15,6 +17,8 @@ use crate::{CYCLE, Card, Protocol};
 const CONFIG: u8 = 4;
 /// How many words come after it that a chip sends. The last two of the sixteen say which ones are locked.
 const DATA: usize = 9;
+
+const LOCKS_WRITING: u32 = 1 << 20;
 
 /// How a chip sends and what it asks for, which is what word 4 says.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -159,17 +163,69 @@ impl Image {
         (CONFIG + 1..).zip(data).chain([(CONFIG, self.config)])
     }
 
-    /// Writes all of it to a card that asks for no password.
-    pub fn write(&self) -> Write {
-        Write { image: *self, word: 0, bits: 0, left: 0, on: 0, gap: None, is_over: false }
+    /// Writes all of it. A chip that has a password takes nothing before it was given that, and then everything for as
+    /// long as the field stays on. One that has none passes over it.
+    pub fn write(&self, password: Option<u32>) -> Write {
+        Write::new(Does::Write { image: *self, password })
     }
 }
 
-/// A write, as the times for which the field is on (high) and off (low). The field is on after it too.
+/// Asks a chip for the word that says how it sends and whether it takes a word from everybody. It changes nothing.
+///
+/// The answer comes once, right after the question. So the field has to be on for as long as a reader needs to hear
+/// anything before this goes out.
+pub fn ask() -> Write {
+    Write::new(Does::Ask)
+}
+
+/// Hears what a chip answers to [`ask`].
+#[derive(Clone, Debug)]
+pub struct Answer {
+    bits: Bits,
+    /// How it sends, as that word has it.
+    config: u32,
+}
+
+impl Answer {
+    /// What a chip with this card would answer. None for a card that the chip does not send.
+    pub fn new(card: &Card) -> Option<Self> {
+        card.em4305().map(|image| Self { bits: Bits::new(card.protocol().shape().line), config: image.config })
+    }
+
+    /// Whether the chip wants its password before it takes a word. None until it has answered.
+    pub fn feed(&mut self, pulse: Pulse) -> Option<bool> {
+        /// The way and the rate, which are those that the answer comes in.
+        const SENDS: u32 = 0x3FF;
+
+        let config = self.config;
+        let is_it = |word: &u32| (word ^ config) & SENDS == 0;
+        let find = |register: &Register<[u32]>| word(register.last(YES + WORD)?).filter(is_it);
+        self.bits.feed(pulse, find).map(|word| word & LOCKS_WRITING != 0)
+    }
+}
+
+/// How many bits a word takes with its parities.
+const WORD: usize = 45;
+/// How many of the yes before it are looked at. That is eight bits, 00001010, and where the bits begin is not known
+/// before the first one that is not like the one before it.
+const YES: usize = 3;
+
+/// The word of an answer, when it is one and all of its parities are right.
+fn word(answer: u64) -> Option<u32> {
+    if answer >> WORD != 0b010 || answer & 1 != 0 {
+        return None;
+    }
+    let rows: [u32; 4] = core::array::from_fn(|row| (answer >> (36 - 9 * row)) as u32 & 0x1FF);
+    let columns = rows.iter().fold(answer as u32 >> 1 & 0xFF, |columns, row| columns ^ row >> 1);
+    let is_right = columns == 0 && rows.iter().all(|row| even_parity(u64::from(*row)) == 0);
+    is_right.then(|| u32::from_le_bytes(rows.map(|row| ((row >> 1) as u8).reverse_bits())))
+}
+
+/// A write or a question, as the times for which the field is on (high) and off (low). The field is on after it too.
 #[derive(Clone, Debug)]
 pub struct Write {
-    image: Image,
-    word: u8,
+    does: Does,
+    command: u8,
     bits: u64,
     /// How many of the bits are still to be sent, the highest one first.
     left: u8,
@@ -178,6 +234,27 @@ pub struct Write {
     /// The gap that comes next, in microseconds.
     gap: Option<u32>,
     is_over: bool,
+}
+
+#[derive(Clone, Debug)]
+enum Does {
+    Write { image: Image, password: Option<u32> },
+    Ask,
+}
+
+impl Does {
+    /// The bits of a command, and how many they are.
+    fn command(&self, at: u8) -> Option<(u64, u8)> {
+        match (self, at) {
+            (Self::Ask, 0) => Some((READ << 7 | place(CONFIG), 12)),
+            (Self::Ask, _) => None,
+            (Self::Write { password: Some(password), .. }, 0) => Some((LOGIN << WORD | data(*password), 50)),
+            (Self::Write { image, password }, at) => {
+                let (at, word) = image.words().nth((at - u8::from(password.is_some())).into())?;
+                Some(((WRITE << 7 | place(at)) << WORD | data(word), 57))
+            }
+        }
+    }
 }
 
 // All in microseconds.
@@ -189,21 +266,30 @@ const ZERO: u32 = 23 * CYCLE;
 const AFTER_GAP: u32 = 18 * CYCLE;
 const ONE: u32 = 32 * CYCLE;
 
-const COMMAND: u8 = 57;
+// A zero to start with, and then the number of the command from its lowest bit, with a parity.
+const LOGIN: u64 = 0b0_0011;
+const WRITE: u64 = 0b0_0101;
+const READ: u64 = 0b0_1001;
 
-/// The command to write one word.
-fn command(at: u8, data: u32) -> u64 {
-    // A zero to start with, and then the number of the command from its lowest bit, with a parity.
-    const WRITE: u64 = 0b0_0101;
+/// Which word it is about.
+fn place(at: u8) -> u64 {
+    u64::from(at.reverse_bits() >> 4) << 3 | even_parity(at.into())
+}
 
-    let place = u64::from(at.reverse_bits() >> 4) << 3 | even_parity(at.into());
-    // Each byte from its lowest bit with a parity, then a parity for each column, and a zero.
-    let bytes = data.to_le_bytes();
+/// Each byte from its lowest bit with a parity, then a parity for each column, and a zero.
+fn data(word: u32) -> u64 {
+    let bytes = word.to_le_bytes();
     let columns = bytes.into_iter().fold(0, |columns, byte| columns ^ byte);
-    let rows = bytes.into_iter().fold(WRITE << 7 | place, |bits, byte| {
+    let rows = bytes.into_iter().fold(0, |bits, byte| {
         bits << 9 | u64::from(byte.reverse_bits()) << 1 | even_parity(byte.into())
     });
     rows << 9 | u64::from(columns.reverse_bits()) << 1
+}
+
+impl Write {
+    const fn new(does: Does) -> Self {
+        Self { does, command: 0, bits: 0, left: 0, on: 0, gap: None, is_over: false }
+    }
 }
 
 impl Iterator for Write {
@@ -225,13 +311,14 @@ impl Iterator for Write {
             }
             self.on += ONE;
         }
-        if self.word > 0 {
+        // The answer to a question comes at once.
+        if self.command > 0 && matches!(self.does, Does::Write { .. }) {
             self.on += KEEP;
         }
-        match self.image.words().nth(self.word.into()) {
-            Some((at, data)) => {
-                self.word += 1;
-                (self.bits, self.left, self.gap) = (command(at, data), COMMAND, Some(STOP));
+        match self.does.command(self.command) {
+            Some((bits, count)) => {
+                self.command += 1;
+                (self.bits, self.left, self.gap) = (bits, count, Some(STOP));
                 self.on += WAKE;
             }
             None => self.is_over = true,

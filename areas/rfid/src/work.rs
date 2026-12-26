@@ -251,6 +251,8 @@ pub enum Unlocked {
         password: u32,
         is_empty: bool,
     },
+    /// It answered the direct read before anything was tried, so it already had no password and was left as it is.
+    Already,
     NoneThere,
     /// Not the one that the person said yes to. It was left alone.
     Another,
