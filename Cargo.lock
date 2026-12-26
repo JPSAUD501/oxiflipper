@@ -1843,6 +1843,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-area-parts"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-packages",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-shortcuts",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+ "oxiflipper-update",
+]
+
+[[package]]
 name = "oxiflipper-area-pins"
 version = "0.1.0"
 dependencies = [
@@ -1973,6 +1988,7 @@ dependencies = [
  "oxiflipper-area-look",
  "oxiflipper-area-mods",
  "oxiflipper-area-nfc",
+ "oxiflipper-area-parts",
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-scripts",
@@ -1991,6 +2007,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",

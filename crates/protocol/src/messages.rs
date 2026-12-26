@@ -7459,6 +7459,74 @@ pub mod oxi {
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PartsListResult<'a> {
+        /// The version in use, such as "1.3.0". The parts have to be of the same one.
+        pub version: &'a str,
+        /// How many there are to be, and how many of them can be used.
+        pub parts: u32,
+        pub here: u32,
+        /// Those that cannot, one area in each line: its name, a tab, and "missing", "older", "newer", "other" or "damaged". "other" is one of another firmware that does not say its version, or that has the same number.
+        pub not_here: &'a str,
+        /// The version that is on the SD card in their place, such as "1.2.0". Empty when there is none, or it is not known.
+        pub card_version: &'a str,
+        /// The description of the package that "parts.repair" would use, such as "/ext/update/oxiflipper-1.3.0/update.fuf". Empty when there is none: copy that of `version` to a folder of its own under "/ext/update".
+        pub package: &'a str,
+        /// What is wrong with the package of this version, when `package` is empty and there is one.
+        pub problem: Option<UpdateProblem<'a>>,
+    }
+
+    impl Write for PartsListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.version, 16);
+            to.number(2, u64::from(self.parts));
+            to.number(3, u64::from(self.here));
+            to.text(4, self.not_here, 480);
+            to.text(5, self.card_version, 16);
+            to.text(6, self.package, 100);
+            if let Some(message) = &self.problem {
+                to.message(7, message);
+            }
+        }
+    }
+
+    /// Puts the parts of this version back from its package on the SD card. When all of them are there it does nothing, and says so. If not, the device restarts and installs the package, and is gone for about a minute. "parts.list" and "update.last" say after that how it went. Without a package of this version it is NOT_FOUND. One of another version goes in with "update.install".
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PartsRepair {
+        /// Also when nobody that the device knows signed the package. Without this it is REFUSED then.
+        pub may_be_unsigned: bool,
+    }
+
+    impl Read<'_> for PartsRepair {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.may_be_unsigned = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PartsRepairResult<'a> {
+        /// All of them were there already.
+        pub is_all_here: bool,
+        /// It has less than 30% and no cable.
+        pub is_battery_low: bool,
+        /// Nothing was put back because of this.
+        pub problem: Option<UpdateProblem<'a>>,
+    }
+
+    impl Write for PartsRepairResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_all_here));
+            to.number(2, u64::from(self.is_battery_low));
+            if let Some(message) = &self.problem {
+                to.message(3, message);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum HeardMessage<'a> {
         /// Nothing, or something that this device does not know.
         #[default]
@@ -7545,6 +7613,8 @@ pub mod oxi {
         SettingsSave(SettingsSave<'a>),
         SettingsRestore(SettingsRestore<'a>),
         DeviceRecovery,
+        PartsList,
+        PartsRepair(PartsRepair),
         FindRead,
         FindStart,
         FindStop,
@@ -7711,6 +7781,11 @@ pub mod oxi {
                     value.nothing()?;
                     Self::DeviceRecovery
                 }
+                130 => {
+                    value.nothing()?;
+                    Self::PartsList
+                }
+                131 => Self::PartsRepair(value.message()?),
                 140 => {
                     value.nothing()?;
                     Self::FindRead
@@ -8575,6 +8650,8 @@ pub mod oxi {
         SettingsSave(SettingsSaveResult<'a>),
         SettingsRestore(SettingsRestoreResult<'a>),
         DeviceRecovery,
+        PartsList(PartsListResult<'a>),
+        PartsRepair(PartsRepairResult<'a>),
         BadusbCheck(BadusbCheckResult<'a>),
         BadusbType(BadusbTypeResult),
         BadusbLayouts(BadusbLayoutsResult<'a>),
@@ -8668,6 +8745,8 @@ pub mod oxi {
                 Self::SettingsSave(message) => (125, message),
                 Self::SettingsRestore(message) => (126, message),
                 Self::DeviceRecovery => (127, &Nothing),
+                Self::PartsList(message) => (130, message),
+                Self::PartsRepair(message) => (131, message),
                 Self::BadusbCheck(message) => (180, message),
                 Self::BadusbType(message) => (181, message),
                 Self::BadusbLayouts(message) => (182, message),
@@ -8948,6 +9027,8 @@ pub mod oxi {
         SettingsSave,
         SettingsRestore,
         DeviceRecovery,
+        PartsList,
+        PartsRepair,
         FindRead,
         FindStart,
         FindStop,
@@ -9097,6 +9178,8 @@ pub mod oxi {
                 Self::SettingsSave => "settings.save",
                 Self::SettingsRestore => "settings.restore",
                 Self::DeviceRecovery => "device.recovery",
+                Self::PartsList => "parts.list",
+                Self::PartsRepair => "parts.repair",
                 Self::FindRead => "find.read",
                 Self::FindStart => "find.start",
                 Self::FindStop => "find.stop",
@@ -9221,6 +9304,7 @@ pub mod oxi {
                 | Self::UpdateList
                 | Self::UpdateCheck
                 | Self::UpdateLast
+                | Self::PartsList
                 | Self::FindRead
                 | Self::LoginRead
                 | Self::BadusbCheck
@@ -9342,7 +9426,7 @@ pub mod oxi {
                 | Self::CardFollow
                 | Self::AppStart => Effect::Sends,
                 Self::TagCopy => Effect::WritesTag,
-                Self::UpdateInstall | Self::DeviceRecovery => Effect::Critical,
+                Self::UpdateInstall | Self::DeviceRecovery | Self::PartsRepair => Effect::Critical,
             }
         }
 
@@ -9376,6 +9460,8 @@ pub mod oxi {
                 Self::SettingsSave => Some(60000),
                 Self::SettingsRestore => Some(60000),
                 Self::DeviceRecovery => Some(10000),
+                Self::PartsList => Some(60000),
+                Self::PartsRepair => Some(60000),
                 Self::BadusbCheck => Some(60000),
                 Self::BadusbType => Some(600000),
                 Self::BadusbLayouts => Some(10000),
@@ -9491,6 +9577,8 @@ pub mod oxi {
                 Self::SettingsSave(_) => Operation::SettingsSave,
                 Self::SettingsRestore(_) => Operation::SettingsRestore,
                 Self::DeviceRecovery => Operation::DeviceRecovery,
+                Self::PartsList => Operation::PartsList,
+                Self::PartsRepair(_) => Operation::PartsRepair,
                 Self::FindRead => Operation::FindRead,
                 Self::FindStart => Operation::FindStart,
                 Self::FindStop => Operation::FindStop,

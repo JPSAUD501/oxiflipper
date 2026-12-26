@@ -108,7 +108,8 @@ pub(crate) async fn has_news(card: &mut OnCard<'_, '_>, place: &Place) -> Result
     Ok(false)
 }
 
-async fn describe(card: &mut OnCard<'_, '_>, place: &Place) -> Result<Result<Description, Reason>, Error> {
+/// Reads a description, or says what is wrong with it.
+pub async fn describe(card: &mut OnCard<'_, '_>, place: &Place) -> Result<Result<Description, Reason>, Error> {
     let mut file = card.open(place.as_str()).await?;
     let (mut reader, mut at, mut text) = (PackageReader::new(), 0, [0; 256]);
     loop {

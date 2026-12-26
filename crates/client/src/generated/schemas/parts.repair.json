@@ -1,0 +1,67 @@
+{
+  "name": "parts.repair",
+  "description": "Puts the parts of this version back from its package on the SD card. When all of them are there it does nothing, and says so. If not, the device restarts and installs the package, and is gone for about a minute. \"parts.list\" and \"update.last\" say after that how it went. Without a package of this version it is NOT_FOUND. One of another version goes in with \"update.install\".",
+  "effect": "CRITICAL",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "install",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "may_be_unsigned": {
+        "type": "boolean",
+        "description": "Also when nobody that the device knows signed the package. Without this it is REFUSED then."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "is_all_here": {
+        "type": "boolean",
+        "description": "All of them were there already."
+      },
+      "is_battery_low": {
+        "type": "boolean",
+        "description": "It has less than 30% and no cable."
+      },
+      "problem": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"check\"."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"damaged\"."
+          },
+          "file": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Which file it was about, or empty."
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 8,
+            "description": "The number of the step and the percentage, as Momentum shows them for the same."
+          }
+        },
+        "required": [
+          "step",
+          "reason",
+          "file",
+          "code"
+        ],
+        "description": "Nothing was put back because of this."
+      }
+    },
+    "required": [
+      "is_all_here",
+      "is_battery_low"
+    ]
+  }
+}

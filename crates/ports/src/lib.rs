@@ -32,6 +32,7 @@ mod keyboard;
 mod links;
 pub mod machine;
 pub mod mods;
+pub mod parts;
 mod person;
 mod radio;
 mod reader;

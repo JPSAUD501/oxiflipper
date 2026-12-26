@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::Text;
-use oxiflipper_ports::{Card, Charge, Clock};
+use oxiflipper_ports::{Battery, Card, Charge, Clock, Permit, machine::Machine};
 use oxiflipper_rescue::POINTER;
 use oxiflipper_storage::{Error, Stamp};
-use oxiflipper_update::{Files as _, Reason};
+use oxiflipper_update::Files as _;
 
 use crate::{ASKED, OnCard, Place, VERSION, path};
 
@@ -14,6 +14,23 @@ const ENOUGH: u8 = 30;
 const LAST_PICTURE: u64 = 500;
 /// A device that is still here after this did not start again.
 const RESTART: u64 = 5_000;
+
+/// The parts of the device that this needs.
+#[derive(Clone, Copy)]
+pub struct Ports<'p> {
+    pub card: &'p dyn Card,
+    pub clock: &'p dyn Clock,
+    pub battery: &'p dyn Battery,
+    pub machine: &'p dyn Machine,
+}
+
+/// Who asked, and what shows that they may.
+#[derive(Clone, Copy)]
+pub struct Asker<'p> {
+    /// None for what only reads.
+    pub permit: Option<&'p dyn Permit>,
+    pub is_program: bool,
+}
 
 /// Whether an update has to wait for a cable.
 pub fn is_too_low(charge: Charge) -> bool {
@@ -31,8 +48,7 @@ pub struct Word<'a> {
 }
 
 /// Writes down which package it is, for the updater, and who asked for it, for the screens after it.
-pub async fn leave_word(card: &mut OnCard<'_, '_>, place: &Place, word: Word<'_>) -> Result<(), Reason> {
-    let failed = |_: Error| Reason::CardWrite;
+pub async fn leave_word(card: &mut OnCard<'_, '_>, place: &Place, word: Word<'_>) -> Result<(), Error> {
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
     let Stamp { year, month, day, hour, minute, .. } = word.date;
     let by = if word.by_program { "program" } else { "person" };
@@ -42,18 +58,18 @@ pub async fn leave_word(card: &mut OnCard<'_, '_>, place: &Place, word: Word<'_>
          Date: {year:04}-{month:02}-{day:02} {hour:02}:{minute:02}\nBy: {by}{before}{wants}\n"
     ));
     // An update that nobody can say more about is still an update.
-    if let Ok(mut saving) = card.files.save(path(ASKED).map_err(failed)?).await
+    if let Ok(mut saving) = card.files.save(path(ASKED)?).await
         && saving.write(asked.as_str().as_bytes()).await.is_ok()
     {
         let _ = saving.finish().await;
     }
     let pointer = Text::<120>::from_format(format_args!("/ext/{}", place.as_str()));
-    let mut saving = card.files.save(path(POINTER).map_err(failed)?).await.map_err(failed)?;
-    saving.write(pointer.as_str().as_bytes()).await.map_err(failed)?;
-    saving.finish().await.map_err(failed)?;
-    let (mut file, mut there) = (card.open(POINTER).await.map_err(failed)?, [0; 120]);
-    let count = card.read(&mut file, 0, &mut there).await.map_err(|_| Reason::CardRead)?;
-    if there[..count] == *pointer.as_str().as_bytes() { Ok(()) } else { Err(Reason::CardWrite) }
+    let mut saving = card.files.save(path(POINTER)?).await?;
+    saving.write(pointer.as_str().as_bytes()).await?;
+    saving.finish().await?;
+    let (mut file, mut there) = (card.open(POINTER).await?, [0; 120]);
+    let count = card.read(&mut file, 0, &mut there).await?;
+    if there[..count] == *pointer.as_str().as_bytes() { Ok(()) } else { Err(Error::Damaged) }
 }
 
 /// Restarts the device with what `start` asks of it, once the picture that says so is on the display. It only comes back

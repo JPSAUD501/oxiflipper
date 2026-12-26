@@ -30,6 +30,7 @@ mod computer;
 mod header;
 mod keyboard;
 mod machine;
+mod parts;
 mod radio;
 mod tasks;
 mod things;
@@ -42,6 +43,7 @@ pub use computer::{Computer, Told};
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
 pub use machine::Machine;
+pub use parts::Parts;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Store};
@@ -62,6 +64,7 @@ pub struct Device {
     pub battery: Battery,
     pub cable: Cable,
     pub machine: Machine,
+    pub parts: Parts,
     pub beacons: Beacons,
     pub header: Header,
     pub backlight: Backlight,
@@ -69,9 +72,10 @@ pub struct Device {
 
 impl Device {
     pub fn new() -> Self {
-        let clock = Clock::new();
+        let (clock, card) = (Clock::new(), Card::new());
         Self {
-            card: Card::new(),
+            parts: Parts::new(card.clone()),
+            card,
             ear: Ear::new(),
             emitter: Emitter::new(clock.clone()),
             computer: Computer::new(clock.clone()),

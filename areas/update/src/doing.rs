@@ -7,13 +7,14 @@ use core::ops::ControlFlow;
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_files::Place as Start;
+pub use oxiflipper_packages::{Asker, Ports};
 use oxiflipper_packages::{
     NEWS, OnCard, Place, VERSION, Walk, Word, beside, described, is_file, is_too_low, kilobytes, last, leave_word,
     restart, version,
 };
 use oxiflipper_ports::{
-    Battery, Card, Clock, Folder, Permit, Slot, Stop,
-    machine::{Ask, Chip, Machine, Start as Restart, Whole},
+    Folder, Slot, Stop,
+    machine::{Ask, Chip, Start as Restart, Whole},
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Info, Place as InFolder};
@@ -26,23 +27,6 @@ use crate::work::{Found, Work};
 
 /// Where the copies of the settings are.
 const BACKUPS: Folder = Folder::new("backup");
-
-/// The parts of the device that this needs.
-#[derive(Clone, Copy)]
-pub struct Ports<'p> {
-    pub card: &'p dyn Card,
-    pub clock: &'p dyn Clock,
-    pub battery: &'p dyn Battery,
-    pub machine: &'p dyn Machine,
-}
-
-/// Who asked, and what shows that they may.
-#[derive(Clone, Copy)]
-pub struct Asker<'p> {
-    /// None for what only reads.
-    pub permit: Option<&'p dyn Permit>,
-    pub is_program: bool,
-}
 
 /// Does a work to its end, or until it is told to stop. There is one [`Workspace`], and it is lent for as long as this
 /// goes on.
@@ -118,8 +102,8 @@ async fn begin(
                 tell.fact(Found::BatteryIsLow).await;
             } else if look_at(card, place, ports, space, tell).await? {
                 let word = Word { date: ports.clock.date(), by_program: asker.is_program, wants: None };
-                if let Err(reason) = leave_word(card, place, word).await {
-                    tell.fact(Found::Refused(Step::Package.problem(reason))).await;
+                if leave_word(card, place, word).await.is_err() {
+                    tell.fact(Found::Refused(Step::Package.problem(Reason::CardWrite))).await;
                     return Ok(Next::Nothing);
                 }
                 return Ok(Next::Restart);
