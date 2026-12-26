@@ -113,17 +113,14 @@ impl Line for Rises<'_> {
         self.moment(now.beats, now)
     }
 
-    async fn rise(&mut self, until: Option<Moment>) -> Option<Moment> {
+    async fn rise(&mut self, until: Moment) -> Option<Moment> {
         let rise = poll_fn(|context| {
             RISEN.register(context.waker());
             if is_high() { Poll::Ready(ROSE.load(Relaxed)) } else { Poll::Pending }
         });
-        let beats = match until {
-            None => rise.await,
-            Some(until) => match select(rise, sleep(self.now(), until)).await {
-                Either::First(beats) => beats,
-                Either::Second(()) => return None,
-            },
+        let beats = match select(rise, sleep(self.now(), until)).await {
+            Either::First(beats) => beats,
+            Either::Second(()) => return None,
         };
         Some(self.moment(beats, edges::now()))
     }

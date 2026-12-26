@@ -41,7 +41,7 @@ pub trait Line {
     ///
     /// The moment is noted where the line rises, and not when a task gets to it: the answer of a card is counted from
     /// it. A rise that is over is of no use to anybody.
-    async fn rise(&mut self, until: Option<Moment>) -> Option<Moment>;
+    async fn rise(&mut self, until: Moment) -> Option<Moment>;
 
     /// Not before that moment. Later is fine.
     async fn wait(&mut self, until: Moment);

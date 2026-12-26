@@ -58,12 +58,11 @@ impl Door {
             && self.world.borrow().open_wires.is_none()
     }
 
-    fn poll(&self, until: Option<Moment>, is_there: impl Fn(&mut World) -> Option<u64>) -> Poll<Option<Moment>> {
+    fn poll(&self, until: Moment, is_there: impl Fn(&mut World) -> Option<u64>) -> Poll<Option<Moment>> {
         let world = &mut *self.world.borrow_mut();
         if let Some(at) = is_there(world) {
             return Poll::Ready(Some(Moment(at as u32)));
         }
-        let Some(until) = until else { return Poll::Pending };
         if world.moment().has_reached(until) {
             return Poll::Ready(None);
         }
@@ -97,12 +96,12 @@ impl Line for Door {
         self.world.borrow().moment()
     }
 
-    async fn rise(&mut self, until: Option<Moment>) -> Option<Moment> {
+    async fn rise(&mut self, until: Moment) -> Option<Moment> {
         poll_fn(|_| self.poll(until, |world| world.chips[self.who].high_since())).await
     }
 
     async fn wait(&mut self, until: Moment) {
-        poll_fn(|_| self.poll(Some(until), |_| None)).await;
+        poll_fn(|_| self.poll(until, |_| None)).await;
     }
 }
 
@@ -120,7 +119,7 @@ impl Wires for Door {
     }
 
     async fn pause(&mut self, until: Moment) -> Option<Moment> {
-        poll_fn(|_| self.poll(Some(until), World::next_pause)).await
+        poll_fn(|_| self.poll(until, World::next_pause)).await
     }
 
     async fn play(&mut self, at: Moment, load: Load<'_>) {

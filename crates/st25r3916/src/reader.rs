@@ -116,7 +116,7 @@ impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
         // It can be so late that the answer is there together with the end of the question.
         let until = radio.line.now().plus(LONGEST);
         let (mut happened, mut at) = loop {
-            let Some((happened, at)) = radio.next(Some(until)).await? else { return Err(Fault::Stuck) };
+            let Some((happened, at)) = radio.next(until).await? else { return Err(Fault::Stuck) };
             if happened.has(Interrupts::SENT) {
                 break (happened, at);
             }
@@ -149,7 +149,7 @@ impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
             if question.is_v() && happened.has(Interrupts::WATER_LEVEL) && !radio.drain(&mut answer)? {
                 return Ok(Outcome::Broken);
             }
-            match radio.next(Some(until)).await? {
+            match radio.next(until).await? {
                 Some(next) => (happened, at) = next,
                 // ST's library knows of frames so damaged that the chip never says that they are over. Momentum waits
                 // for them until somebody leaves the app.

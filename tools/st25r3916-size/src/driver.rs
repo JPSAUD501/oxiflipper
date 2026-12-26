@@ -30,7 +30,7 @@ impl Line for Empty {
         black_box(Moment(0))
     }
 
-    async fn rise(&mut self, until: Option<Moment>) -> Option<Moment> {
+    async fn rise(&mut self, until: Moment) -> Option<Moment> {
         come_back(until).await
     }
 
