@@ -6,7 +6,7 @@
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
 use oxiflipper_card::State;
-use oxiflipper_ports::{Clock, refuse_late, serve};
+use oxiflipper_ports::{Clock, Sheet, refuse_late, serve};
 
 use crate::{
     card::Keeper,
@@ -16,14 +16,15 @@ use crate::{
 /// Gives the desks to whoever makes the jobs, and answers them from here on. The clock can be of the task alone.
 pub fn start(tasks: Spawner, keeper: &'static Keeper, clock: &'static dyn Clock) -> Desks {
     let (desks, all) = desks();
-    tasks.spawn(defmt::unwrap!(answer(keeper, all, clock)));
+    let sheet = defmt::unwrap!(cortex_m::singleton!(: Sheet = Sheet::new()));
+    tasks.spawn(defmt::unwrap!(answer(keeper, all, sheet, clock)));
     desks
 }
 
 #[embassy_executor::task]
-async fn answer(keeper: &'static Keeper, desks: All, clock: &'static dyn Clock) {
+async fn answer(keeper: &'static Keeper, desks: All, sheet: &'static Sheet, clock: &'static dyn Clock) {
     join(
-        serve(async || keeper.files().await, &desks, clock),
+        serve(async || keeper.files().await, &desks, sheet, clock),
         refuse_late(&desks, clock, || keeper.state() == State::Starting),
     )
     .await;

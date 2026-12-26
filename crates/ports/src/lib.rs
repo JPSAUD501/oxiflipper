@@ -36,7 +36,7 @@ mod waker;
 
 pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
-pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, refuse_late, serve};
+pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Sheet, Slot, refuse_late, serve};
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};

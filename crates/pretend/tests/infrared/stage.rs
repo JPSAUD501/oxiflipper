@@ -110,7 +110,7 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], Box::leak(Box::default()), &room.device.clock).await
         });
         let link = Link::new(Areas::NONE.with(Area::Signals), [None; MOST_PAIRINGS], 1);
         let worker = tasks.add(work(room));
