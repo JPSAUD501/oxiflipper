@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cli;
+mod console;
 mod find;
 pub mod mcp;
 pub mod picture;

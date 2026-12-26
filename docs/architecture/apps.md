@@ -138,3 +138,23 @@ A picture, a font, a sound or a list of words has a license of its own. One that
 ## A new one
 
 Begin with a copy of [`apps/counter`](../../apps/counter/src/lib.rs), which is the least there is. [`apps/tetris`](../../apps/tetris/src/lib.rs) is a game, [`apps/barcode`](../../apps/barcode/src/lib.rs) a tool with an editor and files, and [`apps/qrcode`](../../apps/qrcode/src/lib.rs) one that leans on a library. Then it takes two lines in `crates/apps`, and the pictures, the lint for the chip and the tests find it. A file in `firmware/apps/src/bin` makes its package. It says how much stack the app gets, and too little ends the app the first time that it goes that deep. So open its deepest screen in a package, as [`app_test`](../../firmware/examples/app_test.rs) does.
+
+## If you know Momentum's examples
+
+Each of them shows one thing that an app there has to know. Most of that is not needed here, or is somewhere else:
+
+| Example there | Here |
+| --- | --- |
+| `example_apps_assets`: files inside of the app, unpacked at the first start | A file that comes with an app is a part of its code: `include_str!` for a list of words, as [`apps/flipbip`](../../apps/flipbip/src/phrase.rs) has, and `include_bytes!` for anything else. Nothing is unpacked, so nothing takes room twice, is out of date or has a checksum beside it |
+| `example_apps_data`: files of its own | [Files](#files). A name without a folder is in the app's own, as `/data` is there |
+| `example_images`: a picture | `drawing!`, whose dots are written in the source, as in [`apps/4inrow`](../../apps/4inrow/src/draw.rs). No program turns a PNG into code |
+| `example_custom_font`: letters of its own | A drawing for each letter, as the [large digits](../../crates/timepiece/src/lib.rs) of our clocks. An app takes no file of u8g2 |
+| `example_view_dispatcher`, `example_view_holder`: pages, and the way between them | A field of the app says which screen it is on. `App::show` gives that one, and `App::back` goes back. An action that does nothing is not shown |
+| `example_number_input` | `Ask::Number`, with its limits and a sign. One outside of them is no answer, so an app has nothing to check |
+| `example_date_time_input` | Not there yet: no app asks for a date. The clock comes with `With::clock`, and writes the time in 12 or 24 hours as the person chose |
+| `example_event_loop_*`: threads, locks, queues, streams, flags and timers | None of them. One app is one value, called for one thing at a time. A timer is `App::wakes`, and work that takes long goes [in pieces](#time) |
+| `example_plugins`, `example_plugins_advanced`: parts that are loaded from the card, a list of functions for them, and the checks of whose they are | [Libraries](#the-shape) that are built into each app that uses them. So a part is always there, and always the right one |
+| `example_adc`, `example_thermo`, `example_ble_beacon` | Not there yet: [no request of an app](sandbox.md#what-an-app-may-do) reaches a pin or a radio so far |
+| `cli_hello_world`: a command of its own | An app has none. An area of the firmware does, and [`crates/console`](../../crates/console/src/lib.rs) begins with a whole one. A command that wants more to be typed reads it itself, so there is no second prompt |
+
+Our own programs for the chip alone, the ones that Momentum calls debug apps, are the [examples of the firmware](../../firmware/examples). None is in what a person installs.

@@ -15,6 +15,7 @@ It runs in the [emulator](emulator.md), and was never tried on a device. The fir
 
 ```sh
 cargo apps                            # makes the packages, in target/apps, and prints what each takes
+cargo apps tetris                     # only this one
 cargo apps --example app_test         # also a firmware with the packages in it, for the trial
 scripts/app-test/run.py target/thumbv7em-none-eabihf/release/examples/app_test EMULATOR
 ```
