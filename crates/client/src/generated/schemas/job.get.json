@@ -1329,7 +1329,7 @@
             "properties": {
               "holes": {
                 "type": "array",
-                "maxItems": 18,
+                "maxItems": 20,
                 "items": {
                   "type": "object",
                   "properties": {
@@ -1352,11 +1352,36 @@
                         "GROUND"
                       ],
                       "description": "FREE: Nothing uses it, and it drives nothing. IN_USE: A module, a tool or a program has it."
+                    },
+                    "printed": {
+                      "type": "string",
+                      "maxLength": 4,
+                      "description": "As on the case, such as \"A7\"."
+                    },
+                    "chip": {
+                      "type": "string",
+                      "maxLength": 4,
+                      "description": "The pin of the chip, such as \"PA7\". Power and ground have none."
+                    },
+                    "can_control": {
+                      "type": "boolean",
+                      "description": "\"pins.set\" and \"pins.watch\" take it now."
+                    },
+                    "can_measure": {
+                      "type": "boolean"
+                    },
+                    "can_make_a_wave": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "number",
-                    "does"
+                    "does",
+                    "printed",
+                    "chip",
+                    "can_control",
+                    "can_measure",
+                    "can_make_a_wave"
                   ]
                 }
               },
@@ -1369,11 +1394,17 @@
                   "CHARGING"
                 ],
                 "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+              },
+              "used_by": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Who has those that are in use, where it gave a name."
               }
             },
             "required": [
               "holes",
-              "last_fault"
+              "last_fault",
+              "used_by"
             ]
           },
           "pins_set": {
@@ -1405,11 +1436,18 @@
                   "CHARGING"
                 ],
                 "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+              },
+              "millivolts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What is on pin 1, once 5 V is on. 0 when it cannot be measured."
               }
             },
             "required": [
               "is_on",
-              "fault"
+              "fault",
+              "millivolts"
             ]
           },
           "pins_watch": {
@@ -1428,12 +1466,31 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "0 also when this pin cannot be measured."
+              },
+              "stays": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "us": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "us"
+                  ]
+                },
+                "description": "Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There are fewer than `changes` when some came too fast, or when there were more."
               }
             },
             "required": [
               "is_high",
               "changes",
-              "millivolts"
+              "millivolts",
+              "stays"
             ]
           },
           "serial_open": {
@@ -1563,6 +1620,11 @@
                 "contentEncoding": "base64",
                 "maxLength": 128,
                 "description": "Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there."
+              },
+              "facts": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "All that it says about itself, a fact on each line, such as \"Wavelength: 1310 nm\"."
               }
             },
             "required": [
@@ -1573,7 +1635,8 @@
               "connector",
               "is_right",
               "measured",
-              "raw"
+              "raw",
+              "facts"
             ]
           },
           "door_read": {
@@ -1582,7 +1645,7 @@
               "code": {
                 "type": "string",
                 "maxLength": 16,
-                "description": "In hexadecimal."
+                "description": "The last one, in hexadecimal."
               },
               "bits": {
                 "type": "integer",
@@ -1616,6 +1679,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "all": {
+                "type": "string",
+                "maxLength": 336,
+                "description": "The last 16, the oldest first, each with how many bits it has, such as \"216611E/26 4B/8\"."
               }
             },
             "required": [
@@ -1624,7 +1692,8 @@
               "way",
               "check",
               "facility",
-              "card"
+              "card",
+              "all"
             ]
           },
           "modules_look": {
@@ -1640,11 +1709,84 @@
                   "PINS_13_14",
                   "PINS_15_16"
                 ]
+              },
+              "speed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In baud, as the module asked for. 0 while there is none."
+              },
+              "connected_for_s": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "last_end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "QUIET",
+                  "GARBLED",
+                  "LET_GO"
+                ],
+                "description": "Why the last one before is not here any more. NONE: None was here since the Flipper started. QUIET: It said nothing for too long, as when somebody pulls it out. GARBLED: What it said made no sense. LET_GO: The person or a tool took its pins."
               }
             },
             "required": [
               "is_connected",
-              "listens"
+              "listens",
+              "speed",
+              "connected_for_s",
+              "last_end"
+            ]
+          },
+          "serial_write": {
+            "type": "object",
+            "properties": {
+              "written": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many bytes went out."
+              },
+              "data": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 684,
+                "description": "What came back, up to 512 bytes. It ends when there is no more room."
+              },
+              "broken": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How often something was wrong on the line. The speed or the format may be another one."
+              }
+            },
+            "required": [
+              "written",
+              "data",
+              "broken"
+            ]
+          },
+          "serial_read": {
+            "type": "object",
+            "properties": {
+              "data": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 684,
+                "description": "Up to 512 bytes. It ends when there is no more room."
+              },
+              "broken": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How often something was wrong on the line. The speed or the format may be another one."
+              }
+            },
+            "required": [
+              "data",
+              "broken"
             ]
           },
           "battery_read": {

@@ -1,6 +1,6 @@
 {
   "name": "pins.power",
-  "description": "Turns the 5 V of pin 1 on or off. It stays so after this, also while the Flipper is locked.",
+  "description": "Turns the 5 V of pin 1 on or off, or the 3.3 V of pin 9. 5 V stays on after this, until you turn it off, the person presses Back or the Flipper locks.",
   "effect": "SENDS",
   "longestMs": 5000,
   "isPlanned": true,
@@ -10,6 +10,14 @@
     "properties": {
       "is_on": {
         "type": "boolean"
+      },
+      "rail": {
+        "type": "string",
+        "enum": [
+          "FIVE_VOLTS",
+          "THREE_VOLTS"
+        ],
+        "description": "FIVE_VOLTS: Pin 1. THREE_VOLTS: Pin 9. It is always on, and the SD card has no other power: turning it off lets go of the card, until you turn it on again. INVALID until the person turns on debug mode."
       }
     },
     "additionalProperties": false
@@ -29,11 +37,18 @@
           "CHARGING"
         ],
         "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+      },
+      "millivolts": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "What is on pin 1, once 5 V is on. 0 when it cannot be measured."
       }
     },
     "required": [
       "is_on",
-      "fault"
+      "fault",
+      "millivolts"
     ]
   }
 }
