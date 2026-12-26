@@ -184,6 +184,21 @@ impl<'a> Crosses<'a> for &'a str {
     }
 }
 
+/// There are always so many, so nothing says how many.
+impl<'a, T: Crosses<'a> + Copy + Default, const COUNT: usize> Crosses<'a> for [T; COUNT] {
+    fn write(&self, to: &mut Writer<'_>) {
+        self.iter().for_each(|value| value.write(to));
+    }
+
+    fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
+        let mut all = [T::default(); COUNT];
+        for place in &mut all {
+            *place = from.take()?;
+        }
+        Ok(all)
+    }
+}
+
 impl<'a, T: Crosses<'a>> Crosses<'a> for Option<T> {
     fn write(&self, to: &mut Writer<'_>) {
         to.put(self.is_some());

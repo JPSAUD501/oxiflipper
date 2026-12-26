@@ -6,10 +6,10 @@ use oxiflipper_calls::{
     Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune,
     Wish, Writer, put_entry, put_reply, read_samples, read_strokes, show,
 };
-use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
+use oxiflipper_design::{Action, Content, Drawing, Key, Line, Message, Picture, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Bytes, Change, Device, Files, Language, Note, OldFile, Over, Rights, SAMPLES, Scene,
-    Sound, Stroke, Trouble, With, file_named,
+    About, Answer, App, Ask, Both, Bytes, Card, Change, Device, Files, Group, Language, Note, OldFile, Origin, Over,
+    Rights, SAMPLES, Scene, Sound, Step, Stroke, Trouble, With, file_named,
 };
 use oxiflipper_stage::Stage;
 
@@ -180,6 +180,7 @@ impl<A: App> Crossed<A> {
             Did::Says(signal) => Change::Says(signal),
             Did::Opened => Change::Opened,
             Did::Returned => Change::Returned,
+            Did::Refused(why) => Change::Refused(why.to_owned().leak()),
             Did::Ask(wish) => Change::Ask(asked(wish)),
             Did::Closed => {
                 self.has_left = true;
@@ -206,6 +207,11 @@ fn asked(wish: Wish<'_>) -> Ask {
             Ask::Exact { title: stays(title), longest: longest.into(), text: line(text) }
         }
         Wish::Secret { title, longest } => Ask::Secret { title: stays(title), longest: longest.into() },
+        Wish::Optional { title, longest, text } => {
+            Ask::Optional { title: stays(title), longest: longest.into(), text: line(text) }
+        }
+        Wish::Date { title, date } => Ask::Date { title: stays(title), date },
+        Wish::Time { title, time } => Ask::Time { title: stays(title), time },
         Wish::Type { title, through, count } => Ask::Type { title: stays(title), through, count },
         Wish::Several { title, ends, empty, top, most } => Ask::Several {
             title: stays(title),
@@ -274,6 +280,8 @@ impl<A: App> App for Crossed<A> {
             Answer::OneOf { file, left } => Known::OneOf { file: Line::as_str(file), left: left as u16 },
             Answer::Secret(secret) => Known::Secret(secret),
             Answer::Typed(typed) => Known::Typed(typed),
+            Answer::Date(date) => Known::Date(date),
+            Answer::Time(time) => Known::Time(time),
             Answer::Nothing => Known::Nothing,
             _ => panic!("an answer that does not cross"),
         };
@@ -320,6 +328,72 @@ impl<A: App> App for Crossed<A> {
 
     fn keeps_light(&self) -> bool {
         self.said().keeps_light
+    }
+}
+
+/// Asks for one thing after the other, and does not take the first name.
+struct Form {
+    heard: String,
+}
+
+impl App for Form {
+    const ABOUT: About = About {
+        id: "form",
+        name: Both { english: "Form", portuguese: "Ficha" },
+        purpose: Both { english: "Asks for things", portuguese: "Pergunta coisas" },
+        group: Group::Tools,
+        folder: "form",
+        old_folder: None,
+        origin: Origin::Behavior { source: "", authors: "" },
+    };
+    const SCENES: &'static [Scene] = &[Scene {
+        name: "filled",
+        card: Card::In(&[]),
+        steps: &[
+            Step::Press(Key::Ok),
+            Step::Type("Ana"),
+            Step::Type("Bia"),
+            Step::Type("31/12/1945"),
+            Step::Type("23:59"),
+        ],
+    }];
+
+    fn open(_: Option<&str>, _: &mut With<'_>) -> Self {
+        Self { heard: String::new() }
+    }
+
+    fn show(&self, _: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let message = Message { picture: Picture::Dolphin, heading: "Form", body: &self.heard, progress: None };
+        show(&View { action: Some(Action::press("Fill in")), ..View::new("Form", Content::Message(message)) });
+    }
+
+    fn touch(&mut self, _: Touch, is_ok: bool, _: &mut With<'_>) -> Change {
+        let ask = Ask::Optional { title: "Name", longest: 20, text: Line::default() };
+        if is_ok { Change::Ask(ask) } else { Change::Stay }
+    }
+
+    fn back(&mut self, _: &mut With<'_>) -> Option<Change> {
+        None
+    }
+
+    fn answered(&mut self, answer: Answer<'_>, _: &mut With<'_>) -> Change {
+        self.heard.push_str(&format!("{answer:?} "));
+        match answer {
+            Answer::Text("Ana") => Change::Refused("Not she"),
+            Answer::Text(_) => Change::Ask(Ask::Date { title: "Born", date: [2000, 1, 1] }),
+            Answer::Date(_) => Change::Ask(Ask::Time { title: "At", time: [12, 0] }),
+            _ => Change::Returned,
+        }
+    }
+}
+
+#[test]
+fn what_an_app_asks_and_refuses_crosses() {
+    for turn in [Turn::Landscape, Turn::Portrait] {
+        let here = Stage::<Form>::play(&Form::SCENES[0], Language::English, turn);
+        let crossed = Stage::<Crossed<Form>>::play(&Form::SCENES[0], Language::English, turn);
+        assert_eq!(here.app().heard, "Text(\"Ana\") Text(\"Bia\") Date([1945, 12, 31]) Time([23, 59]) ");
+        assert!(here.draw().strips().eq(crossed.draw().strips()), "{turn:?}");
     }
 }
 

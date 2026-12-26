@@ -22,6 +22,7 @@ use crate::{
     computer::{Computer, Tick, Work},
     slot::{Reach, Slot, is_name},
     speaker::{Mouth, Speaker},
+    when::When,
 };
 
 /// Between the shell and an app: it gives the app what it may have, and asks the person what the app wants to know.
@@ -63,6 +64,8 @@ pub struct World {
 struct Asking {
     ask: Ask,
     way: Way,
+    /// Why the app does not take what is there, until the next key.
+    refusal: Option<&'static str>,
 }
 
 enum Way {
@@ -70,6 +73,7 @@ enum Way {
     Keyboard(Box<Keyboard>, Refused),
     Files(Folder),
     Dial(Dial<'static>),
+    When(When),
     Typing(Work),
 }
 
@@ -121,6 +125,8 @@ struct Words {
     all: &'static str,
     taken: &'static str,
     bad_name: &'static str,
+    no_day: &'static str,
+    no_time: &'static str,
     open: &'static str,
     nothing: &'static str,
     not_shown: &'static str,
@@ -141,6 +147,8 @@ const WORDS: Both<Words> = Both {
         all: "All",
         taken: "Name in use",
         bad_name: "Not in a name",
+        no_day: "No such day",
+        no_time: "No such time",
         open: "Open",
         nothing: "Nothing here yet",
         not_shown: "Not shown",
@@ -159,6 +167,8 @@ const WORDS: Both<Words> = Both {
         all: "Tudo",
         taken: "Nome em uso",
         bad_name: "Letra inválida",
+        no_day: "Esse dia não existe",
+        no_time: "Essa hora não existe",
         open: "Abrir",
         nothing: "Nada aqui ainda",
         not_shown: "Ocultos",
@@ -243,8 +253,10 @@ impl World {
         self.slot.list(folder, &mut |entry| {
             // A computer hides these too.
             let is_hidden = entry.name.starts_with('.');
+            // What comes with the firmware is not what the person looks for.
+            let is_ours = entry.is_folder && !ends.is_empty() && is_same_name(entry.name, "assets");
             let is_asked_for = ends.is_empty() || ends.iter().any(|end| name_of(entry.name, end) != entry.name);
-            if !is_hidden && (entry.is_folder || is_asked_for) {
+            if !is_hidden && !is_ours && (entry.is_folder || is_asked_for) {
                 let between = if folder.is_empty() { "" } else { "/" };
                 match file_named(&format!("{folder}{between}{}", entry.name), "", None) {
                     Ok(path) => inside.files.push(Found { path, is_folder: entry.is_folder }),
@@ -390,11 +402,18 @@ impl<A: App> Host<A> {
         let new = match asking.ask {
             Ask::Text { longest, .. } => Keyboard::new(Alphabet::Name, longest),
             Ask::Exact { longest, .. } => Keyboard::new(Alphabet::Exact, longest),
+            Ask::Optional { longest, .. } => Keyboard::new(Alphabet::Name, longest).or_nothing(),
             Ask::Name { .. } => Keyboard::new(Alphabet::Name, LONGEST),
             Ask::Secret { longest, .. } => Keyboard::new(Alphabet::Password, longest),
             Ask::Hex { least, most, .. } => hex(least, most),
             Ask::Number { least, most, .. } => {
                 asking.way = Way::dial(text.parse().expect("it is not a number"), least, most);
+                return;
+            }
+            Ask::Date { .. } | Ask::Time { .. } => {
+                if let Way::When(when) = &mut asking.way {
+                    *when = when.with_text(text);
+                }
                 return;
             }
             Ask::File { .. } | Ask::Browse { .. } | Ask::Several { .. } | Ask::Type { .. } => {
@@ -408,7 +427,7 @@ impl<A: App> Host<A> {
     /// The keys from the first letter of a new keyboard to its Save.
     pub fn way_to_save(&self) -> &'static [Key] {
         match (self.asking.as_ref().map(|asking| &asking.ask), self.world.turn) {
-            (Some(Ask::Number { .. }), _) => &[Key::Ok],
+            (Some(Ask::Number { .. } | Ask::Date { .. } | Ask::Time { .. }), _) => &[Key::Ok],
             (_, Turn::Portrait) => &[Key::Up, Key::Up, Key::Ok],
             _ => &[Key::Up, Key::Up, Key::Left, Key::Ok],
         }
@@ -466,7 +485,8 @@ impl<A: App> Host<A> {
             Change::Keys => Shown::Keys,
             Change::Says(signal) => Shown::Heard(signal),
             Change::Opened => Shown::Opened,
-            Change::Returned => Shown::Returned,
+            // Only a question that is still there can be refused an answer: see `judge`.
+            Change::Returned | Change::Refused(_) => Shown::Returned,
             Change::Ask(ask) => {
                 self.is_refused = false;
                 let way = match &ask {
@@ -474,13 +494,17 @@ impl<A: App> Host<A> {
                         assert!(*longest <= Ask::LONGEST, "nobody can type this");
                         let is_exact = matches!(ask, Ask::Exact { .. });
                         let alphabet = if is_exact { Alphabet::Exact } else { Alphabet::Name };
-                        Way::keyboard(alphabet, *longest, text.as_str())
+                        Way::keyboard(Keyboard::new(alphabet, *longest), text.as_str())
                     }
                     Ask::Secret { longest, .. } => {
                         assert!(*longest <= Ask::LONGEST, "nobody can type this");
                         Way::Keyboard(Box::new(Keyboard::new(Alphabet::Password, *longest)), Refused::Taken)
                     }
-                    Ask::Name { name, .. } => Way::keyboard(Alphabet::Name, LONGEST, name.as_str()),
+                    Ask::Optional { longest, text, .. } => {
+                        assert!(*longest <= Ask::LONGEST, "nobody can type this");
+                        Way::keyboard(Keyboard::new(Alphabet::Name, *longest).or_nothing(), text.as_str())
+                    }
+                    Ask::Name { name, .. } => Way::keyboard(Keyboard::new(Alphabet::Name, LONGEST), name.as_str()),
                     Ask::File { ends, .. } => {
                         let ends = if ends.is_empty() { Vec::new() } else { vec![*ends] };
                         Way::Files(Folder::open(&mut self.world, "", ends, None))
@@ -504,6 +528,8 @@ impl<A: App> Host<A> {
                         assert!(least <= most, "nobody can answer this");
                         Way::dial(*number.clamp(least, most), *least, *most)
                     }
+                    Ask::Date { date, .. } => Way::When(When::date(*date, self.world.clock().order)),
+                    Ask::Time { time, .. } => Way::When(When::time(*time, &self.world.clock())),
                     // It did not come from a key that sends.
                     Ask::Type { .. } => {
                         (self.asking, self.is_refused) = (None, true);
@@ -516,7 +542,7 @@ impl<A: App> Host<A> {
     }
 
     fn ask(&mut self, ask: Ask, way: Way) -> Shown {
-        self.asking = Some(Asking { ask, way });
+        self.asking = Some(Asking { ask, way, refusal: None });
         self.world.cover();
         Shown::Opened
     }
@@ -541,6 +567,26 @@ impl<A: App> Host<A> {
         self.follow_unseen(change)
     }
 
+    /// The app hears it, and the question is over unless the app says that this will not do.
+    fn judge(&mut self, mut asking: Asking, answer: Answer<'_>) -> Shown {
+        match self.call(|app, with| app.answered(answer, with)) {
+            Change::Refused(why) => {
+                asking.refusal = Some(why);
+                if let Way::Keyboard(keyboard, _) = &mut asking.way {
+                    keyboard.refuse();
+                }
+                self.asking = Some(asking);
+                Shown::Corrected
+            }
+            change => {
+                if let (Way::Keyboard(keyboard, _), Ask::Secret { .. }) = (&mut asking.way, &asking.ask) {
+                    keyboard.wipe();
+                }
+                self.follow_unseen(change)
+            }
+        }
+    }
+
     /// The app hears of one after the other, and may read each meanwhile.
     fn hand_over(&mut self, files: &[Line]) -> Shown {
         self.asking = None;
@@ -553,6 +599,9 @@ impl<A: App> Host<A> {
     }
 
     fn touch_asking(&mut self, mut asking: Asking, touch: Touch, is_ok: bool) -> Shown {
+        if !matches!(touch, Touch::Release(_)) {
+            asking.refusal = None;
+        }
         match (&mut asking.way, &asking.ask) {
             (Way::Keyboard(keyboard, refused), ask) => {
                 match keyboard.touch(touch, is_ok, self.world.turn, self.world.now) {
@@ -562,15 +611,12 @@ impl<A: App> Host<A> {
                         let typed = keyboard.text().to_owned();
                         let (ends, own) = match ask {
                             Ask::Name { ends, own, .. } => (ends, own),
-                            Ask::Hex { .. } => return self.answer(Answer::Hex(bytes_of(&typed).as_slice())),
-                            Ask::Secret { .. } => {
-                                keyboard.wipe();
-                                return self.answer(Answer::Secret(&typed));
-                            }
-                            _ => return self.answer(Answer::Text(&typed)),
+                            Ask::Hex { .. } => return self.judge(asking, Answer::Hex(bytes_of(&typed).as_slice())),
+                            Ask::Secret { .. } => return self.judge(asking, Answer::Secret(&typed)),
+                            _ => return self.judge(asking, Answer::Text(&typed)),
                         };
                         match self.world.check(&typed, own.as_ref(), ends) {
-                            Ok(()) => return self.answer(Answer::Name(typed.trim())),
+                            Ok(()) => return self.judge(asking, Answer::Name(typed.trim())),
                             Err((other, why)) => {
                                 keyboard.offer(&other);
                                 *refused = why;
@@ -592,8 +638,18 @@ impl<A: App> Host<A> {
                 let number = i32::try_from(number_of(dial));
                 match (touch, number) {
                     (Touch::Press(Key::Back), _) => return self.answer(Answer::Nothing),
-                    (_, Ok(number)) if is_ok => return self.answer(Answer::Number(number)),
+                    (_, Ok(number)) if is_ok => return self.judge(asking, Answer::Number(number)),
                     (Touch::Press(key) | Touch::Repeat(key), _) => dial.press(key),
+                    _ => {}
+                }
+                self.asking = Some(asking);
+                Shown::Moved
+            }
+            (Way::When(when), _) => {
+                match (touch, when.answer()) {
+                    (Touch::Press(Key::Back), _) => return self.answer(Answer::Nothing),
+                    (_, Some(answer)) if is_ok => return self.judge(asking, answer),
+                    (Touch::Press(key) | Touch::Repeat(key), _) => when.press(key),
                     _ => {}
                 }
                 self.asking = Some(asking);
@@ -774,8 +830,7 @@ impl Way {
         Self::Dial(Dial::new(&format!("{sign}{:0digits$}", number.unsigned_abs())))
     }
 
-    fn keyboard(alphabet: Alphabet, longest: usize, text: &str) -> Self {
-        let new = Keyboard::new(alphabet, longest);
+    fn keyboard(new: Keyboard, text: &str) -> Self {
         // One that is too long to be changed here is typed again.
         Self::Keyboard(Box::new(new.clone().with_text(text).unwrap_or(new)), Refused::Taken)
     }
@@ -791,17 +846,20 @@ impl Asking {
             | Ask::Name { title, .. }
             | Ask::Hex { title, .. }
             | Ask::Number { title, .. }
-            | Ask::Type { title, .. } => (*title, ""),
+            | Ask::Type { title, .. }
+            | Ask::Optional { title, .. }
+            | Ask::Date { title, .. }
+            | Ask::Time { title, .. } => (*title, ""),
             Ask::File { title, empty, .. } | Ask::Browse { title, empty, .. } | Ask::Several { title, empty, .. } => {
                 (*title, *empty)
             }
         };
         let content = match &self.way {
             Way::Keyboard(keyboard, refused) => {
-                let taken = match refused {
+                let taken = self.refusal.unwrap_or(match refused {
                     Refused::Taken => words.taken,
                     Refused::BadName => words.bad_name,
-                };
+                });
                 let Words { save, space, erase, all, .. } = *words;
                 Content::Keyboard { keyboard, words: Commands { save, space, erase, all, taken } }
             }
@@ -871,10 +929,17 @@ impl Asking {
                     Language::English => format!("From {least} to {most}"),
                     Language::Portuguese => format!("De {least} a {most}"),
                 };
-                let note = if is_in { "" } else { limits.as_str() };
-                let action = is_in.then_some(Action::press(words.save));
+                let note = if is_in { self.refusal.unwrap_or_default() } else { limits.as_str() };
+                let action = note.is_empty().then_some(Action::press(words.save));
                 let content = Content::Dial(Dialing { dial, unit, note });
                 return to.view("number", &View { action, ..View::new(title, content) });
+            }
+            Way::When(when) => {
+                let missing = if when.is_date() { words.no_day } else { words.no_time };
+                let note = if when.answer().is_some() { self.refusal.unwrap_or_default() } else { missing };
+                let action = note.is_empty().then_some(Action::press(words.save));
+                let content = Content::Dial(Dialing { dial: when.dial(), unit: "", note });
+                return to.view("when", &View { action, ..View::new(title, content) });
             }
         };
         to.view("keyboard", &View::new(title, content));

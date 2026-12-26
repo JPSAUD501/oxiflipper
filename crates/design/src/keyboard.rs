@@ -73,7 +73,7 @@ pub struct Commands<'a> {
     pub erase: &'a str,
     /// What a held OK on `erase` takes away: "All".
     pub all: &'a str,
-    /// Why there is a number after the name now: "Name in use". See [`Keyboard::offer`].
+    /// Why there is a number after the name now: "Name in use". Or why the text was refused. See [`Keyboard::offer`].
     pub taken: &'a str,
 }
 
@@ -91,6 +91,8 @@ pub struct Keyboard {
     longest: usize,
     /// How many letters it may have, from few to many, when not every number of them will do.
     lengths: &'static [usize],
+    /// Nothing is an answer too.
+    may_be_empty: bool,
     /// Where the next letter goes, counted in letters.
     cursor: usize,
     alphabet: Alphabet,
@@ -102,6 +104,8 @@ pub struct Keyboard {
     new_letter: Option<u32>,
     /// The name that was typed has another thing, and this is one that is free.
     is_offered: bool,
+    /// The text cannot be saved as it is.
+    is_refused: bool,
 }
 
 /// What a held OK gives.
@@ -155,6 +159,7 @@ impl Keyboard {
             text: Line::default(),
             longest: longest.min(MOST),
             lengths: &[],
+            may_be_empty: false,
             cursor: 0,
             alphabet,
             page: if alphabet.is_of_names() { Page::Capital } else { Page::Lower },
@@ -162,6 +167,7 @@ impl Keyboard {
             accents: None,
             new_letter: None,
             is_offered: false,
+            is_refused: false,
         }
     }
 
@@ -170,6 +176,11 @@ impl Keyboard {
     pub fn with_lengths(self, lengths: &'static [usize]) -> Self {
         let longest = lengths.last().map_or(self.longest, |last| (*last).min(MOST));
         Self { lengths, longest, ..self }
+    }
+
+    /// For what a person may leave out, such as the phone of a contact: it can be saved with nothing in it.
+    pub fn or_nothing(self) -> Self {
+        Self { may_be_empty: true, ..self }
     }
 
     /// To change a text that is already there. The cursor is at its end. One that is longer than what is typed here
@@ -198,12 +209,18 @@ impl Keyboard {
 
     /// When another thing has the name that was to be saved: this one from [`free_name`](crate::free_name) takes its
     /// place, and the keyboard says why until the next key. OK is still on "Save", so whoever runs it takes no key
-    /// until there was time to see the name. For anything else that keeps a text from being saved, offer the same text
-    /// again, with that reason in [`Commands::taken`].
+    /// until there was time to see the name. For anything else that keeps a text from being saved there is
+    /// [`Keyboard::refuse`].
     pub fn offer(&mut self, name: &str) {
         if let Some(changed) = self.clone().with_text(name) {
             *self = Self { is_offered: true, ..changed };
         }
+    }
+
+    /// This text cannot be saved. It stays as it was typed, and [`Commands::taken`] says why in the place of the letters
+    /// until the next key, so there is room for a sentence.
+    pub const fn refuse(&mut self) {
+        self.is_refused = true;
     }
 
     pub fn text(&self) -> &str {
@@ -228,7 +245,7 @@ impl Keyboard {
     fn can_save(&self) -> bool {
         let has_any =
             if self.alphabet == Alphabet::Exact { !self.text().is_empty() } else { !self.text().trim().is_empty() };
-        has_any && (self.lengths.is_empty() || self.lengths.contains(&self.text.count()))
+        (has_any || self.may_be_empty) && (self.lengths.is_empty() || self.lengths.contains(&self.text.count()))
     }
 
     /// As it is saved: see [`Alphabet::is_tidied`].
@@ -329,7 +346,7 @@ impl Keyboard {
         let letter = if self.alphabet == Alphabet::Hex { letter.to_ascii_uppercase() } else { letter };
         let count = self.text.count();
         if self.alphabet.takes(letter) && !letter.is_control() {
-            (self.accents, self.is_offered) = (None, false);
+            (self.accents, self.is_offered, self.is_refused) = (None, false, false);
             self.put(letter, now);
         }
         self.text.count() > count
@@ -349,7 +366,7 @@ impl Keyboard {
     pub fn touch(&mut self, touch: Touch, is_ok: bool, turn: Turn, now: u32) -> Typing {
         // Letting go of the key that gave a capital is not another touch.
         if !matches!(touch, Touch::Release(_)) {
-            (self.new_letter, self.is_offered) = (None, false);
+            (self.new_letter, self.is_offered, self.is_refused) = (None, false, false);
         }
         if let Some((accents, selected)) = self.accents {
             self.choose_accent(accents, selected, touch, now);
@@ -547,12 +564,12 @@ impl Keyboard {
             let place = area.take_top(12).inset(1, 0);
             self.hint(&mut canvas.part(place), hint.as_ref());
             let grid = area.take_top(((area.height - 1) / ROWS as i32).min(13) * ROWS as i32);
-            self.middle(&mut canvas.part(grid), is_whole);
+            self.middle(&mut canvas.part(grid), is_whole, words.taken);
             canvas.rule(commands.y - 1);
             commands
         } else {
             let commands = area.take_right(38);
-            self.middle(&mut canvas.part(area), is_whole);
+            self.middle(&mut canvas.part(area), is_whole, words.taken);
             for y in (area.y + 2..area.bottom()).step_by(2) {
                 canvas.dot(commands.x, y, Ink::Dark);
             }
@@ -566,8 +583,12 @@ impl Keyboard {
     }
 
     /// The letters and, on Save, all of a text that the field has no room for: nobody keeps what they could not read. A
-    /// password is never there.
-    fn middle(&self, canvas: &mut Canvas<'_>, is_whole: bool) {
+    /// password is never there. Why it is refused comes before all of that.
+    fn middle(&self, canvas: &mut Canvas<'_>, is_whole: bool, refusal: &str) {
+        if self.is_refused {
+            canvas.write_lines(refusal, canvas.area().inset(2, 1), Align::Left, Weight::Regular);
+            return;
+        }
         if is_whole || !self.is_on(Command::Save) || self.alphabet == Alphabet::Password {
             return self.grid(canvas);
         }

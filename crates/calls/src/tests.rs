@@ -255,6 +255,8 @@ fn each_event() -> Vec<Vec<u8>> {
         Event::Answered(Answer::Number(-5)),
         Event::Answered(Answer::OneOf { file: "c/d.txt", left: 31 }),
         Event::Answered(Answer::Secret("s")),
+        Event::Answered(Answer::Date([1945, 12, 31])),
+        Event::Answered(Answer::Time([23, 59])),
         Event::ClockSet,
         Event::Samples,
         Event::Strokes { from: 70_000, most: 32 },
@@ -345,6 +347,9 @@ fn each_did() -> Vec<Vec<u8>> {
         Wish::Several { title: "Juntar", ends: Ends::default(), empty: "Nenhum", top: "/ext", most: 32 },
         Wish::Type { title: "Digitar", through: Through::Cable, count: 70_000 },
         Wish::Type { title: "Digitar", through: Through::Bluetooth, count: 1 },
+        Wish::Optional { title: "Fone", longest: 20, text: "" },
+        Wish::Date { title: "Validade", date: [2026, 12, 25] },
+        Wish::Time { title: "Hora", time: [14, 32] },
     ];
     let signals = [
         Signal::Done,
@@ -360,7 +365,7 @@ fn each_did() -> Vec<Vec<u8>> {
     ];
     let others = [Did::Stay, Did::Progress, Did::Moved, Did::Felt, Did::Keys, Did::Opened, Did::Returned, Did::Closed];
     let all = others.into_iter().chain(signals.map(Did::Says)).chain(wishes.map(Did::Ask));
-    all.map(as_bytes).collect()
+    all.chain([Did::Refused("Não é uma chave")]).map(as_bytes).collect()
 }
 
 fn card() -> Vec<u8> {
@@ -386,7 +391,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["e927bf0d", "60353132", "df50ab35", "ba388f5a", "69a84cce"],
+        ["971208d7", "60353132", "2eea8e13", "ba388f5a", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }

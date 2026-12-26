@@ -165,6 +165,11 @@ pub enum Change {
     /// The firmware asks the person for this, on a screen of its own, and then calls [`App::answered`]. There is one
     /// question at a time: another one takes the place of the one that is there, and only the last is answered.
     Ask(Ask),
+    /// Only from [`App::answered`]: this answer will not do, and here is why, in a sentence of at most two lines: "Only A
+    /// to Z and 2 to 7". The question stays on the screen with what the person gave, so they change a letter and do not
+    /// begin again. It is for what a question cannot say by itself. A chosen file is not refused like this, nor what was typed on a computer:
+    /// after those it is a [`Change::Returned`].
+    Refused(&'static str),
 }
 
 /// What the firmware asks a person for. It has the keyboard and the list of files, so they are the same everywhere and
@@ -194,7 +199,7 @@ pub enum Ask {
     /// is for every file. With one of them the person sees the names without it. `top` is the folder that they cannot
     /// leave upwards: `/ext/subghz`, or `/ext` for all of them. `at` is a file from before, and the list opens in its
     /// folder and on it, when both are still there. What the person chooses may be read, whatever the rights of the app
-    /// are.
+    /// are. A list for certain endings leaves out the folders called `assets`, which have what comes with the firmware.
     Browse {
         title: &'static str,
         ends: &'static [&'static str],
@@ -219,6 +224,15 @@ pub enum Ask {
     /// [`App::touch`] gives for a key whose [`Action`](oxiflipper_design::Action) `sends` on the picture. From anywhere
     /// else nothing is typed, and the answer is [`End::NotAllowed`](crate::End::NotAllowed).
     Type { title: &'static str, through: Through, count: u32 },
+    /// As [`Ask::Text`], for what a person may leave out: the phone of a contact. An empty answer is an
+    /// [`Answer::Text`] too, and [`Answer::Nothing`] is still that they went back.
+    Optional { title: &'static str, longest: usize, text: Line },
+    /// Year, month and day, in the order in which this person writes them. `date` is there to be changed. The answer is
+    /// a day that the calendar has, as [`is_day`](crate::is_day) says.
+    Date { title: &'static str, date: [u16; 3] },
+    /// Hour and minute, as this person writes them. `time` is there to be changed, and goes from 0:00 to 23:59, as the
+    /// answer does.
+    Time { title: &'static str, time: [u8; 2] },
 }
 
 impl Ask {
@@ -277,6 +291,10 @@ pub enum Answer<'a> {
     /// From [`Ask::Secret`].
     Secret(&'a str),
     Typed(Typed),
+    /// Year, month and day.
+    Date([u16; 3]),
+    /// Hour and minute.
+    Time([u8; 2]),
     /// The person went back.
     Nothing,
 }
