@@ -11,7 +11,10 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use embassy_futures::select::{Either, select};
+use embassy_futures::{
+    join::join,
+    select::{Either, select},
+};
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use oxiflipper_card::{Keeper, Outside, SIZES, Seen, State, Step};
 use oxiflipper_ports::{Clock, Desk, Files, Folder, serve};
@@ -331,6 +334,59 @@ fn a_card_without_files_is_formatted_and_not_tried_again() {
         files.create("new").await.unwrap();
         assert_eq!((files.system(), files.stat("new").await.unwrap().modified.year), (Some(System::Fat12), 2026));
     });
+}
+
+#[test]
+fn a_format_lets_others_ask_and_does_not_touch_the_next_card() {
+    let bench = Bench::new();
+    bench.pass(1000);
+    let heard = RefCell::new(Vec::new());
+    let is_over = Cell::new(false);
+    bench.run(join(
+        async {
+            bench.keeper.format(&mut |_| {}).await.unwrap();
+            is_over.set(true);
+        },
+        async {
+            while !is_over.get() {
+                heard.borrow_mut().push(bench.keeper.files().await.stat("tv.ir").await.err());
+            }
+        },
+    ));
+    let heard = heard.into_inner();
+    assert!(heard.iter().filter(|error| **error == Some(Error::InUse)).count() > 4, "{heard:?}");
+    assert!(heard.iter().all(|error| matches!(error, None | Some(Error::InUse | Error::NotFound))), "{heard:?}");
+
+    // Another card is put in while whoever formats waits for a turn.
+    let bench = Bench::new();
+    bench.pass(1000);
+    let mut progress = |_| {};
+    let mut format = Box::pin(bench.keeper.format(&mut progress));
+    let files = match bench.run_for(
+        5,
+        select(&mut format, async {
+            while bench.keeper.state() != State::Formatting {
+                bench.world.wait(1).await;
+            }
+            bench.keeper.files().await
+        }),
+    ) {
+        Some(Either::Second(files)) => files,
+        _ => panic!("it takes longer"),
+    };
+    bench.pull_out();
+    assert!(bench.run_for(1000, &mut format).is_none());
+    assert_eq!(bench.keeper.state(), State::Empty);
+    let other = Bench::new();
+    other.pull_out();
+    other.put_in();
+    bench.world.card.swap(&other.world.card);
+    assert!(bench.run_for(1000, &mut format).is_none());
+    drop(files);
+    assert_eq!(bench.run(format), Err(Error::Gone));
+    bench.pass(1000);
+    assert!(bench.is_ready());
+    assert_eq!(bench.has("tv.ir"), Ok(()));
 }
 
 #[test]

@@ -13,8 +13,9 @@ const MIXED_UP: Error = Error::Corrupt;
 
 /// The files of the card, for one job.
 ///
-/// Dropping any call at any point leaves the card as if it was done or was never made. [`Error::InUse`] is that somebody
-/// else had the card for too long. Nothing was done then, and it can be asked again.
+/// Dropping any call at any point leaves the card as if it was done or was never made. A call that takes long goes in
+/// pieces, and others have the card in between. [`Error::InUse`] is that somebody else had the card for too long. Nothing
+/// was done then, and it can be asked again.
 pub struct Files<'p> {
     card: &'p dyn Card,
 }
@@ -131,6 +132,16 @@ impl<'p> Files<'p> {
     /// Takes away what the file has after this size.
     pub async fn shorten(&mut self, file: &mut File, size: u64) -> Result<(), Error> {
         self.ask(Ask::Shorten { file, size }).await.map(drop)
+    }
+
+    /// Makes a file longer, up to this size, and says how long it is now. A call only does a part, so that whoever waits
+    /// can see how far it is, and is made again until that is the size. What the file gets reads as zeros. When it is given
+    /// up in between, the file stays as long as it is by then.
+    ///
+    /// On a card with exFAT it is fast, however large the size. With FAT it takes as long as to write all of it.
+    pub async fn lengthen(&mut self, file: &mut File, size: u64) -> Result<u64, Error> {
+        self.ask(Ask::Lengthen { file, size }).await?;
+        Ok(file.size())
     }
 
     /// As [`Slot::space`].

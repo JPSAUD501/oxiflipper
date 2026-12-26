@@ -27,7 +27,11 @@ fn empty(megabytes: u32) -> (Ram, Files) {
 
 /// Calls again until all of it is done, as whoever lends the card does. Somebody else adds a letter to a file and reads it
 /// in between. It gives the longest that one call kept the card, and how many there were.
-fn in_turns<T>(ram: &Ram, files: &mut Files, mut call: impl AsyncFnMut(&mut Files) -> Result<T, Error>) -> (T, u64, u64) {
+fn in_turns<T>(
+    ram: &Ram,
+    files: &mut Files,
+    mut call: impl AsyncFnMut(&mut Files) -> Result<T, Error>,
+) -> (T, u64, u64) {
     let (mut longest, mut calls) = (0, 0);
     files.in_pieces(true);
     loop {
@@ -180,8 +184,7 @@ fn a_large_file_in_a_row_gets_its_links_in_pieces() {
     }
     run(save(&mut files, "wall", b"in the way")).unwrap();
     let free = run(files.space()).unwrap();
-    let (now, longest, calls) =
-        in_turns(&ram, &mut files, async |files| files.lengthen(&mut file, size + 1).await);
+    let (now, longest, calls) = in_turns(&ram, &mut files, async |files| files.lengthen(&mut file, size + 1).await);
     assert_eq!(now, size + 1);
     assert!(calls > 10 && longest <= LONGEST, "{longest} us, {calls} calls");
     // One is the byte of the file, and one the letters of the other.
@@ -314,7 +317,12 @@ fn pieces_can_stop_anywhere() {
                             let (now, was) = (now.unwrap().as_ref().unwrap(), bytes.as_ref().unwrap());
                             assert!(now.starts_with(was), "{when}");
                             assert!(now[was.len()..].iter().all(|byte| b"far\0".contains(byte)), "{when}");
-                            assert!(!is_over || step_name == "folder" || now.len() > was.len() || STEPS[3..].contains(&step_name));
+                            assert!(
+                                !is_over
+                                    || step_name == "folder"
+                                    || now.len() > was.len()
+                                    || STEPS[3..].contains(&step_name)
+                            );
                         }
                         "/one" if step_name == "delete" => assert!(now.is_none_or(|now| now == bytes), "{when}"),
                         "/one" | "/two" if step_name == "replace" => {

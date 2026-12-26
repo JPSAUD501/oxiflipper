@@ -347,14 +347,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Puts bytes at a place where the file has none yet. New clusters are for the file up to the size of `room`.
-    async fn add(
-        &mut self,
-        shape: &Shape,
-        file: &mut File,
-        at: u64,
-        bytes: Bytes<'_>,
-        room: u64,
-    ) -> Result<(), Error> {
+    async fn add(&mut self, shape: &Shape, file: &mut File, at: u64, bytes: Bytes<'_>, room: u64) -> Result<(), Error> {
         let end = at.checked_add(bytes.len()).ok_or(Error::TooLarge)?;
         let size = end.max(file.size);
         check_size(shape, size)?;

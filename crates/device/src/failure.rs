@@ -52,7 +52,7 @@ impl Failure {
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
         match error {
-            Error::Gone | Error::Unknown | Error::InUse => Self::NotReady,
+            Error::Gone | Error::Unknown | Error::InUse | Error::Unfinished => Self::NotReady,
             Error::Exists => Self::Exists,
             // Where a file is wanted, upstream does not see a folder, and the other way round.
             Error::NotFound | Error::NotAFolder | Error::IsAFolder => Self::NotFound,

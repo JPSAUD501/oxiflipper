@@ -185,6 +185,34 @@ fn a_file_that_is_being_saved_goes_first_and_the_others_wait() {
     assert_eq!(room.card().file("nfc/second"), Some(vec![2; 3000]));
 }
 
+#[test]
+fn others_are_answered_in_the_middle_of_a_question_that_takes_long() {
+    const FAR: u64 = 1 << 20;
+    let room = Room::new();
+    room.card().put("nfc/small", b"mine");
+    let [far, small] = ["far", "small"].map(|name| NFC.path(name).expect("a name"));
+    let is_over = Cell::new(false);
+    let looks = Cell::new(0);
+    room.run(join(
+        async {
+            let mut files = room.files();
+            let mut file = files.create(far).await.expect("room");
+            files.write(&mut file, FAR, b"end").await.expect("room");
+            is_over.set(true);
+        },
+        async {
+            while !is_over.get() {
+                Files::new(&room.desks[1]).stat(small).await.expect("it is there");
+                looks.set(looks.get() + 1);
+            }
+        },
+    ));
+    let mut expected = vec![0; FAR as usize];
+    expected.extend(b"end");
+    assert!(room.card().file("nfc/far") == Some(expected));
+    assert!(looks.get() > 100, "{}", looks.get());
+}
+
 /// The card is being prepared, or somebody formats it, and the person goes back.
 #[test]
 fn what_was_given_up_before_the_card_came_is_not_done() {
