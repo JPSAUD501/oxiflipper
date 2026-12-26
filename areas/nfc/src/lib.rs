@@ -1426,8 +1426,9 @@ impl Area for Nfc {
 
     fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match &mut self.screen {
-            Screen::Naming { is_known: is_known @ false, .. } => *is_known = true,
-            Screen::Naming { saving, .. } => *saving = None,
+            // It may be saved before the names are known, and that is what stopped then.
+            Screen::Naming { saving: saving @ Some(_), .. } => *saving = None,
+            Screen::Naming { is_known, .. } => *is_known = true,
             Screen::Numbers { is_saving, .. } | Screen::Inside { is_saving, .. } => {
                 *is_saving = false;
             }
