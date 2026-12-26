@@ -31,7 +31,7 @@ const AREAS: Areas = Areas::NONE
 const NOBODY_IS_ASKED: Manners = Manners { asks: false, works_locked: false };
 
 pub struct Desk {
-    link: Link<2>,
+    link: Link<'static, 2>,
     messages: Messages<2>,
     pub device: Fake,
     files: Files,
@@ -41,7 +41,7 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(files: Files) -> Self {
-        let link = Link::new(AREAS, [None; MOST_PAIRINGS], 1);
+        let link = Link::new(Box::leak(Box::default()), AREAS, [None; MOST_PAIRINGS], 1);
         Self { link, messages: Messages::new(), device: Fake::default(), files, polls: None }
     }
 

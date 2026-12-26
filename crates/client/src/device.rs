@@ -15,12 +15,16 @@ use std::{
 use serde_json::Value;
 
 use crate::{
-    Address, Connection, Error, Key, Keys, Refused, computed, computer,
+    Address, Connection, Error, Key, Keys, Problem, Refused, computed, computer,
     connection::{ANSWERS_WITHIN, lock},
     job, json,
     oxi::{
-        self, EventsFollow, Hello, HelloResult, HistoryRead, Job, JobGet, Pair, ScreenImageResult, event::What,
-        job::State, reply::Result as Said, request::Operation as Ask,
+        self, EventsFollow, Hello, HelloResult, HistoryRead, Job, JobGet, Pair, ScreenImageResult,
+        event::What,
+        job::State,
+        problem::{Code, Retry},
+        reply::Result as Said,
+        request::Operation as Ask,
     },
     pb::main::Content,
     pb_system::DeviceInfoRequest,
@@ -409,12 +413,44 @@ impl Session {
     }
 
     /// The device says why not. On another firmware everyone may.
-    fn may_read(&self) -> Result<(), Error> {
+    pub fn may_read(&self) -> Result<(), Error> {
         if self.hello.is_none() {
             return Ok(());
         }
         // Nothing was done before the first thing, so an empty page comes, or the reason why none does.
         self.connection.ask(Ask::HistoryRead(HistoryRead { before: 1 }), ANSWERS_WITHIN).map(drop)
+    }
+
+    /// What happens from now on, also what is already on its way. None on another firmware, which has no such events.
+    pub fn news(&self) -> Result<Option<FromNow>, Error> {
+        if self.hello.is_none() {
+            return Ok(None);
+        }
+        let events = self.connection.events();
+        match self.connection.ask(Ask::EventsFollow(EventsFollow { after: 0 }), ANSWERS_WITHIN)? {
+            Said::EventsFollow(followed) => Ok(Some(FromNow { events, newest: followed.newest })),
+            _ => Err(Error::NotUnderstood("it answered for its events with something else")),
+        }
+    }
+}
+
+/// The events after the newest one that there was.
+pub(crate) struct FromNow {
+    events: Receiver<oxi::Event>,
+    newest: u32,
+}
+
+impl FromNow {
+    /// Why the device took from this program what it has on it, if it did.
+    pub fn taken(&self) -> Option<Problem> {
+        self.events.try_iter().filter(|event| event.number > self.newest).find_map(|event| match event.what? {
+            What::Stopped(stopped) => Some(Problem {
+                again_after_ms: stopped.again_after_ms,
+                ..Problem::new(Code::StoppedByPerson, Retry::Never)
+            }),
+            What::Lock(lock) if lock.is_locked => Some(Problem::new(Code::Locked, Retry::AfterChange)),
+            _ => None,
+        })
     }
 }
 

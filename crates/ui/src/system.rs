@@ -712,6 +712,26 @@ impl<R: Registry> App for System<R> {
         self.open_in(area, to, true, device)
     }
 
+    fn keep(&mut self) {
+        self.is_asked = false;
+    }
+
+    fn is_open(&self, place: Place) -> bool {
+        self.all().any(|(open, _)| open == place)
+    }
+
+    fn close_for_program(&mut self, place: Place, device: &mut Device<'_>) -> Change {
+        let mut change = Change::Stay;
+        while place.opening != 0
+            && self.is_open(place)
+            && (self.place() == place || self.is_asked)
+            && !self.top().is_unsaved()
+        {
+            change = self.leave(None, device);
+        }
+        change
+    }
+
     fn go(&mut self, Spot { screen, about, row }: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let (area, entry) = parts(screen);
         self.open_in(area, To::Screen(At { entry, about: about.as_str(), row: *row }), false, device)

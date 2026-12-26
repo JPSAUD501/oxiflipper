@@ -81,6 +81,7 @@ impl<A: App> Shell<A> {
     /// Whether a program is doing something for the person, or just did. The picture says so, and Back stops it.
     pub(super) fn is_acting(&self) -> bool {
         self.acted.is_some()
+            || self.is_lent_in_front()
             || self.is_beside_acting()
             || self.pending.as_ref().is_some_and(|pending| pending.by == By::Agent)
             || !self.is_covered() && self.asker() == Some(By::Agent) && self.goes_on_by_itself()
@@ -91,11 +92,14 @@ impl<A: App> Shell<A> {
     }
 
     /// Back goes down. It stops the program that acts, with all that it has here, and none does anything for
-    /// [`REFUSED_FOR`](super::REFUSED_FOR) after that. It says whether one acted: then this Back is spent, and does not
+    /// [`REFUSED_FOR`](crate::REFUSED_FOR) after that. It says whether one acted: then this Back is spent, and does not
     /// leave the screen too. On the lock it is not: it is the only way to open that.
     ///
     /// All of that is over when this returns. So no later Back finds anything of the program that would spend it again.
     pub(super) fn stop_program(&mut self) -> bool {
+        if self.take_lent_back() {
+            return true;
+        }
         // What breaks when it stops halfway goes on, but not what still waits for the job before it.
         if !self.is_covered() && self.app.nature().says == Says::Critical && self.pending.is_none() {
             return false;

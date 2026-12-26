@@ -205,7 +205,7 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
     /// that goes into the link or out of it.
     pub async fn work<const LINKED: usize, D: Device, C: Card>(
         &mut self,
-        link: &mut Link<LINKED>,
+        link: &mut Link<'_, LINKED>,
         device: &mut D,
         card: &mut C,
     ) -> bool {
@@ -242,13 +242,13 @@ fn hidden(slot: usize) -> u8 {
 }
 
 /// The way back to who asked.
-struct Way<'l, const LINKED: usize> {
-    link: &'l mut Link<LINKED>,
+struct Way<'l, 'r, const LINKED: usize> {
+    link: &'l mut Link<'r, LINKED>,
     ticket: Ticket,
     is_full: bool,
 }
 
-impl<const LINKED: usize> Way<'_, LINKED> {
+impl<const LINKED: usize> Way<'_, '_, LINKED> {
     /// False when there is no room now, and the same has to be said again. When nobody is there any more it goes nowhere,
     /// and the link says so soon.
     fn say(&mut self, status: CommandStatus, content: SaidMainContent<'_>, has_more: bool) -> bool {
@@ -264,7 +264,7 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
     job: &mut Job,
     path: &mut Path,
     room: &mut [u8; NAMES],
-    way: &mut Way<'_, LINKED>,
+    way: &mut Way<'_, '_, LINKED>,
     device: &mut D,
     card: &mut C,
 ) -> Result<bool, Failure> {
@@ -388,7 +388,7 @@ impl Sum {
 // What is `inline(never)` here puts something together on the stack, and is off it again when a file waits for the card.
 
 #[inline(never)]
-fn say_answer<const LINKED: usize>(way: &mut Way<'_, LINKED>, answer: Answer) -> bool {
+fn say_answer<const LINKED: usize>(way: &mut Way<'_, '_, LINKED>, answer: Answer) -> bool {
     const PLACES: [messages::File<'_>; 3] = [place("any"), place("int"), place("ext")];
     let mut status = CommandStatus::Ok;
     let content = match answer {
@@ -428,7 +428,7 @@ const fn place(name: &'static str) -> messages::File<'static> {
 /// Says the first fact from `at` on, and where the next one is. False when there was no room to say it.
 #[inline(never)]
 fn say_next_fact<const LINKED: usize, D: Device>(
-    way: &mut Way<'_, LINKED>,
+    way: &mut Way<'_, '_, LINKED>,
     about: &About,
     at: &mut Option<usize>,
     asked: &Asked,
@@ -451,7 +451,7 @@ fn say_next_fact<const LINKED: usize, D: Device>(
     true
 }
 
-fn say_fact<const LINKED: usize>(way: &mut Way<'_, LINKED>, fact: &Fact<'_>, asked: &Asked) -> bool {
+fn say_fact<const LINKED: usize>(way: &mut Way<'_, '_, LINKED>, fact: &Fact<'_>, asked: &Asked) -> bool {
     let (key, value) = (fact.name, fact.value);
     let has_more = fact.next.is_some();
     match asked {
@@ -492,7 +492,7 @@ async fn list<const LINKED: usize, B: Blocks>(
     from: Option<Place>,
     largest: u32,
     room: &mut [u8; NAMES],
-    way: &mut Way<'_, LINKED>,
+    way: &mut Way<'_, '_, LINKED>,
 ) -> Result<Option<Option<Place>>, Failure> {
     let mut found = [None; FILES];
     let (mut count, mut used) = (0, 0);
@@ -517,7 +517,7 @@ type Seen = Option<(Info, usize)>;
 
 /// The names are one after the other.
 #[inline(never)]
-fn say_files<const LINKED: usize>(way: &mut Way<'_, LINKED>, found: &[Seen], names: &[u8], has_more: bool) -> bool {
+fn say_files<const LINKED: usize>(way: &mut Way<'_, '_, LINKED>, found: &[Seen], names: &[u8], has_more: bool) -> bool {
     let mut files = [messages::File::default(); FILES];
     let mut names = names;
     for (file, (info, length)) in files.iter_mut().zip(found.iter().flatten()) {

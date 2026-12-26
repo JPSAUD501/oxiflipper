@@ -5,13 +5,14 @@
 
 use std::collections::VecDeque;
 
-use oxiflipper_catalog::System;
+use oxiflipper_catalog::{System, tv_colors};
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
-    Ticket,
+    Ticket, Who,
 };
 use oxiflipper_protocol::{
+    gui::{ScreenFrame, ScreenOrientation},
     oxi::{
         ActorWay, JobFound, Problem, ProblemCode, ProblemRetry, Reply, Request, ScreenImageResult,
         ScreenImageResultTurn, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
@@ -20,7 +21,7 @@ use oxiflipper_protocol::{
     storage::{File, FileType, InfoResponse, ListResponse, Md5sumResponse, ReadResponse, StatResponse},
     system::DeviceInfoResponse,
 };
-use oxiflipper_ui::{Condition, Settings, Shell, settings::LockAfter};
+use oxiflipper_ui::{Condition, Programs, Settings, Shell, settings::LockAfter};
 
 use super::card::{Card, Entry};
 use crate::picture::Picture;
@@ -94,7 +95,7 @@ pub enum Notice {
 }
 
 pub struct Flipper {
-    link: Link<SESSIONS>,
+    link: Link<'static, SESSIONS>,
     shell: Shell<System>,
     card: Card,
     /// The number of it. A program keeps the secret of a pairing by that.
@@ -148,11 +149,16 @@ enum Content {
     Unsupported,
 }
 
+/// Its memory stays behind when the device restarts. This is a program that runs for a while on a computer.
+fn link(is_planned: bool, pairings: [Option<Pairing>; MOST_PAIRINGS]) -> Link<'static, SESSIONS> {
+    Link::new(Box::leak(Box::default()), areas(is_planned), pairings, number())
+}
+
 impl Flipper {
     /// Two that run at once need two chips. With `is_planned` it also pretends to do what no firmware does yet.
     pub fn new(chip: String, is_planned: bool) -> Self {
         Self {
-            link: Link::new(areas(is_planned), [None; MOST_PAIRINGS], number()),
+            link: link(is_planned, [None; MOST_PAIRINGS]),
             shell: shell(),
             card: Card::new(),
             chip,
@@ -211,6 +217,10 @@ impl Flipper {
                 self.shell.up(key, now);
             }
             Act::Hold(key) => {
+                // A display that a program has is taken as the key goes down, and the rest is as for any held key.
+                if key == Key::Back && self.link.acting().is_some() {
+                    self.stops();
+                }
                 self.shell.down(key, now);
                 self.held = Some((key, self.now + HELD));
             }
@@ -231,17 +241,21 @@ impl Flipper {
                 let card = std::mem::replace(&mut self.card, Card::new());
                 let chip = std::mem::take(&mut self.chip);
                 let notices = self.notices();
-                let link = Link::new(areas(self.is_planned), pairings, number());
+                let link = link(self.is_planned, pairings);
                 *self = Self { link, card, notices, now: self.now, ..Self::new(chip, self.is_planned) };
             }
         }
     }
 
     fn stops(&mut self) -> bool {
+        // An alarm, or the lock, is over the display that a program has, and Back is for that.
+        if self.shell.is_over_lent() {
+            return false;
+        }
         let acting = self.link.acting();
         let has_stopped = self.link.stop(self.now);
         if let Some(who) = acting.filter(|_| has_stopped) {
-            self.notices.push(Notice::Stopped(who.program.as_str().into()));
+            self.notices.push(Notice::Stopped(name_of(who)));
         }
         has_stopped
     }
@@ -259,8 +273,10 @@ impl Flipper {
         self.work();
         let over = self.obey();
         self.answer();
+        let Self { shell, link, .. } = self;
+        shell.give_keys(|key, r#type| link.key(key, r#type) != Err(NotSaid::Full));
         self.look();
-        let acting = self.link.acting().map_or(String::new(), |who| who.program.as_str().into());
+        let acting = self.link.acting().map_or(String::new(), name_of);
         if acting != self.acting {
             self.acting = acting;
             self.notices.push(Notice::Acts(self.acting.clone()));
@@ -271,9 +287,24 @@ impl Flipper {
     fn obey(&mut self) -> Vec<SessionId> {
         let mut over = Vec::new();
         loop {
-            let Self { link, card, chip, .. } = self;
+            let Self { link, shell, card, chip, .. } = self;
             let Some(order) = link.next(self.now) else { return over };
             match order {
+                Order::Do { ticket, who, asked: Asked::Old(Heard::GuiStartVirtualDisplayRequest(asked)), .. } => {
+                    let is_lent = shell.lends(who.program.as_str(), who.way).is_ok();
+                    let first = asked.first_frame.and_then(|frame| frame.data.try_into().ok());
+                    if let Some(first) = first.filter(|_| is_lent) {
+                        shell.draws(first);
+                    }
+                    let status = if is_lent { Status::Ok } else { Status::ErrorBusy };
+                    self.answers.push_back((ticket, Answer::of(status)));
+                }
+                Order::Draw(frame) => {
+                    if let Ok(picture) = frame.data.try_into() {
+                        shell.draws(picture);
+                    }
+                }
+                Order::EndDisplay => shell.lent_is_over(),
                 Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
                     if let Heard::StorageWriteRequest(part) = asked {
                         let (path, data) = (part.path.to_owned(), part.file.unwrap_or_default().data.to_owned());
@@ -319,7 +350,7 @@ impl Flipper {
                 }
                 Order::Close(session) => over.push(session),
                 // They belong to areas that this device does not have.
-                Order::Release(_) | Order::LeaveApp | Order::Draw(_) | Order::EndDisplay => {}
+                Order::Release(_) | Order::LeaveApp => {}
             }
         }
     }
@@ -383,6 +414,13 @@ impl Flipper {
     }
 
     fn look(&mut self) {
+        if let Some(condition) = &mut self.shell.condition {
+            condition.programs = Programs {
+                by_cable: self.link.is_connected(ActorWay::Simulator),
+                by_module: false,
+                is_watching: self.link.is_watched(),
+            };
+        }
         let frame = self.shell.draw();
         let dots = frame.strips().flatten().copied().collect();
         let picture = Picture { dots, turn: self.shell.settings.turn };
@@ -390,13 +428,34 @@ impl Flipper {
             self.picture = picture;
             self.revision += 1;
             self.link.screen_changed(self.revision);
+            self.link.drawn();
+        }
+        if self.link.wants_picture() {
+            let colors = tv_colors(self.shell.app(), &self.shell.settings.look);
+            self.link.show_picture(ScreenFrame {
+                data: &self.picture.dots,
+                orientation: match self.picture.turn {
+                    Turn::Landscape => ScreenOrientation::Horizontal,
+                    Turn::LeftHanded => ScreenOrientation::HorizontalFlip,
+                    Turn::Portrait => ScreenOrientation::Vertical,
+                },
+                bg_color: colors.background,
+                fg_color: colors.drawing,
+            });
         }
     }
 }
 
 fn areas(is_planned: bool) -> Areas {
-    let areas = Areas::NONE.with(Area::Device).with(Area::Storage).with(Area::Screen);
+    let areas = [Area::Device, Area::Storage, Area::Screen, Area::Display, Area::Mirror];
+    let areas = areas.into_iter().fold(Areas::NONE, Areas::with);
     if is_planned { areas.with(Area::Tags).with(Area::Signals) } else { areas }
+}
+
+/// An old app never says its name.
+fn name_of(who: Who) -> String {
+    let name = who.program.as_str();
+    if name.is_empty() { "A program".into() } else { name.into() }
 }
 
 fn shell() -> Shell<System> {

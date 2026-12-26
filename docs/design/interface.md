@@ -272,6 +272,9 @@ They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a m
 | A card with an arrow | The card is being read, and stays in |
 | A lock, closed or open | The device is locked. Open, a cable or Bluetooth can still use it |
 | The rune of Bluetooth | A phone or a computer is connected |
+| A plug | A program on the cable is connected |
+| A box with pins | A module on the pins is connected |
+| An eye | A program sees the display. It is there whatever the person hides |
 | A mark of exclamation in a circle | Something came that the person has not seen |
 | 18 dots in a line, some of them large | The pins, as one sees them, and the ones to connect. Their numbers are bold |
 | Small marks under a graph | One for each second, or as it says |

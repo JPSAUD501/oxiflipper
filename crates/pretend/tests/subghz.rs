@@ -268,6 +268,13 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     stage.start(send(&kept, How::Times(1)));
     stage.run_for(50);
     assert_eq!(stage.stop(Why::Person), [Found::Sent(0)]);
+    // It has no end of a code to wait for, so a program that lets go of its button ends it, too.
+    stage.start(send(&kept, How::Held));
+    stage.run_for(1);
+    stage.stop(Why::LetGo);
+    let plays = room.device.radio.emitter.plays();
+    let cut = &plays.last().expect("it began").pulses;
+    assert!(!cut.is_empty() && cut.len() < sent.len(), "{} of {}", cut.len(), sent.len());
 
     assert_eq!(stage.does(save(What::Draft, "Bell")), (Ok(()), vec![]));
     assert_eq!(room.device.card.file("subghz/.draft.sub"), None);

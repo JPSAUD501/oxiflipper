@@ -154,6 +154,20 @@ pub trait App {
         Err(ProblemCode::Unsupported)
     }
 
+    /// What a program opened last stays there. The next thing that it opens comes over it, and not in its place.
+    fn keep(&mut self) {}
+
+    /// Whether this is still open, also under something else.
+    fn is_open(&self, place: Place) -> bool {
+        place == self.place()
+    }
+
+    /// The program that opened this is done with it. It closes with what the program put over it, and stays where the
+    /// person has something over it, or would lose something.
+    fn close_for_program(&mut self, _: Place, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
     /// Opens a place over what is there, for a key of the person that is not of a screen.
     fn go(&mut self, _: &Spot, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)

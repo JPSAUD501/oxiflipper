@@ -3082,6 +3082,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-led"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-area-home",
+ "oxiflipper-area-ibutton",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-subghz",
+ "oxiflipper-catalog",
+ "oxiflipper-client",
+ "oxiflipper-design",
+ "oxiflipper-ibutton",
+ "oxiflipper-link",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-ui",
+ "prost",
+]
+
+[[package]]
 name = "oxiflipper-link"
 version = "0.1.0"
 dependencies = [
@@ -3658,6 +3679,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-gallery",
  "oxiflipper-kit",
+ "oxiflipper-protocol",
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
