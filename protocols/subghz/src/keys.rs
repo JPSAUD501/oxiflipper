@@ -42,6 +42,9 @@ pub trait Cipher {
     /// (upstream's `furi_hal_crypto.c`, with `CRYPTO_DATATYPE_32B`). For a cipher that reads bytes, each word is turned
     /// around.
     fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4];
+
+    /// The other way, for a file that somebody makes here.
+    fn encrypt(&mut self, block: [u32; 4]) -> [u32; 4];
 }
 
 /// What a file with secrets has.
@@ -76,9 +79,11 @@ enum Content {
 }
 
 const KINDS: &[Kind<Content>] = &[
-    Kind { name: "Flipper SubGhz Keystore File", versions: 0..=0, kind: Content::Keys },
-    Kind { name: "Flipper SubGhz Keystore RAW File", versions: 0..=0, kind: Content::TableLater },
+    Kind { name: KEYS, versions: 0..=0, kind: Content::Keys },
+    Kind { name: TABLE, versions: 0..=0, kind: Content::TableLater },
 ];
+pub(crate) const KEYS: &str = "Flipper SubGhz Keystore File";
+pub(crate) const TABLE: &str = "Flipper SubGhz Keystore RAW File";
 
 impl Learning {
     pub const fn from_number(number: u16) -> Option<Self> {
@@ -147,10 +152,11 @@ impl SecretReader {
             }
             return Ok(None);
         }
+        let had_all = self.length >= 32;
         self.take(part, content, cipher);
         if content == Content::Table {
-            let table = (self.length >= 32).then(|| self.line.first_chunk().copied().map(Secrets::Table));
-            return Ok(table.flatten());
+            let table = self.line.first_chunk().filter(|_| !had_all && self.length >= 32);
+            return Ok(table.copied().map(Secrets::Table));
         }
         if !part.is_last {
             return Ok(None);
@@ -161,13 +167,14 @@ impl SecretReader {
         key.map(|key| key.map(Secrets::Key)).map_err(|fault| Error { line: part.place.line, fault })
     }
 
-    /// What is still missing when the file is over.
+    /// What is missing, or too much, when the file is over.
     pub fn missing(&self) -> Option<Fault> {
         match self.content {
             None => self.header.missing(),
             Some(_) if self.is_encrypted.is_none() => Some(Fault::Missing("Encryption")),
             Some(Content::TableLater) => Some(Fault::Missing("Encrypt_data")),
             Some(Content::Table) if self.length < 32 => Some(Fault::TooFew),
+            Some(Content::Table) if self.length > 32 => Some(Fault::TooMany),
             Some(_) => None,
         }
     }
@@ -192,14 +199,7 @@ impl SecretReader {
     fn open(&mut self, cipher: &mut impl Cipher) {
         let mut plain = self.block;
         if let Some(before) = self.before.replace(self.block) {
-            let mut words = [0; 4];
-            for (word, bytes) in words.iter_mut().zip(self.block.as_chunks().0) {
-                *word = u32::from_le_bytes(*bytes);
-            }
-            let words = cipher.decrypt(words);
-            for (bytes, word) in plain.as_chunks_mut().0.iter_mut().zip(words) {
-                *bytes = word.to_le_bytes();
-            }
+            plain = through(self.block, |words| cipher.decrypt(words));
             plain.iter_mut().zip(before).for_each(|(byte, other)| *byte ^= other);
         }
         plain.into_iter().for_each(|byte| self.write(byte));
@@ -214,8 +214,21 @@ impl SecretReader {
     }
 }
 
+/// One block through the cipher, which takes it as words.
+pub(crate) fn through(block: [u8; 16], cipher: impl FnOnce([u32; 4]) -> [u32; 4]) -> [u8; 16] {
+    let mut words = [0; 4];
+    for (word, bytes) in words.iter_mut().zip(block.as_chunks().0) {
+        *word = u32::from_le_bytes(*bytes);
+    }
+    let mut out = [0; 16];
+    for (bytes, word) in out.as_chunks_mut().0.iter_mut().zip(cipher(words)) {
+        *bytes = word.to_le_bytes();
+    }
+    out
+}
+
 /// Upstream does not use the start value as the file has it: it adds to each byte the one before it.
-fn stir(start: [u8; 16]) -> [u8; 16] {
+pub(crate) fn stir(start: [u8; 16]) -> [u8; 16] {
     let mut stirred = start;
     for (byte, before) in stirred[1..].iter_mut().zip(start) {
         *byte = byte.wrapping_add(before);

@@ -2,9 +2,9 @@
 
 //! The files with settings and with keys, against what Momentum reads in them.
 
-use oxiflipper_files::{Error, Fault, parts};
+use oxiflipper_files::{Error, Fault, Writer, parts};
 use oxiflipper_subghz::{
-    Cipher, Group, Hidden, LastSettings, LastSettingsReader, Learning, MakerKey, Name, Protocol, Registers,
+    Cipher, Group, Hidden, LastSettings, LastSettingsReader, Learning, MakerKey, Name, Protocol, Registers, Sealer,
     SecretReader, Secrets, Settings, SettingsReader,
 };
 
@@ -157,14 +157,12 @@ struct Made;
 
 const PAD: [u32; 4] = [0x0102_0304, 0x1122_3344, 0x5566_7788, 0x99AA_BBCC];
 
-impl Made {
-    fn encrypt(block: [u32; 4]) -> [u32; 4] {
+impl Cipher for Made {
+    fn encrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
         let [a, b, c, d] = block;
         [d.wrapping_add(PAD[0]), a.wrapping_add(PAD[1]), b.wrapping_add(PAD[2]), c.wrapping_add(PAD[3])]
     }
-}
 
-impl Cipher for Made {
     fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
         let [d, a, b, c] = block;
         [a.wrapping_sub(PAD[1]), b.wrapping_sub(PAD[2]), c.wrapping_sub(PAD[3]), d.wrapping_sub(PAD[0])]
@@ -178,6 +176,18 @@ const IV: [u8; 16] = 0xF12E_D344_9A75_C80B_6FE2_51BC_37A9_80FA_u128.to_be_bytes(
 /// out, so it ran on an emulated Cortex-M4.
 const STIRRED: [u8; 16] = 0xF11F_0117_DE0F_3DD3_7A51_330D_F3E0_297A_u128.to_be_bytes();
 
+/// The same secrets, as they are encrypted for a file.
+fn sealed(secrets: &[Secrets]) -> String {
+    let mut sealer = Sealer::new(IV);
+    let mut file = vec![0; 256];
+    let length = Writer::new(sealer.header(&secrets[0])).fill(&mut file);
+    file.truncate(length);
+    for secret in secrets {
+        file.extend(sealer.seal(secret, &mut Made).as_bytes());
+    }
+    String::from_utf8(file).expect("it is text")
+}
+
 /// One line of an encrypted file: the text up to a whole number of blocks, each mixed with the one before it.
 fn encrypted(before: &mut [u8; 16], text: &[u8]) -> String {
     let mut line = String::new();
@@ -185,7 +195,7 @@ fn encrypted(before: &mut [u8; 16], text: &[u8]) -> String {
         let mut mixed = *before;
         mixed.iter_mut().zip(block).for_each(|(byte, plain)| *byte ^= plain);
         let words = [0, 1, 2, 3].map(|at| u32::from_le_bytes(mixed[at * 4..][..4].try_into().expect("four bytes")));
-        let bytes: Vec<u8> = Made::encrypt(words).iter().flat_map(|word| word.to_le_bytes()).collect();
+        let bytes: Vec<u8> = Made.encrypt(words).iter().flat_map(|word| word.to_le_bytes()).collect();
         before.copy_from_slice(&bytes);
         line.extend(bytes.iter().map(|byte| format!("{byte:02X}")));
     }
@@ -233,6 +243,7 @@ fn keys_are_read_one_at_a_time() {
         file += &encrypted(&mut before, &padded);
     }
     assert_eq!(read_secrets(&file), (expected.to_vec(), vec![], None));
+    assert_eq!(sealed(&expected), file);
 }
 
 #[test]
@@ -244,6 +255,8 @@ fn a_table_is_read() {
         encrypted(&mut { STIRRED }, &table)
     );
     assert_eq!(read_secrets(&file), (vec![Secrets::Table(table)], vec![], None));
+    assert_eq!(read_secrets(&(file.clone() + "\n\n")).0.len(), 1, "what follows it is not the same table again");
+    assert_eq!(sealed(&[Secrets::Table(table)]), file.trim_end());
     let half = &file[..file.len() - 20];
     assert_eq!(read_secrets(half), (vec![], vec![], Some(Fault::TooFew)));
 }
