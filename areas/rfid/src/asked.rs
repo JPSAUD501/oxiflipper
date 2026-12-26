@@ -18,7 +18,7 @@ use crate::{
     Done, First, Hand, InHand, Listen, Raw, Recording, Rfid, Saved, Ways, What, Work, Written,
     card::{kinds_page, wrong},
     job::revision,
-    screen::{Screen, Then},
+    screen::{Place, Screen, Then},
 };
 
 impl Rfid {
@@ -27,6 +27,38 @@ impl Rfid {
         let mut area = Self::for_request(request)?;
         area.asked = request.operation();
         Ok(area)
+    }
+
+    /// Goes on with the card that was read, which is in no file yet.
+    pub(crate) fn goes_on_with(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        let is_read = matches!(self.asked, None | Some(Operation::TagRead | Operation::TagFacts | Operation::TagSave));
+        let hand = self.hand.card().filter(|hand| hand.path.is_none() && is_read)?;
+        let work = match request {
+            Request::TagFacts(facts) if facts.path.is_empty() => Work::Tell,
+            Request::TagSave(save) if save.kind.is_empty() && save.uid.is_empty() => {
+                let name = match stem_of(save.path) {
+                    Ok(name) => name,
+                    Err(code) => return Some(Err(code)),
+                };
+                let by = Saved::Program { numbered: save.is_numbered };
+                Work::Save { name, card: hand.card, password: hand.password, by }
+            }
+            _ => return None,
+        };
+        if matches!(
+            self.screen,
+            Screen::Naming { .. }
+                | Screen::Password { .. }
+                | Screen::Dial { .. }
+                | Screen::Bytes { .. }
+                | Screen::Numbers { .. }
+        ) {
+            return Some(Err(ProblemCode::Busy));
+        }
+        self.way.cut(Place::is_of_thing);
+        self.way.push(Place::Found(0));
+        (self.asked, self.screen) = (request.operation(), Screen::Running { work, done: false });
+        Some(Ok(()))
     }
 
     fn for_request(request: &Request<'_>) -> Result<Self, ProblemCode> {
@@ -45,6 +77,11 @@ impl Rfid {
                 let (hand, what) = subject(use_it.path, use_it.kind, use_it.uid)?;
                 let work = Work::Use { what, seconds: use_it.seconds.into() };
                 Ok(Self { hand, ..Self::running(work) })
+            }
+            // It means the last one that was read, and none is here.
+            Request::TagSave(save) if save.kind.is_empty() && save.uid.is_empty() => {
+                stem_of(save.path)?;
+                Err(ProblemCode::NotFound)
             }
             Request::TagSave(save) => {
                 let card = card_of(save.kind, save.uid)?;

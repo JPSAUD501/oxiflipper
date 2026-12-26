@@ -8,7 +8,6 @@ use oxiflipper_nfc::{
     Ask, Choosing, Cycles, Dialog, Frame, Protocol, Question, Receive, Scan, Session, Told, Trouble as Loss, a, b,
 };
 use oxiflipper_ports::Near;
-use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ultralight::{OnePage, Secret, Write};
 
 use super::{
@@ -32,12 +31,12 @@ const TRIES: u8 = 3;
 type Roots = [Option<(Protocol, Uid)>; 5];
 
 /// Tries every protocol once, in the order that [`Scan`] knows. A card has to come within so many seconds, or whenever it
-/// does with 0.
+/// does with 0. None is when none came.
 pub(super) async fn scan<N: Near>(
     air: &mut Air<'_, N>,
     seconds: u32,
     dump: &mut Dump,
-) -> Result<(Text<320>, Lines), Trouble> {
+) -> Result<Option<(Text<320>, Lines)>, Trouble> {
     let until = (seconds > 0).then(|| air.clock.now() + u64::from(seconds) * 1000);
     let (mut scan, mut roots) = (Scan::new(), Roots::default());
     let (mut card, mut has_blocks_b) = (None, false);
@@ -80,7 +79,7 @@ pub(super) async fn scan<N: Near>(
         scan.tried(is_there);
         if roots == Roots::default() {
             if until.is_some_and(|until| air.clock.now() >= until) {
-                return Err(Trouble::Code(ProblemCode::NotFound));
+                return Ok(None);
             }
             air.sleep(20).await?;
         }
@@ -100,7 +99,7 @@ pub(super) async fn scan<N: Near>(
             let _ = core::fmt::Write::write_fmt(&mut text, format_args!("{byte:02X}"));
         }
     }
-    Ok((text, lines))
+    Ok(Some((text, lines)))
 }
 
 /// As the list of the kinds says it, which fits however the device is held.

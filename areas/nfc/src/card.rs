@@ -291,6 +291,30 @@ pub enum Secrets {
     Passwords,
 }
 
+/// The first parts of a card that nobody could read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Unread {
+    parts: [u16; Self::MOST],
+    count: u8,
+}
+
+impl Unread {
+    pub const MOST: usize = 16;
+
+    pub fn of(parts: impl Iterator<Item = u16>) -> Self {
+        let mut unread = Self::default();
+        for (place, part) in unread.parts.iter_mut().zip(parts) {
+            *place = part;
+            unread.count += 1;
+        }
+        unread
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = u16> {
+        self.parts.into_iter().take(self.count.into())
+    }
+}
+
 /// What the device has in hand. The memory of the card is with the work, and this is what the screens say of it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct InHand {
@@ -301,6 +325,7 @@ pub struct InHand {
     /// How many parts were read, of how many. Both are 0 for a kind with nothing to count.
     pub read: u16,
     pub total: u16,
+    pub unread: Unread,
     /// Back ended the reading, so it can go on from there.
     pub was_stopped: bool,
     /// A reader wrote to it, or the person changed its number, and the old one is still there.
@@ -372,6 +397,7 @@ impl InHand {
             answers: None,
             read: 0,
             total: 0,
+            unread: Unread::default(),
             was_stopped: false,
             is_changed: false,
             is_unkept: false,

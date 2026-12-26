@@ -508,6 +508,9 @@ impl Rfid {
         if let Told::Over(Ending::Failed(code)) = told {
             return self.did_not(code);
         }
+        if matches!((work, &told), (Work::Tell, Told::Over(_))) {
+            return self.turn(Place::Details);
+        }
         if matches!(told, Told::Over(_)) {
             match &mut self.screen {
                 Screen::Running { done, .. } => *done = true,
@@ -960,6 +963,11 @@ impl Area for Rfid {
                 self.turn(Place::Recording(0))
             }
             Screen::Use { .. } => self.back(),
+            // It was read here, and has a file now.
+            Screen::Running { work: Work::Save { .. }, .. } if !self.way.is_empty() && self.is_saved() => {
+                self.way.cut(Place::is_of_thing);
+                self.turn(Place::Ready)
+            }
             // A program's work is over and its result has been read, so the screen it opened over goes.
             Screen::Running { .. } | Screen::Kinds(_) => self.back(),
             _ => Change::Stay.into(),
@@ -1270,8 +1278,10 @@ impl Area for Rfid {
 
     fn is_unsaved(&self) -> bool {
         let is_new = self.hand.card().is_some_and(|hand| hand.path.is_none());
-        // What a program said itself, it still has. A card that it had read may not come again.
-        let is_only_here = is_new && matches!(self.asked, None | Some(Operation::TagRead));
+        // What a program said itself, it still has. A card that it had read may not come again, and that one has a screen
+        // to go back to.
+        let is_read = matches!(self.asked, None | Some(Operation::TagRead)) || !self.way.is_empty();
+        let is_only_here = is_new && is_read;
         let is_typing = match &self.screen {
             Screen::Naming { .. } | Screen::Password { .. } | Screen::Dial { .. } | Screen::Bytes { .. } => true,
             Screen::Numbers { .. } => self.draft.is_some_and(|draft| {
@@ -1281,6 +1291,10 @@ impl Area for Rfid {
             _ => false,
         };
         is_only_here || is_typing
+    }
+
+    fn goes_on(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Option<Result<(), ProblemCode>> {
+        self.goes_on_with(request)
     }
 
     fn ask(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {

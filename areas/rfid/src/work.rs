@@ -156,6 +156,8 @@ impl Recording {
 pub enum Work {
     /// Gives the card of a file, or which halves a recording has.
     Open { path: Line },
+    /// Says nothing. A program wants the facts of the card in hand, which the area has.
+    Tell,
     /// Finds the name of the country of an animal on the SD card.
     Country { code: u16 },
     /// Listens until there is a card that can be believed.
@@ -212,6 +214,7 @@ impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
             Self::Open { .. }
+            | Self::Tell
             | Self::Country { .. }
             | Self::Names { .. }
             | Self::Suggest
@@ -230,6 +233,7 @@ impl oxiflipper_ui::Work for Work {
     fn name(&self) -> &'static str {
         match self {
             Self::Open { .. } => "rfid.open",
+            Self::Tell => "rfid.facts",
             Self::Country { .. } => "rfid.country",
             Self::Listen { .. } => "rfid.read",
             Self::Look => "rfid.look",

@@ -31,7 +31,7 @@ mod work;
 
 use asked::{Asked, name_of};
 use card::{Acts, Does, Felica, Second, Secrets, folder};
-pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid};
+pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid, Unread};
 pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
 pub use job::{Ports, work};
@@ -195,6 +195,17 @@ impl Nfc {
         let is_wanted = self.wants == Wants::Hand || matches!(&self.screen, Screen::Unlocked(how) if how.is_open());
         let hand = self.hand.card();
         !is_own && is_wanted && hand.is_some_and(|hand| hand.kind.is_supported() && hand.is_unsaved())
+    }
+
+    /// Whether the person typed something, or got a password from a reader, that nobody did anything with yet.
+    fn is_typing(&self) -> bool {
+        match &self.screen {
+            Screen::Naming { naming, .. } => naming.is_typing(),
+            Screen::Password { .. } | Screen::Bytes { .. } => true,
+            Screen::Numbers { .. } => self.draft != self.hand.card().map(Numbers::of),
+            Screen::OpenReady { .. } | Screen::Unlocking { .. } => matches!(self.method, Method::Reader(_)),
+            _ => false,
+        }
     }
 
     fn homes(&self) -> &'static [Home] {
@@ -780,6 +791,7 @@ impl Nfc {
             // It is what somebody named, and what goes on with it is next.
             Work::Use { .. }
             | Work::Bytes { .. }
+            | Work::Contents { .. }
             | Work::CopyTo { .. }
             | Work::Store { .. }
             | Work::OpenIt { .. }
@@ -839,7 +851,7 @@ impl Nfc {
             (work, Told::Found(Found::Card(card))) => self.heard_card(work, card),
             (_, Told::Found(Found::Facts(facts))) => {
                 if let Some(asked) = &mut self.asked {
-                    asked.told = facts;
+                    (asked.told, asked.is_told) = (facts, true);
                 }
                 Change::Stay.into()
             }
@@ -889,7 +901,12 @@ impl Nfc {
                 Change::Stay.into()
             }
             (
-                Work::Bytes { .. } | Work::CopyTo { .. } | Work::Edit { .. } | Work::Keep { .. } | Work::OpenIt { .. },
+                Work::Bytes { .. }
+                | Work::Contents { .. }
+                | Work::CopyTo { .. }
+                | Work::Edit { .. }
+                | Work::Keep { .. }
+                | Work::OpenIt { .. },
                 Told::Over(Ending::Failed(code)),
             ) if !matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) => {
                 self.fail(Broken::Outside(code))
@@ -899,8 +916,17 @@ impl Nfc {
                 _ if matches!(self.screen, Screen::Failed { .. }) => Change::Stay.into(),
                 _ => self.fail(Broken::Outside(code)),
             },
-            // Nobody came in time, and what a program waited for has nothing to show.
-            (Work::Scan { .. }, Told::Over(Ending::Failed(ProblemCode::NotFound))) => self.back(),
+            (Work::Scan { .. }, Told::Found(Found::NoCard)) => self.turn_screen(Screen::NoTag),
+            (Work::Contents { from, .. }, Told::Found(Found::Within(data, window))) => {
+                let scroll = Scroll::at(*from as usize);
+                self.turn_screen(Screen::Data { data, window: Some(window), scroll, is_text: false })
+            }
+            (Work::Contents { .. }, Told::Found(Found::Parts { level, lines, next, total })) => {
+                if let Some(asked) = &mut self.asked {
+                    (asked.told, asked.total) = (Facts { facts: lines, next, ..Facts::default() }, total);
+                }
+                self.turn(Place::Contents(level, 0))
+            }
             (Work::Listen { .. }, Told::Over(Ending::Failed(code)))
                 if !matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) =>
             {
@@ -1226,6 +1252,7 @@ impl Area for Nfc {
                 ..
             }
             | Screen::NotYet
+            | Screen::NoTag
             | Screen::Talking { .. }
             | Screen::Page { .. }
             | Screen::Unlocked(
@@ -1420,8 +1447,12 @@ impl Area for Nfc {
             }
             Screen::Keeping => Work::Keep { path: self.hand.path()?.clone() },
             Screen::Making(new) => Work::Make { new: *new },
-            Screen::Storing { path, new, uid, is_numbered } => {
-                Work::Store { path: path.clone(), new: *new, uid: *uid, is_numbered: *is_numbered }
+            Screen::Storing { path, new, is_numbered } => {
+                Work::Store { path: path.clone(), new: *new, is_numbered: *is_numbered }
+            }
+            Screen::Finding { part, from } => Work::Contents { of: self.source(), part: part.clone(), from: *from },
+            Screen::Details { .. } if let Some(from) = self.asked.as_ref().and_then(Asked::facts_of_hand) => {
+                Work::Facts { from }
             }
             Screen::Editing { edit, revision } => {
                 Work::Edit { path: self.hand.path()?.clone(), edit: *edit, revision: *revision }
@@ -1566,14 +1597,11 @@ impl Area for Nfc {
     /// A card that was read or made is nowhere else, and nor is what somebody types, or a password that a reader said. What
     /// a program said itself, it still has.
     fn is_unsaved(&self) -> bool {
-        let hand = self.hand.card();
-        match &self.screen {
-            Screen::Naming { naming, .. } if naming.is_typing() => true,
-            Screen::Password { .. } | Screen::Bytes { .. } => true,
-            Screen::Numbers { .. } if self.draft != hand.map(Numbers::of) => true,
-            Screen::OpenReady { .. } | Screen::Unlocking { .. } if matches!(self.method, Method::Reader(_)) => true,
-            _ => self.is_waiting(),
-        }
+        self.is_typing() || self.is_waiting()
+    }
+
+    fn goes_on(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Result<(), ProblemCode>> {
+        self.goes_on_with(request)
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {

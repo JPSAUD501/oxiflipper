@@ -20,7 +20,7 @@ use oxiflipper_ui::{Both, Language, words::common};
 use oxiflipper_ultralight::{Counters, Limit, Model};
 
 use crate::{
-    card::{Felica, Has, Hex, InHand, Kind, NO, Plus, Secrets, Uid, YES},
+    card::{Felica, Has, Hex, InHand, Kind, NO, Plus, Secrets, Uid, Unread, YES},
     facts::{Style, Value},
     held::{Dump, Held, Stayed},
     known::{About, each},
@@ -240,6 +240,7 @@ pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
         }
     };
     (hand.read, hand.total, hand.has) = (read, total, has);
+    hand.unread = unread(dump);
     hand.memory = match dump {
         Dump::Ultralight(_) | Dump::St25tb(_) => u32::from(total) * 4,
         Dump::Type4 { rest, memory } => Tag::with(memory, rest.clone()).message().len() as u32,
@@ -248,6 +249,26 @@ pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
         _ => 0,
     };
     Some(hand)
+}
+
+/// By the number that people give them.
+fn unread(dump: &Dump) -> Unread {
+    match dump {
+        Dump::Ultralight(card) => Unread::of((0..card.total()).filter(|at| card.page(*at).is_none())),
+        Dump::Felica(card) if card.kind() == FelicaKind::Lite => {
+            let is_read = |at: &usize| LiteBlock::at(*at).and_then(|at| card.block(at)).is_some_and(|it| it.is_read());
+            Unread::of((0..LiteBlock::COUNT).filter(|at| !is_read(at)).map(|at| at as u16))
+        }
+        Dump::V { card, .. } => {
+            let is_read = |at: &u16| card.block(*at).is_some_and(|block| block.is_read);
+            Unread::of((0..card.blocks()).filter(|at| !is_read(at)))
+        }
+        Dump::St25tb(card) => {
+            let places = card.model.places().enumerate();
+            Unread::of(places.filter(|(_, place)| card.get(*place).is_none()).map(|(at, _)| at as u16))
+        }
+        _ => Unread::default(),
+    }
 }
 
 /// What a line has when it is one of a few words.
@@ -325,7 +346,7 @@ fn identity(lines: &mut Lines, standard: &str, card: &a::Identity) {
     lines.push(SAK, format_args!("{:02X}", card.sak));
 }
 
-fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
+pub(crate) fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
     match dump {
         Dump::Nothing => {}
         Dump::A(card) => identity(lines, "ISO 14443-3A", card),
@@ -579,6 +600,14 @@ fn who(who: Who, language: Language) -> Text<24> {
     }
 }
 
+/// The rules of a DESFire itself. No other card has such.
+pub(crate) fn rules_of_card(dump: &mut Dump, lines: &mut Lines, language: Language) {
+    if let Dump::Desfire { used, memory, .. } = dump {
+        let memory = Memory::kept(memory, *used);
+        rules(lines, memory.keys().settings(), memory.keys().versions(), language);
+    }
+}
+
 /// The rules of an application, or of the card itself.
 fn rules(lines: &mut Lines, settings: Option<KeySettings>, versions: &[u8], language: Language) {
     let Some(settings) = settings else {
@@ -701,10 +730,7 @@ pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
         (Part::Technical, dump) => technical(dump, &mut lines, language),
         (Part::Secrets, dump) => secrets(dump, &mut lines),
         (Part::Stayed, _) => stayed(&mut lines, &held.stayed, language),
-        (Part::About, Dump::Desfire { used, memory, .. }) => {
-            let memory = Memory::kept(memory, *used);
-            rules(&mut lines, memory.keys().settings(), memory.keys().versions(), language);
-        }
+        (Part::About, dump) => rules_of_card(dump, &mut lines, language),
         (Part::Application(at), Dump::Desfire { used, memory, .. }) => {
             let memory = Memory::kept(memory, *used);
             if let Some(application) = memory.applications().nth(at.into()) {
@@ -769,11 +795,11 @@ pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
     lines
 }
 
-fn find_file<'m>(memory: &'m Memory<'_>, application: u8, at: u8) -> Option<File<'m>> {
+pub(crate) fn find_file<'m>(memory: &'m Memory<'_>, application: u8, at: u8) -> Option<File<'m>> {
     memory.applications().nth(application.into())?.files().nth(at.into())
 }
 
-fn file_bytes<'a>(file: &File<'a>) -> Option<&'a [u8]> {
+pub(crate) fn file_bytes<'a>(file: &File<'a>) -> Option<&'a [u8]> {
     match file.contents() {
         Contents::All(bytes) | Contents::Beginning(bytes) => Some(bytes).filter(|bytes| !bytes.is_empty()),
         Contents::NeedsKey | Contents::Missing(_) => None,

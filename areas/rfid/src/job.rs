@@ -56,7 +56,7 @@ pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Fo
         Work::Edit { path, revision, number, as_typed } => {
             stop.race(|| files_group::edit(path.as_str(), *revision, number, *as_typed, files, tell)).await
         }
-        Work::Kinds => Ok(Ok(())),
+        Work::Kinds | Work::Tell => Ok(Ok(())),
         Work::Recordings { first } => stop.race(|| files_group::recordings(*first, files, tell)).await,
         Work::Listen { way } => stop.race(|| hearing::listen(*way, coil, clock, tell)).await,
         Work::Look => stop.race(|| hearing::look(coil, clock, tell)).await,

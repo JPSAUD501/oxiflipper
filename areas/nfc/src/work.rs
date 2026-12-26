@@ -509,11 +509,10 @@ pub enum Work {
         takes: bool,
         path: Option<Line>,
     },
-    /// Makes a card and its file.
+    /// Makes the file of the card in hand for a program, or of one that it says.
     Store {
         path: Line,
-        new: New,
-        uid: Uid,
+        new: Option<(New, Uid)>,
         /// When the name is taken, the next one that is free takes its place.
         is_numbered: bool,
     },
@@ -543,6 +542,16 @@ pub enum Work {
     Bytes {
         of: Source,
         data: Data,
+        from: u32,
+    },
+    /// The facts of the card in hand for a program, from this one on.
+    Facts {
+        from: u32,
+    },
+    /// What is at this place of the card, as a program says it: bytes, or more places.
+    Contents {
+        of: Source,
+        part: Text<16>,
         from: u32,
     },
     /// The log around this byte. One beyond its end is the end.
@@ -611,6 +620,8 @@ impl oxiflipper_ui::Work for Work {
             | Self::Tell { .. }
             | Self::List { .. }
             | Self::Bytes { .. }
+            | Self::Facts { .. }
+            | Self::Contents { .. }
             | Self::Log { .. }
             | Self::Kinds
             // It is in no file yet.
@@ -652,7 +663,8 @@ impl oxiflipper_ui::Work for Work {
             Self::Kinds => "nfc.kinds",
             Self::Undo { .. } => "nfc.undo",
             Self::Tell { .. } => "nfc.tell",
-            Self::List { .. } => "nfc.contents",
+            Self::List { .. } | Self::Contents { .. } => "nfc.contents",
+            Self::Facts { .. } => "nfc.facts",
             Self::Bytes { .. } => "nfc.data",
             Self::Log { .. } => "nfc.log",
             Self::SaveLog { .. } => "nfc.log.save",
@@ -734,7 +746,7 @@ pub enum Found {
     Card(InHand),
     /// Of the card that comes next.
     Facts(Told),
-    /// Nothing is in hand.
+    /// Nothing is in hand, or nothing came.
     NoCard,
     /// Why the file does not open, before the work says that it failed.
     Broken(Error),
@@ -761,6 +773,15 @@ pub enum Found {
         entry: Entry,
     },
     Bytes(Window),
+    /// The bytes of a place that a program named.
+    Within(Data, Window),
+    /// Or the places in it, from this row on, and how many there are.
+    Parts {
+        level: Level,
+        lines: Text<320>,
+        next: u32,
+        total: u32,
+    },
     Log(LogWindow),
     /// What is on the back, or nothing for a while.
     There(Option<There>),

@@ -7,17 +7,18 @@ use core::fmt::Write as _;
 use oxiflipper_design::{Line, Scroll, Text};
 use oxiflipper_protocol::oxi::{
     JobFound, NfcEditAnyPassword, NfcKindsResult, NfcKindsResultKind, NfcListenResult, NfcOpenMethod, NfcOpenResult,
-    NfcOpenResultEnd, NfcScanResult, NfcSend, NfcSendHow, NfcSendResult, NfcSendResultStop, Operation, PageResult,
-    PageResultEnd, PageResultWhy, ProblemCode, Request, TagContentsResult, TagCopyPart, TagCopyResult,
-    TagCopyResultEnd, TagCopyResultWhy, TagFactsResult, TagReadResult, TagReadTechnology, TagUseResult,
+    NfcOpenResultEnd, NfcScanResult, NfcScanResultEnd, NfcSend, NfcSendHow, NfcSendResult, NfcSendResultStop,
+    Operation, PageResult, PageResultEnd, PageResultWhy, ProblemCode, Request, TagContentsResult, TagCopyPart,
+    TagCopyResult, TagCopyResultEnd, TagCopyResultWhy, TagFactsResult, TagReadResult, TagReadResultMissing,
+    TagReadResultMissingWhy, TagReadTechnology, TagUseResult,
 };
 use oxiflipper_tags::{Hearing, Reader};
 use oxiflipper_ui::{Area as _, Language};
 use oxiflipper_ultralight::Outcome;
 
 use crate::{
-    Commands, Copied, Data, Edit, Exchange, Facts, Hand, How, InHand, Method, New, Nfc, Opening, Paged, Risk, Secret,
-    Source, Style, Talked, There, Uid, Unlocked, Where, Window, Written,
+    Commands, Copied, Edit, Exchange, Facts, Hand, How, InHand, Kind, Method, New, Nfc, Opening, Paged, Risk, Secret,
+    Source, Style, Talked, There, Uid, Unlocked, Unread, Where, Window, Written,
     card::stem,
     screen::{Place, Screen, Undoing},
     view,
@@ -32,10 +33,16 @@ pub(crate) struct Asked {
     pub over: Option<Uid>,
     /// The first byte, or the first fact, that is wanted. For a scan, how many seconds it may take.
     from: u32,
+    /// It is about the last card that was read, and not about a file.
+    is_of_hand: bool,
     /// What the card says of itself.
     pub told: Facts,
     /// Whether it was told what it only wanted to know.
     pub is_told: bool,
+    /// How many places there are where it looked for them.
+    pub total: u32,
+    missing: [TagReadResultMissing; Unread::MOST],
+    missing_count: usize,
     /// What a tag is opened with, and what a wrong one does to it.
     pub prepared: Option<(Secret, Risk)>,
     kind: Text<24>,
@@ -53,6 +60,11 @@ impl Asked {
         (self.operation == Operation::TagFacts).then_some(self.from)
     }
 
+    /// The same for the card in hand, until they were told.
+    pub fn facts_of_hand(&self) -> Option<u32> {
+        self.facts_from().filter(|_| self.is_of_hand && !self.is_told)
+    }
+
     /// For how many seconds to look for every way in which a card answers, when that is wanted.
     pub fn scans_for(&self) -> Option<u32> {
         (self.operation == Operation::NfcScan).then_some(self.from)
@@ -60,7 +72,7 @@ impl Asked {
 
     /// The card is what the program said itself, so it still has it.
     pub fn is_its_own(&self) -> bool {
-        self.new.is_some() || self.operation == Operation::TagSave
+        self.new.is_some()
     }
 }
 
@@ -148,8 +160,46 @@ fn subject(path: &str, kind: &str, number: &[u8]) -> Result<(Hand, Option<(New, 
     }
 }
 
+/// Whether it means the last card that was read, because it names none.
+fn is_of_hand(request: &Request<'_>) -> bool {
+    match request {
+        Request::TagFacts(request) => request.path.is_empty(),
+        Request::TagContents(request) => request.path.is_empty(),
+        Request::TagSave(request) => request.kind.is_empty() && request.uid.is_empty(),
+        _ => false,
+    }
+}
+
 impl Nfc {
+    /// Goes on with the card in hand, when a program means that one.
+    pub(crate) fn goes_on_with(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        // One that somebody saved since then is still the last one that was read.
+        let is_known = self.asked.as_ref().is_some_and(|asked| asked.is_of_hand);
+        let is_there = self.is_waiting() || is_known && !matches!(request, Request::TagSave(_));
+        let is_saved = self.hand.card().filter(|_| is_of_hand(request) && is_there)?.path.is_some();
+        if self.is_typing() {
+            return Some(Err(ProblemCode::Busy));
+        }
+        Some(Self::begun(request, self.style).map(|next| {
+            (self.asked, self.screen) = (next.asked, next.screen);
+            self.way.cut(Place::is_of_thing);
+            self.way.push(if is_saved { Place::Ready } else { Place::Found(0) });
+            self.learn();
+        }))
+    }
+
     pub(crate) fn asked(request: &Request<'_>, style: Style) -> Result<Self, ProblemCode> {
+        let area = Self::begun(request, style)?;
+        match request {
+            _ if !is_of_hand(request) => Ok(area),
+            // Its path says that it is one of these cards, and none is here.
+            Request::TagSave(_) => Err(ProblemCode::NotFound),
+            // It could be a contact key.
+            _ => Err(ProblemCode::Unsupported),
+        }
+    }
+
+    fn begun(request: &Request<'_>, style: Style) -> Result<Self, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let mut asked = Asked {
             operation,
@@ -158,6 +208,10 @@ impl Nfc {
             from: 0,
             told: Facts::default(),
             is_told: false,
+            is_of_hand: is_of_hand(request) || matches!(request, Request::TagRead(_)),
+            total: 0,
+            missing: [const { TagReadResultMissing { part: 0, why: TagReadResultMissingWhy::Unknown } }; _],
+            missing_count: 0,
             prepared: None,
             kind: Text::default(),
             id: Text::default(),
@@ -167,14 +221,18 @@ impl Nfc {
             Request::TagRead(request) if request.technology == TagReadTechnology::Nfc => {
                 (Hand::Nothing, Screen::Read { hearing: Hearing::Nothing })
             }
+            Request::TagFacts(request) if request.path.is_empty() => {
+                asked.from = request.from;
+                (Hand::Nothing, Screen::Details { scroll: Scroll::default() })
+            }
             Request::TagFacts(request) => {
                 asked.from = request.from;
                 (Hand::File(file(request.path)?), Screen::Opening)
             }
             Request::TagSave(request) => {
-                let (new, uid) = new(request.kind, request.uid)?;
-                let is_numbered = request.is_numbered;
-                (Hand::Nothing, Screen::Storing { path: file(request.path)?, new, uid, is_numbered })
+                let new = if asked.is_of_hand { None } else { Some(new(request.kind, request.uid)?) };
+                asked.new = new;
+                (Hand::Nothing, Screen::Storing { path: file(request.path)?, new, is_numbered: request.is_numbered })
             }
             Request::TagEdit(request) => {
                 let edit = match (request.uid, request.contents) {
@@ -186,9 +244,8 @@ impl Nfc {
             }
             Request::TagContents(request) => {
                 asked.from = request.from;
-                let scroll = Scroll::at(request.from as usize);
-                let screen = Screen::Data { data: Data::Whole, window: None, scroll, is_text: false };
-                (Hand::File(file(request.path)?), screen)
+                let hand = if asked.is_of_hand { Hand::Nothing } else { Hand::File(file(request.path)?) };
+                (hand, Screen::Finding { part: Text::of(request.part), from: request.from })
             }
             Request::TagUse(request) => {
                 let (hand, new) = subject(request.path, request.kind, request.uid)?;
@@ -294,6 +351,17 @@ impl Nfc {
                 // It has room for the longest.
                 let _ = write!(asked.id, "{byte:02X}");
             }
+            let why = match hand.kind {
+                _ if hand.was_stopped => TagReadResultMissingWhy::TagGone,
+                _ if hand.has.is_locked => TagReadResultMissingWhy::NoKey,
+                Kind::V => TagReadResultMissingWhy::Protected,
+                _ => TagReadResultMissingWhy::Unknown,
+            };
+            asked.missing_count = 0;
+            for (place, part) in asked.missing.iter_mut().zip(hand.unread.iter()) {
+                *place = TagReadResultMissing { part: part.into(), why };
+                asked.missing_count += 1;
+            }
         }
     }
 
@@ -304,6 +372,7 @@ impl Nfc {
 
     fn gives_of<'a>(&'a self, asked: &'a Asked) -> Option<JobFound<'a>> {
         let hand = self.hand.card();
+        let is_saved = || hand.filter(|hand| hand.path.is_some());
         Some(match asked.operation {
             Operation::TagRead => {
                 let hand = hand?;
@@ -313,26 +382,42 @@ impl Nfc {
                     id: asked.id.as_str(),
                     read: hand.read.into(),
                     total: hand.total.into(),
-                    missing: &[],
+                    missing: &asked.missing[..asked.missing_count],
                     is_wrong: false,
                     count: 1,
                 })
             }
-            Operation::TagFacts => JobFound::TagFacts(facts(hand?, asked)?),
-            Operation::TagSave => JobFound::TagSave(facts(hand?, asked)?),
-            Operation::TagEdit => JobFound::TagEdit(facts(hand?, asked)?),
-            Operation::NfcEdit => JobFound::NfcEdit(facts(hand?, asked)?),
-            Operation::NfcUndo => JobFound::NfcUndo(facts(hand?, asked)?),
+            Operation::TagFacts => JobFound::TagFacts(facts(hand?, asked)),
+            Operation::TagSave => JobFound::TagSave(facts(is_saved()?, asked)),
+            Operation::TagEdit => JobFound::TagEdit(facts(is_saved()?, asked)),
+            Operation::NfcEdit => JobFound::NfcEdit(facts(is_saved()?, asked)),
+            Operation::NfcUndo => JobFound::NfcUndo(facts(is_saved()?, asked)),
             Operation::TagContents => {
-                let Screen::Data { window: Some(window), .. } = &self.screen else { return None };
+                let window = match &self.screen {
+                    Screen::Data { window: Some(window), .. } => window,
+                    Screen::Contents(_) => {
+                        return Some(JobFound::TagContents(TagContentsResult {
+                            from: asked.from,
+                            contents: &[],
+                            total: asked.total,
+                            parts: asked.told.facts.as_str(),
+                            next: asked.told.next,
+                        }));
+                    }
+                    _ => return None,
+                };
                 let from = asked.from as usize;
                 // It ends before the first byte that nobody read, because a zero would say that it is one.
                 let count = (from..).take_while(|at| window.get(*at).is_some()).count();
                 let start = from.saturating_sub(window.from as usize).min(Window::ROOM - count);
+                let end = (window.from + Window::ROOM as u32).min(window.total) as usize;
+                let next = (from + count..end).find(|at| window.get(*at).is_some()).unwrap_or(end);
                 JobFound::TagContents(TagContentsResult {
                     from: asked.from,
                     contents: window.bytes.get(start..start + count)?,
                     total: window.total,
+                    parts: "",
+                    next: if next < window.total as usize { next as u32 } else { 0 },
                 })
             }
             // The chip answers who it is by itself. Only what a reader says after that is heard.
@@ -357,7 +442,7 @@ impl Nfc {
                 };
                 let why = match over {
                     Some(Copied::Password) => TagCopyResultWhy::Password,
-                    Some(Copied::Locked) => TagCopyResultWhy::Locked,
+                    Some(Copied::Locked | Copied::Partly(_)) => TagCopyResultWhy::Locked,
                     Some(Copied::NotTaken) => TagCopyResultWhy::NotTaken,
                     _ => TagCopyResultWhy::NotSaid,
                 };
@@ -400,7 +485,14 @@ impl Nfc {
             Operation::NfcListen => JobFound::NfcListen(NfcListenResult {
                 password: if let Method::Reader(password) = &self.method { password } else { &[] },
             }),
-            Operation::NfcScan => JobFound::NfcScan(NfcScanResult { speaks: asked.told.facts.as_str() }),
+            Operation::NfcScan => JobFound::NfcScan(NfcScanResult {
+                speaks: asked.told.facts.as_str(),
+                end: match self.screen {
+                    Screen::Speaks { .. } => NfcScanResultEnd::Answered,
+                    Screen::NoTag => NfcScanResultEnd::NoCardThere,
+                    _ => NfcScanResultEnd::None,
+                },
+            }),
             Operation::NfcSend => {
                 let Screen::Talking { exchange, over: Some((uid, answers, talked)) } = &self.screen else {
                     return None;
@@ -450,10 +542,9 @@ impl Nfc {
     }
 }
 
-/// None for a card that is in no file.
-fn facts<'a>(hand: &'a InHand, asked: &'a Asked) -> Option<TagFactsResult<'a>> {
-    Some(TagFactsResult {
-        path: hand.path.as_ref()?.as_str(),
+fn facts<'a>(hand: &'a InHand, asked: &'a Asked) -> TagFactsResult<'a> {
+    TagFactsResult {
+        path: hand.path.as_ref().map_or("", Line::as_str),
         technology: TagReadTechnology::Nfc,
         kind: asked.kind.as_str(),
         maker: hand.maker().unwrap_or_default(),
@@ -467,7 +558,7 @@ fn facts<'a>(hand: &'a InHand, asked: &'a Asked) -> Option<TagFactsResult<'a>> {
         facts: asked.told.facts.as_str(),
         next: asked.told.next,
         missing_lists: asked.told.missing.as_str(),
-    })
+    }
 }
 
 /// How a file is called on the screens.

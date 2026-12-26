@@ -555,6 +555,13 @@ pub trait Area: Sized {
         None
     }
 
+    /// The same for an area that is open, when the request names no card, key or file: it means the last one that was read.
+    /// The area that has it goes on with that and shows it. None is from one that has none, or that is asked for something
+    /// else, and then another one may.
+    fn goes_on(&mut self, _: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Option<Result<(), ProblemCode>> {
+        None
+    }
+
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
     /// had gone there.
     fn ask(_: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<Self, ProblemCode> {

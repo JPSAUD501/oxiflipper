@@ -118,6 +118,11 @@ fn said(kind: &str, number: &[u8], as_typed: bool) -> Result<Key, ProblemCode> {
     make(kind, number, as_typed).ok_or(ProblemCode::Invalid)
 }
 
+/// The one that nobody saved is in a file of its own, and an empty path means that one.
+fn path_or_draft(at: &str) -> Result<Line, ProblemCode> {
+    if at.is_empty() { Ok(Line::of(DRAFT)) } else { path(at) }
+}
+
 fn path(path: &str) -> Result<Line, ProblemCode> {
     let path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
     // What it is a file of says another area.
@@ -141,7 +146,7 @@ impl Ibutton {
                 Self::new(Began::Read, Self::read(Which::Any))
             }
             Request::TagFacts(request) => {
-                of(Subject::saved(path(request.path)?), Screen::Opening { then: Then::Details })
+                of(Subject::saved(path_or_draft(request.path)?), Screen::Opening { then: Then::Details })
             }
             Request::TagSave(request) => {
                 let subject = match (request.kind, request.uid) {
@@ -170,7 +175,7 @@ impl Ibutton {
             Request::TagContents(request) => {
                 let line = request.from as usize / LINE * LINE;
                 let screen = Screen::Data { line, window: None, from: Some(request.from) };
-                of(Subject::saved(path(request.path)?), screen)
+                of(Subject::saved(path_or_draft(request.path)?), screen)
             }
             Request::TagUse(request) => {
                 let screen = Screen::Using { seconds: request.seconds, is_all: true };
@@ -202,6 +207,32 @@ impl Ibutton {
         Ok(Self { asked: request.operation(), ..area })
     }
 
+    /// What was read or typed here is in the file of the last one as soon as that is written.
+    pub(crate) fn goes_on_with(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        let is_about_it = match request {
+            Request::TagFacts(request) => request.path.is_empty(),
+            Request::TagContents(request) => request.path.is_empty(),
+            Request::TagSave(request) => request.kind.is_empty() && request.uid.is_empty(),
+            _ => false,
+        };
+        let is_new = match &self.subject {
+            Some(Subject::New(New::Read(_))) => true,
+            Some(Subject::New(New::Bare(_))) => self.is_ours(),
+            Some(subject) => subject.is_draft(),
+            None => false,
+        };
+        if !is_about_it || !is_new {
+            return None;
+        }
+        let is_typing = matches!(self.screen, Screen::Naming { .. } | Screen::Bytes { .. });
+        let is_kept = self.is_kept == Some(true) || matches!(self.subject, Some(Subject::Saved { .. }));
+        // Without its file it is only here, and stays.
+        if is_typing || !is_kept {
+            return Some(Err(ProblemCode::Busy));
+        }
+        Some(Self::asked(request).map(|area| *self = area))
+    }
+
     pub(crate) fn gives(&self) -> JobFound<'_> {
         match self.asked {
             Some(Operation::TagRead) => self.key_ref().map_or(JobFound::Unknown, |key| {
@@ -227,6 +258,8 @@ impl Ibutton {
                     from: window.from as u32,
                     contents: window.bytes.get(..count).unwrap_or_default(),
                     total: self.memory() as u32,
+                    parts: "",
+                    next: if window.from + count < self.memory() { (window.from + count) as u32 } else { 0 },
                 })
             }
             Some(Operation::TagUse) => JobFound::TagUse(TagUseResult { asked: self.served }),

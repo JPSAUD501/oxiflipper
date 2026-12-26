@@ -9,12 +9,14 @@ use oxiflipper_design::Text;
 use oxiflipper_known_cards::{Date, Moment, Time, lists::List, lists::Lookup};
 use oxiflipper_ports::{Clock, Files};
 use oxiflipper_storage::Error;
+use oxiflipper_ui::Language;
 
 use super::file::place;
 use crate::{
     facts::{Fact, Style, Value, What},
     held::Dump,
     known::{About, Known, Missing, Said, each, name},
+    said,
     work::{Lines, Told},
 };
 
@@ -153,5 +155,33 @@ pub(super) async fn told(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clo
         }
     }
     told.miss(&names.missing);
+    if told.next == 0 {
+        of_the_chip(dump, now(clock), from, &mut told);
+    }
     told
+}
+
+/// What a person reads as the technical details, after all that somebody knows of the card.
+fn of_the_chip(dump: &mut Dump, now: Moment, from: u32, told: &mut Told) {
+    let mut before = 0;
+    each(dump, now, &mut |_| before += 1);
+    let (mut chip, mut rules) = (Lines::default(), Lines::default());
+    said::technical(dump, &mut chip, Language::English);
+    said::rules_of_card(dump, &mut rules, Language::English);
+    let lines = chip.iter().map(|line| ("technical", line)).chain(rules.iter().map(|line| ("rules", line)));
+    for (at, (group, (label, value))) in (before..).zip(lines).skip_while(|(at, _)| *at < from) {
+        let mut line = Text::<128>::from_format(format_args!("{group}."));
+        // "Chip, program" is `chip_program`.
+        for (at, word) in label.0.split(|letter: char| !letter.is_ascii_alphanumeric()).enumerate() {
+            if at > 0 && !word.is_empty() {
+                line.push('_');
+            }
+            word.chars().for_each(|letter| _ = line.push(letter.to_ascii_lowercase()));
+        }
+        let _ = write!(line, " {value}");
+        if !told.push(line.as_str()) {
+            told.next = at;
+            break;
+        }
+    }
 }

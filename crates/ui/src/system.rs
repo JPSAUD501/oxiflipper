@@ -63,6 +63,7 @@ pub trait Screens<R: Registry> {
     fn scenes(give: &mut dyn FnMut(&'static str, Self))
     where
         Self: Sized;
+    fn goes_on(&mut self, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Option<Result<(), ProblemCode>>;
     fn nature(&self) -> Nature;
     fn show(&self, to: &mut Shown<'_>, options: &R::Options, settings: &Settings, favorites: &Favorites);
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_, '_, R>) -> Step;
@@ -385,6 +386,40 @@ impl<R: Registry> System<R> {
         Change::Opened
     }
 
+    /// Asks the area that is on to go on with what it has in hand. When a program opened that one, and nobody did anything
+    /// on it since, the one under it may have what is meant, and comes on again.
+    fn go_on_with(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Option<Result<Change, ProblemCode>> {
+        let Self { chain, rooms, options, .. } = self;
+        let mut open = { chain.iter().enumerate() }.rev().filter_map(|(link, one)| Some((link, (*one)?)));
+        let with = &mut With { options, device };
+        let mut ask = |at: usize, with: &mut With<'_, '_, R>| {
+            let card = rooms[at].as_ref().map(|(_, here)| here.card())?;
+            let (operation, target) = (request.operation()?, request.target());
+            let is_for_it = card.operations.contains(&operation) && (target.is_empty() || card.opens(target));
+            rooms[at].as_mut().filter(|_| is_for_it)?.1.goes_on(request, with)
+        };
+        let Some((top, Link::Open(at))) = open.next() else { return None };
+        if let Some(asked) = ask(at, with) {
+            return Some(asked.map(|()| {
+                self.stands_no_more();
+                Change::Opened
+            }));
+        }
+        let Some((under, Link::Open(below))) = open.next().filter(|_| self.is_asked) else { return None };
+        let asked = ask(below, with)?;
+        if asked.is_ok() {
+            // Nothing of the person is over the other one: a program put it there, and it is lost only when it has nothing.
+            self.chain.swap(under, top);
+            if self.rooms[at].as_ref().is_some_and(|(_, here)| !here.is_unsaved()) {
+                self.rooms[at] = None;
+                self.chain[under] = self.chain[top].take();
+            }
+            self.is_asked = false;
+            self.stands_no_more();
+        }
+        Some(asked.map(|()| Change::Opened))
+    }
+
     /// Gives the room of this link. When there are too many, the way back gets shorter by its lowest one, which had
     /// nothing to lose either.
     fn fold(&mut self, link: usize, spot: Spot) -> usize {
@@ -704,6 +739,9 @@ impl<R: Registry> App for System<R> {
             self.first = first;
             return Ok(Change::Opened);
         }
+        if let Some(change) = self.go_on_with(request, device) {
+            return change;
+        }
         let room = self.room(true)?;
         let with = &mut With { options: &mut self.options, device };
         let mut here = R::Here::ask(card.name, request, with);
@@ -974,6 +1012,18 @@ macro_rules! areas {
 
             fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
                 $(<$Name as $crate::Area>::scenes(&mut |words, area| give(words, Self::$Name(area)));)*
+            }
+
+            fn goes_on(
+                &mut self,
+                request: &$crate::oxi::Request<'_>,
+                with: &mut $crate::With<'_, '_, Areas>,
+            ) -> Option<Result<(), $crate::oxi::ProblemCode>> {
+                match self {
+                    $(Self::$Name(area) => {
+                        $crate::Area::goes_on(area, request, &mut with.around(|options| &mut options.$field))
+                    })*
+                }
             }
 
             fn nature(&self) -> $crate::Nature {

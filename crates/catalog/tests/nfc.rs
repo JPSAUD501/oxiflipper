@@ -19,10 +19,11 @@ use oxiflipper_nfc::{Technology, a, b};
 use oxiflipper_ports::{Desk, Files, Near as _, Slot, serve};
 use oxiflipper_pretend::{self as pretend, Tasks};
 use oxiflipper_protocol::oxi::{
-    JobFound, NfcEdit, NfcEditAnyPassword, NfcListen, NfcOpen, NfcOpenMethod, NfcOpenResultEnd, NfcScan, NfcSend,
-    NfcSendHow, NfcSendResultStop, NfcUndo, PageRead, PageResultEnd, PageResultWhy, PageWrite, ProblemCode, Reply,
-    Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd, TagCopyResultWhy, TagEdit, TagFacts,
-    TagRead, TagReadTechnology, TagSave, TagUse,
+    JobFound, NfcEdit, NfcEditAnyPassword, NfcListen, NfcOpen, NfcOpenMethod, NfcOpenResultEnd, NfcScan,
+    NfcScanResultEnd, NfcSend, NfcSendHow, NfcSendResultStop, NfcUndo, PageRead, PageResultEnd, PageResultWhy,
+    PageWrite, ProblemCode, Reply, Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd,
+    TagCopyResultWhy, TagEdit, TagFacts, TagRead, TagReadResultMissing, TagReadResultMissingWhy, TagReadTechnology,
+    TagSave, TagUse,
 };
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, OPEN, Order, Rooms, SdCard, Told, Work as _};
@@ -195,13 +196,16 @@ impl<'r> Stage<'r> {
     /// Every fact of a card, page by page, and the lists that were missing.
     #[track_caller]
     fn facts(&mut self, path: &str) -> (String, Vec<String>, String) {
-        let (mut facts, mut from) = (Vec::new(), 0);
+        let (mut facts, mut missing, mut from) = (Vec::new(), String::new(), 0);
         loop {
             let found = self.ask(&Request::TagFacts(TagFacts { path, from }), 3000);
             let Ok(JobFound::TagFacts(found)) = found else { panic!("it opens: {:?}", self.device.shell.look(0)) };
             facts.extend(found.facts.lines().map(str::to_owned));
+            if !missing.contains(found.missing_lists) {
+                missing += found.missing_lists;
+            }
             if found.next == 0 {
-                return (found.name.to_owned(), facts, found.missing_lists.to_owned());
+                return (found.name.to_owned(), facts, missing);
             }
             assert!(found.next > from, "it goes on");
             from = found.next;
@@ -512,7 +516,7 @@ fn a_program_makes_a_tag_changes_it_and_puts_it_on_another_one() {
     let Ok(JobFound::TagEdit(edited)) = stage.ask(&edit(first, 18, &[7, 8, 9]), 300) else { panic!("it is saved") };
     let second = edited.revision;
     assert_ne!(second, first);
-    let contents = Request::TagContents(TagContents { path: FOX, from: 16 });
+    let contents = Request::TagContents(TagContents { path: FOX, from: 16, part: "" });
     let Ok(JobFound::TagContents(part)) = stage.ask(&contents, 300) else { panic!("it is read") };
     assert_eq!((part.from, part.total, &part.contents[..6]), (16, 180, &[1, 3, 7, 8, 9, 3][..]));
     // Somebody else changed it since, and nobody may write over its number.
@@ -700,6 +704,93 @@ fn a_program_changes_what_a_saved_card_answers_and_nothing_that_it_does_not_have
     let Ok(JobFound::NfcEdit(_)) = stage.ask(&Request::NfcEdit(right), 300) else { panic!("it is changed") };
     let identity = room.saved("nfc/Fox.shd").expect("it opens").identity;
     assert_eq!((identity.atqa, identity.sak, identity.uid.bytes()), ([0x03, 0x44], 0x20, &uid[..]));
+}
+
+/// A program names no file for it, and the person can still save it.
+#[test]
+fn a_program_goes_on_with_the_last_card_that_was_read() {
+    let room = Room::new();
+    room.put(tag(5));
+    let mut stage = Stage::new(&room, "nfc", None);
+    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Nfc, ..TagRead::default() });
+    assert!(matches!(stage.ask(&read, 3000), Ok(JobFound::TagRead(_))));
+    let (_, facts, _) = stage.facts("");
+    has(&facts, &["technical.sak 00", "technical.memory 180 bytes", "technical.signature No"]);
+    // What needs a screen of its own comes in between.
+    let scan = Request::NfcScan(NfcScan { seconds: 1 });
+    room.device.near.take_away();
+    let Ok(JobFound::NfcScan(found)) = stage.ask(&scan, 3000) else { panic!("it is over") };
+    assert_eq!((found.end, found.speaks), (NfcScanResultEnd::NoCardThere, ""));
+    let contents = Request::TagContents(TagContents { from: 16, ..TagContents::default() });
+    let Ok(JobFound::TagContents(part)) = stage.ask(&contents, 300) else { panic!("it is read") };
+    assert_eq!((part.total, &part.contents[..4]), (180, &[5, 4, 7, 1][..]));
+
+    let save = |path| Request::TagSave(TagSave { path, ..TagSave::default() });
+    assert!(stage.ask(&save("/ext/lfrfid/Fox.rfid"), 300).is_err());
+    let Ok(JobFound::TagSave(saved)) = stage.ask(&save(FOX), 300) else { panic!("it is saved") };
+    assert_eq!((saved.path, saved.uid), (FOX, tag(5).identity.uid.bytes()));
+    assert_eq!(room.saved("nfc/Fox.nfc").map(|card| pages(&card)), Some(pages(&tag(5))));
+    assert_eq!(stage.ask(&save("/ext/nfc/Other.nfc"), 300), Err(ProblemCode::NotFound), "it is saved already");
+    let Ok(JobFound::TagFacts(facts)) = stage.ask(&Request::TagFacts(TagFacts::default()), 300) else {
+        panic!("it is still the last one")
+    };
+    assert_eq!(facts.path, FOX);
+}
+
+/// What a tag with a password does not give is named, as its number and with the reason.
+#[test]
+fn a_program_hears_which_pages_are_missing() {
+    let room = Room::new();
+    let tag = figure();
+    let first = tag.settings().expect("it has some").first_guarded;
+    room.put(tag);
+    let mut stage = Stage::new(&room, "nfc", None);
+    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Nfc, ..TagRead::default() });
+    let Ok(JobFound::TagRead(found)) = stage.ask(&read, 3000) else { panic!("it is read") };
+    assert_eq!(found.missing.len(), 16);
+    let first = TagReadResultMissing { part: first.into(), why: TagReadResultMissingWhy::NoKey };
+    assert_eq!(found.missing.first(), Some(&first));
+}
+
+/// Every place of a card with places of its own, from the card itself down to the bytes.
+#[test]
+fn a_program_goes_through_the_places_of_a_card() {
+    let places = |golden, name, parts: &[&str]| {
+        let room = Room::new();
+        room.device.card.put("nfc/Fox.nfc", &recorded(golden, name));
+        let mut stage = Stage::new(&room, "nfc", None);
+        let mut told = Vec::new();
+        for part in parts {
+            let (mut lines, mut from) = (Vec::new(), 0);
+            loop {
+                let request = Request::TagContents(TagContents { path: FOX, from, part });
+                let Ok(JobFound::TagContents(found)) = stage.ask(&request, 300) else { panic!("there is a {part}") };
+                lines.extend(found.parts.lines().map(str::to_owned));
+                if !found.contents.is_empty() {
+                    lines.push(format!("{:02X?}", found.contents));
+                }
+                if found.next == 0 {
+                    break;
+                }
+                assert!(found.next > from, "it goes on");
+                from = found.next;
+            }
+            told.push(lines);
+        }
+        told
+    };
+    let told = places("nfc/files", "Mifare DESFire", &["", "0", "0.1", "0.3", "0.3.1"]);
+    assert_eq!(told[0], ["0 app 010203 files=6 key_type=des keys=2", "1 app F48440 files=0 key_type=des keys=1"]);
+    assert_eq!(told[1].len(), 6);
+    assert_eq!(told[1][0], "0.0 file 1 data 8 bytes ciphered read=anyone write=key0 both=key0 change=key0");
+    // It has nothing to read, so all there is of it is its line.
+    assert_eq!(told[2], [told[1][1].as_str()]);
+    assert!(told[2][0].ends_with(" needs_key"));
+    assert_eq!(told[3], ["0.3.0 record 4 bytes", "0.3.1 record 4 bytes"]);
+    assert_eq!(told[4], ["[05, 06, 07, 08]"]);
+    let told = places("apps/metroflip", "octopus: 0", &["", "0"]);
+    assert_eq!(told[0], ["0 system 8008 services=1"]);
+    assert_eq!(told[1], ["0.0 area 0000", "0.1 service 0117 value 16 bytes"]);
 }
 
 /// The file of a recorded case. Most have only the lines that are not as in the last whole one.
@@ -1017,5 +1108,5 @@ fn a_card_that_only_says_its_balance_keeps_it_in_its_file() {
     let mut stage = Stage::new(&room, "nfc.read", None);
     let path = read_and_save(&mut stage, "T-money KRW 12,345");
     let (name, facts, _) = stage.facts(&path);
-    assert_eq!((name.as_str(), &facts[..]), ("T-money", &["balance 12345 KRW".to_owned()][..]));
+    assert_eq!((name.as_str(), facts[0].as_str()), ("T-money", "balance 12345 KRW"));
 }

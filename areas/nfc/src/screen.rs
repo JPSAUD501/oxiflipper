@@ -2,7 +2,7 @@
 
 //! What each screen needs, and the way back from it.
 
-use oxiflipper_design::{Keyboard, Line, Scroll};
+use oxiflipper_design::{Keyboard, Line, Scroll, Text};
 use oxiflipper_ports::NearFault;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_tags::{Broken, Hearing, Naming, Reader};
@@ -259,9 +259,14 @@ pub(crate) enum Screen {
     /// A program makes a file.
     Storing {
         path: Line,
-        new: New,
-        uid: Uid,
+        /// None is the card in hand.
+        new: Option<(New, Uid)>,
         is_numbered: bool,
+    },
+    /// It looks for a place in a card.
+    Finding {
+        part: Text<16>,
+        from: u32,
     },
     /// A program changes one.
     Editing {
@@ -353,6 +358,8 @@ pub(crate) enum Screen {
         lines: Lines,
         scroll: Scroll,
     },
+    /// None came for as long as a program waited.
+    NoTag,
     /// A program talks to a card.
     Talking {
         exchange: Exchange,
@@ -396,6 +403,8 @@ impl Screen {
             | Self::Keeping
             | Self::Making(_)
             | Self::Storing { .. }
+            | Self::Finding { .. }
+            | Self::NoTag
             | Self::Editing { .. }
             | Self::NotYet
             | Self::Use { .. }

@@ -1217,6 +1217,10 @@ impl Area for Ibutton {
         }
     }
 
+    fn goes_on(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Option<Result<(), ProblemCode>> {
+        self.goes_on_with(request)
+    }
+
     fn ask(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
         Self::asked(request)
     }

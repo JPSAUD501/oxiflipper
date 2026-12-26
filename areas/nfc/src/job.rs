@@ -31,6 +31,7 @@ mod extra;
 mod file;
 mod given;
 mod names;
+mod places;
 mod raw;
 mod read;
 mod unlock;
@@ -252,13 +253,31 @@ async fn go<N: Near>(
             let path = path.clone();
             air.say(Found::Saved { path, revision: file::revision(&mut held.dump) }).await;
         }
-        Work::Store { path, new, uid, is_numbered } => {
-            if let Some(card) = given::store(*new, *uid, held) {
-                show(&air, &mut files, held, card).await;
+        Work::Store { path, new, is_numbered } => {
+            match new {
+                Some((new, uid)) => {
+                    if let Some(card) = given::store(*new, *uid, held) {
+                        show(&air, &mut files, held, card).await;
+                    }
+                }
+                None if matches!(held.dump, Dump::Nothing) => return Err(Error::NotFound.into()),
+                None => {}
             }
             let path = given::plan(&mut files, path, *is_numbered).await?;
             file::write(&mut files, path.as_str(), &mut held.dump).await?;
+            held.is_unkept = false;
             air.say(Found::Saved { path, revision: file::revision(&mut held.dump) }).await;
+        }
+        Work::Facts { from } => {
+            let told = names::told(&mut files, &mut held.dump, clock, *from).await;
+            air.say(Found::Facts(told)).await;
+        }
+        Work::Contents { of, part, from } => {
+            if let Some(card) = given::bring(&mut files, of, held).await? {
+                show(&air, &mut files, held, card).await;
+            }
+            let found = places::look(&mut held.dump, part.as_str(), *from).ok_or(Error::NotFound)?;
+            air.say(found).await;
         }
         Work::Edit { path, edit, revision } => {
             let card = given::open(&mut files, path, *revision, held).await?;
@@ -407,8 +426,11 @@ async fn go<N: Near>(
             }
         }
         Work::Scan { seconds } => {
-            let (text, lines) = raw::scan(&mut air, *seconds, &mut held.dump).await?;
-            air.say(Found::Speaks(lines, text)).await;
+            let found = match raw::scan(&mut air, *seconds, &mut held.dump).await? {
+                Some((text, lines)) => Found::Speaks(lines, text),
+                None => Found::NoCard,
+            };
+            air.say(found).await;
         }
         Work::Talk(exchange) => {
             permit?;
