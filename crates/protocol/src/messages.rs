@@ -2214,6 +2214,8 @@ pub mod oxi {
         pub text: &'a str,
         /// Between two letters. 0 is as fast as most programs take it.
         pub gap_ms: u32,
+        /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+        pub layout: &'a str,
     }
 
     impl<'a> Read<'a> for ComputerType<'a> {
@@ -2221,6 +2223,7 @@ pub mod oxi {
             match number {
                 1 => self.text = value.text(255)?,
                 2 => self.gap_ms = value.uint32()?,
+                3 => self.layout = value.text(48)?,
                 _ => {}
             }
             Ok(())
@@ -2349,10 +2352,13 @@ pub mod oxi {
     /// Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerKeepAwake {
-        /// How often. 0 is every 5 seconds.
+        /// How often, from 100. 0 is every 5 seconds.
         pub every_ms: u32,
         /// 0 is until it is stopped, for 12 hours at most.
         pub for_ms: u32,
+        /// Instead of `every_ms`: another time after each move, from the one to the other, and another way to go. They are from 100 to 1,800,000.
+        pub at_least_ms: u32,
+        pub at_most_ms: u32,
     }
 
     impl Read<'_> for ComputerKeepAwake {
@@ -2360,6 +2366,8 @@ pub mod oxi {
             match number {
                 1 => self.every_ms = value.uint32()?,
                 2 => self.for_ms = value.uint32()?,
+                3 => self.at_least_ms = value.uint32()?,
+                4 => self.at_most_ms = value.uint32()?,
                 _ => {}
             }
             Ok(())
@@ -2442,6 +2450,62 @@ pub mod oxi {
                 0 => Self::AsSet,
                 1 => Self::WindowsOrLinux,
                 2 => Self::Macos,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerReadResult<'a> {
+        pub state: ComputerReadResultState,
+        /// How it is connected, or how it waits.
+        pub way: ComputerConnectWay,
+        /// The name that has to be chosen in the Bluetooth of the computer or the phone.
+        pub name: &'a str,
+        /// Only while it is connected. By Bluetooth many computers never say these two.
+        pub num_lock: bool,
+        pub caps_lock: bool,
+        /// The program for meetings that the person chose, by the names of "meeting.press". Empty is none yet.
+        pub program: &'a str,
+        /// What the person says that the computer is.
+        pub system: MeetingPressSystem,
+    }
+
+    impl Write for ComputerReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+            to.number(2, self.way as u64);
+            to.text(3, self.name, 32);
+            to.number(4, u64::from(self.num_lock));
+            to.number(5, u64::from(self.caps_lock));
+            to.text(6, self.program, 32);
+            to.number(7, self.system as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ComputerReadResultState {
+        /// The device is no keyboard right now.
+        #[default]
+        Nothing = 0,
+        /// It waits for somebody who chooses it, or for the cable.
+        Waits = 1,
+        Connected = 2,
+        /// Something else in the device has the cable or the radio.
+        InUse = 3,
+        NoBluetooth = 4,
+    }
+
+    impl TryFrom<Value<'_>> for ComputerReadResultState {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::Waits,
+                2 => Self::Connected,
+                3 => Self::InUse,
+                4 => Self::NoBluetooth,
                 _ => return Err(Broken::Value),
             })
         }
@@ -2797,7 +2861,7 @@ pub mod oxi {
     /// Plays a tune or a tone. It is refused while a setting keeps the device silent.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SoundPlay<'a> {
-        /// In RTTTL, such as "Scale:d=8,o=5,b=140:c,d,e,f,g". Without one it is a tone.
+        /// In RTTTL, such as "Scale:d=8,o=5,b=140:c,d,e,f,g". Without one it is a tone. One with a mistake makes no sound: the job ends as INVALID, and says where it is.
         pub tune: &'a str,
         /// From 100 to 10000.
         pub hertz: u32,
@@ -2819,14 +2883,19 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
-    pub struct SoundPlayResult {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SoundPlayResult<'a> {
         pub lasts_ms: u32,
+        /// The letter of the tune where its mistake begins, from 1 on, and what is there. 0 is for none.
+        pub wrong_at: u32,
+        pub wrong: &'a str,
     }
 
-    impl Write for SoundPlayResult {
+    impl Write for SoundPlayResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.lasts_ms));
+            to.number(2, u64::from(self.wrong_at));
+            to.text(3, self.wrong, 16);
         }
     }
 
@@ -2910,6 +2979,10 @@ pub mod oxi {
         pub contrast: u32,
         /// 0 is for ten seconds.
         pub lasts_ms: u32,
+        /// Of the regulator, in tenths: from 30 to 65, in steps of 5. 0 leaves it as it is.
+        pub ratio: u32,
+        /// Of the rows of dots.
+        pub bias: DisplayTestBias,
     }
 
     impl Read<'_> for DisplayTest {
@@ -2920,6 +2993,8 @@ pub mod oxi {
                 3 => self.is_swapped = value.number()? != 0,
                 4 => self.contrast = value.uint32()?,
                 5 => self.lasts_ms = value.uint32()?,
+                6 => self.ratio = value.uint32()?,
+                7 => self.bias = value.try_into()?,
                 _ => {}
             }
             Ok(())
@@ -2956,6 +3031,27 @@ pub mod oxi {
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum DisplayTestBias {
+        #[default]
+        AsItIs = 0,
+        Ninth = 1,
+        Seventh = 2,
+    }
+
+    impl TryFrom<Value<'_>> for DisplayTestBias {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AsItIs,
+                1 => Self::Ninth,
+                2 => Self::Seventh,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct DisplayTestResult {
         pub pictures: u32,
     }
@@ -2966,7 +3062,7 @@ pub mod oxi {
         }
     }
 
-    /// Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is.
+    /// Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is. The test of Bluetooth is BUSY while another program is connected over it. One that is connected that way itself loses the connection for that long, and has to give the time, or it is INVALID.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RadioListen {
         pub radio: RadioUsed,
@@ -3016,7 +3112,7 @@ pub mod oxi {
         }
     }
 
-    /// Sends a test with a radio. It ends by itself after at most a minute.
+    /// Sends a test with a radio. It ends by itself after at most a minute. That of Bluetooth is INVALID for a program that is connected over it, and BUSY while another one is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RadioSend {
         pub radio: RadioUsed,
@@ -3192,7 +3288,7 @@ pub mod oxi {
         }
     }
 
-    /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end.
+    /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end. It is BUSY while another program is on the cable: "connection.list" says which. A program that is there itself loses the connection for that long, and has to give the time, or it is INVALID. "job.get" says afterwards what was found.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UsbSet {
         pub role: UsbRole,
@@ -3231,7 +3327,7 @@ pub mod oxi {
         }
     }
 
-    /// Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card.
+    /// Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card. It is INVALID for a program that is on the cable, and BUSY while another one is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardFollow {
         pub longest_ms: u32,
@@ -3341,7 +3437,7 @@ pub mod oxi {
     pub enum RadioUsed {
         #[default]
         Subghz = 0,
-        /// A Sub-GHz radio on the pins.
+        /// A Sub-GHz radio on the pins. Without one it is NOT_FOUND.
         SubghzOutside = 1,
         Bluetooth = 2,
     }
@@ -5877,14 +5973,20 @@ pub mod oxi {
     pub struct PinsLookResult<'a> {
         pub holes: &'a [PinsLookResultHole],
         pub last_fault: PinsPowerResultFault,
+        /// Who has those that are in use, where it gave a name.
+        pub used_by: &'a str,
+        /// Of each one its number, what is on the case there, and the pin of the chip: "1 5V, 2 A7 PA7". Power and ground have no pin, and what is inside has nothing on the case.
+        pub names: &'a str,
     }
 
     impl Write for PinsLookResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            for item in self.holes.iter().take(18) {
+            for item in self.holes.iter().take(20) {
                 to.message(1, item);
             }
             to.number(2, self.last_fault as u64);
+            to.text(3, self.used_by, 32);
+            to.text(4, self.names, 224);
         }
     }
 
@@ -5943,8 +6045,8 @@ pub mod oxi {
     impl<'a> Read<'a> for PinsSet<'a> {
         fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
             match number {
-                1 => self.high = value.text(24)?,
-                2 => self.low = value.text(24)?,
+                1 => self.high = value.text(40)?,
+                2 => self.low = value.text(40)?,
                 3 => self.wave = value.uint32()?,
                 4 => self.hertz = value.uint32()?,
                 5 => self.pulse = value.uint32()?,
@@ -5967,16 +6069,18 @@ pub mod oxi {
         }
     }
 
-    /// Turns the 5 V of pin 1 on or off. It stays so after this, also while the Flipper is locked.
+    /// Turns the 5 V of pin 1 on or off, or the 3.3 V of pin 9. 5 V stays on after this, until you turn it off, the person presses Back or the Flipper locks.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsPower {
         pub is_on: bool,
+        pub rail: PinsPowerRail,
     }
 
     impl Read<'_> for PinsPower {
         fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
             match number {
                 1 => self.is_on = value.number()? != 0,
+                2 => self.rail = value.try_into()?,
                 _ => {}
             }
             Ok(())
@@ -5984,15 +6088,39 @@ pub mod oxi {
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum PinsPowerRail {
+        /// Pin 1.
+        #[default]
+        FiveVolts = 0,
+        /// Pin 9. It is always on, and the SD card has no other power: turning it off lets go of the card, until you turn it on again. INVALID until the person turns on debug mode.
+        ThreeVolts = 1,
+    }
+
+    impl TryFrom<Value<'_>> for PinsPowerRail {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::FiveVolts,
+                1 => Self::ThreeVolts,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsPowerResult {
         pub is_on: bool,
         pub fault: PinsPowerResultFault,
+        /// What is on pin 1, once 5 V is on. 0 when it cannot be measured.
+        pub millivolts: u32,
     }
 
     impl Write for PinsPowerResult {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.is_on));
             to.number(2, self.fault as u64);
+            to.number(3, u64::from(self.millivolts));
         }
     }
 
@@ -6021,10 +6149,10 @@ pub mod oxi {
         }
     }
 
-    /// Reads the level of one pin, and its voltage where that can be measured.
+    /// Reads the level of one pin, and its voltage where that can be measured. While it goes on it also says when the level changed.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsWatch {
-        /// 2, 3, 4, 5, 6, 7, 15 or 16.
+        /// 2, 3, 4, 5, 6, 7, 15 or 16, and more in debug mode.
         pub pin: u32,
         pub pull: PinsWatchPull,
         /// Goes on for this long, and counts how often the level changes. 0 reads it once.
@@ -6064,19 +6192,24 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
-    pub struct PinsWatchResult {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsWatchResult<'a> {
         pub is_high: bool,
         pub changes: u32,
         /// 0 also when this pin cannot be measured.
         pub millivolts: u32,
+        /// Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There are fewer than `changes` when some came too fast, or when there were more.
+        pub stays: &'a [PinsWatchResultStay],
     }
 
-    impl Write for PinsWatchResult {
+    impl Write for PinsWatchResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.is_high));
             to.number(2, u64::from(self.changes));
             to.number(3, u64::from(self.millivolts));
+            for item in self.stays.iter().take(64) {
+                to.message(4, item);
+            }
         }
     }
 
@@ -6201,6 +6334,97 @@ pub mod oxi {
         }
     }
 
+    /// Sends bytes out of a serial pin of the header, and gives what comes back on the other one. Ask for an answer in the same call, because what comes after it ended is lost.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SerialWrite<'a> {
+        pub data: &'a [u8],
+        pub port: SerialOpenPort,
+        /// In baud, from 100 to 4000000. 0 is the one that the person has in the serial monitor.
+        pub speed: u32,
+        /// COMPUTER is the one that the person has in the serial monitor.
+        pub format: SerialOpenFormat,
+        /// How long it waits for an answer. With 0 it only sends.
+        pub for_ms: u32,
+        /// It ends earlier once something came and then nothing for this long. 0 is never.
+        pub quiet_ms: u32,
+    }
+
+    impl<'a> Read<'a> for SerialWrite<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.data = value.bytes(512)?,
+                2 => self.port = value.try_into()?,
+                3 => self.speed = value.uint32()?,
+                4 => self.format = value.try_into()?,
+                5 => self.for_ms = value.uint32()?,
+                6 => self.quiet_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SerialWriteResult<'a> {
+        /// How many bytes went out.
+        pub written: u32,
+        /// What came back, up to 512 bytes. It ends when there is no more room.
+        pub data: &'a [u8],
+        /// How often something was wrong on the line. The speed or the format may be another one.
+        pub broken: u32,
+    }
+
+    impl Write for SerialWriteResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.written));
+            to.bytes(2, self.data);
+            to.number(3, u64::from(self.broken));
+        }
+    }
+
+    /// Listens on a serial pin of the header, and gives what came. It sends nothing. What comes between two of these is lost, so listen for as long as you need.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SerialRead {
+        pub port: SerialOpenPort,
+        /// In baud, from 100 to 4000000. 0 is the one that the person has in the serial monitor.
+        pub speed: u32,
+        /// COMPUTER is the one that the person has in the serial monitor.
+        pub format: SerialOpenFormat,
+        /// How long it listens. 0 is until 512 bytes came or the job is stopped.
+        pub for_ms: u32,
+        /// It ends earlier once something came and then nothing for this long. 0 is never.
+        pub quiet_ms: u32,
+    }
+
+    impl Read<'_> for SerialRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.port = value.try_into()?,
+                2 => self.speed = value.uint32()?,
+                3 => self.format = value.try_into()?,
+                4 => self.for_ms = value.uint32()?,
+                5 => self.quiet_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SerialReadResult<'a> {
+        /// Up to 512 bytes. It ends when there is no more room.
+        pub data: &'a [u8],
+        /// How often something was wrong on the line. The speed or the format may be another one.
+        pub broken: u32,
+    }
+
+    impl Write for SerialReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.bytes(1, self.data);
+            to.number(2, u64::from(self.broken));
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ChipsFindResult<'a> {
         /// How many answered.
@@ -6259,7 +6483,7 @@ pub mod oxi {
         }
     }
 
-    /// Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for.
+    /// Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for. Most memories take no more than one page at a time, often 8 to 64 bytes from a whole number of pages on, and what is more goes to its start again.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ChipsWrite<'a> {
         /// Of 7 bits, from 8 to 119.
@@ -6276,7 +6500,7 @@ pub mod oxi {
                 1 => self.address = value.uint32()?,
                 2 => self.register = value.uint32()?,
                 3 => self.register_bytes = value.uint32()?,
-                4 => self.data = value.bytes(32)?,
+                4 => self.data = value.bytes(256)?,
                 _ => {}
             }
             Ok(())
@@ -6308,6 +6532,8 @@ pub mod oxi {
         pub measured: &'a str,
         /// Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there.
         pub raw: &'a [u8],
+        /// All that it says about itself, a fact on each line, such as "Wavelength: 1310 nm".
+        pub facts: &'a str,
     }
 
     impl Write for SfpReadResult<'_> {
@@ -6320,12 +6546,30 @@ pub mod oxi {
             to.number(6, u64::from(self.is_right));
             to.text(7, self.measured, 64);
             to.bytes(8, self.raw);
+            to.text(9, self.facts, 512);
+        }
+    }
+
+    /// Waits until someone shows one or more cards to a reader of doors that is wired to the header, and says what the reader gives: 5 V on pin 1, D0 on pin 4, D1 on pin 2, or a contact on pin 17. It turns no power on: "pins.power" does, before it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct DoorRead {
+        /// It ends with this many, from 1 to 16. 0 is one.
+        pub count: u32,
+    }
+
+    impl Read<'_> for DoorRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.count = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
         }
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DoorReadResult<'a> {
-        /// In hexadecimal.
+        /// The last one, in hexadecimal.
         pub code: &'a str,
         pub bits: u32,
         pub way: DoorReadResultWay,
@@ -6333,6 +6577,8 @@ pub mod oxi {
         /// Of a card with 26, 34 or 37 bits.
         pub facility: u32,
         pub card: u32,
+        /// The last 16, the oldest first, each with how many bits it has, such as "216611E/26 4B/8".
+        pub all: &'a str,
     }
 
     impl Write for DoorReadResult<'_> {
@@ -6343,6 +6589,7 @@ pub mod oxi {
             to.number(4, self.check as u64);
             to.number(5, u64::from(self.facility));
             to.number(6, u64::from(self.card));
+            to.text(7, self.all, 336);
         }
     }
 
@@ -6392,12 +6639,20 @@ pub mod oxi {
     pub struct ModulesLookResult {
         pub is_connected: bool,
         pub listens: ModulesLookResultListens,
+        /// In baud, as the module asked for. 0 while there is none.
+        pub speed: u32,
+        pub connected_for_s: u32,
+        /// Why the last one before is not here any more.
+        pub last_end: ModulesLookResultEnd,
     }
 
     impl Write for ModulesLookResult {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.is_connected));
             to.number(2, self.listens as u64);
+            to.number(3, u64::from(self.speed));
+            to.number(4, u64::from(self.connected_for_s));
+            to.number(5, self.last_end as u64);
         }
     }
 
@@ -6423,15 +6678,61 @@ pub mod oxi {
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ModulesLookResultEnd {
+        /// None was here since the Flipper started.
+        #[default]
+        None = 0,
+        /// It said nothing for too long, as when somebody pulls it out.
+        Quiet = 1,
+        /// What it said made no sense.
+        Garbled = 2,
+        /// The person or a tool took its pins.
+        LetGo = 3,
+    }
+
+    impl TryFrom<Value<'_>> for ModulesLookResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Quiet,
+                2 => Self::Garbled,
+                3 => Self::LetGo,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsLookResultHole {
         pub number: u32,
         pub does: PinsLookResultDoes,
+        /// "pins.set" and "pins.watch" take it now.
+        pub can_control: bool,
+        pub can_measure: bool,
+        pub can_make_a_wave: bool,
     }
 
     impl Write for PinsLookResultHole {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.number));
             to.number(2, self.does as u64);
+            to.number(3, u64::from(self.can_control));
+            to.number(4, u64::from(self.can_measure));
+            to.number(5, u64::from(self.can_make_a_wave));
+        }
+    }
+
+    /// How long the pin stayed at one level, until a change.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct PinsWatchResultStay {
+        pub us: u32,
+    }
+
+    impl Write for PinsWatchResultStay {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.us));
         }
     }
 
@@ -8209,6 +8510,8 @@ pub mod oxi {
         ComputerClick(ComputerClick),
         ComputerKeepAwake(ComputerKeepAwake),
         MeetingPress(MeetingPress<'a>),
+        ComputerRead,
+        ComputerLeave,
         PinsLook,
         PinsSet(PinsSet<'a>),
         PinsPower(PinsPower),
@@ -8218,8 +8521,10 @@ pub mod oxi {
         ChipsRead(ChipsRead),
         ChipsWrite(ChipsWrite<'a>),
         SfpRead,
-        DoorRead,
+        DoorRead(DoorRead),
         ModulesLook,
+        SerialWrite(SerialWrite<'a>),
+        SerialRead(SerialRead),
         SettingsList(SettingsList<'a>),
         SettingsGet(SettingsGet<'a>),
         SettingsSet(SettingsSet<'a>),
@@ -8406,6 +8711,14 @@ pub mod oxi {
                 224 => Self::ComputerClick(value.message()?),
                 225 => Self::ComputerKeepAwake(value.message()?),
                 226 => Self::MeetingPress(value.message()?),
+                227 => {
+                    value.nothing()?;
+                    Self::ComputerRead
+                }
+                228 => {
+                    value.nothing()?;
+                    Self::ComputerLeave
+                }
                 240 => {
                     value.nothing()?;
                     Self::PinsLook
@@ -8424,14 +8737,13 @@ pub mod oxi {
                     value.nothing()?;
                     Self::SfpRead
                 }
-                249 => {
-                    value.nothing()?;
-                    Self::DoorRead
-                }
+                249 => Self::DoorRead(value.message()?),
                 250 => {
                     value.nothing()?;
                     Self::ModulesLook
                 }
+                251 => Self::SerialWrite(value.message()?),
+                252 => Self::SerialRead(value.message()?),
                 260 => Self::SettingsList(value.message()?),
                 261 => Self::SettingsGet(value.message()?),
                 262 => Self::SettingsSet(value.message()?),
@@ -9259,10 +9571,12 @@ pub mod oxi {
         ComputerClick(ComputerClickResult),
         ComputerKeepAwake(ComputerKeepAwakeResult),
         MeetingPress,
+        ComputerRead(ComputerReadResult<'a>),
+        ComputerLeave,
         PinsLook(PinsLookResult<'a>),
         PinsSet(PinsSetResult),
         PinsPower(PinsPowerResult),
-        PinsWatch(PinsWatchResult),
+        PinsWatch(PinsWatchResult<'a>),
         SerialOpen(SerialOpenResult),
         ChipsFind(ChipsFindResult<'a>),
         ChipsRead(ChipsReadResult<'a>),
@@ -9270,6 +9584,8 @@ pub mod oxi {
         SfpRead(SfpReadResult<'a>),
         DoorRead(DoorReadResult<'a>),
         ModulesLook(ModulesLookResult),
+        SerialWrite(SerialWriteResult<'a>),
+        SerialRead(SerialReadResult<'a>),
         BatteryRead(BatteryReadResult),
         CardRead(CardReadResult<'a>),
         CardRelease(CardReleaseResult),
@@ -9303,7 +9619,7 @@ pub mod oxi {
         LogRead(LogReadResult<'a>),
         LightSet,
         VibrationSet,
-        SoundPlay(SoundPlayResult),
+        SoundPlay(SoundPlayResult<'a>),
         KeysFollow(KeysFollowResult<'a>),
         DisplayTest(DisplayTestResult),
         RadioListen(RadioListenResult),
@@ -9365,6 +9681,8 @@ pub mod oxi {
                 Self::ComputerClick(message) => (224, message),
                 Self::ComputerKeepAwake(message) => (225, message),
                 Self::MeetingPress => (226, &Nothing),
+                Self::ComputerRead(message) => (227, message),
+                Self::ComputerLeave => (228, &Nothing),
                 Self::PinsLook(message) => (240, message),
                 Self::PinsSet(message) => (241, message),
                 Self::PinsPower(message) => (242, message),
@@ -9376,6 +9694,8 @@ pub mod oxi {
                 Self::SfpRead(message) => (248, message),
                 Self::DoorRead(message) => (249, message),
                 Self::ModulesLook(message) => (250, message),
+                Self::SerialWrite(message) => (251, message),
+                Self::SerialRead(message) => (252, message),
                 Self::BatteryRead(message) => (268, message),
                 Self::CardRead(message) => (269, message),
                 Self::CardRelease(message) => (270, message),
@@ -9664,6 +9984,8 @@ pub mod oxi {
         ComputerClick,
         ComputerKeepAwake,
         MeetingPress,
+        ComputerRead,
+        ComputerLeave,
         PinsLook,
         PinsSet,
         PinsPower,
@@ -9675,6 +9997,8 @@ pub mod oxi {
         SfpRead,
         DoorRead,
         ModulesLook,
+        SerialWrite,
+        SerialRead,
         SettingsList,
         SettingsGet,
         SettingsSet,
@@ -9826,6 +10150,8 @@ pub mod oxi {
                 Self::ComputerClick => "computer.click",
                 Self::ComputerKeepAwake => "computer.keep_awake",
                 Self::MeetingPress => "meeting.press",
+                Self::ComputerRead => "computer.read",
+                Self::ComputerLeave => "computer.leave",
                 Self::PinsLook => "pins.look",
                 Self::PinsSet => "pins.set",
                 Self::PinsPower => "pins.power",
@@ -9837,6 +10163,8 @@ pub mod oxi {
                 Self::SfpRead => "sfp.read",
                 Self::DoorRead => "door.read",
                 Self::ModulesLook => "modules.look",
+                Self::SerialWrite => "serial.write",
+                Self::SerialRead => "serial.read",
                 Self::SettingsList => "settings.list",
                 Self::SettingsGet => "settings.get",
                 Self::SettingsSet => "settings.set",
@@ -9950,6 +10278,7 @@ pub mod oxi {
                 | Self::LoginRead
                 | Self::BadusbCheck
                 | Self::BadusbLayouts
+                | Self::ComputerRead
                 | Self::PinsLook
                 | Self::ModulesLook
                 | Self::SettingsList
@@ -9988,6 +10317,7 @@ pub mod oxi {
                 | Self::ChipsRead
                 | Self::SfpRead
                 | Self::DoorRead
+                | Self::SerialRead
                 | Self::IbuttonSearch
                 | Self::SubghzListen
                 | Self::KeysFollow
@@ -10065,10 +10395,12 @@ pub mod oxi {
                 | Self::ComputerClick
                 | Self::ComputerKeepAwake
                 | Self::MeetingPress
+                | Self::ComputerLeave
                 | Self::PinsSet
                 | Self::PinsPower
                 | Self::SerialOpen
                 | Self::ChipsWrite
+                | Self::SerialWrite
                 | Self::TagUse
                 | Self::RfidSend
                 | Self::RadioSend
@@ -10124,6 +10456,8 @@ pub mod oxi {
                 Self::ComputerClick => Some(3600000),
                 Self::ComputerKeepAwake => Some(43200000),
                 Self::MeetingPress => Some(70000),
+                Self::ComputerRead => Some(5000),
+                Self::ComputerLeave => Some(10000),
                 Self::PinsLook => Some(5000),
                 Self::PinsSet => Some(3600000),
                 Self::PinsPower => Some(5000),
@@ -10135,6 +10469,8 @@ pub mod oxi {
                 Self::SfpRead => Some(10000),
                 Self::DoorRead => Some(60000),
                 Self::ModulesLook => Some(5000),
+                Self::SerialWrite => Some(600000),
+                Self::SerialRead => Some(600000),
                 Self::BatteryRead => Some(5000),
                 Self::CardRead => Some(5000),
                 Self::CardRelease => Some(10000),
@@ -10258,6 +10594,8 @@ pub mod oxi {
                 Self::ComputerClick(_) => Operation::ComputerClick,
                 Self::ComputerKeepAwake(_) => Operation::ComputerKeepAwake,
                 Self::MeetingPress(_) => Operation::MeetingPress,
+                Self::ComputerRead => Operation::ComputerRead,
+                Self::ComputerLeave => Operation::ComputerLeave,
                 Self::PinsLook => Operation::PinsLook,
                 Self::PinsSet(_) => Operation::PinsSet,
                 Self::PinsPower(_) => Operation::PinsPower,
@@ -10267,8 +10605,10 @@ pub mod oxi {
                 Self::ChipsRead(_) => Operation::ChipsRead,
                 Self::ChipsWrite(_) => Operation::ChipsWrite,
                 Self::SfpRead => Operation::SfpRead,
-                Self::DoorRead => Operation::DoorRead,
+                Self::DoorRead(_) => Operation::DoorRead,
                 Self::ModulesLook => Operation::ModulesLook,
+                Self::SerialWrite(_) => Operation::SerialWrite,
+                Self::SerialRead(_) => Operation::SerialRead,
                 Self::SettingsList(_) => Operation::SettingsList,
                 Self::SettingsGet(_) => Operation::SettingsGet,
                 Self::SettingsSet(_) => Operation::SettingsSet,

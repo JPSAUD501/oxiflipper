@@ -2,13 +2,18 @@
 
 //! What a serial output said, as text that can be read: without the colors and the other codes of a terminal.
 
-/// How much of it stays, in bytes. An area of the device has room for not much more.
 use oxiflipper_ui::Stays;
+
+/// How much of it stays, in bytes. An area of the device has room for not much more.
 pub(crate) const MOST: usize = 2560;
+/// While a program talks, the end of it has what goes out and what comes back, as it is.
+pub(crate) const LENT: usize = 1024;
 
 #[derive(Stays)]
 pub(crate) struct Log {
+    /// Up to [`Self::room`] it is text.
     text: [u8; MOST],
+    room: usize,
     count: usize,
     /// The bytes of the lines that are gone from the start.
     pub dropped: usize,
@@ -32,13 +37,31 @@ enum Code {
 
 impl Log {
     pub const fn new() -> Self {
-        Self { text: [0; MOST], count: 0, dropped: 0, code: Code::None, letter: [0; 4], has: 0 }
+        Self { text: [0; MOST], room: MOST, count: 0, dropped: 0, code: Code::None, letter: [0; 4], has: 0 }
     }
 
     pub fn text(&self) -> &str {
         let text = self.text.get(..self.count).unwrap_or_default();
         // Only whole letters go in, and only whole lines go out.
         core::str::from_utf8(text).unwrap_or_default()
+    }
+
+    /// One that is empty, with its end for a program.
+    pub const fn lending() -> Self {
+        Self { room: MOST - LENT, ..Self::new() }
+    }
+
+    pub fn lent(&self) -> &[u8] {
+        self.text.get(self.room..).unwrap_or_default()
+    }
+
+    pub fn lent_mut(&mut self) -> &mut [u8] {
+        self.text.get_mut(self.room..).unwrap_or_default()
+    }
+
+    /// The program is done, and all of it is for text again.
+    pub fn take_back(&mut self) {
+        self.room = MOST;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -97,12 +120,13 @@ impl Log {
     }
 
     fn push(&mut self, text: &str) {
-        if self.count + text.len() > MOST {
+        if self.count + text.len() > self.room {
             self.drop_lines();
         }
-        if let Some(place) = self.text.get_mut(self.count..self.count + text.len()) {
+        let end = self.count + text.len();
+        if let Some(place) = self.text.get_mut(self.count..end).filter(|_| end <= self.room) {
             place.copy_from_slice(text.as_bytes());
-            self.count += text.len();
+            self.count = end;
         }
     }
 

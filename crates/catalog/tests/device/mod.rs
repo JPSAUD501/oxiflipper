@@ -7,7 +7,7 @@ use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_pretend::Heap;
 use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, ScreenRow};
-use oxiflipper_ui::{Condition, Date, Ending, Language, Order, Settings, Shell, Ticket, Told, Yes};
+use oxiflipper_ui::{Beside, Condition, Date, Ending, Language, Order, Settings, Shell, Ticket, Told, Yes};
 
 pub type System = oxiflipper_catalog::System<Heap>;
 #[allow(
@@ -80,6 +80,20 @@ impl Device {
     fn whole(&mut self, order: Order<Ticket>) -> Order<Work> {
         self.part = order.work.part.part;
         self.shell.whole(order).expect("its screen is on")
+    }
+
+    /// What is to go on beside the screen.
+    #[allow(dead_code, reason = "see `order`")]
+    pub fn order_beside(&mut self, begin: impl FnMut(Beside, &Ticket) -> Option<u32>) -> Option<Order<Work>> {
+        let order = self.shell.order_beside(begin)?;
+        Some(self.whole(order))
+    }
+
+    /// Another value for a work that goes on.
+    #[allow(dead_code, reason = "see `order`")]
+    pub fn change(&mut self, number: u32) -> Option<Order<Work>> {
+        let order = self.shell.change(number)?;
+        Some(self.whole(order))
     }
 
     /// The link takes what a program asks for.

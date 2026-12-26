@@ -43,7 +43,7 @@ pub use card::Card;
 pub use chip::{Chip, Em4305, T5577};
 pub use clock::Clock;
 pub use coil::{Coil, Write};
-pub use computer::{Computer, Told};
+pub use computer::{Computer, Other, Told};
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
 pub use machine::Machine;

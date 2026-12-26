@@ -20,7 +20,7 @@ use oxiflipper_protocol::{
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
         ActorWay, Effect, EventsFollowResult, HeardMessage, HelloResult, HistoryReadResult, HistoryReadResultEntry,
-        JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, Reply, Request, SaidMessage,
+        JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, RadioUsed, Reply, Request, SaidMessage,
     },
     pb::{CommandStatus, HeardMain, HeardMainContent, OXI, STORAGE_WRITE_REQUEST, SaidMainContent},
     read, system,
@@ -1207,6 +1207,27 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         Ok(Heard::Done)
     }
 
+    /// Why a test that takes the cable or the Bluetooth radio may not begin: whoever asks is there and would not come back
+    /// to it, or another program is.
+    fn cuts_off(&self, index: usize, request: &Request<'_>) -> Option<ProblemCode> {
+        // What sends ends with the connection of who asked for it, so nobody can wait for the rest of that.
+        let (way, comes_back) = match request {
+            Request::UsbSet(asked) => (ActorWay::Usb, asked.lasts_ms > 0),
+            Request::CardFollow(_) => (ActorWay::Usb, false),
+            Request::RadioListen(asked) if asked.radio == RadioUsed::Bluetooth => {
+                (ActorWay::Bluetooth, asked.longest_ms > 0)
+            }
+            Request::RadioSend(asked) if asked.radio == RadioUsed::Bluetooth => (ActorWay::Bluetooth, false),
+            _ => return None,
+        };
+        let is_there = |session: &Session| session.is_open && !session.is_ending && session.way == way;
+        if is_there(&self.sessions[index]) && !comes_back {
+            return Some(ProblemCode::Invalid);
+        }
+        let mut others = self.sessions.iter().enumerate().filter(|(at, _)| *at != index);
+        others.any(|(_, session)| is_there(session)).then_some(ProblemCode::Busy)
+    }
+
     fn hear_ours(&mut self, index: usize, command_id: u32, request: Request<'_>) -> Result<Heard, Full> {
         let (Some(meaning), Some(operation)) = (catalog::of_ours(&request), request.operation()) else {
             return self.refuse(index, command_id, ProblemCode::Unsupported);
@@ -1220,6 +1241,9 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             May::Go => {}
             May::Later(heard) => return Ok(heard),
             May::No(code) => return self.refuse(index, command_id, code),
+        }
+        if let Some(code) = self.cuts_off(index, &request) {
+            return self.refuse(index, command_id, code);
         }
         if operation.longest_ms().is_some() {
             if let Some(job) = self.jobs.running() {
@@ -1366,8 +1390,10 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ChipsRead(_)
             | Request::ChipsWrite(_)
             | Request::SfpRead
-            | Request::DoorRead
+            | Request::DoorRead(_)
             | Request::ModulesLook
+            | Request::SerialWrite(_)
+            | Request::SerialRead(_)
             | Request::BadusbCheck(_)
             | Request::BadusbType(_)
             | Request::BadusbLayouts
@@ -1436,6 +1462,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ComputerClick(_)
             | Request::ComputerKeepAwake(_)
             | Request::MeetingPress(_)
+            | Request::ComputerRead
+            | Request::ComputerLeave
             | Request::TagFacts(_)
             | Request::TagSave(_)
             | Request::TagEdit(_)

@@ -17,10 +17,17 @@ use crate::Permit;
 ///
 /// A script that types has the same cable and the same radio, as [`Keyboard`](crate::Keyboard). One driver is behind both.
 /// What only rests here gives way to it at once, and a script that types is [`Link::InUse`].
+///
+/// Nobody asks the person what to close. When they open a remote, the driver ends what else has the cable or the radio,
+/// unless that breaks something, such as a card that a computer writes to. A program never takes anything away.
 pub trait Computer {
     /// Is there from now on, as this. The same as before changes nothing: the link stays, and so does what is down. That
     /// is also so when the role leaves the way open, whatever way the link has.
-    fn join(&self, role: &Role);
+    fn join(&self, role: &Role, by: Asker);
+
+    /// How it is for somebody who only looks, and joins nothing. None is when the device is no keyboard, and nothing else
+    /// has the cable or the radio either.
+    fn now(&self) -> Option<State>;
 
     /// How it is, as soon as that is something else than `known`.
     fn poll_state(&self, cx: &mut Context<'_>, known: Option<State>) -> Poll<State>;
@@ -43,6 +50,13 @@ pub trait Computer {
 pub const LETS_GO_AFTER: u32 = 50;
 /// In milliseconds. A person who goes from one remote to another does not wait for the link again.
 pub const LEAVES_AFTER: u32 = 5000;
+
+/// For whom the device is a keyboard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Asker {
+    Person,
+    Program,
+}
 
 /// What the device is to the computer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -81,7 +95,8 @@ pub enum Link {
     /// Nobody is there yet, and this is how they can come.
     Waits(Way),
     Here(Way),
-    /// Something else has the way that was chosen, or both of them.
+    /// Something else has the way that was chosen, or both of them, and does not give it up. The link goes on by itself
+    /// when that is over.
     InUse,
     /// There is no radio stack that we can use.
     NoRadio,
@@ -126,8 +141,8 @@ pub struct Remote<'p> {
 }
 
 impl<'p> Remote<'p> {
-    pub fn new(computer: &'p dyn Computer, role: &Role) -> Self {
-        computer.join(role);
+    pub fn new(computer: &'p dyn Computer, role: &Role, by: Asker) -> Self {
+        computer.join(role, by);
         Self { computer }
     }
 

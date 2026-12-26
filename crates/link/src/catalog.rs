@@ -227,8 +227,10 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::ChipsRead(_)
         | Request::ChipsWrite(_)
         | Request::SfpRead
-        | Request::DoorRead
-        | Request::ModulesLook => Area::Pins,
+        | Request::DoorRead(_)
+        | Request::ModulesLook
+        | Request::SerialWrite(_)
+        | Request::SerialRead(_) => Area::Pins,
         Request::BadusbCheck(_) | Request::BadusbType(_) | Request::BadusbLayouts => Area::Typing,
         Request::RegistersRead(_)
         | Request::MemoryRead
@@ -290,7 +292,9 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::ComputerPoint(_)
         | Request::ComputerClick(_)
         | Request::ComputerKeepAwake(_)
-        | Request::MeetingPress(_) => Area::Computer,
+        | Request::MeetingPress(_)
+        | Request::ComputerRead
+        | Request::ComputerLeave => Area::Computer,
         Request::InfraredFacts(_)
         | Request::InfraredSend(_)
         | Request::InfraredTry(_)
