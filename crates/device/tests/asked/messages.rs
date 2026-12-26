@@ -7,7 +7,7 @@ use oxiflipper_client::{
     pb_gui as gui, pb_property as property, pb_storage as storage, pb_system as system,
 };
 use oxiflipper_device::Messages;
-use oxiflipper_link::{Area, Areas, Asked, Link, MOST_PAIRINGS, Manners, Order, SessionId};
+use oxiflipper_link::{Area, Areas, Asked, Link, MOST_PAIRINGS, Manners, Order, SessionId, Ticket};
 use oxiflipper_protocol::oxi::ActorWay;
 use prost::Message as _;
 
@@ -101,6 +101,17 @@ impl Desk {
         }
     }
 
+    /// Hands one request over, and does nothing for it yet.
+    fn begin(&mut self, id: SessionId, content: Content) -> Ticket {
+        let main = Main { command_id: 9, content: Some(content), ..Default::default() };
+        self.link.feed(id, &main.encode_length_delimited_to_vec());
+        let Some(Order::Do { ticket, asked: Asked::Old(asked), .. }) = self.link.next(1_000) else {
+            panic!("no order")
+        };
+        assert!(run(self.messages.hear(ticket, &asked, false, &mut self.device, &mut self.files)));
+        ticket
+    }
+
     fn take(&mut self, id: SessionId) -> Vec<u8> {
         let mut bytes = Vec::new();
         let mut packet = [0; 64];
@@ -178,6 +189,10 @@ fn md5(path: &str) -> Content {
 
 fn stat(path: &str) -> Content {
     Content::StorageStatRequest(storage::StatRequest { path: path.into() })
+}
+
+fn unpack(from: &str, to: &str) -> Content {
+    Content::StorageTarExtractRequest(storage::TarExtractRequest { tar_path: from.into(), out_path: to.into() })
 }
 
 fn done() -> Result<Vec<Content>, Status> {
@@ -417,6 +432,30 @@ fn to_look_at_the_old_internal_memory_writes_nothing() {
     assert!(!desk.files.has(".int"));
     desk.write(id, "/int/x", &[b"1"]);
     assert_eq!(desk.files.read(".int/x").as_deref(), Some(&b"1"[..]));
+}
+
+#[test]
+fn an_archive_is_unpacked_and_the_answer_comes_at_the_end() {
+    let files = empty_card();
+    files.save("good.tar", b"apps/\napps/snake.fap\n");
+    files.save("broken.ths", b"apps/\n!\napps/snake.fap");
+    let mut desk = Desk::new(files.clone());
+    let (id, other) = (desk.connect(), desk.connect());
+    assert_eq!(desk.ask(id, unpack("/ext/good.tar", "/ext/new")), done());
+    assert_eq!(files.unpacked_into(), Some("/new".into()));
+    assert_eq!(desk.ask(id, unpack("/ext/broken.ths", "/ext/new")), Err(Status::ErrorStorageInternal));
+    assert_eq!(files.left_to_unpack(), 0, "the rest stays where it is");
+    assert_eq!(desk.ask(id, unpack("/ext/none.tar", "/ext/new")), Err(Status::ErrorStorageInvalidParameter));
+    assert_eq!(desk.ask(id, unpack("/ext/good.tar", "/ext/ação")), Err(Status::ErrorStorageInvalidName));
+
+    // Only one at a time, and the next has its turn when the program that asked is gone.
+    desk.begin(id, unpack("/ext/good.tar", "/ext/new"));
+    desk.begin(other, unpack("/ext/good.tar", "/ext/new"));
+    assert_eq!(desk.received(other)[0].command_status(), Status::ErrorStorageAlreadyOpen);
+    assert_eq!(desk.received(id)[0].command_status(), Status::Ok);
+    let ticket = desk.begin(id, unpack("/ext/good.tar", "/ext/new"));
+    desk.messages.abandon(ticket);
+    assert_eq!(desk.ask(other, unpack("/ext/good.tar", "/ext/new")), done());
 }
 
 #[test]

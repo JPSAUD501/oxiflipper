@@ -11,7 +11,7 @@ use oxiflipper_protocol::{
 use oxiflipper_storage::{Blocks, Error, File, Info, Place, Space, Storage};
 
 use crate::{
-    Card, Device, End, Failure, Moment, Path, Power, PowerDebug,
+    Card, Device, End, Failure, Moment, Path, Power, PowerDebug, Unpacked,
     facts::{self, Fact, Form, LONGEST_NAME, Paper},
     md5::Md5,
     part::{self, Part},
@@ -50,6 +50,19 @@ struct Slot {
     job: Option<(Ticket, Job)>,
     /// There can be a hidden file with the number of this slot.
     has_hidden: bool,
+    /// The card unpacks an archive for this one, until it is told to stop.
+    is_unpacking: bool,
+}
+
+impl Slot {
+    /// Stops it when its job is over, or when nobody waits for it any more.
+    async fn stop_unpacking<C: Card>(&mut self, card: &mut C) {
+        if self.is_unpacking && !matches!(self.job, Some((_, Job::Unpack))) {
+            card.stop_unpacking().await;
+            card.changed();
+            self.is_unpacking = false;
+        }
+    }
 }
 
 #[allow(clippy::large_enum_variant, reason = "each program has room for the largest one, and there is no heap")]
@@ -83,6 +96,7 @@ enum Job {
     },
     Delete(Remove),
     Sum(Sum),
+    Unpack,
 }
 
 /// How far the last part is that came of a file.
@@ -142,7 +156,7 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
     /// Build it where it stays, as with `StaticCell::init_with`.
     pub const fn new() -> Self {
         Self {
-            slots: [const { Slot { path: Path::EMPTY, job: None, has_hidden: false } }; SESSIONS],
+            slots: [const { Slot { path: Path::EMPTY, job: None, has_hidden: false, is_unpacking: false } }; SESSIONS],
             other: Path::EMPTY,
             room: [0; NAMES],
         }
@@ -170,7 +184,13 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
         }
         async move {
             let Some(index) = index else { return false };
-            let Slot { path, job: place, has_hidden } = &mut self.slots[index];
+            if let HeardMainContent::StorageTarExtractRequest(_) = asked {
+                for slot in &mut self.slots {
+                    slot.stop_unpacking(card).await;
+                }
+            }
+            let is_one_unpacked = self.slots.iter().any(|slot| slot.is_unpacking);
+            let Slot { path, job: place, has_hidden, is_unpacking } = &mut self.slots[index];
             let Some((_, job)) = place else { return false };
             let failed = |failure: Failure| Job::Say(Answer::Status(failure.status()));
             if let HeardMainContent::StorageWriteRequest(asked) = asked {
@@ -178,6 +198,15 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
                 if let Err(failure) = write(card, path, job, hidden, asked, has_more).await {
                     *job = failed(failure);
                 }
+                return true;
+            }
+            if let HeardMainContent::StorageTarExtractRequest(asked) = asked {
+                *job = if is_one_unpacked {
+                    Job::Say(Answer::Status(CommandStatus::ErrorStorageAlreadyOpen))
+                } else {
+                    unpack(card, path, &mut self.other, asked).await.unwrap_or_else(failed)
+                };
+                *is_unpacking |= matches!(job, Job::Unpack);
                 return true;
             }
             let result = match hear_about_files(card, path, &mut self.other, asked).await {
@@ -215,6 +244,7 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
                 part::forget(&mut *card.storage().await, hidden(index)).await;
                 slot.has_hidden = false;
             }
+            slot.stop_unpacking(card).await;
             let Some((ticket, job)) = &mut slot.job else { continue };
             let mut way = Way { link, ticket: *ticket, is_full: false };
             let is_over = match step(job, &mut slot.path, &mut self.room, &mut way, device, card).await {
@@ -360,6 +390,14 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
             return Ok(way.say(Fine, content, false));
         }
         Job::Sum(sum) => sum.step(&mut *card.storage().await, room).await?,
+        Job::Unpack => {
+            let status = match card.go_on_unpacking(room).await {
+                Unpacked::More | Unpacked::File(_) | Unpacked::Folder(_) => return Ok(false),
+                Unpacked::Done => CommandStatus::Ok,
+                Unpacked::Failed => CommandStatus::ErrorStorageInternal,
+            };
+            *job = Job::Say(Answer::Status(status));
+        }
     }
     Ok(false)
 }
@@ -555,6 +593,26 @@ async fn write<C: Card>(
     card.changed();
     *job = Job::Say(Answer::Status(CommandStatus::Ok));
     Ok(())
+}
+
+/// What the archive has is checked name by name as it comes out. Upstream checks only the folder.
+async fn unpack<C: Card>(
+    card: &mut C,
+    path: &mut Path,
+    other: &mut Path,
+    asked: &messages::TarExtractRequest<'_>,
+) -> Result<Job, Failure> {
+    if !asked.out_path.is_ascii() {
+        return Err(Failure::BadName);
+    }
+    path.set(asked.tar_path)?;
+    other.set(asked.out_path)?;
+    other.prepare(&mut *card.storage().await).await?;
+    Ok(if card.unpack(path.on_card(), other.on_card()).await {
+        Job::Unpack
+    } else {
+        Job::Say(Answer::Status(CommandStatus::ErrorStorageInvalidParameter))
+    })
 }
 
 type Heard = Result<Option<Job>, Failure>;

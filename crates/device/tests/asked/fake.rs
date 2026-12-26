@@ -24,6 +24,8 @@ pub struct Files {
     pub ram: Ram,
     pub changes: Rc<Cell<u32>>,
     unpacked: Rc<RefCell<VecDeque<String>>>,
+    /// The folder where the last archive went.
+    into: Rc<RefCell<Option<String>>>,
 }
 
 impl Files {
@@ -31,7 +33,13 @@ impl Files {
         let ram = Ram::new(image);
         let mut storage = Storage::new(ram.clone());
         run(storage.mount()).expect("a card");
-        Self { storage: Rc::new(RefCell::new(storage)), ram, changes: Rc::default(), unpacked: Rc::default() }
+        Self {
+            storage: Rc::new(RefCell::new(storage)),
+            ram,
+            changes: Rc::default(),
+            unpacked: Rc::default(),
+            into: Rc::default(),
+        }
     }
 
     pub fn get(&self) -> RefMut<'_, Storage<Ram>> {
@@ -54,6 +62,14 @@ impl Files {
         let mut content = vec![0; file.size() as usize];
         assert_eq!(run(storage.read(&mut file, 0, &mut content)), Ok(content.len()));
         Some(content)
+    }
+
+    pub fn unpacked_into(&self) -> Option<String> {
+        self.into.borrow().clone()
+    }
+
+    pub fn left_to_unpack(&self) -> usize {
+        self.unpacked.borrow().len()
     }
 
     pub fn has(&self, path: &str) -> bool {
@@ -90,7 +106,8 @@ impl Card for Files {
     }
 
     /// An archive here is a text with what is in it. A folder ends with a stroke, and `!` is where it is broken.
-    async fn unpack(&mut self, archive: &str, _: &str) -> bool {
+    async fn unpack(&mut self, archive: &str, folder: &str) -> bool {
+        *self.into.borrow_mut() = Some(folder.into());
         let Some(names) = self.read(archive) else { return false };
         *self.unpacked.borrow_mut() = String::from_utf8(names).expect("names").lines().map(Into::into).collect();
         true

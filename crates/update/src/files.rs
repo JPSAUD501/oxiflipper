@@ -147,7 +147,7 @@ struct PutBack {
 }
 
 /// Where a file waits until it is whole.
-const HALF: &str = "update/.new/half";
+pub(crate) const HALF: &str = "update/.new/half";
 
 impl<F: Files> Sink<F> for PutBack {
     async fn take(&mut self, files: &mut F, event: Event<'_>) -> Result<(), Reason> {
@@ -237,7 +237,7 @@ async fn sum_of<F: Files>(files: &mut F, path: &str, work: &mut Workspace) -> Re
     }
 }
 
-async fn make_folder<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
+pub(crate) async fn make_folder<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
     match files.make_folder(path).await {
         Ok(()) | Err(Error::Exists) => Ok(()),
         Err(error) => Err(Reason::writing(error)),
@@ -245,7 +245,7 @@ async fn make_folder<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> 
 }
 
 /// Makes the folders that something is in.
-async fn make_folders<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
+pub(crate) async fn make_folders<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
     for (at, _) in path.match_indices('/') {
         make_folder(files, &path[..at]).await?;
     }
@@ -254,7 +254,7 @@ async fn make_folders<F: Files>(files: &mut F, path: &str) -> Result<(), Reason>
 
 /// Deletes a folder if nothing is in it, and then those that it was in. A list names a folder before what is in it, so
 /// the outer ones only become empty after their own turn.
-async fn delete_empty<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
+pub(crate) async fn delete_empty<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
     let mut path = path;
     loop {
         // The person can have a file there now.

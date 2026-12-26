@@ -120,6 +120,11 @@ impl Unpacker {
         Self { packing, at: 0 }
     }
 
+    /// Where in the window the next bytes come.
+    pub(crate) const fn place(&self) -> usize {
+        self.at
+    }
+
     /// Takes from the start of `input` what it needs for the next bytes. When it gives none, it took everything.
     pub(crate) fn next<'w>(
         &mut self,

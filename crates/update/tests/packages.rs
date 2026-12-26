@@ -11,7 +11,9 @@ use oxiflipper_bundle::{archive, dfu, gzip};
 use oxiflipper_pretend::run as finish;
 use oxiflipper_rescue::{Crc, PAGE, PackageReader, Page};
 use oxiflipper_storage::Storage;
-use oxiflipper_update::{Checked, Device, Part, Problem, Reason, Step, Unpacker, Workspace, check};
+use oxiflipper_update::{
+    Checked, Device, Extracted, Extracting, Part, Problem, Reason, Step, Unpacker, Workspace, check,
+};
 use proptest::prelude::*;
 
 type Files = BTreeMap<String, Vec<u8>>;
@@ -353,6 +355,51 @@ fn the_files_of_a_package_of_momentum_go_where_it_puts_them() {
         assert_eq!(card.file(deep), Some(Vec::new()));
         assert!(card.file("Manifest").is_some_and(|list| list.starts_with(b"V:0\nT:1766620800\n")));
         assert_eq!(card.names("update"), Vec::<String>::new());
+    }
+}
+
+/// Everything that comes out of an archive, with a stroke after a folder.
+fn extract(flipper: &Flipper, archive: &str, folder: &str) -> Result<Vec<String>, Reason> {
+    let mut storage = Storage::new(flipper.card.clone());
+    let (mut work, mut name) = (Box::new(Workspace::new()), [0; 100]);
+    finish(async {
+        storage.mount().await.expect("a card");
+        let mut names = Vec::new();
+        let mut extracting = Extracting::open(&mut storage, archive, folder).await?;
+        let result = loop {
+            let (length, end) = match extracting.step(&mut storage, &mut work, &mut name).await {
+                Ok(Extracted::More) => continue,
+                Ok(Extracted::File(length)) => (length, ""),
+                Ok(Extracted::Folder(length)) => (length, "/"),
+                Ok(Extracted::Done) => break Ok(names),
+                Err(reason) => break Err(reason),
+            };
+            names.push(format!("{}{end}", str::from_utf8(&name[..length]).expect("text")));
+        };
+        storage.unmount().await.expect("a card");
+        result
+    })
+}
+
+#[test]
+fn an_archive_goes_piece_by_piece_into_the_folder_that_was_asked_for_and_not_out_of_it() {
+    let flipper = Flipper::new(&ours(2, PAGE));
+    let card = &flipper.card;
+    card.put("resources.ths", &momentum("resources.ths"));
+    card.put("new/apps/Games/snake.fap", b"an old one");
+    card.put("new/mine.txt", b"mine");
+    let names = extract(&flipper, "/resources.ths", "/new").expect("all of it");
+    assert!(names.contains(&"apps/Games/".into()) && names.contains(&"apps/Games/snake.fap".into()), "{names:?}");
+    assert_eq!(card.file("new/apps/Games/snake.fap").map(|bytes| bytes.len()), Some(5000));
+    assert_eq!(card.file("new/infrared/assets/tv.ir").map(|bytes| bytes.len()), Some(1800));
+    assert_eq!(card.file("new/mine.txt"), Some(b"mine".into()));
+    assert_eq!(card.names(""), ["resources.ths", "new"], "nothing is left beside it");
+
+    for name in ["../out.txt", "/out.txt", "a/../../out.txt", "a:b"] {
+        let files = [("in.txt".into(), Some(b"in".to_vec())), (name.into(), Some(b"out".to_vec()))];
+        card.put("bad.tar", &archive(&files));
+        assert_eq!(extract(&flipper, "bad.tar", "there"), Err(Reason::Damaged), "{name}");
+        assert_eq!((card.names("there"), card.file("out.txt")), (vec!["in.txt".into()], None));
     }
 }
 
