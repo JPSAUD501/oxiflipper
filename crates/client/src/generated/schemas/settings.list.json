@@ -1,0 +1,67 @@
+{
+  "name": "settings.list",
+  "description": "Lists the settings of the device and of its areas, a few at a time.",
+  "effect": "READS",
+  "isPlanned": true,
+  "tool": "settings_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "page": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Only those of one screen, such as \"settings.display\". Empty for all of them."
+      },
+      "after": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many to leave out: `next` of the answer before."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "settings": {
+        "type": "array",
+        "maxItems": 6,
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "maxLength": 48,
+              "description": "Such as \"display.light\"."
+            },
+            "words": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "What the person reads, in English."
+            },
+            "value": {
+              "type": "string",
+              "maxLength": 48
+            }
+          },
+          "required": [
+            "key",
+            "words",
+            "value"
+          ]
+        }
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Give it as `after` to read on. 0 when there are no more."
+      }
+    },
+    "required": [
+      "settings",
+      "next"
+    ]
+  }
+}

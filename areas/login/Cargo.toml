@@ -8,6 +8,12 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-app.workspace = true
+oxiflipper-design.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ui.workspace = true
 
 [lints]

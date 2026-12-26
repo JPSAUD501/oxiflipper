@@ -392,7 +392,8 @@ class Signals(Trial):
     def hear_cards(self, demodulation: str) -> None:
         self.trace_starts = self.trace.stat().st_size
         self.touch("ok")
-        self.until(lambda _: self.look_at("rfid", "field") != "off", "the field")
+        # The keys that were pressed before it go first, so it has no time of its own.
+        self.touch_until(lambda: self.look_at("rfid", "field") != "off", "the start of the field", "up", "left")
         start = self.pass_time(100)
         hertz, duty = (125_000, 0.5) if demodulation == "ASK" else (62_500, 0.25)
         field, wave = self.look_at("rfid", "field"), self.played(1)[-1]

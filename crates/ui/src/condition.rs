@@ -2,9 +2,10 @@
 
 //! What the device knows about itself, and the line at the top that says it.
 
-use oxiflipper_design::{Battery, Line, Mark, Status, Text};
+use oxiflipper_design::{Battery, Ground, Line, Status, Text};
 
 use crate::{
+    beside::Marks,
     settings::Settings,
     words::{Both, Language},
 };
@@ -100,14 +101,20 @@ impl Condition {
         self.half.map_or("", Half::words)
     }
 
-    pub fn status(&self, settings: &Settings) -> Status<'_> {
-        let marks: &[Mark] = if settings.sound == Some(false) { &[Mark::Silent] } else { &[] };
+    pub fn status<'a>(&'a self, settings: &Settings, marks: &'a Marks) -> Status<'a> {
+        let line = &settings.line;
         let battery = Battery {
             charge: self.battery,
             is_charging: self.charging,
             is_limited: self.is_limited,
-            ..Battery::default()
+            gauge: line.battery,
         };
-        Status { time: self.time.as_str(), battery, marks, ..Status::default() }
+        let ground = match (line.dark_band, line.frame) {
+            (true, _) => Ground::Dark,
+            (false, true) => Ground::Framed,
+            (false, false) => Ground::Plain,
+        };
+        let time = if line.clock { self.time.as_str() } else { "" };
+        Status { time, battery, marks: marks.all(), ground }
     }
 }

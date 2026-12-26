@@ -1,0 +1,49 @@
+{
+  "name": "sound.play",
+  "description": "Plays a tune or a tone. It is refused while a setting keeps the device silent.",
+  "effect": "CHANGES",
+  "longestMs": 300000,
+  "isPlanned": true,
+  "tool": "test",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "tune": {
+        "type": "string",
+        "maxLength": 256,
+        "description": "In RTTTL, such as \"Scale:d=8,o=5,b=140:c,d,e,f,g\". Without one it is a tone."
+      },
+      "hertz": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "From 100 to 10000."
+      },
+      "lasts_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "volume": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In percent. 0 is for that of the settings."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "lasts_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "lasts_ms"
+    ]
+  }
+}

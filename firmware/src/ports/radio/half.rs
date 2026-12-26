@@ -4,7 +4,7 @@ use core::task::{Context, Poll};
 
 use embassy_time::{Duration, Instant};
 use oxiflipper_cc1101::{self as cc1101, Board, Direct, Payload, Radio, Station, Strength, Trouble, Tuner};
-use oxiflipper_ports::{Ear, Emitter, Gone, LONGEST_PACKET, Late, Limits, Meter, Packet, Unheard};
+use oxiflipper_ports::{Ear, Emitter, LONGEST_PACKET, Late, Limits, Meter, Packet, Unheard, packets::Gone};
 use oxiflipper_signal::{Carrier, Pulse};
 
 use super::{Law, barred};

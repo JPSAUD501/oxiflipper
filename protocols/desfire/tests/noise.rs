@@ -14,6 +14,8 @@ use proptest::prelude::*;
 
 const ROOM: usize = 4096;
 const NAMES: [&str; 3] = ["two applications", "a long file", "records"];
+/// Everything that is asked after the version.
+const QUESTIONS: [u8; 10] = [0x6E, 0x45, 0x64, 0x6A, 0x5A, 0x6F, 0xF5, 0xBD, 0x6C, 0xBB];
 
 fn harm() -> impl Strategy<Value = Harm> {
     prop_oneof![Just(Harm::Lose), Just(Harm::Break), (0..2100_usize).prop_map(Harm::Flip)]
@@ -124,11 +126,25 @@ impl Application for Stubborn {
 
 /// It refuses, or it has nothing there or too much, or it is silent.
 fn stubborn() -> impl Strategy<Value = BTreeMap<u8, Option<Vec<u8>>>> {
-    let command = prop::sample::select(&[0x6E, 0x45, 0x64, 0x6A, 0x5A, 0x6F, 0xF5, 0xBD, 0x6C, 0xBB]);
+    let command = prop::sample::select(&QUESTIONS);
     let refuses = prop::sample::select(&[0xAE, 0x9D, 0x1C]).prop_map(|status| Some(vec![status]));
     let gives = (0..100_usize).prop_map(|count| Some(vec![0; count + 1]));
     let says = prop_oneof![3 => refuses, 1 => Just(Some(vec![0])), 1 => gives, 1 => Just(None)];
     prop::collection::btree_map(command, says, 0..5)
+}
+
+#[test]
+fn an_answer_that_never_comes_is_missed() {
+    for (name, question) in NAMES.into_iter().flat_map(|name| QUESTIONS.map(|question| (name, question))) {
+        let case = case(name);
+        if !case.all("says").any(|line| line.starts_with(&format!("{question:02X}"))) {
+            continue;
+        }
+        let mut card = chip(NUMBER, Stubborn { card: Script::of(&case), says: [(question, None)].into() });
+        let read = read(&mut [&mut card], &mut [0; ROOM], 20_000, |_| Harm::None);
+        assert!(!read.is_whole, "{name}, {question:02X}");
+        check(name, &read, ROOM).expect("the rest is as it was");
+    }
 }
 
 proptest! {

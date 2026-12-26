@@ -1,0 +1,123 @@
+{
+  "name": "subghz.listen",
+  "description": "Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a few times, close to the Flipper.",
+  "effect": "LISTENS",
+  "longestMs": 120000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "frequency": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In hertz, such as 433920000. 0 for the one that the person has set."
+      },
+      "modulation": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "Such as \"AM650\" or \"FM476\". Empty for the one that the person has set."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "signal": {
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+          },
+          "bits": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "key": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 12,
+            "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+          },
+          "frequency": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "In hertz."
+          },
+          "modulation": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"AM650\". Empty for one that was made for this file."
+          },
+          "pulse": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "The length of a short pulse, in microseconds, where the remote does not always have the same."
+          },
+          "maker": {
+            "type": "string",
+            "maxLength": 31,
+            "description": "Who made the remote, where that is known."
+          },
+          "serial": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "What tells this remote from others of its kind: the last 32 bits of it."
+          },
+          "button": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "is_rolling": {
+            "type": "boolean",
+            "description": "The code is another one with each press. `counter` says how far it is, when it can be read."
+          },
+          "has_counter": {
+            "type": "boolean"
+          },
+          "counter": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "milliseconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How long a recording is, and how much is in it."
+          },
+          "pulses": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        },
+        "required": [
+          "protocol",
+          "bits",
+          "key",
+          "frequency",
+          "modulation",
+          "pulse",
+          "maker",
+          "serial",
+          "button",
+          "is_rolling",
+          "has_counter",
+          "counter",
+          "milliseconds",
+          "pulses"
+        ]
+      }
+    }
+  }
+}

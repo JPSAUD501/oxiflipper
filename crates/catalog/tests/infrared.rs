@@ -4,16 +4,17 @@
 //! are pretend ones, and all else is what runs on the device.
 
 use oxiflipper_area_files as files;
+use oxiflipper_area_home as home;
 use oxiflipper_area_infrared::{self as infrared, How, Opening, What};
 use oxiflipper_catalog::{Found, Held, System, Work};
-use oxiflipper_design::{HOLD, Key, Line, Turn};
+use oxiflipper_design::{HOLD, Key, Line, Text, Turn};
 use oxiflipper_files::{Place, parts};
 use oxiflipper_infrared::{Decoder, Message, Protocol, Raw, SILENCE, Signal, SignalReader, name};
 use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, ScreenContent, ScreenSays, SignalSend, SignalSendResult,
 };
 use oxiflipper_signal::{Decoder as _, Level, Pulse, Repeat};
-use oxiflipper_ui::{App as _, By, Ending, Language, OPEN, Order, Permit, Rooms, Told, Work as _};
+use oxiflipper_ui::{App as _, By, Ending, Language, OPEN, Order, Permit, Rooms, SdCard, Target, Told, Work as _};
 
 mod device;
 
@@ -206,15 +207,29 @@ impl World {
         let held = self.rooms.of(order.place);
         let work = match &order.work {
             Work::Infrared(work) => work,
-            Work::Files(files::Work::List { folder }) => {
+            // Where a person who uses remotes begins.
+            Work::Home(_) => {
+                let target = Target::Place(Text::of("infrared"));
+                for found in [home::Found::Row { index: 0, target, is_there: true }, home::Found::Count(1)] {
+                    shell.tell(order.number, Told::Found(Found::Home(found)));
+                }
+                return ended(Ok(()));
+            }
+            Work::Files(files::Work::List { folder, show, .. }) => {
                 let there: &[_] = match folder.as_str() {
                     _ if !self.has_card => return ended(Err(ProblemCode::NoCard)),
                     "/ext/infrared" => &[("TV.ir", false), ("notes.txt", false), ("attic", true), (".draft.ir", false)],
                     "/ext/infrared/attic" => &[],
                     _ => return ended(Err(ProblemCode::NotFound)),
                 };
-                for (name, is_folder) in there.iter().take(most) {
-                    let found = files::Found { name: Line::of(name), is_folder: *is_folder };
+                let is_shown =
+                    |(name, is_folder): &&(&str, bool)| *is_folder || (show.files.have(name) && !name.starts_with('.'));
+                let mut rows: Vec<_> = there.iter().filter(is_shown).collect();
+                rows.sort_by_key(|(_, is_folder)| !is_folder);
+                let window = files::Found::Window { first: 0, total: rows.len(), at: 0 };
+                shell.tell(order.number, Told::Found(Found::Files(window)));
+                for (name, is_folder) in rows.into_iter().take(most) {
+                    let found = files::Found::Row { name: Line::of(name), is_folder: *is_folder, id: 0 };
                     shell.tell(order.number, Told::Found(Found::Files(found)));
                 }
                 return is_whole.then_some(Ending::Done);
@@ -272,14 +287,16 @@ impl World {
 impl Port {
     fn new() -> Self {
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
-        Self { device, world: World::new() }
+        let mut port = Self { device, world: World::new() };
+        port.wait(500);
+        port
     }
 
     /// Where a person has learned two keys of a TV, and still listens.
     fn learning() -> Self {
         let mut port = Self::new();
-        // The menu, the remotes, and a TV.
-        port.press(&[Key::Ok, Key::Ok, Key::Ok]);
+        // The favorite, and a TV.
+        port.press(&[Key::Ok, Key::Ok]);
         port.hear("test_kaseikyo decoder_input1");
         port.hear("test_kaseikyo decoder_input2");
         assert_eq!((port.device.screen().as_str(), port.rows_chosen()), ("infrared.learn", 2));
@@ -393,7 +410,7 @@ fn the_keys_of_the_device_are_those_of_a_saved_remote() {
     assert_eq!(lengths[1..6], [500, 600, 500, 700, 500]);
     assert!(port.world.sent.iter().all(|sent| sent.by == By::Person));
     port.press(&[Key::Back, Key::Back]);
-    assert_eq!(port.device.screen(), "home.dolphin");
+    assert_eq!(port.device.screen(), "home.favorites");
 }
 
 #[test]
@@ -427,14 +444,14 @@ fn a_program_uses_the_same_remote() {
     assert!(port.ask(TV, "Nobody").is_ok());
     port.run();
     assert_eq!(port.device.screen(), "infrared.problem");
-    assert_eq!(port.ask("/ext/subghz/Gate.sub", ""), Err(ProblemCode::Invalid));
+    assert_eq!(port.ask("/ext/nfc/Card.nfc", ""), Err(ProblemCode::Invalid));
 }
 
 #[test]
 fn a_remote_is_learned_key_by_key() {
     let mut port = Port::new();
-    // The menu, the remotes, and a TV.
-    port.press(&[Key::Ok, Key::Ok, Key::Ok]);
+    // The favorite, and a TV.
+    port.press(&[Key::Ok, Key::Ok]);
     assert_eq!(port.device.screen(), "infrared.learn");
     for (at, case) in ["decoder_input1", "decoder_input2", "decoder_input3"].into_iter().enumerate() {
         port.hear(&format!("test_kaseikyo {case}"));
@@ -459,7 +476,7 @@ fn a_remote_is_learned_key_by_key() {
 #[test]
 fn a_learned_key_is_tried_before_it_is_kept() {
     let mut port = Port::new();
-    port.press(&[Key::Ok, Key::Ok, Key::Ok]);
+    port.press(&[Key::Ok, Key::Ok]);
     port.hear("test_kaseikyo decoder_input1");
     port.press(&[Key::Up]);
     port.press_for(Key::Ok, HOLD);
@@ -551,7 +568,7 @@ fn what_was_learned_for_a_program_stays_when_it_does_the_next_thing() {
         }
         assert!(port.device.screen() == "infrared.learned" && port.read().contains("2 keys"), "{}", port.read());
         port.press(&[Key::Back]);
-        assert_eq!(port.device.screen(), "home.dolphin");
+        assert_eq!(port.device.screen(), "home.favorites");
     }
 }
 
@@ -596,17 +613,33 @@ fn back_stops_a_program_however_long_its_work_goes_on() {
             assert_eq!(port.device.screen(), "quick", "{name}");
             port.press(&[Key::Back]);
         }
-        assert_eq!(port.device.screen(), "home.dolphin", "{name}");
+        // What sent says how often it did, for a while. That goes away behind the panel.
+        let says_so = matches!(work, Work::Sends) && length != HOLD;
+        let left = if says_so { "infrared.sent" } else { "home.favorites" };
+        assert_eq!(port.device.screen(), left, "{name}");
         port.wait(10_000);
+        assert_eq!(port.device.screen(), "home.favorites", "{name}");
         assert!(port.ask(TV, "Power").is_ok(), "{name}");
     }
+}
+
+#[test]
+fn back_says_how_often_it_was_sent() {
+    let mut port = Port::new();
+    port.world.is_slow = true;
+    let number = port.ask(TV, "Power").expect("nothing goes on");
+    port.device.shell.tell(number, Told::Progress { done: 1, total: 2 });
+    port.press(&[Key::Back]);
+    assert!(port.read().contains("Sent once"), "{}", port.read());
+    let sent = JobFound::SignalSend(SignalSendResult { sent: 1 });
+    assert_eq!(port.device.shell.found(), sent);
 }
 
 /// A program was over it, and the work of the person began again since. It is still theirs, so Back leaves at once.
 #[test]
 fn what_the_person_began_stays_theirs() {
     let mut port = Port::new();
-    port.press(&[Key::Ok, Key::Ok, Key::Up]);
+    port.press(&[Key::Ok, Key::Up]);
     port.world.hangs_after = Some(0);
     port.press(&[Key::Ok]);
     port.ask(TV, "Power").expect("nothing goes on");
@@ -615,10 +648,7 @@ fn what_the_person_began_stays_theirs() {
     port.world.hangs_after = Some(0);
     port.wait(5000);
     let Going { order, .. } = port.world.going.as_ref().expect("it reads again");
-    assert_eq!(
-        (order.work.name(), order.by, port.device.screen().as_str()),
-        ("files.list", By::Person, "files.pick.opening")
-    );
+    assert_eq!((order.work.name(), order.by, port.device.screen().as_str()), ("files.list", By::Person, "files.pick"));
     port.press(&[Key::Back]);
     assert_eq!((port.device.screen().as_str(), port.device.shell.open("settings", None)), ("infrared", Ok(())));
 
@@ -673,10 +703,8 @@ fn a_work_that_begins_again_brings_nothing_twice() {
         port.press(&[Key::Back]);
     }
     // The last row of the remotes opens the folder, and its second one the remote.
-    let ways: [(&str, &[Key]); 2] = [
-        ("files.pick", &[Key::Ok, Key::Ok, Key::Up]),
-        ("infrared.remote", &[Key::Ok, Key::Ok, Key::Up, Key::Ok, Key::Down]),
-    ];
+    let ways: [(&str, &[Key]); 2] =
+        [("files.pick", &[Key::Ok, Key::Up]), ("infrared.remote", &[Key::Ok, Key::Up, Key::Ok, Key::Down])];
     for (screen, way) in ways {
         for (interrupt, by) in [(panel as fn(&mut Port), "the panel"), (program, "a program")] {
             let read = |hangs_after| {
@@ -685,7 +713,7 @@ fn a_work_that_begins_again_brings_nothing_twice() {
                 port.world.hangs_after = hangs_after;
                 port.press(&[Key::Ok]);
                 if hangs_after.is_some() {
-                    assert_eq!(port.device.screen().rsplit('.').next(), Some("opening"));
+                    assert!(port.read().contains("Opening"), "{}", port.read());
                     interrupt(&mut port);
                 }
                 port.wait(1000);
@@ -706,7 +734,7 @@ fn a_work_that_begins_again_brings_nothing_twice() {
 #[test]
 fn half_of_a_signal_is_no_part_of_the_next_one() {
     let mut port = Port::new();
-    port.press(&[Key::Ok, Key::Ok, Key::Down, Key::Down, Key::Down, Key::Ok]);
+    port.press(&[Key::Ok, Key::Down, Key::Down, Key::Down, Key::Ok]);
     port.world.is_cut = true;
     port.hear_lengths(&[700; 3]);
     port.press(&[Key::Back]);
@@ -764,12 +792,12 @@ fn what_does_not_fit_does_not_open() {
         assert_eq!((port.device.screen().as_str(), row), ("settings", Some(1)));
         port.press(&[Key::Back]);
     }
-    assert_eq!(port.device.screen(), "home.dolphin");
+    assert_eq!(port.device.screen(), "home.favorites");
 }
 
 #[test]
 fn to_go_home_by_name_leaves_nothing_open_under_it() {
-    for (name, screen) in [("home", "home.menu"), ("home.menu", "home.menu")] {
+    for (name, screen) in [("home", "home.favorites"), ("home.more", "home.more")] {
         let mut port = Port::learning();
         port.press(&[Key::Back]);
         port.wait(1000);
@@ -780,13 +808,14 @@ fn to_go_home_by_name_leaves_nothing_open_under_it() {
         assert_eq!(port.device.shell.open(name, None), Err(ProblemCode::Busy));
         // The person leaves the remote, and then what they learned.
         port.press(&[Key::Back, Key::Back]);
-        assert_eq!(port.device.screen(), "home.menu");
+        assert_eq!(port.device.screen(), "home.favorites");
         open(&mut port);
         assert_eq!(port.device.shell.open(name, None), Ok(()));
         assert_eq!((port.device.screen().as_str(), port.device.shell.app().place().opening), (screen, 0));
         port.wait(3000);
         port.press(&[Key::Back]);
-        assert_eq!(port.device.screen(), "home.dolphin");
+        let below = if screen == "home.more" { "home.favorites" } else { "home.arrows" };
+        assert_eq!(port.device.screen(), below);
     }
 }
 
@@ -833,7 +862,7 @@ fn no_screen_says_that_it_goes_on_when_nothing_does() {
     assert!(port.ask(TV, "Power").is_ok());
     port.world.ends_with = Some(Ending::Stopped);
     port.run();
-    assert_eq!((port.device.screen().as_str(), says(&mut port)), ("infrared.learned", ScreenSays::Nothing));
+    assert_eq!((port.device.screen().as_str(), says(&mut port)), ("infrared.sent", ScreenSays::Nothing));
 
     // A program stops each job by its number, and only that one.
     for is_listening in [true, false] {
@@ -846,7 +875,8 @@ fn no_screen_says_that_it_goes_on_when_nothing_does() {
         let number = port.world.jobs;
         assert!(!port.device.shell.stop(number - 1) && !port.device.shell.stop(number + 1));
         assert!(port.device.shell.stop(number) && !port.device.shell.wants(number));
-        assert_eq!((port.device.screen().as_str(), says(&mut port)), ("infrared.learned", ScreenSays::Nothing));
+        let left = if is_listening { "infrared.learned" } else { "infrared.sent" };
+        assert_eq!((port.device.screen().as_str(), says(&mut port)), (left, ScreenSays::Nothing));
         port.run();
         assert!(port.world.going.is_none() && !port.device.shell.stop(number));
     }
@@ -874,8 +904,8 @@ fn the_same_work_twice_is_two_jobs() {
 fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
     let mut port = Port::new();
     port.world.has_card = false;
-    // The menu, the remotes, and any remote.
-    port.press(&[Key::Ok, Key::Ok, Key::Down, Key::Down, Key::Down, Key::Ok]);
+    // The favorite, and any remote.
+    port.press(&[Key::Ok, Key::Down, Key::Down, Key::Down, Key::Ok]);
     let lengths: Vec<u32> = (0..Raw::MOST as u32).map(|at| 300 + at * 7 % 900).collect();
     let title = |port: &mut Port| {
         let look = port.device.shell.look(0);
@@ -909,8 +939,8 @@ fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
 #[test]
 fn an_area_gets_the_file_that_the_person_picks_in_another_one() {
     let pick = |port: &mut Port| {
-        // The menu, the remotes, and the last row.
-        port.press(&[Key::Ok, Key::Ok, Key::Up, Key::Ok]);
+        // The favorite, and the last row.
+        port.press(&[Key::Ok, Key::Up, Key::Ok]);
         port.wait(1000);
         port.device.screen()
     };
@@ -940,12 +970,20 @@ fn an_area_gets_the_file_that_the_person_picks_in_another_one() {
     port.press(&[Key::Back]);
     assert_eq!(port.device.screen(), "infrared");
 
-    // There is nothing to pick from.
-    let mut port = Port::new();
-    port.world.has_card = false;
-    assert_eq!(pick(&mut port), "files.pick.problem");
-    port.press(&[Key::Back]);
-    assert_eq!(port.device.screen(), "infrared");
+    // There is nothing to pick from, until a card comes.
+    for is_put_in in [false, true] {
+        let mut port = Port::new();
+        port.world.has_card = false;
+        assert_eq!(pick(&mut port), "sdcard.missing");
+        if is_put_in {
+            port.world.has_card = true;
+            port.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+            port.wait(1000);
+            assert_eq!(port.device.screen(), "files.pick");
+        }
+        port.press(&[Key::Back]);
+        assert_eq!(port.device.screen(), "infrared");
+    }
 }
 
 #[test]
