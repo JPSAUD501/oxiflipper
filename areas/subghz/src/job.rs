@@ -144,6 +144,7 @@ pub async fn work<P: Permit>(
             }
             Ok(Ok(()))
         }
+        Work::ReadOwn => stop.race(|| card::read_own(files, tell)).await,
         Work::ReadLists => stop.race(|| card::read_lists(files, tell)).await,
         Work::ChangeLists(edit) => match card::finish(stop.race(|| card::change_lists(*edit, files)).await).await {
             Ok(Ok(())) => stop.race(|| card::read_lists(files, tell)).await,
@@ -180,6 +181,8 @@ enum Trouble {
     Refused(Refused),
     /// There is no such signal any more, or none that this can be done with.
     Gone,
+    /// The person does not have a modulation of this name.
+    NoModulation,
     /// Nobody who may send asked for it.
     Unasked,
     /// The card was slower than the signal.
@@ -233,6 +236,7 @@ impl Trouble {
             Self::Radio(Untuned::NoModule) => (Some(Found::NoModule), ProblemCode::Unsupported),
             Self::Radio(Untuned::NoRadio) => (Some(Found::NoRadio), ProblemCode::Failed),
             Self::Radio(Untuned::OutOfReach) => (Some(Found::Barred(Barred::OutOfReach)), ProblemCode::Region),
+            Self::NoModulation => (Some(Found::NoModulation), ProblemCode::NotFound),
             Self::Barred(barred) => (Some(Found::Barred(barred)), ProblemCode::Region),
             Self::Refused(Refused::NoSuchButton) | Self::Gone => (None, ProblemCode::NotFound),
             Self::Refused(_) => (None, ProblemCode::Unsupported),

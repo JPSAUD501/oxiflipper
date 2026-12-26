@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_design::Action;
 use oxiflipper_subghz::Key;
 
 use crate::{
@@ -59,6 +60,16 @@ pub(crate) enum For {
     /// Where a new listening begins.
     Begin,
     List(List),
+}
+
+impl For {
+    /// A touch that takes a frequency for this. The file of the person changes with it, unless it is to listen there.
+    pub fn taken_by(self, action: Action<'_>) -> Action<'_> {
+        match self {
+            Self::Listening => action,
+            Self::Begin | Self::List(_) => action.commits(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

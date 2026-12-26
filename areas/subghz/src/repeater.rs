@@ -39,7 +39,7 @@ impl Subghz {
         match self.row() {
             0 => options.repeat_each = next(options.repeat_each, is_next),
             1 => return None,
-            2 => options.modulation = next(options.modulation, is_next),
+            2 => options.modulation = self.next_modulation(options.modulation, is_next),
             _ => options.hop = next(options.hop, is_next),
         }
         Some(Change::Moved.into())
@@ -69,7 +69,7 @@ impl Subghz {
     /// "433.920 MHz, AM650".
     fn where_it_sends(&self, sight: &Sight<'_, Options>) -> Line {
         let setting = self.radio.listening.setting;
-        let modulation = sight.say(setting.modulation.words());
+        let modulation = setting.modulation.as_str();
         match self.radio.listening.hop {
             Some(_) => Line::from_format(format_args!("{}, {modulation}", sight.say(SEVERAL))),
             None => Line::from_format(format_args!("{} MHz, {modulation}", long(setting.frequency).as_str())),
@@ -107,7 +107,8 @@ impl Subghz {
                             let value = if is_hopping { sight.say(SEVERAL) } else { frequency.as_str() };
                             Row::new(sight.say(words::FREQUENCY), change).detail(Detail::Text(value.into()))
                         }
-                        2 => choice(words::MODULATION, options.modulation.words()),
+                        2 => Row::new(sight.say(words::MODULATION), change)
+                            .detail(Detail::Choice(options.modulation.as_str().into())),
                         _ => choice(words::HOP, options.hop.words()),
                     });
                 };

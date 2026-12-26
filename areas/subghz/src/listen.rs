@@ -9,7 +9,7 @@ use oxiflipper_design::{
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, words::common};
 
 use crate::{
-    About, FromCard, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, Samples, Screen, Sky, Subghz, What, heard,
+    About, Chosen, FromCard, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, Samples, Screen, Sky, Subghz, What, heard,
     make::NEW, record::seconds, words,
 };
 
@@ -322,8 +322,8 @@ impl Subghz {
     }
 
     fn show_what_is_not_usual(&self, sight: &Sight<'_, Options>) -> Line {
-        let modulation = sight.options.modulation;
-        let name = sight.say(oxiflipper_ui::Choice::words(modulation));
+        let modulation = &sight.options.modulation;
+        let name = modulation.as_str();
         let outside = sight.say(Both("outside", "externo"));
         let gps = match (self.radio.gps, &self.sky) {
             (Gps::Off, _) | (_, Some(Sky::Speaks { place: Some(_), satellites: None, .. })) => None,
@@ -339,7 +339,7 @@ impl Subghz {
         if let Some(gps) = gps {
             return Line::of(gps.as_str());
         }
-        match (modulation == Modulation::Am650, self.hears_from == HearsFrom::Outside) {
+        match (*modulation == Chosen::Ours(Modulation::Am650), self.hears_from == HearsFrom::Outside) {
             (true, true) => Line::of(sight.say(words::OUTSIDE_RADIO)),
             (false, true) => Line::from_format(format_args!("{name}, {outside}")),
             (false, false) => Line::of(name),

@@ -32,7 +32,7 @@
       },
       "modulation": {
         "type": "string",
-        "maxLength": 16
+        "maxLength": 31
       },
       "takes_unknown": {
         "type": "boolean",

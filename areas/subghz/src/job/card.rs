@@ -8,13 +8,16 @@ use oxiflipper_design::{Line, free_name};
 use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Place, Update, header};
 use oxiflipper_ports::{Files, Folder, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
-use oxiflipper_subghz::{BinRaw, Cipher, Code, Edit, Extra, Maker, Radio, Refused, Remote, Saved, Secret, Signal};
-use oxiflipper_ui::Language;
+use oxiflipper_subghz::{
+    BinRaw, Cipher, Code, Edit, Extra, Maker, Name, Preset, Radio, Refused, Registers, Remote, Saved, Secret, Settings,
+    SettingsReader, Signal,
+};
+use oxiflipper_ui::{Language, options::Value as _};
 
 use super::air::go_through;
 use super::{SIGNALS, Trouble, owner, path_of, place, read, secret, secret_of_new, update};
 use crate::{
-    Changes, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Model, Opened, What,
+    Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Model, Modulation, Opened, What,
     edit::{fits_counter, has_mode},
     held::is_same_remote,
     name::{PROPOSED, moment as named},
@@ -25,6 +28,7 @@ use crate::{
 pub const LISTS: &str = "/ext/subghz/assets/setting_user";
 const LISTS_KINDS: &[FileKind<()>] = &[FileKind { name: "Flipper SubGhz Setting File", versions: 1..=1, kind: () }];
 const HAS_OURS: &str = "Add_standard_frequencies";
+const FIRST: &str = "Default_frequency";
 
 pub fn moment(when: Stamp) -> Line {
     named(when)
@@ -404,6 +408,56 @@ async fn open_lists(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
     }
 }
 
+/// Gives each modulation of the person, until one was the last that somebody needs. One with the name of one of ours is
+/// left out, because nobody could tell the two apart.
+async fn own_presets(
+    files: &mut Files<'_>,
+    mut is_last: impl AsyncFnMut(Name, Registers) -> bool,
+) -> Result<(), Trouble> {
+    let Some(mut file) = open_lists(files).await? else { return Ok(()) };
+    let mut from = Place::START;
+    let mut reader = SettingsReader::default();
+    let mut settings = Settings::<0, 1>::new();
+    loop {
+        // One after the other, because there is no room for all of them.
+        let next = files.read_text(&mut file, from, |part| {
+            // What is wrong is only about one line.
+            let _ = reader.read(&part, &mut settings);
+            let next = Place { offset: part.end(), line: part.place.line + 1 };
+            settings.take_preset().map_or(ControlFlow::Continue(()), |own| ControlFlow::Break((own, next)))
+        });
+        let ControlFlow::Break(((name, registers), next)) = next.await? else { return Ok(()) };
+        from = next;
+        if Modulation::read(name.as_str()).is_none() && is_last(name, registers).await {
+            return Ok(());
+        }
+    }
+}
+
+pub async fn read_own(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    own_presets(files, async |name, _| {
+        tell.fact(Found::Own(name)).await;
+        false
+    })
+    .await
+}
+
+pub async fn preset_of(modulation: &Chosen, files: &mut Files<'_>) -> Result<Preset, Trouble> {
+    let name = match modulation {
+        Chosen::Ours(modulation) => return Ok(modulation.preset()),
+        Chosen::Own(name) => name,
+    };
+    let mut found = None;
+    own_presets(files, async |other, registers| {
+        if other == *name {
+            found = Some(Preset::Custom(registers));
+        }
+        found.is_some()
+    })
+    .await?;
+    found.ok_or(Trouble::NoModulation)
+}
+
 pub async fn read_lists(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
     let mut lists = Lists::NONE;
     let mut has_ours = None;
@@ -441,6 +495,7 @@ pub async fn change_lists<'f>(edit: ListEdit, files: &'f mut Files<'_>) -> Resul
     let (key, value) = match edit {
         ListEdit::Add(list, frequency) | ListEdit::Remove(list, frequency) => (key_of(list), Data::Number(frequency)),
         ListEdit::Ours(is_on) => (HAS_OURS, Data::Switch(is_on)),
+        ListEdit::First(frequency) => (FIRST, Data::Number(frequency)),
     };
     let line = Written::Field(key, value);
     let Some(mut file) = open_lists(files).await? else {
@@ -453,14 +508,14 @@ pub async fn change_lists<'f>(edit: ListEdit, files: &'f mut Files<'_>) -> Resul
     };
 
     let mut header = Header::new(LISTS_KINDS);
-    let mut switch = Update::new([(HAS_OURS, Change::Set(value))]);
+    let mut update = Update::new([(key, Change::Set(value))]);
     let mut found: Option<Range<u64>> = None;
     let (mut end, mut is_open) = (0, false);
     let flow = files.read_text(&mut file, Place::START, |part| {
         if let Err(error) = header.read(&part) {
             return ControlFlow::Break(error);
         }
-        switch.scan(&part);
+        update.scan(&part);
         (end, is_open) = (u64::from(part.end()), !part.raw.ends_with(b"\n"));
         if let (Some(field), ListEdit::Remove(_, frequency)) = (part.field, edit)
             && field.key == key
@@ -476,7 +531,7 @@ pub async fn change_lists<'f>(edit: ListEdit, files: &'f mut Files<'_>) -> Resul
 
     let mut saving = files.save(path).await?;
     match edit {
-        ListEdit::Ours(_) => saving.write_pieces(&mut file, &mut switch.pieces()).await?,
+        ListEdit::Ours(_) | ListEdit::First(_) => saving.write_pieces(&mut file, &mut update.pieces()).await?,
         ListEdit::Remove(..) => {
             let line = found.unwrap_or(end..end);
             saving.copy(&mut file, 0..line.start).await?;

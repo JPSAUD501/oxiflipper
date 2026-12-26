@@ -18,7 +18,7 @@ use oxiflipper_subghz::{
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
 
 use crate::{
-    Brand, Changes, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module, Numbers, Of, Origin, Opened,
+    Brand, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Model, Modulation, Module, Numbers, Of, Origin, Opened,
     Options, Place, Problem, Repeats, STAY, Screen, Sheet, Sky, Strongest, Subghz, What, WhenFull, Where, Which, Why,
     Work,
     finder::{self, Find},
@@ -291,7 +291,7 @@ impl Subghz {
             listening.hop = None;
         }
         if !modulation.is_empty() {
-            listening.setting.modulation = Modulation::read(modulation).ok_or(ProblemCode::Invalid)?;
+            listening.setting.modulation = Chosen::read(modulation).ok_or(ProblemCode::Invalid)?;
         }
         Ok(())
     }

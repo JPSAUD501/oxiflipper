@@ -213,7 +213,10 @@ impl Subghz {
     pub(crate) fn choose(&mut self, of: For, hertz: Hertz, options: &mut Options) -> Step {
         match of {
             For::List(list) => return self.go(Screen::ChangingLists(ListEdit::Add(list, hertz.get()))),
-            For::Begin => (options.begin_with_last, options.begin_with) = (false, hertz),
+            For::Begin => {
+                (options.begin_with_last, options.begin_with) = (false, hertz);
+                return self.go(Screen::ChangingLists(ListEdit::First(hertz.get())));
+            }
             For::Listening => {
                 options.frequency = hertz;
                 self.used_now(hertz);
@@ -242,7 +245,7 @@ impl Subghz {
         match self.screen() {
             Screen::RecordOptions => return self.change_record_option(key, options),
             Screen::Options => match ListenOption::ALL.get(self.row())? {
-                ListenOption::Modulation => options.modulation = next(options.modulation, is_next),
+                ListenOption::Modulation => options.modulation = self.next_modulation(options.modulation, is_next),
                 ListenOption::Hop => options.hop = next(options.hop, is_next),
                 ListenOption::Repeats => options.repeats = next(options.repeats, is_next),
                 ListenOption::WhenFull => options.when_full = next(options.when_full, is_next),
@@ -377,7 +380,8 @@ impl Subghz {
         if self.screen() != screen {
             return Change::Stay.into();
         }
-        if let Some(code) = failure {
+        // It begins there in any case, and only the other firmware does not know.
+        if let (Some(code), false) = (failure, matches!(edit, ListEdit::First(_))) {
             if let Some(step) = self.card_trouble(code) {
                 return step;
             }
@@ -417,8 +421,7 @@ impl Subghz {
                 let is_there = self.typed_frequency().is_some();
                 let note = if is_there { "" } else { sight.say(NOT_THERE) };
                 let words = if let For::List(_) = of { words::SAVE } else { common::USE };
-                let action = Action::press(sight.say(words));
-                let action = is_there.then(|| if let For::List(_) = of { action.commits() } else { action });
+                let action = is_there.then(|| of.taken_by(Action::press(sight.say(words))));
                 let dialing = Dialing { dial, unit: "MHz", note };
                 let view = View::new(sight.say(words::FREQUENCY), Content::Dial(dialing));
                 to.view("frequency.type", &View { action, ..view });
@@ -507,7 +510,8 @@ impl Subghz {
                     Row::new(sight.say(words::FREQUENCY), change).detail(Detail::Text(frequency.as_str().into()))
                 }
                 ListenOption::Find => Row::new(sight.say(words::FIND), open).detail(Detail::More),
-                ListenOption::Modulation => choice(words::MODULATION, options.modulation.words()),
+                ListenOption::Modulation => Row::new(sight.say(words::MODULATION), change)
+                    .detail(Detail::Choice(options.modulation.as_str().into())),
                 ListenOption::Hop => choice(words::HOP, options.hop.words()),
                 ListenOption::Unknown => switch(words::UNKNOWN_ONES, options.unknown),
                 ListenOption::Ignore => {
@@ -558,16 +562,15 @@ impl Subghz {
 
     fn show_frequencies(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let screen = self.screen();
-        let now = match screen {
-            Screen::Frequency(For::Begin) | Screen::AllFrequencies(For::Begin) => sight.options.first(),
-            _ => Some(sight.options.frequency),
-        };
+        let (Screen::Frequency(of) | Screen::AllFrequencies(of)) = screen else { return };
+        let now = if of == For::Begin { sight.options.first() } else { Some(sight.options.frequency) };
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let pick = match screen {
-                Screen::Frequency(of) => self.frequencies(of).nth(at),
+                Screen::Frequency(_) => self.frequencies(of).nth(at),
                 _ => self.all_frequencies().nth(at).map(Pick::Hertz),
             };
-            let take = Action::press(sight.say(common::USE));
+            let use_it = Action::press(sight.say(common::USE));
+            let take = of.taken_by(use_it);
             let number = if let Some(Pick::Hertz(hertz)) = pick { long(hertz) } else { Text::of("") };
             show(match pick {
                 Some(Pick::Hertz(hertz)) => {
@@ -575,7 +578,7 @@ impl Subghz {
                     Row::new(number.as_str(), take).detail(Detail::Chosen(is_it))
                 }
                 Some(Pick::Found) => Row::of(Action::press(sight.say(words::FIND))).icon(Icon::Globe),
-                Some(Pick::Last) => Row::new(sight.say(LAST_ONE), take).detail(Detail::Chosen(now.is_none())),
+                Some(Pick::Last) => Row::new(sight.say(LAST_ONE), use_it).detail(Detail::Chosen(now.is_none())),
                 Some(Pick::All) => Row::of(Action::press(sight.say(ALL))).detail(Detail::More),
                 Some(Pick::Typed) => Row::of(Action::press(sight.say(TYPE_IT))).icon(Icon::Pencil),
                 None => return,

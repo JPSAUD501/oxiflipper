@@ -11,7 +11,7 @@ use oxiflipper_storage::{Error, File};
 use oxiflipper_subghz::{BinRaw, Name, Radio, Saved, Signal, Strength, SubReader};
 
 use super::{Tell, Trouble, card, place, read};
-use crate::{DRAFT, Found, HEARD, Held, Kept, Modulation, Moment, Of, Where, heard::Rows, held::When};
+use crate::{DRAFT, Found, HEARD, Held, Kept, Moment, Of, Where, heard::Rows, held::When};
 
 /// The bits of a signal that nobody knows are too long for a slot, and there is never more than one of those.
 const UNKNOWN: &str = "/ext/subghz/.unknown.sub";
@@ -65,10 +65,11 @@ impl Beside {
         beside
     }
 
-    fn moment(&self, radio: &Radio) -> Option<Moment> {
-        Some(Moment {
+    /// None when there is no room for how the radio was set.
+    fn moment(&self, radio: &Radio, held: &mut Held) -> Option<Moment> {
+        held.has_room(&radio.preset).then(|| Moment {
             frequency: radio.frequency,
-            modulation: Modulation::of(&radio.preset)?,
+            modulation: held.tune(&radio.preset),
             strength: Strength(self.strength),
             when: When(self.when).stamp(),
             place: radio.position.and_then(Where::of_file),
@@ -198,7 +199,7 @@ pub async fn recall(files: &mut Files<'_>, held: &mut Held, tell: &Tell<'_, Foun
             continue;
         }
         if let Some(Saved { radio, signal: Signal::Code(code), .. }) = code_of(&text, held.bits())
-            && let Some(moment) = beside.moment(&radio)
+            && let Some(moment) = beside.moment(&radio, held)
         {
             held.restore(at, Some(&code), &moment, beside.times, beside.saved_as.is_some());
         }
@@ -206,7 +207,7 @@ pub async fn recall(files: &mut Files<'_>, held: &mut Held, tell: &Tell<'_, Foun
     // Its bits come last, because each of the others is read into the same place.
     if let Some((at, beside)) = unknown
         && let Ok((Saved { radio, signal: Signal::BinRaw, .. }, _)) = read(files, UNKNOWN, held.bits()).await
-        && let Some(moment) = beside.moment(&radio)
+        && let Some(moment) = beside.moment(&radio, held)
     {
         held.restore(at, None, &moment, beside.times, beside.saved_as.is_some());
     }

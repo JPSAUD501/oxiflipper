@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
-    Changes, Counter, Finding, Found, Given, Hearing, Held, How, Kind, Learning as Lesson, Listening, Model,
+    Changes, Chosen, Counter, Finding, Found, Given, Hearing, Held, How, Kind, Learning as Lesson, ListEdit, Listening, Model,
     Modulation, Numbers, Opened, Origin, Recording, Repeating, Repeats, Sending, Serial, Setting, Tables, Tools, Wants,
     Watching, What, WhenFull, Where, Which, Work, work,
 };
@@ -25,7 +25,7 @@ use oxiflipper_subghz::{
 use oxiflipper_ui::Language;
 
 const SETTING: Setting =
-    Setting { frequency: 433_420_000, modulation: Modulation::Am650, antenna: Antenna::Inside, has_sound: false };
+    Setting { frequency: 433_420_000, modulation: Chosen::Ours(Modulation::Am650), antenna: Antenna::Inside, has_sound: false };
 const LISTENING: Listening = Listening {
     setting: SETTING,
     hop: None,
@@ -388,6 +388,56 @@ fn a_program_gets_the_whole_of_what_it_asked_for_and_never_writes_over_a_file() 
     let mut hearing = Hearing::new(Selection::ALL);
     let sent = plays[0].pulses.iter().find_map(|pulse| hearing.hear(*pulse, 0)).or_else(|| hearing.silence(0));
     assert_eq!(sent.as_ref().and_then(counter_of), Some(7));
+}
+
+#[test]
+fn a_modulation_of_the_person_goes_with_what_is_heard_with_it() {
+    const HEAD: &str = "Filetype: Flipper SubGhz Setting File\nVersion: 1\n";
+    const LONG: &str = "02 0D 03 07 08 32 0B 06 14 00 13 00 12 30 11 32 10 17 18 18 19 18 1D 91 1C 00 1B 07 20 FB 22 11 \
+                        21 B6 00 00 00 C0 00 00 00 00 00 00";
+    let wide = LONG.replace("10 17", "10 07");
+    let own = |name: &str, data: &str| {
+        format!("Custom_preset_name: {name}\nCustom_preset_module: CC1101\nCustom_preset_data: {data}\n")
+    };
+    let text = format!("{HEAD}{}{}{}{}", own("AM650", &wide), own("Torn", "02 0D 03"), own("Wide", &wide), own("Slow", LONG));
+    let room = Room::new();
+    room.device.card.put("subghz/assets/setting_user", text.as_bytes());
+    let mut stage = Stage::new(&room);
+    let named = |name| Name::new(name).expect("it is short");
+    let own = vec![Found::Own(named("Wide")), Found::Own(named("Slow"))];
+    assert_eq!(stage.does(Work::ReadOwn), (Ok(()), own));
+
+    let set = |name| Setting { modulation: Chosen::Own(named(name)), ..SETTING };
+    let listen = |name| Work::Listen(Listening { setting: set(name), ..LISTENING });
+    let (result, found) = stage.does(listen("Gone"));
+    assert_eq!((result, &found[..]), (Err(ProblemCode::NotFound), &[Found::NoModulation][..]));
+    stage.start(listen("Wide"));
+    stage.give(&pressed(&remote(7)));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(gate)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!(stage.does(save(What::Heard(gate.at), "Gate")).0, Ok(()));
+    let has_it = |file: Vec<u8>| String::from_utf8(file).expect("it is text").contains(&format!("Custom_preset_data: {wide}\n"));
+    assert!(has_it(stage.file("subghz/Gate.sub")));
+
+    // Also after the device was off, and out of a recording.
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    assert_eq!(stage.does(Work::Recall).1.len(), 1);
+    assert_eq!(stage.does(save(What::Heard(gate.at), "Again")).0, Ok(()));
+    assert!(has_it(stage.file("subghz/Again.sub")));
+    let path = Line::of("/ext/subghz/Tape.sub");
+    let how = Recording { setting: set("Wide"), ..RECORDING };
+    stage.start(Work::RecordTo { how, path: path.clone(), seconds: 3 });
+    stage.give(&pressed(&remote(8)));
+    assert_eq!(stage.end().0, Ok(()));
+    let from = Origin::Recording { path, which: 0 };
+    assert_eq!(stage.does(Work::Keep { path: Line::of("/ext/subghz/Out.sub"), from }).0, Ok(()));
+    assert!(has_it(stage.file("subghz/Out.sub")));
+
+    // Where listening begins changes nothing else.
+    assert_eq!(stage.does(Work::ChangeLists(ListEdit::First(868_350_000))).0, Ok(()));
+    let file = String::from_utf8(stage.file("subghz/assets/setting_user")).expect("it is text");
+    assert_eq!(file, format!("{text}Default_frequency: 868350000\n"));
 }
 
 /// With its checksum, as a module says it.

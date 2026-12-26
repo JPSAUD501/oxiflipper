@@ -16,7 +16,7 @@
       },
       "modulation": {
         "type": "string",
-        "maxLength": 16
+        "maxLength": 31
       },
       "times": {
         "type": "integer",

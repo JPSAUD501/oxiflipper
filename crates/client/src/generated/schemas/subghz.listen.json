@@ -16,8 +16,8 @@
       },
       "modulation": {
         "type": "string",
-        "maxLength": 16,
-        "description": "Such as \"AM650\" or \"FM476\". Empty for the one that the person has set."
+        "maxLength": 31,
+        "description": "Such as \"AM650\" or \"FM476\", or the name of one that the person has in \"/ext/subghz/assets/setting_user\", which is NOT_FOUND when it is not there. Empty for the one that the person has set."
       }
     },
     "additionalProperties": false

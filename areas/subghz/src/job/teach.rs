@@ -45,7 +45,7 @@ pub async fn learn(
     };
     let frequency = how.setting.frequency;
     let mut catcher = Catcher::new(frequency, Selection::ALL, false, &mut []);
-    let mut tuner = Tuner::new(&how.setting, tell);
+    let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     loop {
         tuner.go(radio, frequency).await?;
         let mut there = There::new(radio, clock);
@@ -67,7 +67,7 @@ pub async fn learn(
                     let Some(code) = of_owner(&code, owner, *its_seed) else { continue };
                     let moment = Moment {
                         frequency,
-                        modulation: how.setting.modulation,
+                        modulation: tuner.modulation,
                         strength: there.loudness(),
                         when: clock.date(),
                         place: None,

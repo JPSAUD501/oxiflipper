@@ -64,19 +64,30 @@ pub(crate) struct Few<T, const MOST: usize> {
     count: usize,
 }
 
+impl<T: Copy + Default, const MOST: usize> Default for Few<T, MOST> {
+    fn default() -> Self {
+        Self { all: [T::default(); MOST], count: 0 }
+    }
+}
+
 impl<T: Copy + Default, const MOST: usize> FromIterator<T> for Few<T, MOST> {
     /// What there is no room for is left out.
     fn from_iter<I: IntoIterator<Item = T>>(from: I) -> Self {
-        let mut few = Self { all: [T::default(); MOST], count: 0 };
-        for (place, one) in few.all.iter_mut().zip(from) {
-            *place = one;
-            few.count += 1;
-        }
+        let mut few = Self::default();
+        from.into_iter().take(MOST).for_each(|one| few.add(one));
         few
     }
 }
 
 impl<T, const MOST: usize> Few<T, MOST> {
+    /// As long as there is room.
+    pub fn add(&mut self, one: T) {
+        if let Some(place) = self.all.get_mut(self.count) {
+            *place = one;
+            self.count += 1;
+        }
+    }
+
     pub fn all(&self) -> &[T] {
         &self.all[..self.count]
     }

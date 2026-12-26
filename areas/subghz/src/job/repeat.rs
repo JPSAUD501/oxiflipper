@@ -56,7 +56,8 @@ pub async fn repeat(
     }
     radio.may_send(catcher.frequency, how.limits)?;
 
-    let mut tuner = Tuner::new(&how.setting, tell);
+    let Ok(tuner) = stop.race(|| Tuner::new(&how.setting, files, held, tell)).await else { return Ok(()) };
+    let mut tuner = tuner?;
     let mut echo = Echo { code: None, until: 0 };
     let sent = Cell::new(0);
     loop {
@@ -79,7 +80,7 @@ pub async fn repeat(
         };
         let moment = Moment {
             frequency: catcher.frequency,
-            modulation: how.setting.modulation,
+            modulation: tuner.modulation,
             strength: there.loudness(),
             when: clock.date(),
             place: None,

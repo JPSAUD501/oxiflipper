@@ -21,6 +21,7 @@ const NEWER: Both = Both("Made by a newer version", "De uma versão mais nova");
 const MISSING: Both = Both("missing", "faltando");
 const WRONG: Both = Both("not right", "errado");
 const LINE: Both = Both("Line", "Linha");
+const NO_MODULATION: Both = Both("Its modulation is gone", "A modulação não existe");
 const NOT_YET: Both = Both("Not in this version yet", "Ainda não nesta versão");
 
 /// Why a work failed, when the code alone does not say it.
@@ -29,6 +30,7 @@ pub(crate) enum Why {
     Barred(Barred),
     NoModule,
     NoRadio,
+    NoModulation,
     Fault(Fault),
 }
 
@@ -56,6 +58,7 @@ impl Problem {
     pub fn radio(why: Option<&Why>) -> Self {
         match why {
             Some(Why::NoModule) => Self::new(words::DID_NOT_START, words::NO_MODULE),
+            Some(Why::NoModulation) => Self::new(words::DID_NOT_START, NO_MODULATION),
             Some(Why::Barred(Barred::OutOfReach)) => Self::new(words::OUT_OF_REACH, CANNOT_REACH),
             _ => Self::new(words::DID_NOT_START, words::OFF_AND_ON),
         }

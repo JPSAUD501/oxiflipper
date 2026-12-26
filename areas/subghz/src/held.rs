@@ -3,7 +3,7 @@
 use oxiflipper_signal::{Decoder as _, Pulse};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
-    BinRaw, Code, Debounce, Extra, Maker, Name, Pace, Protocol, Radio, Receiver, Secret, Selection, Strength,
+    BinRaw, Code, Debounce, Extra, Maker, Name, Pace, Preset, Protocol, Radio, Receiver, Registers, Secret, Selection, Strength,
 };
 
 use crate::{Found, Heard, Modulation, Of, Repeats, WhenFull, Where, heard::Rows};
@@ -12,11 +12,13 @@ use crate::{Found, Heard, Modulation, Of, Repeats, WhenFull, Where, heard::Rows}
 pub struct Held {
     items: [Option<Item>; Rows::MOST],
     makers: [Option<Name>; Held::MAKERS],
-    tunings: [Option<(u32, Modulation)>; Held::TUNINGS],
+    tunings: [Option<(u32, Option<Modulation>)>; Held::TUNINGS],
+    /// Of what was heard with a modulation that is none of ours. There is no room for more than one.
+    own: Option<Registers>,
     /// The bits of the last signal that no protocol knew. There is no room for more than one.
     bits: BinRaw,
     /// Where the last one went, from which the next goes on.
-    last: usize,
+    last: u8,
     /// The file of what was heard has these, and not those of a listening before.
     pub(crate) is_on_card: bool,
     /// How fast the GPS turned out to speak.
@@ -116,7 +118,8 @@ pub enum Kept<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Moment {
     pub frequency: u32,
-    pub modulation: Modulation,
+    /// None is the one that [`Held::tune`] was told last.
+    pub modulation: Option<Modulation>,
     pub strength: Strength,
     pub when: Stamp,
     pub place: Option<Where>,
@@ -166,6 +169,7 @@ impl Default for Held {
             items: [None; Rows::MOST],
             makers: [None; Self::MAKERS],
             tunings: [None; Self::TUNINGS],
+            own: None,
             bits: BinRaw::EMPTY,
             last: 0,
             is_on_card: false,
@@ -182,7 +186,11 @@ impl Held {
         let item = self.items.get(usize::from(at))?.as_ref()?;
         let (frequency, modulation) = (*self.tunings.get(item.mark.tuning())?)?;
         let position = item.place().map(Where::in_file);
-        let radio = Radio { frequency, preset: modulation.preset(), position };
+        let preset = match modulation {
+            Some(modulation) => modulation.preset(),
+            None => Preset::Custom(self.own?),
+        };
+        let radio = Radio { frequency, preset, position };
         let kept = match item.protocol {
             None => Kept::Bits(&self.bits),
             Some(_) => Kept::Code(self.code(at.into())?),
@@ -213,8 +221,34 @@ impl Held {
         self.items.fill(None);
         self.makers.fill(None);
         self.tunings.fill(None);
+        self.own = None;
         self.bits = BinRaw::EMPTY;
         (self.last, self.is_on_card) = (0, false);
+    }
+
+    /// Whether what is heard with this can be held beside the others.
+    pub(crate) fn has_room(&self, preset: &Preset) -> bool {
+        Modulation::of(preset).is_some() || self.own.is_none_or(|own| own == *preset.registers())
+    }
+
+    /// Forgets one that is in the way of these registers, and gives its place.
+    pub(crate) fn make_room(&mut self, preset: &Preset) -> Option<u8> {
+        if self.has_room(preset) {
+            return None;
+        }
+        let is_own = |item: &Item| matches!(self.tunings.get(item.mark.tuning()), Some(Some((_, None))));
+        let at = self.items.iter().position(|item| item.as_ref().is_some_and(is_own))?;
+        self.items[at] = None;
+        Some(at as u8)
+    }
+
+    /// The modulation of what is heard with this from now on. [`Held::make_room`] goes before it.
+    pub fn tune(&mut self, preset: &Preset) -> Option<Modulation> {
+        let known = Modulation::of(preset);
+        if known.is_none() {
+            self.own = Some(*preset.registers());
+        }
+        known
     }
 
     /// Puts one back where it was in a listening before this one. None for a code are the bits that are in
@@ -237,8 +271,8 @@ impl Held {
     pub(crate) fn in_order(&mut self) -> impl Iterator<Item = u8> + use<> {
         let count = self.items.len();
         let newest = (0..count).filter_map(|at| Some((self.items[at]?.when.0, at))).max();
-        self.last = newest.map_or(0, |(_, at)| at);
-        let last = self.last;
+        let last = newest.map_or(0, |(_, at)| at);
+        self.last = last as u8;
         (1..=count).map(move |step| ((last + step) % count) as u8)
     }
 
@@ -292,7 +326,7 @@ impl Held {
         };
         let slim = self.slim(code.extra());
         self.items[at] = Some(Item { slim, ..Item::new(moment, tuning).with(code) }.after(before));
-        self.last = at;
+        self.last = at as u8;
         let heard = self.heard(at as u8, moment.strength)?;
         found(Found::Heard(Heard {
             // It may be one that had no room above.
@@ -319,7 +353,7 @@ impl Held {
         let place = self.place(when_full, moment.of, found);
         let Some((at, tuning)) = place.zip(self.tuning(moment)) else { return found(Found::Full) };
         self.items[at] = Some(Item::new(moment, tuning));
-        self.last = at;
+        self.last = at as u8;
         if let Some(heard) = self.heard(at as u8, moment.strength) {
             found(Found::Heard(heard));
         }
@@ -340,8 +374,8 @@ impl Held {
         let (old, new) = if other.when.0 < item.when.0 { (other, item) } else { (item, other) };
         let joined = new.after(Some(old));
         self.items[into] = Some(Item { times: old.times.saturating_add(new.times), ..joined });
-        if self.last == gone {
-            self.last = into;
+        if usize::from(self.last) == gone {
+            self.last = at;
         }
         Some(gone as u8)
     }
@@ -353,7 +387,7 @@ impl Held {
 
     /// The next free place, or that of the oldest one in the same list.
     fn place(&mut self, when_full: WhenFull, of: Of, found: &mut dyn FnMut(Found)) -> Option<usize> {
-        let (count, last) = (self.items.len(), self.last);
+        let (count, last) = (self.items.len(), usize::from(self.last));
         let mut places = (1..=count).map(|step| (last + step) % count);
         if let Some(free) = places.clone().find(|at| self.items[*at].is_none()) {
             return Some(free);

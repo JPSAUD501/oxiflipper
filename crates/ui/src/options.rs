@@ -48,8 +48,8 @@ pub enum Kind {
         /// From `least` on.
         step: i32,
     },
-    /// At most so many bytes, all of which can be seen.
-    Text { most: usize },
+    /// From `least` to `most` bytes, all of which can be seen.
+    Text { least: usize, most: usize },
     /// "#FF8000".
     Color,
 }
@@ -148,7 +148,7 @@ pub const LONGEST: usize = 96;
 impl<const MOST: usize> Value for Text<MOST> {
     const KIND: Kind = {
         assert!(MOST <= LONGEST, "a line of the file has no room for it");
-        Kind::Text { most: MOST }
+        Kind::Text { least: 0, most: MOST }
     };
 
     fn say(&self, give: &mut dyn FnMut(&str)) {
