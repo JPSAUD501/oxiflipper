@@ -20,7 +20,8 @@ from built import complaint
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
 # What firmware/examples/trial/report.rs has in the memory.
 MARK = b"oxi trial report"
-STATE, CHECK, CHECKS = struct.Struct("<III"), struct.Struct("<56sII"), 64
+PICTURES = b"oxi trial images"
+STATE, CHECK = struct.Struct("<III"), struct.Struct("<56sII")
 PATIENCE = 60
 """For how many seconds here a program may find nothing new."""
 
@@ -31,7 +32,8 @@ class NoEmulator(Exception):
 
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
-    `given` are options of its `run`. `flash` is what the chip had before, from `off`, and `parts` are options of QEMU.
+    `given` are options of its `run`. `flash` is what the chip had before, from `off`, `card` is
+    an image with a file system, and `parts` are options of QEMU.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
@@ -43,6 +45,7 @@ class Trial:
         *given: str,
         counts: bool = True,
         flash: bytes | None = None,
+        card: Path | None = None,
         parts: tuple[str, ...] = (),
     ):
         if why := complaint(emulator):
@@ -56,10 +59,15 @@ class Trial:
         if flash is not None:
             self.device.mkdir(parents=True)
             (self.device / "flash.img").write_bytes(flash)
+        if card is not None:
+            self.device.mkdir(parents=True, exist_ok=True)
+            (self.device / "sd.img").symlink_to(card.absolute())
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
-        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *given)
+        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", *given)
+        if card is None:
+            call.append("--no-sd")
         if counts:
             parts = "-icount", "shift=4,sleep=off", *parts
         if parts:
@@ -196,6 +204,7 @@ def judge(description: str, others: Callable[[Trial], Iterator[tuple[str, object
                 if count > shown:
                     shown, moved = count, time.monotonic()
                 if is_over:
+                    images = trial.after(PICTURES) if pictures else None
                     for known in play:
                         is_right &= tell(*known) if known else True
                         if time.monotonic() > moved + PATIENCE:
@@ -209,9 +218,8 @@ def judge(description: str, others: Callable[[Trial], Iterator[tuple[str, object
         print(failure, file=sys.stderr)
         return 4
 
-    if given.pictures:
+    if given.pictures and images:
         given.pictures.mkdir(parents=True, exist_ok=True)
-        start = STATE.size + CHECKS * CHECK.size
         for at in range(pictures):
-            (given.pictures / f"{at}.pbm").write_bytes(picture(memory[start + at * 1024 :][:1024]))
+            (given.pictures / f"{at}.pbm").write_bytes(picture(images[at * 1024 :][:1024]))
     return 0 if is_right else 1

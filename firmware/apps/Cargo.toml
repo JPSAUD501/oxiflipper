@@ -36,6 +36,11 @@ bench = false
 name = "hostile"
 test = false
 
+# It uses the light and the radio, well and badly, for the trial of their drivers.
+[[example]]
+name = "radios"
+test = false
+
 [lib]
 test = false
 bench = false

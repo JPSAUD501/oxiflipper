@@ -104,6 +104,7 @@ A test drives both chips over the monitor of the emulator, and is all that is ar
 | | The firmware | The other side |
 | --- | --- | --- |
 | CC1101 | [`subghz_test.rs`](../../firmware/examples/subghz_test.rs) | [`run.py`](../../scripts/subghz-test/run.py) |
+| Light and radio, for an app from the card | [`air_test.rs`](../../firmware/examples/air_test.rs) | [`run.py`](../../scripts/air-test/run.py) |
 | ST25R3916 | [`nfc_radio_test.rs`](../../firmware/examples/nfc_radio_test.rs) | [`nfc.py`](../../scripts/radios-test/nfc.py) |
 
 [`trial.py`](../../scripts/emulator/trial.py) starts the program and reads what it found. `trial.give(part, name, value)` sets a property and `trial.look_at(part, name)` reads one, where the part is `subghz` or `nfc`. By hand it is `qom-set /machine/nfc fault mute` on the monitor, without quotes. A value of more than one line comes from a file, as `file:PATH`, and `give` does that by itself.
