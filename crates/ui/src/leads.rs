@@ -23,6 +23,9 @@ pub enum Lead {
     Errand(ErrandKind),
     /// What reads this kind of tag for `tag.read`. One area has each.
     Tag(TagReadTechnology),
+    /// The name of a kind of card, tag or key, for an operation on one that is in no file. The part is still the one of
+    /// the operation. The first area has the kinds that nobody names.
+    Kind(&'static str),
 }
 
 /// An [`Errand`], without what it is about.
@@ -106,13 +109,30 @@ impl Leads {
             let part = self.all().find_map(|(area, one)| Some(PartId { area, part: one.part(reads)? }));
             return part.ok_or(ProblemCode::Unsupported);
         }
-        let target = request.target();
+        let (target, kind) = about(request);
+        let names = |one: &Resident| {
+            let is_it = |lead: &Lead| matches!(lead, Lead::Kind(name) if name.eq_ignore_ascii_case(kind));
+            target.is_empty() && one.part(is_it).is_some()
+        };
+        let is_named = self.all().any(|(_, one)| names(one));
         let mut areas = self.all().filter(|(_, one)| one.card.operations.contains(&operation)).peekable();
         areas.peek().ok_or(ProblemCode::Unsupported)?;
-        let takes = |one: &Resident| target.is_empty() || one.card.files.is_empty() || one.card.opens(target);
+        let takes = |one: &Resident| match target {
+            "" => !is_named || names(one),
+            path => one.card.files.is_empty() || one.card.opens(path),
+        };
         let (area, one) = areas.find(|(_, one)| takes(one)).ok_or(ProblemCode::Invalid)?;
         let part = one.part(|lead| matches!(lead, Lead::Operation(one) if *one == operation));
         Ok(PartId { area, part: part.or_else(|| one.of_file(target)).unwrap_or(0) })
+    }
+}
+
+/// The file that it is about, or the kind of card, tag or key when that is in no file.
+const fn about<'a>(request: &Request<'a>) -> (&'a str, &'a str) {
+    match request {
+        Request::TagUse(one) => (one.path, one.kind),
+        Request::TagCopy(one) => (one.path, one.kind),
+        request => (request.target(), ""),
     }
 }
 
@@ -122,8 +142,8 @@ impl Resident {
     }
 }
 
-/// Whether two areas say that they do the same errand, read the same kind of tag or open the same files, so that nobody
-/// could tell which of them is meant.
+/// Whether two areas say that they do the same errand, read or have the same kind of tag or open the same files, so that
+/// nobody could tell which of them is meant.
 #[doc(hidden)]
 pub const fn are_apart(areas: &[Resident]) -> bool {
     let mut one = 0;
@@ -148,6 +168,7 @@ const fn share_a_lead(some: &[(Lead, u8)], others: &[(Lead, u8)]) -> bool {
             let is_same = match (some[one].0, others[other].0) {
                 (Lead::Errand(one), Lead::Errand(other)) => one as u8 == other as u8,
                 (Lead::Tag(one), Lead::Tag(other)) => one as u8 == other as u8,
+                (Lead::Kind(one), Lead::Kind(other)) => one.as_bytes().eq_ignore_ascii_case(other.as_bytes()),
                 _ => false,
             };
             if is_same {
@@ -209,7 +230,7 @@ pub const fn leads_somewhere(area: &Resident, parts: u8) -> bool {
                 }
                 is_there
             }
-            Lead::Errand(_) | Lead::Tag(_) => true,
+            Lead::Errand(_) | Lead::Tag(_) | Lead::Kind(_) => true,
         };
         if !is_known || part >= parts {
             return false;
