@@ -20,7 +20,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    Code, Ending, Language, Order, Reply as Said, Settings, Told, Tries, Yes,
+    Code, Ending, Language, Order, Reply as Said, Settings, Told, Yes,
     settings::{Alarm, Alarms, DateOrder, Hours, OwnName},
 };
 
@@ -84,6 +84,9 @@ impl World {
     /// Goes on for a moment, and begins what is wanted next.
     fn run(&mut self, device: &mut Device) {
         self.tasks.run_for(&self.clock, 10);
+        if let Some(record) = device.shell.lock_to_keep() {
+            device.shell.lock_is_kept(&record, true);
+        }
         loop {
             let Some(going) = &self.going else {
                 let begin = |_: &Work| {
@@ -302,7 +305,7 @@ fn a_passcode_is_given_twice_and_wrong_ones_make_the_person_wait() {
     port.go_to("Remove");
     port.press(&[Key::Ok]);
     let mut wrong = 0;
-    let wait = |port: &Port| port.device.shell.settings.tries.wait(port.device.now);
+    let wait = |port: &Port| port.device.shell.settings.tries.wait();
     while wait(&port) == 0 {
         port.press(&[Key::Down; 4]);
         wrong += 1;
@@ -315,7 +318,7 @@ fn a_passcode_is_given_twice_and_wrong_ones_make_the_person_wait() {
     port.wait(wait(&port) + 100);
     port.press(&PASSCODE);
     assert!(port.device.shell.settings.code.is_none());
-    assert_eq!(port.device.shell.settings.tries, Tries::default());
+    assert_eq!(port.device.shell.settings.tries.wrong(), 0);
 }
 
 #[test]

@@ -473,7 +473,7 @@ fn lock<A: App>(shell: &Shell<A>) -> LockState {
     LockState {
         is_locked: shell.is_locked(),
         has_passcode: shell.settings.code.is_some(),
-        wait_seconds: shell.settings.tries.wait(shell.now()).div_ceil(1000),
+        wait_seconds: shell.settings.tries.wait().div_ceil(1000),
     }
 }
 
