@@ -6,7 +6,9 @@ use std::{env, error::Error, fs, path::Path};
 
 use oxiflipper_catalog::System;
 use oxiflipper_design::{Fit, HOLD, Key, Line, Text, Turn};
-use oxiflipper_ui::{Beside, Code, Condition, Date, Has, Language, Problem, Reason, SdCard, Settings, Shell, Tries};
+use oxiflipper_ui::{
+    Beside, Code, Condition, Date, Erase, Erased, Has, Language, LockRecord, Problem, Reason, SdCard, Settings, Shell,
+};
 
 mod apps;
 mod brand;
@@ -42,7 +44,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
                 shell.condition = Some(condition());
                 shell
             };
-            let save = |Hand { mut shell, now }: Hand, area: Option<&str>, words: &str| {
+            let save = |Hand { mut shell, now, .. }: Hand, area: Option<&str>, words: &str| {
                 // The dolphin draws itself first, what takes a while says so, and a question takes OK by then. It is a tick
                 // each hundredth of a second.
                 (1..=89).for_each(|step| shell.tick(now + 10 * step));
@@ -58,19 +60,19 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
             let mut result = Ok(());
             System::scenes(&mut |words, system| {
                 if result.is_ok() {
-                    result = save(Hand { shell: shell(system), now: 0 }, None, words);
+                    result = save(Hand { shell: shell(system), now: 0, keeps: true }, None, words);
                 }
             });
             result?;
             for guest in System::guests() {
                 let mut shell = shell(System::default());
                 shell.come(guest.scene()).map_err(|problem| format!("a guest has no room: {problem:?}"))?;
-                save(Hand { shell, now: 0 }, None, "")?;
+                save(Hand { shell, now: 0, keeps: true }, None, "")?;
             }
 
             // What the device shows by itself is the same over every area.
             for (words, area, pose) in POSES {
-                let mut hand = Hand { shell: shell(System::default()), now: 0 };
+                let mut hand = Hand { shell: shell(System::default()), now: 0, keeps: true };
                 pose(&mut hand);
                 save(hand, area.then_some("shell"), words)?;
             }
@@ -83,7 +85,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 16] = [
+const POSES: [Pose; 22] = [
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -102,8 +104,21 @@ const POSES: [Pose; 16] = [
     }),
     ("a-wrong-one", true, |hand| {
         hand.lock_with_code();
+        hand.give_wrong();
+    }),
+    ("waiting", true, |hand| {
+        hand.wakes_after(2);
+        hand.give_wrong();
+    }),
+    ("not-kept", true, |hand| {
+        hand.lock_with_code();
+        hand.keeps = false;
+        hand.give_wrong();
+    }),
+    ("the-last-try", true, |hand| {
+        hand.wakes_after(9);
+        hand.shell.settings.lock.erase_after_ten = true;
         hand.press(Key::Back, TAP);
-        CODE.iter().for_each(|_| hand.press(Key::Down, TAP));
     }),
     ("", true, |hand| {
         hand.shell.has.turn_off = true;
@@ -112,12 +127,20 @@ const POSES: [Pose; 16] = [
         hand.press(Key::Back, HOLD);
     }),
     ("", true, |hand| {
-        hand.shell.settings.lock.erase_after_ten = true;
-        hand.shell.settings.tries = Tries::kept(9, 0, 0);
-        hand.lock_with_code();
-        hand.press(Key::Back, TAP);
-        CODE.iter().for_each(|_| hand.press(Key::Down, TAP));
+        hand.gives_the_last_wrong_one();
         hand.shell.has_erased(40);
+        // The dolphin is out of the water by then.
+        hand.wait(800);
+    }),
+    ("", true, |hand| {
+        hand.gives_the_last_wrong_one();
+        hand.shell.erase_is_over(None);
+    }),
+    ("", true, |hand| {
+        hand.wakes(LockRecord { erase: Erase::Over(Erased::All), ..LockRecord::default() });
+    }),
+    ("but-not-the-card", true, |hand| {
+        hand.wakes(LockRecord { erase: Erase::Over(Erased::AllButCard), ..LockRecord::default() });
     }),
     ("", true, |hand| {
         hand.shell.settings.code = Code::new(&CODE);
@@ -170,6 +193,8 @@ fn problem(reason: Reason) -> Problem {
 struct Hand {
     shell: Shell<System>,
     now: u32,
+    /// Whether what the lock has to find again can be written down.
+    keeps: bool,
 }
 
 impl Hand {
@@ -185,6 +210,32 @@ impl Hand {
     fn wait(&mut self, milliseconds: u32) {
         self.now += milliseconds;
         self.shell.tick(self.now);
+        if let Some(record) = self.shell.lock_to_keep() {
+            self.shell.lock_is_kept(&record, self.keeps);
+        }
+    }
+
+    /// The device starts, and stays there until every wait is over.
+    fn wakes(&mut self, record: LockRecord) {
+        self.shell.bring_back_lock(record, self.now);
+        self.shell.start_up(self.now);
+        self.wait(5 * 60_000);
+    }
+
+    /// With so many wrong passcodes in a row before.
+    fn wakes_after(&mut self, wrong: u8) {
+        self.wakes(LockRecord { code: Code::new(&CODE), wrong, is_locked: true, erase: Erase::No });
+    }
+
+    fn give_wrong(&mut self) {
+        self.press(Key::Back, TAP);
+        CODE.iter().for_each(|_| self.press(Key::Down, TAP));
+    }
+
+    fn gives_the_last_wrong_one(&mut self) {
+        self.wakes_after(9);
+        self.shell.settings.lock.erase_after_ten = true;
+        self.give_wrong();
     }
 
     /// The beacon goes on, and there is no card.

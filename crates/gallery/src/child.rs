@@ -29,6 +29,9 @@ impl Child {
             for _ in 0..milliseconds / 10 {
                 now += 10;
                 shell.tick(now);
+                if let Some(record) = shell.lock_to_keep() {
+                    shell.lock_is_kept(&record, true);
+                }
                 shell.picture();
             }
             now
