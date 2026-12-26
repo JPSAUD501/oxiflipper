@@ -11,7 +11,7 @@ use core::{
 };
 
 use embassy_futures::{
-    join::join4,
+    join::join3,
     select::{Either, Either3, Either4, select, select3, select4},
     yield_now,
 };
@@ -30,19 +30,27 @@ use oxiflipper_protocol::{
     pb::{CommandStatus, SaidMainContent},
 };
 use oxiflipper_services::kept::Boot;
+use oxiflipper_usb::Plug;
 
 use crate::{
+    arena::Arena,
     calendar, display,
+    placed::Placed,
+    platform::cable::{Guest, Role, Stage, Users},
     ports::device::{Asked, Files, NAME, Own, VERSION},
     power,
     random::Random,
     restart::restart,
-    usb::{self, Cable, Serial},
+    usb::{self, Serial},
 };
 
 const PACKET: usize = 64;
 /// How long the last answer may take before the device turns off or starts again.
 const LAST_WORDS: Duration = Duration::from_millis(100);
+/// How often to ask for a number that nobody can guess, and how long to wait before the next time: just after the start the
+/// second core can have the part that makes them.
+const TRIES: usize = 10;
+const TRIES_AGAIN: Duration = Duration::from_millis(50);
 const GREETING: Greeting = Greeting { drawing: "", firmware: concat!("Oxiflipper ", env!("CARGO_PKG_VERSION")) };
 
 /// All that is answered here. What is not in it, a program is told that it is not there.
@@ -103,6 +111,8 @@ pub struct Console {
     own: &'static Own,
     files: &'static Files,
     random: &'static Random,
+    users: &'static Users,
+    name: Option<&'static str>,
     /// Until [`Console::run`] has it.
     talk: Cell<Option<Talk>>,
     came: &'static Pipe<CriticalSectionRawMutex, 64>,
@@ -117,7 +127,8 @@ pub struct Console {
     sent: Signal<CriticalSectionRawMutex, ()>,
     /// Good until the cable is out.
     trust: Cell<Trust>,
-    was_unplugged: Cell<bool>,
+    /// The time that the cable was in for the session before.
+    plug: Cell<Option<Plug>>,
     question: Cell<Option<Question>>,
     answer: Cell<Option<bool>>,
     acting: Cell<Option<Acting>>,
@@ -192,6 +203,8 @@ impl Console {
         own: &'static Own,
         files: &'static Files,
         random: &'static Random,
+        users: &'static Users,
+        name: Option<&'static str>,
         pairings: [Option<Pairing>; MOST_PAIRINGS],
         boot: u32,
     ) -> Self {
@@ -211,6 +224,8 @@ impl Console {
             own,
             files,
             random,
+            users,
+            name,
             talk: Cell::new(Some(talk)),
             came: &memory.came,
             said: &memory.said,
@@ -220,7 +235,7 @@ impl Console {
             last: Signal::new(),
             sent: Signal::new(),
             trust: Cell::new(Trust::Asks),
-            was_unplugged: Cell::new(false),
+            plug: Cell::new(None),
             question: Cell::new(None),
             answer: Cell::new(None),
             acting: Cell::new(None),
@@ -257,30 +272,24 @@ impl Console {
         self.shown.wait().await;
     }
 
-    /// Serves the cable for as long as the device is on. Only once.
-    pub async fn run(&'static self, cable: &Cable, name: Option<&str>) -> ! {
-        let session = async |port: &mut Serial<'_>| self.serve(port).await;
-        join4(
-            usb::command_line(cable, name, session),
-            self.talk(defmt::unwrap!(self.talk.take())),
-            self.follow_the_cable(),
-            self.follow_the_card(),
-        )
-        .await
-        .0
+    /// Serves whoever opens the port, for as long as the device is on. The cable plays this as its usual role meanwhile.
+    /// Only once.
+    pub async fn run(&'static self) -> ! {
+        join3(self.talk(defmt::unwrap!(self.talk.take())), self.follow_the_cable(), self.follow_the_card()).await.0
     }
 
-    async fn follow_the_cable(&self) {
+    /// Tells who has the cable whether there is one.
+    async fn follow_the_cable(&self) -> ! {
         loop {
-            power::cable(true).await;
-            power::cable(false).await;
-            // Somebody else can be at the other end next time.
-            self.was_unplugged.set(true);
-            self.news.signal(());
+            let has_cable = power::known().has_cable;
+            self.users.plugged(has_cable);
+            if let Either::Second(()) = select(power::cable(!has_cable), self.users.doubted()).await {
+                power::look();
+            }
         }
     }
 
-    async fn follow_the_card(&self) {
+    async fn follow_the_card(&self) -> ! {
         let mut listener = defmt::unwrap!(self.files.keeper().listen());
         loop {
             listener.next().await;
@@ -318,7 +327,7 @@ impl Console {
     }
 
     /// The other end of [`Console::serve`]: one session after the other.
-    async fn talk(&self, mut talk: Talk) {
+    async fn talk(&self, mut talk: Talk) -> ! {
         loop {
             self.came.clear();
             self.said.clear();
@@ -327,9 +336,15 @@ impl Console {
             self.turned.wait().await;
             self.ready.reset();
 
-            let mut chance = [0; 4];
-            self.random.fill(&mut chance).await;
-            self.files.take_chance(u32::from_le_bytes(chance));
+            if let Some(chance) = self.chance().await {
+                self.files.take_chance(u32::from_le_bytes(chance));
+            }
+            let plug = self.users.look().plug;
+            if self.plug.replace(plug) != plug {
+                // Somebody else can be at the other end.
+                self.trust.set(Trust::Asks);
+                talk.link.ask_again(ActorWay::Usb);
+            }
             if self.trust.get() == Trust::Silent {
                 // They may have been away.
                 self.trust.set(Trust::Asks);
@@ -429,21 +444,27 @@ impl Console {
 
     /// Takes the answer to the question, and what happened to the cable.
     async fn hear_the_person(&self, talk: &mut Talk) {
-        if self.was_unplugged.take() {
-            self.trust.set(Trust::Asks);
-            talk.shell.decide(Trust::Asks);
-            talk.link.ask_again(ActorWay::Usb);
-        }
         let Some(is_yes) = self.answer.take() else { return };
         match talk.question.take() {
             Some(Question::Command(_)) => talk.shell.decide(if is_yes { Trust::Yes } else { Trust::No }),
             Some(Question::Program(question)) => {
-                let mut token = [0; 16];
-                self.random.fill(&mut token).await;
-                talk.link.decide(question.number, if is_yes { Decision::Yes(token) } else { Decision::No });
+                // A secret that somebody can guess is worse than none, so without chance nobody is let in.
+                let token = if is_yes { self.chance().await } else { None };
+                talk.link.decide(question.number, token.map_or(Decision::No, Decision::Yes));
             }
             None => {}
         }
+    }
+
+    async fn chance<const SIZE: usize>(&self) -> Option<[u8; SIZE]> {
+        let mut chance = [0; SIZE];
+        for _ in 0..TRIES {
+            if self.random.fill(&mut chance).await.is_ok() {
+                return Some(chance);
+            }
+            Timer::after(TRIES_AGAIN).await;
+        }
+        None
     }
 
     fn show(&self, talk: &Talk) {
@@ -468,6 +489,14 @@ impl Console {
             End::Dfu => restart(Boot::Bootloader),
             End::Off | End::Update | End::FactoryReset => power::turn_off(),
         }
+    }
+}
+
+impl Role for Console {
+    fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
+        Placed::new(arena, || {
+            usb::command_line(stage, self.name, async |port: &mut Serial<'_>, _: &Guest<'_>| self.serve(port).await)
+        })
     }
 }
 

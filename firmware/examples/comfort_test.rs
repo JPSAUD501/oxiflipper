@@ -27,8 +27,6 @@ use oxiflipper_services::{
 use oxiflipper_signal::Pulse;
 use panic_probe as _;
 
-#[path = "../src/ports/backlight.rs"]
-mod backlight;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -41,8 +39,6 @@ mod bus;
 mod calendar;
 #[path = "../src/clock.rs"]
 mod clock;
-#[path = "../src/platform/comfort.rs"]
-mod comfort;
 #[path = "../src/display.rs"]
 mod display;
 #[path = "../src/feedback.rs"]
@@ -100,8 +96,8 @@ mod voice;
 mod watch;
 
 use board::Board;
-use comfort::{Comfort, apply};
 use feedback::Touch;
+use platform::comfort::{Comfort, apply};
 use report::Findings;
 use shared::{Shared, Speaker};
 use speaker::{Hears, Parts};

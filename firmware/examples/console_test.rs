@@ -73,6 +73,8 @@ mod light;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/platform/mod.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod platform;
@@ -82,6 +84,9 @@ mod ports;
 #[path = "../src/power.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod power;
+#[path = "../src/radios/mod.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod radios;
 #[path = "../src/random.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod random;
@@ -98,6 +103,9 @@ mod secrets;
 mod semaphore;
 #[path = "../src/shared.rs"]
 mod shared;
+#[path = "../src/signals/mod.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod signals;
 #[path = "../src/sleep.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod sleep;
@@ -114,13 +122,19 @@ mod turns;
 #[path = "../src/usb.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod usb;
+#[path = "../src/voice.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod voice;
 #[path = "../src/watch.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;
 
 use arena::Arena;
 use board::Board;
-use platform::console::{Console, Memory, Question};
+use platform::{
+    cable::{self, Role, Users},
+    console::{Console, Memory, Question},
+};
 use ports::device::{Files, Own};
 use shared::Shared;
 
@@ -202,7 +216,9 @@ async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, identity, keeper, display, keys } = parts;
-    let console = console(shared, identity, keeper);
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let users: &Users = defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()));
+    let console = console(shared, identity, keeper, arena, users);
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -210,23 +226,30 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     tasks.spawn(defmt::unwrap!(screen(display, identity.panel, shared, keys, console)));
     tasks.spawn(defmt::unwrap!(hold_the_card(keeper)));
-    tasks.spawn(defmt::unwrap!(serve(console, shared, identity.name())));
+    let usual: &dyn Role = console;
+    tasks.spawn(defmt::unwrap!(cable::run(users, &shared.cable, arena, usual)));
+    tasks.spawn(defmt::unwrap!(serve(console)));
 }
 
 /// Apart from the first task, which would keep the room for all of it.
 #[inline(never)]
-fn console(shared: &'static Shared, identity: &'static Identity, keeper: &'static card::Keeper) -> &'static Console {
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+fn console(
+    shared: &'static Shared,
+    identity: &'static Identity,
+    keeper: &'static card::Keeper,
+    arena: &'static Arena,
+    users: &'static Users,
+) -> &'static Console {
     let own: &Own = defmt::unwrap!(cortex_m::singleton!(: Own = Own::new(shared, identity, arena)));
     let files: &Files = defmt::unwrap!(cortex_m::singleton!(: Files = Files::new(keeper, identity)));
     let memory = defmt::unwrap!(cortex_m::singleton!(: Memory = Memory::new()));
-    let console = Console::new(memory, own, files, &shared.random, [None; MOST_PAIRINGS], 1);
+    let console = Console::new(memory, own, files, &shared.random, users, identity.name(), [None; MOST_PAIRINGS], 1);
     defmt::unwrap!(cortex_m::singleton!(: Console = console))
 }
 
 #[embassy_executor::task]
-async fn serve(console: &'static Console, shared: &'static Shared, name: Option<&'static str>) {
-    console.run(&shared.cable, name).await
+async fn serve(console: &'static Console) {
+    console.run().await
 }
 
 #[embassy_executor::task]

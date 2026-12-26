@@ -109,6 +109,12 @@ pub async fn cable(is_there: bool) {
     .await;
 }
 
+/// Somebody has reason to think that the cable came or went, so the charger is asked at once.
+#[allow(dead_code, reason = "only the one who has the cable has such a reason")]
+pub fn look() {
+    ASKED.signal(());
+}
+
 /// What the person says to an empty battery.
 pub fn answer(answer: Answer) {
     ANSWER.signal(answer);
