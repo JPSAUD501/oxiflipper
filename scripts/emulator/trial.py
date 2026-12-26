@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable, Iterator
 from contextlib import suppress
 from pathlib import Path
 
@@ -88,6 +89,23 @@ class Trial:
         """What stopped the chip, or nothing. A panic is one too."""
         return json.loads(self.ask("qom-get /machine/soc/armv7m/nvic last-fault"))
 
+    def give(self, part: str, name: str, value: str) -> None:
+        """Sets what a part of the board has around it, such as `subghz` and what is on its air."""
+        # The monitor takes no more than 1023 letters, and a property that can be long is read from a file instead.
+        if len(value) > 500:
+            file = Path(self.scratch.name) / "given"
+            file.write_text(value)
+            value = f"file:{file}"
+        answer = self.ask(f'qom-set /machine/{part} {name} {value}')
+        if answer:
+            raise NoEmulator(f"{part} {name}: {answer}")
+
+    def look_at(self, part: str, name: str) -> str:
+        return json.loads(self.ask(f"qom-get /machine/{part} {name}"))
+
+    def press(self, key: str = "ret") -> None:
+        self.ask(f"sendkey {key} 60")
+
     def ask(self, line: str) -> str:
         """The emulator itself."""
         until = time.monotonic() + PATIENCE
@@ -121,8 +139,16 @@ def picture(strips: bytes) -> bytes:
     return b"P1 128 64\n" + b"\n".join(bytes(b"01"[dot] for dot in row) for row in dots) + b"\n"
 
 
-def judge(description: str) -> int:
-    """Runs the program that the arguments name, and says each thing that it finds."""
+def tell(what: str, got: object, wanted: object) -> bool:
+    print(f"  ok  {what}: {got}" if got == wanted else f"  BAD {what}: {got}, and not {wanted}", flush=True)
+    return got == wanted
+
+
+def judge(description: str, others: Callable[[Trial], Iterator[tuple[str, object, object] | None]] | None = None) -> int:
+    """Runs the program that the arguments name, and says each thing that it finds.
+
+    `others` plays who else is there, such as a card in the field. It goes on a little each time that the program is looked
+    at. It yields nothing where it has to wait, and what it looked at, what it got and what it wanted where it knows."""
     parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("firmware", type=Path)
     parser.add_argument("emulator", type=Path)
@@ -132,20 +158,26 @@ def judge(description: str) -> int:
     shown, moved, is_right = 0, time.monotonic(), True
     try:
         with Trial(given.firmware.absolute(), given.emulator.absolute()) as trial:
+            play = others(trial) if others else iter(())
             while time.monotonic() < moved + PATIENCE:
                 time.sleep(0.2)
+                if known := next(play, None):
+                    is_right &= tell(*known)
                 memory = trial.after(MARK)
                 if memory is None:
                     continue
                 is_over, count, pictures = STATE.unpack_from(memory)
                 for at in range(shown, count):
                     what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
-                    is_right &= got == wanted
-                    words = f"{what.rstrip(bytes(1)).decode()}: {got}"
-                    print(f"  ok  {words}" if got == wanted else f"  BAD {words}, and not {wanted}", flush=True)
+                    is_right &= tell(what.rstrip(bytes(1)).decode(), got, wanted)
                 if count > shown:
                     shown, moved = count, time.monotonic()
                 if is_over:
+                    for known in play:
+                        is_right &= tell(*known) if known else True
+                        if time.monotonic() > moved + PATIENCE:
+                            print("The other side did not get to its end.", file=sys.stderr)
+                            return 1
                     break
             else:
                 print("It did not get to its end.", trial.fault(), file=sys.stderr)
