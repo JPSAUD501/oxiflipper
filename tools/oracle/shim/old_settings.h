@@ -3,11 +3,10 @@
 // of them.
 #pragma once
 
+#include <furi_hal_resources.h>
+
 #include <stdbool.h>
 #include <stdint.h>
-
-/** A lamp. The real one comes with all of the pins. */
-typedef uint8_t Light;
 
 bool furi_hal_is_normal_boot(void);
 uint32_t LL_FLASH_GetUDN(void);

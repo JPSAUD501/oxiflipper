@@ -9,12 +9,12 @@ mod plain;
 use oxiflipper_design::Key;
 use oxiflipper_kit::{
     Ban, Lasts, Missing, News, Part, Radio, Refusal, Right, Rights, Sent, Tuning, With,
-    subghz::{Preset, Strength},
+    subghz::{Preset, Quality, Strength},
 };
 use oxiflipper_stage::Act;
 use plain::{Does, stage};
 
-const HERE: Tuning = Tuning::new(433_920_000, Preset::Am650);
+const HERE: Tuning = Tuning::new(433_920_000, Preset::GFSK_9K99);
 
 struct Chat {
     heard: Vec<Vec<u8>>,
@@ -47,7 +47,7 @@ impl Does for Chat {
     }
 
     fn news(&mut self, news: News<'_>, _with: &mut With<'_>) {
-        if let News::Packet(bytes, _) = news {
+        if let News::Packet(bytes, ..) = news {
             self.heard.push(bytes.to_vec());
         }
     }
@@ -56,7 +56,7 @@ impl Does for Chat {
 #[test]
 fn a_packet_goes_out_where_it_may_and_the_next_one_is_heard() {
     let mut stage = stage::<Chat>();
-    assert!(stage.news(News::Packet(b"Hello", Strength(-600))));
+    assert!(stage.news(News::Packet(b"Hello", Strength(-600), Quality(3))));
     [Key::Ok, Key::Left, Key::Right].into_iter().for_each(|key| stage.press(key));
     let app = &stage.app().0;
     let refused = [Refusal::NotAllowed(Ban::Region), Refusal::Missing(Missing::Radio)];
@@ -65,7 +65,7 @@ fn a_packet_goes_out_where_it_may_and_the_next_one_is_heard() {
     stage.press(Key::Right);
     let sent: Vec<_> = stage.done().iter().filter(|done| matches!(done.act, Act::Packet(..))).collect();
     assert_eq!(sent.len(), 2);
-    assert!(stage.news(News::Packet(b"Bye", Strength(-600))));
+    assert!(stage.news(News::Packet(b"Bye", Strength(-600), Quality(3))));
     assert_eq!(stage.app().0.heard, [b"Hello".to_vec(), b"Bye".to_vec()]);
 }
 

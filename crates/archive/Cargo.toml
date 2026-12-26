@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-archive"
+description = "Reads and writes archives, and unpacks and packs what is in them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-hash.workspace = true
+
+[dev-dependencies]
+miniz_oxide = { version = "0.9.1", features = ["with-alloc"] }
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

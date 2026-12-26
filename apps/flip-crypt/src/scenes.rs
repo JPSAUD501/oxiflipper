@@ -66,6 +66,7 @@ pub const SCENES: &[Scene] = &[
     scene("what to do with it", EMPTY, HASHED),
     scene("as a QR code", EMPTY, &[DOWN, DOWN, OK, OK, OK, OK, Step::Type("Hello"), OK, OK, DOWN, OK]),
     scene("the largest QR code", LONG, &[OK, RIGHT, OK, OK, DOWN, DOWN, OK, OK, OK, OK, DOWN, OK]),
+    scene("as an NFC tag", EMPTY, &[DOWN, DOWN, OK, OK, OK, OK, Step::Type("Hello"), OK, OK, DOWN, DOWN, OK]),
     scene("a name for it", EMPTY, &[DOWN, DOWN, OK, OK, OK, OK, Step::Type("Hello"), OK, OK, OK]),
     scene("it is saved", EMPTY, &[DOWN, DOWN, OK, OK, OK, OK, Step::Type("Hello"), OK, OK, OK, Step::Type("Greeting")]),
     scene("the way back of it", EMPTY, &[DOWN, DOWN, OK, OK, OK, OK, Step::Type("Hello"), OK, OK, UP, OK]),
@@ -121,6 +122,11 @@ pub const SCENES: &[Scene] = &[
         "a result that is too long for a QR code",
         LONG,
         &[OK, DOWN, DOWN, DOWN, OK, OK, DOWN, OK, OK, OK, OK, DOWN, OK],
+    ),
+    scene(
+        "a result that is too long for a tag",
+        LONG,
+        &[OK, DOWN, DOWN, DOWN, OK, OK, DOWN, OK, OK, OK, OK, DOWN, DOWN, OK],
     ),
     scene(
         "leaving with a text that was not saved",

@@ -7,7 +7,7 @@ use oxiflipper_kit::{Files, Over, Trouble, file_named};
 
 use crate::{
     album::Album,
-    write::{bmx, code, digits, number, png, typed, typed_name, xbm},
+    write::{bmx, code, digits, number, png, typed, xbm},
 };
 
 /// The file with the speed, beside the frames of an animation.
@@ -258,22 +258,25 @@ impl Target<'_> {
 
     /// Gives all that is typed for it, letter by letter, until `each` says that it is enough. XBM and BMX have no
     /// animations.
-    pub fn type_out(&self, part: Part, each: &mut dyn FnMut(u8) -> bool) {
-        let mut give = |mut letters: &mut dyn Iterator<Item = u8>| Iterator::all(&mut letters, &mut *each);
+    pub fn type_out(&self, part: Part, each: &mut dyn FnMut(char) -> bool) {
+        if part == Part::Name {
+            _ = self.title().as_str().chars().chain(['\n', '\n']).all(each);
+            return;
+        }
+        let mut give = |letters: &mut dyn Iterator<Item = u8>| letters.map(char::from).all(&mut *each);
         let frame = if let Frames::One(at) = self.frames { at } else { 0 };
         let frame = self.album.frame(frame);
-        match (part, self.format) {
-            (Part::Name, _) => _ = give(&mut typed_name(self.title().as_str())),
-            (Part::Picture, Format::C) => _ = give(&mut self.code().chain(*b"\n")),
-            (Part::Picture, Format::Xbm) => _ = give(&mut xbm(frame, self.name).chain(*b"\n")),
-            (Part::Picture, Format::Bmx) => _ = give(&mut typed(bmx(frame))),
-            (Part::Picture, Format::Png) if self.frames == Frames::All => {
+        match self.format {
+            Format::C => _ = give(&mut self.code().chain(*b"\n")),
+            Format::Xbm => _ = give(&mut xbm(frame, self.name).chain(*b"\n")),
+            Format::Bmx => _ = give(&mut typed(bmx(frame))),
+            Format::Png if self.frames == Frames::All => {
                 let is_going = (0..self.album.count()).all(|at| give(&mut typed(png(self.album.frame(at)))));
                 _ = is_going
-                    && give(&mut typed_name(&SPEED[1..]))
+                    && give(&mut SPEED[1..].bytes().chain(*b"\n\n"))
                     && give(&mut number(self.album.rate).chain(*b"\n\n"));
             }
-            (Part::Picture, Format::Png) => _ = give(&mut typed(png(frame))),
+            Format::Png => _ = give(&mut typed(png(frame))),
         }
     }
 }

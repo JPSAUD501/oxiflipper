@@ -7,6 +7,7 @@
 
 mod count;
 mod draw;
+mod icon;
 mod save;
 mod words;
 
@@ -136,6 +137,7 @@ impl App for UmpireIndicator {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

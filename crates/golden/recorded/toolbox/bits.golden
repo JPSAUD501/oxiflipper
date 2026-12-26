@@ -1,0 +1,65 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[66 bits without every 9]
+bits: 04A45FADCFDD321257
+length: 66
+every: 9
+count: 59
+left: 04487E6EFDA68420
+
+[96 bits without every 9]
+bits: 3F66841EBFA0F2104412000B
+length: 96
+every: 9
+count: 86
+left: 3FCD10F5FA1E842212002C
+
+[24 bits without every 8]
+bits: 3E66DB
+length: 24
+every: 8
+count: 21
+left: 3ECF68
+
+[40 bits without every 5]
+bits: 0499FB3D0F
+length: 40
+every: 5
+count: 32
+left: 096FB747
+
+[44 bits without every 4]
+bits: D33D3D3FD1F9
+length: 44
+every: 4
+count: 33
+left: C4E38FC380
+
+[17 bits without every 2]
+bits: 9717E5
+length: 17
+every: 2
+count: 9
+left: 9180
+
+[8 bits without every 9]
+bits: 61
+length: 8
+every: 9
+count: 8
+left: 61
+
+[0 bits without every 3]
+bits: 00
+length: 0
+every: 3
+count: 0
+left: 
+
+[12 bits without every 1]
+bits: 6261
+length: 12
+every: 1
+count: 0
+left: 

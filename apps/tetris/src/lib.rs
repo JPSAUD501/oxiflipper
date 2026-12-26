@@ -8,11 +8,12 @@
 mod best;
 mod draw;
 mod game;
+mod icon;
 mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Deed, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
 };
 
 use draw::{count, draw};
@@ -29,6 +30,8 @@ pub struct Tetris {
     fell: u32,
     /// Down is held.
     is_fast: bool,
+    /// The person did something in this game.
+    is_begun: bool,
     /// The most lines that a game had, as far as this app knows.
     best: u16,
     /// Why the best is not on the card.
@@ -91,6 +94,10 @@ impl Tetris {
     }
 
     fn play(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
+        // Not with the end of the key that opened the app.
+        if matches!(touch, Touch::Press(_)) && !core::mem::replace(&mut self.is_begun, true) {
+            with.device.did(Deed::Played);
+        }
         match touch {
             Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => _ = self.game.slide(-1),
             Touch::Press(Key::Right) | Touch::Repeat(Key::Right) => _ = self.game.slide(1),
@@ -153,6 +160,7 @@ impl App for Tetris {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
@@ -172,6 +180,7 @@ impl App for Tetris {
             state: State::Playing,
             fell: with.now,
             is_fast: false,
+            is_begun: false,
             // With no card there is still a game. It is only said when there is something to keep.
             best: best::read(with.files).unwrap_or(0),
             trouble: None,
@@ -206,7 +215,7 @@ impl App for Tetris {
             Some(Entry::GoOn) => self.go_on(with),
             Some(Entry::NewGame) => {
                 self.keep(with);
-                self.game = Game::new(with.random);
+                (self.game, self.is_begun) = (Game::new(with.random), false);
                 self.go_on(with)
             }
             _ => Change::Stay,

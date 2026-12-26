@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Chance for a new phrase, from a die that the person rolls. The random numbers that an app gets are for games: who
-//! knows how they began knows all of them, and would have the wallet. With a die nobody has to believe in the device
-//! either, because anybody can do the same on paper: the phrase is the start of the SHA-256 of the rolls, written one
-//! after the other.
+//! Chance for a new phrase, from a die that the person rolls, for who would rather not believe in the device. Anybody can
+//! do the same on paper: the phrase is the start of the SHA-256 of the rolls, written one after the other.
 
 use oxiflipper_hash::sha256;
 use zeroize::{Zeroize, Zeroizing};

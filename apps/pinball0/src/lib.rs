@@ -9,6 +9,7 @@
 mod best;
 mod draw;
 mod game;
+mod icon;
 mod json;
 mod ours;
 mod point;
@@ -23,8 +24,8 @@ use oxiflipper_design::{
     View, step,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Change, Fault, Files, Group, Language, Origin, Scene, Trouble, With, file_named,
-    name_of,
+    About, Answer, App, Ask, Both, Change, Fault, Files, Glow, Group, Language, Origin, Rgb, Scene, Trouble, With,
+    file_named, name_of,
 };
 
 use game::{Event, Game, Phase, TURN};
@@ -40,6 +41,8 @@ const ENDS: &str = ".json";
 const LEFT_ALONE: u32 = 120_000;
 /// Further behind than this the game does not catch up, or it would run away from the person.
 const LATE: u32 = 3 * TURN;
+/// A tilt puts the light of the display out twice for this long, with as much between the two.
+const FLICKER: u16 = 500;
 /// How far an arrow moves a ball by hand.
 const CARRY: f32 = 20.0;
 
@@ -60,6 +63,8 @@ pub struct Pinball0 {
     touched: u32,
     /// What was heard last, and when it is over.
     heard: Option<(Event, u32)>,
+    /// Since when the table shows that it tilted.
+    tilted: Option<u32>,
 }
 
 /// Which table it is.
@@ -252,20 +257,58 @@ impl Pinball0 {
     fn stop(&mut self, with: &mut With<'_>) {
         self.catch_up(with.now);
         self.game.let_go();
+        self.steady(with);
         self.keep(with);
         self.screen = Screen::Paused { selected: 0 };
     }
 
-    /// What matters less never cuts it short: a flipper is no reason not to hear that the ball is lost.
-    fn sound(&mut self, event: Event, with: &mut With<'_>) {
-        let notes = sounds::notes(event);
-        let is_cut = self.heard.is_some_and(|(other, until)| event < other && until.wrapping_sub(with.now) as i32 > 0);
-        if !self.settings.sound || notes.is_empty() || is_cut {
+    /// What is heard and what the light shows. What matters less never cuts it short: a flipper is no reason not to hear
+    /// that the ball is lost.
+    fn tell(&mut self, event: Event, with: &mut With<'_>) {
+        if self.heard.is_some_and(|(other, until)| event < other && until.wrapping_sub(with.now) as i32 > 0) {
             return;
         }
-        with.sound.play(notes);
-        let length = notes.iter().filter_map(|note| note.milliseconds).map(u32::from).sum();
-        self.heard = Some((event, with.now.wrapping_add(length)));
+        if let Some((color, time)) = sounds::light(event).filter(|_| self.settings.light) {
+            with.device.blink(color, time);
+        }
+        let notes = sounds::notes(event);
+        if self.settings.sound && !notes.is_empty() {
+            with.sound.play(notes);
+            let length = notes.iter().filter_map(|note| note.milliseconds).map(u32::from).sum();
+            self.heard = Some((event, with.now.wrapping_add(length)));
+        }
+        if event == Event::Tilted {
+            self.tilted = Some(with.now);
+            if self.settings.vibration {
+                with.device.vibrate(&[FLICKER; 3]);
+            }
+            self.flicker(with);
+        }
+    }
+
+    /// The display and the light of a table that tilted.
+    fn flicker(&mut self, with: &mut With<'_>) {
+        let Some(since) = self.tilted else { return };
+        match with.now.wrapping_sub(since) / u32::from(FLICKER) {
+            _ if self.game.phase != Phase::Tilted || !self.settings.light => self.steady(with),
+            0 | 2 => {
+                with.device.backlight(Some(0));
+                with.device.light(Some(Glow::new(Rgb::RED)));
+            }
+            1 => {
+                with.device.backlight(None);
+                with.device.light(None);
+            }
+            _ => self.steady(with),
+        }
+    }
+
+    fn steady(&mut self, with: &mut With<'_>) {
+        if self.tilted.take().is_some() {
+            with.device.backlight(None);
+            with.device.light(None);
+            with.device.vibrate(&[]);
+        }
     }
 
     fn play(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
@@ -295,9 +338,9 @@ impl Pinball0 {
             _ => return Change::Stay,
         };
         if let Some(event) = event {
-            self.sound(event, with);
+            self.tell(event, with);
         }
-        let is_felt = matches!(event, Some(Event::Released | Event::Pushed | Event::Tilted));
+        let is_felt = matches!(event, Some(Event::Released | Event::Pushed));
         if is_felt && self.settings.vibration { Change::Felt } else { Change::Progress }
     }
 
@@ -365,8 +408,9 @@ impl Pinball0 {
     fn change_setting(&mut self, at: usize, with: &mut With<'_>) -> Change {
         let changes: fn(&mut Settings, &Settings) = match at {
             0 => |all, before| all.sound = !before.sound,
-            1 => |all, before| all.vibration = !before.vibration,
-            2 => |all, before| all.tests = !before.tests,
+            1 => |all, before| all.light = !before.light,
+            2 => |all, before| all.vibration = !before.vibration,
+            3 => |all, before| all.tests = !before.tests,
             _ => return Change::Stay,
         };
         // What else is in the file stays, also when the card came after the app opened.
@@ -433,8 +477,9 @@ impl Pinball0 {
         let change = Action::press(words.change);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match (at, trouble) {
             (0, _) => show(Row::new(words.sound, change).detail(Detail::Switch(self.settings.sound))),
-            (1, _) => show(Row::new(words.vibration, change).detail(Detail::Switch(self.settings.vibration))),
-            (2, _) => show(Row::new(words.test_mode, change).detail(Detail::Switch(self.settings.tests))),
+            (1, _) => show(Row::new(words.light, change).detail(Detail::Switch(self.settings.light))),
+            (2, _) => show(Row::new(words.vibration, change).detail(Detail::Switch(self.settings.vibration))),
+            (3, _) => show(Row::new(words.test_mode, change).detail(Detail::Switch(self.settings.tests))),
             (_, Some(trouble)) => show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading)),
             _ => {}
         };
@@ -473,7 +518,7 @@ impl Pinball0 {
 }
 
 const fn settings_rows(trouble: Option<Trouble>) -> usize {
-    3 + trouble.is_some() as usize
+    4 + trouble.is_some() as usize
 }
 
 const fn warning<'a>(heading: &'a str, body: &'a str) -> Message<'a> {
@@ -496,6 +541,7 @@ impl App for Pinball0 {
             authors: "rdefeo",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
@@ -512,6 +558,7 @@ impl App for Pinball0 {
             next: with.now,
             touched: with.now,
             heard: None,
+            tilted: None,
         };
         if let Some(file) = file {
             app.load(Table::Card(line(file)), with);
@@ -631,8 +678,9 @@ impl App for Pinball0 {
         }
         let event = self.game.turn();
         if let Some(event) = event {
-            self.sound(event, with);
+            self.tell(event, with);
         }
+        self.flicker(with);
         if event != Some(Event::Over) {
             return Change::Progress;
         }

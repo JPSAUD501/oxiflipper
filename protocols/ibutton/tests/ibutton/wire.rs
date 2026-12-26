@@ -92,6 +92,10 @@ proptest! {
         prop_assert_eq!(&found(&mut search, &keys), &keys);
         // And again from the start.
         prop_assert_eq!(&found(&mut search, &keys), &keys);
+        // Whoever remembers only a key goes on from it.
+        for (at, key) in keys.iter().enumerate() {
+            prop_assert_eq!(&found(&mut Search::new().after(*key), &keys), &keys[at..]);
+        }
         for family in 0..4 {
             let of_it: Vec<Rom> = keys.iter().copied().filter(|key| key.family() == family).collect();
             prop_assert_eq!(found(&mut Search::family(family), &keys), of_it);

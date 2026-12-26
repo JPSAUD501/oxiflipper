@@ -61,13 +61,13 @@ pub fn code(method: Method, input: &Input<'_>, out: &mut Bytes) -> Option<Result
 }
 
 /// The key of AES-128 and of SipHash.
-pub fn sixteen(secret: &[u8]) -> Result<[u8; 16], Wrong> {
+pub fn sixteen(secret: &[u8]) -> Result<&[u8; 16], Wrong> {
     secret.try_into().map_err(|_| Wrong::KeyLength(secret.len()))
 }
 
 /// In counter mode from 0, as in Momentum's app. It is its own way back.
 fn aes_128(key: &[u8], bytes: &mut [u8]) -> Result<(), Wrong> {
-    let cipher = Aes128Enc::new(&sixteen(key)?.into());
+    let cipher = Aes128Enc::new(sixteen(key)?.into());
     for (count, piece) in bytes.chunks_mut(16).enumerate() {
         let mut block = (count as u128).to_be_bytes().into();
         cipher.encrypt_block(&mut block);

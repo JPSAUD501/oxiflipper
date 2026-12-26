@@ -19,10 +19,12 @@ mod words;
 use core::marker::PhantomData;
 
 use oxiflipper_design::{
-    Action, Area, Canvas, Content, Icon, Line, List, Message, Name, Picture, Row, Touch, View, is_same_name, step,
+    Action, Area, Canvas, Content, Drawing, Icon, Line, List, Message, Name, Picture, Row, Touch, View, is_same_name,
+    step,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Change, Fault, Files, Language, Note, Over, Scene, Trouble, With, file_named, name_of,
+    About, Answer, App, Ask, Change, Fault, Files, Glow, Language, Note, Over, Rgb, Scene, Trouble, With, file_named,
+    name_of,
 };
 
 pub use board::{Board, Did};
@@ -35,12 +37,15 @@ use words::{WORDS, Words};
 /// What tells one app to draw with from another.
 pub trait Kind {
     const ABOUT: About;
+    const ICON: Drawing<'static>;
     const SCENES: &'static [Scene];
     /// How many dots wide and high a cell is.
     const CELL: i32;
     /// What is heard as the pencil goes down on the paper, and as it goes up.
     const LOWERED: &'static [Note] = &[];
     const LIFTED: &'static [Note] = &[];
+    /// The light of the device for as long as the pencil is down.
+    const LIGHT: Option<Rgb> = None;
     /// Whether what is cleared goes away as in a toy that is shaken.
     const SHAKES: bool = false;
 
@@ -144,6 +149,15 @@ impl<K: Kind> Sketch<K> {
             with.sound.play(notes);
         }
         Change::Felt
+    }
+
+    /// The light goes with the pencil, and out while the person looks at something else than the paper.
+    fn lit(&self, change: Change, with: &mut With<'_>) -> Change {
+        if let Some(color) = K::LIGHT {
+            let draws = self.board.is_down && matches!(self.screen, Screen::Board);
+            with.device.light(draws.then_some(Glow::new(color)));
+        }
+        change
     }
 
     /// Where the next Back closes the app. What it would lose is what the person sees first there.
@@ -265,6 +279,7 @@ impl<K: Kind> Sketch<K> {
 
 impl<K: Kind> App for Sketch<K> {
     const ABOUT: About = K::ABOUT;
+    const ICON: Option<Drawing<'static>> = Some(K::ICON);
     const SCENES: &'static [Scene] = K::SCENES;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
@@ -317,7 +332,7 @@ impl<K: Kind> App for Sketch<K> {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        match &mut self.screen {
+        let change = match &mut self.screen {
             // The end of the key that opened the app.
             Screen::Welcome if matches!(touch, Touch::Release(_)) => Change::Stay,
             Screen::Welcome => {
@@ -346,23 +361,25 @@ impl<K: Kind> App for Sketch<K> {
             }
             Screen::Saved { .. } if matches!(touch, Touch::Press(_)) => self.return_to_board(),
             Screen::Saved { .. } | Screen::Problem(_) => Change::Stay,
-        }
+        };
+        self.lit(change, with)
     }
 
     /// The first one opens the menu, and the next one closes the app. The drawing is there when it opens again.
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
-        match self.screen {
+        let change = match self.screen {
             Screen::Welcome | Screen::Board | Screen::Shaken { .. } => {
                 self.open_menu(with);
-                Some(Change::Opened)
+                Change::Opened
             }
-            Screen::Menu { .. } => None,
-            Screen::Saved { .. } => Some(self.return_to_board()),
+            Screen::Menu { .. } => return None,
+            Screen::Saved { .. } => self.return_to_board(),
             Screen::Problem(_) => {
                 self.open_menu(with);
-                Some(Change::Returned)
+                Change::Returned
             }
-        }
+        };
+        Some(self.lit(change, with))
     }
 
     fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {
@@ -388,7 +405,7 @@ impl<K: Kind> App for Sketch<K> {
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
-        match &mut self.screen {
+        let change = match &mut self.screen {
             Screen::Shaken { step, next } if *step + 1 < STEPS => {
                 (*step, *next) = (*step + 1, with.now.wrapping_add(SHAKE));
                 Change::Progress
@@ -399,7 +416,8 @@ impl<K: Kind> App for Sketch<K> {
             }
             Screen::Saved { .. } => self.return_to_board(),
             Screen::Welcome | Screen::Board | Screen::Menu { .. } | Screen::Problem(_) => Change::Stay,
-        }
+        };
+        self.lit(change, with)
     }
 
     fn pause(&mut self, with: &mut With<'_>) {

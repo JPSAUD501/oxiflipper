@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod convert;
+mod icon;
 mod settings;
 mod words;
 
@@ -184,6 +185,7 @@ impl App for FmfToSub {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);
 

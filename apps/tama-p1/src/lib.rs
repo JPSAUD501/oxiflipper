@@ -8,6 +8,7 @@
 
 mod art;
 mod draw;
+mod icon;
 mod save;
 mod scenes;
 mod toy;
@@ -427,6 +428,7 @@ impl App for Tamagotchi {
             authors: "GMMan and DroomOne, on TamaLIB by Jean-Christophe Rona",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::ALL;
 

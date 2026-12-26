@@ -16,7 +16,7 @@ INCLUDES := -Ishim/furi -Ishim \
 	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/nfc lib/subghz targets/furi_hal_include \
 	targets/f7/furi_hal applications/services applications applications/main/nfc lib/bit_lib lib/datetime \
 	lib/flipper_application lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue applications/system/findmy \
-	lib/stm32wb_copro/wpan lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl lib/u8g2)
+	lib/stm32wb_copro/wpan lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl lib/u8g2 lib/microtar/src)
 
 # What a variable holds before someone sets it, and how the code is laid out. No answer may depend on them.
 UNSET := pattern
@@ -69,7 +69,8 @@ MOMENTUM_SOURCES := \
 	applications/system/findmy/scenes/findmy_scene_config_import.c lib/toolbox/path.c lib/toolbox/saved_struct.c \
 	lib/print/printf_tiny.c lib/print/wrappers.c \
 	lib/toolbox/args.c lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
-	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
+	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c lib/toolbox/pulse_joiner.c \
+	lib/toolbox/cli/cli_ansi.c lib/subghz/subghz_worker.c \
 	lib/toolbox/protocols/protocol_dict.c lib/bit_lib/bit_lib.c \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
 	lib/subghz/transmitter.c lib/subghz/subghz_file_encoder_worker.c lib/subghz/subghz_setting.c \
@@ -78,6 +79,9 @@ MOMENTUM_SOURCES := \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/lfrfid/lfrfid_raw_file.c lib/lfrfid/tools/em4305.c lib/lfrfid/tools/t5577.c lib/lfrfid/tools/varint_pair.c \
 	lib/toolbox/varint.c \
+	lib/microtar/src/microtar.c lib/toolbox/tar/tar_archive.c lib/toolbox/colors.c lib/toolbox/crc32_calc.c \
+	lib/toolbox/md5_calc.c lib/toolbox/name_generator.c \
+	applications/services/notification/notification_messages_notes.c \
 	lib/ibutton/ibutton_key.c lib/ibutton/ibutton_protocols.c lib/toolbox/pretty_format.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/nfc/nfc_poller.c lib/nfc/nfc_listener.c lib/nfc/nfc_scanner.c lib/nfc/protocols/nfc_poller_defs.c \
@@ -89,7 +93,9 @@ MOMENTUM_SOURCES := \
 	applications/main/subghz/helpers/minmea.c applications/main/subghz/helpers/subghz_gps.c \
 	applications/services/expansion/expansion_settings.c applications/services/expansion/expansion_worker.c \
 	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
-	targets/f7/furi_hal/furi_hal_usb_u2f.c \
+	targets/f7/furi_hal/furi_hal_usb_u2f.c targets/f7/furi_hal/furi_hal_usb_ccid.c \
+	$(patsubst %, applications/debug/ccid_test/%.c, ccid_test_app_commands iso7816/iso7816_handler \
+	iso7816/iso7816_response iso7816/iso7816_t0_apdu) \
 	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
 	ecp_curves md md5 platform_util sha1 sha256) \
 	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_THREADS), $(wildcard $(addprefix $(MOMENTUM)/, \
@@ -268,6 +274,7 @@ $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...
 
 # On the Flipper, a header of the radio brings furi.h before it is needed.
 $(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include furi.h
+$(OBJECTS)/theirs/applications/services/notification/notification_messages_notes.o: THEIRS += -include furi.h
 
 # One uses a variable that never changes where C wants a constant, and the other has functions that nobody calls for the card
 # that it is compiled for. gcc takes the first and leaves the second out only when it optimizes.

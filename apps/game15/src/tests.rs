@@ -2,7 +2,7 @@
 
 use oxiflipper_design::Turn;
 use oxiflipper_golden::Case;
-use oxiflipper_kit::{Battery, Files as _, NoHardware, Random, Units};
+use oxiflipper_kit::{Battery, Files as _, Naming, NoHardware, Random, Units};
 use oxiflipper_stage::{CLOCK, Silence, Slot, Still};
 
 use super::*;
@@ -36,11 +36,13 @@ impl Played {
                 turn: Turn::Landscape,
                 clock: CLOCK,
                 battery: Battery::default(),
+                naming: Naming::default(),
                 random,
                 files: slot,
                 sound: &mut Silence,
                 device: &mut Still,
                 hardware: &mut NoHardware,
+                room: &mut [],
             },
         )
     }
@@ -100,11 +102,13 @@ impl Played {
             turn,
             clock: CLOCK,
             battery: Battery::default(),
+            naming: Naming::default(),
             random: &mut random,
             files: &mut slot,
             sound: &mut Silence,
             device: &mut Still,
             hardware: &mut NoHardware,
+            room: &mut [],
         };
         let app = Game15::open(None, &mut with);
         let mut played = Self { app, slot, random, steps: 0, felt: Vec::new(), waiting: Vec::new(), slides: None };

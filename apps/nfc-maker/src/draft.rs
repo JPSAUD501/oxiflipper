@@ -7,7 +7,7 @@ use oxiflipper_kit::Language;
 
 use crate::{
     message::{Encryption, ROOM, Security, What},
-    tag::Tag,
+    tag::{Numbers, Tag},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,7 +61,7 @@ pub struct Draft {
     pub encryption: Encryption,
     /// None is the smallest that fits.
     pub tag: Option<Tag>,
-    pub uid: [u8; 7],
+    pub numbers: Numbers,
     /// What the person called it.
     pub name: Line,
     pub has_changed: bool,
@@ -116,7 +116,7 @@ impl Field {
 }
 
 impl Draft {
-    pub fn new(kind: Kind, uid: [u8; 7]) -> Self {
+    pub fn new(kind: Kind, numbers: Numbers) -> Self {
         Self {
             kind,
             texts: core::array::from_fn(|_| Line::default()),
@@ -124,7 +124,7 @@ impl Draft {
             security: Security::Wpa2,
             encryption: Encryption::Aes,
             tag: None,
-            uid,
+            numbers,
             name: Line::default(),
             has_changed: false,
             length: Some(0),
@@ -226,6 +226,14 @@ impl Draft {
     /// The one that the person chose, or the smallest with room.
     pub fn chosen_tag(&self) -> Option<Tag> {
         self.tag.or_else(|| Tag::smallest(self.length?))
+    }
+
+    pub fn choose(&mut self, tag: Option<Tag>) {
+        self.tag = tag;
+        if let Some(tag) = tag {
+            self.numbers.fit(tag);
+        }
+        self.has_changed = true;
     }
 
     /// A name that says what is on it.

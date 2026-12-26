@@ -6,10 +6,9 @@ use oxiflipper_design::{Action, Content, Detail, Key, Line, List, Row, Touch, Vi
 use oxiflipper_kit::{Change, Language, With};
 
 use crate::config::{Groups, Job, Settings, Zone};
-use crate::device::Device;
 use crate::typing::Layout;
 use crate::words::{WORDS, Words};
-use crate::{After, Doubt, Screen, Totp, Way, aside, count_rows, faces, row_at};
+use crate::{After, Authenticator, Doubt, Screen, Way, aside, count_rows, faces, row_at};
 
 /// In minutes.
 const ZONES: core::ops::RangeInclusive<i32> = -12 * 60..=14 * 60 + 45;
@@ -28,7 +27,6 @@ enum Entry {
     TypeBy,
     Layout,
     Delay,
-    Profile,
     SetPin,
     RemovePin,
 }
@@ -36,7 +34,7 @@ enum Entry {
 /// Where the row with the look of the digits is.
 pub const FACE: usize = 2;
 
-fn options(settings: &Settings) -> [(Entry, bool); 12] {
+fn options(settings: &Settings) -> [(Entry, bool); 11] {
     let types = settings.usb || settings.bluetooth;
     [
         (Entry::Zone, true),
@@ -48,7 +46,6 @@ fn options(settings: &Settings) -> [(Entry, bool); 12] {
         (Entry::TypeBy, true),
         (Entry::Layout, types),
         (Entry::Delay, types),
-        (Entry::Profile, settings.bluetooth),
         (Entry::SetPin, true),
         (Entry::RemovePin, settings.has_pin),
     ]
@@ -98,7 +95,6 @@ impl Settings {
                     self.delay = delay.clamp(0, LONGEST_DELAY.into()) as u16;
                 })
                 .is_some(),
-            Entry::Profile => along.map(|by| self.profile = self.profile.wrapping_add_signed(by as i8)).is_some(),
             Entry::Face | Entry::SetPin | Entry::RemovePin => false,
         }
     }
@@ -150,7 +146,6 @@ impl Settings {
                 let (whole, tenth) = (self.delay / 1000, self.delay % 1000 / 100);
                 choice(words.wait, Line::from_format(format_args!("{whole}{mark}{tenth} s")).as_str());
             }
-            Entry::Profile => choice(words.profile, Line::from_format(format_args!("{}", self.profile)).as_str()),
             Entry::SetPin => {
                 show(Row::of(Action::press(if self.has_pin { words.change_pin } else { words.set_pin })));
             }
@@ -159,7 +154,7 @@ impl Settings {
     }
 }
 
-impl<D: Device> Totp<D> {
+impl Authenticator {
     pub(crate) fn touch_settings(&mut self, selected: usize, touch: Touch, is_ok: bool) -> Change {
         let options = options(&self.settings);
         match row_at(&options, selected) {

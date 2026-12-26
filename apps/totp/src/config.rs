@@ -7,11 +7,11 @@
 
 use oxiflipper_design::Line as Name;
 use oxiflipper_files::{Data, Decimal, Error, Fault as Wrong, Field, Header, Kind, Line, Part, Place, Reader};
-use oxiflipper_kit::{Fault, Files, Trouble};
+use oxiflipper_kit::{Device, Fault, Files, NoKey, Trouble};
 use zeroize::Zeroizing;
 
 use crate::codes::{Algorithm, Digits, Encoding, LONGEST_SECRET, Plain};
-use crate::device::{BLOCK, Device, Refusal, Slot};
+use crate::keys::{BLOCK, Slot};
 use crate::lock::{Lock, Scheme};
 use crate::typing::{Ends, Layout};
 
@@ -126,7 +126,7 @@ pub struct Book {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Problem {
     File(Fault),
-    Device(Refusal),
+    Key(NoKey),
     /// One of the secrets is too long to be locked again.
     LongSecret,
 }
@@ -143,9 +143,9 @@ impl From<Trouble> for Problem {
     }
 }
 
-impl From<Refusal> for Problem {
-    fn from(refusal: Refusal) -> Self {
-        Self::Device(refusal)
+impl From<NoKey> for Problem {
+    fn from(none: NoKey) -> Self {
+        Self::Key(none)
     }
 }
 
@@ -300,7 +300,7 @@ impl Default for Secret {
 }
 
 impl Secret {
-    pub fn new(plain: &Plain, lock: &Lock, device: &mut impl Device) -> Result<Self, Refusal> {
+    pub fn new(plain: &Plain, lock: &Lock, device: &mut dyn Device) -> Result<Self, NoKey> {
         let plain = plain.as_slice();
         let mut new = Self {
             count: plain.len().next_multiple_of(BLOCK).min(LONGEST_SECRET),
@@ -314,7 +314,7 @@ impl Secret {
     }
 
     /// None is that there is none that can be used.
-    pub fn open(&self, lock: &Lock, device: &mut impl Device) -> Result<Option<Plain>, Refusal> {
+    pub fn open(&self, lock: &Lock, device: &mut dyn Device) -> Result<Option<Plain>, NoKey> {
         let mut bytes = self.bytes.clone();
         match self.state {
             State::Locked => lock.open(device, &mut bytes[..self.count])?,
@@ -325,7 +325,7 @@ impl Secret {
     }
 
     /// Locks it anew. What fills it up stays, and how long it is too, as upstream does it.
-    fn lock_again(&mut self, from: &Lock, to: &Lock, device: &mut impl Device) -> Result<(), Problem> {
+    fn lock_again(&mut self, from: &Lock, to: &Lock, device: &mut dyn Device) -> Result<(), Problem> {
         match self.state {
             State::Locked => from.open(device, &mut self.bytes[..self.count])?,
             State::Written => self.count = self.length.next_multiple_of(BLOCK).min(LONGEST_SECRET),
@@ -753,7 +753,7 @@ impl Job {
     }
 
     /// Does the next piece, and says whether that was the last. From then on the file is the new one.
-    pub fn step(&mut self, files: &mut dyn Files, device: &mut impl Device) -> Result<bool, Problem> {
+    pub fn step(&mut self, files: &mut dyn Files, device: &mut dyn Device) -> Result<bool, Problem> {
         if self.done == 0 && self.at == 0 && !matches!(self.plan[0], Piece::Backup(..)) {
             forget(files, PART)?;
         }

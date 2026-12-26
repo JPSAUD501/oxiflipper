@@ -16,6 +16,7 @@ mod host;
 mod opened;
 mod slot;
 mod speaker;
+mod when;
 
 use std::{
     any::Any,
@@ -23,15 +24,16 @@ use std::{
     ops::{Deref, DerefMut},
 };
 
+use host::{Host, World};
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
-    App, Card, Clock, DateTime, Deed, Hours, Language, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
+    App, Card, Clock, DateTime, Deed, Hours, Language, Led, LogLevel, News, Next, Order, Part, Rgb, Rights, Scene,
+    Step, Stroke, Through, nfc, signal::Pulse,
 };
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
 pub use bench::{Act, Bench, Done};
 pub use body::{Body, Shaken, Still};
-use host::{Host, World};
 pub use slot::Slot;
 pub use speaker::{Heard, Silence};
 
@@ -68,6 +70,12 @@ pub struct Flipper {
     said: Vec<Pattern>,
 }
 
+/// What an app says of the card in this file without being opened, as the device asks it after a reading.
+pub fn explain<A: App>(mut slot: Slot, file: &str, language: Language) -> Vec<(String, String)> {
+    slot.give_to(A::ABOUT.folder);
+    World::new(slot, Body::default(), CLOCK, 0, language, Turn::Landscape).explain::<A>(file)
+}
+
 struct Held {
     key: Key,
     /// When it says again that it is down.
@@ -88,6 +96,22 @@ impl<A: App + 'static> Stage<A> {
     /// Opens it with a file that the person chose elsewhere.
     pub fn with_file(slot: Slot, file: &str, language: Language, turn: Turn) -> Self {
         Self::start(slot, Body::default(), Some(file), language, turn)
+    }
+
+    /// The person types a line for the app in the terminal while it is not open. The device opens it for that, and closes it
+    /// when the answer is whole. An app that has none after a minute is still open.
+    pub fn answer(slot: Slot, line: &str) -> Self {
+        let mut stage = Self::new(slot, Language::English, Turn::Landscape);
+        assert!(stage.news(News::Command(line)), "the app has no command");
+        let is_done = |stage: &Self| stage.done().iter().any(|done| done.act == Act::IsDone);
+        let end = stage.now.wrapping_add(60_000);
+        while !is_done(&stage) && stage.now != end {
+            stage.wait(TICK);
+        }
+        if is_done(&stage) {
+            stage.shell.went_on(Host::leave);
+        }
+        stage
     }
 
     /// Goes through a scene, and stays at its end.
@@ -151,7 +175,7 @@ impl Flipper {
                 Step::Millivolts(pin, millivolts) => self.change_bench(|bench| {
                     bench.millivolts.insert(pin, millivolts);
                 }),
-                Step::PullCard => self.change_slot(|slot| *slot = Slot::new(Card::Out)),
+                Step::PullCard => self.put_card(Slot::new(Card::Out)),
             }
         }
     }
@@ -174,6 +198,13 @@ impl Flipper {
                 self.shell.went_on(|host| {
                     host.world.now = now;
                     host.feed();
+                    Change::Stay
+                });
+            }
+            if self.shell.app().world.bench.is_making() {
+                self.shell.went_on(|host| {
+                    host.world.now = now;
+                    host.make();
                     Change::Stay
                 });
             }
@@ -301,6 +332,15 @@ impl Flipper {
         });
     }
 
+    /// Somebody puts another card in, or takes it out, and the app hears of it.
+    pub fn put_card(&mut self, slot: Slot) {
+        let now = self.now;
+        self.shell.went_on(|host| {
+            host.world.now = now;
+            host.put_card(slot)
+        });
+    }
+
     /// The person gives the app these rights, and no others. Until then it has all that it asks for.
     pub fn allow(&mut self, rights: Rights) {
         self.shell.went_on(|host| {
@@ -331,13 +371,33 @@ impl Flipper {
     pub fn news(&mut self, news: News<'_>) -> bool {
         let now = self.now;
         let mut is_heard = false;
-        self.shell.went_on(|host| {
+        let hear = |host: &mut Host| {
             host.world.now = now;
             let (heard, change) = host.hear(news);
             is_heard = heard;
             change
-        });
+        };
+        match news {
+            // What it sends has to begin with a press, and this one never gets to the app of a locked device.
+            News::Led(Led::Press(_) | Led::Tap(_)) => _ = self.shell.press_in_app(hear),
+            _ => self.shell.went_on(hear),
+        }
         is_heard
+    }
+
+    /// A reader says this to the card that the app is, frame by frame, and gets this from it. The app hears of it as it
+    /// does on the device: only what comes after it was chosen.
+    pub fn reader_says(&mut self, frame: &nfc::Frame) -> Option<nfc::Frame> {
+        let mut answer = None;
+        self.change_bench(|bench| answer = bench.hears_reader(frame));
+        let answer = answer?;
+        if let Some(news) = answer.news {
+            self.news(news);
+        }
+        if answer.is_told {
+            self.news(News::Frame(frame));
+        }
+        answer.answer
     }
 
     /// Lets a test plug something in, or change what is there.
@@ -351,6 +411,20 @@ impl Flipper {
     /// All that the app did with the hardware, and when.
     pub fn done(&self) -> &[Done] {
         self.shell.app().world.bench.done()
+    }
+
+    /// All that the app printed in the terminal.
+    pub fn printed(&self) -> String {
+        let prints = |done: &Done| if let Act::Prints(text) = &done.act { Some(text.clone()) } else { None };
+        self.done().iter().filter_map(prints).collect()
+    }
+
+    /// The person types this on the computer, with a program that controls the device.
+    pub fn type_on_computer(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.news(News::Typed(letter));
+        }
+        self.wait(TICK);
     }
 
     /// Whether the app has something to do with this part right now.
@@ -432,6 +506,11 @@ impl Flipper {
         self.shell.app().world.speaker.samples()
     }
 
+    /// All pulses of the signals that the app made while they went out.
+    pub fn made(&self) -> &[Pulse] {
+        self.shell.app().world.bench.pulses()
+    }
+
     /// Whether a note or a stream goes on.
     pub fn is_sounding(&self) -> bool {
         let world = &self.shell.app().world;
@@ -446,6 +525,17 @@ impl Flipper {
     /// Whether the app closed.
     pub fn has_left(&self) -> bool {
         self.shell.app().has_left
+    }
+
+    /// What the firmware opens after the app, which has closed. None is that there is nothing, that the app may not read
+    /// it, or that it is not there.
+    pub fn next(&self) -> Option<&Next> {
+        self.shell.app().next.as_ref()
+    }
+
+    /// What the app put in the log.
+    pub fn log(&self) -> &[(LogLevel, String)] {
+        self.shell.app().world.body.log()
     }
 
     pub fn is_lit(&self) -> bool {

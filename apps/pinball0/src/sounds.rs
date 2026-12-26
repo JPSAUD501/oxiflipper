@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What each thing that happens sounds like.
+//! What each thing that happens sounds like, and the color of the light with it.
 
-use oxiflipper_kit::{Note, Pitch};
+use oxiflipper_kit::{Note, Pitch, Rgb};
 
 use crate::game::Event;
 
@@ -19,6 +19,18 @@ const fn each<const COUNT: usize>(keys: [u8; COUNT], milliseconds: u16) -> [Note
 
 /// For a table that cannot be played.
 pub const WRONG: &[Note] = &[Note::new(Pitch::key(84), 50), Note::rest(50), Note::new(Pitch::key(72), 250)];
+
+/// A color, and for how many milliseconds. It is the color of Momentum's app, which mixes two of them for a portal and
+/// for a ball that is lost. A tilt has a light of its own.
+pub const fn light(event: Event) -> Option<(Rgb, u16)> {
+    match event {
+        Event::Bumper => Some((Rgb::BLUE, 100)),
+        Event::Portal => Some((Rgb::new(255, 0, 255), 400)),
+        Event::Pushed => Some((Rgb::RED, 100)),
+        Event::BallLost => Some((Rgb::new(255, 255, 0), 600)),
+        Event::Flipper | Event::Rail | Event::Rollover | Event::Released | Event::Tilted | Event::Over => None,
+    }
+}
 
 /// The melodies are those of Momentum's app, but for the short one of a letter, which there is silent.
 pub const fn notes(event: Event) -> &'static [Note] {

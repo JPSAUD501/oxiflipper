@@ -6,7 +6,7 @@ use oxiflipper_kit::Language;
 use oxiflipper_ndef::{Format, Writer};
 
 /// As many bytes as the largest tag holds.
-pub const ROOM: usize = 1872;
+pub const ROOM: usize = 2046;
 
 pub enum What<'a> {
     Nothing,
