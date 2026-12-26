@@ -388,7 +388,7 @@ impl Subghz {
             Screen::AllFrequencies(_) => self.all_frequencies().count(),
             Screen::Reset => 2,
             Screen::Radio => self.radio_options().count(),
-            Screen::Region => 3,
+            Screen::Region => pages::RegionRow::ALL.len(),
             Screen::Lists => 4,
             Screen::Own(list) => 1 + self.sheet.lists().map_or(0, |lists| lists.of(list).len()),
             _ => 0,

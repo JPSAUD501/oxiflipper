@@ -14,8 +14,6 @@ use crate::{
 const ONLY_LISTENING: Both = Both("Only listening here", "Aqui só dá para ouvir");
 const NOT_IN_REGION: Both = Both("Not allowed in your region", "Proibido na sua região");
 const TOO_FAR: Both = Both("Too far for the usual limits", "Fora dos limites normais");
-const NO_REGION: Both = Both("Region not set", "Falta a região");
-const PHONE_SETS_IT: Both = Both("The phone app sets it", "O app do celular define");
 const CANNOT_TUNE: Both = Both("The radio cannot tune to it", "O rádio não chega nessa frequência");
 const TIME_IS_UP: Both = Both("Time is up", "Tempo esgotado");
 const NOT_A_RADIO_FILE: Both = Both("Not a radio file", "Não é arquivo de rádio");
@@ -269,7 +267,9 @@ impl Subghz {
             Screen::Refused => {
                 let (heading, why) = match self.why {
                     Some(Why::Barred(Barred::Usual)) => (sight.say(ONLY_LISTENING), sight.say(TOO_FAR)),
-                    Some(Why::Barred(Barred::NoRegion)) => (sight.say(NO_REGION), sight.say(PHONE_SETS_IT)),
+                    Some(Why::Barred(Barred::NoRegion)) => {
+                        (sight.say(words::NO_REGION), sight.say(words::PHONE_SETS_IT))
+                    }
                     Some(Why::Barred(Barred::OutOfReach)) => {
                         let ours = self.radio.listening.setting.frequency;
                         let hertz = self.facts().map_or(ours, |opened| opened.frequency);

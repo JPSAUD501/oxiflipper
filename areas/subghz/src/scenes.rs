@@ -620,7 +620,9 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("no-module", gone);
     give("", in_region(blank(Screen::Region)));
     give("not-set", with(blank(Screen::Region), Sheet::NO_REGION));
+    give("beyond", on_row(in_region(blank(Screen::Region)), 2));
     give("", in_region(blank(Screen::Bands)));
+    give("not-set", with(blank(Screen::Bands), Sheet::NO_REGION));
     let mut used_up = in_region(blank(Screen::Bands));
     if let Sheet::Region { waits, .. } = &mut used_up.sheet {
         waits[0] = 12;

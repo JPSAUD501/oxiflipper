@@ -53,8 +53,9 @@ pub const STILL: Both = Both("Still", "Parado");
 pub const TYPE_IN_NAME: Both = Both("Type in name", "Tipo no nome");
 pub const DATA_ON_17: Both = Both("Data on 17", "Dados no 17");
 pub const REGION: Both = Both("Region", "Região");
-pub const BEYOND: Both = Both("Beyond it", "Além dela");
-pub const WIDER: Both = Both("Wider still", "Mais ainda");
+/// The usual bands, and all that the radio can be tuned to, in MHz.
+pub const BEYOND: Both = Both("300 to 928", "300 a 928");
+pub const WIDER: Both = Both("281 to 962", "281 a 962");
 
 pub const SAVE: Both = Both("Save", "Salvar");
 pub const SAVE_AS: Both = Both("Save as", "Salvar como");
@@ -78,6 +79,9 @@ pub const PRESS_OK: Both = Both("Press OK", "Aperte OK");
 pub const SENDING: Both = Both("Sending", "Enviando");
 pub const SENT: Both = Both("Sent", "Enviado");
 pub const NOT_SENT: Both = Both("Not sent", "Não enviou");
+/// The device was never told where it is, and only the phone tells it.
+pub const NO_REGION: Both = Both("Region not set", "Falta a região");
+pub const PHONE_SETS_IT: Both = Both("The phone app sets it", "O app do celular define");
 pub const SAVING: Both = Both("Saving", "Salvando");
 pub const SAVED: Both = Both("Saved", "Salvo");
 pub const NOT_SAVED: Both = Both("Not saved", "Não salvou");

@@ -27,6 +27,9 @@ const LAST_ONE: Both = Both("Last one", "A última");
 const NOT_THERE: Both = Both("This radio cannot reach it", "Este rádio não alcança");
 const FREQUENCIES: Both = Both("Frequencies", "Frequências");
 const COUNTRY: Both = Both("Country", "País");
+const BANDS: Both = Both("Bands, in MHz", "Faixas, em MHz");
+const ALLOW_MORE: Both = Both("Allow, in MHz:", "Liberar, em MHz:");
+const WAIT: Both = Both("Wait", "Espere");
 const NOT_SET: Both = Both("Not set", "Nenhum");
 /// What the switches are called where the name of one has to fit beside its value, also in portrait.
 const SAVE_BY: Both = Both("Save", "Salvar");
@@ -43,6 +46,20 @@ const OURS_TOO: Both = Both("Ours too", "De fábrica");
 const NONE: Both = Both("None", "Nenhuma");
 const NO_MODULE: Both = Both("No module", "Sem módulo");
 const GPS_NOW: Both = Both("GPS now", "GPS agora");
+
+/// The rows of the region.
+#[derive(Clone, Copy)]
+pub(crate) enum RegionRow {
+    Country,
+    /// What the two after it are about.
+    AllowMore,
+    Beyond,
+    Wider,
+}
+
+impl RegionRow {
+    pub const ALL: [Self; 4] = [Self::Country, Self::AllowMore, Self::Beyond, Self::Wider];
+}
 
 /// The rows of the options of listening.
 #[derive(Clone, Copy)]
@@ -134,22 +151,13 @@ fn country(region: &Region) -> Option<Text<4>> {
     str::from_utf8(&region.country).ok().map(Text::of)
 }
 
-/// "433.05 to 434.79 MHz, 12 dBm, 10%", and how long it has to wait there when its time is used up.
-fn between(band: &Band, wait: u8, sight: &Sight<'_, Options>) -> Text<80> {
+/// "433.05 to 434.79", and "up to 12 dBm, 10%".
+fn between(band: &Band, sight: &Sight<'_, Options>) -> (Text<32>, Text<32>) {
     let number = |hertz: u32| Text::<12>::of(long(hertz).as_str().trim_end_matches('0').trim_end_matches('.'));
-    let to = sight.say(Both("to", "a"));
-    let wait = match wait {
-        0 => Text::default(),
-        minutes => Text::<24>::from_format(format_args!(", {} {minutes} min", sight.say(Both("wait", "espere")))),
-    };
-    Text::from_format(format_args!(
-        "{} {to} {} MHz, {} dBm, {}%{}",
-        number(band.from).as_str(),
-        number(band.to).as_str(),
-        band.power,
-        band.duty,
-        wait.as_str()
-    ))
+    let (from, to) = (number(band.from), number(band.to));
+    let name = format_args!("{} {} {}", from.as_str(), sight.say(Both("to", "a")), to.as_str());
+    let most = format_args!("{} {} dBm, {}%", sight.say(Both("up to", "até")), band.power, band.duty);
+    (Text::from_format(name), Text::from_format(most))
 }
 
 impl Subghz {
@@ -335,14 +343,12 @@ impl Subghz {
                 }
                 return self.leave();
             }
-            Screen::Region => match row {
-                0 if self.sheet.region().flatten().is_some_and(|region| region.bands[0].is_some()) => {
-                    return self.go(Screen::Bands);
-                }
-                1 if options.beyond => (options.beyond, options.wider) = (false, false),
-                1 => return self.go(Screen::Allow { is_wider: false }),
-                2 if options.wider => options.wider = false,
-                2 => return self.go(Screen::Allow { is_wider: true }),
+            Screen::Region => match RegionRow::ALL.get(row) {
+                Some(RegionRow::Country) if self.sheet.region().is_some() => return self.go(Screen::Bands),
+                Some(RegionRow::Beyond) if options.beyond => (options.beyond, options.wider) = (false, false),
+                Some(RegionRow::Beyond) => return self.go(Screen::Allow { is_wider: false }),
+                Some(RegionRow::Wider) if options.wider => options.wider = false,
+                Some(RegionRow::Wider) => return self.go(Screen::Allow { is_wider: true }),
                 _ => return Change::Stay.into(),
             },
             Screen::Allow { is_wider } => {
@@ -596,41 +602,56 @@ impl Subghz {
         let region = self.sheet.region().flatten();
         let known = region.as_ref().and_then(country);
         let country = known.as_ref().map_or(sight.say(NOT_SET), Text::as_str);
-        let has_bands = region.is_some_and(|region| region.bands[0].is_some());
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let change = Action::press(sight.say(common::CHANGE));
-            show(match at {
-                0 if has_bands => Row::new(sight.say(COUNTRY), Action::press(sight.say(common::OPEN)))
+            let Some(row) = RegionRow::ALL.get(at) else { return };
+            show(match row {
+                RegionRow::Country => Row::new(sight.say(COUNTRY), Action::press(sight.say(common::OPEN)))
                     .detail(Detail::Text(country.into())),
-                0 => Row::fact(sight.say(COUNTRY), country),
-                1 => Row::new(sight.say(words::BEYOND), change).detail(Detail::Switch(sight.options.beyond)),
-                _ => Row::new(sight.say(words::WIDER), change).detail(Detail::Switch(sight.options.wider)),
+                RegionRow::AllowMore => Row::fact(sight.say(ALLOW_MORE), ""),
+                RegionRow::Beyond => {
+                    Row::new(sight.say(words::BEYOND), change).detail(Detail::Switch(sight.options.beyond))
+                }
+                RegionRow::Wider => {
+                    Row::new(sight.say(words::WIDER), change).detail(Detail::Switch(sight.options.wider))
+                }
             });
         };
-        let list = Rows { count: 3, selected: self.row(), row: &row, empty: None };
+        let list = Rows { count: RegionRow::ALL.len(), selected: self.row(), row: &row, empty: None };
         to.view("region", &View::new(sight.say(words::REGION), Content::Menu(list)));
     }
 
     fn show_bands(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let Sheet::Region { region: Some(region), waits } = &self.sheet else {
+        let Sheet::Region { region, waits } = &self.sheet else {
             let loading = Content::Loading(sight.say(common::OPENING));
-            return to.view("bands", &View::new(sight.say(COUNTRY), loading));
+            return to.view("bands", &View::new(sight.say(BANDS), loading));
+        };
+        let Some(region) = region.as_ref().filter(|region| region.bands[0].is_some()) else {
+            let message = Message {
+                picture: Picture::Icon(Icon::Globe),
+                heading: sight.say(words::NO_REGION),
+                body: sight.say(words::PHONE_SETS_IT),
+                progress: None,
+            };
+            return to.view("bands", &View::new(sight.say(COUNTRY), Content::Message(message)));
         };
         let country = country(region).unwrap_or_else(|| Text::of("?"));
-        let names: [Text<16>; Region::BANDS] =
-            from_fn(|at| Text::from_format(format_args!("{} {}", sight.say(Both("Band", "Faixa")), at + 1)));
-        let values: [_; Region::BANDS] = from_fn(|at| region.bands[at].map(|band| between(&band, waits[at], sight)));
-        let mut facts = [Fact::new("", ""); Region::BANDS + 1];
+        let bands: [_; Region::BANDS] = from_fn(|at| region.bands[at].map(|band| between(&band, sight)));
+        let minutes: [Text<16>; Region::BANDS] =
+            from_fn(|at| Text::from_format(format_args!("{} min", waits.get(at).copied().unwrap_or(0))));
+        let mut facts = [Fact::new("", ""); 2 * Region::BANDS + 1];
         facts[0] = Fact::new(sight.say(COUNTRY), country.as_str());
         let mut count = 1;
-        for (name, value) in names.iter().zip(&values) {
-            if let Some(value) = value {
-                facts[count] = Fact::new(name.as_str(), value.as_str());
+        for (at, (name, most)) in bands.iter().enumerate().filter_map(|(at, band)| Some((at, band.as_ref()?))) {
+            facts[count] = Fact::new(name.as_str(), most.as_str());
+            count += 1;
+            if waits[at] > 0 {
+                facts[count] = Fact::new(sight.say(WAIT), minutes[at].as_str());
                 count += 1;
             }
         }
         let details = Details { facts: &facts[..count], scroll: &self.scroll };
-        to.view("bands", &View::new(sight.say(COUNTRY), Content::Details(details)));
+        to.view("bands", &View::new(sight.say(BANDS), Content::Details(details)));
     }
 
     fn show_lists(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
