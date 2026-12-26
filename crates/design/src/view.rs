@@ -37,8 +37,8 @@ pub struct View<'a> {
     /// it. Only on a [`Content::Message`], a [`Content::Invite`] or a [`Content::Graph`], where Down does nothing else.
     pub more: Option<&'a str>,
     /// What Right does, beside what OK does: a script that is paused goes on with it, and OK ends it. It is a press,
-    /// and counts as OK would. Only on a [`Content::Message`] or a [`Content::Graph`], where Right does nothing else.
-    /// On a text it goes on reading.
+    /// and counts as OK would. Only on a [`Content::Message`], a [`Content::Invite`] or a [`Content::Graph`], where Right
+    /// does nothing else. On a text it goes on reading.
     pub right: Option<Action<'a>>,
     /// The same for Left, on a [`Content::Message`] alone: the first of the three answers that a script gives.
     pub left: Option<Action<'a>>,
@@ -141,10 +141,8 @@ impl<'a> View<'a> {
             }
         }
         self.title(content, canvas, &mut area);
-        if self.more.is_some() && !matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_)) {
-            canvas.worsen(Fit::Broken);
-        }
-        if self.right.is_some() && !matches!(content, Content::Message(_) | Content::Graph(_)) {
+        let is_free = matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_));
+        if (self.more.is_some() || self.right.is_some()) && !is_free {
             canvas.worsen(Fit::Broken);
         }
         if self.left.is_some() && !matches!(content, Content::Message(_))
