@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Icon, Line};
+use oxiflipper_design::{Hold, Icon, Line};
 use oxiflipper_ui::{Both, Language, Stays};
 
 use crate::{Extra, Facts, Menu};
@@ -40,6 +40,22 @@ impl Sort {
         match self {
             Self::Card => card,
             Self::Key => key,
+        }
+    }
+
+    /// How it is held to the device.
+    pub const fn to_device(self) -> Hold {
+        match self {
+            Self::Card => Hold::Card,
+            Self::Key => Hold::Key,
+        }
+    }
+
+    /// How the device is held to a reader for it.
+    pub const fn to_reader(self) -> Hold {
+        match self {
+            Self::Card => Hold::Reader,
+            Self::Key => Hold::KeyReader,
         }
     }
 }

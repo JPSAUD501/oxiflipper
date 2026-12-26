@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Action, Content, Detail, Icon, List, Message, Picture, Row, View};
+use oxiflipper_design::{Action, Content, Detail, List, Message, Picture, Row, View};
 use oxiflipper_ui::{Both, Language, Shown, Stays, words::common};
 
 use crate::{HOLD_STILL, Sort};
@@ -47,9 +47,8 @@ impl Reading {
                 Sort::Key => (TO_PINS, ON_THE_BACK),
             },
         };
-        let icon = if self.sort == Sort::Card { Icon::Card } else { Icon::Key };
         let message = Message {
-            picture: Picture::Receiving(icon),
+            picture: Picture::Holding(self.sort.to_device()),
             heading: heading.of(language),
             body: body.of(language),
             progress: None,

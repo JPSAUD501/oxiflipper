@@ -142,16 +142,16 @@ impl Hold {
         let step = (canvas.moment().age / STEP).min(3) as i32;
         let away = DROP * (3 - step);
         let (thing, x, y) = match self {
-            Self::Card => (&CARD, 5, 9 + away),
-            Self::Reader => (&READER, 7, 11),
-            Self::Key => (&KEY, 27, 14 + away),
-            Self::KeyReader => (&SOCKET, 27, 14),
+            Self::Card => (&CARD, 4, 9 + away),
+            Self::Reader => (&READER, 6, 11),
+            Self::Key => (&KEY, 26, 14 + away),
+            Self::KeyReader => (&SOCKET, 26, 14),
         };
         let goes_to_a_wall = matches!(self, Self::Reader | Self::KeyReader);
         if goes_to_a_wall {
             draw_wall(canvas);
         }
-        canvas.draw(&BACK, 1, if goes_to_a_wall { -away } else { 0 });
+        canvas.draw(&BACK, 0, if goes_to_a_wall { -away } else { 0 });
         for row in 0..thing.height() {
             let dark = |column: &i32| thing.is_dark(*column, row);
             let ends = (0..thing.width()).find(dark).zip((0..thing.width()).rev().find(dark));

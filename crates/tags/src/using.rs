@@ -3,15 +3,17 @@
 use oxiflipper_design::{Action, Content, Found, Icon, Message, Name, Picture, View};
 use oxiflipper_ui::{Both, Language, Shown, Stays, words::common};
 
-use crate::{HOLD_STILL, SAVE, Tag};
+use crate::{HOLD_STILL, SAVE, Sort, Tag};
 
 const CARD_READ: Both = Both("Card read", "Cartão lido");
 const KEY_READ: Both = Both("Key read", "Chave lida");
 const MORE: Both = Both("More", "Mais");
 const PRESS_OK: Both = Both("Press OK", "Aperte OK");
-const THEN_HOLD: Both = Both("Then hold it to the reader", "E encoste no leitor");
+const THEN_BACK: Both = Both("Then hold its back to the reader", "E encoste as costas no leitor");
+const THEN_PINS: Both = Both("Then hold its pins to the reader", "E encoste os pinos no leitor");
 const ON: Both = Both("On", "Ativo");
-const TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
+const BACK_TO_READER: Both = Both("Its back to the reader", "Costas no leitor");
+const PINS_TO_READER: Both = Both("Its pins to the reader", "Pinos no leitor");
 const READER_HERE: Both = Both("A reader is here", "Tem um leitor");
 const READER_READ: Both = Both("It was read", "O leitor leu");
 const TAKE_IT_OFF: Both = Both("Take it off once it opens", "Tire quando abrir");
@@ -29,11 +31,11 @@ pub fn show_found<T: Tag>(tag: &T, selected: usize, to: &mut Shown<'_>, language
 }
 
 /// What a saved one opens to. Only OK sends it, and Down leads to its details.
-pub fn show_ready(icon: Icon, name: &str, to: &mut Shown<'_>, language: Language) {
+pub fn show_ready(sort: Sort, name: &str, to: &mut Shown<'_>, language: Language) {
     let message = Message {
-        picture: Picture::Icon(icon),
+        picture: Picture::Hold(sort.to_reader()),
         heading: PRESS_OK.of(language),
-        body: THEN_HOLD.of(language),
+        body: sort.say(THEN_BACK, THEN_PINS).of(language),
         progress: None,
     };
     let action = Some(Action::press(common::USE.of(language)).sends());
@@ -53,15 +55,16 @@ pub enum Reader {
 }
 
 /// The device is the card now, until Back. No other key ends it, or a thumb that slips would close the gate.
-pub fn show_use(reader: Reader, name: &str, to: &mut Shown<'_>, language: Language) {
-    let (icon, heading, body) = match reader {
-        Reader::Unknown => (Icon::Badge, ON, TO_READER),
-        Reader::Near => (Icon::Badge, READER_HERE, HOLD_STILL),
+pub fn show_use(sort: Sort, reader: Reader, name: &str, to: &mut Shown<'_>, language: Language) {
+    let holding = Picture::Holding(sort.to_reader());
+    let (picture, heading, body) = match reader {
+        Reader::Unknown => (holding, ON, sort.say(BACK_TO_READER, PINS_TO_READER)),
+        Reader::Near => (holding, READER_HERE, HOLD_STILL),
         // Nobody but the person knows whether it opened.
-        Reader::Asked => (Icon::Check, READER_READ, TAKE_IT_OFF),
+        Reader::Asked => (Picture::Emitting(Icon::Check), READER_READ, TAKE_IT_OFF),
     };
     let message = Message {
-        picture: Picture::Emitting(icon),
+        picture,
         heading: heading.of(language),
         body: body.of(language),
         progress: None,

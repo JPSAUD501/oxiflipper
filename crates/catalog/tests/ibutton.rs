@@ -411,7 +411,7 @@ fn only_the_key_that_the_person_saw_is_written() {
     port.open("", Some(PATH));
     // The details, all that can be done with it, and to copy it.
     port.press(&[Down, Ok, Ok]);
-    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.copy.ready", "Put the other key"));
+    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.copy.ready", "Put the new key"));
     port.press(&[Ok]);
     assert_eq!(port.screen(), "ibutton.copy.ready", "there is nothing to write to");
 

@@ -3,7 +3,7 @@
 //! What each screen looks like.
 
 use oxiflipper_design::{
-    Action, Bytes, Commands, Content, Detail, Details, Fact, Icon, Keyboard, Line, List, Message, Name, Page, Picture,
+    Action, Bytes, Commands, Content, Detail, Details, Fact, Hold, Icon, Keyboard, Line, List, Message, Name, Page, Picture,
     Reading, Row, Scroll, View, within,
 };
 use oxiflipper_ibutton::{Dallas, Key, Protocol};
@@ -74,7 +74,7 @@ impl Ibutton {
                     Seen::Reading => (w::HOLD_STILL, w::READING),
                     Seen::Something => (w::SOMETHING, w::TURN_IT),
                 };
-                let message = message(Picture::Receiving(Icon::Key), sight.say(heading), sight.say(body));
+                let message = message(Picture::Holding(Hold::Key), sight.say(heading), sight.say(body));
                 let view = View::new(sight.say(w::READ_A_KEY), Content::Message(message));
                 to.view("read", &View { back: stop, more: Some(sight.say(w::TYPE)), ..view });
             }
@@ -192,19 +192,19 @@ impl Ibutton {
                 to.view("opening", &View::new(title, Content::Loading(sight.say(common::OPENING))));
             }
             Screen::Ready => {
-                let picture = Picture::Icon(Icon::Key);
+                let picture = Picture::Hold(Hold::KeyReader);
                 let content = Content::Invite(message(picture, sight.say(w::PRESS_OK), sight.say(w::THEN_HOLD)));
                 let action = Some(Action::press(sight.say(common::USE)).sends());
                 let more = Some(sight.say(common::DETAILS));
                 to.view("ready", &View { action, more, ..View::new(title, content) });
             }
             Screen::Using { .. } => {
-                let (icon, heading, body) = match self.served {
-                    0 => (Icon::Key, w::ON, w::HOLD_TO_READER),
+                let (picture, heading, body) = match self.served {
+                    0 => (Picture::Holding(Hold::KeyReader), w::ON, w::HOLD_TO_READER),
                     // Nobody but the person knows whether it opened.
-                    _ => (Icon::Check, w::READER_READ, w::TAKE_IT_OFF),
+                    _ => (Picture::Emitting(Icon::Check), w::READER_READ, w::TAKE_IT_OFF),
                 };
-                let message = message(Picture::Emitting(icon), sight.say(heading), sight.say(body));
+                let message = message(picture, sight.say(heading), sight.say(body));
                 to.view("use", &View { back: stop, ..View::new(title, Content::Message(message)) });
             }
             Screen::Details { scroll, .. } => self.show_details(to, sight, scroll),
@@ -261,7 +261,7 @@ impl Ibutton {
             give(row.detail(Detail::Chosen(is_here)));
         };
         let count = self.rows();
-        let picture = if is_going { Picture::Receiving(Icon::Key) } else { Picture::Icon(Icon::Key) };
+        let picture = if is_going { Picture::Holding(Hold::Key) } else { Picture::Hold(Hold::Key) };
         let empty = Some(message(picture, sight.say(w::NONE_YET), sight.say(w::HOLD_ONE)));
         let list = List { count, selected: within(selected, count), row: &row, empty };
         let view = View {

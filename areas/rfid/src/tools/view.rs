@@ -3,7 +3,7 @@
 //! What each screen of this part looks like.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Dialing, Icon, Label, Line, List, Message, Name, Picture, Progress, Row, Text, View,
+    Action, Content, Detail, Dialing, Hold, Icon, Label, Line, List, Message, Name, Picture, Progress, Row, Text, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_tags::{commands, why};
@@ -79,7 +79,7 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         }
         Screen::Sending { skips, .. } => {
             let (heading, body) = if *skips { (SKIPS, TOO_SLOW) } else { (SENDING, TO_READER) };
-            let content = Content::Message(message(Picture::Emitting(Icon::Card), sight.say(heading), sight.say(body)));
+            let content = Content::Message(message(Picture::Holding(Hold::Reader), sight.say(heading), sight.say(body)));
             let back = Some(sight.say(common::STOP));
             to.view("send", &View { back, ..View::new(Name(name.as_str()), content) });
         }
@@ -122,7 +122,7 @@ fn show_place(area: &Rfid, place: Place, name: &str, to: &mut Shown<'_>, sight: 
         }
         Place::RecordReady => {
             let content =
-                Content::Invite(message(Picture::Icon(Icon::Card), sight.say(TO_BACK), sight.say(TEN_SECONDS)));
+                Content::Invite(message(Picture::Hold(Hold::Card), sight.say(TO_BACK), sight.say(TEN_SECONDS)));
             let action = Some(Action::press(sight.say(RECORD)).commits());
             to.view("record.ready", &View { action, ..View::new(sight.say(RECORD), content) });
         }

@@ -2,7 +2,7 @@
 
 //! What each screen of this part looks like.
 
-use oxiflipper_design::{Action, Content, Detail, Icon, Line, Message, Name, Picture, Progress, Row, Text, View};
+use oxiflipper_design::{Action, Content, Detail, Hold, Icon, Line, Message, Name, Picture, Progress, Row, Text, View};
 use oxiflipper_tags::{Tag, commands, it_is};
 use oxiflipper_ui::{Both, Language, Shown, Sight, words::common};
 
@@ -35,6 +35,17 @@ const IF_YOU_KNOW: Both = Both("Type it if you know it", "Digite se souber");
 const ALREADY_OPEN: Both = Both("It was open already", "Já estava aberto");
 const COPY_TO_IT: Both = Both("Copy to it", "Copiar nele");
 
+/// Which blank has a place for this card. No other one can have a password.
+fn takes(area: &Rfid, locks: bool) -> Both {
+    let has = |has: fn(&InHand) -> bool| area.hand.card().is_some_and(has);
+    let t5577 = locks || has(|hand| hand.card.t5577().is_some());
+    match (t5577, !locks && has(|hand| hand.card.em4305().is_some())) {
+        (true, true) => Both("T5577 or EM4305. It loses what it has", "T5577 ou EM4305. Ele perde o que tem"),
+        (true, false) => Both("T5577 only. It loses what it has", "Só T5577. Ele perde o que tem"),
+        (false, _) => Both("EM4305 only. It loses what it has", "Só EM4305. Ele perde o que tem"),
+    }
+}
+
 pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
     let language = sight.language();
     let name = area.hand.name();
@@ -44,10 +55,11 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
             let words = commands(language, NEXT, COPIERS_KNOW);
             to.view("password", &View::new(sight.say(PASSWORD), Content::Keyboard { keyboard, words }));
         }
-        Screen::CopyReady { ready, .. } => ready.show(InHand::SORT, name.as_str(), to, language),
+        Screen::CopyReady { ready, .. } => ready.show(InHand::SORT, takes(area, ready.locks), name.as_str(), to, language),
         Screen::Copying { copying, .. } => copying.show(InHand::SORT, name.as_str(), to, language),
         Screen::UnlockReady { heard, .. } => {
             let named;
+            let picture = if heard.is_some() { Picture::Icon(Icon::Lock) } else { Picture::Holding(Hold::Card) };
             let heading = match heard {
                 Some(card) => {
                     named = it_is(InHand::SORT, card.protocol().name(), language);
@@ -55,7 +67,7 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
                 }
                 None => sight.say(TO_BACK),
             };
-            let content = Content::Invite(message(Picture::Icon(Icon::Lock), heading, sight.say(MAY_LOSE)));
+            let content = Content::Invite(message(picture, heading, sight.say(MAY_LOSE)));
             let action = Some(Action::press(sight.say(START)).commits());
             let more = Some(sight.say(PASSWORD));
             to.view("unlock.ready", &View { action, more, ..View::new(sight.say(UNLOCK), content) });

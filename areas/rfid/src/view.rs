@@ -2,7 +2,7 @@
 
 //! What each screen looks like, but for those of the other part.
 
-use oxiflipper_design::{Action, Content, Detail, Icon, Label, Line, List, Message, Name, Picture, Row, View};
+use oxiflipper_design::{Action, Content, Detail, Hold, Icon, Label, Line, List, Message, Name, Picture, Row, View};
 use oxiflipper_rfid::Demodulation;
 use oxiflipper_tags::{
     self as tags, Menu, Menus, Reading, Tag, show_found, show_ready, show_saved, show_use, show_ways,
@@ -32,7 +32,7 @@ pub(crate) const TO_BACK: Both = Both("Hold it to the back", "Encoste atrás");
 pub(crate) const HOLD_STILL: Both = Both("Hold it still", "Não tire");
 pub(crate) const DONE: Both = Both("Done", "Pronto");
 pub(crate) const SENDING: Both = Both("Sending", "Enviando");
-pub(crate) const TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
+pub(crate) const TO_READER: Both = Both("Its back to the reader", "Costas no leitor");
 pub(crate) const WORKING: Both = Both("Working", "Agindo");
 
 pub(crate) fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Message<'a> {
@@ -65,7 +65,7 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         }
         Screen::Naming { naming, .. } => naming.show(&area.wanted(language), to),
         Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
-        Screen::Use { reader, .. } => show_use(*reader, name.as_str(), to, language),
+        Screen::Use { reader, .. } => show_use(InHand::SORT, *reader, name.as_str(), to, language),
         Screen::Details { scroll, .. } => {
             if let Some(hand) = area.hand.card() {
                 hand.facts(language).show(name.as_str(), folder_of(hand), scroll, to, language);
@@ -90,7 +90,7 @@ pub(crate) fn show_any(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Option
             } else if *done {
                 Content::Message(message(Picture::Icon(Icon::Check), sight.say(DONE), ""))
             } else if sending {
-                Content::Message(message(Picture::Emitting(Icon::Card), sight.say(SENDING), sight.say(TO_READER)))
+                Content::Message(message(Picture::Holding(Hold::Reader), sight.say(SENDING), sight.say(TO_READER)))
             } else {
                 Content::Message(message(Picture::Receiving(Icon::Card), sight.say(WORKING), ""))
             };
@@ -137,7 +137,7 @@ fn show_place(area: &Rfid, place: Place, name: &str, to: &mut Shown<'_>, sight: 
                 show_found(hand, selected, to, language);
             }
         }
-        Place::Ready => show_ready(Icon::Card, name, to, language),
+        Place::Ready => show_ready(InHand::SORT, name, to, language),
         Place::More(selected) | Place::Edit(selected) => {
             let Some(hand) = area.hand.card() else { return };
             let (view, menu) = match place {

@@ -5,18 +5,17 @@ use oxiflipper_ui::{Both, Language, Shown, Stays, words::common};
 
 use crate::{HOLD_STILL, PASSWORD, Sort};
 
-const PUT_CARD: Both = Both("Put the other card", "Coloque o outro");
-const PUT_KEY: Both = Both("Put the other key", "Coloque a outra");
-const LOSES_ALL: (Both, Both) =
-    (Both("It loses what it has", "Ele perde o que tem"), Both("It loses what it has", "Ela perde o que tem"));
+const PUT_CARD: Both = Both("Put the new card", "Coloque o cartão novo");
+const PUT_KEY: Both = Both("Put the new key", "Coloque a chave nova");
 const LOSES_NUMBER: Both = Both("It loses its number", "Vai perder o número");
 const SAME: Both = Both("It is the same", "Já é igual");
 const PUT_OTHER: (Both, Both) =
     (Both("Put the other one", "Coloque o outro"), Both("Put the other one", "Coloque a outra"));
 const CAN_LOCK: Both = Both("It can be locked", "Dá para travar");
-const ANOTHER_CARD: Both = Both("Another card", "É outro cartão");
-const ANOTHER_KEY: Both = Both("Another key", "É outra chave");
-const NOTHING_WRITTEN: Both = Both("Nothing was written", "Nada foi gravado");
+const TAKE_CARD_OFF: Both = Both("Take this card off", "Tire este cartão");
+const TAKE_KEY_OFF: Both = Both("Take this key off", "Tire esta chave");
+const PUT_FIRST: (Both, Both) =
+    (Both("Put the first one back", "Volte o primeiro"), Both("Put the first one back", "Volte a primeira"));
 const COPY: Both = Both("Copy", "Copiar");
 const LOCK: Both = Both("Lock", "Travar");
 const COPYING: Both = Both("Copying", "Copiando");
@@ -75,20 +74,26 @@ impl Ready {
         }
     }
 
-    pub fn show(&self, sort: Sort, title: &str, to: &mut Shown<'_>, language: Language) {
+    /// `takes` says which card or key to put there, and what it loses: "T5577. It loses what it has".
+    pub fn show(&self, sort: Sort, takes: Both, title: &str, to: &mut Shown<'_>, language: Language) {
         let named;
         let (heading, body) = match &self.there {
-            There::Silent => (sort.say(PUT_CARD, PUT_KEY).of(language), either(sort, LOSES_ALL)),
+            There::Silent => (sort.say(PUT_CARD, PUT_KEY).of(language), takes),
             There::One(name) => {
                 named = it_is(sort, name.as_str(), language);
                 (named.as_str(), LOSES_NUMBER)
             }
             There::Same if self.locks => (SAME.of(language), CAN_LOCK),
             There::Same => (SAME.of(language), either(sort, PUT_OTHER)),
-            There::Another => (sort.say(ANOTHER_CARD, ANOTHER_KEY).of(language), NOTHING_WRITTEN),
+            There::Another => (sort.say(TAKE_CARD_OFF, TAKE_KEY_OFF).of(language), either(sort, PUT_FIRST)),
         };
-        let icon = if sort == Sort::Card { Icon::Card } else { Icon::Key };
-        let message = Message { picture: Picture::Icon(icon), heading, body: body.of(language), progress: None };
+        let picture = match self.there {
+            // It listens until one comes.
+            There::Silent | There::Another => Picture::Holding(sort.to_device()),
+            There::One(_) | There::Same if sort == Sort::Card => Picture::Icon(Icon::Card),
+            There::One(_) | There::Same => Picture::Icon(Icon::Key),
+        };
+        let message = Message { picture, heading, body: body.of(language), progress: None };
         let words = if self.there == There::Same { LOCK } else { COPY };
         let action = self.may(sort).then(|| Action::press(words.of(language)).commits());
         to.view("copy.ready", &View { action, ..View::new(Name(title), Content::Invite(message)) });

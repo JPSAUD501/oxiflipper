@@ -58,9 +58,9 @@ pub(crate) const ALL: Both = Both("All", "Tudo");
 pub(crate) const NEXT: Both = Both("Next", "Próximo");
 
 pub(crate) const PRESS_OK: Both = Both("Press OK", "Aperte OK");
-pub(crate) const THEN_HOLD: Both = Both("Then hold it to the reader", "E encoste no leitor");
+pub(crate) const THEN_HOLD: Both = Both("Then hold its pins to the reader", "E encoste os pinos no leitor");
 pub(crate) const ON: Both = Both("On", "Ativo");
-pub(crate) const HOLD_TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
+pub(crate) const HOLD_TO_READER: Both = Both("Its pins to the reader", "Pinos no leitor");
 pub(crate) const READER_READ: Both = Both("It was read", "O leitor leu");
 pub(crate) const TAKE_IT_OFF: Both = Both("Take it off once it opens", "Tire quando abrir");
 
@@ -71,14 +71,15 @@ pub(crate) const LOOKS_WRONG: Both = Both("Looks wrong", "Não confere");
 pub(crate) const FOLDER: Both = Both("Folder", "Pasta");
 pub(crate) const EDIT: Both = Both("Edit", "Editar");
 
-pub(crate) const PUT_OTHER: Both = Both("Put the other key", "Coloque a outra");
-pub(crate) const IT_LOSES_ALL: Both = Both("It loses what it has", "Ela perde o que tem");
+pub(crate) const PUT_NEW: Both = Both("Put the new key", "Coloque a chave nova");
+pub(crate) const BLANKS: Both = Both("RW1990 or TM2004. It loses what it has", "RW1990 ou TM2004. Ela perde o que tem");
 pub(crate) const IT_LOSES_NUMBER: Both = Both("It loses its number", "Vai perder o número");
 pub(crate) const IT_LOSES_MEMORY: Both = Both("It loses its memory", "Vai perder os dados");
-pub(crate) const MEMORY_GOES: Both = Both("Its memory is replaced, its number stays", "Troca os dados, o número fica");
 pub(crate) const PUT_SAME_TYPE: Both = Both("Put the same type", "Coloque uma igual");
 pub(crate) const SAME: Both = Both("It is the same", "Já é igual");
 pub(crate) const PUT_THE_OTHER: Both = Both("Put the other one", "Coloque a outra");
+pub(crate) const TAKE_OFF: Both = Both("Take this key off", "Tire esta chave");
+pub(crate) const PUT_FIRST_BACK: Both = Both("Put the first one back", "Volte a primeira");
 pub(crate) const ANOTHER_KEY: Both = Both("Another key", "É outra chave");
 pub(crate) const NOTHING_WRITTEN: Both = Both("Nothing was written", "Nada foi gravado");
 
@@ -226,10 +227,11 @@ pub(crate) fn blank_is(blank: Blank, language: Language) -> Line {
     }
 }
 
-pub(crate) fn put_other(name: &str, language: Language) -> Line {
+/// Which key takes a memory like this.
+pub(crate) fn same_type(name: &str, language: Language) -> Line {
     match language {
-        Language::English => Line::from_format(format_args!("Put the other {name}")),
-        Language::Portuguese => Line::from_format(format_args!("Coloque a outra {name}")),
+        Language::English => Line::from_format(format_args!("Another {name}. Its number stays")),
+        Language::Portuguese => Line::from_format(format_args!("Outra {name}. O número dela fica")),
     }
 }
 
