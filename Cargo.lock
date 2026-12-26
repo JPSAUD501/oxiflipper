@@ -2182,6 +2182,7 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-ports",
  "oxiflipper-rescue",
  "oxiflipper-signal",
  "oxiflipper-subghz",
