@@ -3,7 +3,6 @@
 //! What a paired agent asks for here. What takes a while is a screen that does it, as with every area: see
 //! [`Settings::for_program`]. A setting and an alarm have their answer at once: see [`answer`].
 
-use oxiflipper_ui::Stays;
 use core::fmt::Write as _;
 
 use oxiflipper_design::Text;
@@ -16,7 +15,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    App, Options as _, Settings as Device, Shell, Unchanged,
+    App, Options as _, Settings as Device, Shell, Stays, Unchanged,
     options::{Counts, Kind, LONGEST, Setting, Unset},
     settings::{Alarm, Alarms, Days},
 };

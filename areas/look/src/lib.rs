@@ -9,7 +9,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use core::mem;
 
 use oxiflipper_design::{
@@ -19,7 +18,7 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultLeft, LookUseResult, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions, Says,
-    SdCard, Shown, Sight, Spot, Step, Title, To, Told,
+    SdCard, Shown, Sight, Spot, Stays, Step, Title, To, Told,
     options::{Number, Rgb, Value as _},
     settings,
     settings::{Menu, Rainbow},
@@ -858,13 +857,7 @@ impl Area for Look {
         let job = |is_use| Job { theme: named("Watch Dogs"), is_use };
 
         give("", Self::new(Self::page(Page::First, 0)));
-        give(
-            "chosen",
-            Self {
-                made_up: Some(MadeUp::ThemeAndMenu),
-                ..Self::new(Self::page(Page::First, 1))
-            },
-        );
+        give("chosen", Self { made_up: Some(MadeUp::ThemeAndMenu), ..Self::new(Self::page(Page::First, 1)) });
         give("too-many-favorites", Self::new(Screen::TooMany(Page::First)));
 
         give("", Self { made_up: Some(MadeUp::Theme), ..listed(&mut THEMES.into_iter(), 6) });

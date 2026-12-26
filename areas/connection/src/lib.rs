@@ -9,12 +9,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Key, Line, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, Entry, Errand, Nature, NoOptions, Returned, Shown, Sight, Spot, Step, To,
-    Told,
+    Area, Around, At, Card, Change, Entry, Nature, NoOptions, Returned, Shown, Sight, Spot, Stays, Step, To, Told,
 };
 
 mod asked;
@@ -60,7 +58,6 @@ enum Next {
     /// To the one that it came from.
     Returns(Screen),
     Leaves,
-    Gives(Answer),
 }
 
 impl From<Links> for Screen {
@@ -86,7 +83,6 @@ impl Connection {
         let (screen, change) = match next {
             Next::Here(change) => return change.into(),
             Next::Leaves => return Step::Leave,
-            Next::Gives(answer) => return Step::Give(answer),
             Next::Opens(screen) => (screen, Change::Opened),
             Next::Returns(screen) => (screen, Change::Returned),
         };

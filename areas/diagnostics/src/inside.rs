@@ -2,7 +2,6 @@
 
 //! What the device knows of itself: its log, its memory and its tasks.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Key, List, Name, Page as Reader, Reading, Row, Scroll, Text, Touch,
     View, leap, step, within,
@@ -13,7 +12,7 @@ use oxiflipper_protocol::oxi::{
     TasksReadResult, TasksReadResultTask,
 };
 use oxiflipper_ui::{
-    Around, Both, Change, Choice, Shown, Sight,
+    Around, Both, Change, Choice, Shown, Sight, Stays,
     settings::{LogLevel, TrackMemory},
     words::common,
 };

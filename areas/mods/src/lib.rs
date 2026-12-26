@@ -8,7 +8,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 mod groups;
 mod known;
 mod questions;
@@ -22,9 +21,10 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Refusal, Right};
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
-use oxiflipper_ui::{Lead, ErrandKind, Words, Kinds, 
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Entry, Errand, Favorites, Nature,
-    NoOptions, Returned, Route, Says, Shown, Sight, Spot, Step, Thing, To, Told, Window,
+use oxiflipper_ui::{
+    Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Entry, Errand, ErrandKind, Favorites,
+    Kinds, Lead, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Window,
+    Words,
     words::{card, common},
 };
 

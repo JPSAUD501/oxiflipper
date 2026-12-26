@@ -10,7 +10,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, step, within};
 use oxiflipper_protocol::oxi::{
     BadusbCheckResult, BadusbLayoutsResult, BadusbTrouble, BadusbTypeBy, BadusbTypeResult, JobFound, Operation,
@@ -18,7 +17,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, CardTrouble, Change, Ending, Entry, Errand, Kinds, Nature, Pick, Returned, Route,
-    Says, Shown, Sight, Spot, Step, Title, To, Told,
+    Says, Shown, Sight, Spot, Stays, Step, Title, To, Told,
 };
 
 mod chosen;

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ui::Stays;
 use oxiflipper_signal::{Decoder as _, Pulse};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{
     BinRaw, Code, Debounce, Extra, Maker, Name, Pace, Protocol, Radio, Receiver, Secret, Selection, Strength,
 };
+use oxiflipper_ui::Stays;
 
 use crate::{Found, Heard, Modulation, Repeats, WhenFull, heard::Rows};
 

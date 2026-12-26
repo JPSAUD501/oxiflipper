@@ -8,14 +8,13 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Alphabet, Dial, Icon, Key, Keyboard, Scroll, Signal, Text, Touch, Typing, leap, step};
 use oxiflipper_ports::machine::{CardIs, Facts, Power, Speeds, Start, Trouble};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Words, 
+use oxiflipper_ui::{
     Area, At, Both, Card, Change, Code, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route, Says,
-    Settings as Device, Shown, Sight, Spot, Step, To, Told, Wish,
+    Settings as Device, Shown, Sight, Spot, Stays, Step, To, Told, Wish, Words,
     settings::{Alarm, Alarms, DateOrder, Days, OwnName},
     words::{LANGUAGE, card, common},
 };
@@ -31,7 +30,7 @@ mod work;
 use agent::Wanted;
 pub use agent::answer;
 use passcode::{After, Asking, Given};
-use rows::{ABOUT, BATTERY, DELETE_ALL, FORMAT, Item, NAME, Page, RESET, SPEED, Named, Seen, TURN_OFF};
+use rows::{ABOUT, BATTERY, DELETE_ALL, FORMAT, Item, NAME, Named, Page, RESET, SPEED, Seen, TURN_OFF};
 use say::short;
 pub use work::{Found, Topic, Work, run};
 

@@ -2,12 +2,11 @@
 
 //! What the screens want done, as values.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Line;
 use oxiflipper_hid::{Buttons, Key, Media, Modifiers, Name};
 use oxiflipper_ports::computer::{Down, Role, State};
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::Needs;
+use oxiflipper_ui::{Needs, Stays};
 
 #[derive(Clone, PartialEq, Debug, Stays)]
 pub struct Work {

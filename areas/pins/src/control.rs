@@ -3,12 +3,11 @@
 //! One pin under the keys: high, low, a wave, and what comes in on it. Nothing is driven until a key asks for it, and
 //! Back lets every pin go.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Axis, Content, Detail, Dial, Dialing, Graph, Icon, Key, List, Name, Pad, Picture, Row, Side, Signal, Text,
     Touch, View, step,
 };
-use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     header::{label, letters},

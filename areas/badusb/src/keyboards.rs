@@ -3,12 +3,11 @@
 //! The keyboards that a computer can have: those of the firmware, by the name that people know them by, and those that
 //! somebody put on the card.
 
-use oxiflipper_ui::Stays;
 use core::cmp::Ordering;
 
 use oxiflipper_badusb::BuiltIn;
 use oxiflipper_design::Text;
-use oxiflipper_ui::{Both, Language};
+use oxiflipper_ui::{Both, Language, Stays};
 
 /// The name of a layout is the name of its file, without the end: "pt-BR".
 pub type LayoutName = Text<48>;

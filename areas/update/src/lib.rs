@@ -9,7 +9,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SettingsRestoreResult, SettingsSaveResult, UpdateCheckResult,
@@ -17,7 +16,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Language, Nature, NoOptions, Says, SdCard,
-    Shown, Sight, Spot, Step, To, Told,
+    Shown, Sight, Spot, Stays, Step, To, Told,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
 

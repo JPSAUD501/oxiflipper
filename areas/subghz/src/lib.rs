@@ -15,14 +15,13 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Dial, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, leap};
 use oxiflipper_ports::{Antenna, Limits, Region};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_subghz::Step as CounterMoves;
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step, To,
-    Told,
+    Answer, Area, Around, At, Card, Change, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Stays,
+    Step, To, Told,
 };
 
 mod asked;

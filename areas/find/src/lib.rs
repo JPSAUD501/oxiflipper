@@ -8,7 +8,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_bluetooth::Address;
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Icon, Key, Keyboard, Line, List, Message, Name, Page, Picture, Row,
@@ -20,7 +19,7 @@ use oxiflipper_ports::Silent;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Errand, Kinds, Nature, Pick, Returned,
-    Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options, options::Number, words::common,
+    Route, Says, Shown, Sight, Spot, Stays, Step, Title, To, Told, options, options::Number, words::common,
 };
 
 mod keeper;

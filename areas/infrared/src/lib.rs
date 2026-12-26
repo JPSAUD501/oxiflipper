@@ -9,15 +9,15 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Axis, Content, Detail, Icon, Key, Line, List, Message, Name, Pad, Picture, Row, Side, Signal, Text, Touch,
     View, leap, step, within,
 };
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, SignalSendResult};
-use oxiflipper_ui::{Words, 
+use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, End, Ending, Entry, Errand, Kinds, Language,
-    Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options, words::common,
+    Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Title, To, Told, Words, options,
+    words::common,
 };
 
 mod button;
@@ -343,7 +343,8 @@ impl Infrared {
             });
         };
         let count = learned.rows();
-        let title = wrong.map_or(sight.say(if learned.has_all() { ALL_READ } else { POINT }), |wrong| wrong.of(sight.language()));
+        let title = wrong
+            .map_or(sight.say(if learned.has_all() { ALL_READ } else { POINT }), |wrong| wrong.of(sight.language()));
         let list = List { count, selected, row: &row, empty: None };
         to.view("learn", &View { back: Some(sight.say(common::STOP)), ..View::new(title, Content::List(list)) });
     }
@@ -846,8 +847,14 @@ impl Area for Infrared {
         give("", Self::new(Screen::Sent { sent: 1, is_stopped: false }, saved(&[])));
         give("stopped", Self::new(Screen::Sent { sent: 3, is_stopped: true }, saved(&[])));
         give("stopped-early", Self::new(Screen::Sent { sent: 0, is_stopped: true }, saved(&[])));
-        give("", Self::new(Screen::Problem { heading: DOES_NOT_OPEN.into(), why: UNKNOWN.into(), before: None }, saved(&[])));
-        give("gone", Self::new(Screen::Problem { heading: NOT_SENT.into(), why: GONE.into(), before: None }, saved(&[])));
+        give(
+            "",
+            Self::new(Screen::Problem { heading: DOES_NOT_OPEN.into(), why: UNKNOWN.into(), before: None }, saved(&[])),
+        );
+        give(
+            "gone",
+            Self::new(Screen::Problem { heading: NOT_SENT.into(), why: GONE.into(), before: None }, saved(&[])),
+        );
     }
 }
 

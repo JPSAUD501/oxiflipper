@@ -8,7 +8,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 mod acting;
 mod doing;
 mod meeting;
@@ -23,9 +22,9 @@ use oxiflipper_design::{
     Touch, Typing, View, leap, step,
 };
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
-use oxiflipper_ui::{Words, 
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, Entry, Nature, Returned, Route, Says, Shown,
-    Sight, Spot, Step, Target, Title, To, Told, words::common,
+use oxiflipper_ui::{
+    Area, Around, At, Both, Card, CardTrouble, Change, Choice, Entry, Nature, Returned, Route, Says, Shown, Sight,
+    Spot, Stays, Step, Target, Title, To, Told, Words, words::common,
 };
 
 use crate::{acting::Acting, on::On, settings::turned};
@@ -417,8 +416,9 @@ impl Area for Computer {
                         before: Before::Favorites(at),
                     }),
                     // Without a card in its way, the one before is still being written, and the switch stays as it is.
-                    Err(code) => CardTrouble::of(code)
-                        .map_or(Change::Stay.into(), |trouble| Step::Card(trouble.titled(Title::Ours(FAVORITES.into())))),
+                    Err(code) => CardTrouble::of(code).map_or(Change::Stay.into(), |trouble| {
+                        Step::Card(trouble.titled(Title::Ours(FAVORITES.into())))
+                    }),
                 }
             }
             Screen::Problem { before, .. } if is_back => {

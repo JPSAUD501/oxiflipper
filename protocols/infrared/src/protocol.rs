@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use oxiflipper_signal::Carrier;
+use oxiflipper_stays::Stays;
 
 /// A protocol, or a variant of one that has other sizes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

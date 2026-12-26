@@ -3,10 +3,10 @@
 //! One area that is open: the room with all that it knows, and the door to its code.
 
 use core::mem::needs_drop;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::Touch;
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Reply, Request};
-use oxiflipper_stays::Stays;
 
 use crate::{
     app::{Change, Nature},

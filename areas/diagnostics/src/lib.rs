@@ -8,7 +8,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 mod ask;
 mod body;
 pub mod card;
@@ -29,8 +28,8 @@ mod work;
 use oxiflipper_design::{Icon, Key, Signal, Touch, View};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, CardTrouble, Change, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step,
-    To, Told, options,
+    Area, Around, At, Both, Card, CardTrouble, Change, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot,
+    Stays, Step, To, Told, options,
     options::{Choice, Number},
     words::common,
 };

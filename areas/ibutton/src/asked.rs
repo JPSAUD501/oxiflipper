@@ -2,20 +2,19 @@
 
 //! What a program asks for, and what it gets.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ibutton::{Key, Protocol, Rom};
 use oxiflipper_protocol::oxi::{
     IbuttonKindsResult, IbuttonKindsResultKind, IbuttonSearchResult, JobFound, Operation, ProblemCode, Request,
-    TagContentsResult, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagFactsResult, TagReadResult, TagReadTechnology,
-    TagUseResult,
+    TagContentsResult, TagFactsResult, TagReadResult, TagReadTechnology, TagUseResult,
 };
 use oxiflipper_ui::Area as _;
+use oxiflipper_ui::Stays;
 
 use crate::{
-    Began, By, Edit, End, Filling, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW, Which,
-    subject::{kind_of, make, rom_of},
-    words::{blank_name, digits, memory_of},
+    Began, By, Edit, End, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW, Which,
+    subject::{kind_of, make},
+    words::{digits, memory_of},
 };
 
 /// The keys that were on the pins at once, in the order in which they were found.

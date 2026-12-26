@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_stays::Stays;
 use crate::{Blank, Rom};
+use oxiflipper_stays::Stays;
 
 /// The sorts of keys, in the order in which upstream offers them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

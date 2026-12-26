@@ -2,7 +2,6 @@
 
 //! Every signal that the infrared receiver hears, and the bursts on a pin that show whether our own are right.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Key, List, Name, Picture, Row, Scroll, Signal, Text, Touch, View,
     step,
@@ -10,7 +9,7 @@ use oxiflipper_design::{
 use oxiflipper_infrared::{Found as Decoded, Message, Protocol, Raw};
 use oxiflipper_protocol::oxi::{InfraredTestResult, JobFound};
 use oxiflipper_signal::{Level, Pulse};
-use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, words::common};
+use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays, words::common};
 
 use crate::{
     Give, Options, Place, Screen, What,

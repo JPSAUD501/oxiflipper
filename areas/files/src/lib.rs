@@ -7,7 +7,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 #[cfg(test)]
 extern crate std;
 
@@ -22,9 +21,10 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Info;
 use oxiflipper_trash::{Kept, Measured, join, split};
-use oxiflipper_ui::{Lead, ErrandKind, 
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, End, Ending, Entry, Errand, Kinds, Nature,
-    NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
+use oxiflipper_ui::{
+    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, End, Ending, Entry, Errand, ErrandKind, Kinds,
+    Lead, Nature, NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To,
+    Told,
     options::Number,
     settings::{Order, PathShown},
     words::{card, common},
@@ -213,7 +213,9 @@ enum Note {
     /// The folder.
     Gone,
     FolderNotRead,
-    DoesNotOpen { is_full: bool },
+    DoesNotOpen {
+        is_full: bool,
+    },
     /// The one that opens it.
     NoMod,
     TooLong,
@@ -1224,7 +1226,8 @@ impl Area for Files {
             ) => {
                 let Thing { path, name, parts } = thing;
                 let why = Why::Errand { name: name.clone() };
-                let mut area = Self { parts: parts.clone(), ..Self::new(why, Begin::Item, path.as_str(), Screen::Weighing) };
+                let mut area =
+                    Self { parts: parts.clone(), ..Self::new(why, Begin::Item, path.as_str(), Screen::Weighing) };
                 match errand {
                     Errand::Name(_) => area.type_name(Naming::Rename, split(path.as_str()).1),
                     Errand::Place(_) => {

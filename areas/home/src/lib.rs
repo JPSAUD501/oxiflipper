@@ -6,7 +6,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 mod guests;
 mod record;
 mod rows;
@@ -22,7 +21,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, List, find, label};
 use oxiflipper_ui::{
     Area, Around, Arrow, At, Both, Card, CardProblem, CardTrouble, Change, End, Ending, Entry, Language, Mood, Nature,
-    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Step, Target, Title, To, Told, Wish,
+    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Target, Title, To, Told, Wish,
     settings::OpensOn,
     words::{card, common},
 };

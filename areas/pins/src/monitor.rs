@@ -2,13 +2,12 @@
 
 //! What comes in on a serial pin, as text. It sends nothing, unless the person turns on the echo.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Line, List, Name, Page, Picture, Reading, Row, Scroll, Signal, Text, Touch, View,
     leap,
 };
 use oxiflipper_ports::Uart;
-use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     baud::{self, Typing},

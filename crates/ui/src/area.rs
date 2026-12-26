@@ -5,10 +5,10 @@
 //! of them can be forgotten. How to add one is in docs/architecture/areas.md.
 
 use core::fmt::Write as _;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::{Icon, Label, Line, Name, Status, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
-use oxiflipper_stays::Stays;
 
 use crate::{
     app::{Change, Device, Nature, Wish},

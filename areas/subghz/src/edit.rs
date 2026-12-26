@@ -11,7 +11,7 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::Protocol;
-use oxiflipper_ui::{Kinds, Around, Both, Change, Errand, Route, Shown, Sight, Step, Target, Thing, words::common};
+use oxiflipper_ui::{Around, Both, Change, Errand, Kinds, Route, Shown, Sight, Step, Target, Thing, words::common};
 
 use crate::{
     About, Counter, FOLDER, Kind, Modulation, Opened, Options, Problem, Screen, Subghz, Typing,

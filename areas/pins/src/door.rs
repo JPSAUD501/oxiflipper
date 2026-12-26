@@ -2,13 +2,12 @@
 
 //! A reader of doors, by its wires: the codes that come out of it when somebody shows it a card.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Line, List, Name, Picture, Row, Scroll, Signal, Text, Touch, View,
     leap,
 };
 use oxiflipper_ports::DoorCode;
-use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     options::Options,

@@ -2,11 +2,10 @@
 
 //! The ways a text can be shown, to look at a font or at a new language on the real display.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, List, Name, Page as Reader, Reading, Row, Scroll, Text, Touch, View,
 };
-use oxiflipper_ui::{Around, Both, Change, End, Nature, Shown, Sight};
+use oxiflipper_ui::{Around, Both, Change, End, Nature, Shown, Sight, Stays};
 
 use crate::{
     Give, Options, Place, Screen,

@@ -2,12 +2,11 @@
 
 //! What the screens want done, and the part of it that needs no hardware.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Header, Place, Reader};
 use oxiflipper_infrared::{File, KINDS, name};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_ui::Needs;
+use oxiflipper_ui::{Needs, Stays};
 
 use crate::Heard;
 

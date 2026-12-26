@@ -9,17 +9,17 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use core::mem;
 
 use oxiflipper_design::{
     Alphabet, Icon, Key as Button, Keyboard, LONGEST, Line, Scroll, Signal, Text, Touch, Turn, Typing, leap,
 };
-use oxiflipper_ibutton::{Dallas, Key, Model, Protocol, Rom};
-use oxiflipper_protocol::oxi::{TagReadTechnology, JobFound, Operation, ProblemCode, Request};
-use oxiflipper_ui::{Whole, Lead, Door, Kinds, 
-    Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Ending, Entry, Errand, Language, Nature,
-    Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told, options,
+use oxiflipper_ibutton::{Dallas, Key, Protocol, Rom};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagReadTechnology};
+use oxiflipper_ui::{
+    Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Door, Ending, Entry, Errand, Kinds, Language,
+    Lead, Nature, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told, Whole,
+    options,
 };
 
 mod asked;
@@ -525,7 +525,9 @@ impl Ibutton {
                 let Some(screen) = self.keyboard(Typed::Line(*line)) else { return Change::Stay.into() };
                 screen
             }
-            Screen::Broken { why: Why::File(error), .. } => Screen::Fault { error: error.clone(), scroll: Scroll::default() },
+            Screen::Broken { why: Why::File(error), .. } => {
+                Screen::Fault { error: error.clone(), scroll: Scroll::default() }
+            }
             _ => return Change::Stay.into(),
         };
         Change::Opened.into()
@@ -933,15 +935,13 @@ impl Area for Ibutton {
 
     fn nature(&self) -> Nature {
         let says = match &self.screen {
-            Screen::Read { .. }
-            | Screen::Search { going: Some(_), .. }
-            | Screen::Keeping { .. } => Says::Signal(Signal::Working),
+            Screen::Read { .. } | Screen::Search { going: Some(_), .. } | Screen::Keeping { .. } => {
+                Says::Signal(Signal::Working)
+            }
             Screen::Using { .. } => Says::Signal(Signal::Sending),
             Screen::Found { .. } if self.began == Began::Add => Says::Nothing,
             Screen::Found { .. } | Screen::Saved { .. } => Says::Signal(Signal::Done),
-            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::Broken { .. } => {
-                Says::Signal(Signal::Failed)
-            }
+            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::Broken { .. } => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
         let end = match self.screen {

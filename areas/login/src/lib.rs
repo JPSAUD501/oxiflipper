@@ -9,7 +9,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 pub mod job;
 mod words;
 mod work;
@@ -27,7 +26,7 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_u2f::{Known, Purpose, Question, Site};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, End, Ending, Nature, NoOptions, Says, Shown, Sight,
-    Spot, Step, Title, To, Told, words::common,
+    Spot, Stays, Step, Title, To, Told, words::common,
 };
 
 use words::*;

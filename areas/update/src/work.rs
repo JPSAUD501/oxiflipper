@@ -2,10 +2,9 @@
 
 //! What the screens want done, and what comes of it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::Text;
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::{Needs, Language};
+use oxiflipper_ui::{Language, Needs, Stays};
 use oxiflipper_update::{Problem, Repaired};
 
 use crate::packages::{Package, Place};
@@ -58,7 +57,18 @@ impl oxiflipper_ui::Work for Work {
 
     fn needs(&self) -> Needs {
         match self {
-            Self::Look | Self::WaitForCable | Self::Describe { .. } | Self::Check { .. } | Self::Install { .. } | Self::News { .. } | Self::Last | Self::Backups | Self::Save { .. } | Self::Restore { .. } | Self::Repair { .. } | Self::Bootloader => Needs::NOTHING,
+            Self::Look
+            | Self::WaitForCable
+            | Self::Describe { .. }
+            | Self::Check { .. }
+            | Self::Install { .. }
+            | Self::News { .. }
+            | Self::Last
+            | Self::Backups
+            | Self::Save { .. }
+            | Self::Restore { .. }
+            | Self::Repair { .. }
+            | Self::Bootloader => Needs::NOTHING,
         }
     }
 

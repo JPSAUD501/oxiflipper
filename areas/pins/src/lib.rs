@@ -9,12 +9,10 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Icon, Signal, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, Ending, Entry, Errand, Nature, Says, Shown, Sight, Spot, Step, To, Told,
-    Work as _,
+    Area, Around, At, Card, Change, Ending, Entry, Nature, Says, Shown, Sight, Spot, Stays, Step, To, Told, Work as _,
 };
 
 mod agent;

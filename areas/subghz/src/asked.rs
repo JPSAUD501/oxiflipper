@@ -2,7 +2,6 @@
 
 //! What a program asks for by the name of an operation, what the display says meanwhile, and what the program gets.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Progress, View};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SignalSendResult, SubghzDecodeResult, SubghzFactsResult,
@@ -10,7 +9,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{Code, Extra, Maker, Pace, Protocol, Radio as Tuned, Secret, Selection};
-use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
+use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Stays, Step, options::Value as _, words::common};
 
 use crate::{
     Counter, Hertz, How, Kind, List, ListEdit, Modulation, Of, Opened, Options, Place, Problem, Repeats, Screen,

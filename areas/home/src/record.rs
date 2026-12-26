@@ -2,9 +2,8 @@
 
 //! What is kept of a problem that made the device start again.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{Fact as Line, Text};
-use oxiflipper_ui::{Both, Language};
+use oxiflipper_ui::{Both, Language, Stays};
 
 /// Each is a line of the file, by its key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

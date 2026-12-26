@@ -3,12 +3,11 @@
 //! What comes the first time that the device is on: the language, how it is held, the clock, what is on the card already,
 //! and the one key that nobody would find. OK goes through all of it.
 
-use oxiflipper_ui::Stays;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, List, Message, Picture, Row, Touch, Turn, View, step, within,
 };
 use oxiflipper_ui::{
-    Around, Both, Change, Language, NoOptions, SdCard, Shown, Sight,
+    Around, Both, Change, Language, NoOptions, SdCard, Shown, Sight, Stays,
     options::Number,
     words::{self, card, common},
 };
