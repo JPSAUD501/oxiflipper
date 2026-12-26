@@ -8,9 +8,8 @@ use zeroize::Zeroizing;
 
 use crate::codes::{Algorithm, Digits, Encoding, Plain};
 use crate::config::{Account, Counts, Job, Secret};
-use crate::device::Device;
 use crate::words::{WORDS, Words};
-use crate::{After, Screen, Totp, Way, Wrong, aside, count_rows, row_at};
+use crate::{After, Screen, Authenticator, Way, Wrong, aside, count_rows, row_at};
 
 /// How long a code lasts comes in steps of this, and any other number can be typed.
 const STEP: u8 = 15;
@@ -231,7 +230,7 @@ const fn name_of(algorithm: Algorithm) -> &'static str {
     }
 }
 
-impl<D: Device> Totp<D> {
+impl Authenticator {
     pub(crate) fn touch_editor(
         &mut self,
         selected: usize,
@@ -275,7 +274,7 @@ impl<D: Device> Totp<D> {
         let mut account = draft.account.clone();
         if draft.letters.count > 0 {
             let plain = Plain::read(draft.letters.as_str(), Encoding::Base32).ok_or(Wrong::BadSecret)?;
-            account.secret = Secret::new(&plain, lock, &mut self.device)?;
+            account.secret = Secret::new(&plain, lock, with.device)?;
         } else if draft.index.is_none() {
             return Ok(self.ask(Field::Secret, words));
         }

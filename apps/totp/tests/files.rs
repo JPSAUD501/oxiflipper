@@ -4,8 +4,8 @@
 
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_golden::{Case, Golden};
-use oxiflipper_kit::{Card, Language};
-use oxiflipper_stage::{Slot, Stage};
+use oxiflipper_kit::{Card, Language, Stroke, Through};
+use oxiflipper_stage::{Body, Slot, Stage};
 use oxiflipper_totp::Authenticator;
 use oxiflipper_totp::codes::{Algorithm, Digits, Encoding, Plain};
 use oxiflipper_totp::typing::Layout;
@@ -29,8 +29,19 @@ fn slot(text: &str) -> Slot {
     slot
 }
 
+/// On the device of the recordings, where Momentum's app made its keys, with a computer at the cable.
 fn open(slot: Slot) -> Stage<Authenticator> {
-    Stage::new(slot, Language::English, Turn::Landscape)
+    let mut body = Body::default();
+    body.chip = "80E1260012345678";
+    let key = |slot| std::array::from_fn(|at| if at == 0 { slot } else { at as u8 });
+    body.slots = (12..=40).map(|slot| (slot, key(slot))).collect();
+    open_on(body, slot)
+}
+
+fn open_on(body: Body, slot: Slot) -> Stage<Authenticator> {
+    let mut stage = Stage::with_body(slot, body, Language::English, Turn::Landscape);
+    stage.connect(Through::Cable, true);
+    stage
 }
 
 fn press(stage: &mut Stage<Authenticator>, keys: &[Key]) {
@@ -48,11 +59,13 @@ fn backups(stage: &Stage<Authenticator>) -> Vec<&str> {
 
 /// What a computer has once the account on the screen is typed there.
 fn typed(stage: &mut Stage<Authenticator>) -> String {
+    let before = stage.typed().len();
     press(stage, &[Key::Ok, Key::Ok]);
     stage.wait(3_000);
     let letters = || (b'0'..=b'9').chain(b'A'..=b'Z');
-    let read = |stroke| letters().find(|letter| Layout::Qwerty.stroke(*letter) == Some(stroke)).map_or('?', char::from);
-    stage.app().device().typed().map(read).collect()
+    let read =
+        |stroke: &Stroke| letters().find(|letter| Layout::Qwerty.stroke(*letter) == Some(*stroke)).map_or('?', char::from);
+    stage.typed()[before..].iter().map(read).collect()
 }
 
 fn code(algorithm: Algorithm, secret: &[u8], counter: u64, digits: Digits) -> String {
@@ -101,9 +114,9 @@ fn two(golden: &Golden) -> [String; 3] {
 }
 
 #[test]
-fn a_file_opens_with_every_lock_that_momentum_had() {
+fn a_file_opens_with_the_keys_that_momentum_made() {
     let golden = golden();
-    let is_here = |case: &&Case| case.name().starts_with("lock") && case.get("slot") != "40";
+    let is_here = |case: &&Case| case.name().starts_with("lock") && case.get("slot") != "2";
     for case in golden.cases().iter().filter(is_here) {
         let (scheme, slot_number) = (case.get("scheme"), case.get("slot"));
         let (salt, mark, has_pin) = (case.get("salt"), case.get("mark"), case.get("pin") != "-");
@@ -133,9 +146,41 @@ fn a_file_opens_with_every_lock_that_momentum_had() {
 }
 
 #[test]
+fn a_file_that_only_momentum_can_open_stays_as_it_is() {
+    let golden = golden();
+    let lock = case(&golden, "lock 1 in 2 with no PIN, 20 bytes");
+    let (salt, mark, locked) = (lock.get("salt"), lock.get("mark"), lock.get("locked"));
+    let old = format!(
+        "{HEADER}Version: 1\nBaseIV: {salt}\nCrypto: {mark}\nPinIsSet: false\nTokenName: Mail\nTokenSecret: {locked}\n"
+    );
+    let mut stage = open(slot(&old));
+    press(&mut stage, &[Key::Ok, Key::Down, Key::Ok, Key::Ok]);
+    assert_eq!((text(&stage), backups(&stage).len()), (old.as_str(), 0));
+}
+
+#[test]
+fn a_device_without_the_keys_of_momentum_locks_with_its_own() {
+    let mut stage = open_on(Body::default(), Slot::new(Card::In(&[])));
+    press(&mut stage, &[Key::Ok, Key::Ok, Key::Ok]);
+    stage.type_text("Mail");
+    press(&mut stage, &[Key::Down, Key::Ok]);
+    stage.type_text("JBSWY3DPEHPK3PXP");
+    press(&mut stage, &[Key::Up, Key::Up, Key::Ok]);
+    // No slot of the chip, so that Momentum's app says that it cannot open it and leaves it as it is.
+    assert!(text(&stage).contains("\nCryptoVersion: 3\nCryptoKeySlot: 0\n"));
+    let expected = typed(&mut stage);
+    assert_eq!(expected.len(), 6);
+    assert_eq!(typed(&mut open_on(Body::default(), stage.slot().clone())), expected);
+
+    let mut other = Body::default();
+    other.own_key = Some([1; 32]);
+    assert_eq!(typed(&mut open_on(other, stage.slot().clone())), "");
+}
+
+#[test]
 fn a_file_of_an_old_version_becomes_a_new_one() {
     let golden = golden();
-    let lock = case(&golden, "lock 1 in 2 with a short PIN, 20 bytes");
+    let lock = case(&golden, "lock 2 in 12 with a short PIN, 20 bytes");
     let (salt, mark, locked) = (lock.get("salt"), lock.get("mark"), lock.get("locked"));
     let secret = bytes(lock, "secret");
     let versions = [
@@ -145,8 +190,8 @@ fn a_file_of_an_old_version_becomes_a_new_one() {
     ];
     for (version, rest, algorithm, digits) in versions {
         let old = format!(
-            "{HEADER}Version: {version}\nBaseIV: {salt}\nCrypto: {mark}\nTimezone: 0\nTokenName: Mail\n\
-             TokenSecret: {locked}\n{rest}"
+            "{HEADER}Version: {version}\nCryptoVersion: 2\nCryptoKeySlot: 12\nBaseIV: {salt}\nCrypto: {mark}\n\
+             Timezone: 0\nTokenName: Mail\nTokenSecret: {locked}\n{rest}"
         );
         let mut stage = open(slot(&old));
         press(&mut stage, &pin(lock));
@@ -297,14 +342,22 @@ fn the_accounts_close_after_a_minute() {
 }
 
 #[test]
-fn back_stops_typing_and_lets_the_computer_go() {
-    let golden = golden();
-    let mut stage = open(slot(&two(&golden).concat()));
+fn a_code_that_waited_for_the_computer_is_that_of_now() {
+    let old = format!(
+        "{HEADER}Version: 14\nCryptoVersion: 3\nCryptoKeySlot: 12\nPinIsSet: false\nTokenName: Mail\n\
+         TokenSecret: JBSWY3DPEHPK3PXP\n"
+    );
+    let mut stage = open(slot(&old));
+    stage.press(Key::Ok);
+    stage.connect(Through::Cable, false);
     press(&mut stage, &[Key::Ok, Key::Ok]);
-    stage.wait(1_000);
-    stage.press(Key::Back);
-    let count = stage.app().device().typed().count();
-    assert!((1..8).contains(&count) && stage.app().device().link().is_none());
-    stage.wait(2_000);
-    assert_eq!(stage.app().device().typed().count(), count);
+    stage.wait(60_000);
+    stage.connect(Through::Cable, true);
+    stage.wait(3_000);
+    let secret = Plain::read("JBSWY3DPEHPK3PXP", Encoding::Base32).expect("a secret");
+    let codes = [1, 2, 3].map(|later| {
+        let code = Algorithm::Sha1.code(&secret, PERIOD + later, Digits::Six);
+        code.as_str().bytes().filter_map(|letter| Layout::Qwerty.stroke(letter)).collect::<Vec<_>>()
+    });
+    assert!(codes.iter().any(|code| code == stage.typed()));
 }
