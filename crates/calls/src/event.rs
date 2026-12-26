@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Reached, Touch, Turn};
-use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, Order, Typed, Units};
+use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, News, Order, Typed, Units};
 
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 
@@ -26,7 +26,7 @@ pub struct Called<'a> {
 }
 
 /// Each is a method of [`App`](oxiflipper_kit::App).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Event<'a> {
     /// The first one, and only once. `random` is where its [`Random`](oxiflipper_kit::Random) starts.
     Open {
@@ -58,6 +58,8 @@ pub enum Event<'a> {
     },
     /// The card is another one, or there is none.
     CardChanged,
+    /// Of the hardware that the app uses, with at most [`LONGEST_BYTES`](crate::LONGEST_BYTES).
+    News(News<'a>),
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).
@@ -92,7 +94,8 @@ crosses_as!(Event<'a> {
     8 => ClockSet,
     9 => Samples,
     10 => Strokes { from, most },
-    20 => CardChanged,
+    11 => CardChanged,
+    12 => News(news),
 });
 
 crosses_as!(Answer<'a> {

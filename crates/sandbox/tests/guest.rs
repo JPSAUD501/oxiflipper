@@ -5,11 +5,14 @@
 use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending};
 
 use embassy_futures::select::select;
-use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
+use oxiflipper_calls::{
+    Call, Crosses, DESK, Did, Event, OnBluetooth, REQUEST, Reader, Request, Tune, Writer, entries, read_reply,
+};
 use oxiflipper_design::{Line, Signal, Turn};
 use oxiflipper_kit::{
     self as kit, Battery, BatteryDetails, Clock, DateTime, Deed, Fact, Glow, Hours, Language, Modules, NoRandom, Note,
-    Order, Over, Pitch, Rgb, Right, Rights, SAMPLES, SerialPort, Sound, Stroke, Trouble, Units, bluetooth::Name,
+    Order, Over, Pitch, Refusal, Rgb, Right, Rights, SAMPLES, SerialPort, Sound, Stroke, Trouble, Units,
+    bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
@@ -685,4 +688,26 @@ fn an_app_gives_strokes_and_its_screen_stays() {
         assert_eq!(screen.wakes(), Some(9000));
         assert_eq!(guest.strokes(NOW, 9, &mut into).await, Err(End::Nonsense), "more than it was asked for");
     });
+}
+
+/// Without a driver a call has its answer too, and one that is no role is not one to go on from.
+#[test]
+fn the_hardware_answers_and_the_app_goes_on() {
+    let room = Room::new();
+    let refused = |mut then: Step| -> Step {
+        Box::new(move |desk, length| {
+            let answer = Reader::new(&desk[..length]).take::<Option<Refusal>>();
+            assert_eq!(answer, Ok(Some(Refusal::NotPossible)));
+            then(desk, length)
+        })
+    };
+    let forget = || asks(Request::Bluetooth(OnBluetooth::Forget));
+    let steps = vec![
+        forget(),
+        refused(asks(Request::Bluetooth(OnBluetooth::Send { channel: 0, bytes: b"value" }))),
+        refused(says(Did::Stay, None)),
+    ];
+    assert_eq!(room.play(steps), Ok(()));
+    let bad = Box::new(|desk: &mut [u8], _| left(Call::Ask, write(desk, |to| to.raw(&[30, 0, 1, 0, 9]))));
+    assert_eq!(room.play(vec![forget(), refused(bad)]), Err(End::Nonsense));
 }

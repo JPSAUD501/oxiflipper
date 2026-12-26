@@ -124,7 +124,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** In a package every use is refused as not possible, until the [sandbox](sandbox.md#what-an-app-may-do) carries the calls and the drivers answer them. `stage` has a pretend one of each.
+**None of it works on a device yet.** Of a package only what it does by Bluetooth gets through the [sandbox](sandbox.md#what-an-app-may-do), and every other use is refused as not possible, until the calls for it cross as well. No driver answers any of them yet. `stage` has a pretend one of each.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 
@@ -137,7 +137,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 | Listens: receives, reads a card, looks at a pin, talks on I2C | At any time | Goes on | Goes on | Rests, and comes back |
 | Serves: drives a pin, SPI, a serial port, a disk, a service of its own | With a key that sends | Goes on | Goes on | Ends |
 | Powers: the 5 V | With a key that sends | Goes on | Goes on | Goes on |
-| Sends: a signal, being a card, talking to one or writing it, a keyboard, a field | With a key that sends | Ends | Ends | Ends |
+| Sends: a signal, a beacon, being a card, talking to one or writing it, a keyboard, a field | With a key that sends | Ends | Ends | Ends |
 
 A key that sends is one whose `Action` `sends` on the picture, as for typing, so the person read what it does. From a timer, an answer or any other key the refusal is `Ban::Key`. A list of signals, or one in every hour, begins with `keep_sending`: then the app sends again without a key for each, and the device says all that time that it sends. A text that the person wrote with `Ask::Text` goes out with one more key, on the screen that shows it.
 
@@ -150,6 +150,19 @@ A key that sends is one whose `Action` `sends` on the picture, as for typing, so
 **What is refused has its sentence,** as a trouble with a file has: `Refusal::message` says in both languages what is in use, what is missing, what is not allowed. The region of the device counts for every radio. `SubGhz::may_send` says it before the person tries.
 
 **The settings of the person come with it.** `SubGhz::frequency` and `SubGhz::preset` have those that they can choose, with the ones that they added. `With::units` says in which units they think, and `With::name` how their device is called, for a chat or for the name that a phone shows.
+
+**By Bluetooth each app is a device of its own.** `AppIdentity` says who: a name, an address, how a new phone proves itself, and whether it is known from then on. By default the address is made from that of the device and the folder of the app, so a computer that knows the remote does not take a game for it. An app that is made after one of Momentum gives the number that this one has (`mac_xor`), and a computer that paired there finds it here. The device keeps the pairings of each app by themselves, and `Bluetooth::forget` clears them, and no others. An app has no store of pairings to make, load, lock or save, and never sees the root keys: whoever has those can work out the keys of every link.
+
+**A beacon is one signal, and a key begins it.** It goes out beside whatever the device is to a phone, never faster than every 20 ms, until the app or the person stops it. A sensor may say something new without another key, as long as it is the same address. Another address is another device to who hears it, and takes a key each time. It goes out on all three channels, because who listens is on one of them at a time, and with fewer some hear it late or never.
+
+**The rest of Bluetooth is the device's to know.**
+
+- How often two devices talk, how many turns may be left out, and when a silent one is gone, are settled with the other side. The device asks for the fastest and takes what serves, and an app cannot know better. The size of a packet is told by `send`, which says how much there was room for.
+- `send` gives a characteristic its value before anybody asks. A value that is only made when it is read would make the radio wait for an app.
+- What Momentum adds to the answer of a scan, the bytes of a maker, goes in a beacon.
+- There is no call for the state. `be` says whether it can be found now, or why not, and news say who came and who went. How loud the other side is helps a test of the radio, and not an app.
+- The settings of the person are read and changed on their page. An app does not see them. That Bluetooth is off there is about the link of their phone, and does not keep an app from what a key just began.
+- The second core, its stack and its installer are the firmware's. No app starts, stops or asks them anything.
 
 An infrared remote, whole:
 
@@ -192,8 +205,11 @@ let identity = DiskIdentity::default();
 hardware.usb().be(UsbRole::Disk { file: "Stick.img", is_read_only: false, identity: &identity })?;
 let ends = [Endpoint::new(1, Way::ToComputer, EndpointKind::Bulk)];
 hardware.usb().be(UsbRole::Class(&UsbClass::new(who, &[UsbInterface::new([0xFF, 0, 0], &[], &ends)])))?;
-// Bluetooth: the same news
-hardware.bluetooth().be(BluetoothRole::Serial(Name::new("Flipper")))?;
+// Bluetooth: the same news. A beacon goes out beside it
+hardware.bluetooth().be(BluetoothRole::Controls(AppIdentity::default()))?;
+hardware.bluetooth().be(BluetoothRole::Serial(AppIdentity { pairing: Pairing::ShowCode, ..AppIdentity::default() }))?;
+hardware.bluetooth().beacon(&beacon)?;
+hardware.stop(Part::Beacon);
 // Pins: News::Pin, News::PinPulses, News::PinSilence, News::Samples
 hardware.pins().watch(Pin::B2, Pull::Up)?;
 hardware.pins().ask(Pin::B3, 19_000, 1_000)?; // a sensor with a wire for itself

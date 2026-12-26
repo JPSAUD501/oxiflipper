@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Fact, Glow, Over, Rgb, Trouble};
+use oxiflipper_kit::{Deed, Entry, Fact, Glow, Over, Part, Rgb, Trouble};
 
 use crate::device::Beats;
+use crate::hardware::OnBluetooth;
 use crate::sound::Tune;
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 
@@ -93,6 +94,10 @@ pub enum Request<'a> {
     BatteryDetails,
     /// The answer has the [`Modules`](oxiflipper_kit::Modules).
     Modules,
+    /// The answer to this one and to all that ask the hardware starts with a [`Refusal`](oxiflipper_kit::Refusal) or none,
+    /// and not with a [`Reply`].
+    Stop(Part),
+    Bluetooth(OnBluetooth<'a>),
 }
 
 /// How the answer to each of them starts.
@@ -121,9 +126,11 @@ crosses_as!(Request<'a> {
     19 => RandomBytes { most },
     20 => Tell(deed),
     21 => Make { name, size },
-    50 => Fact(fact),
-    51 => BatteryDetails,
-    52 => Modules,
+    22 => Fact(fact),
+    23 => BatteryDetails,
+    24 => Modules,
+    25 => Stop(part),
+    26 => Bluetooth(ask),
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });

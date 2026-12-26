@@ -4,12 +4,12 @@ use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
     Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, REQUEST, Reader, Request,
-    Said, Tune, Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    Said, Tune, Writer, answer_hardware, put_entry, put_reply, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Line, Scroll, Signal, Turn, View};
 use oxiflipper_kit::{
-    Battery, Clock, Device, Entry, Language, NOTES, Note, SAMPLES, STROKES, Sound, Stroke, Trouble, Units,
-    bluetooth::Name,
+    Battery, Clock, Device, Entry, Hardware, Language, NOTES, NoHardware, Note, SAMPLES, STROKES, Sound, Stroke,
+    Trouble, Units, bluetooth::Name,
 };
 
 use crate::{
@@ -146,12 +146,13 @@ impl Last {
 ///
 /// Nothing that it says is believed. It is copied first, since the app may change its own memory at any time, and then
 /// looked at whole.
-pub struct Guest<'s, C, F, S, D> {
+pub struct Guest<'s, C, F, S, D, H = NoHardware> {
     cage: C,
     files: F,
     sound: S,
     device: D,
     screen: &'s Screen,
+    hardware: H,
 }
 
 impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
@@ -162,7 +163,21 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
     pub fn new(cage: C, files: F, sound: S, device: D, screen: &'s Screen) -> Self {
         let mut last = screen.0.borrow_mut();
         (last.length, last.wakes, last.is_at_work, last.end) = (0, None, false, None);
-        Self { cage, files, sound, device, screen }
+        Self { cage, files, sound, device, screen, hardware: NoHardware }
+    }
+
+    /// Gives it the radios, the readers, the cable and the pins, before it hears of anything. It is up to `hardware` to
+    /// know the rights of the app, the last key and the lock, as [`Nature`](oxiflipper_kit::Nature) says.
+    pub fn with_hardware<H: Hardware>(self, hardware: H) -> Guest<'s, C, F, S, D, H> {
+        let Self { cage, files, sound, device, screen, hardware: NoHardware } = self;
+        Guest { cage, files, sound, device, screen, hardware }
+    }
+}
+
+impl<C: Cage, F: Files, S: Sound, D: Device, H: Hardware> Guest<'_, C, F, S, D, H> {
+    /// To say which key was pressed, or what the person did, before the app hears of it.
+    pub const fn hardware(&mut self) -> &mut H {
+        &mut self.hardware
     }
 
     /// To say what the person chose, before the app hears of it.
@@ -249,7 +264,10 @@ impl<'s, C: Cage, F: Files, S: Sound, D: Device> Guest<'s, C, F, S, D> {
                 Wants::Next(length) => return Ok(length),
                 Wants::Answer(length) => {
                     let request = asked(copy(&mut self.cage, &mut request, length)?)?;
-                    let length = if let Some(heard) = hear(&mut self.sound, request) {
+                    let mut to = Writer::new(self.cage.desk());
+                    let length = if answer_hardware(&mut self.hardware, request, &mut to) {
+                        to.length()
+                    } else if let Some(heard) = hear(&mut self.sound, request) {
                         heard.answer(&mut self.cage)
                     } else if let Some(length) = serve(&mut self.cage, &mut self.device, request) {
                         length
@@ -424,7 +442,7 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             }
             saved
         }
-        // Only `Asked` waits for the first two, and `hear` and `serve` took the others.
+        // Only `Asked` waits for the first two, and `answer_hardware`, `hear` and `serve` took the others.
         Request::Piece(_)
         | Request::Keep
         | Request::Play(_)
@@ -439,7 +457,9 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::Tell(_)
         | Request::Fact(_)
         | Request::BatteryDetails
-        | Request::Modules => return Err(End::Nonsense.into()),
+        | Request::Modules
+        | Request::Stop(_)
+        | Request::Bluetooth(_) => return Err(End::Nonsense.into()),
         Request::Size { name } => {
             let size = files.size(name).await;
             if let Ok(size) = size {

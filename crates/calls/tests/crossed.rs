@@ -2,16 +2,21 @@
 
 //! Every screen of every app is the same when all that the app hears and says crosses as bytes.
 
+#[path = "crossed/bluetooth.rs"]
+mod bluetooth;
+#[path = "crossed/device.rs"]
+mod device;
+
 use oxiflipper_calls::{
     Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune,
-    Wish, Writer, put_entry, put_reply, read_samples, read_strokes, show,
+    Wish, Writer, answer_hardware, put_entry, put_reply, read_samples, read_strokes, show,
 };
-use oxiflipper_design::{Content, Drawing, Icon, Key, Line, Message, Picture, Scroll, Touch, Turn, View};
+use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Bytes, Card, Change, Device, Fact, Files, Group, Language, Note, OldFile, Origin,
-    Over, Pin, Right, Rights, SAMPLES, Scene, SerialPort, Sound, Stroke, Trouble, With, file_named,
+    About, Answer, App, Ask, Bytes, Change, Device, Files, Hardware, Language, News, Note, OldFile, Over, Rights,
+    SAMPLES, Scene, Sound, Stroke, Trouble, With, file_named,
 };
-use oxiflipper_stage::{Slot, Stage};
+use oxiflipper_stage::Stage;
 
 /// An app behind the wall, for whoever takes an app.
 struct Crossed<A> {
@@ -28,6 +33,7 @@ struct Outside<'a> {
     files: &'a mut dyn Files,
     sound: &'a mut dyn Sound,
     device: &'a mut dyn Device,
+    hardware: &'a mut dyn Hardware,
     saving: Option<(String, Over, Vec<u8>)>,
 }
 
@@ -121,6 +127,9 @@ impl Firmware for Outside<'_> {
             }
             Request::BatteryDetails => put_found(to, Ok(self.device.battery_details())),
             Request::Modules => put_found(to, Ok(self.device.modules())),
+            request @ (Request::Stop(_) | Request::Bluetooth(_)) => {
+                assert!(answer_hardware(self.hardware, request, to));
+            }
         }
         let length = to.length();
         self.desk[..length].copy_from_slice(&answer[..length]);
@@ -164,7 +173,9 @@ impl<A: App> Crossed<A> {
         let mut to = Writer::new(desk);
         to.put(called);
         let length = to.finish().expect("an event is short");
-        let mut outside = Outside { desk, files: with.files, sound: with.sound, device: with.device, saving: None };
+        let With { files, sound, device, hardware, .. } = with;
+        let mut outside =
+            Outside { desk, files: *files, sound: *sound, device: *device, hardware: *hardware, saving: None };
         self.inside.answer(length, &mut outside).expect("it crosses")
     }
 
@@ -314,6 +325,10 @@ impl<A: App> App for Crossed<A> {
         self.call(Event::ClockSet, with).expect("only Back closes it")
     }
 
+    fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
+        self.call(Event::News(news), with).expect("only Back closes it")
+    }
+
     fn card_changed(&mut self, with: &mut With<'_>) -> Change {
         self.call(Event::CardChanged, with).expect("only Back closes it")
     }
@@ -357,84 +372,4 @@ fn every_screen_of_every_app_crosses_as_it_is() {
     let mut compare = Compare(0);
     oxiflipper_apps::each(&mut compare);
     assert!(compare.0 > 0);
-}
-
-/// Shows what the device says of itself, and whether there is a card.
-struct Curious(String);
-
-impl Curious {
-    fn look(&mut self, with: &mut With<'_>) -> Change {
-        let device = &mut *with.device;
-        let facts = [Fact::Firmware, Fact::Version, Fact::Chip].map(|fact| device.fact(fact));
-        self.0 = format!("{facts:?} {:?} {:?}", device.battery_details(), device.modules());
-        Change::Progress
-    }
-}
-
-impl App for Curious {
-    const ABOUT: About = About {
-        id: "curious",
-        name: Both { english: "Curious", portuguese: "Curioso" },
-        purpose: Both { english: "", portuguese: "" },
-        group: Group::Tools,
-        folder: "curious",
-        old_folder: None,
-        origin: Origin::Behavior { source: "", authors: "" },
-    };
-    const RIGHTS: Rights = Rights::NONE.with(Right::Identity);
-    const SCENES: &'static [Scene] = &[];
-
-    fn open(_: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut new = Self(String::new());
-        new.look(with);
-        new
-    }
-
-    fn show(&self, _: Language, show: &mut dyn FnMut(&View<'_>)) {
-        let message = Message { picture: Picture::Icon(Icon::Info), heading: "", body: &self.0, progress: None };
-        show(&View::new("Curious", Content::Message(message)));
-    }
-
-    fn touch(&mut self, _: Touch, _: bool, with: &mut With<'_>) -> Change {
-        self.look(with)
-    }
-
-    fn back(&mut self, _: &mut With<'_>) -> Option<Change> {
-        None
-    }
-
-    fn card_changed(&mut self, with: &mut With<'_>) -> Change {
-        self.0 = format!("{:?}", with.files.size("a.txt"));
-        Change::Opened
-    }
-}
-
-/// What the app shows, whichever side of the wall it is on.
-fn words<A: App>(stage: &Stage<A>) -> String {
-    let mut words = String::new();
-    stage.app().show(Language::English, &mut |view| {
-        let Content::Message(message) = &view.content else { panic!("it is a message") };
-        words = message.body.to_owned();
-    });
-    words
-}
-
-#[test]
-fn what_the_device_says_of_itself_crosses_as_it_is() {
-    fn play<A: App>() -> [String; 3] {
-        let mut stage = Stage::<A>::new(Slot::new(Card::Out), Language::English, Turn::Landscape);
-        let all = words(&stage);
-        stage.allow(Rights::NONE);
-        stage.change_body(|body| {
-            body.details = None;
-            (body.modules.wifi, body.modules.nrf24) = (SerialPort::Second, Pin::C3);
-        });
-        stage.press(Key::Up);
-        let less = words(&stage);
-        stage.put_card(Slot::new(Card::In(&[("a.txt", "one")])));
-        [all, less, words(&stage)]
-    }
-    let here = play::<Curious>();
-    assert_eq!(here, play::<Crossed<Curious>>());
-    assert!(here[0] != here[1] && here[2] == "Ok(3)", "{here:?}");
 }
