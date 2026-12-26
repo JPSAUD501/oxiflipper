@@ -828,19 +828,21 @@ enum Out {
 /// How often it goes out, for as long as somebody holds the key or so many times.
 struct Turns<'a> {
     sent: Cell<u32>,
+    /// As many go out before anybody is asked.
+    least: u32,
     how: Cell<How>,
     change: &'a dyn Fn() -> Option<Work>,
     stop: &'a Stop,
 }
 
 impl<'a> Turns<'a> {
-    const fn new(how: &Sending, change: &'a dyn Fn() -> Option<Work>, stop: &'a Stop) -> Self {
-        Self { sent: Cell::new(0), how: Cell::new(how.how), change, stop }
+    const fn new(how: &Sending, least: u32, change: &'a dyn Fn() -> Option<Work>, stop: &'a Stop) -> Self {
+        Self { sent: Cell::new(0), least, how: Cell::new(how.how), change, stop }
     }
 
-    /// Asked when a whole one went out.
+    /// Asked when a whole one went out, and for the first time after the least that has to.
     fn goes_on(&self) -> bool {
-        self.sent.set(self.sent.get() + 1);
+        self.sent.set(self.sent.get().max(self.least - 1) + 1);
         if let Some(Work::Send(next)) = (self.change)() {
             self.how.set(next.how);
         }
@@ -909,7 +911,7 @@ pub async fn send_heard(
     let Ok(prepared) = stop.race(prepare).await else { return Ok(()) };
     let (carrier, out) = prepared?;
 
-    let turns = Turns::new(how, change, stop);
+    let turns = Turns::new(how, 1, change, stop);
     let mut sender = Sender::new(radio.emitter(), permit, stop);
     let end = match out {
         Out::Code => whole(&mut sender, carrier, Saying(codes), 1, || turns.goes_on()).await,
@@ -937,9 +939,10 @@ pub async fn send_file(
     let Ok(ready) = ready else { return Ok(()) };
     let (carrier, out, least) = ready?;
 
-    let turns = Turns::new(how, change, stop);
+    let is_recording = matches!(out, Out::Recording(..));
+    let least = if how.how == How::Held && !is_recording { least } else { 1 };
+    let turns = Turns::new(how, least, change, stop);
     let mut sender = Sender::new(radio.emitter(), permit, stop);
-    let least = if how.how == How::Held { least } else { 1 };
     let end = match out {
         Out::Code => whole(&mut sender, carrier, Saying(codes), least, || turns.goes_on()).await,
         Out::Bits => whole(&mut sender, carrier, bits.play(), least, || turns.goes_on()).await,

@@ -308,6 +308,18 @@ fn a_remote_is_heard_saved_and_sent_one_count_further() {
     assert_eq!(play.carrier.frequency, SETTING.frequency);
     assert_eq!(heard_in(&play.pulses).first().and_then(counter_of), Some(8));
 
+    // A receiver that needs more of them gets as many as its file says, however short the press is.
+    let again = [&stage.file("subghz/Gate.sub")[..], b"Repeat: 5\n"].concat();
+    drop(stage);
+    room.device.card.put("subghz/Slow.sub", &again);
+    let mut stage = Stage::new(&room);
+    stage.start(send("/ext/subghz/Slow.sub", How::Held));
+    stage.run_for(20);
+    assert_eq!(stage.stop(Why::LetGo), [Found::Sent(5)]);
+    let plays = room.device.radio.emitter.plays();
+    let [_, slow] = &plays[..] else { panic!("it sent once more") };
+    assert!(slow.pulses.len() > 4 * plays[0].pulses.len(), "{}", slow.pulses.len());
+
     // A counter that cannot be written is not sent, or the receiver would be ahead of the file.
     room.device.card.fail_after(0, Fault::Damaged);
     assert_eq!(stage.does(send("/ext/subghz/Gate.sub", How::Times(1))), (Err(ProblemCode::CardUnreadable), vec![]));
@@ -315,7 +327,7 @@ fn a_remote_is_heard_saved_and_sent_one_count_further() {
     room.device.radio.bar(Some(Barred::Region));
     let barred = vec![Found::Barred(Barred::Region)];
     assert_eq!(stage.does(send("/ext/subghz/Gate.sub", How::Times(1))), (Err(ProblemCode::Region), barred));
-    assert_eq!(room.device.radio.emitter.plays().len(), 1);
+    assert_eq!(room.device.radio.emitter.plays().len(), 2);
 }
 
 #[test]
