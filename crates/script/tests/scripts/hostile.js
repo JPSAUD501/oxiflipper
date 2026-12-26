@@ -77,5 +77,18 @@ let f = function() { try { f(); } finally { f(); } }; f();
 let f = function() { return new Error('a'); }; while (true) { let e = f(); e.stack; e.stack; '' + e; }
 //-- texts that a script makes of its objects
 let t = 'ab'; let o = {toString: function() { t += t; return t; }}; while (true) { t = '' + o + o; }
+//-- every way to write a number
+for (let i = 1; i < 500; i++) { let n = 1.2345e300 / i; let s = 1.2345e-300 * i; n.toExponential(100); s.toPrecision(100); s.toFixed(100); (1e20 / i).toFixed(100); n.toString(2); s.toString(3); n % s; n % 3; }
+//-- long texts that are numbers
+let t = '98'; let read = function(text) { try { text - text; parseFloat(text); ~text; text == 1; } catch { } };
+while (true) { t += t; read(t); read(' ' + t + ' '); read('0x' + t); read('0.' + t + 'e-300'); read(t + 'e-' + t); }
+//-- letters that are more than a byte
+let t = 'é€'; while (true) { t += t; let u = 'a' + t.slice(1); u.length; u[u.length - 1]; u.charCodeAt(u.length / 2); u < 'a' + t.slice(1); u === 'a' + t.slice(1); u.indexOf('é€a'); let o = {}; o[u] = 1; o['a' + t.slice(1)]; }
+//-- lists in lists, as a text
+let a = [1.5, null, true]; for (let i = 0; i < 9; i++) { a = [a, a]; a == ''; }
+//-- a list in many lists, as a text
+let a = []; for (let i = 0; i < 400; i++) { a = [a]; if (i % 100 === 0) { '' + a; } }
+//-- a template with long pieces
+let t = 'aé'; while (true) { t = `${t}-${t}${1 / 3}${t}`; }
 //-- new
 let F = function(a) { this.a = a; this.b = [a]; }; F.prototype.up = 1; let o = null; while (true) { o = new F(o); o.up; o instanceof F; }

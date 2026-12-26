@@ -2,11 +2,11 @@
 
 //! Numbers and their text. `core` can do both, and takes more flash for it than the whole machine.
 
-/// The digits of a number that say which `f64` it is. The exact middle between two of them has no more than 767, so what
-/// comes after these can only say that it is past the middle.
-const MOST_DIGITS: usize = 768;
-/// 16 bits each. The largest is the number with the most digits, once it has room for [`Big::times`].
-const PARTS: usize = 170;
+/// The digits of a number that count, where the standard asks for 20. What comes after them only says that it is a little
+/// more. An `f64` can be told from the next one by 767, but to read so many takes longer than a turn.
+const MOST_DIGITS: usize = 80;
+/// 16 bits each. The largest is one of [`based`] or the largest `f64`, once it has room for [`Big::times`].
+const PARTS: usize = 90;
 /// 5^13 is the last one that 32 bits hold, and 5^6 the last one for 16.
 const FIVES: u32 = 13;
 const DIVIDED_FIVES: u32 = 6;

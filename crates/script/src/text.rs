@@ -323,7 +323,7 @@ impl Machine<'_> {
                     }
                 }
                 self.mark.set(mark);
-                self.memory.add_work(COUNTED / 4);
+                self.memory.add_work(COUNTED / 2);
                 task.go_to(mark.byte + 1)?;
             }
         })?;
@@ -666,7 +666,7 @@ impl Machine<'_> {
                     }
                     at += if is_wide { byte.map_or(1, size_of) } else { 1 };
                 }
-                self.memory.add_work(COUNTED / 4);
+                self.memory.add_work(COUNTED / 2);
                 task.go_to(at)?;
             }
         })?;
@@ -692,7 +692,7 @@ impl Machine<'_> {
                     }
                     end = at;
                 }
-                self.memory.add_work(COUNTED / 4);
+                self.memory.add_work(COUNTED / 2);
                 task.go_to(end)?;
             }
         })?;
