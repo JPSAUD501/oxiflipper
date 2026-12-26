@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What answers the ports of `crates/ports` on the device, with one file for each of them.
+//! What `crates/ports` asks for, done by the drivers of this device. One file for each port.
 
+pub mod cipher;
 pub mod near;
+pub mod random;

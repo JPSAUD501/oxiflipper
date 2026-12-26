@@ -16,21 +16,25 @@
 #![forbid(unsafe_code)]
 
 mod card;
+mod cipher;
 mod clock;
 mod ear;
 mod emitter;
 mod near;
 mod person;
+mod random;
 mod settings;
 mod stop;
 mod waker;
 
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, serve};
+pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
 pub use near::{Guise, Near, NearFault};
-pub use person::{Battery, Charge, Person, Random};
+pub use person::{Battery, Charge, Person};
+pub use random::{NoneLeft, Pool, Random};
 pub use settings::{Settings, Store, Stored, Unkept};
 pub use stop::{Stop, Stopped};
 pub use waker::WakerSlot;
