@@ -423,9 +423,7 @@ impl Session {
             return Ok(());
         }
         match self.connection.ask(Ask::Status(Status {}), ANSWERS_WITHIN)? {
-            Said::Status(status) if status.is_stopped => {
-                Err(Problem::new(Code::StoppedByPerson, Retry::Never).into())
-            }
+            Said::Status(status) if status.is_stopped => Err(Problem::new(Code::StoppedByPerson, Retry::Never).into()),
             _ => Ok(()),
         }
     }

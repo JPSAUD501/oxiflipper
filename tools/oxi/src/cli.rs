@@ -495,11 +495,7 @@ fn copy_there(device: &Device, typed: &ArgMatches, is_json: bool) -> Result<(), 
 }
 
 /// It only comes back when the display was taken, or could not be had.
-fn show_there(
-    device: impl FnOnce() -> Result<Device, Error>,
-    typed: &ArgMatches,
-    is_json: bool,
-) -> Result<(), Error> {
+fn show_there(device: impl FnOnce() -> Result<Device, Error>, typed: &ArgMatches, is_json: bool) -> Result<(), Error> {
     let from = typed.get_one::<PathBuf>("picture").cloned().unwrap_or_default();
     let read = fs::read(&from).and_then(|file| picture::from_png(&file));
     let picture = read.map_err(|why| Error::Here { path: from, why })?;
