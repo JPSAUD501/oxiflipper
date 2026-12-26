@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Deed, Entry, Glow, Over, Rgb, Trouble};
+use oxiflipper_kit::{Deed, Entry, Glow, Over, Part, Rgb, Trouble};
 
+use crate::computer::Computer;
 use crate::device::Beats;
 use crate::sound::Tune;
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
@@ -87,6 +88,10 @@ pub enum Request<'a> {
         name: &'a str,
         size: u32,
     },
+    /// The app does nothing any more with this part of the hardware. This one and those after it are the calls of
+    /// [`Hardware`](oxiflipper_kit::Hardware), which [`serve`](crate::serve) does.
+    Stop(Part),
+    Computer(Computer<'a>),
 }
 
 /// How the answer to each of them starts.
@@ -115,6 +120,8 @@ crosses_as!(Request<'a> {
     19 => RandomBytes { most },
     20 => Tell(deed),
     21 => Make { name, size },
+    22 => Stop(part),
+    23 => Computer(request),
 });
 
 crosses_as!(Over { 0 => Nothing, 1 => Itself });

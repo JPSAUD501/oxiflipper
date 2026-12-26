@@ -5,11 +5,14 @@
 use std::{cell::RefCell, collections::VecDeque, future::Future, future::pending};
 
 use embassy_futures::select::select;
-use oxiflipper_calls::{Call, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Tune, Writer, entries, read_reply};
+use oxiflipper_calls::{
+    Call, Called, Computer, Crosses, DESK, Did, Event, REQUEST, Reader, Request, Role, Tune, Writer, entries,
+    read_reply,
+};
 use oxiflipper_design::{Signal, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, NoRandom, Note, Order, Over, Pitch, Rgb, Right,
-    Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, News, NoHardware, NoRandom, Note, Order, Over,
+    Part, Pitch, Refusal, Rgb, Right, Rights, SAMPLES, Sound, Stroke, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
@@ -630,4 +633,35 @@ fn an_app_gives_strokes_and_its_screen_stays() {
         assert_eq!(screen.wakes(), Some(9000));
         assert_eq!(guest.strokes(NOW, 9, &mut into).await, Err(End::Nonsense), "more than it was asked for");
     });
+}
+
+/// The hardware refuses what it cannot do and the app goes on, but a description of nothing is no question.
+#[test]
+fn an_app_hears_what_came_of_the_hardware_and_asks_it_for_more() {
+    let room = Room::new();
+    let screen = Screen::new();
+    let is_refused = |mut then: Step| -> Step {
+        Box::new(move |desk, length| {
+            let mut from = Reader::new(&desk[..length]);
+            assert_eq!(read_reply(&mut from), Ok(Ok(())));
+            assert_eq!(from.take(), Ok(Some(Refusal::NotPossible)));
+            then(desk, length)
+        })
+    };
+    let steps = vec![
+        Box::new(|desk: &mut [u8], length| {
+            let called: Called<'_> = Reader::new(&desk[..length]).take().expect("it is called");
+            assert_eq!(called.event, Event::News(News::Command("to 5")));
+            asks(Request::Computer(Computer::Print("5")))(desk, length)
+        }) as Step,
+        is_refused(asks(Request::Stop(Part::Terminal))),
+        hears("stop", Ok(()), says(Did::Progress, None)),
+        asks(Request::Computer(Computer::Be(Role::Crossed(&[4, 1])))),
+    ];
+    let mut guest = Guest::new(script(steps), room.home(), Mute, Mute, &screen).with_hardware(NoHardware);
+    let told = room.run(async {
+        let command = guest.tell(Event::News(News::Command("to 5")), NOW, |did| did == Did::Progress).await;
+        (command, guest.tell(Event::Wake, NOW, |_| ()).await)
+    });
+    assert_eq!(told, (Ok(true), Err(End::Nonsense)));
 }

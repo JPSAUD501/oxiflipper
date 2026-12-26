@@ -10,8 +10,8 @@ use std::fmt::Write as _;
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{
-    Ask, Ban, Button, Card, Change, Command, Ending, Lasts, Led, Missing, Mistake, News, Part, Refusal,
-    Right, Rights, SmartCard, UsbRole, With, Word,
+    Ask, Ban, Button, Card, Change, Command, Ending, Lasts, Led, Missing, Mistake, News, Part, Refusal, Right, Rights,
+    SmartCard, UsbRole, With, Word,
     ccid::{self, Atr, Status},
     infrared::{Message, Protocol, Signal},
     terminal::{Code, Color, Held, Key as Typed, Pressed},
@@ -72,7 +72,11 @@ impl Does for Counter {
                     assert_eq!(with.hardware.terminal().take_keys(), Ok(()));
                 }
                 ("send", _) => {
-                    let why = with.hardware.infrared().send(Signal::Known(power()), Lasts::Once).expect_err("nobody pressed a key");
+                    let why = with
+                        .hardware
+                        .infrared()
+                        .send(Signal::Known(power()), Lasts::Once)
+                        .expect_err("nobody pressed a key");
                     self.unsaid = format!("{why:?}");
                 }
                 _ => self.unsaid = "?".to_owned(),
@@ -329,9 +333,11 @@ impl Does for Remote {
                 self.file = String::from_utf8_lossy(&bytes[..count]).into_owned();
                 Ok(())
             }
-            Led::Press(button) if is_power(button) => {
-                with.hardware.infrared().send(Signal::Known(power()), Lasts::WhileHeld).map_err(|_| Mistake { code: 2, text: "busy" })
-            }
+            Led::Press(button) if is_power(button) => with
+                .hardware
+                .infrared()
+                .send(Signal::Known(power()), Lasts::WhileHeld)
+                .map_err(|_| Mistake { code: 2, text: "busy" }),
             Led::Press(_) | Led::Tap(_) => Err(Mistake { code: 1, text: "no such button" }),
             Led::Release => Ok(()),
             Led::Bytes(bytes) => {

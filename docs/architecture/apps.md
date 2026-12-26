@@ -103,7 +103,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** In a package every use is refused as not possible, until the [sandbox](sandbox.md#what-an-app-may-do) carries the calls and the drivers answer them. `stage` has a pretend one of each.
+**None of it works on a device yet.** The [sandbox](sandbox.md#what-an-app-may-do) carries what an app does with a computer: the cable, the terminal, the remote control, and the program that leads an app. In a package every other use is refused as not possible. No driver answers any of it yet, and `stage` has a pretend one of each.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 
@@ -114,7 +114,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 | | Begins | Back | Panel | Lock |
 | --- | --- | --- | --- | --- |
 | Listens: receives, reads a card, looks at a pin, talks on I2C | At any time | Goes on | Goes on | Rests, and comes back |
-| Serves: drives a pin, SPI, a serial port, a disk, a service of its own | With a key that sends | Goes on | Goes on | Ends |
+| Serves: drives a pin, SPI, a serial port, a disk, a smart card, a service of its own, carries the remote control | With a key that sends | Goes on | Goes on | Ends |
 | Powers: the 5 V | With a key that sends | Goes on | Goes on | Goes on |
 | Sends: a signal, being a card, talking to one or writing it, a keyboard, a field | With a key that sends | Ends | Ends | Ends |
 
@@ -124,7 +124,7 @@ A key that sends is one whose `Action` `sends` on the picture, as for typing, so
 
 **A board with many screens is why Back does not end what serves.** Its 5 V and its serial port would go away with each step back. What only pulls a line low, I2C and 1-Wire, begins without a key, so a sensor has its value as the app opens. The firmware cannot tell a write that chooses a register from one that erases a memory. So whoever writes an app for a memory chip puts what erases or writes on a key that says so.
 
-**A right lets an app listen, and never lets it send.** `App::RIGHTS` names the rights of all that it uses: `Radio` for infrared and Sub-GHz, `Card` for the three kinds of cards and keys, `Pins` for pins, buses and the 5 V, `Keyboard` for what types, `Accessory` for whatever else the device is to a computer or a phone, and `Terminal`. To send with a radio or to be a card, it is enough that the app names the right, and the key is what counts. A device for people (HID) could type, so it takes `Keyboard`, whatever it says that it is.
+**A right lets an app listen, and never lets it send.** `App::RIGHTS` names the rights of all that it uses: `Radio` for infrared and Sub-GHz, `Card` for the three kinds of cards and keys, `Pins` for pins, buses and the 5 V, `Keyboard` for what types, `Accessory` for whatever else the device is to a computer or a phone, `Terminal`, and `Remote` to carry the remote control. To send with a radio or to be a card, it is enough that the app names the right, and the key is what counts. A device for people (HID) could type, so it takes `Keyboard`, whatever it says that it is.
 
 **What is refused has its sentence,** as a trouble with a file has: `Refusal::message` says in both languages what is in use, what is missing, what is not allowed. The region of the device counts for every radio. `SubGhz::may_send` says it before the person tries.
 
@@ -191,11 +191,29 @@ hardware.one_wire().exchange(&[0xCC, 0xBE], &mut warmth)?;
 hardware.serial().open(SerialPort::Main, SerialSettings::new(115_200))?;
 // The 5 V: News::Ended when too much hangs on them
 hardware.power().turn_on()?;
-// The terminal: News::Command
-hardware.terminal().open("sensor")?;
+// A smart card in a reader: News::CardOn, News::CardAsked
+hardware.usb().be(UsbRole::SmartCard(&SmartCard { reader: None, hello }))?;
+hardware.usb().answer_card(&data, Status::DONE)?;
+// The terminal: News::Command, News::Key, News::Interrupted
+hardware.terminal().print("21.5 C\r\n")?;
+hardware.terminal().done()?;
+// The remote control over a module of the app: News::Waiting, News::Room
+hardware.session().open()?;
+let taken = hardware.session().feed(came)?;
+let count = hardware.session().take(&mut goes)?;
+// The program that leads the app: News::Led
+hardware.leader().answer(Ok(()))?;
 ```
 
 To hold the charge back is `Glow::holding_charge`, with the light.
+
+**An app has one command in the terminal,** `App::COMMAND`, and it is in the package, so the help shows it without running the app. When the app is closed, the device opens it for that line, without a screen, and closes it when the answer is done. Nobody presses a key there, so nothing begins that takes one. Ctrl+C always ends an answer, whether the app listens to it or not.
+
+**The remote control on a transport of the app is the same link.** The app only carries bytes. The device asks the person each time whether the program may come in, also when they paired it before, because the app stands in the middle and could keep what it heard.
+
+**A program leads only an app that says so,** with `App::IS_LED`, and only one that is on the screen of a device that is not locked. The person paired it, so its press counts as a key that sends, and the device shows it. Back ends what it sends, at once.
+
+**What is typed on a computer is a key first.** Enter, Escape and the arrows are the keys of the device, wherever the person is. A letter goes to the keyboard that is open, and only without one to the app, as `News::Typed`.
 
 **A test feeds all of it and asks afterwards.** `Stage::news` gives the app what comes from outside, and says whether it listens. `Stage::change_bench` plugs in a radio, puts a level or a voltage on a pin, says what a chip or a card answers, and changes the frequencies that the person can choose. `Stage::done` is what the app did, on which pin and when. A scene has `Step::News`, `Step::Answers`, `Step::Level` and `Step::Millivolts` for its pictures. There is an app for each group in [`crates/stage/tests`](../../crates/stage/tests).
 

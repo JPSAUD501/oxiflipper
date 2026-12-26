@@ -9,11 +9,13 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
-    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
-    Units, With, hid,
+    About, App, Battery, Both, Change, Clock, Command, DateTime, Deed, End, Glow, Group, Hours, Kind, Language,
+    License, NOTES, Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke,
+    Through, Typed, Units, With, Word, hid,
 };
 use proptest::prelude::*;
+
+mod computer;
 
 use crate::{
     Answer, Beats, Called, Card, DESK, Did, Ends, Event, Reader, Request, Said, Tune, Wish, Writer, Written,
@@ -209,7 +211,10 @@ impl App for Sample {
             notice: "",
         },
     };
-    const RIGHTS: Rights = Rights::NONE.with(Right::Radio);
+    const RIGHTS: Rights = Rights::NONE.with(Right::Radio).with(Right::Terminal);
+    const COMMAND: Option<Command> =
+        Some(Command::new("sample", "<what>", "Shows a card").with_parts(&[Word::new("list", "", "All of them")]));
+    const IS_LED: bool = true;
     const ICON: Option<Drawing<'static>> = Some(DOTS);
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/sample.save", to: "best.txt" });
     const SCENES: &'static [Scene] = &[];
@@ -386,7 +391,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["e927bf0d", "60353132", "df50ab35", "ba388f5a", "69a84cce"],
+        ["e927bf0d", "60353132", "df50ab35", "ba388f5a", "48961f4b"],
         "what it hears, asks for, did and shows, and its card"
     );
 }
@@ -463,6 +468,9 @@ fn a_card_says_what_the_app_says() {
     assert_eq!((card.version, card.maker), ("2.1", "Someone else"));
     assert_eq!((card.after, card.source), (Some("Someone"), Some("https://example.com")));
     assert_eq!((card.license, card.rights), (Some(License::Mit), Sample::RIGHTS));
+    let told = card.command.map(|told| (told.word, told.parts().collect::<Vec<_>>()));
+    assert_eq!(told, Sample::COMMAND.map(|command| (command.word, command.parts.to_vec())));
+    assert!(card.is_led);
     assert_eq!(card.icon.map(|icon| icon.bits().to_vec()), Some(DOTS.bits().to_vec()));
 }
 
@@ -482,6 +490,8 @@ fn a_card_with_a_name_that_lies_is_none() {
         assert!(Card::read(&with(old, new)).is_err(), "{new:?}");
     }
     assert!(Card::read(&with("Sample", "Simple")).is_ok());
+    // A line of the help that would tell the terminal to do something.
+    assert!(Card::read(&with("All of", "\x1B[2J  ")).is_err());
 }
 
 /// Whatever is on the desk is read, and drawn if it says that it is a screen. Nothing there may stop the device.

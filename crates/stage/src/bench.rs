@@ -20,8 +20,8 @@ use std::{
 
 use oxiflipper_kit::{
     Ban, BitShape, Bluetooth, By, CardId, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c, Infrared, Lasts,
-    Leader, Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid,
-    Right, Rights, Serial, SerialPort, Session, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
+    Leader, Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right,
+    Rights, Serial, SerialPort, Session, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
     ccid::Status,
     hid::Report,
     infrared::Message,
@@ -341,7 +341,9 @@ impl Bench {
     }
 
     pub(crate) fn next(&mut self) -> Option<News<'static>> {
-        if self.is_locked && !self.news.iter().any(|news| matches!(news, News::Ended(..) | News::Lost(..) | News::Interrupted)) {
+        if self.is_locked
+            && !self.news.iter().any(|news| matches!(news, News::Ended(..) | News::Lost(..) | News::Interrupted))
+        {
             return None;
         }
         self.news.pop_front()
@@ -372,7 +374,9 @@ impl Bench {
         };
         for part in self.parts(ends) {
             let begun = self.uses.get(&part).and_then(|with| with.begun);
-            let is_up = how == Leaves::Back && !self.is_held_by_program && begun.is_some_and(|begun| begun.lasts == Lasts::WhileHeld);
+            let is_up = how == Leaves::Back
+                && !self.is_held_by_program
+                && begun.is_some_and(|begun| begun.lasts == Lasts::WhileHeld);
             self.end(part, now);
             if let Some(with) = self.uses.get_mut(&part) {
                 with.keeps = false;
@@ -429,9 +433,8 @@ impl Bench {
                 is_used
             }
             News::Connected(part, is_there) => {
-                let is_device =
-                    [Does::Controls, Does::Serial, Does::Own, Does::Works, Does::SmartCard]
-                        .map(|does| self.does(part, does));
+                let is_device = [Does::Controls, Does::Serial, Does::Own, Does::Works, Does::SmartCard]
+                    .map(|does| self.does(part, does));
                 let is_device = matches!(part, Part::Usb | Part::Bluetooth) && is_device.contains(&true);
                 if is_device && is_there {
                     self.connected.insert(part);

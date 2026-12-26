@@ -15,8 +15,10 @@
 extern crate std;
 
 mod card;
+mod computer;
 mod device;
 mod event;
+mod hardware;
 mod inside;
 mod request;
 mod said;
@@ -26,9 +28,11 @@ mod tests;
 mod view;
 mod wire;
 
-pub use card::{Card, LONGEST_CARD, Written};
+pub use card::{Card, LONGEST_CARD, Told, Written};
+pub use computer::{Computer, Role};
 pub use device::{Beats, LONGEST_STROKES, read_strokes};
-pub use event::{Answer, Called, Event, LONGEST_NAME};
+pub use event::{Answer, Called, Event, LONGEST_NAME, LONGEST_NEWS};
+pub use hardware::serve;
 pub use inside::{Firmware, Inside, TooMuch};
 pub use request::{Reply, Request, entries, put_entry, put_reply, read_reply};
 pub use said::{Did, Ends, Said, Wish};

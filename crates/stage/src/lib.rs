@@ -18,7 +18,8 @@ mod speaker;
 
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
-    App, Card, Clock, DateTime, Deed, Hours, Language, Led, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
+    App, Card, Clock, DateTime, Deed, Hours, Language, Led, News, Order, Part, Rgb, Rights, Scene, Step, Stroke,
+    Through,
 };
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
