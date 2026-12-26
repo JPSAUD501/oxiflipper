@@ -28,6 +28,8 @@ pub enum Error {
     PortTaken(Address),
     /// The device is there, and takes no program now.
     ShutOut(Address),
+    /// It was there, and its port went away while it was opened.
+    CableOut(Address),
     /// There is no code for this way yet.
     NoBluetooth,
     /// It works, and it is not Oxiflipper, so it has only what every Flipper has.
@@ -120,7 +122,7 @@ impl Error {
             Self::ShutOut(_) => "SHUT_OUT",
             Self::NoBluetooth => "NO_BLUETOOTH",
             Self::OtherFirmware(_) => "OTHER_FIRMWARE",
-            Self::LinkLost { .. } => "LINK_LOST",
+            Self::LinkLost { .. } | Self::CableOut(_) => "LINK_LOST",
             Self::Restarted => "RESTARTED",
             Self::NotUnderstood(_) => "NOT_UNDERSTOOD",
             Self::Here { .. } | Self::Exposed(_) => "THIS_COMPUTER",
@@ -186,6 +188,11 @@ impl fmt::Display for Error {
             Self::ShutOut(address) => write!(
                 to,
                 "The device at {address} takes no program now. It is locked, or it has no place for one more."
+            ),
+            Self::CableOut(address) => write!(
+                to,
+                "The Flipper at {address} went away while oxi opened it, so nothing was done. The cable came out, or it \
+                 started again. Plug it in and ask again."
             ),
             Self::NoBluetooth => to.write_str("oxi cannot use Bluetooth yet. Use the cable."),
             Self::OtherFirmware(firmware) => write!(

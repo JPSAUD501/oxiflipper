@@ -80,7 +80,8 @@ impl Address {
                     }
                     _ => self.not_there(error),
                 })?;
-                shell::start(&mut stream)?;
+                shell::start(&mut stream)
+                    .map_err(|error| if error.is_lost() { Error::CableOut(self.clone()) } else { error })?;
                 Ok(stream)
             }
             Self::Simulator(port) => socket(*port).map_err(|why| self.not_there(why)),

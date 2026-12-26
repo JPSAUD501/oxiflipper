@@ -305,16 +305,21 @@ impl Device {
 
     /// After the connection was lost.
     fn patient(&self) -> Result<Arc<Session>, Error> {
-        let until = Instant::now() + self.patience;
+        self.patient_until(Instant::now() + self.patience)
+    }
+
+    fn patient_until(&self, until: Instant) -> Result<Arc<Session>, Error> {
         loop {
             match self.session_until(until) {
                 // One that says nothing for a while is a Flipper as before, and not something else.
-                Err(Error::LinkLost { .. } | Error::NotThere { .. } | Error::ShutOut(_) | Error::NotUnderstood(_))
-                    if Instant::now() < until =>
-                {
-                    thread::sleep(BETWEEN_TRIES)
-                }
-                Err(Error::NotThere { .. } | Error::NotUnderstood(_)) => {
+                Err(
+                    Error::LinkLost { .. }
+                    | Error::NotThere { .. }
+                    | Error::CableOut(_)
+                    | Error::ShutOut(_)
+                    | Error::NotUnderstood(_),
+                ) if Instant::now() < until => thread::sleep(BETWEEN_TRIES),
+                Err(Error::NotThere { .. } | Error::CableOut(_) | Error::NotUnderstood(_)) => {
                     return Err(Error::LinkLost { may_be_done: false });
                 }
                 done => return done,
@@ -348,8 +353,14 @@ impl Session {
                 info.push((said.key, said.value));
             }
         });
-        // It ends a connection that it does not want without a word that every firmware shares.
-        said.map_err(|error| if error.is_lost() { Error::ShutOut(address.clone()) } else { error })?;
+        // Only a cable goes away by itself: a device on a socket closes that when it wants nobody.
+        let is_out = |connection: &Connection| connection.is_cut() && matches!(address, Address::Usb(_));
+        said.map_err(|error| match error.is_lost() {
+            true if is_out(&connection) => Error::CableOut(address.clone()),
+            // It ends a connection that it does not want without a word that every firmware shares.
+            true => Error::ShutOut(address.clone()),
+            false => error,
+        })?;
         let mut session = Self { connection, info, key: None, hello: None, old: Mutex::default() };
         // On another firmware a message of ours ends the session.
         if session.said(OURS).is_some() {
@@ -358,9 +369,13 @@ impl Session {
                 Some(key) => (key.program.clone(), key.token.clone()),
                 None => (NAME.to_owned(), Vec::new()),
             };
-            match session.connection.ask(Ask::Hello(Hello { program, token }), ANSWERS_WITHIN)? {
-                Said::Hello(hello) => session.hello = Some(hello),
-                _ => return Err(Error::NotUnderstood("it answered a greeting with something else")),
+            match session.connection.ask(Ask::Hello(Hello { program, token }), ANSWERS_WITHIN) {
+                Ok(Said::Hello(hello)) => session.hello = Some(hello),
+                Err(error) if error.is_lost() && is_out(&session.connection) => {
+                    return Err(Error::CableOut(address.clone()));
+                }
+                Err(error) => return Err(error),
+                Ok(_) => return Err(Error::NotUnderstood("it answered a greeting with something else")),
             }
         }
         Ok(session)
@@ -448,15 +463,17 @@ pub struct Events<'d> {
 }
 
 impl Events<'_> {
+    /// One that lets the program in and is lost again each time has no more time than one that does not come back.
     fn go_on(&mut self) -> Result<(), Error> {
+        let until = Instant::now() + self.device.patience;
         loop {
-            let session = self.device.patient()?;
+            let session = self.device.patient_until(until)?;
             let boot = session.hello()?.boot;
             if boot != self.boot {
                 (self.boot, self.after) = (boot, 0);
             }
             match session.follow(self.after) {
-                Err(error) if error.is_lost() => {}
+                Err(error) if error.is_lost() && Instant::now() < until => thread::sleep(BETWEEN_TRIES),
                 events => {
                     self.events = events?;
                     return Ok(());

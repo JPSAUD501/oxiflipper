@@ -73,14 +73,13 @@ impl Device {
             Operation::FilesMove(asked) => {
                 self.change(|session| {
                     // The card does not tell a large letter from a small one, so then it is the same file.
-                    let is_same = asked.path.eq_ignore_ascii_case(&asked.to);
-                    if !is_same && session.stat(&asked.to)?.is_some() {
+                    if asked.path.eq_ignore_ascii_case(&asked.to) {
+                        return session.change_case(&asked.path, &asked.to);
+                    }
+                    if session.stat(&asked.to)?.is_some() {
                         return Err(Problem::new(Code::Exists, Retry::AfterChange).into());
                     }
-                    let renamed = session.rename(&asked.path, &asked.to);
-                    // Then Momentum changes nothing. It says that a file was renamed, and that a folder has a wrong name.
-                    let is_unclear = renamed.as_ref().err().is_none_or(|error| error.is(Code::Invalid));
-                    if is_same && is_unclear { session.check_name(&asked.to) } else { renamed }
+                    session.rename(&asked.path, &asked.to)
                 })?;
                 Done::FilesMove(FilesMoveResult {})
             }
@@ -171,14 +170,32 @@ impl Session {
         Ok(files)
     }
 
-    /// Whether something has this name, with the same large and small letters.
-    fn check_name(&self, path: &str) -> Result<(), Error> {
-        let (folder, name) = path.rsplit_once('/').unwrap_or_default();
-        if self.list(folder)?.iter().any(|file| file.name == name) {
-            return Ok(());
+    /// Gives something the same name with other large and small letters.
+    fn change_case(&self, path: &str, to: &str) -> Result<(), Error> {
+        let (folder, name) = to.rsplit_once('/').unwrap_or_default();
+        if path != to && path.ends_with(&format!("/{name}")) {
+            let detail = "It is in that folder already. To change the large and small letters of a folder, move the \
+                          folder itself.";
+            return Err(Problem::invalid(detail).into());
         }
-        let detail = "This firmware does not change only the case of a name. Move it to another name first.";
-        Err(Problem { detail: Some(detail), ..Problem::new(Code::Unsupported, Retry::Never) }.into())
+        // Momentum changes nothing. It says that a file was renamed, and that a folder has a wrong name.
+        match self.rename(path, to) {
+            Err(error) if !error.is(Code::Invalid) => return Err(error),
+            _ if self.list(folder)?.iter().any(|file| file.name == name) => return Ok(()),
+            _ => {}
+        }
+        // So it has another name in between.
+        let between = self.free_name(to)?;
+        self.rename(path, &between)?;
+        self.rename(&between, to).map_err(|error| {
+            // Nobody asked for this name. When it cannot go back either, the first reason is still the one that counts.
+            if error.is(Code::StoppedByPerson) || self.rename(&between, path).is_err() {
+                let detail = "It has \".part\" at the end of its name now, as the second step of the move did not work. \
+                              Move it to the name that it should have.";
+                return Problem { detail: Some(detail), ..Problem::new(Code::Failed, Retry::AfterChange) }.into();
+            }
+            error
+        })
     }
 
     /// A name beside a file that nothing has yet.
