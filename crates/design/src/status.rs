@@ -10,6 +10,7 @@ use crate::{
     letters::{Align, LINE, Weight},
     line::Text,
 };
+use oxiflipper_stays::Stays;
 
 /// How the device is. It takes the width of what is in it. Where a title leaves too little room the clock goes first,
 /// and then the marks from the last one on. The battery stays.
@@ -103,7 +104,7 @@ pub struct Battery {
 }
 
 /// How the charge is shown.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub enum Gauge {
     #[default]
     Bar,

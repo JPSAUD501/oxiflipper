@@ -2353,6 +2353,9 @@ dependencies = [
 [[package]]
 name = "oxiflipper-protocol"
 version = "0.1.0"
+dependencies = [
+ "oxiflipper-stays",
+]
 
 [[package]]
 name = "oxiflipper-protocol-gen"
@@ -2474,6 +2477,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-stays"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-stays-derive",
+]
+
+[[package]]
+name = "oxiflipper-stays-derive"
+version = "0.1.0"
+
+[[package]]
 name = "oxiflipper-storage"
 version = "0.1.0"
 
@@ -2535,10 +2549,12 @@ dependencies = [
 name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-stays",
  "oxiflipper-storage",
 ]
 

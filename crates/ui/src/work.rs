@@ -3,6 +3,9 @@
 //! What a screen wants done and cannot do itself, because it knows no hardware, and what lets it be done.
 
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_stays::Stays;
+
+use oxiflipper_app::Needs;
 
 use crate::beside::Beside;
 
@@ -13,7 +16,11 @@ pub trait Work: Clone + PartialEq {
     fn effect(&self) -> Effect;
 
     /// What it is called while it goes on, for whoever asks the device what it does: "infrared.send".
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
+
+    /// The parts of the device that it uses while it goes on. The jobs of the device take turns by this, so each area says it
+    /// in a `match` with an arm for every work, and a new one cannot be forgotten.
+    fn needs(&self) -> Needs;
 
     /// Whether the work that goes on as this one can become `next` without beginning again: another speed, another
     /// frequency, an answer that it waits for, a pause. Whoever does it gets the new value with
@@ -30,7 +37,7 @@ pub(crate) fn is_same<W: Work>(goes_on: &W, now: &W) -> bool {
 }
 
 /// For an area that never needs any.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum NoWork {}
 
 impl Work for NoWork {
@@ -39,6 +46,10 @@ impl Work for NoWork {
     }
 
     fn name(&self) -> &'static str {
+        match *self {}
+    }
+
+    fn needs(&self) -> Needs {
         match *self {}
     }
 }
@@ -97,7 +108,7 @@ pub struct Order<W> {
     pub by: By,
     /// There is none for what only reads or listens.
     pub permit: Option<Permit>,
-    /// Whose it is, for [`Rooms::of`]. What is of no open area has no room: see [`Beside::lasts`] and
+    /// Whose it is, for [`System::lend`](crate::System::lend). What is of no open area has no room: see [`Beside::lasts`] and
     /// [`Beside::Asked`].
     pub place: Place,
     /// It goes on beside the one in front, as this. There is none for the work of the screen.
@@ -115,27 +126,6 @@ pub struct Place {
 impl Place {
     /// How many there can be at once, with the first screen.
     pub const MOST: usize = 4;
-}
-
-/// What the works of the open areas keep, one room for each area. Whoever does the work has it, because a screen never
-/// sees what is in there.
-pub struct Rooms<H, const OPEN: usize>([(u32, H); OPEN]);
-
-impl<H: Default, const OPEN: usize> Default for Rooms<H, OPEN> {
-    fn default() -> Self {
-        Self(core::array::from_fn(|_| (0, H::default())))
-    }
-}
-
-impl<H: Default, const OPEN: usize> Rooms<H, OPEN> {
-    /// The room of this area. It is empty when another one had it before.
-    pub fn of(&mut self, place: Place) -> &mut H {
-        let (opening, held) = &mut self.0[place.at.min(OPEN - 1)];
-        if *opening != place.opening {
-            (*opening, *held) = (place.opening, H::default());
-        }
-        held
-    }
 }
 
 /// What a work says while it goes on, and at its end.

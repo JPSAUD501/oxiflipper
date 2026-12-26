@@ -23,6 +23,7 @@ pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
          //! What travels, as the device sees it.\n//!\n\
          //! Made by `cargo protocol` from `crates/protocol/proto`. Change those files, and not this one.\n\n\
          // A match says each field, also where there is one.\n#![allow(clippy::single_match)]\n\n\
+         use oxiflipper_stays::Stays;\n\n\
          use crate::wire::{Broken, Kept, Nothing, Read, Value, Write, Writer};\n\n",
     );
     for (package, files) in definitions.packages() {
@@ -168,7 +169,11 @@ impl Device<'_> {
             self.choice(out, choice, &choice_type(choice), "", kinds)?;
         }
 
-        writeln!(out, "{doc}#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub struct {name}{life} {{")?;
+        writeln!(
+            out,
+            "{doc}#[derive(Clone, Copy, Debug, Default, PartialEq, Eq{})]\npub struct {name}{life} {{",
+            stays(&life)
+        )?;
         for field in &own {
             out.push_str(&documentation(&comment(&message.parent_file(), field.path())));
             writeln!(out, "pub {}: {},", identifier(field.name()), field_type(self.definitions, field))?;
@@ -231,7 +236,11 @@ impl Device<'_> {
         let mut fields: Vec<_> = choice.fields().filter(|field| is_on(side, field)).collect();
         fields.sort_by_key(|field| field.number());
         let life = if fields.iter().any(has_lifetime) { "<'a>" } else { "" };
-        writeln!(out, "{doc}#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum {name}{life} {{")?;
+        writeln!(
+            out,
+            "{doc}#[derive(Clone, Copy, Debug, Default, PartialEq, Eq{})]\npub enum {name}{life} {{",
+            stays(life)
+        )?;
         out.push_str("/// Nothing, or something that this device does not know.\n#[default]\nUnknown,\n");
         for field in &fields {
             let inner = message_of(field)?;
@@ -287,13 +296,13 @@ impl Device<'_> {
         let operations = self.definitions.operations()?;
         let effects = self.definitions.choices("oxi.Effect")?;
         out.push_str("/// The strongest thing that an operation can do, from less to more.\n");
-        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]\npub enum Effect {\n");
+        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Stays)]\npub enum Effect {\n");
         for value in effects.values().filter(|value| value.number() != 0) {
             out.push_str(&documentation(&comment(&effects.parent_file(), value.path())));
             writeln!(out, "{},", pascal(value.name()))?;
         }
         out.push_str("}\n\n/// The name of a [`Request`], without what it carries.\n");
-        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Operation {\n");
+        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq, Stays)]\npub enum Operation {\n");
         for operation in &operations {
             writeln!(out, "{},", pascal(operation.field.name()))?;
         }
@@ -341,10 +350,15 @@ impl Device<'_> {
     }
 }
 
+/// What borrows from the bytes that came goes with them.
+fn stays(life: &str) -> &'static str {
+    if life.is_empty() { ", Stays" } else { "" }
+}
+
 fn enumeration(out: &mut String, kind: &EnumDescriptor) -> fmt::Result {
     let name = enum_name(kind);
     out.push_str(&documentation(&comment(&kind.parent_file(), kind.path())));
-    writeln!(out, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum {name} {{")?;
+    writeln!(out, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]\npub enum {name} {{")?;
     let mut values: Vec<_> = kind.values().collect();
     values.sort_by_key(|value| value.number());
     for value in &values {

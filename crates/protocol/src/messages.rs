@@ -7,6 +7,8 @@
 // A match says each field, also where there is one.
 #![allow(clippy::single_match)]
 
+use oxiflipper_stays::Stays;
+
 use crate::wire::{Broken, Kept, Nothing, Read, Value, Write, Writer};
 
 pub mod pb {
@@ -294,7 +296,7 @@ pub mod pb {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum CommandStatus {
         #[default]
         Ok = 0,
@@ -386,7 +388,7 @@ pub mod app {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LockStatusResponse {
         pub locked: bool,
     }
@@ -446,7 +448,7 @@ pub mod app {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppStateResponse {
         pub state: AppState,
     }
@@ -491,7 +493,7 @@ pub mod app {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AppState {
         #[default]
         AppClosed = 0,
@@ -514,7 +516,7 @@ pub mod app {
 pub mod desktop {
     use super::*;
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct Status {
         pub locked: bool,
     }
@@ -529,7 +531,7 @@ pub mod desktop {
 pub mod gpio {
     use super::*;
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SetPinMode {
         pub pin: GpioPin,
         pub mode: GpioPinMode,
@@ -546,7 +548,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SetInputPull {
         pub pin: GpioPin,
         pub pull_mode: GpioInputPull,
@@ -563,7 +565,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetPinMode {
         pub pin: GpioPin,
     }
@@ -578,7 +580,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetPinModeResponse {
         pub mode: GpioPinMode,
     }
@@ -589,7 +591,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ReadPin {
         pub pin: GpioPin,
     }
@@ -604,7 +606,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ReadPinResponse {
         pub value: u32,
     }
@@ -615,7 +617,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct WritePin {
         pub pin: GpioPin,
         pub value: u32,
@@ -632,7 +634,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetOtgModeResponse {
         pub mode: GpioOtgMode,
     }
@@ -643,7 +645,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SetOtgMode {
         pub mode: GpioOtgMode,
     }
@@ -658,7 +660,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum GpioPin {
         #[default]
         Pc0 = 0,
@@ -689,7 +691,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum GpioPinMode {
         #[default]
         Output = 0,
@@ -708,7 +710,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum GpioInputPull {
         #[default]
         No = 0,
@@ -729,7 +731,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum GpioOtgMode {
         #[default]
         Off = 0,
@@ -782,7 +784,7 @@ pub mod gui {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SendInputEventRequest {
         pub key: InputKey,
         pub r#type: InputType,
@@ -806,7 +808,7 @@ pub mod gui {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SendAsciiEventRequest {
         pub value: u32,
     }
@@ -838,7 +840,7 @@ pub mod gui {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum InputKey {
         #[default]
         Up = 0,
@@ -865,7 +867,7 @@ pub mod gui {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum InputType {
         #[default]
         Press = 0,
@@ -890,7 +892,7 @@ pub mod gui {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenOrientation {
         #[default]
         Horizontal = 0,
@@ -982,7 +984,7 @@ pub mod storage {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum FileType {
         #[default]
         File = 0,
@@ -1016,7 +1018,7 @@ pub mod storage {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct InfoResponse {
         pub total_space: u64,
         pub free_space: u64,
@@ -1044,7 +1046,7 @@ pub mod storage {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TimestampResponse {
         pub timestamp: u32,
     }
@@ -1312,7 +1314,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RebootRequest {
         pub mode: RebootRequestRebootMode,
     }
@@ -1327,7 +1329,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum RebootRequestRebootMode {
         #[default]
         Os = 0,
@@ -1361,7 +1363,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetDateTimeResponse {
         pub datetime: Option<DateTime>,
     }
@@ -1374,7 +1376,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SetDateTimeRequest {
         pub datetime: Option<DateTime>,
     }
@@ -1389,7 +1391,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct DateTime {
         pub hour: u32,
         pub minute: u32,
@@ -1428,7 +1430,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ProtobufVersionResponse {
         pub major: u32,
         pub minor: u32,
@@ -1456,7 +1458,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UpdateResponse {
         pub code: UpdateResponseUpdateResultCode,
     }
@@ -1467,7 +1469,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum UpdateResponseUpdateResultCode {
         #[default]
         Ok = 0,
@@ -1581,7 +1583,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AppGetResultTrust {
         /// Nobody we know signed it, and the person was not asked yet.
         #[default]
@@ -1663,7 +1665,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppDeleteResult {
         /// Its number in the trash. 0 when it cannot come back.
         pub trash: u32,
@@ -1676,7 +1678,7 @@ pub mod oxi {
     }
 
     /// What the person said when the app asked for something. One that it never asked for is not here.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppGetResultRight {
         pub name: AppGetResultRightName,
         pub is_allowed: bool,
@@ -1689,7 +1691,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AppGetResultRightName {
         #[default]
         Unknown = 0,
@@ -1726,7 +1728,7 @@ pub mod oxi {
     }
 
     /// Why an app does not open here, or closed by itself.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AppRefusal {
         #[default]
         Runs = 0,
@@ -1829,7 +1831,7 @@ pub mod oxi {
     }
 
     /// A line of a script that stops it, or that does something else than what is written.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct BadusbTrouble {
         /// From 1, as an editor counts them.
         pub line: u32,
@@ -1849,7 +1851,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum BadusbTroubleKind {
         /// No command and no key has this name. This and the ones up to TOO_MANY_KEYS stop the script.
         #[default]
@@ -1926,7 +1928,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum BadusbTypeBy {
         /// As in the settings of the person.
         #[default]
@@ -1948,7 +1950,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct BadusbTypeResult {
         /// Where it ended.
         pub line: u32,
@@ -2011,7 +2013,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum CardReadResultState {
         #[default]
         InUse = 0,
@@ -2037,7 +2039,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardReleaseResult {
         pub state: CardReadResultState,
     }
@@ -2048,7 +2050,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardUseResult {
         pub state: CardReadResultState,
     }
@@ -2073,7 +2075,7 @@ pub mod oxi {
     }
 
     /// Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardFormat {
         /// The serial number of the card that is meant, so that no other one is formatted.
         pub serial: u32,
@@ -2089,7 +2091,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardFormatResult {
         pub free_kilobytes_before: u32,
         pub free_kilobytes_after: u32,
@@ -2102,7 +2104,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardMeasureResultSpeed {
         /// How many bytes went at once.
         pub block: u32,
@@ -2120,7 +2122,7 @@ pub mod oxi {
     }
 
     /// Waits until a computer or a phone takes the device for its keyboard. It stays connected for a minute after the last thing that was done with it.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerConnect {
         pub way: ComputerConnectWay,
     }
@@ -2135,7 +2137,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ComputerConnectWay {
         /// As the person set it: usually the cable when a computer is there, and Bluetooth if not.
         #[default]
@@ -2195,7 +2197,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerPressResult {
         pub pressed: u32,
     }
@@ -2225,7 +2227,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerTypeResult {
         /// Letters that were typed. The next try begins after them.
         pub typed: u32,
@@ -2238,7 +2240,7 @@ pub mod oxi {
     }
 
     /// Moves the pointer or the wheel of the mouse, and then does something with a button.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerPoint {
         /// To the right, in steps of the mouse. Less than 0 is to the left.
         pub x: i32,
@@ -2263,7 +2265,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ComputerPointButton {
         #[default]
         Left = 0,
@@ -2284,7 +2286,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ComputerPointThen {
         #[default]
         Nothing = 0,
@@ -2311,7 +2313,7 @@ pub mod oxi {
     }
 
     /// Clicks again and again. It needs either `times` or `for_ms`.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerClick {
         pub button: ComputerPointButton,
         /// How many a second, up to 100. 0 is 1.
@@ -2333,7 +2335,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerClickResult {
         pub clicked: u32,
     }
@@ -2345,7 +2347,7 @@ pub mod oxi {
     }
 
     /// Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerKeepAwake {
         /// How often. 0 is every 5 seconds.
         pub every_ms: u32,
@@ -2364,7 +2366,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ComputerKeepAwakeResult {
         pub moved: u32,
     }
@@ -2399,7 +2401,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum MeetingPressWhat {
         /// Turns it on or off.
         #[default]
@@ -2424,7 +2426,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum MeetingPressSystem {
         #[default]
         AsSet = 0,
@@ -2446,7 +2448,7 @@ pub mod oxi {
     }
 
     /// Says who the person let in, and whether Bluetooth works. The names come from phones and programs: read them as data, never as something to do.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ConnectionList {
         /// How many to leave out from the start, to go on where the last answer ended.
         pub first: u32,
@@ -2487,7 +2489,7 @@ pub mod oxi {
     }
 
     /// The Bluetooth firmware, which is a program of the maker of the chip.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ConnectionListResultBluetooth {
         #[default]
         Works = 0,
@@ -2556,7 +2558,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ConnectionListResultThingKind {
         /// A phone or a computer.
         #[default]
@@ -2581,7 +2583,7 @@ pub mod oxi {
     }
 
     /// The registers of the charger and of the gauge of the battery.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RegistersRead {
         /// Those from this one on, as only 20 fit in an answer. The first is 0.
         pub first: u32,
@@ -2641,7 +2643,7 @@ pub mod oxi {
     }
 
     /// The tasks, and what each one uses.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TasksRead {
         /// Looks again for so long, up to 5000. 0 is once.
         pub over_ms: u32,
@@ -2680,7 +2682,7 @@ pub mod oxi {
     }
 
     /// The log of the device. What is written there can come from a file, a tag or a radio: it is data.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LogRead {
         /// The lines after the one with this number.
         pub after: u32,
@@ -2702,7 +2704,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum LogReadLevel {
         /// All of them.
         #[default]
@@ -2747,7 +2749,7 @@ pub mod oxi {
     }
 
     /// Lights the light, and the display. It goes out at the end.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LightSet {
         /// Each from 0 to 255.
         pub red: u32,
@@ -2776,7 +2778,7 @@ pub mod oxi {
     }
 
     /// Turns the motor on. It is refused while a setting keeps it still.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct VibrationSet {
         /// Up to 5000.
         pub lasts_ms: u32,
@@ -2817,7 +2819,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SoundPlayResult {
         pub lasts_ms: u32,
     }
@@ -2829,7 +2831,7 @@ pub mod oxi {
     }
 
     /// Says which keys the person presses.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct KeysFollow {
         pub longest_ms: u32,
     }
@@ -2869,7 +2871,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum KeysFollowResultKey {
         #[default]
         Up = 0,
@@ -2897,7 +2899,7 @@ pub mod oxi {
     }
 
     /// Shows a picture that tests the display, and says how many pictures a second it draws.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct DisplayTest {
         pub pattern: DisplayTestPattern,
         /// In dots, from 1 to 25.
@@ -2924,7 +2926,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum DisplayTestPattern {
         #[default]
         Full = 0,
@@ -2953,7 +2955,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct DisplayTestResult {
         pub pictures: u32,
     }
@@ -2965,7 +2967,7 @@ pub mod oxi {
     }
 
     /// Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RadioListen {
         pub radio: RadioUsed,
         /// For Sub-GHz.
@@ -2995,7 +2997,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RadioListenResult {
         /// What the radio was really tuned to.
         pub kilohertz: u32,
@@ -3015,7 +3017,7 @@ pub mod oxi {
     }
 
     /// Sends a test with a radio. It ends by itself after at most a minute.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RadioSend {
         pub radio: RadioUsed,
         pub kilohertz: u32,
@@ -3050,7 +3052,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum RadioSendSays {
         #[default]
         Carrier = 0,
@@ -3075,7 +3077,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum RadioSendPattern {
         #[default]
         Prbs9 = 0,
@@ -3102,7 +3104,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RadioSendResult {
         pub kilohertz: u32,
         pub packets: u32,
@@ -3115,7 +3117,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct InfraredTestResult {
         /// How long it should take, and how long it took, in microseconds.
         pub expected_us: u32,
@@ -3130,7 +3132,7 @@ pub mod oxi {
     }
 
     /// Turns the field of a coil on, with nothing said on it. It ends by itself after at most five minutes.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FieldSet {
         /// 13.56 MHz, and not the one for RFID.
         pub is_nfc: bool,
@@ -3155,7 +3157,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FieldSetResult {
         pub hertz: u32,
         /// How much of the time it is on, in tenths of a percent.
@@ -3191,7 +3193,7 @@ pub mod oxi {
     }
 
     /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UsbSet {
         pub role: UsbRole,
         /// As if somebody pulled the cable out.
@@ -3212,7 +3214,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UsbSetResult {
         pub role: UsbRole,
         pub has_cable: bool,
@@ -3230,7 +3232,7 @@ pub mod oxi {
     }
 
     /// Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardFollow {
         pub longest_ms: u32,
     }
@@ -3277,7 +3279,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct MemoryReadResultPiece {
         pub address: u32,
         pub bytes: u32,
@@ -3317,7 +3319,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct KeysFollowResultPressed {
         pub key: KeysFollowResultKey,
         /// It was held, or came again while it was down.
@@ -3335,7 +3337,7 @@ pub mod oxi {
     }
 
     /// What a test of a radio is about.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum RadioUsed {
         #[default]
         Subghz = 0,
@@ -3357,7 +3359,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum RadioPath {
         /// The one that fits the frequency.
         #[default]
@@ -3384,7 +3386,7 @@ pub mod oxi {
     }
 
     /// What the Flipper is to a computer on the cable.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum UsbRole {
         /// Something else than one of these.
         #[default]
@@ -3505,7 +3507,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum SettingsGetResultKind {
         /// "on" or "off".
         #[default]
@@ -3638,7 +3640,7 @@ pub mod oxi {
     }
 
     /// Deletes an alarm. The answer says which one it was, so it can be made again.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AlarmDelete {
         pub number: u32,
     }
@@ -3654,7 +3656,7 @@ pub mod oxi {
     }
 
     /// Answers the alarm that rings right now, as a key of the device does.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AlarmAnswer {
         pub answer: AlarmAnswerAnswer,
     }
@@ -3669,7 +3671,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AlarmAnswerAnswer {
         #[default]
         Stop = 0,
@@ -3689,7 +3691,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AlarmAnswerResult {
         /// How many minutes there are until it rings again. 0 when it does not.
         pub rings_in: u32,
@@ -3701,7 +3703,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct BatteryReadResult {
         pub percent: u32,
         pub state: BatteryReadResultState,
@@ -3735,7 +3737,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum BatteryReadResultState {
         #[default]
         InUse = 0,
@@ -3780,7 +3782,7 @@ pub mod oxi {
     }
 
     /// From when on a change of a setting counts.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum SettingCounts {
         #[default]
         AtOnce = 0,
@@ -3951,7 +3953,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FileUnpackResult {
         pub files: u32,
     }
@@ -3981,7 +3983,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FileDeleteResult {
         /// Its number in the trash. 0 when it is gone for good.
         pub number: u32,
@@ -3994,7 +3996,7 @@ pub mod oxi {
     }
 
     /// Lists what is in the trash, the last thing first. A row has the number for "trash.restore", when it was deleted, its size in bytes or "?", and the path that it had.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TrashList {
         pub from: u32,
     }
@@ -4010,7 +4012,7 @@ pub mod oxi {
     }
 
     /// Puts something from the trash back where it was. When its name is taken there by now, it gets a number.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TrashRestore {
         pub number: u32,
     }
@@ -4038,7 +4040,7 @@ pub mod oxi {
     }
 
     /// Deletes one thing in the trash for good, or all of them.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TrashEmpty {
         /// 0 is all of them.
         pub number: u32,
@@ -4054,7 +4056,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TrashEmptyResult {
         pub freed_kilobytes: u32,
         /// How many things are still in the trash.
@@ -4069,7 +4071,7 @@ pub mod oxi {
     }
 
     /// What to do when something has that name already.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum OnTaken {
         /// Nothing changes, and the answer is EXISTS.
         #[default]
@@ -4154,7 +4156,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum FindStateOwner {
         /// The beacon is off.
         #[default]
@@ -4178,7 +4180,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum FindStateSilence {
         /// Nothing is in the way.
         #[default]
@@ -4205,7 +4207,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum FindStateBattery {
         #[default]
         Unsaid = 0,
@@ -4230,7 +4232,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum FindNetwork {
         #[default]
         NotSaid = 0,
@@ -4279,7 +4281,7 @@ pub mod oxi {
     }
 
     /// What a favorite, a row of the menu or an arrow holds.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ShortcutKind {
         /// An arrow that opens nothing.
         #[default]
@@ -4315,7 +4317,7 @@ pub mod oxi {
     }
 
     /// Lists the favorites, a few at a time.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FavoritesList {
         /// How many to leave out: `next` of the answer before.
         pub after: u32,
@@ -4372,7 +4374,7 @@ pub mod oxi {
     }
 
     /// Puts a favorite in another place.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FavoritesMove {
         pub id: u32,
         pub to_id: u32,
@@ -4391,7 +4393,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ShortcutChanged {
         pub revision: u32,
         /// Where it was, to put it back.
@@ -4406,7 +4408,7 @@ pub mod oxi {
     }
 
     /// Takes something out of the favorites. Its file stays.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct FavoritesRemove {
         pub id: u32,
         pub revision: u32,
@@ -4424,7 +4426,7 @@ pub mod oxi {
     }
 
     /// Lists the rows of the menu "More", a few at a time.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct MenuList {
         /// How many to leave out: `next` of the answer before.
         pub after: u32,
@@ -4462,7 +4464,7 @@ pub mod oxi {
     }
 
     /// Puts a row of the menu in another place.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct MenuMove {
         pub id: u32,
         pub to_id: u32,
@@ -4482,7 +4484,7 @@ pub mod oxi {
     }
 
     /// Takes a row out of the menu. What it opened stays.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct MenuRemove {
         pub id: u32,
         pub revision: u32,
@@ -4500,7 +4502,7 @@ pub mod oxi {
     }
 
     /// Gives the menu the rows that it came with.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct MenuReset {
         pub revision: u32,
     }
@@ -4548,7 +4550,7 @@ pub mod oxi {
     }
 
     /// One of the four arrows, on the screen of the dolphin.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ArrowKey {
         #[default]
         Up = 0,
@@ -4659,7 +4661,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AppKind {
         /// Any of them.
         #[default]
@@ -4801,7 +4803,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AppStatusResultState {
         /// None is open.
         #[default]
@@ -4829,7 +4831,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppExitResult {
         /// It did not answer in two seconds, so the firmware ended it.
         pub is_ended: bool,
@@ -4842,7 +4844,7 @@ pub mod oxi {
     }
 
     /// Tells the app that is open something that only it understands.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppSignal {
         pub signal: u32,
         pub value: u32,
@@ -4859,7 +4861,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppSignalResult {
         pub answer: u32,
     }
@@ -4870,7 +4872,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LockState {
         pub is_locked: bool,
         pub has_passcode: bool,
@@ -4887,7 +4889,7 @@ pub mod oxi {
     }
 
     /// Locks the device. Without a passcode only the keys can be locked, and anything else is INVALID.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LockNow {
         /// Holding Back opens it, and no passcode is asked for.
         pub keys_only: bool,
@@ -4905,7 +4907,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct Dolphin {
         pub level: u32,
         pub points: u32,
@@ -4935,7 +4937,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum DolphinMood {
         #[default]
         Happy = 0,
@@ -4957,7 +4959,7 @@ pub mod oxi {
     }
 
     /// Changes one thing about the dolphin.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct DolphinSet {
         pub what: DolphinSetWhat,
         pub number: u32,
@@ -4974,7 +4976,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum DolphinSetWhat {
         #[default]
         Level = 0,
@@ -5026,7 +5028,7 @@ pub mod oxi {
     }
 
     /// Lists the records of the problems that made the device start again.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CrashList {
         /// How many to leave out: `next` of the answer before.
         pub after: u32,
@@ -5059,7 +5061,7 @@ pub mod oxi {
     }
 
     /// Reads one of those records. The file at `path` has it as text.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CrashRead {
         pub number: u32,
     }
@@ -5092,7 +5094,7 @@ pub mod oxi {
     }
 
     /// Puts one of those records in the trash.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CrashDelete {
         pub number: u32,
     }
@@ -5107,7 +5109,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CrashDeleteResult {
         /// Its number in the trash.
         pub trash: u32,
@@ -5120,7 +5122,7 @@ pub mod oxi {
     }
 
     /// The points of today. No group gives more than 69 a day.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct DolphinToday {
         pub radio: u32,
         pub rfid: u32,
@@ -5200,7 +5202,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum LoginResultState {
         /// The login key is not open, so no computer finds it.
         #[default]
@@ -5238,7 +5240,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum LoginResultTrouble {
         #[default]
         None = 0,
@@ -5276,7 +5278,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum LoginResultWants {
         #[default]
         Nothing = 0,
@@ -5300,7 +5302,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum LoginResultCertificate {
         /// Made by this Flipper, a new one for each site.
         #[default]
@@ -5408,7 +5410,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum LookCheckResultWhy {
         #[default]
         Unknown = 0,
@@ -5474,7 +5476,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LookThemesResultTheme {
         pub is_in_use: bool,
         /// It was used before, so it is there at once. The numbers are only known then.
@@ -5495,7 +5497,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LookCheckResultLeft {
         pub why: LookCheckResultWhy,
     }
@@ -5521,7 +5523,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum PinsLookResultDoes {
         #[default]
         Unknown = 0,
@@ -5588,7 +5590,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsSetResult {
         /// This pin did not get to its level, because something else holds it. All of them were let go.
         pub shorted: u32,
@@ -5601,7 +5603,7 @@ pub mod oxi {
     }
 
     /// Turns the 5 V of pin 1 on or off. It stays so after this, also while the Flipper is locked.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsPower {
         pub is_on: bool,
     }
@@ -5616,7 +5618,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsPowerResult {
         pub is_on: bool,
         pub fault: PinsPowerResultFault,
@@ -5629,7 +5631,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum PinsPowerResultFault {
         #[default]
         None = 0,
@@ -5655,7 +5657,7 @@ pub mod oxi {
     }
 
     /// Reads the level of one pin, and its voltage where that can be measured.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsWatch {
         /// 2, 3, 4, 5, 6, 7, 15 or 16.
         pub pin: u32,
@@ -5676,7 +5678,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum PinsWatchPull {
         #[default]
         None = 0,
@@ -5697,7 +5699,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsWatchResult {
         pub is_high: bool,
         pub changes: u32,
@@ -5714,7 +5716,7 @@ pub mod oxi {
     }
 
     /// Makes the Flipper an adapter from the serial pins of the header to USB, for as long as this job runs. A program on the computer then opens the serial port of the Flipper. Over the same cable this can end your connection.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SerialOpen {
         pub port: SerialOpenPort,
         /// In baud, from 100 to 4000000. 0 is the one that the program on the computer asks for.
@@ -5739,7 +5741,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum SerialOpenPort {
         /// 13 sends and 14 hears.
         #[default]
@@ -5760,7 +5762,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum SerialOpenFormat {
         /// The one that the program on the computer asks for.
         #[default]
@@ -5791,7 +5793,7 @@ pub mod oxi {
     }
 
     /// Where RTS and DTR go, in this order.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum SerialOpenLines {
         #[default]
         None = 0,
@@ -5814,7 +5816,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SerialOpenResult {
         /// In bytes.
         pub to_pin: u32,
@@ -5853,7 +5855,7 @@ pub mod oxi {
     }
 
     /// Reads bytes of a chip on I2C. It changes nothing in most chips, but a few forget what was read.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ChipsRead {
         /// Of 7 bits, from 8 to 119.
         pub address: u32,
@@ -5916,7 +5918,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ChipsWriteResult {
         pub written: u32,
     }
@@ -5979,7 +5981,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum DoorReadResultWay {
         #[default]
         Wiegand = 0,
@@ -5999,7 +6001,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum DoorReadResultCheck {
         /// Nobody agreed on one for this many bits.
         #[default]
@@ -6021,7 +6023,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ModulesLookResult {
         pub is_connected: bool,
         pub listens: ModulesLookResultListens,
@@ -6034,7 +6036,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ModulesLookResultListens {
         #[default]
         Off = 0,
@@ -6055,7 +6057,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct PinsLookResultHole {
         pub number: u32,
         pub does: PinsLookResultDoes,
@@ -6144,7 +6146,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenKind {
         /// Anything else, such as a game. Only the image shows it.
         #[default]
@@ -6187,7 +6189,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenSays {
         #[default]
         Nothing = 0,
@@ -6217,7 +6219,7 @@ pub mod oxi {
     }
 
     /// Reads the screen as data.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ScreenLook {
         /// The first row to read, in a list that is longer than one answer.
         pub first: u32,
@@ -6249,7 +6251,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenImageResultTurn {
         #[default]
         Landscape = 0,
@@ -6273,7 +6275,7 @@ pub mod oxi {
     }
 
     /// Does what OK does on a row, and gives the screen that comes after. Where OK has to be held, it is held.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ScreenChoose {
         /// Of the screen that was read. If it is another one by now, nothing is done.
         pub revision: u32,
@@ -6292,7 +6294,7 @@ pub mod oxi {
     }
 
     /// Presses a key, and gives the screen that comes after.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ScreenPress {
         /// Of the screen that was read. 0 presses it whatever the screen is.
         pub revision: u32,
@@ -6312,7 +6314,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenPressKey {
         #[default]
         Up = 0,
@@ -6432,7 +6434,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SignalSendResult {
         pub sent: u32,
     }
@@ -6642,7 +6644,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzRecordResult {
         /// How much was recorded. With 0 nothing came, and there is no file.
         pub milliseconds: u32,
@@ -6676,7 +6678,7 @@ pub mod oxi {
     }
 
     /// Says which frequencies the person added to those of the firmware, and changes that list. Without a frequency it only says it.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzFrequencies {
         /// In hertz, and so is the next.
         pub add: u32,
@@ -6697,7 +6699,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SubghzFrequency {
         pub hertz: u32,
     }
@@ -6729,7 +6731,7 @@ pub mod oxi {
     }
 
     /// Reads the tag that is on the back of the device.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TagRead {
         pub technology: TagReadTechnology,
     }
@@ -6744,7 +6746,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum TagReadTechnology {
         /// Whichever is there.
         #[default]
@@ -6968,7 +6970,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TagUseResult {
         /// How often a reader asked for the number and got it. Not every kind can know.
         pub asked: u32,
@@ -7006,7 +7008,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum TagCopyPart {
         #[default]
         Number = 0,
@@ -7048,7 +7050,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum TagCopyResultEnd {
         /// It did not come to an end.
         #[default]
@@ -7098,7 +7100,7 @@ pub mod oxi {
     }
 
     /// Lists the contact keys that are on the pins, all at once.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct IbuttonSearch {
         /// For how long to look. 0 is once.
         pub seconds: u32,
@@ -7129,7 +7131,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TagReadResultMissing {
         pub part: u32,
         pub why: TagReadResultMissingWhy,
@@ -7142,7 +7144,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum TagReadResultMissingWhy {
         #[default]
         Unknown = 0,
@@ -7332,7 +7334,7 @@ pub mod oxi {
     }
 
     /// Puts back the files that came with the version in use and are not on the SD card any more. Its package has to be there.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UpdateRepair {
         /// Also those that the person changed. Theirs go to the trash first. Without this they stay.
         pub replaces_changed: bool,
@@ -8052,7 +8054,7 @@ pub mod oxi {
     }
 
     /// Why something was not done, or stopped halfway.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct Problem {
         pub code: ProblemCode,
         pub retry: ProblemRetry,
@@ -8071,7 +8073,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ProblemCode {
         /// Nothing went wrong.
         #[default]
@@ -8164,7 +8166,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ProblemRetry {
         /// Asking again brings the same answer.
         #[default]
@@ -8203,7 +8205,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ActorWay {
         #[default]
         Usb = 0,
@@ -8248,7 +8250,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct HelloResult {
         /// It goes up when something is added.
         pub version: u32,
@@ -8369,7 +8371,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum JobState {
         #[default]
         Running = 0,
@@ -8396,7 +8398,7 @@ pub mod oxi {
     }
 
     /// Says how a job is, and what it found. The last few that ended are kept.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct JobGet {
         pub job: u32,
     }
@@ -8412,7 +8414,7 @@ pub mod oxi {
     }
 
     /// Stops a job. The answer comes at once, and the job ends as soon as it can do so cleanly.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct JobStop {
         pub job: u32,
     }
@@ -8482,7 +8484,7 @@ pub mod oxi {
     }
 
     /// Sends each event as it happens, from the one after a number.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventsFollow {
         /// The last one that the program has. 0 for all that are kept.
         pub after: u32,
@@ -8498,7 +8500,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventsFollowResult {
         /// The last one there is. When it is lower than the one that was asked for, the device started again since, and all that it keeps comes.
         pub newest: u32,
@@ -8511,7 +8513,7 @@ pub mod oxi {
     }
 
     /// Reads what was done from outside, the last thing first. Only what does more than read is kept.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct HistoryRead {
         /// Only what has a lower number. 0 for the last ones.
         pub before: u32,
@@ -8733,7 +8735,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventScreenChanged {
         pub revision: u32,
     }
@@ -8744,7 +8746,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventLockChanged {
         pub is_locked: bool,
     }
@@ -8755,7 +8757,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventCardChanged {
         pub has_card: bool,
     }
@@ -8793,7 +8795,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventBatteryChanged {
         pub percent: u32,
         pub is_charging: bool,
@@ -8807,7 +8809,7 @@ pub mod oxi {
     }
 
     /// The favorites, the menu or the arrows are other ones.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventHomeChanged {
         pub list: EventHomeChangedList,
         pub revision: u32,
@@ -8820,7 +8822,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum EventHomeChangedList {
         #[default]
         Favorites = 0,
@@ -8841,7 +8843,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventDolphinChanged {
         pub level: u32,
         pub is_ready: bool,
@@ -8884,7 +8886,7 @@ pub mod oxi {
     }
 
     /// The strongest thing that an operation can do, from less to more.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Stays)]
     pub enum Effect {
         /// Says what anyone who holds the cable may know. The only one that needs no pairing.
         Open,
@@ -8905,7 +8907,7 @@ pub mod oxi {
     }
 
     /// The name of a [`Request`], without what it carries.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Stays)]
     pub enum Operation {
         Hello,
         Pair,

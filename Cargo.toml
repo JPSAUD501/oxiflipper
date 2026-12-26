@@ -42,6 +42,7 @@ oxiflipper-rescue = { path = "crates/rescue" }
 oxiflipper-shortcuts = { path = "crates/shortcuts" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-stage = { path = "crates/stage" }
+oxiflipper-stays = { path = "crates/stays" }
 oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-turns = { path = "crates/turns" }

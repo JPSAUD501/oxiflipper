@@ -12,6 +12,7 @@ use crate::{
     condition::Condition,
     favorites::Favorites,
     guests::Guest,
+    loading::Loading,
     options::{Groups, NoOptions},
     sdcard::SdCard,
     settings::Settings,
@@ -93,8 +94,14 @@ pub trait App {
         Place::default()
     }
 
+    /// Somebody keeps what [`App::work`] is now, until it begins or a touch takes it back.
+    fn keeps(&mut self) {}
+
     /// See [`Area::begins`](crate::Area::begins).
     fn begins(&mut self, _: &Self::Work) {}
+
+    /// The work that goes on does so as this one, which it [became](Work::becomes).
+    fn changes(&mut self, _: &Self::Work) {}
 
     /// What a work that it asked for says.
     fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>, _: &mut Device<'_>) -> Change {
@@ -117,11 +124,18 @@ pub trait App {
         None
     }
 
-    /// [`App::begins`], for one beside.
-    fn begins_beside(&mut self, _: &Self::Work, _: Place) {}
+    /// [`App::begins`], for one beside, or [`App::changes`] when it is not new.
+    fn begins_beside(&mut self, _: Beside, _: Place, _is_new: bool) {}
 
     /// [`App::heard`], for one beside. Without a place it is for whichever open area has that kind of work.
-    fn heard_beside(&mut self, _: &Self::Work, _: Option<Place>, _: Told<Self::Found>, _: &mut Device<'_>) -> Change {
+    fn heard_beside(
+        &mut self,
+        _: Beside,
+        _: &Self::Work,
+        _: Option<Place>,
+        _: Told<Self::Found>,
+        _: &mut Device<'_>,
+    ) -> Change {
         Change::Stay
     }
 
@@ -137,6 +151,9 @@ pub trait App {
     fn does(&mut self, _: &Request<'_>, _: &mut Device<'_>) -> Option<Result<Self::Work, ProblemCode>> {
         None
     }
+
+    /// That work is over, or did not begin.
+    fn is_done(&mut self) {}
 
     /// What such a work gave, for the program.
     fn gave<'a>(&self, _: &'a Self::Found) -> JobFound<'a> {
@@ -157,6 +174,16 @@ pub trait App {
     /// Opens a place over what is there, for a key of the person that is not of a screen.
     fn go(&mut self, _: &Spot, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
+    }
+
+    /// What waits for code that is on its way from the card.
+    fn loading(&self) -> Option<&Loading> {
+        None
+    }
+
+    /// The code is there, or does not come.
+    fn arrived(&mut self, _: Result<(), ProblemCode>, _: &mut Device<'_>) -> Change {
+        Change::Stay
     }
 
     /// Whether there is an area with this name.

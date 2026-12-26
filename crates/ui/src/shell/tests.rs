@@ -5,7 +5,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::*;
 use crate::{
-    Code, Language,
+    Code, Language, Needs,
     app::Nature,
     settings::LockAfter,
     work::{Ending, NoWork},
@@ -20,8 +20,12 @@ impl Work for Sending {
         Effect::Sends
     }
 
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "test.send"
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::NOTHING
     }
 }
 
@@ -1164,8 +1168,12 @@ impl Work for Writing {
         Effect::WritesTag
     }
 
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "test.write"
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::NOTHING
     }
 }
 

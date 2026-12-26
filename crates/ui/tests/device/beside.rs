@@ -4,7 +4,7 @@
 
 use oxiflipper_design::Key;
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSendResult, TagRead};
-use oxiflipper_ui::{Beside, By, Ending, Order, SdCard, Told};
+use oxiflipper_ui::{Beside, By, Ending, Order, SdCard, Ticket, Told};
 
 use super::stand_in::{
     Device, Found, Work,
@@ -53,7 +53,7 @@ impl Desk {
     /// All that begins now, in front and beside.
     fn begins(&mut self) -> Vec<(u32, Does)> {
         let mut begun = Vec::new();
-        while let Some(order) = self.next() {
+        while let Some(order) = self.next().and_then(|order| self.device.shell.whole(order)) {
             assert_eq!(order.permit.is_some(), oxiflipper_ui::Work::effect(&order.work) > Effect::Listens);
             let Work::Radio(work) = order.work else { panic!("it is of another area") };
             begun.push((order.number, work));
@@ -61,7 +61,7 @@ impl Desk {
         begun
     }
 
-    fn next(&mut self) -> Option<Order<Work>> {
+    fn next(&mut self) -> Option<Order<Ticket>> {
         let number = self.jobs + 1;
         let order = self.device.shell.order(|_| Some(number));
         let order = order.or_else(|| self.device.shell.order_beside(|_, _| Some(number)))?;
@@ -182,6 +182,7 @@ fn a_work_goes_on_with_another_value() {
     desk.device.press(Key::Up);
     desk.device.press(Key::Up);
     let changed = desk.device.shell.change(sweep).expect("it is faster now");
+    let changed = desk.device.shell.whole(changed).expect("its screen is on");
     assert!(changed.number == sweep && changed.work == Work::Radio(Does::Sweep { speed: 3 }));
     assert!(desk.device.shell.change(sweep).is_none() && desk.device.shell.wants(sweep));
     assert!(desk.begins().is_empty(), "nothing begins again");

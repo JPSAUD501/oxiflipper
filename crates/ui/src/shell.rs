@@ -22,6 +22,7 @@ use crate::{
     fingers::{Fingers, Later},
     guards::{ASKED, SETTLE, key_of},
     guests::Guests,
+    loading::Loading,
     lock::{self, Did, Locked, Tries},
     look::Digest,
     opening::{self, Opening, Problem, Said},
@@ -34,6 +35,7 @@ use crate::{
 };
 
 mod agent;
+mod doer;
 mod kept;
 mod over;
 mod side;
@@ -177,6 +179,8 @@ pub struct Shell<A: App> {
     /// It goes on for as long as an arrow is down, and not OK.
     sends_with_arrows: bool,
     pending: Option<Pending<A::Work>>,
+    /// What a key did whose screen is not there yet.
+    awaited: Option<doer::Awaited>,
     given: Option<Given<A::Work>>,
     askers: Askers,
     /// When a program last did something.
@@ -287,6 +291,7 @@ impl<A: App> Shell<A> {
             allowed: None,
             sends_with_arrows: false,
             pending: None,
+            awaited: None,
             given: None,
             askers: Askers::NONE,
             acted: None,
@@ -873,6 +878,7 @@ impl<A: App> Shell<A> {
         let work = self.app.work()?;
         let given = self.given.as_mut().filter(|given| !given.is_command && given.work != work)?;
         given.work = work.clone();
+        self.app.changes(&work);
         let permit = needs_permit(&work).then(|| Permit::new(given.by, work.effect()));
         Some(Order { number, work, by: given.by, permit, place: given.place, beside: None })
     }
@@ -1004,6 +1010,7 @@ impl<A: App> Shell<A> {
             work.name()
         );
         if is_allowed && (is_command || !self.is_going(&work)) {
+            self.app.keeps();
             self.pending = Some(Pending { work, by, is_command, is_asked_for: false });
         }
     }
@@ -1437,6 +1444,7 @@ impl<A: App> Shell<A> {
             if let Some(is_yes) = self.said_to_work.take() {
                 self.answer_work(is_yes, does, by);
             }
+            self.awaits(by, does);
             self.asked(by, &before, change);
             self.follow_touch(change, sends);
             self.tapped = (is_tap && change == Change::Stay).then_some(self.now);
@@ -1683,6 +1691,11 @@ impl<A: App> Shell<A> {
 
     /// Whether OK, or the key that is down for what cannot be taken back, does something else on the new picture.
     fn refresh(&mut self) -> bool {
+        // The screen that is on has nothing to show until its code is there, so what was there last stays.
+        let is_blank = self.app.loading().is_some_and(Loading::is_blank) && !self.is_covered() && !self.guests.is_on();
+        if is_blank && self.shown.is_some() {
+            return false;
+        }
         let mut frame = self.draw();
         // A name that something brought goes by from its beginning, however long the screen has been there.
         if self.shown.as_ref().is_none_or(|shown| shown.names() != frame.names()) {
