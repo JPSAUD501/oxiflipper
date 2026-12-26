@@ -44,6 +44,7 @@ class Report(NamedTuple):
     jobs: int
     free: int
     is_locked: int
+    now: int
 
 
 class Device(boot.Flipper):
@@ -56,7 +57,7 @@ class Device(boot.Flipper):
         ram = self.ram()
         at = ram.find(MARK)
         assert at >= 0, "the firmware is not the one of the test"
-        return Report(*struct.unpack_from("<12I", ram, at + len(MARK)))
+        return Report(*struct.unpack_from("<13I", ram, at + len(MARK)))
 
     def until(self, is_right: Callable[[Report], bool]) -> Report:
         end = time.monotonic() + PATIENCE
@@ -68,10 +69,17 @@ class Device(boot.Flipper):
 
     def answers(self, kind: int, key: str = "ok", held: int = 100) -> None:
         """The person answers a question. It does not listen to a finger that was on its way already."""
-        self.until(lambda report: report.question == kind)
-        time.sleep(1)
+        came = self.until(lambda report: report.question == kind).now
+        self.until(lambda report: report.now > came + 1000)
         self.press(key, held)
         self.until(lambda report: report.question != kind)
+
+    def shows(self, lights: dict[str, str]) -> None:
+        """They get there step by step."""
+        end = time.monotonic() + PATIENCE
+        while (now := {what: self.command(f"qom-get /machine/led {what}").strip() for what in lights}) != lights:
+            assert time.monotonic() < end, now
+            time.sleep(0.05)
 
     def cable(self, is_in: bool) -> None:
         """Its data and its power, as `flipperemu usb` does it."""

@@ -3,7 +3,7 @@
 """Runs firmware/examples/link_test.rs in the emulator with a card, and plays the computer at the other end of its
 cable: a person who types commands, and a program that sends every old message in crates/protocol/tests/old_messages.txt.
 
-    cargo firmware --example link_test --config 'profile.release.opt-level="z"'
+    OXIFLIPPER_BORDER=124 cargo firmware --example link_test --config 'profile.release.opt-level="z"'
     run.py target/thumbv7em-none-eabihf/release/examples/link_test CARD [STEP...]
 
 CARD is an image with a FAT file system and nothing on it, and stays as it is. Without steps it does all.
@@ -46,8 +46,7 @@ def commands(device: Device) -> None:
         assert "2031-02-03 04:05:" in (said := cable.run("date")), said
         # Once is enough for as long as the cable is in.
         assert cable.run("led r 255") == cable.run("led bl 0") == cable.run("vibro 1") == ""
-        lights = [device.command(f"qom-get /machine/led {what}").strip() for what in ("led", "backlight")]
-        assert lights == ['"ff0000"', "0"], lights
+        device.shows({"led": '"ff0000"', "backlight": "0"})
         assert cable.run("vibro 0") == ""
         # Upstream has it for who tests too.
         cable.run("sysctl debug 1")
@@ -138,6 +137,19 @@ ANSWERS = {
     "gui_stop_screen_stream_request": "OK",
     "gui_send_input_event_request": "OK",
     "gui_send_ascii_event_request": "OK",
+    # The example has no area for NFC, and none that a program leads is open.
+    "app_start_request": "ERROR_INVALID_PARAMETERS",
+    "app_lock_status_request": "OK",
+    "app_get_error_request": "OK",
+    "app_exit_request": "ERROR_APP_NOT_RUNNING",
+    "app_load_file_request": "ERROR_APP_NOT_RUNNING",
+    "app_button_press_request": "ERROR_APP_NOT_RUNNING",
+    "app_button_release_request": "ERROR_APP_NOT_RUNNING",
+    "app_button_press_release_request": "ERROR_APP_NOT_RUNNING",
+    "app_data_exchange_request": "ERROR_APP_NOT_RUNNING",
+    # One byte is no picture.
+    "gui_start_virtual_display_request": "ERROR_INVALID_PARAMETERS",
+    "gui_stop_virtual_display_request": "ERROR_VIRTUAL_DISPLAY_NOT_STARTED",
     "storage_list_request": "OK",
     "storage_read_request": "OK",
     "storage_write_request": "OK",
@@ -172,7 +184,8 @@ def messages(device: Device) -> None:
 
         wrong = []
         for name, text, data in asked():
-            if name in ("stop_session", "system_reboot_request") and "UPDATE" not in text:
+            # These end the session, or the device.
+            if name in ("stop_session", "system_reboot_request", "system_factory_reset_request"):
                 continue
             if name == "storage_write_request":
                 session.port.write(data)

@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=memory.x");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_MODULES");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_BEHIND_RESIDENT");
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_BORDER");
     let folder = env::var("OUT_DIR")?;
     fs::write(Path::new(&folder).join("memory.x"), memory()?)?;
     println!("cargo::rustc-link-search={folder}");
@@ -97,15 +98,30 @@ fn git(words: &[&str]) -> Option<String> {
 }
 
 /// On its own, a firmware starts where the chip does. That is what the emulator and a probe need.
+///
+/// `OXIFLIPPER_BORDER` is how many KB of RAM are the firmware's instead of the arena's, for a trial that opens an area which
+/// is still copied over the stack.
 fn memory() -> Result<String, Box<dyn Error>> {
     const FIRST: &str = "FLASH : ORIGIN = 0x08000000,";
     const BEHIND_RESIDENT: &str = "FLASH : ORIGIN = 0x08008000,";
-    let memory = fs::read_to_string("memory.x")?;
-    if !memory.contains(FIRST) {
-        return Err("memory.x does not start the flash where the chip does".into());
+    const RAM: &str = "RAM   : ORIGIN = 0x20000000, LENGTH = 80K";
+    const ARENA: &str = "ARENA : ORIGIN = 0x20014000, LENGTH = 112K";
+    let mut memory = fs::read_to_string("memory.x")?;
+    if ![FIRST, RAM, ARENA].iter().all(|line| memory.contains(line)) {
+        return Err("memory.x does not start the flash, the RAM and the arena where this expects them".into());
     }
-    let is_behind = env::var_os("OXIFLIPPER_BEHIND_RESIDENT").is_some();
-    Ok(if is_behind { memory.replace(FIRST, BEHIND_RESIDENT) } else { memory })
+    if env::var_os("OXIFLIPPER_BEHIND_RESIDENT").is_some() {
+        memory = memory.replace(FIRST, BEHIND_RESIDENT);
+    }
+    if let Ok(border) = env::var("OXIFLIPPER_BORDER") {
+        let border = border.parse::<u32>()?;
+        let arena = 192_u32.checked_sub(border).ok_or("the RAM has 192 KB")?;
+        let start = 0x2000_0000 + border * 1024;
+        memory = memory
+            .replace(RAM, &format!("RAM   : ORIGIN = 0x20000000, LENGTH = {border}K"))
+            .replace(ARENA, &format!("ARENA : ORIGIN = {start:#010x}, LENGTH = {arena}K"));
+    }
+    Ok(memory)
 }
 
 fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {

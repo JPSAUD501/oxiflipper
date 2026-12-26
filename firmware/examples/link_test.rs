@@ -182,7 +182,7 @@ struct Report {
     /// The same of the sessions, and what they have in the arena.
     sessions: AtomicU32,
     in_arena: AtomicU32,
-    /// 0 for none, 1 for whoever types and 2 for any other.
+    /// The one on the display: 0 for none, 1 for whoever types and 2 for any other.
     question: AtomicU32,
     /// Somebody acts, and Back stops them.
     acting: AtomicU32,
@@ -199,6 +199,8 @@ struct Report {
     /// What is free in the arena.
     free: AtomicU32,
     is_locked: AtomicU32,
+    /// For how long the device is on, in milliseconds.
+    now: AtomicU32,
 }
 
 static REPORT: Report = Report {
@@ -215,6 +217,7 @@ static REPORT: Report = Report {
     jobs: AtomicU32::new(0),
     free: AtomicU32::new(0),
     is_locked: AtomicU32::new(0),
+    now: AtomicU32::new(0),
 };
 
 /// The colors of the display with its light on, for whoever mirrors it.
@@ -314,7 +317,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(hold_the_card(keeper)));
     let host: &mut Host<System> =
         defmt::unwrap!(cortex_m::singleton!(: Host<System> = Host::new(sessions, console, links)));
-    let people = People { shell: shell(arena), host, jobs, sessions, console, arena, store, keeper };
+    let people = People { shell: shell(arena), host, jobs, sessions, console, arena, store, keeper, card: None };
     tasks.spawn(defmt::unwrap!(interface(display, identity.panel, shared, keys, people)));
 }
 
@@ -440,6 +443,8 @@ struct People {
     arena: &'static Arena,
     store: &'static Store,
     keeper: &'static card::Keeper,
+    /// What the shell knows of it.
+    card: Option<SdCard>,
 }
 
 impl People {
@@ -447,7 +452,10 @@ impl People {
     fn round(&mut self) {
         let Self { shell, host, jobs, .. } = self;
         shell.condition = Some(condition::now());
-        shell.sd_card(sd_card(self.keeper));
+        let card = sd_card(self.keeper);
+        if self.card.replace(card) != Some(card) {
+            shell.sd_card(card);
+        }
         let start = Instant::now();
         host.turn(shell, COLORS);
         REPORT.turn.fetch_max(start.elapsed().as_micros() as u32, Relaxed);
@@ -498,11 +506,12 @@ impl People {
     fn report(&mut self) {
         let typist = self.console.typist();
         let is_asking = self.shell.look(0).lend(|screen| screen.says == ScreenSays::Asking);
-        let question = if typist.asks { 1 } else { u32::from(is_asking) * 2 };
+        let question = u32::from(is_asking) * if typist.asks { 1 } else { 2 };
         REPORT.question.store(question, Relaxed);
         REPORT.acting.store((typist.acts || self.sessions.acting().is_some()).into(), Relaxed);
         REPORT.free.store(self.arena.free() as u32, Relaxed);
         REPORT.is_locked.store(self.shell.is_locked().into(), Relaxed);
+        REPORT.now.store(millis(Instant::now()), Relaxed);
     }
 }
 
