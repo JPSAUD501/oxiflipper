@@ -177,7 +177,8 @@ class Turn:
 
 class Signals(Trial):
     def __init__(self, firmware: Path, emulator: Path):
-        super().__init__(firmware, emulator)
+        # A cable has 5 V of its own, so nobody would see them go off.
+        super().__init__(firmware, emulator, "--unplugged")
         self.right = True
         self.trace = Path(os.environ["OXIFLIPPER_TIMER_TRACE"])
 
@@ -401,13 +402,19 @@ class Signals(Trial):
         self.ask("qom-set /machine/rfid tag none")
 
     def hear_talking_keys(self) -> None:
-        for kind, *data in (("cyfral", "A1", "B2"), ("metakom", "C3", "55", "33", "0F")):
-            text = self.key(kind, *data)
-            round_ = [int(word) for word in re.search(r"^wave (.*)$", text, re.M)[1].split(",")]
-            now = self.pass_time(200)
+        for name, wanted, sent in talking_keys():
+            before = self.report()
+            round_ = joined(sent)
+            # It goes round and round, so its end and its start are one pulse.
+            if (round_[0] > 0) == (round_[-1] > 0):
+                round_[0] += round_.pop()
+            self.give("ibutton", "key", "type wave\nwave " + ",".join(f"{pulse:+d}" for pulse in round_) + "\n")
+            now = self.pass_time(400)
             heard = [pulse for pulse in now.heard(max(0, now.heard_length - HEARD)) if pulse][-2 * len(round_) - 1 : -1]
             off = off_round(heard, round_)
-            self.tell(f"a key of {kind}, twice around", off is not None and off <= 1, f"off by {off} us")
+            self.tell(f"{name}, twice around", off is not None and off <= 1, f"off by {off} us")
+            said = re.sub(r"[][, ]+", " ", now.said(before.said_length)).strip()
+            self.tell("the decoder knows it", said == wanted, said)
         self.ask("qom-set /machine/ibutton key none")
 
     def key(self, kind: str, *data: str) -> str:
@@ -419,17 +426,46 @@ class Signals(Trial):
     # ------------------------------------------------------------------ 1-Wire
 
     def ask_a_key(self) -> None:
-        for number in ("01 23 45 67 89 AB CD", "01 00 00 00 00 00 00", "01 FF FF FF FF FF FF"):
-            rom = re.search(r"^rom (.*)$", self.key("ds1990", *number.split()), re.M)[1].upper()
+        for name, fields in golden("ibutton/files"):
+            fields = dict(fields)
+            if fields.get("saved") != "the same" or fields.get("manufacturer") != "Dallas" or name.startswith("the "):
+                continue
+            text = fields["file"].strip('"').encode().decode("unicode_escape")
+            file = Path(self.scratch.name) / "key.ibtn"
+            file.write_text(text)
+            self.key(str(file))
+            rom = re.search(r"^Rom Data: (.*)$", text, re.M)[1]
+            memory = bytes.fromhex(found[1]) if (found := re.search(r"^(?:Sram|Eeprom) Data: (.*)$", text, re.M)) else b""
+            self.reads(name, rom, memory, 2)
+        memory = bytes(at * at >> 3 & 0xFF for at in range(8192))
+        text = self.key("ds1996", *"0C 12 34 56 78 9A BC".split())
+        lines = [line for line in text.splitlines() if not line.startswith("mem ")]
+        lines += [f"mem {memory[at : at + 32].hex(' ')}" for at in range(0, len(memory), 32)]
+        self.give("ibutton", "key", "\n".join(lines) + "\n")
+        self.reads("a DS1996", "0C 12 34 56 78 9A BC 05", memory, 1)
+        for blank, wanted in (("rw1990.1", "Rw1990_1"), ("rw1990.2", "Rw1990_2"), ("tm2004", "Tm2004"), ("tm01x", "Tm01x")):
+            self.key(blank)
             _, said = self.ok()
-            self.tell(f"the number of a DS1990A, {rom}", said.strip() == f"true {rom}", said.strip())
+            _, _, written, after, _ = said.splitlines()
+            self.tell(f"a {blank} takes a number, beside the longest page", written == f"Some(As({wanted}))", written)
+            self.tell("and has it", after.startswith("[01, 12, 34, 56, 78, 9A, BC, 3D]"), after)
         self.ask("qom-set /machine/ibutton key none")
         _, said = self.ok()
-        self.tell("nobody there", said.startswith("false"), said.strip())
+        self.tell("nobody there", said.startswith("Nothing"), said.splitlines()[0])
+
+    def reads(self, name: str, rom: str, memory: bytes, times: int) -> None:
+        """The other side reads it so many times, the second one beside the longest page."""
+        wanted = f"[{rom.replace(' ', ', ')}] {sum(at * byte for at, byte in enumerate(memory, 1)) & 0xFFFF_FFFF} "
+        _, said = self.ok()
+        first, fed, *second, unfed = said.splitlines()
+        self.tell(f"{name} and its {len(memory)} bytes", first.startswith(wanted), first)
+        self.tell("it had 5 V, and has none after", fed == "5 V: FromBattery" and unfed.startswith("5 V: Off"), unfed)
+        self.tell("the same beside the longest page", len(second) == times - 1 and all(
+            line.startswith(wanted) for line in second), *second)
 
     def be_a_key(self) -> None:
-        number = 0x8967_4523_0123_4501
-        wanted = [number >> bit & 1 for bit in range(64)]
+        number = bytes.fromhex("0C 12 34 56 78 9A BC 05") + bytes(at * 7 & 0xFF for at in range(32))
+        wanted = [byte >> bit & 1 for byte in number for bit in range(8)]
 
         def write(byte: int, one: int, zero: int, slot: int, gap: int) -> Pulses:
             row: Pulses = []
@@ -437,6 +473,8 @@ class Signals(Trial):
                 row += [-one, slot - one + gap] if byte >> bit & 1 else [-zero, max(slot - zero, 0) + gap]
             return row
 
+        self.touch("ok")
+        self.pass_time(100)
         # The shortest and the longest that a reader may take: a reset, a one, a zero, and the start of a bit it reads. Then
         # one at overdrive speed, with the times of upstream's own, which looks at a bit 2 us after it pulled the wire.
         fast = [100, -480, 480, *write(0x3C, 6, 60, 60, 10)]
@@ -445,10 +483,15 @@ class Signals(Trial):
             ("a slow one", [100], 960, 480, 15, 120, 60, 10, 15, 68),
             ("one at overdrive speed", fast, 70, 49, 1, 8, 9, 1, 2, 9),
         ):
-            line = [*before, -reset, rest, *write(0x33, one, zero, slot, gap)]
-            first = len(line)
-            for _ in wanted:
-                line += [-one, slot - one + gap]
+            line = [*before, -reset, rest]
+            bits = []
+            # Its number, and then its memory from the start on.
+            for command, count in (([0x33], 64), ([0xF0, 0, 0], len(wanted) - 64)):
+                for byte in command:
+                    line += write(byte, one, zero, slot, gap)
+                for _ in range(count):
+                    bits.append(len(line))
+                    line += [-one, slot - one + gap]
             start = self.report()
             self.give("ibutton", "line", ",".join(map(str, line)))
             while (said := self.look_at("ibutton", "line")) == "busy":
@@ -461,14 +504,14 @@ class Signals(Trial):
             self.tell(f"{words} is told that it is there",
                       len(here) == 1 and here[0][0] <= at_reset + presence < here[0][1],
                       ", ".join(f"after {low - at_reset:.1f} us, for {high - low:.1f} us" for low, high in here))
-            at, read, latest, shortest = sum(map(abs, line[:first])), [], 0.0, 1e9
-            for low, high in zip(line[first::2], line[first + 1 :: 2], strict=True):
+            read, latest, shortest = [], 0.0, 1e9
+            for first in bits:
+                at, low, high = sum(map(abs, line[:first])), line[first], line[first + 1]
                 mine = [pull for pull in pulls if at <= pull[0] < at + abs(low) + high]
                 read.append(0 if any(pull[0] <= at + look < pull[1] for pull in mine) else 1)
                 for pull in mine:
                     latest, shortest = max(latest, pull[0] - at), min(shortest, pull[1] - at)
-                at += abs(low) + high
-            self.tell(f"{words} reads its number", read == wanted,
+            self.tell(f"{words} reads its number and 32 bytes", read == wanted,
                       f"it pulls {latest:.1f} us after the reader at the latest, and until {shortest:.1f} us at least")
 
     # ----------------------------------------------------------------- sending
@@ -608,19 +651,29 @@ class Signals(Trial):
             self.judge(f"pulses from {shortest} us, in waves of the field", played, made(4000, shortest, span), 4, "us")
 
     def be_a_key_that_talks(self) -> None:
-        _, said = self.ok()
-        self.tell("it was sent", said.strip() == "true", said.strip())
-        turns = self.played(1)
-        self.judge_time(turns[:-1], 1000 / BEATS)
-        played = [part for turn in turns for part in turn.level(2, False)]
-        self.judge("the contact", played, [pulse * BEATS for pulse in made(2000, 38, 200)], 0, "beats", is_low_at_rest=False)
+        sent = {name: joined(pulses) for name, _, pulses in talking_keys()}
+        for page in ("no page", "a long page"):
+            for name, wanted in (("pulses", made(2000, 38, 200)), ("Cyfral 1234", sent["Cyfral 1234"] * 50),
+                                 ("Metakom 12355678", sent["Metakom 12355678"] * 50)):
+                _, said = self.ok()
+                is_out, waits = said.split()
+                self.tell(f"{name} beside {page}, which keeps the others waiting for {int(waits) / 1000:.1f} ms",
+                          is_out == "true", said.strip())
+                turns = self.played(1)
+                self.judge_time(turns[:-1], 1000 / BEATS)
+                played = [part for turn in turns for part in turn.level(2, False)]
+                self.judge("the contact", played, [pulse * BEATS for pulse in wanted], 0, "beats", is_low_at_rest=False)
 
     def stop_halfway(self) -> None:
         parts = ("infrared", "Sub-GHz", "writing a card", "being a card", "a key that talks", "a key of 1-Wire",
-                 "a source that is late")
+                 "asking a key of 1-Wire", "a source that is late")
         for part in parts:
             _, said = self.ok()
-            self.tell(f"{part}: it stops, and all is at rest", said.strip() == "true", said.strip())
+            *fed, stopped = said.splitlines()
+            self.tell(f"{part}: it stops, and all is at rest", stopped == "true", said.strip())
+            if fed:
+                self.tell("the 5 V stay on for the person who turned them on, and only until that one turns them off",
+                          fed[0] == "5 V: FromBattery" and fed[1].startswith("5 V: Off"), " and ".join(fed))
 
     PARTS = {
         "hear-infrared": hear_infrared,
@@ -652,6 +705,16 @@ class Signals(Trial):
                 self.touch("right")
                 self.until(lambda report, number=number: report.trial == number + 1, "the next trial")
         self.check()
+
+
+def talking_keys() -> Iterator[tuple[str, str, Pulses]]:
+    """The keys that say their number by themselves: which one, what a decoder makes of it, and the pulses of one round."""
+    parts = {name: dict(fields) for name, fields in golden("ibutton/signals")}
+    for name, fields in parts.items():
+        heard = parts.get(f"{name}, as it is sent", {}).get("heard")
+        if "sent" in fields and heard and heard != "nothing":
+            kind, number = heard.split()
+            yield name, f"{kind} {bytes.fromhex(number).hex(' ').upper()}", unpack(fields["sent"])
 
 
 def with_highest_bit(message: str) -> str:

@@ -12,11 +12,13 @@
 
 #![expect(dead_code, unused_imports, reason = "no service sends or hears yet")]
 
-use core::{cell::Cell, sync::atomic::AtomicU32, task::Context};
+use core::{cell::Cell, mem, sync::atomic::AtomicU32, task::Context};
 
 use embassy_stm32::{
     Peri, PeripheralType,
+    dma::{Channel, Request, Transfer, TransferOptions},
     gpio::{Flex, Level, Pin, Speed},
+    pac::common::{RW, Reg},
     peripherals::{DMA2_CH1, DMA2_CH2, PA2},
     rcc::{self, RccPeripheral},
 };
@@ -79,9 +81,18 @@ pub struct Dma<'b> {
     pub rings: Rings<'b>,
 }
 
-impl Dma<'_> {
-    fn reborrow(&mut self) -> Dma<'_> {
+impl<'b> Dma<'b> {
+    pub(crate) fn reborrow(&mut self) -> Dma<'_> {
         Dma { first: self.first.reborrow(), second: self.second.reborrow(), rings: self.rings.reborrow() }
+    }
+
+    /// # Safety
+    ///
+    /// Only one of the two is used at a time.
+    pub(crate) unsafe fn clone_unchecked(&self) -> Self {
+        // SAFETY: the caller sees to it.
+        let (first, second) = unsafe { (self.first.clone_unchecked(), self.second.clone_unchecked()) };
+        Self { first, second, rings: Rings { ..self.rings } }
     }
 }
 
@@ -107,10 +118,8 @@ impl<'b> Lane<'b> {
         if self.is_taken.replace(true) {
             return None;
         }
-        let Dma { first, second, rings } = &self.dma;
         // SAFETY: nobody else has them while this is taken, and the caller sees to it that they are free after it.
-        let (first, second) = unsafe { (first.clone_unchecked(), second.clone_unchecked()) };
-        Some((Dma { first, second, rings: Rings { ..*rings } }, Taken(self)))
+        Some((unsafe { self.dma.clone_unchecked() }, Taken(self)))
     }
 
     /// Wakes that one when it is free again.
@@ -131,6 +140,43 @@ impl Drop for Taken<'_> {
 /// The task is woken then, or before if something else wakes it.
 fn wake_after(cx: &Context<'_>, time: Duration) {
     embassy_time_driver::schedule_wake((Instant::now() + time).as_ticks(), cx.waker());
+}
+
+/// # Safety
+///
+/// Only for whoever has the memory, which has to be there for as long as DMA goes on, and for a register that is written
+/// in this way.
+unsafe fn write<'b>(
+    mut channel: Channel<'b>,
+    request: Request,
+    from: &'b [AtomicU32],
+    to: Reg<u32, RW>,
+    options: TransferOptions,
+) -> Transfer<'b> {
+    let from: *const [u32] = core::ptr::slice_from_raw_parts(from.as_ptr().cast(), from.len());
+    // SAFETY: the caller sees to it. The transfer has the channel itself and no reference to the variable, which ends here.
+    unsafe {
+        let transfer = channel.write_raw(request, from, to.as_ptr(), options);
+        mem::transmute::<Transfer<'_>, Transfer<'b>>(transfer)
+    }
+}
+
+/// # Safety
+///
+/// As with [`write`], for a register that loses nothing when it is read.
+unsafe fn read<'b>(
+    mut channel: Channel<'b>,
+    request: Request,
+    from: Reg<u32, RW>,
+    to: &'b [AtomicU32],
+    options: TransferOptions,
+) -> Transfer<'b> {
+    let to: *mut [u32] = core::ptr::slice_from_raw_parts_mut(to.as_ptr().cast_mut().cast(), to.len());
+    // SAFETY: as there, and an atomic number can be written to.
+    unsafe {
+        let transfer = channel.read_raw(request, from.as_ptr(), to, options);
+        mem::transmute::<Transfer<'_>, Transfer<'b>>(transfer)
+    }
 }
 
 /// A timer that starts from nothing, and is off again when this is dropped.

@@ -39,12 +39,16 @@ use embassy_time::{Instant, Timer};
 use oxiflipper_design::{
     Action, Canvas, Content, Details, Fact, Frame, Key, Line, Moment, Page, Scroll, Touch, Turn, View,
 };
-use oxiflipper_edges::{Heard, Hold, Slot};
+use oxiflipper_edges::Heard;
 use oxiflipper_files::Writer;
+use oxiflipper_header::State as FiveVolts;
+use oxiflipper_ibutton::{
+    self as touch, Dallas, Host, Job, LARGEST, Memory, Model, Reading, Rom, Slave, Slot, Writing,
+};
 use oxiflipper_infrared::{Decoder, Found};
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
-use oxiflipper_ports::{self as port, Listening, Permit, Sender, Stop, Unsent};
-use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse, Source};
+use oxiflipper_ports::{self as port, Answering, Contact as _, Listening, Permit, Sender, Stop, Unsent, contact::Pull};
+use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_subghz::{Receiver, Selection};
 use panic_probe as _;
 
@@ -66,6 +70,8 @@ mod display;
 mod feedback;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/gauge.rs"]
+mod gauge;
 #[path = "../src/header/mod.rs"]
 mod header;
 #[path = "../src/held.rs"]
@@ -80,6 +86,8 @@ mod light;
 mod log;
 #[path = "../src/ports/mod.rs"]
 mod ports;
+#[path = "../src/power.rs"]
+mod power;
 #[path = "../src/random.rs"]
 mod random;
 #[path = "../src/restart.rs"]
@@ -111,9 +119,11 @@ mod watch;
 
 use bench::Bench;
 use board::Board;
+use header::five_volts;
 use interrupts::Interrupts;
 use keys::Keys;
 use ports::{
+    contact::IButton,
     ear::InfraredEar,
     emitter::{InfraredLight, Lamp},
 };
@@ -195,6 +205,7 @@ fn main() -> ! {
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
     let panel = board.identity.panel;
+    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(draw(board.display, panel, &shared.display_and_card)));
     tasks.spawn(defmt::unwrap!(carry(&shared.display_and_card)));
     tasks.spawn(defmt::unwrap!(press(board.keys)));
@@ -332,6 +343,7 @@ async fn try_all(bench: &'static Turns<Bench>, header: &'static Turns<HeaderPins
     let rings = &mut rings!(512);
     // Hearing a card that turns the phase of its field fills them the fastest.
     let large = &mut rings!(1024);
+    let memory = defmt::unwrap!(cortex_m::singleton!(: Memory = [0; LARGEST]));
     for trial in 1..=u32::MAX {
         REPORT.trial.store(trial, Relaxed);
         let work = async {
@@ -342,21 +354,22 @@ async fn try_all(bench: &'static Turns<Bench>, header: &'static Turns<HeaderPins
                 4 => hear_a_card(bench, large, rfid::Frequency::Whole).await,
                 5 => hear_a_card(bench, large, rfid::Frequency::Half).await,
                 6 => hear_a_key(bench, rings).await,
-                7 => ask_a_key(bench).await,
-                8 => be_a_key(bench).await,
+                7 => ask_a_key(bench, rings, memory).await,
+                8 => be_a_key(bench, rings, memory).await,
                 9 => find_a_reader(bench).await,
                 10 => send_infrared(bench, &mut pins, rings).await,
                 11 => send_subghz(bench, rings).await,
                 12 => write_a_card(bench, rings).await,
                 13 => be_a_card(bench, rings).await,
                 14 => be_a_key_that_talks(bench, rings).await,
-                15 => stop_halfway(bench, &mut pins, rings).await,
+                15 => stop_halfway(bench, &mut pins, rings, memory).await,
                 16 => learn_and_send(bench, &mut pins, rings).await,
                 _ => core::future::pending().await,
             }
         };
         // Whatever it is at, the next key ends it.
         select(join(work, core::future::pending::<()>()), RIGHT.wait()).await;
+        LETTERS.store(0, Relaxed);
         say_what_is_not_at_rest();
     }
 }
@@ -394,6 +407,22 @@ macro_rules! ear {
             comparator: $bench.rfid_comparator.reborrow(),
             pin: $bench.rfid_in.reborrow(),
         }
+    };
+}
+
+macro_rules! ibutton {
+    ($bench:expr, $rings:expr) => {
+        IButton::new(
+            ibutton::Wire {
+                contact: $bench.ibutton.reborrow(),
+                line: $bench.line_14.reborrow(),
+                edge: &mut $bench.line_14_interrupt,
+                timer: $bench.timer_1.reborrow(),
+                alarm: &mut $bench.timer_1_round,
+                pull: $bench.nfc_or_rfid.reborrow(),
+            },
+            ear!($bench, $rings),
+        )
     };
 }
 
@@ -585,108 +614,132 @@ async fn hear_subghz(bench: &mut Bench, rings: &mut Rings<'static>) {
     }
 }
 
+/// In microseconds. A card never stops, so this is when there is none.
+const NO_CARD: u32 = 50_000;
+
 /// A field that the person asked for with the key that began this.
 async fn hear_a_card(bench: &mut Bench, rings: &mut Rings<'static>, frequency: rfid::Frequency) {
     OK.wait().await;
     let _field = field!(bench, frequency);
-    let mut listener = ear!(bench, rings).listen().await;
+    let mut listener = ear!(bench, rings).listen(NO_CARD);
     loop {
         note(listener.hear().await);
     }
 }
 
 async fn hear_a_key(bench: &mut Bench, rings: &mut Rings<'static>) {
-    let mut talker =
-        ibutton::Talker::new(ear!(bench, rings), bench.ibutton.reborrow(), bench.nfc_or_rfid.reborrow()).await;
+    let mut contact = ibutton!(bench, rings);
+    let mut listening = Listening::new(contact.ear(), 5_000);
+    let mut decoder = touch::Decoder::new();
+    let mut pulses = [Pulse::low(0); 32];
+    let mut last = None;
     loop {
-        note(talker.hear().await);
+        let heard = listening.hear(&mut pulses).await;
+        note_all(heard, &pulses);
+        match heard {
+            port::Heard::Pulses(count) => {
+                for key in pulses[..count].iter().filter_map(|pulse| decoder.feed(*pulse)) {
+                    if last.replace(key) != Some(key) {
+                        say(format_args!("{} {:02X?}\n", key.protocol().name(), key.bytes()));
+                    }
+                }
+            }
+            port::Heard::Silence => {}
+            port::Heard::Lost => decoder.reset(),
+        }
     }
 }
 
-/// The times of upstream for a 1-Wire bus, in `one_wire_host.c`.
-const RESET: Slot = Slot { low: 480, look: Some(70), rest: 410 };
-const ONE: Slot = Slot { low: 9, look: None, rest: 64 };
-const ZERO: Slot = Slot { low: 64, look: None, rest: 14 };
-const READ: Slot = Slot { low: 9, look: Some(9), rest: 55 };
-const READ_ROM: u8 = 0x33;
-const OVERDRIVE_SKIP_ROM: u8 = 0x3c;
+/// Carries out all of the job.
+async fn talk<J: Job>(contact: &mut IButton<'_>, host: &mut Host<J>) {
+    while let Some(Slot { low, look, rest }) = host.slot() {
+        let is_high = contact.pull(Pull { low, look, rest }).await;
+        host.saw(if is_high { Level::High } else { Level::Low });
+    }
+}
 
-async fn ask_a_key(bench: &mut Bench) {
+async fn read_and_say(contact: &mut IButton<'_>, memory: &mut Memory) -> touch::Found {
+    memory.fill(0);
+    let before = Instant::now();
+    let mut host = Host::new(Reading::new(memory));
+    talk(contact, &mut host).await;
+    let found = *defmt::unwrap!(host.outcome());
+    let millis = before.elapsed().as_millis();
+    let sum = (1..).zip(memory.iter()).fold(0_u32, |sum, (at, byte)| sum.wrapping_add(at * u32::from(*byte)));
+    match found {
+        touch::Found::Whole(Dallas { rom, .. }) => say(format_args!("{:02X?} {sum}", rom.0)),
+        found => say(format_args!("{found:?} {sum}")),
+    }
+    say(format_args!(" in {millis} ms, others wait for {} us\n", REPORT.longest.swap(0, Relaxed)));
+    found
+}
+
+/// What a new blank has, and what it gets.
+const BLANK: Rom = Rom([1, 0, 0, 0, 0, 0, 0, 0x3D]);
+const NUMBER: Rom = Rom([1, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0x3D]);
+
+/// Reads the key that is there each time that OK is pressed. When it is not a large one, it reads it once more beside the
+/// longest page. A blank gets a number there.
+async fn ask_a_key(bench: &mut Bench, rings: &mut Rings<'static>, memory: &mut Memory) {
     loop {
         OK.wait().await;
-        let mut host = ibutton::Host::new(bench.ibutton.reborrow());
-        let is_there = !host.slot(RESET).await;
-        for bit in 0..8 {
-            host.slot(if READ_ROM >> bit & 1 == 1 { ONE } else { ZERO }).await;
+        {
+            let mut contact = ibutton!(bench, rings);
+            let found = read_and_say(&mut contact, memory).await;
+            say(format_args!("5 V: {:?}\n", five_volts::state()));
+            if !matches!(found, touch::Found::Whole(Dallas { model: Model::Ds1996, .. })) {
+                LETTERS.store(PAGE.len() as u32, Relaxed);
+                if matches!(found, touch::Found::Whole(Dallas { rom: BLANK, .. })) {
+                    let mut host = Host::new(Writing::new(NUMBER, Model::Ds1990.blanks()));
+                    talk(&mut contact, &mut host).await;
+                    say(format_args!("{:?}\n", host.outcome()));
+                }
+                REPORT.longest.store(0, Relaxed);
+                read_and_say(&mut contact, memory).await;
+                LETTERS.store(0, Relaxed);
+            }
         }
-        let mut rom = [0; 8];
-        for bit in 0..64 {
-            rom[bit / 8] |= u8::from(host.slot(READ).await) << (bit % 8);
-        }
-        say(format_args!("{is_there}"));
-        rom.iter().for_each(|byte| say(format_args!(" {byte:02X}")));
-        say(format_args!("\n"));
+        say_when_they_are_off().await;
         REPORT.done.fetch_add(1, Relaxed);
     }
 }
 
-/// A key that says one number, at overdrive speed too when it is told to. The protocols have the whole ones.
-struct Number {
-    bits: u64,
-    /// How many bits of the command came, and then of the answer. None before a reset.
-    at: Option<u8>,
-    command: u8,
-    is_fast: bool,
-}
-
-impl Number {
-    const fn new(bits: u64) -> Self {
-        Self { bits, at: None, command: 0, is_fast: false }
+async fn say_when_they_are_off() {
+    let before = Instant::now();
+    while five_volts::state() != FiveVolts::Off && before.elapsed().as_secs() < 5 {
+        Timer::after_millis(1).await;
     }
+    say(format_args!("5 V: {:?} after {} ms\n", five_volts::state(), before.elapsed().as_millis()));
 }
 
-impl oxiflipper_edges::Key for Number {
+/// A key as the port wants it.
+struct Emulated<'a>(Slave<'a>);
+
+impl Answering for Emulated<'_> {
     fn answer(&self) -> Option<u32> {
-        let bit = self.at?.checked_sub(8).filter(|bit| *bit < 64 && self.command == READ_ROM)?;
-        (self.bits >> bit & 1 == 0).then_some(if self.is_fast { 3 } else { 30 })
+        oxiflipper_edges::Key::answer(&self.0)
     }
 
-    fn rose(&mut self, low: u32) -> Option<Hold> {
-        if low >= if self.is_fast { 48 } else { 400 } {
-            self.is_fast &= low <= 80;
-            self.at = None;
-            return Some(if self.is_fast { Hold { after: 2, low: 10 } } else { Hold { after: 20, low: 100 } });
-        }
-        // The first time that the wire falls after a reset is the key itself.
-        let at = self.at.map_or(0, |at| (at + 1).min(72));
-        if (1..=8).contains(&at) {
-            let bit = low <= if self.is_fast { 2 } else { 20 };
-            self.command = self.command >> 1 | u8::from(bit) << 7;
-            self.is_fast |= at == 8 && self.command == OVERDRIVE_SKIP_ROM;
-        }
-        self.at = Some(at);
-        None
+    fn rose(&mut self, low: u32) -> Option<(u32, u32)> {
+        oxiflipper_edges::Key::rose(&mut self.0, low).map(|hold| (hold.after, hold.low))
     }
 
     fn is_fast(&self) -> bool {
-        self.is_fast
+        oxiflipper_edges::Key::is_fast(&self.0)
     }
 }
 
-async fn be_a_key(bench: &mut Bench) {
-    let mut key = Number::new(0x8967_4523_0123_4501);
-    ibutton::be_key(wire(bench), &mut key).await;
+/// The one that knows overdrive speed.
+fn a_ds1996(memory: &mut Memory) -> Emulated<'_> {
+    (0_u8..).zip(memory.iter_mut().take(256)).for_each(|(at, place)| *place = at.wrapping_mul(7));
+    let key = Dallas::of(Rom([0x0C, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0x05]));
+    Emulated(defmt::unwrap!(Slave::new(key, memory)))
 }
 
-fn wire(bench: &mut Bench) -> ibutton::Wire<'_> {
-    ibutton::Wire {
-        contact: bench.ibutton.reborrow(),
-        line: bench.line_14.reborrow(),
-        edge: &mut bench.line_14_interrupt,
-        timer: bench.timer_1.reborrow(),
-        alarm: &mut bench.timer_1_round,
-        pull: bench.nfc_or_rfid.reborrow(),
-    }
+async fn be_a_key(bench: &mut Bench, rings: &mut Rings<'static>, memory: &mut Memory) {
+    let permit = pressed().await;
+    LETTERS.store(PAGE.len() as u32, Relaxed);
+    ibutton!(bench, rings).be(&permit, &mut a_ds1996(memory)).await;
 }
 
 async fn find_a_reader(bench: &mut Bench) {
@@ -747,13 +800,7 @@ async fn send(light: &mut InfraredLight<'_>, permit: &Pressed, carrier: Carrier,
 
 macro_rules! light {
     ($bench:expr, $pins:expr, $lane:expr, $lamp:expr) => {
-        InfraredLight::new(
-            $bench.timer_1.reborrow(),
-            &mut $bench.infrared_out,
-            Some($pins.a7.reborrow()),
-            $lane,
-            $lamp,
-        )
+        InfraredLight::new($bench.timer_1.reborrow(), &mut $bench.infrared_out, Some($pins.a7.reborrow()), $lane, $lamp)
     };
 }
 
@@ -850,23 +897,39 @@ async fn be_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
     }
 }
 
+/// Letters of a page that keeps the others waiting for nearly as long as a signal can stand.
+const A_LONG_PAGE: u32 = 2100;
+
+/// Some pulses, and then two keys fifty times each. All of it once more beside a long page.
 async fn be_a_key_that_talks(bench: &mut Bench, rings: &mut Rings<'static>) {
-    OK.wait().await;
-    let sent = ibutton::talk(
-        bench.timer_1.reborrow(),
-        dma!(bench, rings),
-        bench.ibutton.reborrow(),
-        bench.nfc_or_rfid.reborrow(),
-        &mut Pulses::new(2000, 38, 200),
-    )
-    .await;
-    judge(sent.is_ok());
+    for letters in [0, A_LONG_PAGE] {
+        LETTERS.store(letters, Relaxed);
+        REPORT.longest.store(0, Relaxed);
+        let mut contact = ibutton!(bench, rings);
+        say_pulses(&mut contact, &mut Pulses::new(2000, 38, 200)).await;
+        say_pulses(&mut contact, &mut fifty(touch::Cyfral([0x12, 0x34]).encoder())).await;
+        say_pulses(&mut contact, &mut fifty(touch::Metakom([0x12, 0x35, 0x56, 0x78]).encoder())).await;
+    }
+}
+
+fn fifty(encoder: impl Encoder) -> impl Iterator<Item = Pulse> {
+    let mut left = 50;
+    Repeat::new(encoder, 1, move || {
+        left -= 1;
+        left > 0
+    })
+}
+
+async fn say_pulses(contact: &mut IButton<'_>, pulses: &mut impl Iterator<Item = Pulse>) {
+    let sent = contact.talk(&pressed().await, pulses).await;
+    say(format_args!("{} {}\n", sent.is_ok(), REPORT.longest.load(Relaxed)));
+    REPORT.done.fetch_add(1, Relaxed);
 }
 
 /// Every one that sends, and a source that comes too late.
-async fn stop_halfway(bench: &mut Bench, pins: &mut HeaderPins, rings: &mut Rings<'static>) {
+async fn stop_halfway(bench: &mut Bench, pins: &mut HeaderPins, rings: &mut Rings<'static>, memory: &mut Memory) {
     const MANY: Pulses = Pulses::new(100_000, 100, 900);
-    for part in 0..7 {
+    for part in 0..8 {
         OK.wait().await;
         // It is dropped at another moment each time, in a pulse or between two.
         let stop = Timer::after_micros(20_000 + 370 * part);
@@ -885,14 +948,19 @@ async fn stop_halfway(bench: &mut Bench, pins: &mut HeaderPins, rings: &mut Ring
                 is_dropped(field.write(dma!(bench, rings), &mut { MANY }), stop).await
             }
             3 => is_dropped(rfid::be_card(coil!(bench), dma!(bench, rings), &mut { MANY }), stop).await,
-            4 => {
-                let (timer, contact) = (bench.timer_1.reborrow(), bench.ibutton.reborrow());
-                let pull = bench.nfc_or_rfid.reborrow();
-                is_dropped(ibutton::talk(timer, dma!(bench, rings), contact, pull, &mut { MANY }), stop).await
-            }
-            5 => {
-                let mut key = Number::new(0);
-                is_dropped(ibutton::be_key(wire(bench), &mut key), stop).await
+            4 => is_dropped(ibutton!(bench, rings).talk(&Pressed, &mut { MANY }), stop).await,
+            5 => is_dropped(ibutton!(bench, rings).be(&Pressed, &mut a_ds1996(memory)), stop).await,
+            6 => {
+                // The person had turned the 5 V on before.
+                five_volts::switch(true);
+                let mut contact = ibutton!(bench, rings);
+                let reset_after_reset = async {
+                    loop {
+                        contact.pull(Pull { low: 480, look: Some(70), rest: 410 }).await;
+                    }
+                };
+                // Long enough for the 5 V to come, and then at any moment of a slot.
+                is_dropped(reset_after_reset, Timer::after_micros(600_000 + 370 * part)).await
             }
             _ => {
                 let mut sender = sender!(bench, rings);
@@ -903,6 +971,12 @@ async fn stop_halfway(bench: &mut Bench, pins: &mut HeaderPins, rings: &mut Ring
             }
         };
         say_what_is_not_at_rest();
+        if part == 6 {
+            Timer::after_millis(200).await;
+            say(format_args!("5 V: {:?}\n", five_volts::state()));
+            five_volts::switch(false);
+            say_when_they_are_off().await;
+        }
         judge(was_dropped);
     }
 }

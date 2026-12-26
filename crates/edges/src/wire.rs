@@ -16,36 +16,31 @@ pub struct Slot {
     pub rest: u32,
 }
 
-/// One thing that a slot does to the wire.
+/// A slot as numbers of a timer that counts microseconds and starts when the wire is pulled. At each one something is
+/// done without the core, so none of them is late, whatever the core is at.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Step {
-    Pull,
-    LetGo,
-    Look,
+pub struct Course {
+    pub let_go: u16,
+    pub look: u16,
+    /// The timer stops here.
+    pub end: u16,
+    /// What is left of the rest by then, in microseconds. No timer is needed for it, because more does no harm.
+    pub left: u32,
 }
 
 impl Slot {
-    /// The longest that no interrupt may come. It is the limit for all of the firmware.
-    pub const ALONE: u32 = 20;
+    /// The longest part of a slot that a timer counts. A key takes a wire that is low for much less as one that lost its
+    /// reader, so no slot pulls it for longer.
+    pub const LONGEST: u32 = 20_000;
 
-    /// What to do, and when, counted from the first of them.
-    pub fn steps(self) -> impl Iterator<Item = (u32, Step)> {
-        let pull = (self.low > 0).then_some([(0, Step::Pull), (self.low, Step::LetGo)]);
-        let look = self.look.map(|look| (self.low + look, Step::Look));
-        pull.into_iter().flatten().chain(look)
-    }
-
-    /// From when on no interrupt may come until the last step is done, if there is any such time.
-    ///
-    /// The low of a one has to be exact, and so has the look. A longer low has room for an interrupt or two, and so has
-    /// the time before a look that comes late, as the one after a reset.
-    pub const fn alone(&self) -> Option<u32> {
-        let end = match self.look {
-            Some(look) => self.low + look,
-            None if self.low <= Self::ALONE => self.low,
-            None => return None,
-        };
-        Some(end.saturating_sub(Self::ALONE))
+    /// Every slot goes through all of it. One that does not pull lets go of a wire that is high already, and what is seen
+    /// at a look that nobody asked for is forgotten.
+    pub fn course(self) -> Course {
+        // A timer does nothing at zero, and no two of them may be at once.
+        let part = |time: u32| time.clamp(1, Self::LONGEST) as u16;
+        let let_go = part(self.low);
+        let look = let_go + part(self.look.unwrap_or_default());
+        Course { let_go, look, end: look + part(self.rest), left: self.rest.saturating_sub(Self::LONGEST) }
     }
 }
 

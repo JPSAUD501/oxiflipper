@@ -2333,6 +2333,7 @@ dependencies = [
  "oxiflipper-firmware-modules",
  "oxiflipper-header",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-kit",
  "oxiflipper-modules",

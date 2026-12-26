@@ -17,6 +17,7 @@
 
 mod card;
 mod clock;
+pub mod contact;
 mod ear;
 mod emitter;
 mod person;
@@ -26,6 +27,7 @@ mod waker;
 
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, serve};
 pub use clock::Clock;
+pub use contact::{Answering, Contact};
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Piece, Sender, Unsent};
 pub use person::{Battery, Charge, Person, Random};

@@ -29,7 +29,7 @@ pub use left::Left;
 pub use plan::{Entry, Plan};
 pub use queue::{Progress, Queue};
 pub use waves::{Tick, Waves, Width};
-pub use wire::{Action, Contact, Hold, Key, Responder, Slot, Step};
+pub use wire::{Action, Contact, Course, Hold, Key, Responder, Slot};
 
 /// How fast the core and both timers count.
 pub const CLOCK: u32 = 64_000_000;

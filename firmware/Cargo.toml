@@ -61,6 +61,7 @@ oxiflipper-calls.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
+oxiflipper-ibutton = { path = "../protocols/ibutton" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-kit.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
