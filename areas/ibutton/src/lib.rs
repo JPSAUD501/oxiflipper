@@ -558,7 +558,7 @@ impl Ibutton {
         self.screen = match &self.screen {
             Screen::Read { .. } => Screen::Kinds { selected: 0 },
             Screen::Unsure { .. } => Screen::Found { selected: 0 },
-            Screen::Ready | Screen::Using { .. } => self.details(false),
+            Screen::Ready => self.details(false),
             _ => return Change::Stay.into(),
         };
         Change::Opened.into()
@@ -838,7 +838,7 @@ impl Ibutton {
                 Change::Stay
             }
             (Screen::Using { .. }, Found::Asked(now)) => match mem::replace(&mut self.served, now) {
-                0 => Change::Heard(Signal::Attention),
+                0 => Change::Heard(Signal::Done),
                 _ => Change::Stay,
             },
             (_, found) => {
@@ -991,10 +991,9 @@ impl Area for Ibutton {
             (Screen::Naming { .. } | Screen::Bytes { .. }, _) => self.do_type(touch, is_ok, around),
             _ if is_back => self.back(around.settings().language),
             _ if is_ok => self.do_ok(around),
-            (
-                Screen::Read { .. } | Screen::Unsure { .. } | Screen::Ready | Screen::Using { .. },
-                Touch::Press(Button::Down),
-            ) => self.open_more(),
+            (Screen::Read { .. } | Screen::Unsure { .. } | Screen::Ready, Touch::Press(Button::Down)) => {
+                self.open_more()
+            }
             // What came up with a key goes with it.
             (_, Touch::Press(_) | Touch::Repeat(_)) => self.move_to(touch, around),
             _ => Change::Stay.into(),

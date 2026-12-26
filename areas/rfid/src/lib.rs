@@ -643,10 +643,6 @@ impl Area for Rfid {
                     return self.open_screen(Screen::Ways { selected });
                 }
                 Screen::At(Place::Ready) => return self.go(Place::Details),
-                Screen::Use { .. } if self.hand.card().is_some() => {
-                    self.enter(Place::Details);
-                    return Change::Opened.into();
-                }
                 _ => {}
             }
         }

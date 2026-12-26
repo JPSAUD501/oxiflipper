@@ -13,7 +13,8 @@ const THEN_HOLD: Both = Both("Then hold it to the reader", "E encoste no leitor"
 const ON: Both = Both("On", "Ativo");
 const TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
 const READER_HERE: Both = Both("A reader is here", "Tem um leitor");
-const READER_ASKED: Both = Both("A reader asked for it", "Um leitor pediu");
+const READER_READ: Both = Both("It was read", "O leitor leu");
+const TAKE_IT_OFF: Both = Both("Take it off once it opens", "Tire quando abrir");
 
 /// What came out of a reading. The rows are Save, Use and More, in this order.
 pub fn show_found<T: Tag>(tag: &T, selected: usize, to: &mut Shown<'_>, language: Language) {
@@ -51,19 +52,20 @@ pub enum Reader {
     Asked,
 }
 
-/// The device is the card now. Down stops it for the details.
+/// The device is the card now, until Back. No other key ends it, or a thumb that slips would close the gate.
 pub fn show_use(reader: Reader, name: &str, to: &mut Shown<'_>, language: Language) {
-    let (heading, body) = match reader {
-        Reader::Unknown => (ON, TO_READER),
-        Reader::Near => (READER_HERE, HOLD_STILL),
-        Reader::Asked => (READER_ASKED, HOLD_STILL),
+    let (icon, heading, body) = match reader {
+        Reader::Unknown => (Icon::Badge, ON, TO_READER),
+        Reader::Near => (Icon::Badge, READER_HERE, HOLD_STILL),
+        // Nobody but the person knows whether it opened.
+        Reader::Asked => (Icon::Check, READER_READ, TAKE_IT_OFF),
     };
     let message = Message {
-        picture: Picture::Emitting(Icon::Badge),
+        picture: Picture::Emitting(icon),
         heading: heading.of(language),
         body: body.of(language),
         progress: None,
     };
-    let (back, more) = (Some(common::STOP.of(language)), Some(common::DETAILS.of(language)));
-    to.view("use", &View { back, more, ..View::new(Name(name), Content::Message(message)) });
+    let back = Some(common::STOP.of(language));
+    to.view("use", &View { back, ..View::new(Name(name), Content::Message(message)) });
 }

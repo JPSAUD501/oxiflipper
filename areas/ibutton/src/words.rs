@@ -61,7 +61,8 @@ pub(crate) const PRESS_OK: Both = Both("Press OK", "Aperte OK");
 pub(crate) const THEN_HOLD: Both = Both("Then hold it to the reader", "E encoste no leitor");
 pub(crate) const ON: Both = Both("On", "Ativo");
 pub(crate) const HOLD_TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
-pub(crate) const ASKED: Both = Both("A reader asked for it", "Um leitor pediu");
+pub(crate) const READER_READ: Both = Both("It was read", "O leitor leu");
+pub(crate) const TAKE_IT_OFF: Both = Both("Take it off once it opens", "Tire quando abrir");
 
 pub(crate) const MAKER: Both = Both("Maker", "Fabricante");
 pub(crate) const FAMILY: Both = Both("Family", "Família");

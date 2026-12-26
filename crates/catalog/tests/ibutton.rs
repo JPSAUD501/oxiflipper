@@ -359,7 +359,7 @@ fn a_key_is_read_saved_and_used_at_a_reader() {
     assert_eq!(room.pins.borrow().read, [], "it is no key before the person says so");
     port.press(&[Ok]);
     port.wait(300);
-    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.use", "A reader asked for it"));
+    assert_eq!((port.screen().as_str(), port.says().as_str()), ("ibutton.use", "It was read"));
     assert_eq!(room.pins.borrow().read, [GATE]);
     port.press(&[Back]);
     assert_eq!(port.screen(), "ibutton.ready");

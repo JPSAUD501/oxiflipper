@@ -199,11 +199,13 @@ impl Ibutton {
                 to.view("ready", &View { action, more, ..View::new(title, content) });
             }
             Screen::Using { .. } => {
-                let (heading, body) =
-                    if self.served > 0 { (w::ASKED, w::HOLD_STILL) } else { (w::ON, w::HOLD_TO_READER) };
-                let message = message(Picture::Emitting(Icon::Key), sight.say(heading), sight.say(body));
-                let more = Some(sight.say(common::DETAILS));
-                to.view("use", &View { back: stop, more, ..View::new(title, Content::Message(message)) });
+                let (icon, heading, body) = match self.served {
+                    0 => (Icon::Key, w::ON, w::HOLD_TO_READER),
+                    // Nobody but the person knows whether it opened.
+                    _ => (Icon::Check, w::READER_READ, w::TAKE_IT_OFF),
+                };
+                let message = message(Picture::Emitting(icon), sight.say(heading), sight.say(body));
+                to.view("use", &View { back: stop, ..View::new(title, Content::Message(message)) });
             }
             Screen::Details { scroll, .. } => self.show_details(to, sight, scroll),
             Screen::Data { line, window, .. } => {
