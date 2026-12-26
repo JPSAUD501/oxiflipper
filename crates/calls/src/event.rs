@@ -64,6 +64,11 @@ pub enum Event<'a> {
     CardChanged,
     /// What came of the hardware, for [`App::news`](oxiflipper_kit::App::news). It has a [`Told`](crate::Told).
     News(Rest<'a>),
+    /// What is on the card in this file. The app is not open, and nothing but the file is there for it. The answer is what
+    /// [`read_facts`](crate::read_facts) reads.
+    Explain {
+        file: &'a str,
+    },
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).
@@ -100,6 +105,7 @@ crosses_as!(Event<'a> {
     10 => Strokes { from, most },
     11 => CardChanged,
     12 => News(news),
+    13 => Explain { file },
 });
 
 crosses_as!(Answer<'a> {

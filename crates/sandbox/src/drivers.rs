@@ -2,8 +2,11 @@
 
 use core::future::Future;
 
-use oxiflipper_calls::{OnBluetooth, Wired, Writer};
-use oxiflipper_kit::{Part, Refusal};
+use oxiflipper_calls::{NfcRequest, OnBluetooth, Wired, Writer};
+use oxiflipper_kit::{
+    Came, Layer, Part, Refusal,
+    nfc::{Frame, Step},
+};
 
 /// The radios, the readers, the cable and the pins, as whoever has their drivers gives them to an app. The app names what
 /// it wants as a value, and only what it may do, and what can be done at all, gets here.
@@ -17,6 +20,33 @@ pub trait Drivers {
     /// Ends all that the app does with this part, also what it listens to.
     fn stop(&mut self, _part: Part) -> impl Future<Output = ()> {
         async {}
+    }
+
+    /// See [`Hardware::keep_sending`](oxiflipper_kit::Hardware::keep_sending). Whether the next signal takes a key is not to
+    /// know here, only that the display says all that time that it sends.
+    fn keep_sending(&mut self, _part: Part) -> impl Future<Output = Result<(), Refusal>> {
+        async { Err(Refusal::NotPossible) }
+    }
+
+    /// Begins or ends something with cards of 13.56 MHz, or gives what the app has ready. It is never one of the three that
+    /// have a call of their own here.
+    fn nfc(&mut self, _ask: NfcRequest<'_>) -> impl Future<Output = Result<(), Refusal>> {
+        async { Err(Refusal::NotPossible) }
+    }
+
+    /// [`NfcRequest::Exchange`].
+    fn nfc_exchange(
+        &mut self,
+        _layer: Layer,
+        _say: &[u8],
+        _into: &mut [u8],
+    ) -> impl Future<Output = Result<usize, Refusal>> {
+        async { Err(Refusal::NotPossible) }
+    }
+
+    /// [`NfcRequest::Send`] and [`NfcRequest::Reset`]. The step is one that [is done](Came::is_done).
+    fn nfc_step(&mut self, _step: Step<'_>, _into: &mut Frame) -> impl Future<Output = Result<Came, Refusal>> {
+        async { Err(Refusal::NotPossible) }
     }
 
     /// The pins on top, the buses on them and the 5 V.

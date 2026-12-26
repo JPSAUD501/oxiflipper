@@ -19,6 +19,7 @@ mod speaker;
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
     App, Card, Clock, DateTime, Deed, Hours, Language, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
+    nfc,
 };
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
@@ -50,6 +51,12 @@ pub struct Stage<A: App> {
     /// The keys that a game knows to be down.
     held: Vec<Held>,
     said: Vec<Pattern>,
+}
+
+/// What an app says of the card in this file without being opened, as the device asks it after a reading.
+pub fn explain<A: App>(mut slot: Slot, file: &str, language: Language) -> Vec<(String, String)> {
+    slot.give_to(A::ABOUT.folder);
+    World::new(slot, Body::default(), CLOCK, 0, language, Turn::Landscape).explain::<A>(file)
 }
 
 struct Held {
@@ -303,6 +310,21 @@ impl<A: App> Stage<A> {
             change
         });
         is_heard
+    }
+
+    /// A reader says this to the card that the app is, frame by frame, and gets this from it. The app hears of it as it
+    /// does on the device: only what comes after it was chosen.
+    pub fn reader_says(&mut self, frame: &nfc::Frame) -> Option<nfc::Frame> {
+        let mut answer = None;
+        self.change_bench(|bench| answer = bench.hears_reader(frame));
+        let answer = answer?;
+        if let Some(news) = answer.news {
+            self.news(news);
+        }
+        if answer.is_told {
+            self.news(News::Frame(frame));
+        }
+        answer.answer
     }
 
     /// Lets a test plug something in, or change what is there.

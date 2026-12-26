@@ -30,6 +30,7 @@ mod typing;
 mod words;
 
 pub use about::{About, Group, License, Origin};
+pub use app::MOST_FACTS;
 pub use app::{Answer, App, Ask, Bytes, Change, OldFile, With};
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
 pub use disk::NewDisk;
@@ -42,6 +43,7 @@ pub use hardware::{
     Part, Pin, Pins, Power, Pull, Radio, Refusal, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift,
     Spi, SpiMode, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
 };
+pub use hardware::{Came, LONGEST_COMMAND};
 pub use hardware::{DataBits, Flaw, I2C_STEPS, I2cAddress, I2cStep, ON_BUS, Stops};
 pub use known::{BatteryDetails, Fact, Modules};
 pub use naming::{NamedBy, Naming};
@@ -51,8 +53,13 @@ pub use oxiflipper_bluetooth as bluetooth;
 pub use oxiflipper_hid as hid;
 /// The signals of remotes, for [`Infrared`].
 pub use oxiflipper_infrared as infrared;
+/// Frames, readers and cards of 13.56 MHz, for an app that talks to them in its own way: [`Nfc::be_reader`] and
+/// [`Role::Frames`].
+pub use oxiflipper_nfc as nfc;
 /// The cards of 125 kHz, for [`Rfid`].
 pub use oxiflipper_rfid as rfid;
+/// What such a card says, in both languages.
+pub use oxiflipper_rfid_words as rfid_words;
 /// Marks, pauses and carriers, for all that sends or listens.
 pub use oxiflipper_signal as signal;
 /// Codes and presets, for [`SubGhz`].
@@ -65,3 +72,13 @@ pub use sound::{NOTES, Note, Pitch, RATES, SAMPLES, Sound};
 pub use time::{Clock, DateTime, Hours, Order, Weekday};
 pub use typing::{End, STROKES, Stroke, Through, Typed};
 pub use words::{Both, Language, Units};
+
+/// The families of 13.56 MHz of which an app may want more than the file that [`Nfc::read`] makes: with a password or a key
+/// that the person gives, one block of many, or a dialog that goes on after the reading. Each has readers for
+/// [`Nfc::run`].
+pub mod cards {
+    pub use oxiflipper_felica as felica;
+    pub use oxiflipper_iso15693 as iso15693;
+    pub use oxiflipper_slix as slix;
+    pub use oxiflipper_st25tb as st25tb;
+}

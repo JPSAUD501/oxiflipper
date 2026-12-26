@@ -3,10 +3,11 @@
 use core::{cell::RefCell, ops::Range};
 
 use oxiflipper_calls::{
-    Bad, Call, Called, DESK, Did, Event, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, NO_MORE, REQUEST, Reader,
-    Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply, read_samples, read_strokes, show,
+    Bad, Call, Called, DESK, Did, Event, LONGEST_FACTS, LONGEST_NAME, LONGEST_SAMPLES, LONGEST_STROKES, NO_MORE,
+    REQUEST, Reader, Request, Rest, Said, Tune, Writer, put_entry, put_news, put_reply, read_facts, read_samples,
+    read_strokes, show,
 };
-use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Scroll, Signal, Touch, Turn, View};
+use oxiflipper_design::{Canvas, Fact, Frame, Key, Line, Moment, Scroll, Signal, Touch, Turn, View};
 use oxiflipper_kit::{
     Battery, Clock, Device, Entry, Language, Leaves, NOTES, Naming, News, Note, Rights, SAMPLES, STROKES, Sound,
     Stroke, Trouble, Units, bluetooth::Name,
@@ -302,6 +303,16 @@ impl<C: Cage, F: Files, S: Sound, D: Device, H: Drivers> Guest<'_, C, F, S, D, H
         })
     }
 
+    /// Asks an app that is not open what is on the card in this file, which it may read for that and which it was told to
+    /// [`files`](Self::files) before. It has nothing to do with the hardware meanwhile. After this the app is over.
+    pub async fn explain(mut self, now: Now, file: &str, hear: &mut dyn FnMut(Fact<'_>)) -> Result<(), End> {
+        self.guard.close();
+        let length = self.answer(Event::Explain { file }, None, now).await?;
+        let mut bytes = [0; LONGEST_FACTS];
+        let bytes = copy(&mut self.cage, &mut bytes, length)?;
+        read_facts(bytes, hear).map_err(|Bad| End::Nonsense)
+    }
+
     async fn talk(&mut self, event: Event<'_>, news: Option<&News<'_>>, now: Now) -> Result<usize, Quit> {
         let Now { time, language, units, name, turn, clock, battery, naming } = now;
         let reached = {
@@ -531,6 +542,8 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
         | Request::BatteryDetails
         | Request::Modules
         | Request::Stop(_)
+        | Request::KeepSending(_)
+        | Request::Nfc(_)
         | Request::Wired(_)
         | Request::Bluetooth(_) => return Err(End::Nonsense.into()),
         Request::Size { name } => {

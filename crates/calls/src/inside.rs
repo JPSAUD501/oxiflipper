@@ -2,6 +2,7 @@
 
 mod bluetooth;
 mod hardware;
+mod nfc;
 mod wires;
 
 use core::{cell::RefCell, fmt::Write as _};
@@ -9,13 +10,13 @@ use core::{cell::RefCell, fmt::Write as _};
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
     Answer as Known, App, Ask, BatteryDetails, Bytes, Change, Deed, Device, Entry, Fact, Files, Glow, Language,
-    Modules, NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Space, Stroke, Trouble, Typed, With,
-    bluetooth::Name,
+    MOST_FACTS, Modules, NoRandom, Note, Over, Random, Rgb, SAMPLES, STROKES, Sound, Space, Stroke, Trouble, Typed,
+    With, bluetooth::Name,
 };
 
 use crate::{
-    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_NAME, NO_MORE, REQUEST, ROW, Request, Told, Tune, Wish,
-    entries, read_reply,
+    Answer, Beats, Called, DESK, Did, Ends, Event, LONGEST_FACTS, LONGEST_NAME, NO_MORE, REQUEST, ROW, Request, Told,
+    Tune, Wish, entries, read_reply,
     view::{put_view, scroll_of},
     wire::{Bad, Crosses, Reader, Writer},
 };
@@ -99,6 +100,7 @@ impl<A: App> Inside<A> {
             (Kept::Open { has_file, .. }, app) => {
                 (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))
             }
+            (Kept::Explain, _) => return Ok(explain::<A>(&word, with, firmware)),
             (_, None) => return Err(TooMuch),
             (Kept::Samples, Some(app)) => return Ok(samples(app, with, firmware)),
             (Kept::Strokes { from, most }, Some(app)) => return Ok(strokes(app, from, most, with, firmware)),
@@ -156,6 +158,7 @@ enum Kept {
     CardChanged,
     /// It is still on the desk.
     News,
+    Explain,
 }
 
 impl Event<'_> {
@@ -186,6 +189,7 @@ impl Event<'_> {
             Event::Strokes { from, most } => Kept::Strokes { from, most },
             Event::CardChanged => Kept::CardChanged,
             Event::News(_) => Kept::News,
+            Event::Explain { file } => keep(file).map(|()| Kept::Explain)?,
         })
     }
 }
@@ -194,7 +198,9 @@ impl Event<'_> {
 fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
     Some(match event {
         // It is open, and the samples, the strokes and the news were given before.
-        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } | Kept::News => Change::Stay,
+        Kept::Open { .. } | Kept::Look | Kept::Samples | Kept::Strokes { .. } | Kept::News | Kept::Explain => {
+            Change::Stay
+        }
         Kept::Touch { touch, is_ok } => app.touch(touch, is_ok, with),
         Kept::Back => match app.back(with) {
             Some(change) => change,
@@ -263,6 +269,24 @@ fn news<A: App>(app: &mut A, length: usize, with: &mut With<'_>, firmware: &Shar
     let told: Told<'_> = told.open().map_err(|Bad| TooMuch)?;
     let did = told.tell::<A, _>(|news| app.news(news, with)).map_err(|Bad| TooMuch)?;
     Ok(did.unwrap_or(Change::Stay))
+}
+
+/// The facts wait here, because the app reads its file through the desk between two of them.
+#[inline(never)]
+fn explain<A: App>(file: &Line, with: &mut With<'_>, firmware: &Shared<'_>) -> usize {
+    if const { A::EXPLAINS.is_empty() } {
+        return 0;
+    }
+    let mut facts = [0; LONGEST_FACTS];
+    let (mut to, mut count) = (Writer::new(&mut facts), 0);
+    A::explain(file.as_str(), with, &mut |fact| {
+        if count < MOST_FACTS && to.try_to(|to| to.put(fact)) {
+            count += 1;
+        }
+    });
+    let length = to.length();
+    firmware.borrow_mut().desk()[..length].copy_from_slice(&facts[..length]);
+    length
 }
 
 /// Writes a [`Said`](crate::Said).

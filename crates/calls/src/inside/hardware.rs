@@ -4,7 +4,7 @@ use core::{cell::RefMut, marker::PhantomData};
 
 use oxiflipper_kit::{
     App, Bluetooth, By, ContactKeys, Hardware, I2c, Infrared, Nfc, NoHardware, OneWire, Part, Pins, Power, Refusal,
-    Rfid, Rights, Serial, Spi, SubGhz, Terminal, Usb,
+    Rfid, Right, Rights, Serial, Spi, SubGhz, Terminal, Usb,
 };
 
 use super::{Firmware, Shared};
@@ -42,6 +42,9 @@ impl<A: App> Hardware for Outer<'_, '_, A> {
     }
 
     fn keep_sending(&mut self, part: Part) -> Result<(), Refusal> {
+        if const { A::RIGHTS.has(Right::Radio) || A::RIGHTS.has(Right::Card) } {
+            return self.far.say(|to| to.put(Request::KeepSending(part)))?.read().map(|_| ());
+        }
         self.none.keep_sending(part)
     }
 
@@ -54,7 +57,7 @@ impl<A: App> Hardware for Outer<'_, '_, A> {
     }
 
     fn nfc(&mut self) -> &mut dyn Nfc {
-        &mut self.none
+        if const { has::<A>(Part::Nfc) } { &mut self.far } else { &mut self.none }
     }
 
     fn rfid(&mut self) -> &mut dyn Rfid {
@@ -107,7 +110,7 @@ pub(super) struct Far<'a, 'f>(&'a Shared<'f>);
 
 /// No answer is like this.
 pub(super) fn odd(_: Bad) -> Refusal {
-    Refusal::Damaged
+    Refusal::Broken
 }
 
 /// What the firmware wrote on the desk.
@@ -118,7 +121,7 @@ pub(super) struct Answered<'a, 'f> {
 
 impl Answered<'_, '_> {
     pub fn read(&mut self) -> Result<Reader<'_>, Refusal> {
-        let mut from = Reader::new(self.firmware.desk().get(..self.length).ok_or(Refusal::Damaged)?);
+        let mut from = Reader::new(self.firmware.desk().get(..self.length).ok_or(Refusal::Broken)?);
         read_answer(&mut from).map_err(odd)??;
         Ok(from)
     }

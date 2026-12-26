@@ -3,4 +3,6 @@
 //! What each message for the hardware takes, and whether the hardware can do it.
 
 mod bluetooth;
+mod keep_sending;
+mod nfc;
 mod wires;

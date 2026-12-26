@@ -118,6 +118,10 @@ pub enum Request<'a> {
     /// Ends all that the app does with this part of the hardware. This one and those after it are answered with
     /// [`put_answer`](crate::put_answer).
     Stop(Part),
+    /// See [`Hardware::keep_sending`](oxiflipper_kit::Hardware::keep_sending).
+    KeepSending(Part),
+    /// It has an [`NfcRequest`](crate::NfcRequest).
+    Nfc(Rest<'a>),
     /// It has an [`OnBluetooth`](crate::OnBluetooth).
     Bluetooth(Rest<'a>),
     /// It has a [`Wired`](crate::Wired).
@@ -158,8 +162,10 @@ crosses_as!(Request<'a> {
     27 => BatteryDetails,
     28 => Modules,
     29 => Stop(part),
-    30 => Bluetooth(ask),
-    31 => Wired(ask),
+    30 => KeepSending(part),
+    31 => Nfc(ask),
+    32 => Bluetooth(ask),
+    33 => Wired(ask),
 });
 
 crosses_whole!(Space { total, free });

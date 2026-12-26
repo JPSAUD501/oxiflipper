@@ -8,18 +8,20 @@ mod bluetooth;
 mod device;
 #[path = "crossed/files.rs"]
 mod files;
+#[path = "crossed/nfc.rs"]
+mod nfc;
 #[path = "crossed/wires.rs"]
 mod wires;
 
 use oxiflipper_calls::{
     Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, NO_MORE, REQUEST, Reader, Request,
-    Rest, Said, Tune, Wish, Writer, answer_bluetooth, put_answer, put_entry, put_news, put_reply, read_samples,
-    read_strokes, show,
+    Rest, Said, Tune, Wish, Writer, answer_bluetooth, put_answer, put_entry, put_news, put_reply, read_facts,
+    read_samples, read_strokes, show,
 };
-use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
+use oxiflipper_design::{Drawing, Fact, Line, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Bytes, Change, Device, Files, Hardware, Language, News, Note, OldFile, Over, Rights,
-    SAMPLES, Scene, Sound, Stroke, Trouble, With, file_named,
+    About, Answer, App, Ask, Bytes, Change, Device, Family, Files, Hardware, Language, News, Note, OldFile, Over,
+    Rights, SAMPLES, Scene, Sound, Stroke, Trouble, With, file_named,
 };
 use oxiflipper_stage::Stage;
 
@@ -58,6 +60,8 @@ impl Outside<'_> {
                 self.hardware.stop(part);
                 Ok(())
             }
+            Request::KeepSending(part) => self.hardware.keep_sending(part),
+            Request::Nfc(ask) => nfc::act(ask.open().ok()?, self.hardware.nfc(), &mut more),
             Request::Wired(ask) => wires::act(ask.open().ok()?, self.begun, self.hardware, &mut more),
             Request::Bluetooth(ask) => answer_bluetooth(self.hardware.bluetooth(), ask.open().ok()?, &mut more),
             _ => return None,
@@ -164,7 +168,11 @@ impl Firmware for Outside<'_> {
             }
             Request::BatteryDetails => put_found(to, Ok(self.device.battery_details())),
             Request::Modules => put_found(to, Ok(self.device.modules())),
-            request @ (Request::Stop(_) | Request::Wired(_) | Request::Bluetooth(_)) => {
+            request @ (Request::Stop(_)
+            | Request::KeepSending(_)
+            | Request::Nfc(_)
+            | Request::Wired(_)
+            | Request::Bluetooth(_)) => {
                 self.act(request, to).expect("the app follows the rules");
             }
         }
@@ -194,6 +202,17 @@ fn put_found<T: for<'a> Crosses<'a>>(to: &mut Writer<'_>, found: Result<T, Troub
 }
 
 impl<A: App> Crossed<A> {
+    fn new() -> Self {
+        Self {
+            inside: Inside::new(),
+            desk: [0; DESK],
+            length: 0,
+            scroll: Scroll::default(),
+            has_left: false,
+            begun: wires::Begun::default(),
+        }
+    }
+
     /// Gives what the app hears on this desk, and says how long its answer is there.
     fn send(&mut self, event: Event<'_>, news: Option<&News<'_>>, with: &mut With<'_>, desk: &mut [u8; DESK]) -> usize {
         let called = Called {
@@ -300,16 +319,10 @@ impl<A: App> App for Crossed<A> {
     const ICON: Option<Drawing<'static>> = A::ICON;
     const OLD_FILE: Option<OldFile> = A::OLD_FILE;
     const SCENES: &'static [Scene] = A::SCENES;
+    const EXPLAINS: &'static [Family] = A::EXPLAINS;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
-            inside: Inside::new(),
-            desk: [0; DESK],
-            length: 0,
-            scroll: Scroll::default(),
-            has_left: false,
-            begun: wires::Begun::default(),
-        };
+        let mut app = Self::new();
         // Where the stage starts its numbers too.
         app.call(Event::Open { file, random: 2026 }, with);
         app
@@ -395,6 +408,12 @@ impl<A: App> App for Crossed<A> {
 
     fn keeps_light(&self) -> bool {
         self.said().keeps_light
+    }
+
+    fn explain(file: &str, with: &mut With<'_>, tell: &mut dyn FnMut(Fact<'_>)) {
+        let mut desk = [0; DESK];
+        let length = Self::new().send(Event::Explain { file }, None, with, &mut desk);
+        read_facts(&desk[..length], tell).expect("facts");
     }
 }
 

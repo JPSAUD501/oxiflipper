@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_kit::{
-    Ban, Leaves, Nature, News, Part, Refusal, Right, Rights, SerialPort,
+    Ban, Ending, Leaves, Nature, News, Part, Refusal, Right, Rights, SerialPort,
     bluetooth::{Address, AddressKind},
 };
 
@@ -15,6 +15,8 @@ pub(crate) struct Guard {
     is_locked: bool,
     /// What a key began, at the place of its [`Part`]. The app may change it without another one.
     begun: [Option<Nature>; PARTS],
+    /// Those with which it may send again and again, at the same places.
+    kept: [bool; PARTS],
     /// The serial ports on which the app may talk, by their channel.
     talks: u8,
     /// The device that the signal of [`Part::Beacon`] is from.
@@ -60,7 +62,7 @@ pub(crate) trait Rules {
 
 impl Guard {
     pub const fn new(named: Rights, given: Rights) -> Self {
-        Self { named, given, is_locked: false, begun: [None; PARTS], talks: 0, signal: None }
+        Self { named, given, is_locked: false, begun: [None; PARTS], kept: [false; PARTS], talks: 0, signal: None }
     }
 
     pub fn lock(&mut self, is_locked: bool) {
@@ -72,12 +74,26 @@ impl Guard {
 
     pub fn leaves(&mut self, how: Leaves) {
         self.begun.iter_mut().for_each(|begun| *begun = begun.filter(|nature| !nature.ends_with(how)));
+        if Nature::Sends.ends_with(how) {
+            self.kept = [false; PARTS];
+        }
         if self.begun[Part::Serial as usize].is_none() {
             self.talks = 0;
         }
     }
 
-    pub fn end(&mut self, part: Part) {
+    /// The app may do nothing with any of it.
+    pub fn close(&mut self) {
+        *self = Self::new(Rights::NONE, Rights::NONE);
+    }
+
+    /// The app ends all of it.
+    pub fn stop(&mut self, part: Part) {
+        self.kept[part as usize] = false;
+        self.end(part);
+    }
+
+    fn end(&mut self, part: Part) {
         self.begun[part as usize] = None;
         if part == Part::Serial {
             self.talks = 0;
@@ -85,8 +101,10 @@ impl Guard {
     }
 
     pub fn told(&mut self, news: &News<'_>) {
-        if let News::Ended(part, _) | News::Lost(part, _) = news {
-            self.end(*part);
+        match news {
+            News::Ended(part, Ending::Stopped) | News::Lost(part, _) => self.stop(*part),
+            News::Ended(part, _) => self.end(*part),
+            _ => {}
         }
     }
 
@@ -109,6 +127,7 @@ impl Guard {
             Needs::Start if matches!(part, Part::Pins | Part::Spi | Part::Serial | Part::Power) => {
                 begun == Some(nature) || !nature.needs_key() || press().sends
             }
+            Needs::Start if nature == Nature::Sends && self.kept[part as usize] => true,
             Needs::Start | Needs::Signal(..) => !nature.needs_key() || press().sends,
         };
         if !has_key {
@@ -129,6 +148,11 @@ impl Guard {
         if let Needs::Signal(address, kind) = needs {
             self.signal = Some((address, kind));
         }
+    }
+
+    /// The app may send with this part from now on, without a key for each time.
+    pub fn keep(&mut self, part: Part) {
+        self.kept[part as usize] = true;
     }
 
     /// Whether the app may talk on this port from now on. Without any, nothing goes on there that a key began.

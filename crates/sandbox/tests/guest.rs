@@ -27,6 +27,9 @@ use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_sandbox::{Cage, End, Fault, Guest, Home, Left, NoDrivers, Now, Screen};
 use oxiflipper_storage::Storage;
 
+#[path = "guest/nfc.rs"]
+mod nfc;
+
 /// One thing that the app does when it gets its turn. It sees the answer to the one before on the desk.
 type Step = Box<dyn FnMut(&mut [u8], usize) -> Left>;
 
