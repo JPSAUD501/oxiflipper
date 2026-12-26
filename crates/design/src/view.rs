@@ -157,30 +157,30 @@ impl<'a> View<'a> {
         let part = &mut canvas.part(area);
         let is_target = self.is_guarded();
         match content {
-            Content::List(list) | Content::Menu(list) => list.draw(part),
+            Content::List(list) | Content::Menu(list) => apart(|| list.draw(part)),
             Content::Invite(message) if is_target && !part.can_offer_hold() => {
                 Message { heading: "", body: "", ..*message }.draw(part);
             }
-            Content::Message(message) | Content::Invite(message) => message.draw(part),
-            Content::Journey(journey) => journey.draw(part),
-            Content::Loading(words) => load(part, words),
-            Content::Question(question) => question.draw(part),
-            Content::Found(found) => found.draw(part),
+            Content::Message(message) | Content::Invite(message) => apart(|| message.draw(part)),
+            Content::Journey(journey) => apart(|| journey.draw(part)),
+            Content::Loading(words) => apart(|| load(part, words)),
+            Content::Question(question) => apart(|| question.draw(part)),
+            Content::Found(found) => apart(|| found.draw(part)),
             Content::Pad(pad) => {
-                pad.draw(part);
+                apart(|| pad.draw(part));
                 if let (Some(held), false) = (&self.held, portrait) {
                     Pad::draw_held(part, held);
                 }
             }
-            Content::Value(value) => value.draw(part),
-            Content::Dial(dialing) => dialing.draw(part),
-            Content::Details(details) => details.draw(part, is_target),
-            Content::Page(page) => page.draw(part, is_target),
-            Content::Graph(graph) => graph.draw(part),
+            Content::Value(value) => apart(|| value.draw(part)),
+            Content::Dial(dialing) => apart(|| dialing.draw(part)),
+            Content::Details(details) => apart(|| details.draw(part, is_target)),
+            Content::Page(page) => apart(|| page.draw(part, is_target)),
+            Content::Graph(graph) => apart(|| graph.draw(part)),
             Content::Keyboard { keyboard, words } => {
                 keyboard.draw(part, self.title.text, words);
             }
-            Content::Typewriter { typewriter, words } => typewriter.draw(part, words),
+            Content::Typewriter { typewriter, words } => apart(|| typewriter.draw(part, words)),
             Content::Drawing(_) => {}
         }
         // After the words, because what they look like decides what OK may do.
@@ -388,6 +388,13 @@ impl Tabs<'_> {
         let line = if portrait { Area::new(0, height - 1, width, 1) } else { Area::new(width - 1, 0, 1, height) };
         canvas.fill(line, Ink::Dark);
     }
+}
+
+/// Does this in a call of its own. The stack is small, and the compiler would give one function the room of all kinds of
+/// content at once.
+#[inline(never)]
+fn apart<T>(work: impl FnOnce() -> T) -> T {
+    work()
 }
 
 impl fmt::Debug for View<'_> {

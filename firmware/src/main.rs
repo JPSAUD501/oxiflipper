@@ -16,7 +16,6 @@ mod bench;
 mod bluetooth;
 mod board;
 mod bus;
-#[expect(dead_code, reason = "no app is opened yet")]
 mod cage;
 mod calendar;
 mod card;

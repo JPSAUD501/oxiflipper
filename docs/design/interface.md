@@ -97,7 +97,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 | **OK**, while it is down | Sends, on the screen of what is sent to |
 | **OK**, held | The shortcut where the mark is a dot with a track: sends from the list, clears, turns off. Until it is done only Back is the way out, and the arrows do nothing |
 | **Back** | Goes one step back. While something goes on, it stops that first, and keeps what was found. A script pauses, as with Right, which also goes on with it. OK ends it, running or paused |
-| **Back**, held | Opens the quick panel: lock, sound, volume, turn, display light, settings, Bluetooth, turn off. What this device cannot do is not there |
+| **Back**, held | Opens the quick panel: lock, sound, volume, turn, display light, settings, Bluetooth, closing what is open, turn off. What this device cannot do is not there |
 | **Up**, **Down** | Go through what is on the screen, or change its value. Down opens the details where the screen says so |
 | An arrow, held | Goes on. On a `Pad` with `Side::held` it acts for as long as it is down, and two of them act together. On a `Drawing` that asks for it with `Canvas::hold_arrows`, it is another shortcut, and a press answers as the key comes up |
 | **Left**, **Right** | Go to the tab beside this one, or change the selected setting. In a long list with neither, go over five rows, and in a text over a page. Right does more where the foot of the screen says so |

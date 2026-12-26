@@ -9,16 +9,31 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod apart;
+mod ask;
+mod bell;
+mod beside;
 mod cage;
 mod cover;
 mod fault;
 mod files;
 mod guest;
+mod host;
 mod package;
+mod random;
+mod shelf;
+mod visit;
 
+pub use apart::apart;
+pub use bell::Bell;
+pub use beside::{Beside, Door, Game, catch_up};
 pub use cage::{Access, Cage, Left, Placed};
 pub use cover::{REGIONS, Region, cover, grain};
 pub use fault::Fault;
 pub use files::{Files, Home, Piece, Pieces};
 pub use guest::{End, Guest, Now, Screen};
+pub use host::{World, run};
 pub use package::{Allowed, Checked, Head, Package, Refusal, Sizes, load};
+pub use random::Numbers;
+pub use shelf::{Counter, Counters, Keeper, Machine, Opening, Sorter};
+pub use visit::Visit;

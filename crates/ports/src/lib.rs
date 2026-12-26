@@ -28,6 +28,7 @@ mod header;
 mod links;
 pub mod log;
 pub mod machine;
+pub mod mods;
 mod near;
 mod person;
 mod random;

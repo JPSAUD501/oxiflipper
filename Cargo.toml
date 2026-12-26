@@ -66,6 +66,7 @@ oxiflipper-table = { path = "crates/table" }
 oxiflipper-theme = { path = "crates/theme" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
+oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
@@ -134,6 +135,13 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.k256]
+opt-level = "z"
+
+# They wait for the card or for a person, whatever they do.
+[profile.release.package.oxiflipper-sandbox]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-trash]
 opt-level = "z"
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.

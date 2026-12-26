@@ -174,7 +174,11 @@ def tell(what: str, got: object, wanted: object) -> bool:
     return got == wanted
 
 
-def judge(description: str, others: Callable[[Trial], Iterator[tuple[str, object, object] | None]] | None = None) -> int:
+def judge(
+    description: str,
+    others: Callable[[Trial], Iterator[tuple[str, object, object] | None]] | None = None,
+    card: Path | None = None,
+) -> int:
     """Runs the program that the arguments name, and says each thing that it finds.
 
     `others` plays who else is there, such as a card in the field. It goes on a little each time that the program is looked
@@ -187,7 +191,7 @@ def judge(description: str, others: Callable[[Trial], Iterator[tuple[str, object
 
     shown, moved, is_right = 0, time.monotonic(), True
     try:
-        with Trial(given.firmware.absolute(), given.emulator.absolute()) as trial:
+        with Trial(given.firmware.absolute(), given.emulator.absolute(), card=card) as trial:
             play = others(trial) if others else iter(())
             while time.monotonic() < moved + PATIENCE:
                 time.sleep(0.2)

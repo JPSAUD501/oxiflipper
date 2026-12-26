@@ -80,6 +80,7 @@ A script that the person started may want to send while it runs. It is still the
 - **Its order is the one of a person who has the device in the hand and does not want to look:** the lock is first, and turning it off is one Up away.
 - **Left and Right change volume and light,** five at a time, and turn a switch. OK does nothing with an amount. A step of the volume turns the sound on and plays a note, and the light never goes so low that the panel cannot be read.
 - **"Settings" opens over what is there,** so Back returns to it. When nothing can make room, the title says "Go back first".
+- **"Close" is there only while a mod or a script is open,** right above turning the device off, so it is two Ups away and never under the finger that wants to turn off. It gives what it closes two seconds to save, and asks nothing.
 - **What the device cannot do has no row.** Whoever has the hardware says what it can in `Shell::has`.
 - **An area can ask for the same things** with `around.asks`: lock, lock only the keys, turn off, open the panel. It counts only as the answer to a touch.
 
