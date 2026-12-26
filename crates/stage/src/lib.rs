@@ -89,7 +89,7 @@ impl<A: App> Stage<A> {
                 Step::Millivolts(pin, millivolts) => stage.change_bench(|bench| {
                     bench.millivolts.insert(pin, millivolts);
                 }),
-                Step::PullCard => stage.change_slot(|slot| *slot = Slot::new(Card::Out)),
+                Step::PullCard => stage.put_card(Slot::new(Card::Out)),
             }
         }
         stage
@@ -254,6 +254,15 @@ impl<A: App> Stage<A> {
         self.shell.went_on(|host| {
             host.world.now = now;
             host.set_clock(change)
+        });
+    }
+
+    /// Somebody puts another card in, or takes it out, and the app hears of it.
+    pub fn put_card(&mut self, slot: Slot) {
+        let now = self.now;
+        self.shell.went_on(|host| {
+            host.world.now = now;
+            host.put_card(slot)
         });
     }
 

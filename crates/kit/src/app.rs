@@ -95,6 +95,12 @@ pub trait App: Sized {
         Change::Stay
     }
 
+    /// A card was put in or taken out, or the one that is there cannot be read any more. [`With::files`] says which it is.
+    /// It comes as [`App::clock_set`] does, so an app that shows what is on the card looks again.
+    fn card_changed(&mut self, _with: &mut With<'_>) -> Change {
+        Change::Stay
+    }
+
     /// Something of the firmware covers the screen, such as the panel or the lock. A game stops until the person is
     /// back, so it is not [`App::is_playing`] after this. A stopwatch goes on, so it does nothing here. It may come more
     /// than once. A [`Change::Ask`] is no surprise to the app, so it does not come for that. Nothing says that the
