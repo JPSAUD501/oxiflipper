@@ -402,8 +402,8 @@ impl Home {
         if is_ok {
             return self.use_row(touch, around);
         }
-        let step_to =
-            |tab: Tab, by: isize| Tab::ALL.get((tab as usize).saturating_add_signed(by)).copied().unwrap_or(tab);
+        // As in a list, a press goes round and a key that stays down stops at the end.
+        let next_to = |by: isize| Tab::ALL.get((self.tab as usize).wrapping_add_signed(by)).copied();
         let next = match touch {
             Touch::Press(Key::Back) => {
                 if let Some(from) = self.tabs_from.take() {
@@ -416,8 +416,10 @@ impl Home {
                 }
                 return Change::Returned.into();
             }
-            Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => step_to(self.tab, -1),
-            Touch::Press(Key::Right) | Touch::Repeat(Key::Right) => step_to(self.tab, 1),
+            Touch::Press(Key::Left) => next_to(-1).unwrap_or(Tab::More),
+            Touch::Press(Key::Right) => next_to(1).unwrap_or(Tab::Read),
+            Touch::Repeat(Key::Left) => next_to(-1).unwrap_or(self.tab),
+            Touch::Repeat(Key::Right) => next_to(1).unwrap_or(self.tab),
             _ => {
                 let had = self.selected();
                 let (card, kept) = (around.card(), self.kept(around.card(), around.favorites()));
