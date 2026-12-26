@@ -1331,7 +1331,7 @@ impl<A: App> Shell<A> {
             // On the same screen only the light of what is over goes, and that of what begins comes. The finger felt it
             // already.
             self.saying = self.saying.filter(|(pattern, _)| !pattern.lasts() || lasting == Some(*pattern));
-            if self.nature().is_at_work() && self.saying.is_none() {
+            if (self.nature().is_at_work() || self.nature().keeps.is_some()) && self.saying.is_none() {
                 self.saying = lasting.map(|pattern| (pattern, self.now));
             }
             return;

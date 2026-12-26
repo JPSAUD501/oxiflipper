@@ -22,9 +22,6 @@ const NOT_KEPT: Both = Both(
     "It started again. Put a card in to keep the report",
     "Ele ligou de novo. Coloque um cartão para guardar o relatório",
 );
-const NO_5_V: Both = Both("No 5 V on the pin", "Sem 5 V no pino");
-const TOO_MUCH: Both =
-    Both("What is plugged in asks for too much. Unplug it", "O que está ligado puxa demais. Desligue-o");
 const LATER: Both = Both("9 min more", "Mais 9 min");
 const WRONG_VERSION: Both = Both("Wrong version", "Versão errada");
 const OTHER_HARDWARE: Both = Both("For other hardware", "Para outro hardware");
@@ -42,8 +39,6 @@ pub static BATTERY_LOW: Notice = Notice(Kind::BatteryLow);
 pub static BATTERY_EMPTY: Notice = Notice(Kind::BatteryEmpty);
 /// The device started again and nobody asked for it: see [`crash`].
 pub static CRASH: Notice = Notice(Kind::Crash);
-/// A fault turned off the 5 V on the pin, or it did not come on. A yes tries again.
-pub static NO_POWER: Notice = Notice(Kind::NoPower);
 /// It is about the time that it is for. A no is nine minutes more.
 pub static ALARM: Notice = Notice(Kind::Alarm);
 /// At every start of a version that was made for other hardware.
@@ -58,7 +53,6 @@ enum Kind {
     BatteryLow,
     BatteryEmpty,
     Crash,
-    NoPower,
     Alarm,
     OtherVersion,
     NoKeys,
@@ -105,7 +99,7 @@ impl Guest for Notice {
     fn signal(&self) -> Signal {
         match self.0 {
             Kind::Alarm => Signal::Alarm,
-            Kind::Crash | Kind::NoPower => Signal::Failed,
+            Kind::Crash => Signal::Failed,
             _ => Signal::Attention,
         }
     }
@@ -139,10 +133,6 @@ impl Guest for Notice {
                     (press(common::CLOSE), None)
                 };
                 to.view("notice.crash", &View { action, back, ..View::new("Oxiflipper", content) });
-            }
-            Kind::NoPower => {
-                let content = message(Icon::Warning, NO_5_V, TOO_MUCH);
-                to.view("notice.power", &View { action: press(common::TRY_AGAIN), ..View::new("5 V", content) });
             }
             Kind::Alarm => {
                 let date = to.known().condition.and_then(|condition| condition.date).map(|date| date.say(language));
