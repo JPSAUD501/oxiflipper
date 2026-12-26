@@ -61,6 +61,8 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
@@ -86,6 +88,7 @@ mod ports {
     pub mod device;
     pub mod files;
     pub mod store;
+    pub mod unpacking;
 }
 #[path = "../src/power.rs"]
 mod power;
@@ -238,7 +241,7 @@ fn console(
     arena: &'static Arena,
 ) -> &'static Console {
     let own: &Own = defmt::unwrap!(cortex_m::singleton!(: Own = Own::new(shared, identity, arena)));
-    let files: &Files = defmt::unwrap!(cortex_m::singleton!(: Files = Files::new(keeper, identity)));
+    let files: &Files = defmt::unwrap!(cortex_m::singleton!(: Files = Files::new(keeper, identity, arena)));
     let memory = defmt::unwrap!(cortex_m::singleton!(: Memory = Memory::new()));
     let console = Console::new(memory, own, files, &shared.random, [None; MOST_PAIRINGS], 1);
     defmt::unwrap!(cortex_m::singleton!(: Console = console))

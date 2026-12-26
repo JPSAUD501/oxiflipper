@@ -66,6 +66,8 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]

@@ -9,7 +9,6 @@ use cortex_m::peripheral::SCB;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals};
 
-#[expect(dead_code, reason = "no module and no app is opened yet")]
 mod arena;
 mod bench;
 #[expect(dead_code, reason = "no screen and no setting for it yet")]
@@ -32,6 +31,7 @@ mod header;
 mod held;
 mod interface;
 mod interrupts;
+mod kept;
 mod keys;
 mod light;
 mod log;

@@ -16,7 +16,7 @@ use oxiflipper_design::Signal as Sign;
 use oxiflipper_device::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Keys as FactoryKeys, Light, LogLevel,
     Memory, Moment, Move, Power, PowerDebug, Pressing, Radio, Rail, Setting, Settings, State, Still, Task, Units,
-    Watching, key_for,
+    Unpacked, Watching, key_for,
 };
 use oxiflipper_parts::{
     gauge::{CHARGE, CURRENT, DESIGN, FITS, FLAGS, HEALTH, LEFT, OPERATION, TEMPERATURE, VOLTAGE, celsius},
@@ -34,7 +34,7 @@ use oxiflipper_services::{
 };
 use oxiflipper_storage::{Error, Stamp, sd};
 
-use super::{built, files};
+use super::{built, files, unpacking::Unpacking};
 use crate::{
     arena::Arena,
     bluetooth::chip,
@@ -559,11 +559,13 @@ pub struct Files {
     identity: &'static Identity,
     changed_at: Cell<u32>,
     chance: Cell<u32>,
+    unpacking: Unpacking,
 }
 
 impl Files {
-    pub const fn new(keeper: &'static Keeper, identity: &'static Identity) -> Self {
-        Self { keeper, identity, changed_at: Cell::new(0), chance: Cell::new(0) }
+    pub const fn new(keeper: &'static Keeper, identity: &'static Identity, arena: &'static Arena) -> Self {
+        let unpacking = Unpacking::new(keeper, arena);
+        Self { keeper, identity, changed_at: Cell::new(0), chance: Cell::new(0), unpacking }
     }
 
     pub fn keeper(&self) -> &'static Keeper {
@@ -611,6 +613,18 @@ impl Card for &'static Files {
     fn serial(&mut self) -> u32 {
         // Two cards in one session do not get the same one.
         self.chance.get() ^ (Instant::now().as_ticks() as u32).rotate_left(16)
+    }
+
+    async fn unpack(&mut self, archive: &str, folder: &str) -> bool {
+        self.unpacking.open(archive, folder).await
+    }
+
+    async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked {
+        self.unpacking.go_on(name).await
+    }
+
+    async fn stop_unpacking(&mut self) {
+        self.unpacking.stop().await;
     }
 }
 

@@ -6,17 +6,7 @@
 //! An app has no radio and no pin yet. What brings them gives them to the app beside [`Body`]. They go back when [`Host`]
 //! drops what the app had, however it ended.
 
-use core::{
-    alloc::Layout,
-    cell::Cell,
-    convert::Infallible,
-    future::Future,
-    mem::MaybeUninit,
-    ops::{Deref, DerefMut},
-    pin::Pin,
-    ptr::NonNull,
-    sync::atomic::AtomicU16,
-};
+use core::{cell::Cell, convert::Infallible, future::Future, ptr::NonNull, sync::atomic::AtomicU16};
 
 use embassy_executor::Spawner;
 use embassy_futures::select::{Either4, select, select4};
@@ -37,10 +27,11 @@ use oxiflipper_sandbox::{
 use oxiflipper_services::{glow, log::Level};
 
 use crate::{
-    arena::{Arena, Block},
+    arena::Arena,
     cage::{Cage, Seat},
     calendar, feedback,
     held::Held,
+    kept::Kept,
     light::{self, NO_GUEST},
     log,
     ports::{
@@ -155,7 +146,7 @@ struct Opened(&'static Host);
 
 impl Opened {
     fn new(host: &'static Host, visit: &Kept<Visit<'static>>) -> Self {
-        host.visit.set(Some(visit.place));
+        host.visit.set(Some(visit.place()));
         Self(host)
     }
 }
@@ -165,52 +156,6 @@ impl Drop for Opened {
         self.0.visit.set(None);
         self.0.bell.ring();
         light::lend(NO_GUEST);
-    }
-}
-
-/// Something in a block of the arena. It is made there, because the stack has no room for it, and never moves.
-pub struct Kept<T> {
-    place: NonNull<T>,
-    _block: Block<'static>,
-}
-
-impl<T> Kept<T> {
-    /// In a call of its own, so what it takes of the stack meanwhile is free again after it.
-    #[inline(never)]
-    fn new(arena: &'static Arena, make: impl FnOnce() -> T) -> Option<Self> {
-        let block = arena.block(Layout::new::<T>())?;
-        let mut place = block.start().cast::<MaybeUninit<T>>();
-        // SAFETY: the block has the size of one, begins where one can, and is only ours.
-        unsafe { place.as_mut() }.write(make());
-        Some(Self { place: place.cast(), _block: block })
-    }
-
-    fn pinned(&mut self) -> Pin<&mut T> {
-        // SAFETY: it stays where it is until the drop, and nobody else gets it: `DerefMut` is for what may be moved.
-        unsafe { Pin::new_unchecked(self.place.as_mut()) }
-    }
-}
-
-impl<T> Deref for Kept<T> {
-    type Target = T;
-
-    fn deref(&self) -> &T {
-        // SAFETY: `new` made it there, and it stays until the drop.
-        unsafe { self.place.as_ref() }
-    }
-}
-
-impl<T: Unpin> DerefMut for Kept<T> {
-    fn deref_mut(&mut self) -> &mut T {
-        // SAFETY: as above, and only this has it.
-        unsafe { self.place.as_mut() }
-    }
-}
-
-impl<T> Drop for Kept<T> {
-    fn drop(&mut self) {
-        // SAFETY: as above, and the block is only given back after this.
-        unsafe { self.place.drop_in_place() };
     }
 }
 

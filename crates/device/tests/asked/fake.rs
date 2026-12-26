@@ -69,6 +69,12 @@ impl Files {
     }
 }
 
+impl Files {
+    pub fn is_unpacking(&self) -> bool {
+        !self.unpacked.borrow().is_empty()
+    }
+}
+
 impl Card for Files {
     type Blocks = Ram;
     type Guard<'a> = RefMut<'a, Storage<Ram>>;

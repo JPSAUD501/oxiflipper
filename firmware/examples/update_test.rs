@@ -60,10 +60,25 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
-#[path = "../src/platform/mod.rs"]
-mod platform;
-#[path = "../src/ports/mod.rs"]
-mod ports;
+#[path = "../src/platform"]
+mod platform {
+    pub mod card;
+    pub mod condition;
+    pub mod ending;
+    pub mod factory_keys;
+    pub mod roles;
+}
+#[path = "../src/ports"]
+mod ports {
+    pub mod battery;
+    pub mod built;
+    pub mod clock;
+    pub mod files;
+    pub mod links;
+    pub mod machine;
+    pub mod store;
+    pub mod update;
+}
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -192,13 +207,14 @@ async fn begin(parts: Parts) {
     let Parts { shared, keeper, identity, mailbox, keys } = parts;
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let machine: &Machine =
-        defmt::unwrap!(cortex_m::singleton!(: Machine = Machine::new(identity, keeper, &shared.bluetooth, arena)));
+    let machine: &Machine = defmt::unwrap!(
+        cortex_m::singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena))
+    );
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, &shared.bluetooth)));
+    tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, shared.bluetooth)));
     tasks.spawn(defmt::unwrap!(store::run(store)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     tasks.spawn(defmt::unwrap!(machine::run(machine)));

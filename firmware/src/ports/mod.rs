@@ -36,5 +36,6 @@ pub mod random;
 pub mod reader;
 pub mod serial_ear;
 pub mod store;
+pub mod unpacking;
 pub mod update;
 pub mod wires;
