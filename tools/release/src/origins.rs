@@ -25,6 +25,9 @@ const PROGRAMS: [&str; 4] =
 /// What the parts of Rust itself come under that end up on a chip: `core`, `alloc` and the helpers of the compiler.
 const OF_RUST: [&str; 4] = ["MIT", "Apache-2.0", "LLVM-exception", "Unicode-3.0"];
 
+/// Terms that ask for nothing to go along.
+const FREE: &str = "0BSD";
+
 struct Crate<'a> {
     name: &'a str,
     version: &'a str,
@@ -89,14 +92,21 @@ pub fn write(source: &Source, place: &Place) -> Result<String> {
         let mut by = String::new();
         if own.is_empty() {
             // Its authors gave the name of the license alone.
-            let names = one.terms.split([' ', '/', '(', ')']).filter(|name| !["", "OR", "AND", "WITH"].contains(name));
+            let names = one.terms.split([' ', '/', '(', ')']);
+            let names = names.filter(|name| !["", "OR", "AND", "WITH", FREE].contains(name));
             for name in names {
                 own.push(standard(name).map_err(|why| format!("{}, the terms of {}: {why}", name, one.name))?);
             }
-            by = format!(", by {}", one.authors.join(", "));
+            if !one.authors.is_empty() {
+                by = format!(", by {}", one.authors.join(", "));
+            }
         }
-        let numbers = own.iter().map(|text| texts.number(text).to_string()).collect::<Vec<_>>().join(", ");
-        writeln!(all, "{} {}{by}, {}, {}: text {numbers}", one.name, one.version, one.terms, one.home)?;
+        write!(all, "{} {}{by}, {}, {}", one.name, one.version, one.terms, one.home)?;
+        if !own.is_empty() {
+            let numbers = own.iter().map(|text| texts.number(text).to_string()).collect::<Vec<_>>().join(", ");
+            write!(all, ": text {numbers}")?;
+        }
+        all.push('\n');
     }
     let mut numbers = Vec::new();
     for name in OF_RUST {

@@ -62,6 +62,9 @@ pub fn write(source: &Source, page: &str) -> Result<String> {
         source.commit,
         section(page, WARNING).ok_or("docs/install.md does not say what does not work yet")?
     )?;
+    if !changes.is_empty() {
+        notes += "\nWhat follows was merged since the last release. What the list above says is also true of it.\n";
+    }
     write_changes(&mut notes, &changes);
     if let Some(before) = before {
         write!(notes, "\n[Everything since {before}]({HOME}/compare/{before}...{})\n", source.commit)?;

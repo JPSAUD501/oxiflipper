@@ -132,7 +132,7 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 | `SIZES.md` | How much each piece takes, and how much it may |
 | `SHA256SUMS` | Whether a download is whole. There is no signature in the first release |
 
-**The same tag makes the same bytes,** so anyone can check that a release is made of this source. `--twice` builds it a second time, in a folder with a longer name, with the crates of others downloaded again, in another time zone and language, and fails at the first byte that differs. The date in a release is that of its commit. The folders of the computer are cut from every program by a wrapper around the compiler, because cargo's own way to do it, `trim-paths`, is not stable yet. What `--twice` cannot see is what only another kind of computer would change.
+**The same tag makes the same bytes,** so anyone can check that a release is made of this source. `--twice` builds it a second time, in a folder with a longer name, with the crates of others downloaded again, in another time zone and language, and fails at the first byte that differs. The date in a release is that of its commit. The folders of the computer are cut from every program by a wrapper around the compiler, because cargo's own way to do it, `trim-paths`, is not stable yet. `--twice` cannot see what only another computer would change, such as the order in which a disk lists a folder: whatever reads one for a build sorts it.
 
 **News on the display** come from `docs/releases/VERSION/`, when that folder exists. The titles of pull requests are too many for it, and in one language.
 

@@ -74,7 +74,7 @@ Then [tell us](https://github.com/JPSAUD501/oxiflipper/issues) what you did, wha
 ## What does not work yet
 
 - **Nothing here has run on a real Flipper.** It was tried on a computer: against recordings, against Momentum's own code, and in an emulator that has no radio waves, no real card and no worn battery.
-- **You can look around, and not much more.** This version has the first screen, the menu, the settings and "About". Infrared, Sub-GHz, NFC, 125 kHz cards, iButton, BadUSB, scripts, the files and the apps are written, and cannot be opened on the Flipper yet.
+- **You can look around, and not much more.** This version has the first screen, the menu, the settings and "About". Infrared, Sub-GHz, NFC, 125 kHz cards, iButton, BadUSB, scripts, the files and the apps are written, and cannot be opened on the Flipper yet. Of the apps, the package has four so far: Barcode, Counter, QR Code and Tetris.
 - **The cable and Bluetooth do nothing yet,** so qFlipper and the phone app do not find a Flipper that runs this version. To install the next one, use the SD card and the recovery, or go back with a computer.
 - **It never changes the Bluetooth program of the Flipper,** and tells nobody yet when that one is too old.
 - **Apps made for other firmwares (`.fap`) do not open,** and never will. The ones that Momentum ships are being written again.
