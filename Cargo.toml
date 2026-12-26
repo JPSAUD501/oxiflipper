@@ -21,6 +21,7 @@ repository = "https://github.com/JPSAUD501/oxiflipper"
 publish = false
 
 [workspace.dependencies]
+oxiflipper-animations = { path = "crates/animations" }
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
@@ -48,6 +49,7 @@ oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
+oxiflipper-packages = { path = "crates/packages" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-player = { path = "crates/player" }
 oxiflipper-ports = { path = "crates/ports" }
@@ -68,6 +70,7 @@ oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-synth = { path = "crates/synth" }
 oxiflipper-table = { path = "crates/table" }
 oxiflipper-tags = { path = "crates/tags" }
+oxiflipper-themes = { path = "crates/themes" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
 oxiflipper-trash = { path = "crates/trash" }

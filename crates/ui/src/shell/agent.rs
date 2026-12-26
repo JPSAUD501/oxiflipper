@@ -14,7 +14,7 @@ use crate::{
     app::{App, Change, Device, Says},
     guests::Yes,
     look::{Finder, Look, Reader, Way},
-    work::{By, Order, Work as _},
+    work::{By, Order, Place, Work as _},
 };
 
 /// How a program presses OK.
@@ -139,6 +139,28 @@ impl<A: App> Shell<A> {
         self.begin_for_program(Effect::Listens, None, |app, device| app.open(name, file, device))
     }
 
+    /// Whether a program may open something now, or do something that opens a screen.
+    pub fn may_begin(&mut self) -> Result<(), ProblemCode> {
+        self.admit(0)?;
+        if self.is_covered() || self.nature().goes_on() { Err(ProblemCode::Busy) } else { Ok(()) }
+    }
+
+    /// What a program opened last stays for as long as it wants, and what it opens next comes over it. This is where.
+    pub fn keep(&mut self) -> Place {
+        self.app.keep();
+        self.app.place()
+    }
+
+    /// Whether that is still there. The person may have left it.
+    pub fn is_open(&self, place: Place) -> bool {
+        self.app.is_open(place)
+    }
+
+    /// The program is done with what it opened there, with [`Shell::open`] or [`Shell::ask`].
+    pub fn close(&mut self, place: Place) {
+        self.go_on_with(|app, device| app.close_for_program(place, device));
+    }
+
     /// What the last work gave.
     pub fn found(&self) -> JobFound<'_> {
         self.app.found()
@@ -150,14 +172,13 @@ impl<A: App> Shell<A> {
         self.app.answer(request, self.now, give)
     }
 
-    fn begin_for_program(
+    pub(super) fn begin_for_program(
         &mut self,
         effect: Effect,
         yes: Option<(u32, Yes)>,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
     ) -> Result<(), ProblemCode> {
-        let is_free = !self.is_covered() && !self.nature().goes_on();
-        if let Err(code) = self.admit(0).and(if is_free { Ok(()) } else { Err(ProblemCode::Busy) }) {
+        if let Err(code) = self.may_begin() {
             self.keep_yes(yes);
             return Err(code);
         }
@@ -184,6 +205,30 @@ impl<A: App> Shell<A> {
         Ok(())
     }
 
+    /// Takes back what came by itself, as [`Shell::withdraw`] does, for a program that answers it: the alarm that rings.
+    pub fn withdraw_for_program(&mut self, number: u32) -> Result<(), ProblemCode> {
+        if self.refused.is_some() {
+            return Err(ProblemCode::StoppedByPerson);
+        }
+        self.withdraw(number);
+        self.acts();
+        Ok(())
+    }
+
+    /// Turns the device off for a program. It ends nothing that goes on, and loses nothing that was not saved.
+    pub fn turn_off_for_program(&mut self) -> Result<(), ProblemCode> {
+        self.admit(0)?;
+        if !self.has.turn_off {
+            return Err(ProblemCode::Unsupported);
+        }
+        if self.app.nature().goes_on() || self.app.is_unsaved() {
+            return Err(ProblemCode::Busy);
+        }
+        self.acts();
+        self.turn_off();
+        Ok(())
+    }
+
     /// Whether a program may do something now, to the screen that it read.
     pub(super) fn admit(&mut self, revision: u32) -> Result<(), ProblemCode> {
         if self.refused.is_some() {
@@ -194,7 +239,8 @@ impl<A: App> Shell<A> {
         }
         let says = self.nature().says;
         let is_awaited = self.is_opening() && !self.opens_for_program();
-        if self.scene.is_some() || self.fingers.is_any_down() || says == Says::Critical || is_awaited {
+        let is_busy = self.scene.is_some() || self.lent.is_some() || self.fingers.is_any_down();
+        if is_busy || says == Says::Critical || is_awaited {
             return Err(ProblemCode::Busy);
         }
         if says == Says::Asking && !self.is_covered() || self.is_ringing() {
@@ -275,7 +321,8 @@ impl<A: App> Shell<A> {
         digest.sum()
     }
 
-    pub(super) fn acts(&mut self) {
+    /// A program does something for the person. The picture says so for a moment, with the light on, and Back stops it.
+    pub fn acts(&mut self) {
         (self.acted, self.lit, self.is_stale) = (Some(self.now), Some(self.now), true);
     }
 }

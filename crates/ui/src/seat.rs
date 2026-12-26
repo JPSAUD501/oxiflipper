@@ -272,6 +272,7 @@ pub trait Screens<R: Registry> {
     fn stop(&mut self, with: &mut With<'_, '_, R>) -> Step;
     fn returned(&mut self, returned: Returned<'_>, with: &mut With<'_, '_, R>) -> Step;
     fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step;
+    fn lists_changed(&mut self, with: &mut With<'_, '_, R>) -> Step;
     fn again(&mut self, with: &mut With<'_, '_, R>) -> Step;
     /// See [`Area::retreat`].
     fn retreat(&mut self) -> bool;
@@ -349,6 +350,10 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
             rests.has_card_news = true;
         }
         self.does(with, |code, area, around| code.sd_card(area, card, around))
+    }
+
+    fn lists_changed(&mut self, with: &mut With<'_, '_, R>) -> Step {
+        self.does(with, |code, area, around| code.lists_changed(area, around))
     }
 
     fn again(&mut self, with: &mut With<'_, '_, R>) -> Step {

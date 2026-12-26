@@ -96,6 +96,10 @@ impl Guest for Notice {
         }
     }
 
+    fn cannot_wait(&self) -> bool {
+        matches!(self.0, Kind::Alarm | Kind::BatteryEmpty)
+    }
+
     fn signal(&self) -> Signal {
         match self.0 {
             Kind::Alarm => Signal::Alarm,
@@ -127,12 +131,11 @@ impl Guest for Notice {
                 let heading = [BROKE, HUNG, LOST_POWER][(arrival.number / 2).min(2) as usize];
                 let is_kept = arrival.number % 2 == 1;
                 let content = message(Icon::Warning, heading, if is_kept { STARTED_AGAIN } else { NOT_KEPT });
-                let (action, back) = if is_kept {
-                    (press(common::DETAILS), Some(say(common::CLOSE)))
-                } else {
-                    (press(common::CLOSE), None)
-                };
-                to.view("notice.crash", &View { action, back, ..View::new("Oxiflipper", content) });
+                let more = is_kept.then(|| say(common::DETAILS));
+                to.view(
+                    "notice.crash",
+                    &View { action: press(common::CLOSE), more, ..View::new("Oxiflipper", content) },
+                );
             }
             Kind::Alarm => {
                 let date = to.known().condition.and_then(|condition| condition.date).map(|date| date.say(language));
@@ -153,7 +156,7 @@ impl Guest for Notice {
         }
     }
 
-    fn opens(&self, arrival: &Arrival) -> Option<Spot> {
+    fn more(&self, arrival: &Arrival) -> Option<Spot> {
         (matches!(self.0, Kind::Crash) && arrival.number % 2 == 1).then(|| Spot::new("home.record"))
     }
 

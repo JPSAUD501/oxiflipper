@@ -422,7 +422,7 @@ impl Mods {
             }
             Doing::Move => {
                 let row = around.favorites().row(&target(key)).unwrap_or_default();
-                return Step::Go(Route::Spot(Spot::new("settings.home.favorites").on_row(row)));
+                return Step::Go(Route::Spot(Spot::new("home.edit.favorites").on_row(row)));
             }
             Doing::Details => self.screen = Screen::Details { is_alone: false, scroll: Scroll::default() },
             Doing::Delete => self.screen = Screen::Delete { selected: 0, fits_trash: true },

@@ -62,6 +62,11 @@ impl Rows {
         self.all().iter().map(|row| row.id)
     }
 
+    /// Whether both have the same rows in the same order.
+    pub fn is_like(&self, other: &Self) -> bool {
+        self.ids().eq(other.ids())
+    }
+
     /// Whether what the other firmware knows of the two is the same.
     pub fn shares_with(&self, other: &Self) -> bool {
         self.shared().eq(other.shared())
@@ -120,8 +125,8 @@ impl Rows {
                     self.rows[to..=from].rotate_right(1);
                 }
             }
-            // The paths are written anew on the way.
-            Edit::Remove { .. } | Edit::Shift { .. } | Edit::Moved { .. } => {}
+            // The paths are written anew on the way, and a reset has other rows.
+            Edit::Remove { .. } | Edit::Shift { .. } | Edit::Moved { .. } | Edit::Reset => {}
         }
     }
 }

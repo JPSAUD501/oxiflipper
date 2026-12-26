@@ -103,6 +103,8 @@ pub enum Edit {
         from: Line,
         to: Line,
     },
+    /// The rows are those that the list came with, and nothing else.
+    Reset,
 }
 
 /// So many edits can wait. Writing one takes less time than the person needs for the next key.
@@ -168,11 +170,20 @@ impl Favorites {
     /// [`Favorites::add`] puts it back there.
     pub fn remove(&mut self, target: &Target) -> Result<Option<usize>, ProblemCode> {
         let Some(at) = self.row(target) else { return Ok(None) };
+        self.remove_row(at)?;
+        Ok(Some(at))
+    }
+
+    /// The same for whoever only knows the row.
+    pub fn remove_row(&mut self, at: usize) -> Result<(), ProblemCode> {
+        if at >= self.count {
+            return Err(ProblemCode::NotFound);
+        }
         self.can_change()?;
         self.ids[at..self.count].rotate_left(1);
         self.count -= 1;
         self.wait_for(Edit::Remove { at });
-        Ok(Some(at))
+        Ok(())
     }
 
     /// Carries a row to another place.
@@ -204,6 +215,15 @@ impl Favorites {
             self.ids[row] = Target::File(to.clone()).id();
         }
         self.wait_for(Edit::Moved { from: from.clone(), to: to.clone() });
+        Ok(())
+    }
+
+    /// Gives the list the rows that it came with, which are these.
+    pub fn reset(&mut self, first: impl Iterator<Item = Target>) -> Result<(), ProblemCode> {
+        self.can_change()?;
+        self.count = 0;
+        first.for_each(|target| self.bring(&target));
+        self.wait_for(Edit::Reset);
         Ok(())
     }
 

@@ -202,6 +202,8 @@ pub struct CardFacts {
     pub serial: u32,
     pub month: u8,
     pub year: u16,
+    /// Its register says that nothing may be written on it.
+    pub is_locked: bool,
 }
 
 /// What [`Deed::Measure`] counts, for each size of a block.

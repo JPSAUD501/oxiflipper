@@ -165,21 +165,33 @@ pub(crate) const fn repeats(days: Days) -> (Both, Both) {
     }
 }
 
+/// The minutes of a day.
+pub(crate) const DAY: u32 = 24 * 60;
+
 /// How many minutes there are until it rings. There are none while it is off.
 pub(crate) fn rings_in(alarm: Alarm, now: Stamp) -> Option<u32> {
     let minute = |hour: u8, minute: u8| u32::from(hour) * 60 + u32::from(minute);
     let (at, now_at) = (minute(alarm.hour(), alarm.minute()), minute(now.hour, now.minute));
+    if let Some((again_hour, again_minute)) = alarm.again() {
+        // In the last of them it rings at any moment.
+        return Some(((minute(again_hour, again_minute) + DAY - now_at) % DAY).max(1));
+    }
     let today = weekday(now);
     // The same day a week from now is the last one there can be.
     let on = |days: &usize| alarm.days == Days::NONE || alarm.days.has((today + days) % 7);
     let days = (0..=7_usize).filter(on).find(|days| *days > 0 || at > now_at)?;
-    alarm.is_on.then_some(days as u32 * 24 * 60 + at - now_at)
+    alarm.is_on.then_some(days as u32 * DAY + at - now_at)
 }
 
 /// The one that rings first, or just one of them while nobody knows what time it is.
 pub(crate) fn next_alarm(alarms: &Alarms, now: Option<Stamp>) -> Option<Alarm> {
     let on = alarms.iter().filter(|alarm| alarm.is_on);
     on.min_by_key(|alarm| now.and_then(|now| rings_in(*alarm, now)))
+}
+
+/// When it rings next: the hour and the minute.
+pub(crate) fn rings_at(alarm: Alarm) -> (u8, u8) {
+    alarm.again().unwrap_or((alarm.hour(), alarm.minute()))
 }
 
 #[cfg(test)]

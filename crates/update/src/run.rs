@@ -10,7 +10,7 @@ use oxiflipper_storage::{Blocks, Error, Place, Storage};
 
 use crate::{
     BACKUP, Checked, Device, Install, Part, Problem, Reason, Step, Way, Workspace, check, put_files, save_settings,
-    settings::{append, remove},
+    settings::{SETTINGS, append, remove},
     write,
 };
 
@@ -27,6 +27,16 @@ pub enum End {
 
 /// Where the end of the last update is, for the firmware to tell it.
 pub const LAST: &str = "update/.last";
+
+/// It is there until the person was told of that end. The firmware takes it away.
+pub const UNTOLD: &str = "update/.untold";
+
+/// Pictures to go through at the next start, once. It is where every firmware for the Flipper has them, which calls the
+/// folder "/int".
+pub const PICTURES: &str = ".int/.slideshow";
+
+/// The pictures for a device that comes from another firmware, when a package has some.
+const FIRST_PICTURES: &str = "firstboot.bin";
 
 /// Installs the package that waits, or goes on with the one that was cut.
 ///
@@ -61,6 +71,7 @@ pub fn run<B: Blocks, F: Flash>(
     let (name, folder) =
         package.as_ref().map_or(("", ""), |checked: &Checked| (&*checked.package.info, &*checked.folder));
     _ = remember(files, name, folder, &end, thrown, &mut work.input);
+    _ = store(files, UNTOLD, &[]);
     _ = finish(files.unmount());
     end
 }
@@ -123,6 +134,8 @@ fn install<B: Blocks, F: Flash>(
         let archive = checked.path(&checked.package.resources).map_err(|reason| Step::Files.problem(reason))?;
         *thrown = put(files, &archive, work, tell)?;
     }
+    // Nobody is without the update because it has no pictures to show.
+    _ = bring_pictures(files, checked, way, &mut work.input);
     _ = finish(remove(files, POINTER));
     // A package with files alone leaves the firmware as it was, which said long ago that it works.
     note(journal, flash, if checked.image.is_some() { State::Trying(path) } else { State::Settled })?;
@@ -266,6 +279,38 @@ fn store<B: Blocks>(files: &mut Storage<B>, path: &str, bytes: &[u8]) -> Result<
     let mut file = finish(files.create(&new)).map_err(Reason::writing)?;
     finish(append(files, &mut file, &mut 0, bytes))?;
     finish(files.replace(&new, path)).map_err(Reason::writing)
+}
+
+/// Puts the pictures of the package where the first start looks for them. Those that are there are of another version.
+#[inline(never)]
+fn bring_pictures<B: Blocks>(
+    files: &mut Storage<B>,
+    package: &Checked,
+    way: Way,
+    room: &mut [u8],
+) -> Result<(), Reason> {
+    finish(remove(files, PICTURES))?;
+    let first = if way == Way::Arrive { FIRST_PICTURES } else { "" };
+    let mut names = [first, &*package.package.pictures].into_iter().filter(|name| !name.is_empty());
+    let Some(mut from) = names.find_map(|name| finish(files.open(&package.path(name).ok()?)).ok()) else {
+        return Ok(());
+    };
+    match finish(files.make_folder(SETTINGS)) {
+        Ok(()) | Err(Error::Exists) => {}
+        Err(error) => return Err(Reason::writing(error)),
+    }
+    let new = Path::of(&[PICTURES, ".new"]).ok_or(Reason::CardWrite)?;
+    finish(remove(files, &new))?;
+    let mut to = finish(files.create(&new)).map_err(Reason::writing)?;
+    let mut at = 0;
+    loop {
+        let count = finish(files.read(&mut from, at, room)).map_err(Reason::reading)?;
+        if count == 0 {
+            break;
+        }
+        finish(append(files, &mut to, &mut at, &room[..count]))?;
+    }
+    finish(files.replace(&new, PICTURES)).map_err(Reason::writing)
 }
 
 fn remember<B: Blocks>(

@@ -446,7 +446,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("after", done(tape(Screen::Gate)));
     give("", rolls(Screen::Buttons));
     give("alarm", known(blank(Screen::Buttons), About::File, alarm()));
-    give("", file(Screen::Done(Asked::Send { times: 1 })));
+    give("", file(Screen::Done(Asked::Send { times: Some(NonZeroU32::MIN) })));
 
     let asked = |asked| file(Screen::Asked(asked));
     give("listen", asked(Asked::Listen));

@@ -512,6 +512,17 @@ pub struct CardReadResult {
     pub made_in_month: u32,
     #[prost(uint32, tag = "11")]
     pub made_in_year: u32,
+    /// What was deleted and can come back.
+    #[prost(uint32, tag = "12")]
+    pub trash_count: u32,
+    #[prost(uint32, tag = "13")]
+    pub trash_kilobytes: u32,
+    /// The card says that nothing may be written on it.
+    #[prost(bool, tag = "14")]
+    pub is_locked: bool,
+    /// A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone.
+    #[prost(bool, tag = "15")]
+    pub is_blocked: bool,
 }
 /// Nested message and enum types in `CardReadResult`.
 pub mod card_read_result {
@@ -2261,6 +2272,7 @@ pub struct FileMove {
     #[prost(enumeration = "OnTaken", tag = "3")]
     pub on_taken: i32,
     /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number.
+    /// Not between the card and a disk image.
     #[prost(bool, tag = "4")]
     pub merge: bool,
 }
@@ -2273,7 +2285,7 @@ pub struct FileMoveResult {
     #[prost(uint32, tag = "2")]
     pub renamed: u32,
 }
-/// Takes the files out of a .tar archive.
+/// Takes the files out of an archive: .tar, .tar.gz, .tgz or .ths.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FileUnpack {
     #[prost(string, tag = "1")]
@@ -2293,8 +2305,8 @@ pub struct FileUnpackResult {
 pub struct FileDelete {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash is
-    /// answered with UNSUPPORTED.
+    /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash, or in a
+    /// disk image, is answered with UNSUPPORTED.
     #[prost(bool, tag = "2")]
     pub for_good: bool,
 }
@@ -2337,6 +2349,21 @@ pub struct TrashEmptyResult {
     /// How many things are still in the trash.
     #[prost(uint32, tag = "2")]
     pub left: u32,
+}
+/// Puts a file, or a folder with all that is in it, into a new .tar archive, which "file.unpack" opens. It is not packed any
+/// smaller. When it stops halfway, nothing of the archive is left.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FilePack {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The whole path of the archive, with its name.
+    #[prost(string, tag = "2")]
+    pub to: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FilePackResult {
+    #[prost(uint32, tag = "1")]
+    pub files: u32,
 }
 /// What to do when something has that name already.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -2752,6 +2779,9 @@ pub struct Arrow {
     pub kind: i32,
     #[prost(string, tag = "4")]
     pub to: ::prost::alloc::string::String,
+    /// `to` is longer than what fits here, so it is no path to use.
+    #[prost(bool, tag = "5")]
+    pub is_cut: bool,
 }
 /// Nested message and enum types in `Arrow`.
 pub mod arrow {
@@ -2813,7 +2843,7 @@ pub struct ArrowsSet {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ArrowsReset {}
 /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is
-/// an operation of its own.
+/// an operation of its own. An action that opens no page, such as "lock", is INVALID.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct HomeOpen {
     #[prost(enumeration = "shortcut::Kind", tag = "1")]
@@ -3171,7 +3201,7 @@ pub struct NoticeListResult {
 pub mod notice_list_result {
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Waiting {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         #[prost(string, tag = "1")]
         pub name: ::prost::alloc::string::String,
         #[prost(uint32, tag = "2")]
@@ -3214,6 +3244,7 @@ pub struct CrashRead {
 pub struct CrashReadResult {
     #[prost(message, optional, tag = "1")]
     pub crash: ::core::option::Option<Crash>,
+    /// What does not fit in one is in more than one, with the same name.
     #[prost(message, repeated, tag = "2")]
     pub facts: ::prost::alloc::vec::Vec<crash_read_result::Fact>,
 }
@@ -5399,12 +5430,17 @@ pub mod screen_press {
 pub struct SignalSend {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// Which button, when the file has more than one.
+    /// Which button, when the file has more than one. Of a remote for infrared it is its name, or its position, such as
+    /// "#12".
     #[prost(string, tag = "2")]
     pub button: ::prost::alloc::string::String,
     /// 0 is once.
     #[prost(uint32, tag = "3")]
     pub times: u32,
+    /// It goes on until the job is stopped, as for a key that stays down, and is sent whole at least once. How many times
+    /// says nothing then.
+    #[prost(bool, tag = "4")]
+    pub is_held: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SignalSendResult {
@@ -6983,6 +7019,57 @@ pub struct SettingsRestoreResult {
 pub struct DeviceRecovery {}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DeviceRecoveryResult {}
+/// Looks at the parts of this version that are on the SD card. Most areas, such as "nfc", are parts: without them the
+/// device has only its first screen, its settings, the connection and the page that puts them back.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsList {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsListResult {
+    /// The version in use, such as "1.3.0". The parts have to be of the same one.
+    #[prost(string, tag = "1")]
+    pub version: ::prost::alloc::string::String,
+    /// How many there are to be, and how many of them can be used.
+    #[prost(uint32, tag = "2")]
+    pub parts: u32,
+    #[prost(uint32, tag = "3")]
+    pub here: u32,
+    /// Those that cannot, one area in each line: its name, a tab, and "missing", "older", "newer", "other" or "damaged".
+    /// "other" is one of another firmware that does not say its version, or that has the same number.
+    #[prost(string, tag = "4")]
+    pub not_here: ::prost::alloc::string::String,
+    /// The version that is on the SD card in their place, such as "1.2.0". Empty when there is none, or it is not known.
+    #[prost(string, tag = "5")]
+    pub card_version: ::prost::alloc::string::String,
+    /// The description of the package that "parts.repair" would use, such as "/ext/update/oxiflipper-1.3.0/update.fuf".
+    /// Empty when there is none: copy that of `version` to a folder of its own under "/ext/update".
+    #[prost(string, tag = "6")]
+    pub package: ::prost::alloc::string::String,
+    /// What is wrong with the package of this version, when `package` is empty and there is one. Its `code` is empty.
+    #[prost(message, optional, tag = "7")]
+    pub problem: ::core::option::Option<UpdateProblem>,
+}
+/// Puts the parts of this version back from its package on the SD card. When all of them are there it does nothing, and
+/// says so. If not, the device restarts and installs the package, and is gone for about a minute. "parts.list" and
+/// "update.last" say after that how it went. Without a package of this version it is NOT_FOUND. One of another version
+/// goes in with "update.install".
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsRepair {
+    /// Also when nobody that the device knows signed the package. Without this it is REFUSED then.
+    #[prost(bool, tag = "1")]
+    pub may_be_unsigned: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PartsRepairResult {
+    /// All of them were there already.
+    #[prost(bool, tag = "1")]
+    pub is_all_here: bool,
+    /// It has less than 30% and no cable.
+    #[prost(bool, tag = "2")]
+    pub is_battery_low: bool,
+    /// Nothing was put back because of this. Its `code` is empty.
+    #[prost(message, optional, tag = "3")]
+    pub problem: ::core::option::Option<UpdateProblem>,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Message {
     #[prost(oneof = "message::Body", tags = "1, 2, 3")]
@@ -7007,7 +7094,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -7063,6 +7150,8 @@ pub mod request {
         TrashRestore(super::TrashRestore),
         #[prost(message, tag = "28")]
         TrashEmpty(super::TrashEmpty),
+        #[prost(message, tag = "29")]
+        FilePack(super::FilePack),
         #[prost(message, tag = "40")]
         LookThemes(super::LookThemes),
         #[prost(message, tag = "41")]
@@ -7097,6 +7186,10 @@ pub mod request {
         SettingsRestore(super::SettingsRestore),
         #[prost(message, tag = "127")]
         DeviceRecovery(super::DeviceRecovery),
+        #[prost(message, tag = "130")]
+        PartsList(super::PartsList),
+        #[prost(message, tag = "131")]
+        PartsRepair(super::PartsRepair),
         #[prost(message, tag = "140")]
         FindRead(super::FindRead),
         #[prost(message, tag = "141")]
@@ -7848,7 +7941,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 424, 425, 426, 427, 428, 429"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 424, 425, 426, 427, 428, 429"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -7880,6 +7973,8 @@ pub mod job {
             TrashRestore(super::super::TrashRestoreResult),
             #[prost(message, tag = "28")]
             TrashEmpty(super::super::TrashEmptyResult),
+            #[prost(message, tag = "29")]
+            FilePack(super::super::FilePackResult),
             #[prost(message, tag = "40")]
             LookThemes(super::super::LookThemesResult),
             #[prost(message, tag = "41")]
@@ -7910,6 +8005,10 @@ pub mod job {
             SettingsRestore(super::super::SettingsRestoreResult),
             #[prost(message, tag = "127")]
             DeviceRecovery(super::super::DeviceRecoveryResult),
+            #[prost(message, tag = "130")]
+            PartsList(super::super::PartsListResult),
+            #[prost(message, tag = "131")]
+            PartsRepair(super::super::PartsRepairResult),
             #[prost(message, tag = "180")]
             BadusbCheck(super::super::BadusbCheckResult),
             #[prost(message, tag = "181")]
@@ -8166,7 +8265,7 @@ pub struct Event {
     /// There was more before this one, and it is gone. Read the state again.
     #[prost(bool, tag = "3")]
     pub is_after_loss: bool,
-    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344, 8")]
+    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 340, 341, 342, 343, 344, 260, 261, 8")]
     pub what: ::core::option::Option<event::What>,
 }
 /// Nested message and enum types in `Event`.
@@ -8195,7 +8294,7 @@ pub mod event {
     }
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct NoticeChanged {
-        /// The name of its screen, such as "notice.crash".
+        /// The name of its screen, such as "home.notice.crash".
         #[prost(string, tag = "1")]
         pub name: ::prost::alloc::string::String,
         #[prost(bool, tag = "2")]
@@ -8261,6 +8360,27 @@ pub mod event {
         #[prost(uint32, tag = "1")]
         pub again_after_ms: u32,
     }
+    /// A setting has another value, whoever changed it. It comes once the person is done with it, and not for each value that
+    /// they go through.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct SettingChanged {
+        /// As "settings.get" knows it.
+        #[prost(string, tag = "1")]
+        pub key: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub value: ::prost::alloc::string::String,
+    }
+    /// One of them rings or rings no more, or the list is another one.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct AlarmsChanged {
+        #[prost(bool, tag = "1")]
+        pub is_ringing: bool,
+        /// What the alarm that rings was set to. 0 when none does.
+        #[prost(uint32, tag = "2")]
+        pub hour: u32,
+        #[prost(uint32, tag = "3")]
+        pub minute: u32,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum What {
         #[prost(message, tag = "4")]
@@ -8281,6 +8401,10 @@ pub mod event {
         Home(HomeChanged),
         #[prost(message, tag = "344")]
         Dolphin(DolphinChanged),
+        #[prost(message, tag = "260")]
+        Setting(SettingChanged),
+        #[prost(message, tag = "261")]
+        Alarms(AlarmsChanged),
         #[prost(message, tag = "8")]
         Stopped(Stopped),
     }

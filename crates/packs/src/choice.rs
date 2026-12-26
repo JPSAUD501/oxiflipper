@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 use crate::Entry;
 
 /// What decides which animations may play now.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Conditions {
     /// How annoyed the dolphin is, from 0 to 14.
     pub butthurt: u8,

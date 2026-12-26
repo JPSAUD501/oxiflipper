@@ -318,8 +318,10 @@ impl Area for Infrared {
                 self.screen = Screen::Learned { selected: 0 };
                 return Change::Opened.into();
             }
-            Screen::Sending { .. } => {
-                self.screen = Screen::Sent { is_stopped: true };
+            Screen::Sending { how, .. } => {
+                // It is the only end that a held one has.
+                let is_stopped = *how != How::Held || self.gave.number == 0;
+                self.screen = Screen::Sent { is_stopped };
                 return Change::Opened.into();
             }
             _ => return self.cut_short(),
@@ -333,7 +335,7 @@ impl Area for Infrared {
             return Change::Stay.into();
         }
         self.gave.number = done;
-        if let Screen::Sent { is_stopped: true } = self.screen { Change::Progress } else { Change::Stay }.into()
+        if let Screen::Sent { .. } = self.screen { Change::Progress } else { Change::Stay }.into()
     }
 
     fn work(&self) -> Option<Work> {

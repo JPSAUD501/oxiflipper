@@ -15,10 +15,10 @@ mod keep;
 mod momentum;
 mod rows;
 
-use oxiflipper_design::{Icon, Label, Name};
+use oxiflipper_design::{Icon, Label, Name, Text};
 use oxiflipper_ui::{Both, Language, Target};
 
-pub use keep::{Brought, List, Reading, bring, each, edit, keep_arrows, keep_dolphin, reset_menu};
+pub use keep::{Brought, List, OLD_MENU, Reading, bring, each, edit, keep_arrows, keep_dolphin};
 
 /// A screen that somebody may want at hand.
 #[derive(Clone, Copy, Debug)]
@@ -29,6 +29,12 @@ pub struct Place {
     pub icon: Icon,
     /// Where it is, as in a [`Spot`](oxiflipper_ui::Spot).
     pub screen: &'static str,
+}
+
+impl Place {
+    pub fn target(&self) -> Target {
+        Target::Place(Text::of(self.name))
+    }
 }
 
 /// Most places are called as their screens are.
@@ -83,7 +89,7 @@ pub const PAGES: [Place; 17] = [
     place("settings.clock", Both("Clock", "Relógio"), Icon::Settings),
     place("settings.battery", Both("Battery", "Bateria"), Icon::Settings),
     place("connection", Both("Connection", "Conexão"), Icon::Settings),
-    place("settings.radio", Both("Sub-GHz", "Sub-GHz"), Icon::Settings),
+    Place { name: "settings.radio", words: Both("Sub-GHz", "Sub-GHz"), icon: Icon::Settings, screen: "subghz.radio" },
     place("settings.language", Both("Language", "Idioma"), Icon::Settings),
     place("settings.advanced", Both("Advanced", "Avançado"), Icon::Settings),
     place("settings.about", Both("About", "Sobre"), Icon::Settings),
@@ -104,10 +110,25 @@ pub const REMOTES: [Place; 11] = [
     place("computer.apple_music", Both("Apple Music", "Apple Music"), Icon::Computer),
 ];
 
+/// What ends the lists of remotes and of cards: more to do with them, without one that is saved.
+pub const TOOLS: [Place; 2] = [
+    place("infrared.universal", Both("Universal", "Universal"), Icon::Remote),
+    place("rfid.tools", Both("Card tools", "Mais usos"), Icon::Tools),
+];
+
+/// All of them, in the order in which a person looks for them.
+pub fn places() -> impl Iterator<Item = &'static Place> {
+    TABS.iter().chain(&MENU).chain(&TECHNICAL).chain(&TOOLS).chain(&REMOTES).chain(&PAGES)
+}
+
 /// Every place, by its name.
 pub fn find(name: &str) -> Option<&'static Place> {
-    let all = TABS.iter().chain(&MENU).chain(&TECHNICAL).chain(&PAGES).chain(&REMOTES);
-    { all }.find(|place| place.name == name)
+    places().find(|place| place.name == name)
+}
+
+/// The rows that the main menu comes with.
+pub fn first_menu() -> impl Iterator<Item = Target> {
+    MENU.iter().map(Place::target)
 }
 
 /// What the device does at once, from wherever the person put it.
@@ -158,6 +179,10 @@ impl Action {
 
     pub fn find(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|action| action.name() == name)
+    }
+
+    pub fn target(self) -> Target {
+        Target::Action(Text::of(self.name()))
     }
 
     pub const fn words(self) -> Both {
@@ -233,18 +258,21 @@ pub fn name_of(path: &str) -> &str {
     Kind::of(name).map_or(name, |kind| &name[..name.len() - kind.end.len()])
 }
 
-/// How a target is written in a row.
-pub fn label(target: &Target, language: Language) -> Label<'_> {
+/// What a target is called.
+pub fn words(target: &Target, language: Language) -> &str {
     match target {
-        Target::Thing(path) | Target::File(path) => Name(name_of(path.as_str())).into(),
-        Target::Folder(path) => Name(path.as_str().rsplit('/').next().unwrap_or_default()).into(),
-        Target::Mod(name) => Name(name.as_str()).into(),
-        // Ours, and yet as a name: the longest have no room beside an icon, and give way in the middle.
-        Target::Place(name) => Name(find(name.as_str()).map_or(name.as_str(), |place| place.words.of(language))).into(),
-        Target::Action(name) => {
-            Name(Action::find(name.as_str()).map_or(name.as_str(), |action| action.words().of(language))).into()
-        }
+        Target::Thing(path) | Target::File(path) => name_of(path.as_str()),
+        Target::Folder(path) => path.as_str().rsplit('/').next().unwrap_or_default(),
+        Target::Mod(name) => name.as_str(),
+        Target::Place(name) => find(name.as_str()).map_or(name.as_str(), |place| place.words.of(language)),
+        Target::Action(name) => Action::find(name.as_str()).map_or(name.as_str(), |action| action.words().of(language)),
     }
+}
+
+/// How it is written in a row. Ours is there as a name too: the longest have no room beside an icon, and give way in the
+/// middle.
+pub fn label(target: &Target, language: Language) -> Label<'_> {
+    Name(words(target, language)).into()
 }
 
 pub fn icon(target: &Target) -> Icon {

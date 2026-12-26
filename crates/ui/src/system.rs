@@ -364,6 +364,27 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         what(top, &mut With { options, device })
     }
 
+    /// Tells something to every area that is open and says to each whether it is on. What the one that is on wants after it
+    /// comes back.
+    fn tell_all(
+        &mut self,
+        device: &mut Device<'_>,
+        mut tell: impl FnMut(&mut dyn Screens<R>, &mut With<'_, '_, R>, bool) -> Step,
+    ) -> Step {
+        let on = self.place();
+        let mut step = Step::Here(Change::Stay);
+        let mut places = [None; OPEN + 1];
+        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
+        for place in places.into_iter().flatten() {
+            let Some((here, options)) = self.at_mut(place) else { continue };
+            let own = tell(here, &mut With { options, device }, place == on);
+            if place == on {
+                step = own;
+            }
+        }
+        step
+    }
+
     /// What stands in for the screen that is on.
     fn stand(&self) -> Option<&Stand> {
         self.top().stand()
@@ -650,9 +671,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         if part.area == 0 {
             // The first screen is there already, under what is open. So to go there closes all of that. The person sees
             // what they throw away with it, and a program that says a name does not.
-            let is_unsaved = self.rooms.iter().flatten().any(|(_, here)| here.screens().is_unsaved())
-                || self.folded.iter().flatten().any(|left| matches!(left, Left::Away(_)));
-            if way == Way::ForProgram && is_unsaved {
+            if way == Way::ForProgram && self.is_unsaved() {
                 return Err(Lack::Not(ProblemCode::Busy));
             }
             if to == To::Screen(At::START) {
@@ -1153,25 +1172,18 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
         let is_between = self.last_folded().is_some();
         let before = self.card.replace(card);
-        let on = self.place();
-        let mut step = Step::Here(Change::Stay);
         let mut is_other = false;
-        let mut places = [None; OPEN + 1];
-        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
-        for place in places.into_iter().flatten() {
-            let Some((here, options)) = self.at_mut(place) else { continue };
-            let own = here.sd_card(card, &mut With { options, device });
-            if place == on {
-                step = own;
-            }
-            let Some(stood) = here.stood() else { continue };
+        let step = self.tell_all(device, |here, with, is_on| {
+            let step = here.sd_card(card, with);
+            let Some(stood) = here.stood() else { return step };
             let is_another = stood.stand.hear(before, card);
             stood.is_back = match card {
                 SdCard::Ready { serial, .. } if stood.stand.trouble.problem == CardProblem::Unusable => Some(serial),
                 _ => None,
             };
-            is_other |= is_another && place == on;
-        }
+            is_other |= is_another && is_on;
+            step
+        });
         // The ones below hear of it when the person comes back to them.
         let change = match self.stood_mut().map(|stood| stood.is_back.take()) {
             None if is_between => Change::Stay,
@@ -1186,6 +1198,13 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             Some(loading) if loading.is_about_card() && is_usable => self.load_again(device),
             _ => change,
         };
+        self.done(change, device)
+    }
+
+    fn lists_changed(&mut self, device: &mut Device<'_>) -> Change {
+        let is_between = self.last_folded().is_some();
+        let step = self.tell_all(device, |here, with, _| here.lists_changed(with));
+        let change = if is_between { Change::Stay } else { self.follow_here(step, device) };
         self.done(change, device)
     }
 
@@ -1247,6 +1266,34 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         self.opened_for_program(opened, part, device)
     }
 
+    fn open_spot(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        let route = Route::Spot(spot.clone());
+        let part = Self::part_of(&route).ok_or(ProblemCode::NotFound)?;
+        self.admit_program()?;
+        let opened = self.go_to(&route, Way::ForProgram, device);
+        self.opened_for_program(opened, part, device)
+    }
+
+    fn keep(&mut self) {
+        self.is_asked = false;
+    }
+
+    fn is_open(&self, place: Place) -> bool {
+        self.all().any(|(open, _)| open == place)
+    }
+
+    fn close_for_program(&mut self, place: Place, device: &mut Device<'_>) -> Change {
+        let mut change = Change::Stay;
+        while place.opening != 0
+            && self.is_open(place)
+            && (self.place() == place || self.is_asked)
+            && !self.top().is_unsaved()
+        {
+            change = self.leave(None, device);
+        }
+        self.done(change, device)
+    }
+
     fn go(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let route = Route::Spot(spot.clone());
         let change = match (self.go_to(&route, Way::Over, device), Self::part_of(&route)) {
@@ -1304,6 +1351,11 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {
         Some(&mut self.options)
+    }
+
+    fn is_unsaved(&self) -> bool {
+        self.rooms.iter().flatten().any(|(_, here)| here.screens().is_unsaved())
+            || self.folded.iter().flatten().any(|left| matches!(left, Left::Away(_)))
     }
 
     fn found(&self) -> JobFound<'_> {

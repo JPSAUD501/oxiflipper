@@ -10,10 +10,14 @@ import "oxi_options.proto";
 message SignalSend {
   option (operation) = {effect: SENDS, is_job: true, longest_ms: 60000, tool: SEND, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
-  // Which button, when the file has more than one.
+  // Which button, when the file has more than one. Of a remote for infrared it is its name, or its position, such as
+  // "#12".
   string button = 2 [(size) = {bytes: 32}];
   // 0 is once.
   uint32 times = 3;
+  // It goes on until the job is stopped, as for a key that stays down, and is sent whole at least once. How many times
+  // says nothing then.
+  bool is_held = 4;
 }
 
 message SignalSendResult {

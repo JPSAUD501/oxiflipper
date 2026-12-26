@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step};
+use oxiflipper_packages::{self as packages, Last, Outcome, Package, Packages, Place, VERSION, Version};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SettingsRestoreResult, SettingsSaveResult, UpdateCheckResult,
     UpdateInstallResult, UpdateLastResult, UpdateListResult, UpdateProblem, UpdateRepairResult,
@@ -21,7 +22,6 @@ use oxiflipper_ui::{
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
 
 mod doing;
-mod packages;
 mod scenes;
 mod show;
 mod words;
@@ -29,11 +29,7 @@ mod work;
 
 use doing::MOST_CHANGED;
 pub use doing::{Asker, Ports, work};
-pub use packages::{Package, Packages, Place, Radios, Version};
-pub use work::{Asked, Found, Last, Outcome, Work};
-
-/// The one that is in use.
-pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub use work::{Found, Work};
 
 #[derive(Stays)]
 pub struct Update {
