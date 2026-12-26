@@ -166,6 +166,55 @@ impl Layout {
         block
     }
 
+    /// What an empty FAT has in a block, counted from the start of the card. Nearly all are zeros.
+    fn fat_block(&self, block: u32, serial: u32, label: Option<&[u8; ENTRY]>) -> Block {
+        let mut bytes = [0; BLOCK];
+        let is_32 = self.system == System::Fat32;
+        let Some(inner) = block.checked_sub(self.at) else {
+            return if block == 0 { self.partitions() } else { bytes };
+        };
+        match inner {
+            0 => return self.fat_boot(serial, label.map_or(b"NO NAME    ", |label| &label[..11])),
+            // The copy of the first three.
+            6..=8 if is_32 => return self.fat_block(block - 6, serial, label),
+            1 if is_32 => {
+                put(&mut bytes, 0, &COUNT_MARKS.0.to_le_bytes());
+                put(&mut bytes, 484, &COUNT_MARKS.1.to_le_bytes());
+                put(&mut bytes, 488, &(self.clusters - 1).to_le_bytes());
+                put(&mut bytes, 492, &3u32.to_le_bytes());
+                put(&mut bytes, 510, &SIGNED);
+            }
+            2 if is_32 => put(&mut bytes, 510, &SIGNED),
+            _ if block == self.fat_root() => {
+                if let Some(label) = label {
+                    put(&mut bytes, 0, label);
+                }
+            }
+            _ if self.fat_tables().contains(&block) => put(
+                &mut bytes,
+                0,
+                match self.system {
+                    System::Fat12 => &[0xf8, 0xff, 0xff],
+                    System::Fat16 => &[0xf8, 0xff, 0xff, 0xff],
+                    // The root has the first cluster.
+                    _ => &[0xf8, 0xff, 0xff, 0x0f, 0xff, 0xff, 0xff, 0x0f, 0xff, 0xff, 0xff, 0x0f],
+                },
+            ),
+            _ => {}
+        }
+        bytes
+    }
+
+    /// Where each of them starts.
+    fn fat_tables(&self) -> [u32; TABLES as usize] {
+        [0, 1].map(|number| self.at + self.table + number * self.table_length)
+    }
+
+    fn fat_root(&self) -> u32 {
+        let is_32 = self.system == System::Fat32;
+        if is_32 { self.block_of(2) } else { self.at + self.table + TABLES * self.table_length }
+    }
+
     /// What the table says at first: about itself, and about the clusters that are in use from the start.
     fn first_cells(&self) -> impl Iterator<Item = u32> + use<> {
         let bitmap = self.bitmap_clusters();
@@ -290,37 +339,14 @@ impl<B: Blocks> Storage<B> {
     }
 
     async fn lay_fat(&mut self, layout: &Layout, serial: u32, label: Option<[u8; ENTRY]>) -> Result<(), Error> {
-        let &Layout { system, at, table, table_length, .. } = layout;
-        let first: &[u8] = match system {
-            System::Fat12 => &[0xf8, 0xff, 0xff],
-            System::Fat16 => &[0xf8, 0xff, 0xff, 0xff],
-            // The root has the first cluster.
-            _ => &[0xf8, 0xff, 0xff, 0x0f, 0xff, 0xff, 0xff, 0x0f, 0xff, 0xff, 0xff, 0x0f],
-        };
-        for number in 0..TABLES {
-            self.put_block(at + table + number * table_length, |block| put(block, 0, first)).await?;
+        let at = layout.at;
+        let root = label.is_some().then(|| layout.fat_root());
+        // The first ones of FAT32, and their copy.
+        let others = [at + 7, at + 8, at + 1, at + 2, at + 6].into_iter().filter(|_| layout.system == System::Fat32);
+        for number in layout.fat_tables().into_iter().chain(root).chain(others).chain([at, 0]) {
+            self.put_block(number, |block| *block = layout.fat_block(number, serial, label.as_ref())).await?;
         }
-        if let Some(label) = label {
-            let root = if system == System::Fat32 { layout.block_of(2) } else { at + table + TABLES * table_length };
-            self.put_block(root, |block| put(block, 0, &label)).await?;
-        }
-        let boot = layout.fat_boot(serial, label.as_ref().map_or(b"NO NAME    ", |label| &label[..11]));
-        if system == System::Fat32 {
-            for copy in [6, 0] {
-                self.put_block(at + copy + 1, |block| {
-                    put(block, 0, &COUNT_MARKS.0.to_le_bytes());
-                    put(block, 484, &COUNT_MARKS.1.to_le_bytes());
-                    put(block, 488, &(layout.clusters - 1).to_le_bytes());
-                    put(block, 492, &3u32.to_le_bytes());
-                    put(block, 510, &SIGNED);
-                })
-                .await?;
-                self.put_block(at + copy + 2, |block| put(block, 510, &SIGNED)).await?;
-            }
-            self.put_block(at + 6, |block| *block = boot).await?;
-        }
-        self.put_block(at, |block| *block = boot).await?;
-        self.put_block(0, |block| *block = layout.partitions()).await
+        Ok(())
     }
 
     async fn lay_exfat(&mut self, layout: &Layout, serial: u32, label: Option<[u8; ENTRY]>) -> Result<(), Error> {
@@ -398,6 +424,49 @@ impl<B: Blocks> Storage<B> {
         }
         self.put_block(at, |block| *block = boot).await?;
         self.put_block(0, |block| *block = layout.partitions()).await
+    }
+}
+
+/// An empty disk of up to 32 GB, block by block, for whoever makes an image of one in a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Blank {
+    layout: Layout,
+    serial: u32,
+    label: Option<[u8; ENTRY]>,
+}
+
+impl Blank {
+    /// The smallest disk there is, in blocks.
+    pub const LEAST: u32 = SMALL_UNIT + 256;
+
+    /// `label` and `serial` are those of [`Storage::format`]. A size that no such disk has is [`Error::Unknown`].
+    pub fn new(count: u32, label: &str, serial: u32) -> Result<Self, Error> {
+        let layout = Layout::new(count).filter(|layout| layout.system != System::ExFat).ok_or(Error::Unknown)?;
+        let label = label.trim_end();
+        let entry = label_entry(false, label)?;
+        Ok(Self { layout, serial, label: (!label.is_empty()).then_some(entry) })
+    }
+
+    /// How many blocks have to be written. The others may have anything.
+    pub fn count(&self) -> u32 {
+        let [(from, to), rest] = self.parts();
+        to - from + (rest.1 - rest.0) + 1
+    }
+
+    /// One of those, by its number: which block of the disk it is, and what is in it. The last one makes the disk count, so
+    /// they are written in this order.
+    pub fn block(&self, number: u32) -> (u32, Block) {
+        let [(from, to), rest] = self.parts();
+        let mut blocks = (from..to).chain(rest.0..rest.1);
+        let block = blocks.nth(number as usize).unwrap_or(0);
+        (block, self.layout.fat_block(block, self.serial, self.label.as_ref()))
+    }
+
+    /// Each from a block up to another: the start of the partition, and from the tables to the end of the root.
+    fn parts(&self) -> [(u32, u32); 2] {
+        let layout = &self.layout;
+        let table = layout.at + layout.table;
+        [(layout.at, table.min(layout.at + 9)), (table, layout.block_of(3))]
     }
 }
 
