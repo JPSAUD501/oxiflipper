@@ -58,7 +58,7 @@ pub fn free_name(wanted: &str, is_taken: impl Fn(&str) -> bool) -> Option<Line> 
         let end = Text::<24>::from_format(format_args!(" {number}{kind}"));
         let ends = stem.char_indices().map(|(at, letter)| at + letter.len_utf8()).take(longest - end.count());
         let length = ends.take_while(|length| *length <= 4 * LONGEST - end.length).last().unwrap_or(0);
-        let name = Line::from_format(format_args!("{}{}", cut(stem, ..length).trim_end(), end.as_str()));
+        let name = Line::from_format(format_args!("{}{}", cut(stem, ..length).trim_ascii_end(), end.as_str()));
         (!is_taken(name.as_str())).then_some(name)
     })
 }

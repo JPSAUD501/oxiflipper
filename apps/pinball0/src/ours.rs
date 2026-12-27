@@ -12,43 +12,16 @@ pub struct Ours {
 
 /// The first [`GAMES`] are to play. Those after them try one kind of thing each, and are only in the list in test mode.
 pub const OURS: [Ours; 10] = [
-    Ours {
-        id: "reef",
-        name: Both { english: "Reef", portuguese: "Recife" },
-    },
-    Ours {
-        id: "lighthouse",
-        name: Both { english: "Lighthouse", portuguese: "Farol" },
-    },
-    Ours {
-        id: "whirlpool",
-        name: Both { english: "Whirlpool", portuguese: "Redemoinho" },
-    },
-    Ours {
-        id: "caves",
-        name: Both { english: "Caves", portuguese: "Grutas" },
-    },
+    Ours { id: "reef", name: Both { english: "Reef", portuguese: "Recife" } },
+    Ours { id: "lighthouse", name: Both { english: "Lighthouse", portuguese: "Farol" } },
+    Ours { id: "whirlpool", name: Both { english: "Whirlpool", portuguese: "Redemoinho" } },
+    Ours { id: "caves", name: Both { english: "Caves", portuguese: "Grutas" } },
     Ours { id: "tide", name: Both { english: "Tide", portuguese: "Maré" } },
-    Ours {
-        id: "test-arcs",
-        name: Both { english: "Test: arcs", portuguese: "Teste: arcos" },
-    },
-    Ours {
-        id: "test-turbos",
-        name: Both { english: "Test: turbos", portuguese: "Teste: turbos" },
-    },
-    Ours {
-        id: "test-bumpers",
-        name: Both { english: "Test: bumps", portuguese: "Teste: rebate" },
-    },
-    Ours {
-        id: "test-stairs",
-        name: Both { english: "Test: stairs", portuguese: "Teste: queda" },
-    },
-    Ours {
-        id: "test-mistake",
-        name: Both { english: "Test: mistake", portuguese: "Teste: erro" },
-    },
+    Ours { id: "test-arcs", name: Both { english: "Test: arcs", portuguese: "Teste: arcos" } },
+    Ours { id: "test-turbos", name: Both { english: "Test: turbos", portuguese: "Teste: turbos" } },
+    Ours { id: "test-bumpers", name: Both { english: "Test: bumps", portuguese: "Teste: rebate" } },
+    Ours { id: "test-stairs", name: Both { english: "Test: stairs", portuguese: "Teste: queda" } },
+    Ours { id: "test-mistake", name: Both { english: "Test: mistake", portuguese: "Teste: erro" } },
 ];
 pub const GAMES: usize = 5;
 

@@ -133,11 +133,13 @@ What it cannot say, from the ARMv7-M Architecture Reference Manual (DDI 0403E.e)
 
 **Nobody says how much stack an app gets.** [`packages.rs`](../../tools/modules/src/packages.rs) counts it in the instructions: the deepest way from the start, twice the deepest function that is only called through a pointer, what a panic takes, and 1,024 bytes over that. In a run of the scenes of all apps on an emulated core none came closer than 752 bytes to the count without those 1,024.
 
-**What makes an app large is seldom its own.** Three things cost the most, and none is to be seen in the source:
+**What makes an app large is seldom its own.** These cost the most, and none is to be seen in the source:
 
 - **A state that is made as a value.** The compiler copies what `App::open` returns over the stack two or three times. An app that keeps more than a few hundred bytes has [`App::CLOSED`](../../crates/kit/src/app.rs) and `App::begin` instead, and begins in the place where it stays.
 - **A part of a text by its place,** such as `&text[3..]`. The panic for a wrong place quotes the text, and that brings 6 KB of code and tables. `text.get(3..)` brings nothing.
 - **A float that is read or written as text,** which brings 20 KB of the standard library.
+- **The cable and Bluetooth,** in an app that only types with `Ask::Type`. It says so with `App::HAS_LINKS`, and then nothing of them is in its program.
+- **Texts and tables that are needed one at a time.** In [`App::FILES`](apps.md) they stay on the card until then.
 
 ## What it costs
 

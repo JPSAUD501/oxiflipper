@@ -92,7 +92,6 @@ pub struct Words {
     pub instruments_full: Told,
     pub loop_too_short: Told,
     pub kept: Told,
-    pub all_help: &'static str,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -181,16 +180,6 @@ pub const WORDS: Both<Words> = Both {
         instruments_full: ("That is all of them", "A song has 31 voices at most"),
         loop_too_short: ("Too short to loop", "Repeat this position, and loop both"),
         kept: ("Your song is back", "It is not saved yet"),
-        all_help: "The song plays the order from top to bottom. Each position has a pattern for each of the four \
-            channels.\n\n\
-            In Patterns, arrows move. Hold them to go faster. Hold OK to play from there.\n\n\
-            OK changes the step: Up and Down turn the value, Left and Right go to the next one, and OK ends it. \
-            Hold OK for more: key up, silence, effects, and copying the pattern.\n\n\
-            A step is note, octave, voice, volume, effect, and the effect's value.\n\n\
-            While it plays, Left and Right choose a channel, Up mutes it, and Down leaves only that one.\n\n\
-            A voice is an instrument. It has a program: up to 16 effects of its own, one after the other, each time that it \
-            sounds.\n\n\
-            The values of effects and voices are in hex, from 00 to FF.",
     },
     portuguese: Words {
         title: "Flizzer Tracker",
@@ -277,14 +266,5 @@ pub const WORDS: Both<Words> = Both {
         instruments_full: ("Já são todos", "Uma música tem no máximo 31 timbres"),
         loop_too_short: ("Curto demais para repetir", "Repita esta posição, e use as duas"),
         kept: ("Sua música está de volta", "Ela ainda não foi salva"),
-        all_help: "A música toca a ordem de cima para baixo. Cada posição tem um padrão para cada um dos quatro \
-            canais.\n\n\
-            Em Padrões, as setas andam. Segure para ir mais rápido. Segure OK para tocar dali.\n\n\
-            OK muda o passo: Cima e Baixo giram o valor, Esquerda e Direita vão ao próximo, e OK termina. Segure \
-            OK para mais: soltar a tecla, silêncio, efeitos, e copiar o padrão.\n\n\
-            Um passo é nota, oitava, timbre, volume, efeito, e o valor do efeito.\n\n\
-            Enquanto toca, Esquerda e Direita escolhem um canal, Cima deixa ele mudo, e Baixo deixa só ele.\n\n\
-            Um timbre é um instrumento. Ele tem um programa: até 16 efeitos só dele, um depois do outro, cada vez que ele soa.\n\n\
-            Os valores de efeitos e timbres são em hexadecimal, de 00 a FF.",
     },
 };

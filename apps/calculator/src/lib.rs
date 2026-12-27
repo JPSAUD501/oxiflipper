@@ -14,7 +14,9 @@ mod words;
 pub mod work;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key as Button, Line, List, Row, Touch, View, leap};
-use oxiflipper_keypad::{CLEAR, Cap, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, exact_text, keep, kept, last_card, read_number};
+use oxiflipper_keypad::{
+    CLEAR, Cap, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, exact_text, keep, kept, last_card, read_number,
+};
 use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With};
 
 use draw::{Under, draw};

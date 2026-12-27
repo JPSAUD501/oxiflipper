@@ -142,7 +142,8 @@ fn a_file_has_the_same_in_it() {
         let album = album(case);
         let frames = if case.name().contains("animation") { Frames::All } else { Frames::One(album.open()) };
         let format = format(case.name());
-        let saved = target(&album, case.get("name"), format, frames).save(&mut slot, &mut Own::NONE, false);
+        let mut own = Own::NONE;
+        let saved = target(&album, case.get("name"), format, frames).save(&mut slot, &mut own, false);
         saved.unwrap_or_else(|trouble| panic!("{}: {trouble:?}", case.name()));
 
         let file = String::from_utf8(case.quoted("file")).expect("a name");

@@ -24,15 +24,14 @@ const MOST: u32 = 112 * 1_024;
 
 /// Those that take more, and how much they may take until they do not any more. No app is ever added here, and no number
 /// grows.
-const LARGER: [(&str, u32); 8] = [
-    ("calculator", 131_072),
+const LARGER: [(&str, u32); 7] = [
     ("chess", 122_880),
-    ("flip_crypt", 131_072),
-    ("flipbip", 157_696),
-    ("flizzer_tracker", 155_648),
-    ("iconedit", 262_144),
-    ("pinball0", 120_832),
-    ("totp", 188_416),
+    ("flip_crypt", 124_928),
+    ("flipbip", 122_880),
+    ("flizzer_tracker", 139_264),
+    ("iconedit", 139_264),
+    ("pinball0", 118_784),
+    ("totp", 139_264),
 ];
 
 /// Of each kind one, for the trial in the emulator.

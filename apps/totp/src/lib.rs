@@ -1178,7 +1178,9 @@ impl App for Authenticator {
         }
         let (mut at, mut count) = (0, 0);
         self.give_strokes(&mut |stroke| {
-            if at >= from && let Some(place) = into.get_mut(count) {
+            if at >= from
+                && let Some(place) = into.get_mut(count)
+            {
                 (*place, count) = (stroke, count + 1);
             }
             at += 1;

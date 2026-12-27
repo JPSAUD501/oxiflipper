@@ -2,7 +2,9 @@
 
 //! What comes out, against Momentum's app and against what is published.
 
-use oxiflipper_flip_crypt::{Bytes, Code, FlipCrypt, Form, Group, Input, Key, Keys, LONGEST, Method, Number, Phrase, Way, Wrong};
+use oxiflipper_flip_crypt::{
+    Bytes, Code, FlipCrypt, Form, Group, Input, Key, Keys, LONGEST, Method, Number, Phrase, Way, Wrong,
+};
 use oxiflipper_kit::{App, Both, Language, shipped_name};
 
 fn choose(keys: &mut Keys, number: Number, value: u8) {

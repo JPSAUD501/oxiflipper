@@ -189,11 +189,8 @@ impl Draft {
     /// What OK asks for on this row.
     pub fn question(&self, field: Field, words: &'static Words) -> Option<Ask> {
         let now = &self.now;
-        let number = |title, number: Number| Ask::Text {
-            title,
-            longest: Word::LONGEST,
-            text: words.language.number(number),
-        };
+        let number =
+            |title, number: Number| Ask::Text { title, longest: Word::LONGEST, text: words.language.number(number) };
         // A new ID begins with nothing, so that nobody has to take a 0 away.
         let id = |title, id: Option<&dyn fmt::Display>| Ask::Text {
             title,
@@ -201,9 +198,7 @@ impl Draft {
             text: id.map_or(Line::new(), |id| Line::from_format(format_args!("{id}"))),
         };
         Some(match field {
-            Field::Name => {
-                Ask::Text { title: words.name, longest: Word::LONGEST, text: Line::of(now.name.as_str()) }
-            }
+            Field::Name => Ask::Text { title: words.name, longest: Word::LONGEST, text: Line::of(now.name.as_str()) },
             Field::Id => id(words.id, now.id.as_ref().map(|id| id as _)),
             Field::DecimalId => id(words.decimal_id, now.id.map(Id::dbc).as_ref().map(|id| id as _)),
             Field::Start => {

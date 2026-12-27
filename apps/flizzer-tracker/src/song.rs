@@ -7,9 +7,9 @@ use oxiflipper_synth::VOICES;
 pub const MOST_ROWS: u16 = 256;
 pub const MOST_POSITIONS: u16 = 256;
 pub const MOST_INSTRUMENTS: u8 = 31;
-/// The steps of all patterns together: 160 patterns with 64 rows. Every other one of them is in the memory of the app
+/// The steps of all patterns together: 144 patterns with 64 rows. Every other one of them is in the memory of the app
 /// all the time, so this is what makes a song too large.
-pub const ROOM: usize = 10_240;
+pub const ROOM: usize = 9_216;
 
 pub const SONG_LETTERS: usize = 16;
 pub const INSTRUMENT_LETTERS: usize = 13;

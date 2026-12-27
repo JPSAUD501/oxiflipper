@@ -228,15 +228,12 @@ impl Grid<'_> {
             }
             self.draw_words(words, Align::Right, canvas);
         }
-        let place = Line::from_format(format_args!(
-            "{}/{} · {}",
-            self.player.position + 1,
-            self.song.positions(),
-            self.player.row
-        ));
+        let [position, positions, row] =
+            [self.player.position + 1, self.song.positions(), self.player.row].map(u32::from);
+        let place = Line::from_format(format_args!("{position}/{positions} · {row}"));
         // The largest song leaves no room for all three.
         let place = if Weight::Regular.width(place.as_str()) > 38 {
-            Line::from_format(format_args!("{}·{}", self.player.position + 1, self.player.row))
+            Line::from_format(format_args!("{position}·{row}"))
         } else {
             place
         };
@@ -358,7 +355,7 @@ impl Grid<'_> {
         } else if step.command() == 0 {
             words.effect
         } else {
-            effects::name(step.command()).map_or(words.effect, |name| name.of(self.language))
+            effects::name(step.command(), self.language).unwrap_or(words.effect)
         };
         canvas.write_lines(text, area, align, Weight::Regular);
     }

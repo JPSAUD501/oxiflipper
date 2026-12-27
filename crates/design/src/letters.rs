@@ -565,7 +565,7 @@ fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<I
         let sign = if at == Break::Words { "" } else { sign_at(rest, end) };
         let (line, after) = (cut(rest, ..end), cut(rest, end..));
         rest = after_spaces(after);
-        Some(Piece { from, line: line.trim_end(), sign })
+        Some(Piece { from, line: line.trim_ascii_end(), sign })
     })
 }
 
@@ -576,13 +576,8 @@ pub(crate) fn after_spaces(text: &str) -> &str {
 
 /// Where the first letter that is no space comes, from this place on.
 fn past_spaces(text: &str, mut at: usize) -> usize {
-    while let Some(byte) = text.as_bytes().get(at) {
-        match byte {
-            b' ' | b'\t'..=b'\r' => at += 1,
-            byte if byte.is_ascii() => break,
-            // The other alphabets have spaces too.
-            _ => return text.len() - cut(text, at..).trim_start().len(),
-        }
+    while matches!(text.as_bytes().get(at), Some(b' ' | b'\t'..=b'\r')) {
+        at += 1;
     }
     at
 }
@@ -597,7 +592,7 @@ fn without_air(text: &str) -> &str {
 
 /// What says how a name goes on when a line of it ends here.
 fn sign_at(text: &str, end: usize) -> &'static str {
-    let (line, after) = (cut(text, ..end).trim_end(), after_spaces(cut(text, end..)));
+    let (line, after) = (cut(text, ..end).trim_ascii_end(), after_spaces(cut(text, end..)));
     if after.is_empty() {
         return "";
     }
@@ -636,7 +631,7 @@ fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
     }
     if at != Break::Words {
         let sign = sign_at(text, end);
-        if !sign.is_empty() && weight.width(cut(text, ..end).trim_end()) + 1 + weight.width(sign) > room {
+        if !sign.is_empty() && weight.width(cut(text, ..end).trim_ascii_end()) + 1 + weight.width(sign) > room {
             // Whatever it needs there has the same width.
             end = weight.end_within(text, room - 1 - weight.width(sign));
         }
@@ -663,7 +658,7 @@ pub(crate) fn fits(label: Label<'_>, room: i32, lines: i32, weight: Weight) -> b
 fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
     let (mut width, mut spaces) = (-1, 0);
     text.chars().any(|letter| {
-        if letter.is_whitespace() {
+        if letter.is_ascii_whitespace() {
             // At the end of a word nobody sees them.
             spaces += weight.width_of(letter) + 1;
         } else {
@@ -765,7 +760,7 @@ pub(crate) fn shortened(text: &str, room: i32, weight: Weight) -> Line {
 
 /// As much of the beginning as fits in one line.
 fn start_of(text: &str, room: i32, weight: Weight) -> &str {
-    cut(text, ..weight.end_within(text, room)).trim_end()
+    cut(text, ..weight.end_within(text, room)).trim_ascii_end()
 }
 
 /// The end of a name that has only this line. It gets more than half, because it may be a number and what kind of file

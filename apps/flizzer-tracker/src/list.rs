@@ -4,8 +4,8 @@
 
 use core::fmt;
 
-use oxiflipper_design::{Action, Detail, Icon, Key, Line, Name, Row, Touch, leap, step};
-use oxiflipper_kit::{Ask, Bytes, Change, Language, Over, With};
+use oxiflipper_design::{Action, Detail, Icon, Key, Label, Line, Name, Row, Touch, leap, step};
+use oxiflipper_kit::{Ask, Both, Bytes, Change, Language, Over, With};
 
 use crate::{
     Doubt, FlizzerTracker, Notice, Place, Wish, effects, file,
@@ -44,10 +44,10 @@ pub enum Item {
     ClearPattern,
 
     /// By its place among [`effects::all`].
-    Effect(usize),
+    Effect(u8),
 
     Position(u16),
-    Channel(usize),
+    Channel(u8),
     Edit,
     PlayHere,
     Repeat,
@@ -65,7 +65,7 @@ pub enum Item {
     SaveInstrument,
 
     Param(Param),
-    Step(usize),
+    Step(u8),
     StepEffect,
     StepValue,
     Together,
@@ -214,6 +214,22 @@ const fn params(group: Group) -> &'static [Item] {
     }
 }
 
+/// What OK does on a row.
+enum Kind {
+    /// What the row says.
+    Does,
+    Opens,
+    /// The same, for what has a name that a person gave it, or a file.
+    OpensOwn,
+    Changes,
+    Chooses,
+    Reads,
+    /// At once, and for as long as the key is down.
+    Hears,
+    /// Nothing.
+    Tells,
+}
+
 /// How far a value goes with a press of Left or Right, and with one that stays down.
 const ONE: i32 = 1;
 const MANY: i32 = 5;
@@ -222,12 +238,24 @@ pub fn line(text: fmt::Arguments<'_>) -> Line {
     Line::from_format(text)
 }
 
-fn hex(value: u8) -> Line {
-    line(format_args!("{value:02X}"))
+pub fn number(value: u32) -> Line {
+    line(format_args!("{value}"))
+}
+
+pub fn signs(signs: &[u8]) -> Line {
+    let mut line = Line::default();
+    signs.iter().for_each(|sign| {
+        line.push(char::from(*sign));
+    });
+    line
+}
+
+pub fn hex(value: u8) -> Line {
+    signs(&[effects::digit(value >> 4), effects::digit(value & 0xf)])
 }
 
 fn turned(value: u8, by: i32, least: i32) -> u8 {
-    (i32::from(value) + by).clamp(least, 0xff) as u8
+    (i32::from(value) + by).min(0xff).max(least) as u8
 }
 
 /// Whether two steps of a program can be done at once: neither is for where it goes on, but for the end of a loop.
@@ -290,7 +318,7 @@ impl FlizzerTracker {
             Place::Order => Some(Item::Position(at as u16)),
             Place::Instruments if at < self.song.instruments().len() => Some(Item::Instrument(at as u8)),
             Place::Instruments => Some(Item::NewInstrument),
-            Place::CellEffect | Place::StepEffect => Some(Item::Effect(at)),
+            Place::CellEffect | Place::StepEffect => Some(Item::Effect(at as u8)),
             _ => self.fixed().nth(at),
         }
     }
@@ -412,11 +440,11 @@ impl FlizzerTracker {
         match item {
             Item::Hear => self.hears = turned(self.hears, by.signum(), 0).min(HIGHEST),
             Item::Channel(channel) => {
-                let pattern = self.song.at(self.position())[channel];
+                let pattern = self.song.at(self.position())[usize::from(channel)];
                 // A new one is made once, and not again and again.
                 let last = i32::from(self.song.patterns()) - 1;
                 let next = i32::from(pattern) + by.signum();
-                return Some(self.set_channel(channel, if is_held { next.min(last) } else { next }));
+                return Some(self.set_channel(channel.into(), if is_held { next.min(last) } else { next }));
             }
             Item::Param(param) => {
                 let is_too_fast = is_held && self.shown_instrument().is_some_and(|own| param.has_few(own));
@@ -467,13 +495,22 @@ impl FlizzerTracker {
             Item::SaveAs => self.ask_song_name(words, with),
             Item::New => self.replace_song(Doubt::New, with),
             Item::Example => self.replace_song(Doubt::Example, with),
-            Item::Help => self.open(Place::Help, 0),
+            Item::Help => {
+                let file = Both { english: "/assets/help.en.txt", portuguese: "/assets/help.pt.txt" };
+                match self.help.read(file.of(with.language), with.files) {
+                    Ok(()) => self.open(Place::Help, 0),
+                    Err(trouble) => self.tell(Notice::File(trouble.into())),
+                }
+            }
 
-            Item::Release => self.set_cell(|step| step.set_note(Note::Release)),
-            Item::Cut => self.set_cell(|step| step.set_note(Note::Cut)),
+            Item::Release | Item::Cut => {
+                let mut step = self.cell();
+                step.set_note(if item == Item::Cut { Note::Cut } else { Note::Release });
+                self.set_cell_and_close(step)
+            }
             Item::Clear => {
-                let field = self.cursor.field();
-                self.set_cell(|step| match field {
+                let mut step = self.cell();
+                match self.cursor.field() {
                     Field::Note | Field::Octave => {
                         step.set_note(Note::Nothing);
                         step.set_instrument(None);
@@ -481,7 +518,8 @@ impl FlizzerTracker {
                     Field::Instrument => step.set_instrument(None),
                     Field::Volume => step.set_volume(None),
                     Field::Effect | Field::High | Field::Low => step.set_command(0),
-                })
+                }
+                self.set_cell_and_close(step)
             }
             Item::CellEffect => self.open(Place::CellEffect, self.chosen_effect().unwrap_or(0)),
             Item::CopyPattern => self.copy(false),
@@ -492,10 +530,12 @@ impl FlizzerTracker {
 
             Item::Effect(at) if self.place == Place::CellEffect => {
                 self.cursor.select_effect();
-                self.set_cell(|step| step.set_command(effects::with_effect(step.command(), at)))
+                let mut step = self.cell();
+                step.set_command(effects::with_effect(step.command(), at.into()));
+                self.set_cell_and_close(step)
             }
             Item::Effect(at) => {
-                self.set_program_step(effects::with_effect(self.program_step(), at));
+                self.set_program_step(effects::with_effect(self.program_step(), at.into()));
                 // What comes next is its value.
                 self.open(Place::Step, 0);
                 self.select_item(Item::StepValue);
@@ -504,10 +544,10 @@ impl FlizzerTracker {
 
             Item::Position(_) => self.open(Place::Position, 0),
             Item::Channel(channel) => {
-                let pattern = self.song.at(self.position())[channel];
+                let pattern = self.song.at(self.position())[usize::from(channel)];
                 let most = self.song.patterns().into();
                 let ask = Ask::Number { title: words.pattern, least: 0, most, number: pattern.into(), unit: "" };
-                self.wish(Wish::Channel(channel), ask)
+                self.wish(Wish::Channel(channel.into()), ask)
             }
             Item::Edit => {
                 (self.player.position, self.player.row) = (self.position(), 0);
@@ -589,7 +629,7 @@ impl FlizzerTracker {
                 None => self.turn_item(item, ONE).unwrap_or(Change::Stay),
             },
             Item::Step(step) => {
-                self.step = step;
+                self.step = step.into();
                 self.open(Place::Step, 1)
             }
             Item::StepEffect => self.open(Place::StepEffect, self.chosen_effect().unwrap_or(0)),
@@ -640,7 +680,7 @@ impl FlizzerTracker {
     }
 
     fn ask_number(&mut self, wish: Wish, title: &'static str, least: i32, most: i32, number: i32) -> Change {
-        self.wish(wish, Ask::Number { title, least, most, number: number.clamp(least, most), unit: "" })
+        self.wish(wish, Ask::Number { title, least, most, number: number.min(most).max(least), unit: "" })
     }
 
     fn ask_hex(&mut self, wish: Wish, title: &'static str, value: u8) -> Change {
@@ -650,128 +690,167 @@ impl FlizzerTracker {
 
     pub fn show_row(&self, item: Item, language: Language, show: &mut dyn FnMut(Row<'_>)) {
         let words = WORDS.of(language);
-        let (open, change) = (Action::press(words.open), Action::press(words.change));
-        let act = |label| Row::of(Action::press(label));
-        let fact = |name: &str, value: &str, show: &mut dyn FnMut(Row<'_>)| {
-            show(Row::new(name, change).detail(Detail::Text(Name(value).into())));
-        };
-        let choice = |name: &str, value: &str, show: &mut dyn FnMut(Row<'_>)| {
-            show(Row::new(name, change).detail(Detail::Choice(value.into())));
-        };
-        let number = |name: &str, value: u16, show: &mut dyn FnMut(Row<'_>)| {
-            choice(name, line(format_args!("{value}")).as_str(), show)
-        };
-        match item {
-            Item::Play => show(act(words.play).icon(Icon::Play)),
-            Item::Patterns => show(Row::new(words.patterns, open).icon(Icon::Pencil)),
-            Item::Order => show(Row::new(words.order, open).icon(Icon::All)),
-            Item::Instruments => show(Row::new(words.instruments, open).icon(Icon::Sound)),
-            Item::Song => show(Row::new(words.song, open).icon(Icon::Settings)),
-            Item::OpenSong => show(act(words.open_song).icon(Icon::Folder)),
-            Item::Save => show(act(words.save).icon(Icon::SdCard)),
-            Item::SaveAs => show(act(words.save_as).icon(Icon::SdCard)),
-            Item::New => show(act(words.new).icon(Icon::Plus)),
-            Item::Example => show(act(words.example).icon(Icon::Star)),
-            Item::Help => show(Row::new(words.help, Action::press(words.read)).icon(Icon::Info)),
+        // What the row says when it is none of our words.
+        let (own, text): (Line, Line);
+        let more = Detail::More;
+        let chosen = |point: u8| Detail::Chosen(self.song.has_loop() && u16::from(point) == self.position());
+        let (kind, name, detail) = match item {
+            Item::Play => (Kind::Does, words.play, Detail::None),
+            Item::Patterns => (Kind::Opens, words.patterns, Detail::None),
+            Item::Order => (Kind::Opens, words.order, Detail::None),
+            Item::Instruments => (Kind::Opens, words.instruments, Detail::None),
+            Item::Song => (Kind::Opens, words.song, Detail::None),
+            Item::OpenSong => (Kind::Does, words.open_song, Detail::None),
+            Item::Save | Item::SaveInstrument => (Kind::Does, words.save, Detail::None),
+            Item::SaveAs => (Kind::Does, words.save_as, Detail::None),
+            Item::New => (Kind::Does, words.new, Detail::None),
+            Item::Example => (Kind::Does, words.example, Detail::None),
+            Item::Help => (Kind::Reads, words.help, Detail::None),
 
-            Item::Release => show(act(words.release)),
-            Item::Cut => show(act(words.cut)),
-            Item::Clear | Item::ClearStep => show(act(words.clear)),
-            Item::CellEffect => show(Row::new(words.choose_effect, open).detail(Detail::More)),
-            Item::CopyPattern => show(act(words.copy_pattern)),
-            Item::CutPattern => show(act(words.cut_pattern)),
-            Item::Paste => show(act(words.paste_pattern)),
-            Item::ClearPattern => show(act(words.clear_pattern)),
+            Item::Release => (Kind::Does, words.release, Detail::None),
+            Item::Cut => (Kind::Does, words.cut, Detail::None),
+            Item::Clear | Item::ClearStep => (Kind::Does, words.clear, Detail::None),
+            Item::CellEffect => (Kind::Opens, words.choose_effect, more),
+            Item::CopyPattern => (Kind::Does, words.copy_pattern, Detail::None),
+            Item::CutPattern => (Kind::Does, words.cut_pattern, Detail::None),
+            Item::Paste => (Kind::Does, words.paste_pattern, Detail::None),
+            Item::ClearPattern => (Kind::Does, words.clear_pattern, Detail::None),
 
             Item::Effect(at) => {
-                let Some(effect) = effects::all(true).get(at) else { return };
-                show(Row::new(*effect.name.of(language), Action::press(words.choose)));
+                let Some(effect) = effects::all(true).get(usize::from(at)) else { return };
+                (Kind::Chooses, *effect.name.of(language), Detail::None)
             }
 
             Item::Position(position) => {
-                let [one, two, three, four] = self.song.at(position);
-                let name = line(format_args!("{}: {one} {two} {three} {four}", position + 1));
-                let (start, end) = (u16::from(self.song.loop_start), u16::from(self.song.loop_end));
-                let row = Row::new(Name(name.as_str()), open);
-                let is_in_loop = self.song.has_loop() && (start..=end).contains(&position);
-                show(if is_in_loop { row.icon(Icon::Turn) } else { row });
+                let [one, two, three, four] = self.song.at(position).map(u32::from);
+                own = line(format_args!("{}: {one} {two} {three} {four}", u32::from(position) + 1));
+                (Kind::OpensOwn, own.as_str(), Detail::None)
             }
             Item::Channel(channel) => {
-                let name = line(format_args!("{} {}", words.channel, channel + 1));
-                number(name.as_str(), self.song.at(self.position())[channel].into(), show);
+                own = line(format_args!("{} {}", words.channel, u32::from(channel) + 1));
+                text = number(self.song.at(self.position())[usize::from(channel)].into());
+                (Kind::Changes, own.as_str(), Detail::Choice(text.as_str().into()))
             }
-            Item::Edit => show(act(words.edit)),
-            Item::PlayHere => show(act(words.play_here)),
-            Item::Repeat => show(act(words.repeat)),
-            Item::Remove => show(act(words.remove)),
-            Item::LoopStart => show(
-                act(words.loop_start)
-                    .detail(Detail::Chosen(self.song.has_loop() && u16::from(self.song.loop_start) == self.position())),
-            ),
-            Item::LoopEnd => show(
-                act(words.loop_end)
-                    .detail(Detail::Chosen(self.song.has_loop() && u16::from(self.song.loop_end) == self.position())),
-            ),
-            Item::NoLoop => show(act(words.no_loop)),
+            Item::Edit => (Kind::Does, words.edit, Detail::None),
+            Item::PlayHere => (Kind::Does, words.play_here, Detail::None),
+            Item::Repeat => (Kind::Does, words.repeat, Detail::None),
+            Item::Remove => (Kind::Does, words.remove, Detail::None),
+            Item::LoopStart => (Kind::Does, words.loop_start, chosen(self.song.loop_start)),
+            Item::LoopEnd => (Kind::Does, words.loop_end, chosen(self.song.loop_end)),
+            Item::NoLoop => (Kind::Does, words.no_loop, Detail::None),
 
             Item::Instrument(number) => {
-                let name = self.instrument_label(number, words);
-                show(Row::new(Name(name.as_str()), open));
+                own = self.instrument_label(number, words);
+                (Kind::OpensOwn, own.as_str(), Detail::None)
             }
-            Item::NewInstrument => show(act(words.new_voice).icon(Icon::Plus)),
+            Item::NewInstrument => (Kind::Does, words.new_voice, Detail::None),
             Item::Hear => {
-                let note = note_signs(Note::Key(self.hears));
-                let note = str::from_utf8(&note).unwrap_or_default();
-                show(Row::new(words.hear, Action::at_once(words.play)).detail(Detail::Choice(note.into())));
+                text = signs(&note_signs(Note::Key(self.hears)));
+                (Kind::Hears, words.hear, Detail::Choice(text.as_str().into()))
             }
-            Item::InstrumentName => fact(words.name, self.shown_instrument().map_or("", Instrument::name), show),
-            Item::Group(group) => show(Row::new((words.groups)(group), open).detail(Detail::More)),
-            Item::OpenInstrument => show(act(words.open)),
-            Item::SaveInstrument => show(act(words.save)),
+            Item::InstrumentName => {
+                let name = self.shown_instrument().map_or("", Instrument::name);
+                (Kind::Changes, words.name, Detail::Text(Name(name).into()))
+            }
+            Item::Group(group) => (Kind::Opens, (words.groups)(group), more),
+            Item::OpenInstrument => (Kind::Does, words.open, Detail::None),
 
             Item::Param(param) => {
                 let Some(own) = self.shown_instrument() else { return };
-                let name = param.name(language);
-                match param.shown(own) {
-                    Shown::Switch(is_on) => show(Row::new(name, change).detail(Detail::Switch(is_on))),
-                    Shown::Text(text) => choice(name, text.as_str(), show),
-                    Shown::Mix(mix) => choice(name, words.mixes.get(mix).unwrap_or(&words.mixes[0]), show),
-                    Shown::Itself => choice(name, words.itself, show),
-                }
+                let detail = match param.shown(own) {
+                    Shown::Switch(is_on) => Detail::Switch(is_on),
+                    Shown::Text(shown) => {
+                        text = shown;
+                        Detail::Choice(text.as_str().into())
+                    }
+                    Shown::Mix(mix) => Detail::Choice((*words.mixes.get(mix).unwrap_or(&words.mixes[0])).into()),
+                    Shown::Itself => Detail::Choice(words.itself.into()),
+                };
+                (Kind::Changes, param.name(language), detail)
             }
             Item::Step(at) => {
-                let step = self.shown_instrument().map_or(program::NOTHING, |own| own.program[at]);
-                let signs = effects::signs(step);
-                let signs = str::from_utf8(&signs).unwrap_or_default();
+                let step = self.shown_instrument().map_or(program::NOTHING, |own| own.program[usize::from(at)]);
+                let mut name = signs(&[effects::digit(at), b':', b' ']);
                 let joined = if step & program::TOGETHER == 0 { "" } else { " +" };
-                let name = line(format_args!("{at:X}: {signs}{joined}"));
-                let effect = effects::name(step).map_or("", |name| name.of(language));
-                show(Row::new(name.as_str(), open).detail(Detail::Text(effect.into())));
+                effects::signs(step).map(char::from).into_iter().chain(joined.chars()).for_each(|sign| {
+                    name.push(sign);
+                });
+                own = name;
+                (Kind::Opens, own.as_str(), Detail::Text(effects::name(step, language).unwrap_or_default().into()))
             }
             Item::StepEffect => {
-                let effect = effects::name(self.program_step()).map_or("", |name| name.of(language));
-                show(Row::new(words.effect, change).detail(Detail::Text(effect.into())));
+                let effect = effects::name(self.program_step(), language).unwrap_or_default();
+                (Kind::Changes, words.effect, Detail::Text(effect.into()))
             }
-            Item::StepValue => choice(words.value, hex(effects::value(self.program_step())).as_str(), show),
+            Item::StepValue => {
+                text = hex(effects::value(self.program_step()));
+                (Kind::Changes, words.value, Detail::Choice(text.as_str().into()))
+            }
             Item::Together => {
-                let is_on = self.program_step() & program::TOGETHER != 0;
-                show(Row::new(words.together, change).detail(Detail::Switch(is_on)));
+                (Kind::Changes, words.together, Detail::Switch(self.program_step() & program::TOGETHER != 0))
             }
 
-            Item::SongName => fact(words.name, self.song.name(), show),
-            Item::Speed => number(words.speed, self.song.speed.into(), show),
-            Item::Rate => number(words.rate, self.song.rate.into(), show),
-            Item::Rows => number(words.rows, self.song.rows(), show),
-            Item::Volume => number(words.volume, self.player.master.into(), show),
-            Item::Room => show(Row::fact(words.room, line(format_args!("{}%", self.song.percent())).as_str())),
+            Item::SongName => (Kind::Changes, words.name, Detail::Text(Name(self.song.name()).into())),
+            Item::Speed | Item::Rate | Item::Rows | Item::Volume => {
+                let (name, value) = match item {
+                    Item::Speed => (words.speed, self.song.speed.into()),
+                    Item::Rate => (words.rate, self.song.rate.into()),
+                    Item::Rows => (words.rows, self.song.rows()),
+                    _ => (words.volume, self.player.master.into()),
+                };
+                text = number(value.into());
+                (Kind::Changes, name, Detail::Choice(text.as_str().into()))
+            }
+            Item::Room => {
+                text = line(format_args!("{}%", self.song.percent()));
+                (Kind::Tells, words.room, Detail::Text(text.as_str().into()))
+            }
+        };
+        let action = match kind {
+            Kind::Does => name,
+            Kind::Opens | Kind::OpensOwn => words.open,
+            Kind::Changes | Kind::Tells => words.change,
+            Kind::Chooses => words.choose,
+            Kind::Reads => words.read,
+            Kind::Hears => words.play,
+        };
+        let name = if matches!(kind, Kind::OpensOwn) { Name(name).into() } else { Label::from(name) };
+        let action = if matches!(kind, Kind::Hears) { Action::at_once(action) } else { Action::press(action) };
+        let mut row = if matches!(kind, Kind::Does) { Row::of(action) } else { Row::new(name, action) }.detail(detail);
+        if matches!(kind, Kind::Tells) {
+            row.action = None;
         }
+        row.icon = self.icon(item);
+        show(row);
+    }
+
+    fn icon(&self, item: Item) -> Option<Icon> {
+        Some(match item {
+            Item::Play => Icon::Play,
+            Item::Patterns => Icon::Pencil,
+            Item::Order => Icon::All,
+            Item::Instruments => Icon::Sound,
+            Item::Song => Icon::Settings,
+            Item::OpenSong => Icon::Folder,
+            Item::Save | Item::SaveAs => Icon::SdCard,
+            Item::New | Item::NewInstrument => Icon::Plus,
+            Item::Example => Icon::Star,
+            Item::Help => Icon::Info,
+            Item::Position(position)
+                if self.song.has_loop()
+                    && (self.song.loop_start.into()..=self.song.loop_end.into()).contains(&position) =>
+            {
+                Icon::Turn
+            }
+            _ => return None,
+        })
     }
 
     /// As the patterns say it, and then its name.
     pub fn instrument_label(&self, number: u8, words: &Words) -> Line {
         let name = self.song.instrument(number).map_or("", Instrument::name);
         let name = if name.is_empty() { words.no_name } else { name };
-        line(format_args!("{}: {name}", char::from(effects::digit(number))))
+        line(format_args!("{}: {name}", signs(&[effects::digit(number)]).as_str()))
     }
 
     /// The step under the cursor.
@@ -779,16 +858,14 @@ impl FlizzerTracker {
         self.song.step(self.pattern(), self.player.row)
     }
 
-    pub fn change_cell(&mut self, change: impl FnOnce(&mut Step)) {
-        let mut step = self.cell();
-        change(&mut step);
+    pub fn set_cell(&mut self, step: Step) {
         self.song.set_step(self.pattern(), self.player.row, step);
         self.changed();
     }
 
     /// The same, from a list over the patterns.
-    fn set_cell(&mut self, change: impl FnOnce(&mut Step)) -> Change {
-        self.change_cell(change);
+    fn set_cell_and_close(&mut self, step: Step) -> Change {
+        self.set_cell(step);
         self.place = Place::Grid;
         Change::Returned
     }

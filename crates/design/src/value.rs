@@ -738,7 +738,7 @@ impl Known<'_> {
         if self.is_exact {
             canvas.write_exactly(&ExactLine::cut(rest, end, start > 0), 6, y + 1, Weight::Bold);
         } else {
-            canvas.write(cut(rest, ..end.end).trim_end(), 6, y + 1, Align::Left, Weight::Bold);
+            canvas.write(cut(rest, ..end.end).trim_ascii_end(), 6, y + 1, Align::Left, Weight::Bold);
         }
     }
 }

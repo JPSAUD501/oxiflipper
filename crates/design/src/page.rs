@@ -287,7 +287,7 @@ impl<'a> Read<'a> {
                 canvas.write_exactly(&line, if line.goes_on { 2 + exactly.further } else { 2 }, y, Weight::Regular);
             }
             Written::Evenly { .. } if of > 0 => canvas.write_even(line, 1, y),
-            _ => canvas.write(line.trim_end(), 2, y, Align::Left, Weight::Regular),
+            _ => canvas.write(line.trim_ascii_end(), 2, y, Align::Left, Weight::Regular),
         }
     }
 }

@@ -92,8 +92,7 @@ enum Undo {
 
 impl Album {
     /// One empty picture.
-    pub const NEW: Self =
-        Self { pool: [0; POOL], size: Size::FIRST, count: 1, open: 0, rate: FIRST_RATE, undo: None };
+    pub const NEW: Self = Self { pool: [0; POOL], size: Size::FIRST, count: 1, open: 0, rate: FIRST_RATE, undo: None };
 
     /// An empty picture in the place of all there is.
     pub fn clear(&mut self, size: Size) {

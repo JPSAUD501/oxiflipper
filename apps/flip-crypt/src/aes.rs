@@ -10,7 +10,7 @@ const BOX: [u8; 256] = substitutes();
 
 /// Two times this, in the field of AES.
 const fn twice(byte: u8) -> u8 {
-    byte << 1 ^ (byte >> 7) * 0x1B
+    (byte << 1) ^ ((byte >> 7) * 0x1B)
 }
 
 const fn substitutes() -> [u8; 256] {
@@ -60,7 +60,10 @@ pub fn encrypt(key: &[u8; 16], block: &mut [u8; 16]) {
 
 #[cfg(test)]
 mod tests {
-    use aes::{Aes128, cipher::{BlockCipherEncrypt as _, KeyInit as _}};
+    use aes::{
+        Aes128,
+        cipher::{BlockCipherEncrypt as _, KeyInit as _},
+    };
     use proptest::prelude::*;
 
     proptest! {

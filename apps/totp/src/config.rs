@@ -907,13 +907,11 @@ impl Piece {
     }
 }
 
+/// Where a piece of the file goes.
+type Into<'a> = dyn FnMut(&mut dyn Files, &[u8]) -> Result<(), Trouble> + 'a;
+
 /// Gives as much of the file as goes at once, and says how much that was.
-fn copy(
-    files: &mut dyn Files,
-    from: u32,
-    to: u32,
-    into: &mut dyn FnMut(&mut dyn Files, &[u8]) -> Result<(), Trouble>,
-) -> Result<u32, Trouble> {
+fn copy(files: &mut dyn Files, from: u32, to: u32, into: &mut Into<'_>) -> Result<u32, Trouble> {
     let mut piece = [0; ROOM];
     let wanted = piece.len().min(to.saturating_sub(from) as usize);
     if wanted == 0 {

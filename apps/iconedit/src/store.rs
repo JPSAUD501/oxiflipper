@@ -295,12 +295,7 @@ fn whole(name: fmt::Arguments<'_>) -> Result<Line, Trouble> {
     Ok(line)
 }
 
-fn put(
-    files: &mut dyn Files,
-    path: &str,
-    over: Over,
-    bytes: &mut dyn Iterator<Item = u8>,
-) -> Result<(), Trouble> {
+fn put(files: &mut dyn Files, path: &str, over: Over, bytes: &mut dyn Iterator<Item = u8>) -> Result<(), Trouble> {
     files.save(path, over, &mut |piece| piece.iter_mut().zip(&mut *bytes).map(|(place, byte)| *place = byte).count())
 }
 
