@@ -14,14 +14,14 @@ use std::{
 use embassy_futures::select::select;
 use oxiflipper_app_cards::{AppCards, Hand, Heard, Host, Master, Memory, Room as News, Served};
 use oxiflipper_calls::{Item as _, RfidUse, Row};
-use oxiflipper_edges::{Hold, Key as _, Slot};
+use oxiflipper_edges::{Hold, Slot};
 use oxiflipper_ibutton::{Chip, Dallas, LARGEST, Model, Rom, Slave};
 use oxiflipper_kit::{
     By, News as Told, Part, Pin, Refusal,
     rfid::{Card, Protocol},
 };
 use oxiflipper_ports::{
-    self as ports, Answering, Clock as _, Coil, Contact, Desk, Ear, Late, Permit, Slot as CardSlot, WakerSlot,
+    self as ports, Answering, Clock as _, Coil, Contact, Desk, Ear, Fault, Late, Permit, Slot as CardSlot, WakerSlot,
     contact::Pull, serve,
 };
 use oxiflipper_pretend::{Clock, Device, Tasks};
@@ -416,7 +416,7 @@ impl Contact for Touch {
             .await;
             let mut slot = |low: u32| {
                 let answer = key.answer();
-                if let Some((_, low)) = key.rose(answer.unwrap_or(0).max(low)) {
+                if let Some(Hold { low, .. }) = key.rose(answer.unwrap_or(0).max(low)) {
                     key.rose(low);
                 }
                 answer.is_none()
@@ -436,6 +436,10 @@ impl Contact for Touch {
 
     fn ear(&mut self) -> &mut dyn Ear {
         self
+    }
+
+    fn fault(&self) -> Option<Fault> {
+        None
     }
 }
 
@@ -590,7 +594,7 @@ impl Room {
             let storage = RefCell::new(Storage::new(device.card.clone()));
             let system = Desk::new();
             let desks = [&*desk, &system];
-            let serving = serve(async || storage.borrow_mut(), &desks, &device.clock);
+            let serving = serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &device.clock);
             select(serving, async {
                 CardSlot::new(&system).mount().await.expect("it is in");
                 pending::<()>().await;

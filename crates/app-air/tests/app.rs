@@ -147,8 +147,8 @@ fn a_remote_only_sends_a_step_that_is_in_its_file() {
         Preset: FuriHalSubGhzPresetOok650Async\nProtocol: Somfy Telis\nBit: 56\nKey: 00 A7 81 81 C3 D9 ED BB\n";
     let press = || OnAir::PressFile {
         file: "subghz/gate.sub",
-        key: oxiflipper_subghz::Key::Ok,
-        step: oxiflipper_subghz::Step::By(1),
+        key: oxiflipper_ports::codes::Key::Ok,
+        step: oxiflipper_ports::codes::Step::By(1),
         radio: ON.radio,
         lasts: Lasts::Once,
     };

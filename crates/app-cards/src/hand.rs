@@ -22,7 +22,7 @@ use crate::{
     antenna::tape::{of_card, path},
     host::Served,
     news::Item,
-    state::{Bench, Hears, State, Wire, Work, line},
+    state::{Bench, Hears, Wire, Work, line},
     wire,
 };
 

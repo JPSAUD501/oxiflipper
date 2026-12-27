@@ -31,8 +31,8 @@ use oxiflipper_app_cards::{AppCards, Memory, Room as Heard};
 use oxiflipper_calls::{Did, Event, LONGEST_CARD};
 use oxiflipper_design::{Canvas, Content, Frame, Key, Line, Moment, Touch, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, NoRandom, Note, Order, Rgb, Sound,
-    Units, bluetooth::Name,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, LogLevel, Naming, NoRandom, Note,
+    Order, Rgb, Sound, Units, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
@@ -93,6 +93,8 @@ mod ports {
     pub mod contact;
     pub mod files;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/random.rs"]
@@ -131,7 +133,7 @@ use bench::Bench;
 use board::Board;
 use cage::{Cage, Seat};
 use ports::app_cards::Device;
-use shared::{DisplayAndCard, Shared};
+use shared::Shared;
 use turns::Turns;
 
 const SAID: usize = 2048;
@@ -254,8 +256,8 @@ async fn begin(parts: Parts) {
     let screen = room(arena).write(Screen::new());
     let guest = defmt::unwrap!(cortex_m::singleton!(: ports::files::OwnDesk = guest));
     let device = Device::new("Cards", shared, guest.card(), rings);
-    let display = defmt::unwrap!(display::Display::start(display, &shared.display_and_card, panel).await);
-    tasks.spawn(defmt::unwrap!(show(screen, display, &shared.display_and_card)));
+    display::start(display, &shared.display_and_card, panel);
+    tasks.spawn(defmt::unwrap!(show(screen)));
     let place = Place { arena, seat, screen, desk: front };
     tasks.spawn(defmt::unwrap!(run(place, device, memory)));
 }
@@ -389,7 +391,7 @@ async fn open(place: &mut Place, cards: &AppCards<'static, Device>, name: &str) 
     let mut block = defmt::unwrap!(arena.block(layout));
     let base = block.start().addr().get() as u32;
     let file = &mut Package::open(Files::new(card), name).await;
-    let placed = defmt::unwrap!(load(file, &checked.allow(rights), block.bytes(), base).await.ok());
+    let placed = defmt::unwrap!(load(file, &checked.allow(rights, None), block.bytes(), base).await.ok());
     let stack = placed.stack.start as usize..placed.stack.end as usize;
     block.bytes()[stack.clone()].fill(PAINT);
     let files = defmt::unwrap!(Home::new(Files::new(card), name, rights, None));
@@ -492,11 +494,11 @@ async fn play(mut guest: Open<'_>, cards: &AppCards<'static, Device>) -> Option<
 /// Shows the app, and tells run.py what it says when that is something else. It is a task, so that what a picture takes of
 /// the stack does not come on top of what a call of the app takes.
 #[embassy_executor::task]
-async fn show(screen: &'static Screen, mut display: display::Display, bus: &'static Turns<DisplayAndCard>) {
+async fn show(screen: &'static Screen) {
     let mut last = Line::default();
     loop {
         CHANGED.wait().await;
-        let turn = bus.take().await;
+        display::is_free().await;
         let before = Instant::now();
         let mut frame = Frame::new();
         screen.show(&mut |view| {
@@ -508,7 +510,7 @@ async fn show(screen: &'static Screen, mut display: display::Display, bus: &'sta
                 say!("> {}", message.body);
             }
         });
-        defmt::unwrap!(display.show(turn, &frame));
+        display::show(&frame).await;
         DREW.fetch_add(before.elapsed().as_micros() as u32, Relaxed);
         SHOWN.signal(());
     }
@@ -525,6 +527,7 @@ fn now() -> Now {
         turn: Turn::Landscape,
         clock: CLOCK,
         battery: Battery::default(),
+        naming: Naming::default(),
     }
 }
 
@@ -565,6 +568,16 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _: LogLevel, _: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
 }
 
 /// All that signals share has to be as it was before, whatever ended them.

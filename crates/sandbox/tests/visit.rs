@@ -133,7 +133,7 @@ fn with_app(
     let world = Outside { clock: &device.clock, is_lent: &is_lent };
     let home = Home::new(Files::new(&desk), "mine", Rights::NONE, None).expect("the name is short");
     let mut tasks = Tasks::new();
-    tasks.add(serve(async || storage.borrow_mut(), &desks, &device.clock));
+    tasks.add(serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &device.clock));
     let (visit, ends, opens) = (&visit, &end, &RefCell::new(None));
     tasks.add(async move {
         Slot::new(desks[1]).mount().await.expect("a card");

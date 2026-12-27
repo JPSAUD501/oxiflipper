@@ -8,9 +8,9 @@ use core::task::Poll;
 use oxiflipper_design::Text;
 use oxiflipper_infrared::{Message, Raw, Signal};
 use oxiflipper_kit::{Buttons, Ending, Lasts, MADE, News, Part, Radio, Refusal, Sent, Tuning};
+use oxiflipper_ports::codes::{Code, Key, Quality, Settings, Step, Strength};
 use oxiflipper_ports::{Antenna, Clock, Path, WakerSlot};
 use oxiflipper_signal::{Carrier, Pulse};
-use oxiflipper_subghz::{Code, Key, Quality, Settings, Step, Strength};
 
 use crate::{Hand, Rules, hand::stretched, parts::antenna};
 

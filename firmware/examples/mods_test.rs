@@ -88,6 +88,8 @@ mod ports {
     pub mod mods;
     pub mod store;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/random.rs"]

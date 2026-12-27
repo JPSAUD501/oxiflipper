@@ -343,7 +343,13 @@ impl World {
         let parts = bench.0.clone();
         tasks.add(async move {
             let storage = RefCell::new(Storage::new(parts.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&parts.desks[0], &parts.desks[1]], &parts.device.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&parts.desks[0], &parts.desks[1]],
+                Box::leak(Box::default()),
+                &parts.device.clock,
+            )
+            .await
         });
         let parts = bench.0.clone();
         tasks.add(async move { Slot::new(&parts.desks[1]).mount().await.expect("a card") });

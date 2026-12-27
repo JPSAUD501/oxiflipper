@@ -1813,6 +1813,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-app-air"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-calls",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-infrared",
+ "oxiflipper-kit",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-sandbox",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+]
+
+[[package]]
 name = "oxiflipper-app-bluetooth"
 version = "0.1.0"
 dependencies = [
@@ -1820,6 +1838,29 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-ports",
  "oxiflipper-second-core",
+]
+
+[[package]]
+name = "oxiflipper-app-cable"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb",
+ "oxiflipper-badusb",
+ "oxiflipper-calls",
+ "oxiflipper-ccid",
+ "oxiflipper-console",
+ "oxiflipper-design",
+ "oxiflipper-hid",
+ "oxiflipper-kit",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-sandbox",
+ "oxiflipper-storage",
+ "oxiflipper-usb",
 ]
 
 [[package]]
@@ -1844,21 +1885,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-app-air"
+name = "oxiflipper-app-nfc"
 version = "0.1.0"
 dependencies = [
+ "critical-section",
  "embassy-futures",
+ "embassy-sync",
  "oxiflipper-calls",
+ "oxiflipper-desfire",
  "oxiflipper-design",
+ "oxiflipper-emv",
+ "oxiflipper-felica",
  "oxiflipper-files",
- "oxiflipper-infrared",
+ "oxiflipper-iso15693",
  "oxiflipper-kit",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-sandbox",
- "oxiflipper-signal",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
  "oxiflipper-storage",
- "oxiflipper-subghz",
+ "oxiflipper-type4",
+ "oxiflipper-ultralight",
 ]
 
 [[package]]
@@ -2869,7 +2918,12 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "heapless",
+ "oxiflipper-app",
+ "oxiflipper-app-air",
  "oxiflipper-app-bluetooth",
+ "oxiflipper-app-cable",
+ "oxiflipper-app-cards",
+ "oxiflipper-app-nfc",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-bridge",
@@ -2890,6 +2944,7 @@ dependencies = [
  "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-firmware-modules",
+ "oxiflipper-foreman",
  "oxiflipper-header",
  "oxiflipper-hid",
  "oxiflipper-ibutton",
@@ -3080,6 +3135,18 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-subghz",
+]
+
+[[package]]
+name = "oxiflipper-foreman"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -4524,6 +4591,7 @@ dependencies = [
  "oxiflipper-ccid",
  "oxiflipper-design",
  "oxiflipper-hid",
+ "oxiflipper-kit",
  "oxiflipper-ports",
  "oxiflipper-storage",
  "oxiflipper-u2f",

@@ -32,8 +32,8 @@ use oxiflipper_app_nfc::{Desk, Held, Port, Room, Worker};
 use oxiflipper_calls::{Event, LONGEST_CARD};
 use oxiflipper_design::{Content, Key, Line, Touch, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, NoRandom, Note, Order, Rgb, Right,
-    Rights, Sound, Units, bluetooth::Name,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, LogLevel, Naming, NoRandom, Note,
+    Order, Rgb, Right, Rights, Sound, Units, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_parts::keys::Contacts;
@@ -94,6 +94,8 @@ mod ports {
     pub mod near;
     pub mod random;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -287,7 +289,7 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(wait()));
     // SAFETY: any bits are good numbers, and it has nothing but numbers.
     let rings = unsafe { room::<[[AtomicU32; 512]; 2]>(arena).assume_init_mut() };
-    let desks: &Desks = room(arena).write(Desks { app: front, driver: guest, look: asked });
+    let desks = room(arena).write(Desks { app: front, driver: guest, look: asked });
     let stage = Stage {
         arena,
         seat,
@@ -370,7 +372,7 @@ struct Stage {
     held: &'static mut Held,
     /// Only one app is open at a time, so nobody else has it.
     rings: &'static [[AtomicU32; 512]; 2],
-    desks: &'static Desks,
+    desks: &'static mut Desks,
 }
 
 /// An app that is open, with all that it reaches of the outside.
@@ -388,25 +390,26 @@ impl Stage {
     /// Opens an app and lends it the radio until `play` is over, and what a reader changed is in the file.
     async fn play<T>(&mut self, name: &str, play: impl AsyncFnOnce(Opened<'_>) -> T) -> T {
         let desk = Desk::new();
-        let worker = Worker::new(&desk, self.held, self.desks.driver.card(), &Ticking, self.pool);
+        let Desks { app: own, driver, look } = &mut *self.desks;
+        let worker = Worker::new(&desk, self.held, driver.card(), &Ticking, self.pool);
         let rings = Rings::again(self.rings);
         let serving = pin!(ports::app_nfc::serve(&desk, worker, self.bench, rings, self.pool));
         REPORT.serves.store((size_of_val(&*serving) + size_of::<Desk>()) as u32, Relaxed);
-        let (screen, bench, desks) = (self.screen, self.bench, self.desks);
+        let (screen, bench) = (self.screen, self.bench);
         let app = async {
             let mut room = [0; LONGEST_CARD];
             let checked = defmt::unwrap!(Checked::new(&mut Stored::new(name), &mut room).await.ok());
             let mut block = defmt::unwrap!(self.arena.block(checked.package().memory()));
             let base = block.start().addr().get() as u32;
             let rights = checked.package().card.rights;
-            let allowed = checked.allow(rights);
+            let allowed = checked.allow(rights, None);
             let placed = defmt::unwrap!(load(&mut Stored::new(name), &allowed, block.bytes(), base).await.ok());
             let cage = defmt::unwrap!(Cage::new(&mut self.seat, block, &placed));
-            let home = defmt::unwrap!(Home::new(Files::new(desks.app.card()), name, rights, None));
+            let home = defmt::unwrap!(Home::new(Files::new(own.card()), name, rights, None));
             let guest = Guest::new(cage, home, Mute, Mute, screen).with_drivers(desk.port(), rights, CARD);
             WAITED.store(0, Relaxed);
             let file = Line::from_format(format_args!("apps_data/{name}/Card.nfc"));
-            let files = Files::new(desks.look.card());
+            let files = Files::new(look.card());
             let value = play(Opened { guest, desk: &desk, files, file, screen, bench }).await;
             desk.rests().await;
             REPORT.waited.fetch_max(WAITED.load(Relaxed), Relaxed);
@@ -621,6 +624,7 @@ fn now() -> Now {
         turn: Turn::Landscape,
         clock: CLOCK,
         battery: Battery::default(),
+        naming: Naming::default(),
     }
 }
 
@@ -692,4 +696,14 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _: LogLevel, _: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
 }

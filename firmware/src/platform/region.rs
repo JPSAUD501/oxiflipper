@@ -42,6 +42,7 @@ pub const fn law(factory: Option<identity::Region>) -> Law {
 }
 
 impl Country {
+    #[allow(dead_code, reason = "no job that sends runs yet")]
     pub const fn law(&self) -> &Law {
         &self.law
     }

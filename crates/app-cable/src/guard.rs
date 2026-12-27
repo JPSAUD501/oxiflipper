@@ -10,7 +10,7 @@ use oxiflipper_ccid::{Command, Status};
 use oxiflipper_hid::Report;
 use oxiflipper_kit::{
     Ban, By, CARD_ANSWER, DiskIdentity, Ending, Leaves, Missing, Nature, News, Parity, Part, Refusal, Request,
-    SerialSettings, Usb, UsbRole,
+    SerialSettings, Stops, Usb, UsbRole,
 };
 use oxiflipper_ports::{
     Folder,
@@ -213,15 +213,18 @@ const fn nature_of(is: Is) -> Nature {
 fn port(channel: u8, wanted: Wanted) -> News<'static> {
     let Wanted { coding, is_ready, asks_to_send } = wanted;
     let settings = SerialSettings {
-        baud: coding.data_rate(),
         // A wire of the device knows no other.
         parity: match coding.parity_type() {
             ParityType::Even => Parity::Even,
             ParityType::Odd => Parity::Odd,
             ParityType::None | ParityType::Mark | ParityType::Space => Parity::None,
         },
-        has_two_stops: matches!(coding.stop_bits(), StopBits::Two),
-        is_swapped: false,
+        stops: match coding.stop_bits() {
+            StopBits::One => Stops::One,
+            StopBits::OnePointFive => Stops::OneAndHalf,
+            StopBits::Two => Stops::Two,
+        },
+        ..SerialSettings::new(coding.data_rate())
     };
     News::Port { channel, settings, is_open: is_ready, is_asking: asks_to_send }
 }

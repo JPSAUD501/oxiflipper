@@ -354,12 +354,12 @@ impl Answering for Answers<'_> {
         oxiflipper_edges::Key::answer(&self.slave)
     }
 
-    fn rose(&mut self, low: u32) -> Option<(u32, u32)> {
+    fn rose(&mut self, low: u32) -> Option<oxiflipper_ports::Hold> {
         let hold = oxiflipper_edges::Key::rose(&mut self.slave, low);
         if self.slave.news() == Some(Served::Identified) {
             self.is_served.store(true, Ordering::Relaxed);
         }
-        hold.map(|hold| (hold.after, hold.low))
+        hold
     }
 
     fn is_fast(&self) -> bool {

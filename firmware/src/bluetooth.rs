@@ -43,6 +43,8 @@ pub const ROOM: usize = 1024;
 const TO_PHONE: usize = Layout::LONGEST_VALUE + Head::LENGTH;
 /// The second core gives no longer piece.
 const LONGEST_PIECE: usize = 255;
+/// The most that goes to a phone in one message.
+const LONGEST: usize = serial::LONGEST as usize;
 /// How many may look at the [`State`] at once.
 const LOOKERS: usize = 4;
 /// How many devices one answer can hold.
@@ -149,6 +151,8 @@ pub struct Bluetooth {
     /// Somebody took bytes out of `from_phone`. More may have come since.
     was_read: Signal<Raw, ()>,
     to_phone: Pipe<Raw, TO_PHONE>,
+    /// Somebody put bytes into `to_phone`. They may be gone since.
+    was_written: Signal<Raw, ()>,
     /// A value of an app is out of `to_phone`.
     was_taken: Signal<Raw, ()>,
     reports: Channel<Raw, Report, 1>,
@@ -184,6 +188,7 @@ impl Bluetooth {
             from_phone: Pipe::new(),
             was_read: Signal::new(),
             to_phone: Pipe::new(),
+            was_written: Signal::new(),
             was_taken: Signal::new(),
             reports: Channel::new(),
             reported: Signal::new(),
@@ -274,7 +279,16 @@ impl Bluetooth {
     /// those that did not when it ends are gone. One that still waits for room then would write to the next session, so
     /// it has to be dropped: see [`Bluetooth::read`].
     pub async fn write(&self, bytes: &[u8]) -> usize {
-        self.to_phone.write(bytes).await
+        let length = self.to_phone.write(bytes).await;
+        self.was_written.signal(());
+        length
+    }
+
+    /// Until there is something for the phone. It stays there, so nothing has to be kept for it here.
+    async fn has_words(&self) {
+        while self.to_phone.is_empty() {
+            self.was_written.wait().await;
+        }
     }
 
     /// What is pressed on the keyboard, one report at a time. It ends once the second core has it, so nothing that waits
@@ -304,6 +318,7 @@ impl Bluetooth {
         while let Ok(more @ 1..) = self.to_phone.try_write(bytes.get(count..).unwrap_or_default()) {
             count += more;
         }
+        self.was_written.signal(());
         count
     }
 
@@ -320,7 +335,9 @@ impl Bluetooth {
     /// The value of a channel of [`Role::Own`] from now on, whoever is there. False when there is no room for it yet.
     pub fn try_set(&self, channel: u8, value: &[u8]) -> bool {
         let head = Head { channel, length: value.len() as u16, starts: true, goes_on: false };
-        put(&self.to_phone, head, value)
+        let is_there = put(&self.to_phone, head, value);
+        self.was_written.signal(());
+        is_there
     }
 
     /// Something left since [`Bluetooth::try_set`] had no room.
@@ -549,7 +566,6 @@ impl Driver {
     /// Until the role ends. Gives the next one, when somebody already asked for it.
     async fn serve(&mut self, host: &mut Host, role: &Role) -> Result<Option<(Role, RootKeys)>, Fault> {
         let mut next = None;
-        let mut message = [0; Layout::LONGEST_VALUE];
         let is_own = matches!(role, Role::Own { .. });
         // Whether the rest of what somebody writes has no start any more.
         let mut is_broken = false;
@@ -591,9 +607,15 @@ impl Driver {
             let can_report = host.is_free();
             let bluetooth = self.bluetooth;
             let to_send = async {
-                match room.and_then(|room| message.get_mut(..room)) {
-                    Some(message) => Out::Message(bluetooth.to_phone.read(message).await),
-                    None if can_report && is_own => Out::Value(take(&bluetooth.to_phone, &mut message).await),
+                match room {
+                    Some(room) => {
+                        bluetooth.has_words().await;
+                        Out::Words(room)
+                    }
+                    None if can_report && is_own => {
+                        bluetooth.has_words().await;
+                        Out::Value
+                    }
                     None if can_report => Out::Report(bluetooth.reports.receive().await),
                     None => pending().await,
                 }
@@ -665,13 +687,8 @@ impl Driver {
                     }
                 }
                 Either::Second(Either4::Third(out)) => match out {
-                    Out::Message(length) => _ = host.send(message.get(..length).unwrap_or(&[])),
-                    Out::Value(Head { channel, length, .. }) => {
-                        bluetooth.was_taken.signal(());
-                        if !host.set(channel, message.get(..length.into()).unwrap_or(&[])) {
-                            bluetooth.lose(channel);
-                        }
-                    }
+                    Out::Words(room) => pass_words(bluetooth, host, room),
+                    Out::Value => pass_value(bluetooth, host),
                     Out::Report(report) => {
                         is_reporting = host.report(report);
                         if !is_reporting {
@@ -691,11 +708,36 @@ async fn rests(state: &mut Looker<'_>) -> bool {
     matches!(state.changed_and(is_over).await, State::Resting)
 }
 
-/// What goes to the other side next. The bytes are in the message.
+/// What goes to the other side next.
 enum Out {
-    Message(usize),
-    Value(Head),
+    /// There are some for a message that has this room.
+    Words(usize),
+    Value,
     Report(Report),
+}
+
+/// Apart, because the message is only there while it goes from one to the other.
+#[inline(never)]
+fn pass_words(bluetooth: &Bluetooth, host: &mut Host, room: usize) {
+    let mut message = [0; LONGEST];
+    let message = &mut message[..room.min(LONGEST)];
+    if let Ok(length) = bluetooth.to_phone.try_read(message) {
+        _ = host.send(&message[..length]);
+    }
+}
+
+/// The same for the next value of an app.
+#[inline(never)]
+fn pass_value(bluetooth: &Bluetooth, host: &mut Host) {
+    let (mut head, mut value) = ([0; Head::LENGTH], [0; Layout::LONGEST_VALUE]);
+    take_rest(&bluetooth.to_phone, &mut head);
+    let Head { channel, length, .. } = Head::read(head);
+    let value = value.get_mut(..length.into()).unwrap_or_default();
+    take_rest(&bluetooth.to_phone, value);
+    bluetooth.was_taken.signal(());
+    if !host.set(channel, value) {
+        bluetooth.lose(channel);
+    }
 }
 
 /// Lets a packet wait whole, or not at all.
@@ -787,4 +829,4 @@ pub fn chip() -> u32 {
     unsafe { NUMBER.read_volatile() }
 }
 
-const _: () = assert!(ROOM <= u16::MAX as usize && TO_PHONE >= serial::LONGEST as usize);
+const _: () = assert!(ROOM <= u16::MAX as usize && TO_PHONE >= LONGEST);

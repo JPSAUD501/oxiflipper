@@ -26,6 +26,8 @@ use oxiflipper_services::{
 };
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -64,6 +66,8 @@ mod platform {
 mod ports {
     pub mod backlight;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/random.rs"]
 mod random;
 #[path = "trial/report.rs"]

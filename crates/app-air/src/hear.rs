@@ -6,9 +6,9 @@ use core::task::Poll;
 
 use oxiflipper_infrared::{self as infrared, Message, Raw};
 use oxiflipper_kit::{Missing, Part, Refusal, Sent, Tuning};
-use oxiflipper_ports::{Antenna, Ear, Exchange, Gone, Heard, LONGEST_PACKET, Meter, Radio};
+use oxiflipper_ports::codes::{Code, Codes, Preset, Quality, SILENCE, Selection, Strength};
+use oxiflipper_ports::{Antenna, Ear, Exchange, Heard, LONGEST_PACKET, Meter, Radio, packets};
 use oxiflipper_signal::{Debounce, Decoder as _, Level, Pulse};
-use oxiflipper_subghz::{Code, Preset, Quality, Receiver, SILENCE, Selection, Strength};
 
 use crate::{
     Air, AppAir,
@@ -28,10 +28,10 @@ const AT_ONCE: usize = 32;
 
 /// What becomes of the pulses that come.
 #[expect(clippy::large_enum_variant, reason = "there is one of it")]
-pub(crate) enum Hearing {
+pub(crate) enum Hearing<'c> {
     /// They go to the app as they are, with a silence as long as this.
     Raw(u32),
-    Codes(Debounce, Receiver),
+    Codes(Debounce, &'c mut dyn Codes),
     Light(LightHearing),
 }
 
@@ -77,9 +77,10 @@ enum Step {
     Leave,
 }
 
-impl Hearing {
-    pub fn codes() -> Self {
-        Self::Codes(Debounce::default(), Receiver::new(Selection::ALL))
+impl<'c> Hearing<'c> {
+    pub fn codes(codes: &'c mut dyn Codes) -> Self {
+        codes.listen(Selection::ALL);
+        Self::Codes(Debounce::default(), codes)
     }
 
     pub fn light() -> Self {
@@ -97,9 +98,7 @@ impl Hearing {
     fn hear(&mut self, pulse: Pulse, state: &mut State<'_>) -> Option<Found> {
         match self {
             Self::Raw(_) => None,
-            Self::Codes(debounce, receiver) => {
-                debounce.feed(pulse).and_then(|pulse| receiver.feed(pulse)).map(Found::Code)
-            }
+            Self::Codes(debounce, codes) => debounce.feed(pulse).and_then(|pulse| codes.hear(pulse)).map(Found::Code),
             Self::Light(hearing) => hearing.hear(pulse, state),
         }
     }
@@ -107,9 +106,9 @@ impl Hearing {
     fn silence(&mut self, state: &mut State<'_>) -> Option<Found> {
         match self {
             Self::Raw(_) => None,
-            Self::Codes(debounce, receiver) => {
-                let last = debounce.silence().and_then(|pulse| receiver.feed(pulse));
-                let after = receiver.silence();
+            Self::Codes(debounce, codes) => {
+                let last = debounce.silence().and_then(|pulse| codes.hear(pulse));
+                let after = codes.silence();
                 last.or(after).map(Found::Code)
             }
             Self::Light(hearing) => hearing.silence(state),
@@ -119,9 +118,9 @@ impl Hearing {
     fn lose(&mut self) {
         match self {
             Self::Raw(_) => {}
-            Self::Codes(debounce, receiver) => {
+            Self::Codes(debounce, codes) => {
                 *debounce = Debounce::default();
-                receiver.reset();
+                codes.reset();
             }
             Self::Light(hearing) => {
                 hearing.decoder.reset();
@@ -201,7 +200,7 @@ impl AppAir<'_> {
         ear: &mut dyn Ear,
         mut meter: Option<&mut dyn Meter>,
         on: Option<&Tuning>,
-        mut hearing: Hearing,
+        mut hearing: Hearing<'_>,
     ) -> Result<(), Refusal> {
         ear.listen(hearing.silence_after());
         let listening = Listening(ear);
@@ -304,7 +303,7 @@ impl AppAir<'_> {
                 .await
             };
             let Some(heard) = heard else { return Ok(()) };
-            let packet = heard.map_err(|Gone| Refusal::Missing(Missing::Radio))?;
+            let packet = heard.map_err(|packets::Gone| Refusal::Missing(Missing::Radio))?;
             let count = packet.length;
             let mut short = [0; Sent::LONGEST_PACKET];
             let whole = short.get_mut(..count).zip(bytes.get(..count));

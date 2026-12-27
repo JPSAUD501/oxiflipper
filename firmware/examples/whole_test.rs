@@ -32,24 +32,33 @@ use oxiflipper_services::{
 use oxiflipper_storage::{Error, Info};
 use oxiflipper_ui::{self as ui, Erased, LockRecord};
 use oxiflipper_whole::{Kind, Wiped};
-use panic_probe as _;
 
+#[path = "../src/areas.rs"]
+mod areas;
 #[path = "../src/arena.rs"]
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/beside.rs"]
+mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/board.rs"]
 mod board;
 #[path = "../src/bus.rs"]
 mod bus;
+#[path = "../src/cage.rs"]
+mod cage;
 #[path = "../src/calendar.rs"]
 mod calendar;
 #[path = "../src/card.rs"]
 mod card;
 #[path = "../src/clock.rs"]
 mod clock;
+#[path = "../src/crash.rs"]
+mod crash;
+#[path = "../src/curve/mod.rs"]
+mod curve;
 #[path = "../src/display.rs"]
 mod display;
 #[path = "../src/feedback.rs"]
@@ -62,28 +71,24 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "../src/interface.rs"]
+mod interface;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
 #[path = "../src/log.rs"]
 mod log;
-#[path = "../src/platform"]
-mod platform {
-    pub mod card;
-    pub mod condition;
-    pub mod ending;
-}
-#[path = "../src/ports"]
-mod ports {
-    pub mod built;
-    pub mod clock;
-    pub mod files;
-    pub mod machine;
-    pub mod store;
-}
+#[path = "../src/placed.rs"]
+mod placed;
+#[path = "../src/platform/mod.rs"]
+mod platform;
+#[path = "../src/ports/mod.rs"]
+mod ports;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -92,6 +97,8 @@ mod radios;
 mod random;
 #[path = "../src/restart.rs"]
 mod restart;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -110,6 +117,8 @@ mod speaker;
 mod strip;
 #[path = "../src/time.rs"]
 mod time;
+#[path = "../src/trial.rs"]
+mod trial;
 #[path = "../src/turns.rs"]
 mod turns;
 #[path = "../src/urgent.rs"]
@@ -117,6 +126,8 @@ mod turns;
 mod urgent;
 #[path = "../src/usb.rs"]
 mod usb;
+#[path = "../src/voice.rs"]
+mod voice;
 #[path = "../src/watch.rs"]
 mod watch;
 

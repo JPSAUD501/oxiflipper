@@ -5,9 +5,9 @@ use core::future::Future;
 
 use oxiflipper_files as files;
 use oxiflipper_kit::{Ban, Missing, Radio as Wanted, Refusal};
+use oxiflipper_ports::codes;
 use oxiflipper_ports::{Antenna, Barred, Ear, Emitter, Limits, Packets, Permit, Radio, Region, Untuned};
 use oxiflipper_storage as storage;
-use oxiflipper_subghz::{self as subghz, Cipher};
 
 /// One radio, for signals and for packets.
 pub trait Air: Radio + Packets {}
@@ -34,9 +34,14 @@ pub trait Parts {
     fn chosen(&self) -> Antenna;
 }
 
+/// Decrypts one block after the other, as [`Cipher::decrypt`](codes::Cipher::decrypt).
+pub trait Opens {
+    fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4];
+}
+
 /// The key of the chip that the secrets of the makers are encrypted with.
 pub trait Vault {
-    type Opened<'v>: Cipher
+    type Opened<'v>: Opens
     where
         Self: 'v;
 
@@ -105,9 +110,9 @@ impl From<files::Error> for Trouble {
     }
 }
 
-impl From<subghz::Refused> for Trouble {
-    fn from(refused: subghz::Refused) -> Self {
-        use subghz::Refused::{CannotBeSent, NoMaker, NoSeed, NoSuchButton, NoTable};
+impl From<codes::Refused> for Trouble {
+    fn from(refused: codes::Refused) -> Self {
+        use codes::Refused::{CannotBeSent, NoMaker, NoSeed, NoSuchButton, NoTable};
         match refused {
             CannotBeSent | NoSuchButton => Self(Refusal::NotPossible),
             NoMaker | NoSeed | NoTable => NO_FILE,

@@ -25,5 +25,5 @@ mod state;
 
 pub use budget::LONGEST;
 pub use hand::Hand;
-pub use parts::{Air, Parts, Rules, Vault};
+pub use parts::{Air, Opens, Parts, Rules, Vault};
 pub use state::{AppAir, Next, Room, Space};

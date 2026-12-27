@@ -33,7 +33,7 @@ impl Room {
             let mut tasks = Tasks::new();
             tasks.add(async {
                 let storage = RefCell::new(Storage::new(self.device.card.clone()));
-                serve(async || storage.borrow_mut(), &[&self.desk], &self.device.clock).await
+                serve(async || storage.borrow_mut(), &[&self.desk], Box::leak(Box::default()), &self.device.clock).await
             });
             tasks.add(async {
                 Slot::new(&self.desk).mount().await.expect("a card");

@@ -9,18 +9,18 @@ use std::rc::Rc;
 use std::task::{Context, Poll};
 
 use embassy_futures::select::{Either, select};
-use oxiflipper_app_air::{Air, AppAir, Hand, Next, Parts, Room, Rules, Space, Vault};
+use oxiflipper_app_air::{Air, AppAir, Hand, Next, Opens, Parts, Room, Rules, Space, Vault};
 use oxiflipper_calls::OnAir;
 use oxiflipper_kit::{By, Lasts, Refusal, Tuning};
+use oxiflipper_ports::codes::Preset;
 use oxiflipper_ports::{
-    self as ports, Antenna, Barred, Clock, Desk, Ear, Emitter, Files, Gone, LONGEST_PACKET, Limits, Meter, Packet,
-    Packets, Radio, Region, Slot, Unheard, Untuned, Used, WakerSlot, serve,
+    self as ports, Antenna, Barred, Clock, Desk, Ear, Emitter, Files, LONGEST_PACKET, Limits, Meter, Packet, Packets,
+    Radio, Region, Slot, Unheard, Untuned, Used, WakerSlot, packets::Gone, serve,
 };
 use oxiflipper_pretend::{Device, Play, Tasks};
 use oxiflipper_sandbox::Drivers as _;
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Storage;
-use oxiflipper_subghz::{Cipher, Preset};
 
 pub const ON: Tuning = Tuning { frequency: 433_920_000, preset: Preset::Am650, radio: oxiflipper_kit::Radio::Chosen };
 
@@ -67,7 +67,7 @@ impl Rules for Open {
 
 pub struct NoKey;
 
-impl Cipher for NoKey {
+impl Opens for NoKey {
     fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
         block
     }
@@ -159,6 +159,10 @@ impl Packets for Chip {
         Poll::Ready(Ok(Packet { length: packet.len(), strength: -600, quality: 3 }))
     }
 
+    fn is_hearing(&mut self) -> bool {
+        !self.bench.packets.borrow().is_empty()
+    }
+
     fn send(&mut self, _: &[u8], _: Limits) -> Result<(), Unheard> {
         Ok(())
     }
@@ -210,12 +214,18 @@ impl World {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(self.device().card.clone()));
-            serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.device().clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&self.desks[0], &self.desks[1]],
+                Box::leak(Box::default()),
+                &self.device().clock,
+            )
+            .await
         });
         tasks.add(async {
             Slot::new(&self.desks[1]).mount().await.expect("a card");
             let mut bench = self.bench.clone();
-            air.run(&mut bench, Files::new(&self.desks[0]), &NoKey).await
+            air.run(&mut bench, Files::new(&self.desks[0]), &NoKey, &mut oxiflipper_subghz::Engine::default()).await
         });
         tasks.add(async {
             loop {

@@ -26,7 +26,7 @@ use embassy_stm32::{
     gpio::{Level, Pull},
     interrupt,
     interrupt::InterruptExt,
-    spi,
+    pac, spi,
 };
 use embassy_time::{Duration, Timer, with_timeout};
 use oxiflipper_header::{Divider, Duty, Line, Parity, Pin, Scale, Source, Stop};
@@ -37,7 +37,6 @@ use oxiflipper_ports::{
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
-#[allow(dead_code, reason = "no app is open here")]
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
@@ -82,6 +81,8 @@ mod light;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/ports"]
 mod ports {
     pub mod gps;
@@ -160,6 +161,9 @@ fn main() -> ! {
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
+    let arena: &arena::Arena =
+        defmt::unwrap!(cortex_m::singleton!(: arena::Arena = defmt::unwrap!(arena::Arena::take())));
+    arena.share();
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     for port in Which::ALL {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));

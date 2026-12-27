@@ -3,12 +3,12 @@
 use embassy_futures::select::{Either, Either3, select, select3};
 use oxiflipper_files::Place;
 use oxiflipper_kit::{Ban, Lasts, Missing, Part, Refusal, Tuning};
+use oxiflipper_ports::codes::{self, BinRaw, Codes, Key, Press, Saying, Signal};
 use oxiflipper_ports::{
     self as ports, Antenna, Ear, Emitter, Exchange, Files, Packets, Radio, Stop, Unheard, Untuned, Used,
 };
 use oxiflipper_signal::{Carrier, Repeat};
 use oxiflipper_storage::File;
-use oxiflipper_subghz::{self as subghz, BinRaw, Key, Press, Signal};
 
 use crate::{
     Air, AppAir, LONGEST, Parts, Vault,
@@ -32,6 +32,7 @@ const TIME_UP: Refusal = Refusal::NotAllowed(Ban::Airtime { minutes: 1 });
 struct Tools<'t, 'p, V> {
     files: &'t mut Files<'p>,
     vault: &'t V,
+    codes: &'t mut dyn Codes,
     budget: &'t mut Budget,
     chosen: Antenna,
 }
@@ -48,7 +49,8 @@ struct Ready {
 }
 
 enum Out {
-    Code(subghz::Sender),
+    /// What [`Codes`] is ready to say.
+    Code,
     /// Those of a file that no protocol knows. They are beside it.
     Bits,
     Recording(File, Place),
@@ -59,8 +61,14 @@ enum Out {
 
 impl AppAir<'_> {
     /// Does all that takes hardware, for as long as the app is there. It is polled beside the app, also while that is busy
-    /// or hangs. `files` are for this alone.
-    pub async fn run(&self, parts: &mut impl Parts, mut files: Files<'_>, vault: &impl Vault) -> ! {
+    /// or hangs. `files` and `codes` are for this alone.
+    pub async fn run(
+        &self,
+        parts: &mut impl Parts,
+        mut files: Files<'_>,
+        vault: &impl Vault,
+        codes: &mut dyn Codes,
+    ) -> ! {
         if let Some(settings) = self.with(|state| state.unread.take()) {
             card::read_settings(&mut files, settings).await;
             self.with(|state| state.settings = Some(settings));
@@ -72,7 +80,7 @@ impl AppAir<'_> {
             let (part, from) = match self.wait(&self.runner, |state| state.wish(chosen)).await {
                 Wish::Files(name) => {
                     self.with(|state| state.order = None);
-                    let answer = card::buttons(&mut files, vault, name.as_str()).await;
+                    let answer = card::buttons(&mut files, vault, codes, name.as_str()).await;
                     self.answer(answer.map(Answer::Buttons).map_err(|Trouble(refusal)| refusal));
                     continue;
                 }
@@ -81,7 +89,7 @@ impl AppAir<'_> {
             let done = if part == Part::Infrared {
                 parts.light(async |ear, emitter| self.on_light(ear, emitter, chosen).await).await
             } else {
-                let tools = Tools { files: &mut files, vault, budget: &mut budget, chosen };
+                let tools = Tools { files: &mut files, vault, codes: &mut *codes, budget: &mut budget, chosen };
                 parts.radio(from, async |radio| self.on_radio(radio, from, tools).await).await
             };
             if let Err(refusal) = done {
@@ -139,7 +147,7 @@ impl AppAir<'_> {
             match self.task(Part::SubGhz, from, chosen).await {
                 Task::Leave => return,
                 Task::Listen(ears) => {
-                    if let Err(refusal) = self.hear_radio(radio, ears, chosen).await {
+                    if let Err(refusal) = self.hear_radio(radio, ears, chosen, tools.codes).await {
                         self.lose(Part::SubGhz, refusal);
                     }
                 }
@@ -162,9 +170,15 @@ impl AppAir<'_> {
         }
     }
 
-    async fn hear_radio(&self, radio: &mut dyn Air, ears: Ears, chosen: Antenna) -> Result<(), Refusal> {
+    async fn hear_radio(
+        &self,
+        radio: &mut dyn Air,
+        ears: Ears,
+        chosen: Antenna,
+        codes: &mut dyn Codes,
+    ) -> Result<(), Refusal> {
         let (on, hearing) = match &ears {
-            Ears::Codes(on) => (on, Hearing::codes()),
+            Ears::Codes(on) => (on, Hearing::codes(codes)),
             Ears::Raw { on, silence } => (on, Hearing::Raw(*silence)),
             Ears::Packets(on) => {
                 let exchange = Exchange::new(radio, tuning(on, chosen)).map_err(|untuned| Trouble::from(untuned).0)?;
@@ -223,14 +237,14 @@ impl AppAir<'_> {
         tools: &mut Tools<'_, '_, V>,
         bits: &mut BinRaw,
     ) -> Result<Ready, Trouble> {
-        let Tools { files, vault, budget, chosen } = tools;
+        let Tools { files, vault, codes, budget, chosen } = tools;
         let (on, saved) = match &what {
             OnRadio::Code(_, on) | OnRadio::Pulses(_, on) | OnRadio::Packet { on, .. } | OnRadio::Made(on) => {
                 (*on, None)
             }
             OnRadio::File { name, radio, .. } => {
                 let (saved, file) = card::read(files, name.as_str(), bits).await?;
-                let subghz::Radio { frequency, preset, .. } = saved.radio;
+                let codes::Radio { frequency, preset, .. } = saved.radio;
                 (Tuning { frequency, preset, radio: *radio }, Some((saved, file)))
             }
         };
@@ -244,8 +258,9 @@ impl AppAir<'_> {
         let mut least = 1;
         let signal = match what {
             OnRadio::Code(code, _) => {
-                let (code, secret) = card::secret(files, *vault, code).await;
-                Out::Code(subghz::Sender::new(&code, &secret)?)
+                let (code, secret) = card::secret(files, *vault, *codes, code).await;
+                codes.say(&code, &secret)?;
+                Out::Code
             }
             OnRadio::Pulses(count, _) => Out::Pulses(count),
             OnRadio::Packet { bytes: given, count, .. } => {
@@ -259,12 +274,12 @@ impl AppAir<'_> {
                 least = saved.repeats.unwrap_or(1).clamp(1, LONGEST_PRESS);
                 match saved.signal {
                     Signal::Code(code) => {
-                        let (code, secret) = card::secret(files, *vault, code).await;
-                        let press = code.press(&Press { key, step, mode: saved.mode }, &secret)?;
+                        let (code, secret) = card::secret(files, *vault, *codes, code).await;
+                        let press = codes.press(&code, &Press { key, step, mode: saved.mode }, &secret)?;
                         if press.kept != code {
                             card::update(files, name.as_str(), &press.kept).await?;
                         }
-                        Out::Code(press.sender)
+                        Out::Code
                     }
                     // Nobody knows its buttons.
                     _ if key != Key::Ok => return Err(Trouble(Refusal::NotPossible)),
@@ -290,8 +305,9 @@ impl AppAir<'_> {
         let goes_on = || self.goes_on(lasts);
         let times = times(lasts, *least);
         match signal {
-            Out::Code(code) => {
-                self.play(radio.emitter(), carrier, &mut Repeat::new(*code, times, goes_on), *most).await
+            Out::Code => {
+                let mut code = Repeat::new(Saying(&mut *tools.codes), times, goes_on);
+                self.play(radio.emitter(), carrier, &mut code, *most).await
             }
             Out::Bits => {
                 self.play(radio.emitter(), carrier, &mut Repeat::new(bits.play(), times, goes_on), *most).await

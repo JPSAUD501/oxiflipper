@@ -8,9 +8,10 @@ use core::{
     cell::{Cell, RefCell},
     ops::Range,
     ptr::{self, NonNull},
-    sync::atomic::{AtomicBool, AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
 };
 
+use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use oxiflipper_modules::Shelf;
 
 /// How many things can be there at once. A script has the most: Momentum's own examples load up to 14 modules.
@@ -33,10 +34,16 @@ pub fn free_at_last() -> Option<u32> {
 
 pub struct Arena {
     start: NonNull<u8>,
-    shelf: RefCell<Shelf<MOST>>,
+    shelf: CriticalSectionMutex<RefCell<Shelf<MOST>>>,
     /// The least that was free.
-    least: Cell<usize>,
+    least: AtomicUsize,
 }
+
+// SAFETY: the start is only an address, the shelf has its lock, and what is in a block is of whoever has the block.
+unsafe impl Sync for Arena {}
+
+/// For what is deep inside of a driver, and only now and then needs room.
+static SHARED: CriticalSectionMutex<Cell<Option<&'static Arena>>> = CriticalSectionMutex::new(Cell::new(None));
 
 /// A piece of the arena, and nobody else's until it is dropped.
 pub struct Block<'a> {
@@ -46,6 +53,7 @@ pub struct Block<'a> {
 
 impl Arena {
     /// It can only be had once.
+    #[allow(dead_code, reason = "a trial can have no driver that needs room")]
     pub fn take() -> Option<Self> {
         static IS_TAKEN: AtomicBool = AtomicBool::new(false);
         let (start, end) = ((&raw const _arena_start).addr(), (&raw const _arena_end).addr());
@@ -53,45 +61,67 @@ impl Arena {
         let start = NonNull::new(ptr::with_exposed_provenance_mut(start))?;
         let is_first = !IS_TAKEN.swap(true, Ordering::Relaxed);
         is_first.then(|| {
-            let shelf = RefCell::new(Shelf::new(start.addr().get()..end));
-            let arena = Self { start, shelf, least: Cell::new(usize::MAX) };
+            let shelf = CriticalSectionMutex::new(RefCell::new(Shelf::new(start.addr().get()..end)));
+            let arena = Self { start, shelf, least: AtomicUsize::new(usize::MAX) };
             arena.note();
             arena
         })
     }
 
-    /// None when there is no gap for it.
+    /// From here on [`Arena::shared`] gives it.
+    #[allow(dead_code, reason = "a trial can have no driver that needs room")]
+    pub fn share(&'static self) {
+        SHARED.lock(|shared| shared.set(Some(self)));
+    }
+
+    /// None when nobody shared it.
+    #[allow(dead_code, reason = "a trial can have no driver that needs room")]
+    pub fn shared() -> Option<&'static Self> {
+        SHARED.lock(|shared| shared.get())
+    }
+
+    /// For what is open. None when there is no gap for it.
+    #[allow(dead_code, reason = "no part is opened yet")]
     pub fn block(&self, layout: Layout) -> Option<Block<'_>> {
-        let range = self.shelf.borrow_mut().take(layout.size(), layout.align())?;
+        let range = self.shelf.lock(|shelf| shelf.borrow_mut().take(layout.size(), layout.align()))?;
+        self.note();
+        Some(Block { arena: self, range })
+    }
+
+    /// For what works beside that. It is at the far end, where it leaves no hole when it goes.
+    #[allow(dead_code, reason = "a trial can have no driver that needs room")]
+    pub fn block_beside(&self, layout: Layout) -> Option<Block<'_>> {
+        let range = self.shelf.lock(|shelf| shelf.borrow_mut().take_last(layout.size(), layout.align()))?;
         self.note();
         Some(Block { arena: self, range })
     }
 
     /// In bytes, all together.
+    #[allow(dead_code, reason = "no part is opened yet")]
     pub fn free(&self) -> usize {
-        self.shelf.borrow().free()
+        self.shelf.lock(|shelf| shelf.borrow().free())
     }
 
     #[allow(dead_code, reason = "an app does not ask")]
     pub fn size(&self) -> usize {
-        self.shelf.borrow().size()
+        self.shelf.lock(|shelf| shelf.borrow().size())
     }
 
     /// The least that was free since the start, in bytes.
     #[allow(dead_code, reason = "an app does not ask")]
     pub fn least_free(&self) -> usize {
-        self.least.get()
+        self.least.load(Ordering::Relaxed)
     }
 
     /// What is free in one place, one after the other.
     #[allow(dead_code, reason = "an app does not ask")]
     pub fn gap(&self, number: usize) -> Option<Range<usize>> {
-        self.shelf.borrow().gaps().nth(number)
+        self.shelf.lock(|shelf| shelf.borrow().gaps().nth(number))
     }
 
     fn note(&self) {
         let free = self.free();
-        self.least.set(self.least.get().min(free));
+        self.least.fetch_min(free, Ordering::Relaxed);
         FREE.store(free as u32, Ordering::Relaxed);
     }
 }
@@ -106,6 +136,14 @@ impl<'a> Block<'a> {
         let start = self.arena.start;
         // SAFETY: the shelf only gives out what is in the arena.
         unsafe { start.add(self.range.start - start.addr().get()) }
+    }
+
+    /// For something that stays until the device is off.
+    #[allow(dead_code, reason = "only what is always there needs it")]
+    pub fn keep(self) -> NonNull<u8> {
+        let start = self.start();
+        core::mem::forget(self);
+        start
     }
 
     pub fn bytes(&mut self) -> &mut [u8] {
@@ -123,7 +161,7 @@ impl AsMut<[u8]> for Block<'_> {
 
 impl Drop for Block<'_> {
     fn drop(&mut self) {
-        self.arena.shelf.borrow_mut().give_back(&self.range);
+        self.arena.shelf.lock(|shelf| shelf.borrow_mut().give_back(&self.range));
         self.arena.note();
     }
 }

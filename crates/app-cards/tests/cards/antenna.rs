@@ -57,7 +57,7 @@ fn a_blank_is_tried_until_it_is_the_card() {
     let news = room.news();
     assert!(!news.is_empty() && news.iter().all(|news| news == "Tried(Rfid, Nothing)"), "{news:?}");
 
-    let gaps = new.em4305().expect("it has room for it").write();
+    let gaps = new.em4305().expect("it has room for it").write(None);
     room.things.air.hold(Some(old));
     room.wait(1500);
     assert!(room.news().iter().any(|news| news == "Tried(Rfid, Other)"));

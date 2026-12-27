@@ -24,19 +24,18 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::{Either4, select, select4};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_app_air::{AppAir, Hand, Next, Room, Space, Vault};
+use oxiflipper_app_air::{AppAir, Hand, Next, Opens as _, Room, Space, Vault};
 use oxiflipper_calls::{Event, LONGEST_CARD};
 use oxiflipper_design::{Content, Key, Line, Touch, Turn};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, MADE, NoRandom, Note, Order, Rgb, Sound, Units,
-    bluetooth::Name, signal::Pulse,
+    self as kit, Battery, Clock, DateTime, Deed, Glow, Hours, Language, Leaves, LogLevel, MADE, Naming, NoRandom, Note,
+    Order, Rgb, Sound, Units, bluetooth::Name, signal::Pulse,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_parts::{identity, keys::Contacts};
 use oxiflipper_ports::{Antenna, Card, Files, Folder, Limits};
 use oxiflipper_sandbox::{Checked, End, Guest, Home, Now, Screen, Slots, load};
 use oxiflipper_storage::{Error, File};
-use oxiflipper_subghz::Cipher as _;
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -92,6 +91,8 @@ mod ports {
     pub mod files;
     pub mod radio;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -443,7 +444,7 @@ impl Place<'_> {
         let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
         let base = block.start().addr().get() as u32;
         let rights = checked.package().card.rights;
-        let allowed = checked.allow(rights);
+        let allowed = checked.allow(rights, None);
         let placed = defmt::unwrap!(load(&mut Package::open(card).await, &allowed, block.bytes(), base).await.ok());
         let cage = defmt::unwrap!(Cage::new(seat, block, &placed));
         let home = defmt::unwrap!(Home::new(Files::new(card), "radios", rights, None));
@@ -451,6 +452,7 @@ impl Place<'_> {
         let air = &AppAir::new(&*asked, &Ticking, space);
         let guest = Guest::new(cage, home, Mute, Mute, screen).with_drivers(air.hand(), rights, rights);
         let since = Instant::now();
+        let mut codes = oxiflipper_subghz::Engine::default();
         let mut host =
             Host { guest, air, screen, keys, contacts, found, room, shared, since, pressed: None, end: None };
         select(
@@ -458,7 +460,7 @@ impl Place<'_> {
                 host.tell(Event::Open { file: Some(deed), random: 0 }).await;
                 trial(&mut host).await;
             },
-            air.run(for_apps, Files::new(other_card), &MakersKey(shared)),
+            air.run(for_apps, Files::new(other_card), &MakersKey(shared), &mut codes),
         )
         .await;
     }
@@ -668,7 +670,16 @@ const CLOCK: Clock =
 
 fn at(time: u32) -> Now {
     let (language, units, turn) = (Language::English, Units::Metric, Turn::Landscape);
-    Now { time, language, units, name: Name::new("Flipper"), turn, clock: CLOCK, battery: Battery::default() }
+    Now {
+        time,
+        language,
+        units,
+        name: Name::new("Flipper"),
+        turn,
+        clock: CLOCK,
+        battery: Battery::default(),
+        naming: Naming::default(),
+    }
 }
 
 /// The app plays nothing, and does nothing else with the device.
@@ -708,4 +719,14 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _: LogLevel, _: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
 }

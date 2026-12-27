@@ -59,6 +59,8 @@ use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse, Repeat, So
 use oxiflipper_subghz::{Codes, Engine, Selection};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -98,6 +100,8 @@ mod ports {
     pub mod ear;
     pub mod emitter;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/random.rs"]

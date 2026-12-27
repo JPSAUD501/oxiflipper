@@ -233,7 +233,13 @@ impl World {
         let mut tasks = Tasks::new();
         tasks.add(async move {
             let storage = RefCell::new(Storage::new(room.pretend.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.pretend.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.pretend.clock,
+            )
+            .await
         });
         tasks.add(work(room));
         let mut world = Self {

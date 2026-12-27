@@ -152,7 +152,7 @@ impl<H: Host> AppCards<'_, H> {
             Work::Play(file) => self.play(coil, &file, lasts).await,
             Work::Write(card) => self.write(coil, &card).await,
             Work::WriteT5577(gaps) => write_once(coil, clock, gaps).await,
-            Work::WriteEm4305(image) => write_once(coil, clock, image.write()).await,
+            Work::WriteEm4305(image) => write_once(coil, clock, image.write(None)).await,
             Work::HoldField(frequency) => {
                 let _field = Blanking::new(coil, &Began, Carrier { frequency, duty: HALF });
                 pending().await
@@ -221,7 +221,7 @@ impl<H: Host> AppCards<'_, H> {
                     write_and_read(coil, clock, gaps, way).await
                 } else {
                     let Some(image) = card.em4305() else { continue };
-                    write_and_read(coil, clock, image.write(), way).await
+                    write_and_read(coil, clock, image.write(None), way).await
                 };
                 let how = match writing.judge(heard, (clock.now() - start) as u32) {
                     Progress::Written => return Ending::Whole,

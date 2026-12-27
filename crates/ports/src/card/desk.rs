@@ -14,6 +14,22 @@ use crate::{Answer, Ask, Card, Clock, Listed, Path, WakerSlot};
 /// How much goes over a desk at once: a block of the card.
 pub const ROOM: usize = 512;
 
+/// What a question brings and what its answer has: a path, or the bytes of a file. There is one for all the desks, because
+/// the card answers one of them at a time. So a desk that waits takes no room for it.
+pub struct Sheet(RefCell<[u8; ROOM]>);
+
+impl Sheet {
+    pub const fn new() -> Self {
+        Self(RefCell::new([0; ROOM]))
+    }
+}
+
+impl Default for Sheet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Where a job leaves a question for the card and finds the answer. Each one who asks needs a desk of its own, and
 /// [`serve`] answers all of them.
 pub struct Desk {
@@ -34,19 +50,25 @@ pub struct Desk {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Step {
     Free,
+    /// Somebody has a question, and nobody knows which.
     Asked,
+    /// The sheet is here for it.
+    Called,
+    /// It is written down.
+    Put,
     Taken,
     Answered,
 }
 
 struct Paper {
+    /// Only while this desk is the one that is answered.
+    sheet: Option<&'static Sheet>,
     wish: Wish,
     answer: Result<Answer, Error>,
     /// How much of the bytes is the path, and the second path after it.
     paths: [usize; 2],
     /// How much of the bytes is what to write or what was read, or where a list ends.
     length: usize,
-    bytes: [u8; ROOM],
 }
 
 /// A question, with nothing borrowed.
@@ -88,15 +110,52 @@ impl Desk {
             is_given_up: Cell::new(false),
             is_saving: Cell::new(false),
             paper: RefCell::new(Paper {
+                sheet: None,
                 wish: Wish::Nothing,
                 answer: Ok(Answer::Done),
                 paths: [0; 2],
                 length: 0,
-                bytes: [0; ROOM],
             }),
             asker: WakerSlot::new(),
             server: WakerSlot::new(),
         }
+    }
+
+    /// Lends the sheet to whoever asks here, and waits until the question is on it. False when nobody asks any more, or
+    /// when they do not come for it until `moment`.
+    async fn call(&self, sheet: &'static Sheet, until: Option<(&dyn Clock, u64)>) -> bool {
+        self.paper.borrow_mut().sheet = Some(sheet);
+        self.step.set(Step::Called);
+        self.asker.wake();
+        poll_fn(|cx| {
+            self.server.register(cx.waker());
+            match self.step.get() {
+                _ if self.is_given_up.get() => return Poll::Ready(false),
+                Step::Called => {}
+                step => return Poll::Ready(step == Step::Put),
+            }
+            let Some((clock, moment)) = until else { return Poll::Pending };
+            clock.poll_until(cx, moment).map(|()| {
+                self.step.set(Step::Asked);
+                false
+            })
+        })
+        .await
+    }
+
+    /// Takes the sheet back, once what it has for the asker is read. Whoever does not come for that until `moment` is
+    /// answered again later: only a question that changes nothing has something on it.
+    async fn take_back(&self, clock: &dyn Clock, moment: u64) {
+        let has_bytes = matches!(self.paper.borrow().answer, Ok(Answer::Count(_) | Answer::Next(_)));
+        poll_fn(|cx| {
+            self.server.register(cx.waker());
+            if !has_bytes || self.step.get() != Step::Answered {
+                return Poll::Ready(());
+            }
+            clock.poll_until(cx, moment).map(|()| self.step.set(Step::Asked))
+        })
+        .await;
+        self.paper.borrow_mut().sheet = None;
     }
 
     /// Does what was asked, unless nobody waits for it anymore.
@@ -134,19 +193,20 @@ impl Desk {
     }
 
     #[expect(clippy::await_holding_refcell_ref, reason = "nobody else looks at the paper of a question that is taken")]
-    async fn serve<B: Blocks>(&self, storage: &mut Storage<B>) {
+    async fn serve<B: Blocks>(&self, storage: &mut Storage<B>, sheet: &'static Sheet) {
         self.step.set(Step::Taken);
         let mut paper = self.paper.borrow_mut();
+        let mut bytes = sheet.0.borrow_mut();
         if let Wish::Save = paper.wish {
             // The bytes are for what goes into the file.
             let mut path = [0; Path::LONGEST];
             let length = paper.paths[0].min(path.len());
-            path[..length].copy_from_slice(&paper.bytes[..length]);
-            drop(paper);
-            return self.save(storage, str::from_utf8(&path[..length])).await;
+            path[..length].copy_from_slice(&bytes[..length]);
+            drop((paper, bytes));
+            return self.save(storage, sheet, str::from_utf8(&path[..length])).await;
         }
-        let answer = self.unless_given_up(|| paper.answer(storage)).await;
-        drop(paper);
+        let answer = self.unless_given_up(|| paper.answer(&mut bytes, storage)).await;
+        drop((paper, bytes));
         match answer {
             Some(Err(Error::Unfinished)) => self.ask_again(),
             answer => self.answer(answer),
@@ -156,7 +216,12 @@ impl Desk {
     /// Stays with whoever saves, until the file is finished or given up. The others wait, as nobody else can use the
     /// card meanwhile.
     #[expect(clippy::await_holding_refcell_ref, reason = "nobody else looks at the paper of a question that is taken")]
-    async fn save<B: Blocks>(&self, storage: &mut Storage<B>, path: Result<&str, str::Utf8Error>) {
+    async fn save<B: Blocks>(
+        &self,
+        storage: &mut Storage<B>,
+        sheet: &'static Sheet,
+        path: Result<&str, str::Utf8Error>,
+    ) {
         let Ok(path) = path else { return self.answer(Some(Err(Error::BadName))) };
         let mut save = match self.unless_given_up(|| storage.save(path)).await {
             Some(Ok(save)) => save,
@@ -165,18 +230,19 @@ impl Desk {
         };
         self.is_saving.set(true);
         self.answer(Some(Ok(Answer::Done)));
-        while self.next().await {
+        while self.next().await && self.call(sheet, None).await {
             self.step.set(Step::Taken);
             let mut paper = self.paper.borrow_mut();
+            let mut bytes = sheet.0.borrow_mut();
             let is_last = matches!(paper.wish, Wish::Finish);
             let answer = if is_last {
-                drop(paper);
+                drop((paper, bytes));
                 let answer = self.unless_given_up(|| save.finish()).await;
                 self.is_saving.set(false);
                 return self.answer(answer.map(|result| result.map(|()| Answer::Done)));
             } else {
-                let answer = self.unless_given_up(|| paper.add_to(&mut save)).await;
-                drop(paper);
+                let answer = self.unless_given_up(|| paper.add_to(&mut bytes, &mut save)).await;
+                drop((paper, bytes));
                 answer
             };
             let is_over = answer.is_none();
@@ -207,16 +273,26 @@ impl Card for Desk {
     fn poll_ask(&self, cx: &mut Context<'_>, ask: &mut Ask<'_>) -> Poll<Result<Answer, Error>> {
         match self.step.get() {
             Step::Free => {
-                self.paper.borrow_mut().put(ask);
                 self.step.set(Step::Asked);
                 self.waits_since.set(None);
                 self.parts.set(0);
                 self.server.wake();
             }
+            Step::Called => {
+                let mut paper = self.paper.borrow_mut();
+                if self.parts.get() > 0 {
+                    // The part that is done may have changed the file.
+                    paper.keep_file(ask);
+                }
+                paper.put(ask);
+                self.step.set(Step::Put);
+                self.server.wake();
+            }
             // Also when it still is about a question that was given up.
-            Step::Asked | Step::Taken => {}
+            Step::Asked | Step::Put | Step::Taken => {}
             Step::Answered => {
                 self.step.set(Step::Free);
+                self.server.wake();
                 return Poll::Ready(self.paper.borrow_mut().give(ask));
             }
         }
@@ -228,39 +304,41 @@ impl Card for Desk {
         let is_taken = self.step.get() == Step::Taken;
         if is_taken || self.is_saving.get() {
             self.is_given_up.set(true);
-            self.server.wake();
         }
         if !is_taken {
             self.step.set(Step::Free);
         }
+        self.server.wake();
     }
 }
 
 impl Paper {
     /// Writes a question down.
     fn put(&mut self, ask: &mut Ask<'_>) {
+        let Some(sheet) = self.sheet else { return };
+        let bytes = &mut *sheet.0.borrow_mut();
         self.paths = [0; 2];
         self.length = 0;
         self.wish = match ask {
-            Ask::Open(path) => self.about([*path], Wish::Open),
-            Ask::Create(path) => self.about([*path], Wish::Create),
-            Ask::Stat(path) => self.about([*path], Wish::Stat),
-            Ask::List { folder, from, .. } => self.about([*folder], Wish::List(*from)),
-            Ask::MakeFolder(path) => self.about([*path], Wish::MakeFolder),
-            Ask::Delete(path) => self.about([*path], Wish::Delete),
-            Ask::Rename { from, to } => self.about([*from, *to], Wish::Rename),
-            Ask::Replace { from, to } => self.about([*from, *to], Wish::Replace),
-            Ask::Save(path) => self.about([*path], Wish::Save),
+            Ask::Open(path) => self.about(bytes, [*path], Wish::Open),
+            Ask::Create(path) => self.about(bytes, [*path], Wish::Create),
+            Ask::Stat(path) => self.about(bytes, [*path], Wish::Stat),
+            Ask::List { folder, from, .. } => self.about(bytes, [*folder], Wish::List(*from)),
+            Ask::MakeFolder(path) => self.about(bytes, [*path], Wish::MakeFolder),
+            Ask::Delete(path) => self.about(bytes, [*path], Wish::Delete),
+            Ask::Rename { from, to } => self.about(bytes, [*from, *to], Wish::Rename),
+            Ask::Replace { from, to } => self.about(bytes, [*from, *to], Wish::Replace),
+            Ask::Save(path) => self.about(bytes, [*path], Wish::Save),
             Ask::Read { file, at, room, .. } => {
                 self.length = ROOM.min(*room);
                 Wish::Read { file: file.clone(), at: *at }
             }
             Ask::Write { file, at, fill } => {
-                self.length = ROOM.min(fill(&mut self.bytes));
+                self.length = ROOM.min(fill(bytes));
                 Wish::Write { file: file.clone(), at: *at }
             }
             Ask::Append(fill) => {
-                self.length = ROOM.min(fill(&mut self.bytes));
+                self.length = ROOM.min(fill(bytes));
                 Wish::Append
             }
             Ask::Shorten { file, size } => Wish::Shorten { file: file.clone(), size: *size },
@@ -273,9 +351,9 @@ impl Paper {
         };
     }
 
-    fn about<const COUNT: usize>(&mut self, paths: [Path<'_>; COUNT], wish: Wish) -> Wish {
+    fn about<const COUNT: usize>(&mut self, bytes: &mut [u8; ROOM], paths: [Path<'_>; COUNT], wish: Wish) -> Wish {
         const { assert!(COUNT <= 2 && 2 * Path::LONGEST <= ROOM) };
-        let mut rest = &mut self.bytes[..];
+        let mut rest = &mut bytes[..];
         for (path, length) in paths.into_iter().zip(&mut self.paths) {
             *length = path.write(rest);
             rest = &mut rest[*length..];
@@ -286,31 +364,40 @@ impl Paper {
     /// Gives the answer to whoever asked.
     fn give(&mut self, ask: &mut Ask<'_>) -> Result<Answer, Error> {
         let answer = self.answer.clone()?;
+        let sheet = self.sheet.take().map(|sheet| sheet.0.borrow());
+        let bytes = sheet.as_deref().map_or(&[][..], |bytes| &bytes[..]);
         match (&answer, ask, &self.wish) {
             (Answer::Count(count), Ask::Read { file, into, .. }, Wish::Read { file: now, .. }) => {
                 file.clone_from(now);
-                into(&self.bytes[..(*count).min(ROOM)]);
+                into(&bytes[..(*count).min(bytes.len())]);
             }
-            (_, Ask::Write { file, .. }, Wish::Write { file: now, .. })
-            | (_, Ask::Shorten { file, .. }, Wish::Shorten { file: now, .. })
-            | (_, Ask::Lengthen { file, .. }, Wish::Lengthen { file: now, .. })
-            | (_, Ask::Copy { file, .. }, Wish::Copy { file: now, .. }) => file.clone_from(now),
             (Answer::Next(_), Ask::List { each, .. }, _) => {
-                let mut entries = self.bytes.get(self.paths[0]..self.length).unwrap_or_default();
+                let mut entries = bytes.get(self.paths[0]..self.length).unwrap_or_default();
                 while let Some(listed) = unpack(&mut entries) {
                     if each(listed).is_break() {
                         return Ok(Answer::Next(Some(listed.place)));
                     }
                 }
             }
-            _ => {}
+            (_, ask, _) => self.keep_file(ask),
         }
         Ok(answer)
     }
 
-    async fn answer<B: Blocks>(&mut self, storage: &mut Storage<B>) -> Result<Answer, Error> {
+    /// Gives back the file of a question that changes it.
+    fn keep_file(&self, ask: &mut Ask<'_>) {
+        match (ask, &self.wish) {
+            (Ask::Write { file, .. }, Wish::Write { file: now, .. })
+            | (Ask::Shorten { file, .. }, Wish::Shorten { file: now, .. })
+            | (Ask::Lengthen { file, .. }, Wish::Lengthen { file: now, .. })
+            | (Ask::Copy { file, .. }, Wish::Copy { file: now, .. }) => file.clone_from(now),
+            _ => {}
+        }
+    }
+
+    async fn answer<B: Blocks>(&mut self, bytes: &mut [u8; ROOM], storage: &mut Storage<B>) -> Result<Answer, Error> {
         let [first, second] = self.paths;
-        let (path, rest) = self.bytes.split_at_mut(first);
+        let (path, rest) = bytes.split_at_mut(first);
         let path = str::from_utf8(path).map_err(|_| Error::BadName)?;
         match &mut self.wish {
             Wish::Open => return storage.open(path).await.map(Answer::File),
@@ -364,21 +451,21 @@ impl Paper {
         Ok(Answer::Done)
     }
 
-    async fn add_to<B: Blocks>(&mut self, save: &mut Save<'_, B>) -> Result<Answer, Error> {
+    async fn add_to<B: Blocks>(&mut self, bytes: &mut [u8; ROOM], save: &mut Save<'_, B>) -> Result<Answer, Error> {
         match &mut self.wish {
-            Wish::Append => save.write(&self.bytes[..self.length]).await?,
+            Wish::Append => save.write(&bytes[..self.length]).await?,
             Wish::Read { file, at } => {
-                return save.read(file, *at, &mut self.bytes[..self.length]).await.map(Answer::Count);
+                return save.read(file, *at, &mut bytes[..self.length]).await.map(Answer::Count);
             }
             Wish::Copy { file, range } => {
                 while range.start < range.end {
                     let room = usize::try_from(range.end - range.start).unwrap_or(ROOM).min(ROOM);
-                    let count = save.read(file, range.start, &mut self.bytes[..room]).await?;
+                    let count = save.read(file, range.start, &mut bytes[..room]).await?;
                     if count == 0 {
                         // The file is shorter than when somebody looked at what to copy from it.
                         return Err(Error::Changed);
                     }
-                    save.write(&self.bytes[..count]).await?;
+                    save.write(&bytes[..count]).await?;
                     range.start += count as u64;
                 }
             }
@@ -461,7 +548,9 @@ fn unpack<'a>(entries: &mut &'a [u8]) -> Option<Listed<'a>> {
 /// that whoever has it can look after it in between, and puts the date on what changes. A question that takes long is
 /// done in [pieces](Storage::in_pieces), and the others are answered between them. When nobody asks, what a call left to do
 /// is done, and after a while the card gets what makes its next start faster.
-pub async fn serve<B, L>(lend: impl AsyncFn() -> L, desks: &[&Desk], clock: &dyn Clock) -> !
+///
+/// The sheet goes to the desk that is next, and whoever asked there writes the question on it. Nobody but this has it.
+pub async fn serve<B, L>(lend: impl AsyncFn() -> L, desks: &[&Desk], sheet: &'static Sheet, clock: &dyn Clock) -> !
 where
     B: Blocks,
     L: DerefMut<Target = Storage<B>>,
@@ -471,6 +560,9 @@ where
     /// What others do can make a part start over, so after so many a question is done in one piece. The longest that is
     /// needed, a folder on a card with clusters of 32 MB, has 4096.
     const PARTS: u16 = 5000;
+    /// How long somebody can take to come for the sheet, in milliseconds. A task answers in 8, so one that takes this long
+    /// has its question put aside, and the others would wait for nothing.
+    const COMES: u64 = 100;
 
     let mut turn = 0;
     let mut rests_at = None;
@@ -491,21 +583,28 @@ where
             }
         })
         .await;
-        let mut storage = lend().await;
-        // That can take seconds, and in them a question can be given up and another one asked. So only what is on the
-        // desks now counts.
         if let Some(at) = next(turn) {
-            storage.set_now(clock.date());
-            storage.in_pieces(desks[at].parts.get() < PARTS);
-            desks[at].serve(&mut *storage).await;
-            has_more = storage.has_more();
             turn = at + 1;
+            let desk = desks[at];
+            if desk.call(sheet, Some((clock, clock.now().saturating_add(COMES)))).await {
+                let mut storage = lend().await;
+                // That can take seconds, and in them the question can be given up or refused.
+                if desk.step.get() == Step::Put {
+                    storage.set_now(clock.date());
+                    storage.in_pieces(desk.parts.get() < PARTS);
+                    desk.serve(&mut *storage, sheet).await;
+                    has_more = storage.has_more();
+                }
+            }
+            desk.take_back(clock, clock.now().saturating_add(COMES)).await;
             rests_at = Some(clock.now().saturating_add(IDLE));
         } else if has_more {
+            let mut storage = lend().await;
             storage.in_pieces(true);
             // Whatever is wrong with the card, the next one who asks is told.
             has_more = storage.tidy().await.is_ok() && storage.has_more();
         } else if is_idle {
+            let mut storage = lend().await;
             storage.in_pieces(true);
             if storage.rest().await != Err(Error::Unfinished) {
                 rests_at = None;
@@ -530,7 +629,7 @@ pub async fn refuse_late(desks: &[&Desk], clock: &dyn Clock, is_preparing: impl 
             for desk in desks {
                 desk.server.register(cx.waker());
                 // Whoever saves has the card.
-                if desk.step.get() != Step::Asked || desk.is_saving.get() {
+                if !matches!(desk.step.get(), Step::Asked | Step::Put) || desk.is_saving.get() {
                     continue;
                 }
                 let since = desk.waits_since.get().filter(|_| !is_preparing()).unwrap_or(now);

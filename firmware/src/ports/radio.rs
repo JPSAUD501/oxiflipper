@@ -31,22 +31,6 @@ const fn asked(limits: Limits) -> cc1101::Limits {
         Limits::Beyond => cc1101::Limits::Beyond,
         Limits::Wider => cc1101::Limits::Wider,
     }
-
-    /// Whether a signal could start there now. What sends asks again.
-    pub fn may_send(&self, hertz: u32, limits: Limits) -> Result<(), Barred> {
-        let frequency = Frequency::new(hertz).ok_or(Barred::OutOfReach)?;
-        self.airtime.allows(&self.rules(limits), frequency).map_err(barred)
-    }
-
-    pub fn region(&self) -> Option<Region> {
-        let region = self.region?;
-        let mut bands = [None; Region::BANDS];
-        for (place, band) in bands.iter_mut().zip(region.bands()) {
-            let cc1101::Band { from, to, power, duty } = *band;
-            *place = Some(Band { from, to, power, duty });
-        }
-        Some(Region { country: region.country, bands })
-    }
 }
 
 const fn barred(refusal: Refusal) -> Barred {

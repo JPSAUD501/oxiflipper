@@ -254,6 +254,8 @@ const fn word(refusal: Refusal) -> &'static str {
         Refusal::NotPossible => "not possible",
         Refusal::InUse(_) => "in use",
         Refusal::Missing(_) => "missing",
-        Refusal::Damaged | Refusal::Overloaded => "broken",
+        Refusal::Damaged | Refusal::Overloaded | Refusal::Broken => "broken",
+        Refusal::Card(_) => "card",
+        Refusal::File(_) => "file",
     }
 }

@@ -70,6 +70,8 @@ mod ports {
     pub mod pins;
     pub mod power;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod power;

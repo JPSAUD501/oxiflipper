@@ -126,7 +126,13 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.device.clock,
+            )
+            .await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("there is a card") });
         tasks.add(works(room));

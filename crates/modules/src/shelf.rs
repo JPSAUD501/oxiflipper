@@ -5,8 +5,8 @@ use core::ops::Range;
 /// Who has which part of the memory that modules and their data share. It only knows addresses, and the memory itself is
 /// of whoever has the shelf.
 ///
-/// Things come and go in any order. Each gets the lowest place where it fits, and stays there, because there are
-/// addresses of it.
+/// Things come and go in any order, and each stays where it is, because there are addresses of it. What is open gets the
+/// lowest place where it fits. What works beside it gets the highest, so that it leaves no hole in the middle.
 #[derive(Debug)]
 pub struct Shelf<const MOST: usize> {
     whole: Range<usize>,
@@ -22,17 +22,33 @@ impl<const MOST: usize> Shelf<MOST> {
 
     /// None when no gap is wide enough, or when it already holds `MOST` things. `align` is a power of two.
     pub fn take(&mut self, size: usize, align: usize) -> Option<Range<usize>> {
-        if self.count == MOST {
-            return None;
-        }
-        let starts = core::iter::once(self.whole.start).chain(self.taken().iter().map(|range| range.end));
-        let ends = self.taken().iter().map(|range| range.start).chain([self.whole.end]);
-        let (at, range) = starts.zip(ends).enumerate().find_map(|(at, (start, end))| {
-            let start = start.checked_next_multiple_of(align)?;
+        let found = (0..=self.count).find_map(|at| {
+            let gap = self.gap(at);
+            let start = gap.start.checked_next_multiple_of(align)?;
             let range = start..start.checked_add(size)?;
-            (range.end <= end).then_some((at, range))
-        })?;
-        self.taken[at..=self.count].rotate_right(1);
+            (range.end <= gap.end).then_some((at, range))
+        });
+        self.put(found?)
+    }
+
+    /// The same from the other end.
+    pub fn take_last(&mut self, size: usize, align: usize) -> Option<Range<usize>> {
+        let found = (0..=self.count).rev().find_map(|at| {
+            let gap = self.gap(at);
+            let start = gap.end.checked_sub(size)? / align * align;
+            (start >= gap.start).then_some((at, start..start + size))
+        });
+        self.put(found?)
+    }
+
+    /// What is free before the thing with this number, or after the last one.
+    fn gap(&self, at: usize) -> Range<usize> {
+        let start = at.checked_sub(1).map_or(self.whole.start, |before| self.taken[before].end);
+        start..self.taken().get(at).map_or(self.whole.end, |after| after.start)
+    }
+
+    fn put(&mut self, (at, range): (usize, Range<usize>)) -> Option<Range<usize>> {
+        self.taken.get_mut(at..=self.count)?.rotate_right(1);
         self.taken[at] = range.clone();
         self.count += 1;
         Some(range)

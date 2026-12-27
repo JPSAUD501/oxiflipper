@@ -6,14 +6,14 @@ use core::ops::ControlFlow;
 
 use oxiflipper_files::{Place, Update};
 use oxiflipper_kit::Buttons;
-use oxiflipper_ports::{Files, Folder, Path};
-use oxiflipper_storage::{Error, File};
-use oxiflipper_subghz::{
-    BinRaw, Cipher, Code, Key, Needs, Player, Recording, Saved, Search, Secret, SecretReader, Secrets, Settings,
+use oxiflipper_ports::codes::{
+    BinRaw, Cipher, Code, Codes, Key, Needs, Player, Recording, Saved, Search, Secret, SecretReader, Secrets, Settings,
     SettingsReader, Signal, SubReader,
 };
+use oxiflipper_ports::{Files, Folder, Path};
+use oxiflipper_storage::{Error, File};
 
-use crate::parts::{Trouble, Vault};
+use crate::parts::{Opens, Trouble, Vault};
 
 const ASSETS: Folder = Folder::new("subghz/assets");
 /// The frequencies and presets that the person added.
@@ -73,30 +73,35 @@ pub(crate) async fn update(files: &mut Files<'_>, name: &str, code: &Code) -> Re
 }
 
 /// The buttons that a remote has besides the one that was saved.
-pub(crate) async fn buttons(files: &mut Files<'_>, vault: &impl Vault, name: &str) -> Result<Buttons, Trouble> {
+pub(crate) async fn buttons(
+    files: &mut Files<'_>,
+    vault: &impl Vault,
+    codes: &dyn Codes,
+    name: &str,
+) -> Result<Buttons, Trouble> {
     let mut bits = BinRaw::EMPTY;
     let (saved, _) = read(files, name, &mut bits).await?;
     let Signal::Code(code) = saved.signal else { return Ok(Buttons::NONE) };
-    let (code, secret) = secret(files, vault, code).await;
+    let (code, secret) = secret(files, vault, codes, code).await;
     let keys = [Key::Up, Key::Down, Key::Left, Key::Right].into_iter();
-    Ok(keys.filter(|key| code.button(*key, &secret).is_some()).fold(Buttons::NONE, Buttons::with))
+    Ok(keys.filter(|key| codes.button(&code, *key, &secret).is_some()).fold(Buttons::NONE, Buttons::with))
 }
 
 /// What a protocol needs to read or make its codes, and the code with the name of who made the remote. Without the file
 /// it is as if the card did not know that maker.
-pub(crate) async fn secret(files: &mut Files<'_>, vault: &impl Vault, code: Code) -> (Code, Secret) {
+pub(crate) async fn secret(files: &mut Files<'_>, vault: &impl Vault, codes: &dyn Codes, code: Code) -> (Code, Secret) {
     let table = match code.protocol().needs() {
         Needs::Nothing => return (code, Secret::None),
         Needs::Maker => {
-            let mut search = Search::new(&code);
+            let mut search = Search::new(codes, &code);
             for name in MAKERS {
                 if search.is_over() {
                     break;
                 }
-                let offer = |secrets| matches!(secrets, Secrets::Key(key) if search.offer(&key));
+                let offer = |secrets| matches!(secrets, Secrets::Key(key) if search.offer(codes, &key));
                 read_secrets(files, vault, name, offer).await;
             }
-            return search.finish();
+            return search.finish(codes);
         }
         Needs::NiceFlorSTable => NICE_FLOR_S,
         Needs::AlutechAt4nTable => ALUTECH_AT_4N,
@@ -129,9 +134,14 @@ async fn read_secrets(files: &mut Files<'_>, vault: &impl Vault, name: &str, mut
 /// Without the key of the chip only a file that is not encrypted makes sense.
 struct Opened<C>(Option<C>);
 
-impl<C: Cipher> Cipher for Opened<C> {
+impl<C: Opens> Cipher for Opened<C> {
     fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
         self.0.as_mut().map_or(block, |cipher| cipher.decrypt(block))
+    }
+
+    /// Nothing here makes such a file.
+    fn encrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        block
     }
 }
 

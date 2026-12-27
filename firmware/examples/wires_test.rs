@@ -28,8 +28,8 @@ use oxiflipper_calls::{Answer, Event, LONGEST_CARD};
 use oxiflipper_design::{Content, Key, Touch, Turn};
 use oxiflipper_header::{Line, Pin as Wire};
 use oxiflipper_kit::{
-    self as kit, Battery, Clock, DateTime, Deed, Entry, Glow, Hours, Language, NoRandom, Note, Order, Over, Rgb,
-    Rights, Sound, Trouble, Units, bluetooth::Name,
+    self as kit, Battery, Clock, DateTime, Deed, Entry, Glow, Hours, Language, LogLevel, Naming, NoRandom, Note, Order,
+    Over, Rgb, Rights, Sound, Space, Trouble, Units, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_sandbox::{Checked, End, Files, Guest, Now, Pieces, Screen, Slots, load};
@@ -84,9 +84,13 @@ mod light;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
-#[path = "../src/ports/mod.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
-mod ports;
+#[path = "../src/ports"]
+mod ports {
+    pub mod app_wires;
+    pub mod pins;
+}
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod power;
@@ -274,7 +278,7 @@ async fn open<'a, 'w>(
     let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
     let base = block.start().addr().get() as u32;
     let rights = if has_no_rights { Rights::NONE } else { checked.package().card.rights };
-    let allowed = checked.allow(rights);
+    let allowed = checked.allow(rights, None);
     let placed = defmt::unwrap!(load(&mut Stored::new(name), &allowed, block.bytes(), base).await.ok());
     let cage = defmt::unwrap!(Cage::new(seat, block, &placed));
     Guest::new(cage, Nothing, Nothing, Nothing, screen).with_drivers(wires.hand(), rights, rights)
@@ -310,11 +314,9 @@ async fn work(wires: &AppWires, guest: &mut App<'_, '_>, screen: &Screen, consol
         };
         let number = |word: Option<&str>| word.and_then(|word| word.parse().ok()).unwrap_or(0);
         let job = match what {
-            _ if !is_open => Some(Job {
-                events: [Some(Event::Open { file: None, random: 0 }), None],
-                stops: None,
-                takes: None,
-            }),
+            _ if !is_open => {
+                Some(Job { events: [Some(Event::Open { file: None, random: 0 }), None], stops: None, takes: None })
+            }
             "do" | "try" => Some(does(rest, what == "do")),
             "half" => {
                 let mut words = rest.splitn(2, ' ');
@@ -390,7 +392,8 @@ async fn work(wires: &AppWires, guest: &mut App<'_, '_>, screen: &Screen, consol
             match select(console.next(), wires.next(&mut room)).await {
                 Either::First(line) => break line,
                 Either::Second(told) => {
-                    let hear: Pin<&mut dyn Future<Output = Result<(), End>>> = pin!(guest.news(&told, now(), |_| ()));
+                    let hear: Pin<&mut dyn Future<Output = Result<Option<()>, End>>> =
+                        pin!(guest.news(&told, now(), |_| ()));
                     _ = hear.await;
                 }
             }
@@ -418,6 +421,7 @@ fn now() -> Now {
         turn: Turn::Landscape,
         clock,
         battery: Battery::default(),
+        naming: Naming::default(),
     }
 }
 
@@ -481,12 +485,22 @@ impl kit::Device for Nothing {
     }
 
     fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _: LogLevel, _: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
 }
 
 const NONE: Trouble = Trouble::NoCard;
 
 impl Files for Nothing {
-    async fn list(&mut self, _: &str, _: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+    async fn list(&mut self, _: &str, _: u32, _: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
         Err(NONE)
     }
 
@@ -510,7 +524,23 @@ impl Files for Nothing {
         Err(NONE)
     }
 
-    async fn make(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
+    async fn add_from(&mut self, _: &str, _: &str, _: u32, _: u16) -> Result<u16, Trouble> {
+        Err(NONE)
+    }
+
+    async fn shorten(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
+        Err(NONE)
+    }
+
+    async fn lengthen(&mut self, _: &str, _: u32) -> Result<u32, Trouble> {
+        Err(NONE)
+    }
+
+    async fn make_folder(&mut self, _: &str) -> Result<(), Trouble> {
+        Err(NONE)
+    }
+
+    async fn space(&mut self) -> Result<Space, Trouble> {
         Err(NONE)
     }
 

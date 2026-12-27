@@ -5,7 +5,6 @@
 
 pub mod app_air;
 pub mod app_bluetooth;
-#[expect(dead_code, reason = "nobody starts it yet")]
 pub mod app_cable;
 pub mod app_cards;
 pub mod app_nfc;
@@ -16,18 +15,17 @@ pub mod battery;
 pub mod beacons;
 pub mod bridge;
 pub mod built;
-#[expect(dead_code, reason = "nobody starts it yet")]
 pub mod card_reader;
 pub mod cipher;
 pub mod clock;
 pub mod coil;
 pub mod contact;
 pub mod device;
-#[expect(dead_code, reason = "nobody starts it yet")]
 pub mod disk;
 pub mod ear;
 pub mod emitter;
 pub mod files;
+pub mod given;
 pub mod gps;
 pub mod key_chip;
 pub mod keyboard;

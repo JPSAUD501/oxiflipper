@@ -18,10 +18,10 @@ oxiflipper-ports.workspace = true
 oxiflipper-sandbox.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
-oxiflipper-subghz = { path = "../../protocols/subghz" }
 
 [dev-dependencies]
 oxiflipper-pretend.workspace = true
+oxiflipper-subghz = { path = "../../protocols/subghz" }
 
 [lints]
 workspace = true

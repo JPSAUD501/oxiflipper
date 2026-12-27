@@ -267,7 +267,8 @@ impl Room {
         let mut tasks = Tasks::new();
         tasks.add(async move {
             let storage = RefCell::new(Storage::new(device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&desks[0], &desks[1]], &device.clock).await
+            serve(async || storage.borrow_mut(), &[&desks[0], &desks[1]], Box::leak(Box::default()), &device.clock)
+                .await
         });
         let mut antenna = radio.clone();
         tasks.add(async move {

@@ -53,6 +53,7 @@ pub trait Files {
     fn make_folder(&mut self, name: &str) -> impl Future<Output = Result<(), Trouble>>;
 
     fn space(&mut self) -> impl Future<Output = Result<Space, Trouble>>;
+
     /// Where on the card this is, as a path from its root, for a driver that reads or writes a file by itself. Whoever has
     /// no such place refuses it. For one that `is_written` the folders are there then.
     fn place(&mut self, _name: &str, _is_written: bool) -> impl Future<Output = Result<Line, Trouble>> {

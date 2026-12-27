@@ -10,12 +10,11 @@ use core::{
 
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_app_air::{Air, Parts, Rules, Vault};
+use oxiflipper_app_air::{Air, Opens, Parts, Rules, Vault};
 use oxiflipper_cc1101::Law;
 use oxiflipper_header::Pin;
 use oxiflipper_kit::{By, Missing, Refusal};
 use oxiflipper_ports::{Antenna, Barred, Ear, Emitter, Limits, Region};
-use oxiflipper_subghz as subghz;
 
 use super::{
     ear::InfraredEar,
@@ -170,11 +169,12 @@ impl<'a> ForApps<'a> {
         let mut pins = Socket::of(loan, select).map_err(|_| OTHER)?;
         let (bus, other_bus) = wires.for_both(pins.bus.wires());
         // Why there is none is for the page of the module. The app hears that it is missing.
-        let module = open(other_bus, &mut pins.select, pins.data.pin(), supply).await.ok();
+        let (module, answer) = open(other_bus, &mut pins.select, pins.data.pin(), supply).await;
+        let module = answer.is_ok().then_some(module);
         let comparator = Comparator::on_header(bench.rfid_comparator.reborrow()).await;
         let (wire, other_wire) = DataWire::both(timer, data, (pins.data.pin(), &comparator), &lane, None);
         let mut inside = Half::new("inside", inside(bus, chip, antenna), wire, law);
-        let mut outside = module.map(|(module, _)| Half::new("outside", module, other_wire, law));
+        let mut outside = module.map(|module| Half::new("outside", module, other_wire, law));
         let outside = outside.as_mut().map(|half| half as &mut dyn Side);
         work(&mut SubGhz::new(&mut inside, outside, law)).await;
         Ok(())
@@ -271,7 +271,7 @@ pub struct BlockByBlock {
     before: Block,
 }
 
-impl subghz::Cipher for BlockByBlock {
+impl Opens for BlockByBlock {
     fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
         let mut bytes: Block = [0; 16];
         bytes.as_chunks_mut().0.iter_mut().zip(block).for_each(|(bytes, word)| *bytes = word.to_be_bytes());

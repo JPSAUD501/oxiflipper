@@ -37,8 +37,10 @@ pub enum Does {
     Drives(Drives),
     /// A timer drives it.
     Beats(Beats<'static>, Drive),
+    #[allow(dead_code, reason = "the clock runs until this is dropped")]
     Clock(ClockOut<'static>, Drive),
     /// It is an input for a chip that is read with the clock of the app.
+    #[allow(dead_code, reason = "the pin is an input until this is dropped")]
     Reads(Loose<'static>),
     /// The converter has it.
     Sampled,

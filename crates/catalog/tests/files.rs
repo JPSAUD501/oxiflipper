@@ -69,7 +69,7 @@ impl World {
             let mut tasks = Tasks::new();
             tasks.add(async {
                 let storage = RefCell::new(Storage::new(card.clone()));
-                serve(async || storage.borrow_mut(), &[&desk], clock).await
+                serve(async || storage.borrow_mut(), &[&desk], Box::leak(Box::default()), clock).await
             });
             tasks.add(async {
                 // Without a card the work says so itself.
